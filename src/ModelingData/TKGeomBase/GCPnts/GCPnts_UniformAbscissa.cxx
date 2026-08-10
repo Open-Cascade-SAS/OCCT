@@ -116,6 +116,9 @@ static bool Perform(NCollection_Array1<double>& theParameters,
   double aDelta  = (theAbscissa / theTotalLength) * (aUU2 - aUU1);
   int    anIndex = 1;
   theParameters.SetValue(anIndex, aUU1);
+  const typename GCPnts_TCurveTypes<TheCurve>::Point aPEnd = theC.Value(aUU2);
+
+  const double aTol2 = theLengthTolerance * theLengthTolerance;
   for (bool isNotDone = true; isNotDone;)
   {
     double aUi = theParameters.Value(anIndex) + aDelta;
@@ -133,7 +136,10 @@ static bool Perform(NCollection_Array1<double>& theParameters,
     {
       anIndex += 1;
       aUi = anAbscissaFinder.Parameter();
-      if (std::abs(aUi - aUU2) <= theParameterTolerance)
+      // theParameterTolerance comes from Resolution() and can be far tighter than
+      // theLengthTolerance locally; also accept a point within theLengthTolerance of the end in 3D.
+      if (std::abs(aUi - aUU2) <= theParameterTolerance
+          || (aUU2 - aUi < aDelta && theC.Value(aUi).SquareDistance(aPEnd) <= aTol2))
       {
         theParameters.SetValue(anIndex, aUU2);
         isNotDone = false;
@@ -502,11 +508,13 @@ void GCPnts_UniformAbscissa::initialize(const TheCurve& theC,
                                         const double    theU2,
                                         const double    theTol)
 {
-  Standard_ConstructionError_Raise_if(
-    theNbPoints <= 1,
-    "GCPnts_UniformAbscissa::Initialize() - number of points should be >= 2");
   myNbPoints = 0;
   myDone     = false;
+  if (theNbPoints <= 1)
+  {
+    // Not-done in every build, independent of whether No_Exception is defined.
+    return;
+  }
 
   const double aLengthTolerance = std::max(theTol, Precision::Confusion());
   const double anEPSILON        = theC.Resolution(aLengthTolerance);
