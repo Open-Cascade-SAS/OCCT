@@ -30,12 +30,14 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
+#include <BRepLib.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <ChFiDS_ErrorStatus.hxx>
 #include <ChFiDS_Spine.hxx>
@@ -334,6 +336,18 @@ TopoDS_Shape pivotFillet(ChFi3d_FilBuilder& theBuilder)
     return TopoDS_Shape();
   }
   return pivotCut(theBuilder.InitialShape(), aSpine->Edges(1), theBuilder.Radius(1));
+}
+
+//! True if the shape is valid, or becomes valid under the SameParameter pass callers apply next.
+bool isValidResult(const TopoDS_Shape& theShape)
+{
+  if (BRepCheck_Analyzer(theShape).IsValid())
+  {
+    return true;
+  }
+  BRepBuilderAPI_Copy aCopy(theShape);
+  BRepLib::SameParameter(aCopy.Shape(), Precision::Confusion(), true);
+  return BRepCheck_Analyzer(aCopy.Shape()).IsValid();
 }
 } // namespace
 
@@ -704,7 +718,8 @@ void BRepFilletAPI_MakeFillet::Build(const Message_ProgressRange& /*theRange*/)
       }
     }
   }
-  else
+  // A result that is not a valid solid is a failure, as for a computation that failed.
+  else if (isValidResult(myBuilder.Shape()))
   {
     Done();
     myShape = myBuilder.Shape();
