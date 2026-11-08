@@ -273,10 +273,9 @@ bool BRepClass3d_SolidExplorer::PointInTheFace(const TopoDS_Face&               
   }
   bool IsNotUper = !surf->IsUPeriodic(), IsNotVper = !surf->IsVPeriodic();
   int  NbPntCalc = 0;
-  if (myMapOfInter.IsBound(Face))
+  if (const occ::handle<IntCurvesFace_Intersector>* anInter = myMapOfInter.Seek(Face))
   {
-    void* ptr      = (void*)(myMapOfInter.Find(Face));
-    bool  IsInside = true;
+    bool IsInside = true;
     if (IsNotUper)
     {
       IsInside = (u_ >= U1) && (u_ <= U2);
@@ -285,9 +284,9 @@ bool BRepClass3d_SolidExplorer::PointInTheFace(const TopoDS_Face&               
     {
       IsInside &= (v_ >= V1) && (v_ <= V2);
     }
-    if (ptr)
+    if (!anInter->IsNull())
     {
-      const IntCurvesFace_Intersector& TheIntersector = (*((IntCurvesFace_Intersector*)ptr));
+      const IntCurvesFace_Intersector& TheIntersector = **anInter;
       // Check if the point is already in the face
       if (IsInside && (ClassifyUVPoint(TheIntersector, surf, gp_Pnt2d(u_, v_)) == TopAbs_IN))
       {
@@ -543,12 +542,9 @@ int BRepClass3d_SolidExplorer::OtherSegment(const gp_Pnt& P, gp_Lin& L, double& 
         if (aClass.PerformInfinitePoint() == TopAbs_IN)
         {
           aRestr = false;
-          if (myMapOfInter.IsBound(face))
+          if (occ::handle<IntCurvesFace_Intersector>* anInter = myMapOfInter.ChangeSeek(face))
           {
-            myMapOfInter.UnBind(face);
-            void* ptr =
-              (void*)(new IntCurvesFace_Intersector(face, Precision::Confusion(), aRestr, false));
-            myMapOfInter.Bind(face, ptr);
+            *anInter = new IntCurvesFace_Intersector(face, Precision::Confusion(), aRestr, false);
           }
         }
         else
@@ -892,13 +888,6 @@ BRepClass3d_SolidExplorer::~BRepClass3d_SolidExplorer()
 
 void BRepClass3d_SolidExplorer::Destroy()
 {
-  NCollection_DataMap<TopoDS_Shape, void*, TopTools_ShapeMapHasher>::Iterator iter(myMapOfInter);
-  for (; iter.More(); iter.Next())
-  {
-    void*& aPtr = iter.ChangeValue();
-    delete (IntCurvesFace_Intersector*)aPtr;
-    aPtr = nullptr;
-  }
   myMapOfInter.Clear();
 }
 
@@ -912,16 +901,6 @@ void BRepClass3d_SolidExplorer::InitShape(const TopoDS_Shape& S)
   myShape       = S;
   myFirstFace   = 0;
   myParamOnEdge = 0.512345;
-  //-- Exploring of the Map and removal of allocated objects
-
-  NCollection_DataMap<TopoDS_Shape, void*, TopTools_ShapeMapHasher>::Iterator iter(myMapOfInter);
-  for (; iter.More(); iter.Next())
-  {
-    void*& aPtr = iter.ChangeValue();
-    delete (IntCurvesFace_Intersector*)aPtr;
-    aPtr = nullptr;
-  }
-
   myMapOfInter.Clear();
 
   myReject = true; //-- case of infinite solid (without any face)
@@ -930,8 +909,8 @@ void BRepClass3d_SolidExplorer::InitShape(const TopoDS_Shape& S)
   for (Expl.Init(S, TopAbs_FACE); Expl.More(); Expl.Next())
   {
     const TopoDS_Face Face = TopoDS::Face(Expl.Current());
-    void* ptr = (void*)(new IntCurvesFace_Intersector(Face, Precision::Confusion(), true, false));
-    myMapOfInter.Bind(Face, ptr);
+    myMapOfInter.Bind(Face,
+                      new IntCurvesFace_Intersector(Face, Precision::Confusion(), true, false));
     myReject = false; //-- at least one face in the solid
   }
 
@@ -1113,9 +1092,7 @@ int BRepClass3d_SolidExplorer::Segment(const gp_Pnt& P, gp_Lin& L, double& Par)
 
 IntCurvesFace_Intersector& BRepClass3d_SolidExplorer::Intersector(const TopoDS_Face& F) const
 {
-  void*                      ptr  = (void*)(myMapOfInter.Find(F));
-  IntCurvesFace_Intersector& curr = (*((IntCurvesFace_Intersector*)ptr));
-  return curr;
+  return *myMapOfInter.Find(F);
 }
 
 //=================================================================================================
