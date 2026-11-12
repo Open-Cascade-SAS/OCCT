@@ -904,6 +904,7 @@ void BRepClass3d_SolidExplorer::InitShape(const TopoDS_Shape& S)
   myMapOfInter.Clear();
 
   myReject = true; //-- case of infinite solid (without any face)
+  myMapEF.Clear();
 
   TopExp_Explorer Expl;
   for (Expl.Init(S, TopAbs_FACE); Expl.More(); Expl.Next())
@@ -1093,6 +1094,20 @@ int BRepClass3d_SolidExplorer::Segment(const gp_Pnt& P, gp_Lin& L, double& Par)
 IntCurvesFace_Intersector& BRepClass3d_SolidExplorer::Intersector(const TopoDS_Face& F) const
 {
   return *myMapOfInter.Find(F);
+}
+
+//=================================================================================================
+
+const NCollection_IndexedDataMap<TopoDS_Shape,
+                                 NCollection_List<TopoDS_Shape>,
+                                 TopTools_ShapeMapHasher>&
+  BRepClass3d_SolidExplorer::EdgeFaceMap()
+{
+  if (myMapEF.IsEmpty())
+  {
+    TopExp::MapShapesAndAncestors(myShape, TopAbs_EDGE, TopAbs_FACE, myMapEF);
+  }
+  return myMapEF;
 }
 
 //=================================================================================================
