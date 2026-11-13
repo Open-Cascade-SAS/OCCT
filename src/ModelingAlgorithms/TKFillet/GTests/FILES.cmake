@@ -11,6 +11,7 @@ set(OCCT_TKFillet_GTests_FILES
   BlendFunc_ConstThroat_Test.cxx
   BlendFunc_InvTolerance_Test.cxx
   BlendFunc_LinearSystem_Test.cxx
+  BRepFilletAPI_MakeFillet_LoftCorner_Test.cxx
   BRepBlend_AppFunc_Test.cxx
   BRepBlend_Line_Test.cxx
   BRepBlend_Walking_Test.cxx
