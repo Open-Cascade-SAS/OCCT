@@ -183,7 +183,7 @@ static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
 {
   // A collapsed section does not define a stable cutting plane.
   // Its boundary is built from the two surface parameters.
-  if (compoint1.Point().IsEqual(compoint2.Point(), tol3d))
+  if (isCollapsedSection(compoint1, compoint2, tol3d))
   {
     plane = false;
     return;
