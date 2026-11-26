@@ -418,7 +418,9 @@ static bool GetShells(
 
   NCollection_Sequence<TopoDS_Shape> aProcessingFaces = std::move(aConnectedGroups.First());
 
-  TempProcessedEdges aTempProcessedEdges(static_cast<int>(aNumberOfEdges));
+  // Holds the edges of one face at a time and is cleared for each visited face, which walks
+  // all of its buckets, so it is not sized for the whole shell
+  TempProcessedEdges aTempProcessedEdges;
 
   // Edges of nshell counted with the parity rule of BRep_Tool::IsClosed, updated as faces are
   // added, so that the closedness check costs the added face's edges instead of the whole shell
