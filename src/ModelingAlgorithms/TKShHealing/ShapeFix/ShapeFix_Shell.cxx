@@ -417,6 +417,28 @@ static bool GetShells(
   NCollection_Sequence<TopoDS_Shape> aProcessingFaces = std::move(aConnectedGroups.First());
 
   TempProcessedEdges aTempProcessedEdges(static_cast<int>(aNumberOfEdges));
+
+  // Edges of nshell counted with the parity rule of BRep_Tool::IsClosed, updated as faces are
+  // added, so that the closedness check costs the added face's edges instead of the whole shell
+  NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> aShellOddEdges;
+  bool                                                   aShellHasBound = false;
+  const auto toggleShellEdges = [&](const TopoDS_Shape& theShape) {
+    for (TopExp_Explorer anExp(theShape, TopAbs_EDGE); anExp.More(); anExp.Next())
+    {
+      const TopoDS_Edge& anEdge = TopoDS::Edge(anExp.Current());
+      if (BRep_Tool::Degenerated(anEdge) || anEdge.Orientation() == TopAbs_INTERNAL
+          || anEdge.Orientation() == TopAbs_EXTERNAL)
+      {
+        continue;
+      }
+      aShellHasBound = true;
+      if (!aShellOddEdges.Add(anEdge))
+      {
+        aShellOddEdges.Remove(anEdge);
+      }
+    }
+  };
+
   for (; aFaceIdx <= aProcessingFaces.Length(); aFaceIdx++)
   {
     aTempProcessedEdges.Clear();
@@ -563,15 +585,19 @@ static bool GetShells(
 
       // check if closed shell is obtained in multi connex mode and add to sequence of
       // shells and new shell begin to construct.
-      // (check is n*2)
-      if (anIsMultiConnex && BRep_Tool::IsClosed(nshell))
+      if (anIsMultiConnex)
       {
-        nshell.Closed(true);
-        theSeqShells.Append(nshell);
-        TopoDS_Shell nshellnext;
-        B.MakeShell(nshellnext);
-        nshell             = nshellnext;
-        aFacesInShellCount = 1;
+        toggleShellEdges(F1);
+        if (aShellHasBound && aShellOddEdges.IsEmpty())
+        {
+          nshell.Closed(true);
+          theSeqShells.Append(nshell);
+          TopoDS_Shell nshellnext;
+          B.MakeShell(nshellnext);
+          nshell             = nshellnext;
+          aFacesInShellCount = 1;
+          aShellHasBound     = false;
+        }
       }
 
       aFaceIdx = 0;
@@ -586,6 +612,12 @@ static bool GetShells(
       {
         aSeqUnconnectFaces.Append(aItf.Value());
         theMapFaceShells.UnBind(aItf.Value());
+      }
+      if (anIsMultiConnex)
+      {
+        // nshell holds one face at most here, so this empties the map
+        toggleShellEdges(nshell);
+        aShellHasBound = false;
       }
       TopoDS_Shell nshellnext;
       B.MakeShell(nshellnext);
