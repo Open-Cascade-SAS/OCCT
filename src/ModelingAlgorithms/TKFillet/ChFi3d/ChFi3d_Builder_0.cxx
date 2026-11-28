@@ -1342,8 +1342,12 @@ bool ChFi3d_IntTraces(const occ::handle<ChFiDS_SurfData>& fd1,
             pp1        = recadre(pp1, pref1, sens1, first1, last1);
             if ((std::abs(pp1 - pref1) < std::abs(p1 - pref1)))
             {
-              p1  = pp1;
-              p2  = int2d.ParamOnSecond();
+              p1 = pp1;
+              p2 = int2d.ParamOnSecond();
+              if (isper2)
+              {
+                p2 = recadre(p2, pref2, sens2, first2, last2);
+              }
               p2d = int2d.Value();
             }
             //  Modified by skv - Mon Jun 16 15:51:21 2003 OCC615 Begin
