@@ -147,8 +147,8 @@ protected:
                                    const bool                                          RecOnS1,
                                    const bool                                          RecOnS2,
                                    const math_Vector&                                  Soldep,
-                                   int&                                                Intf,
-                                   int& Intl) override;
+                                   ChFi3d_ExtremityKind&                               Intf,
+                                   ChFi3d_ExtremityKind& Intl) override;
 
   Standard_EXPORT void PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfData>>& SeqData,
                                    const occ::handle<ChFiDS_ElSpine>&                  Guide,

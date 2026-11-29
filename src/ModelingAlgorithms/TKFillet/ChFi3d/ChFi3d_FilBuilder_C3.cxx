@@ -767,7 +767,9 @@ void ChFi3d_FilBuilder::PerformThreeCorner(const int Jndex)
         finv.Set(Rdeb, choix);
         double TolGuide = cornerspine->Resolution(tolapp3d);
 
-        int intf = 3, intl = 3;
+        ChFi3d_ExtremityKind intf = ChFi3d_ExtremityKind::Corner;
+        ChFi3d_ExtremityKind intl = ChFi3d_ExtremityKind::Corner;
+
         done = ComputeData(coin,
                            cornerspine,
                            NullSpine,
@@ -816,7 +818,10 @@ void ChFi3d_FilBuilder::PerformThreeCorner(const int Jndex)
         func.Set(myShape);
         finv.Set(choix);
         double TolGuide = cornerspine->Resolution(tolapp3d);
-        int    intf = 3, intl = 3;
+
+        ChFi3d_ExtremityKind intf = ChFi3d_ExtremityKind::Corner;
+        ChFi3d_ExtremityKind intl = ChFi3d_ExtremityKind::Corner;
+
         done = ComputeData(coin,
                            cornerspine,
                            NullSpine,
