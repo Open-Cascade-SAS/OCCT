@@ -3903,16 +3903,7 @@ void ChFi3d_Builder::PerformMoreSurfdata(const int Index)
     return;
   }
 
-  // determination of neighbor surface
-  int indSurface;
-  if (is1stCP1OnArc)
-  {
-    indSurface = myListStripe.First()->SetOfSurfData()->Value(anInd)->IndexOfS1();
-  }
-  else
-  {
-    indSurface = myListStripe.First()->SetOfSurfData()->Value(anInd)->IndexOfS2();
-  }
+  const int indSurface = aSurfData->Index(is1stCP1OnArc ? 1 : 2);
 
   aNeighborFace = TopoDS::Face(myDS->Shape(indSurface));
 
@@ -4646,28 +4637,9 @@ bool ChFi3d_Builder::MoreSurfdata(const int Index) const
   if (nbsurf != 1 && inters)
   {
 
-    // determination of arc1 and arc2 intersection of the fillet and the face at end
-
-    TopoDS_Edge                              arc1, arc2;
-    NCollection_List<TopoDS_Shape>::Iterator ItE;
-    bool                                     trouve = false;
-    for (ItE.Initialize(myVEMap(Vtx)); ItE.More() && !trouve; ItE.Next())
-    {
-      arc1 = TopoDS::Edge(ItE.Value());
-      if (containE(Fv, arc1))
-      {
-        trouve = true;
-      }
-    }
-    trouve = false;
-    for (ItE.Initialize(myVEMap(Vtx)); ItE.More() && !trouve; ItE.Next())
-    {
-      arc2 = TopoDS::Edge(ItE.Value());
-      if (containE(Fv, arc2) && !arc2.IsSame(arc1))
-      {
-        trouve = true;
-      }
-    }
+    // Match each end point to its own edge, independent of traversal order.
+    const TopoDS_Edge& arc1 = CV1.Arc();
+    const TopoDS_Edge& arc2 = CV2.Arc();
 
     occ::handle<ChFiDS_SurfData> Fd1 = SeqFil.ChangeValue(num2);
     ChFiDS_CommonPoint&          CV3 = Fd1->ChangeVertex(isfirst, 1);

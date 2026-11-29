@@ -11,6 +11,15 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <BOPAlgo_ArgumentAnalyzer.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <GC_MakeArcOfCircle.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <TopoDS_Wire.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -381,6 +390,195 @@ TEST(BRepFilletAPI_MakeChamferTest, PenetrationChamferOnClosedSplineEdge)
     for (TopExp_Explorer aVertexIt(aResult, TopAbs_VERTEX); aVertexIt.More(); aVertexIt.Next())
     {
       EXPECT_LE(BRep_Tool::Tolerance(TopoDS::Vertex(aVertexIt.Current())), 1.e-4);
+    }
+  }
+}
+
+namespace
+{
+//=================================================================================================
+
+TopoDS_Shape makeChamferEndModel(const bool theExtensionFirst)
+{
+  BRepBuilderAPI_MakeWire aTallWire;
+  BRepBuilderAPI_MakeWire aShortWire;
+  const auto              addLine =
+    [](BRepBuilderAPI_MakeWire& theWire, const gp_Pnt& theStart, const gp_Pnt& theEnd) {
+      theWire.Add(BRepBuilderAPI_MakeEdge(theStart, theEnd).Edge());
+    };
+  const auto addArc = [](BRepBuilderAPI_MakeWire& theWire,
+                         const gp_Pnt&            theStart,
+                         const gp_Pnt&            theCenter,
+                         const gp_Pnt&            theEnd) {
+    const gp_Vec aStartRadius(theCenter, theStart);
+    const gp_Vec anEndRadius(theCenter, theEnd);
+    const gp_Vec aMidRadius = (aStartRadius + anEndRadius).Normalized() * aStartRadius.Magnitude();
+    const gp_Pnt aMiddle    = theCenter.Translated(aMidRadius);
+    theWire.Add(
+      BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(theStart, aMiddle, theEnd).Value()).Edge());
+  };
+
+  // The short extension meets the tall rounded walls tangentially.
+  // The arc center separation is 10, the sum of their radii (6 and 4).
+  const gp_Pnt aTallStart(-16, -8, -8);
+  const gp_Pnt aTallEnd(-16, 8, -8);
+  const gp_Pnt aBottomArcStart(-6, -8, -8);
+  const gp_Pnt aBottomArcEnd(0, -2, -8);
+  const gp_Pnt aTopArcStart(0, 2, -8);
+  const gp_Pnt aTopArcEnd(-6, 8, -8);
+  addLine(aTallWire, aTallStart, aBottomArcStart);
+  addArc(aTallWire, aBottomArcStart, gp_Pnt(-6, -2, -8), aBottomArcEnd);
+  addLine(aTallWire, aBottomArcEnd, aTopArcStart);
+  addArc(aTallWire, aTopArcStart, gp_Pnt(-6, 2, -8), aTopArcEnd);
+  addLine(aTallWire, aTopArcEnd, aTallEnd);
+  addLine(aTallWire, aTallEnd, aTallStart);
+
+  const gp_Pnt aShortStart(-7, -6.8, -8);
+  const gp_Pnt aShortEnd(-7, 6.8, -8);
+  const gp_Pnt aBottomJoin(-2.4, -6.8, -8);
+  const gp_Pnt aTopJoin(-2.4, 6.8, -8);
+  const gp_Pnt aBottomSide(0, -6, -8);
+  const gp_Pnt aTopSide(0, 6, -8);
+  addLine(aShortWire, aShortStart, aBottomJoin);
+  addArc(aShortWire, aBottomJoin, gp_Pnt(0, -10, -8), aBottomSide);
+  addLine(aShortWire, aBottomSide, gp_Pnt(13, -6, -8));
+  addLine(aShortWire, gp_Pnt(13, -6, -8), gp_Pnt(15, -4, -8));
+  addLine(aShortWire, gp_Pnt(15, -4, -8), gp_Pnt(15, 4, -8));
+  addLine(aShortWire, gp_Pnt(15, 4, -8), gp_Pnt(13, 6, -8));
+  addLine(aShortWire, gp_Pnt(13, 6, -8), aTopSide);
+  addArc(aShortWire, aTopSide, gp_Pnt(0, 10, -8), aTopJoin);
+  addLine(aShortWire, aTopJoin, aShortEnd);
+  addLine(aShortWire, aShortEnd, aShortStart);
+
+  const TopoDS_Shape aTall =
+    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aTallWire.Wire()).Face(), gp_Vec(0, 0, 14))
+      .Shape();
+  const TopoDS_Shape aShort =
+    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aShortWire.Wire()).Face(), gp_Vec(0, 0, 8))
+      .Shape();
+  BRepAlgoAPI_Fuse aFuse(theExtensionFirst ? aShort : aTall, theExtensionFirst ? aTall : aShort);
+  if (!aFuse.IsDone())
+  {
+    return {};
+  }
+  ShapeUpgrade_UnifySameDomain aUnify(aFuse.Shape());
+  aUnify.Build();
+  return aUnify.Shape();
+}
+
+//=================================================================================================
+
+TopoDS_Edge findChamferEndEdge(const TopoDS_Shape& theShape, const double theSide)
+{
+  const gp_Pnt aStart(0, theSide * 6, 0);
+  const gp_Pnt anEnd(-2.4, theSide * 6.8, 0);
+  for (TopExp_Explorer anExp(theShape, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Edge& anEdge = TopoDS::Edge(anExp.Current());
+    if (BRep_Tool::Degenerated(anEdge) || BRepAdaptor_Curve(anEdge).GetType() != GeomAbs_Circle)
+    {
+      continue;
+    }
+    TopoDS_Vertex aFirst, aLast;
+    TopExp::Vertices(anEdge, aFirst, aLast);
+    const gp_Pnt aFirstPoint = BRep_Tool::Pnt(aFirst);
+    const gp_Pnt aLastPoint  = BRep_Tool::Pnt(aLast);
+    const double aTolerance  = Precision::Confusion();
+    if ((aFirstPoint.IsEqual(aStart, aTolerance) && aLastPoint.IsEqual(anEnd, aTolerance))
+        || (aLastPoint.IsEqual(aStart, aTolerance) && aFirstPoint.IsEqual(anEnd, aTolerance)))
+    {
+      return anEdge;
+    }
+  }
+  return {};
+}
+
+//=================================================================================================
+
+double chamferEndVolume(const TopoDS_Shape& theShape)
+{
+  GProp_GProps aProperties;
+  BRepGProp::VolumeProperties(theShape, aProperties);
+  return aProperties.Mass();
+}
+
+//=================================================================================================
+
+void checkChamferEndResult(BRepFilletAPI_MakeChamfer& theChamfer, double& theVolume)
+{
+  theChamfer.Build();
+  ASSERT_TRUE(theChamfer.IsDone());
+  const TopoDS_Shape& aResult = theChamfer.Shape();
+  ASSERT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aSolids;
+  TopExp::MapShapes(aResult, TopAbs_SOLID, aSolids);
+  EXPECT_EQ(aSolids.Extent(), 1);
+
+  BOPAlgo_ArgumentAnalyzer aCheck;
+  aCheck.SetShape1(BRepBuilderAPI_Copy(aResult).Shape());
+  aCheck.SelfInterMode() = true;
+  aCheck.Perform();
+  EXPECT_FALSE(aCheck.HasFaulty());
+  theVolume = chamferEndVolume(aResult);
+}
+} // namespace
+
+//=================================================================================================
+
+TEST(BRepFilletAPI_MakeChamferTest, RoundedEndUsesMatchingEdge)
+{
+  const TopoDS_Shape aShape = makeChamferEndModel(true);
+  ASSERT_FALSE(aShape.IsNull());
+  ASSERT_TRUE(BRepCheck_Analyzer(aShape).IsValid());
+  const TopoDS_Edge anUpper = findChamferEndEdge(aShape, 1);
+  const TopoDS_Edge aLower  = findChamferEndEdge(aShape, -1);
+  ASSERT_FALSE(anUpper.IsNull());
+  ASSERT_FALSE(aLower.IsNull());
+
+  BRepFilletAPI_MakeChamfer anUpperChamfer(aShape);
+  anUpperChamfer.Add(0.4, anUpper);
+  BRepFilletAPI_MakeChamfer aLowerChamfer(aShape);
+  aLowerChamfer.Add(0.4, aLower);
+  double anUpperVolume = 0.0;
+  double aLowerVolume  = 0.0;
+  ASSERT_NO_FATAL_FAILURE(checkChamferEndResult(anUpperChamfer, anUpperVolume));
+  ASSERT_NO_FATAL_FAILURE(checkChamferEndResult(aLowerChamfer, aLowerVolume));
+  EXPECT_LT(anUpperVolume, chamferEndVolume(aShape));
+  // The mirrored cuts remove equal volumes, within the surface approximation error.
+  EXPECT_NEAR(anUpperVolume, aLowerVolume, 1.0e-4);
+}
+
+//=================================================================================================
+
+TEST(BRepFilletAPI_MakeChamferTest, RoundedEndUsesCurrentContour)
+{
+  const TopoDS_Shape aShape = makeChamferEndModel(false);
+  ASSERT_FALSE(aShape.IsNull());
+  ASSERT_TRUE(BRepCheck_Analyzer(aShape).IsValid());
+  const TopoDS_Edge anUpper = findChamferEndEdge(aShape, 1);
+  const TopoDS_Edge aLower  = findChamferEndEdge(aShape, -1);
+  ASSERT_FALSE(anUpper.IsNull());
+  ASSERT_FALSE(aLower.IsNull());
+
+  double aReferenceVolume = 0.0;
+  for (const bool isReversed : {false, true})
+  {
+    SCOPED_TRACE(isReversed);
+    BRepFilletAPI_MakeChamfer aChamfer(aShape);
+    aChamfer.Add(0.4, isReversed ? aLower : anUpper);
+    aChamfer.Add(0.4, isReversed ? anUpper : aLower);
+    ASSERT_EQ(aChamfer.NbContours(), 2);
+    double aVolume = 0.0;
+    ASSERT_NO_FATAL_FAILURE(checkChamferEndResult(aChamfer, aVolume));
+    EXPECT_LT(aVolume, chamferEndVolume(aShape));
+    if (isReversed)
+    {
+      EXPECT_NEAR(aVolume, aReferenceVolume, 1.0e-4);
+    }
+    else
+    {
+      aReferenceVolume = aVolume;
     }
   }
 }
