@@ -715,8 +715,8 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                  const bool                              RecOnS1,
                                  const bool                              RecOnS2,
                                  const math_Vector&                      Soldep,
-                                 ChFi3d_ExtremityKind&                   intf,
-                                 ChFi3d_ExtremityKind&                   intl)
+                                 ChFi3d_ExtremityKind&                   theFirstEndKind,
+                                 ChFi3d_ExtremityKind&                   theLastEndKind)
 
 {
   occ::handle<ChFiDS_ChamfSpine> chsp = occ::down_cast<ChFiDS_ChamfSpine>(Spine);
@@ -751,11 +751,11 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
 
   occ::handle<BRepBlend_Line> lin;
   double                      PFirst = First;
-  if (intf != ChFi3d_ExtremityKind::NotAnEnd)
+  if (theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd)
   {
     First = chsp->FirstParameter(1);
   }
-  if (intl != ChFi3d_ExtremityKind::NotAnEnd)
+  if (theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd)
   {
     Last = chsp->LastParameter(chsp->NbEdges());
   }
@@ -864,7 +864,7 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                           tolapp3d);
 
     bool reverse = (!Forward || Inside);
-    if (intf != ChFi3d_ExtremityKind::NotAnEnd && reverse)
+    if (theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd && reverse)
     {
       bool                      ok  = false;
       const ChFiDS_CommonPoint& cp1 = Data->VertexFirstOnS1();
@@ -872,20 +872,20 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
       {
         TopoDS_Face F1 = S1->Face();
         TopoDS_Face bid;
-        intf = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
-        ok   = intf != ChFi3d_ExtremityKind::NotAnEnd;
+        theFirstEndKind = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                          : ChFi3d_ExtremityKind::SpineEnd;
+        ok              = theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd;
       }
       const ChFiDS_CommonPoint& cp2 = Data->VertexFirstOnS2();
       if (cp2.IsOnArc() && !ok)
       {
         TopoDS_Face F2 = S2->Face();
         TopoDS_Face bid;
-        intf = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
+        theFirstEndKind = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                          : ChFi3d_ExtremityKind::SpineEnd;
       }
     }
-    if (intl != ChFi3d_ExtremityKind::NotAnEnd)
+    if (theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd)
     {
       bool                      ok  = false;
       const ChFiDS_CommonPoint& cp1 = Data->VertexLastOnS1();
@@ -893,17 +893,17 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
       {
         TopoDS_Face F1 = S1->Face();
         TopoDS_Face bid;
-        intl = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
-        ok   = intl != ChFi3d_ExtremityKind::NotAnEnd;
+        theLastEndKind = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                         : ChFi3d_ExtremityKind::SpineEnd;
+        ok             = theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd;
       }
       const ChFiDS_CommonPoint& cp2 = Data->VertexLastOnS2();
       if (cp2.IsOnArc() && !ok)
       {
         TopoDS_Face F2 = S2->Face();
         TopoDS_Face bid;
-        intl = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
+        theLastEndKind = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                         : ChFi3d_ExtremityKind::SpineEnd;
       }
     }
   }
@@ -1030,7 +1030,7 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                           tolapp3d);
 
     bool reverse = (!Forward || Inside);
-    if (intf != ChFi3d_ExtremityKind::NotAnEnd && reverse)
+    if (theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd && reverse)
     {
       bool                      ok  = false;
       const ChFiDS_CommonPoint& cp1 = Data->VertexFirstOnS1();
@@ -1038,20 +1038,20 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
       {
         TopoDS_Face F1 = S1->Face();
         TopoDS_Face bid;
-        intf = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
-        ok   = intf != ChFi3d_ExtremityKind::NotAnEnd;
+        theFirstEndKind = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                          : ChFi3d_ExtremityKind::SpineEnd;
+        ok              = theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd;
       }
       const ChFiDS_CommonPoint& cp2 = Data->VertexFirstOnS2();
       if (cp2.IsOnArc() && !ok)
       {
         TopoDS_Face F2 = S2->Face();
         TopoDS_Face bid;
-        intf = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
+        theFirstEndKind = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                          : ChFi3d_ExtremityKind::SpineEnd;
       }
     }
-    if (intl != ChFi3d_ExtremityKind::NotAnEnd)
+    if (theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd)
     {
       bool                      ok  = false;
       const ChFiDS_CommonPoint& cp1 = Data->VertexLastOnS1();
@@ -1059,17 +1059,17 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
       {
         TopoDS_Face F1 = S1->Face();
         TopoDS_Face bid;
-        intl = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
-        ok   = intl != ChFi3d_ExtremityKind::NotAnEnd;
+        theLastEndKind = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                         : ChFi3d_ExtremityKind::SpineEnd;
+        ok             = theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd;
       }
       const ChFiDS_CommonPoint& cp2 = Data->VertexLastOnS2();
       if (cp2.IsOnArc() && !ok)
       {
         TopoDS_Face F2 = S2->Face();
         TopoDS_Face bid;
-        intl = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
+        theLastEndKind = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                         : ChFi3d_ExtremityKind::SpineEnd;
       }
     }
   }
@@ -1169,7 +1169,7 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                           tolapp3d);
 
     bool reverse = (!Forward || Inside);
-    if (intf != ChFi3d_ExtremityKind::NotAnEnd && reverse)
+    if (theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd && reverse)
     {
       bool                      ok  = false;
       const ChFiDS_CommonPoint& cp1 = Data->VertexFirstOnS1();
@@ -1177,21 +1177,21 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
       {
         TopoDS_Face F1 = S1->Face();
         TopoDS_Face bid;
-        intf = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
-        ok   = intf != ChFi3d_ExtremityKind::NotAnEnd;
+        theFirstEndKind = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                          : ChFi3d_ExtremityKind::SpineEnd;
+        ok              = theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd;
       }
       const ChFiDS_CommonPoint& cp2 = Data->VertexFirstOnS2();
       if (cp2.IsOnArc() && !ok)
       {
         TopoDS_Face F2 = S2->Face();
         TopoDS_Face bid;
-        intf = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
+        theFirstEndKind = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                          : ChFi3d_ExtremityKind::SpineEnd;
       }
     }
 
-    if (intl != ChFi3d_ExtremityKind::NotAnEnd)
+    if (theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd)
     {
       bool                      ok  = false;
       const ChFiDS_CommonPoint& cp1 = Data->VertexLastOnS1();
@@ -1199,17 +1199,17 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
       {
         TopoDS_Face F1 = S1->Face();
         TopoDS_Face bid;
-        intl = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
-        ok   = intl != ChFi3d_ExtremityKind::NotAnEnd;
+        theLastEndKind = SearchFace(Spine, cp1, F1, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                         : ChFi3d_ExtremityKind::SpineEnd;
+        ok             = theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd;
       }
       const ChFiDS_CommonPoint& cp2 = Data->VertexLastOnS2();
       if (cp2.IsOnArc() && !ok)
       {
         TopoDS_Face F2 = S2->Face();
         TopoDS_Face bid;
-        intl = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
-                                               : ChFi3d_ExtremityKind::SpineEnd;
+        theLastEndKind = SearchFace(Spine, cp2, F2, bid) ? ChFi3d_ExtremityKind::NotAnEnd
+                                                         : ChFi3d_ExtremityKind::SpineEnd;
       }
     }
   } // distance and angle
@@ -1630,8 +1630,8 @@ bool ChFi3d_ChBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfD
                                    const bool                                          RecOnS1,
                                    const bool                                          RecOnS2,
                                    const math_Vector&                                  Soldep,
-                                   ChFi3d_ExtremityKind&                               intf,
-                                   ChFi3d_ExtremityKind&                               intl)
+                                   ChFi3d_ExtremityKind& theFirstEndKind,
+                                   ChFi3d_ExtremityKind& theLastEndKind)
 
 {
   occ::handle<ChFiDS_SurfData>   Data = SeqData(1);
@@ -1646,11 +1646,11 @@ bool ChFi3d_ChBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfD
   occ::handle<BRepBlend_Line> lin;
   TopAbs_Orientation          Or     = S1->Face().Orientation();
   double                      PFirst = First;
-  if (intf != ChFi3d_ExtremityKind::NotAnEnd)
+  if (theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd)
   {
     First = chsp->FirstParameter(1);
   }
-  if (intl != ChFi3d_ExtremityKind::NotAnEnd)
+  if (theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd)
   {
     Last = chsp->LastParameter(chsp->NbEdges());
   }
@@ -1695,8 +1695,8 @@ bool ChFi3d_ChBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfD
                        Appro,
                        Forward,
                        Soldep,
-                       intf,
-                       intl,
+                       theFirstEndKind,
+                       theLastEndKind,
                        gd1,
                        gd2,
                        gf1,
@@ -1774,8 +1774,8 @@ bool ChFi3d_ChBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfD
                        Appro,
                        Forward,
                        Soldep,
-                       intf,
-                       intl,
+                       theFirstEndKind,
+                       theLastEndKind,
                        gd1,
                        gd2,
                        gf1,
@@ -1824,8 +1824,8 @@ bool ChFi3d_ChBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfD
                        Appro,
                        Forward,
                        Soldep,
-                       intf,
-                       intl,
+                       theFirstEndKind,
+                       theLastEndKind,
                        gd1,
                        gd2,
                        gf1,
