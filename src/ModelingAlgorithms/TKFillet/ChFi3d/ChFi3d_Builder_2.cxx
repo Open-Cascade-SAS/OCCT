@@ -104,18 +104,18 @@ static inline occ::handle<Geom2d_Curve> getCurveOnSurface(const TopoDS_Edge& the
 //===================================================================
 //   Definition by a plane
 //
-// It is considered that P1 and P2 are points associated to commonpoints compoint1 and
-// compoint2, while E1 and E2 are edges containing P1 and P2.
-// The plane containing three directions D12 T1 T2  ou  D12 represente la direction formee
-// par les points P1 et P2, T1 la tangente de E1 en P1 et T2 la tangente de
-// E2 en P2 is found (if exists).
-// Then fillet HConge is intersected by this plane
+// It is considered that P1 and P2 are points associated to commonpoints thePoint1 and
+// thePoint2, while E1 and E2 are edges containing P1 and P2.
+// The plane containing three directions D12 T1 T2, where D12 is the direction
+// from P1 to P2, T1 the tangent of E1 at P1 and T2 the tangent of
+// E2 at P2, is found (if exists).
+// Then fillet theFillet is intersected by this plane
 // to find associated curve 3d C3d and the curve 2d.
 //
 //====================================================================
-static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
-                                const ChFiDS_CommonPoint&         compoint2,
-                                occ::handle<GeomAdaptor_Surface>& HConge,
+static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         thePoint1,
+                                const ChFiDS_CommonPoint&         thePoint2,
+                                occ::handle<GeomAdaptor_Surface>& theFillet,
                                 const gp_Pnt2d&                   UV1,
                                 const gp_Pnt2d&                   UV2,
                                 const double                      tol3d,
@@ -123,26 +123,26 @@ static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
                                 occ::handle<Geom_Curve>&          C3d,
                                 occ::handle<Geom2d_Curve>&        pcurve,
                                 double&                           tolreached,
-                                double&                           Pardeb,
-                                double&                           Parfin,
+                                double&                           theFirstParam,
+                                double&                           theLastParam,
                                 bool&                             plane)
 {
   // A collapsed section does not define a stable cutting plane.
   // Its boundary is built from the two surface parameters.
-  if (compoint1.Point().IsEqual(compoint2.Point(), tol3d))
+  if (thePoint1.Point().IsEqual(thePoint2.Point(), tol3d))
   {
     plane = false;
     return;
   }
   plane = true;
-  if (compoint1.IsOnArc() && compoint2.IsOnArc())
+  if (thePoint1.IsOnArc() && thePoint2.IsOnArc())
   {
     gp_Pnt            P1, P2;
-    BRepAdaptor_Curve BCurv1(compoint1.Arc());
-    BRepAdaptor_Curve BCurv2(compoint2.Arc());
+    BRepAdaptor_Curve BCurv1(thePoint1.Arc());
+    BRepAdaptor_Curve BCurv2(thePoint2.Arc());
     double            parE1, parE2;
-    parE1 = compoint1.ParameterOnArc();
-    parE2 = compoint2.ParameterOnArc();
+    parE1 = thePoint1.ParameterOnArc();
+    parE2 = thePoint2.ParameterOnArc();
     gp_Vec t1, t2;
     BCurv1.D1(parE1, P1, t1);
     BCurv2.D1(parE2, P2, t2);
@@ -150,16 +150,16 @@ static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
     gp_Dir                  tgt2(t2);
     gp_Vec                  v12(P2.X() - P1.X(), P2.Y() - P1.Y(), P2.Z() - P1.Z());
     gp_Dir                  d12(v12);
-    gp_Dir                  nor  = tgt1.Crossed(d12);
-    occ::handle<Geom_Plane> Plan = new Geom_Plane(P1, nor);
+    gp_Dir                  nor    = tgt1.Crossed(d12);
+    occ::handle<Geom_Plane> aPlane = new Geom_Plane(P1, nor);
     double                  scal;
     scal = std::abs(nor.Dot(tgt2));
     if (scal < 0.01)
     {
-      occ::handle<GeomAdaptor_Surface> HPlan = new GeomAdaptor_Surface(Plan);
+      occ::handle<GeomAdaptor_Surface> aPlaneAdaptor = new GeomAdaptor_Surface(aPlane);
       occ::handle<Geom2d_Curve>        C2dint2;
-      NCollection_Array1<double>       Pdeb(1, 4), Pfin(1, 4);
-      GeomAdaptor_Surface              AS(Plan);
+      NCollection_Array1<double>       aFirstParams(1, 4), aLastParams(1, 4);
+      GeomAdaptor_Surface              AS(aPlane);
       Extrema_ExtPS                    anExtPS(P1,
                             AS,
                             AS.FirstUParameter(),
@@ -171,20 +171,20 @@ static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
                             Extrema_ExtFlag_MIN);
       double                           u1, v1;
       anExtPS.Point(1).Parameter(u1, v1);
-      Pdeb(1) = UV1.X();
-      Pdeb(2) = UV1.Y();
-      Pdeb(3) = u1;
-      Pdeb(4) = v1;
+      aFirstParams(1) = UV1.X();
+      aFirstParams(2) = UV1.Y();
+      aFirstParams(3) = u1;
+      aFirstParams(4) = v1;
       anExtPS.Perform(P2);
       anExtPS.Point(1).Parameter(u1, v1);
-      Pfin(1) = UV2.X();
-      Pfin(2) = UV2.Y();
-      Pfin(3) = u1;
-      Pfin(4) = v1;
-      if (ChFi3d_ComputeCurves(HConge,
-                               HPlan,
-                               Pdeb,
-                               Pfin,
+      aLastParams(1) = UV2.X();
+      aLastParams(2) = UV2.Y();
+      aLastParams(3) = u1;
+      aLastParams(4) = v1;
+      if (ChFi3d_ComputeCurves(theFillet,
+                               aPlaneAdaptor,
+                               aFirstParams,
+                               aLastParams,
                                C3d,
                                pcurve,
                                C2dint2,
@@ -192,8 +192,8 @@ static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
                                tol2d,
                                tolreached))
       {
-        Pardeb = C3d->FirstParameter();
-        Parfin = C3d->LastParameter();
+        theFirstParam = C3d->FirstParameter();
+        theLastParam  = C3d->LastParameter();
       }
       else
       {
@@ -1888,7 +1888,7 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
                                    const double                tol2d)
 {
   occ::handle<ChFiDS_Spine>& sp = Stripe->ChangeSpine();
-  double                     Pardeb, Parfin;
+  double                     aFirstParam, aLastParam;
   occ::handle<Geom_Curve>    C3d;
   double                     tolreached;
   if (sp->IsPeriodic())
@@ -1907,20 +1907,20 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
         DStr.Surface(SDF->Surf()).Surface(),
         C3d,
         Stripe->ChangeFirstPCurve(),
-        Pardeb,
-        Parfin,
+        aFirstParam,
+        aLastParam,
         tol3d,
         tol2d,
         tolreached,
         0);
       TopOpeBRepDS_Curve Crv(C3d, tolreached);
       Stripe->ChangeFirstCurve(DStr.AddCurve(Crv));
-      Stripe->ChangeFirstParameters(Pardeb, Parfin);
+      Stripe->ChangeFirstParameters(aFirstParam, aLastParam);
       Stripe->ChangeIndexFirstPointOnS1(ChFi3d_IndexPointInDS(SDF->VertexFirstOnS1(), DStr));
       Stripe->ChangeIndexFirstPointOnS2(
         sectionEndPointIndex(CV1, CV2, Stripe->IndexFirstPointOnS1(), DStr, tol3d));
       int ICurv = Stripe->FirstCurve();
-      Stripe->ChangeLastParameters(Pardeb, Parfin);
+      Stripe->ChangeLastParameters(aFirstParam, aLastParam);
       Stripe->ChangeLastCurve(ICurv);
       Stripe->ChangeIndexLastPointOnS1(Stripe->IndexFirstPointOnS1());
       Stripe->ChangeIndexLastPointOnS2(Stripe->IndexFirstPointOnS2());
@@ -1933,8 +1933,8 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
         SDL->InterferenceOnS2().PCurveOnSurf()->Value(SDL->InterferenceOnS2().LastParameter()),
         Stripe->ChangeLastPCurve(),
         DStr.Surface(SDL->Surf()).Surface(),
-        Pardeb,
-        Parfin,
+        aFirstParam,
+        aLastParam,
         tol3d,
         tolreached);
       double oldtol = DStr.ChangeCurve(ICurv).Tolerance();
@@ -1976,33 +1976,33 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
     return;
   }
 
-  const occ::handle<ChFiDS_SurfData>& SDdeb = Stripe->SetOfSurfData()->Sequence().First();
+  const occ::handle<ChFiDS_SurfData>& aFirstData = Stripe->SetOfSurfData()->Sequence().First();
 
-  const ChFiDS_CommonPoint& cpdeb1  = SDdeb->VertexFirstOnS1();
-  const ChFiDS_CommonPoint& cpdeb2  = SDdeb->VertexFirstOnS2();
-  bool                      freedeb = sp->FirstStatus() == ChFiDS_FreeBoundary;
-  if (!freedeb && cpdeb1.IsOnArc() && cpdeb2.IsOnArc())
+  const ChFiDS_CommonPoint& aFirstPoint1 = aFirstData->VertexFirstOnS1();
+  const ChFiDS_CommonPoint& aFirstPoint2 = aFirstData->VertexFirstOnS2();
+  bool                      aFirstFree   = sp->FirstStatus() == ChFiDS_FreeBoundary;
+  if (!aFirstFree && aFirstPoint1.IsOnArc() && aFirstPoint2.IsOnArc())
   {
-    freedeb = (IsFree(cpdeb1.Arc(), EFMap) && IsFree(cpdeb2.Arc(), EFMap));
+    aFirstFree = (IsFree(aFirstPoint1.Arc(), EFMap) && IsFree(aFirstPoint2.Arc(), EFMap));
   }
-  if (freedeb)
+  if (aFirstFree)
   {
     sp->SetFirstStatus(ChFiDS_FreeBoundary);
     Bnd_Box b1, b2;
-    if (!cpdeb1.Point().IsEqual(cpdeb2.Point(), 0))
+    if (!aFirstPoint1.Point().IsEqual(aFirstPoint2.Point(), 0))
     {
       bool     plane;
       gp_Pnt2d UV1, UV2;
-      UV1 =
-        SDdeb->InterferenceOnS1().PCurveOnSurf()->Value(SDdeb->InterferenceOnS1().FirstParameter());
-      UV2 =
-        SDdeb->InterferenceOnS2().PCurveOnSurf()->Value(SDdeb->InterferenceOnS2().FirstParameter());
+      UV1 = aFirstData->InterferenceOnS1().PCurveOnSurf()->Value(
+        aFirstData->InterferenceOnS1().FirstParameter());
+      UV2 = aFirstData->InterferenceOnS2().PCurveOnSurf()->Value(
+        aFirstData->InterferenceOnS2().FirstParameter());
       // The intersection of the fillet by a plane is attempted
 
-      occ::handle<GeomAdaptor_Surface> HConge = ChFi3d_BoundSurf(DStr, SDdeb, 1, 2);
-      ChFi3d_CoupeParPlan(cpdeb1,
-                          cpdeb2,
-                          HConge,
+      occ::handle<GeomAdaptor_Surface> aFillet = ChFi3d_BoundSurf(DStr, aFirstData, 1, 2);
+      ChFi3d_CoupeParPlan(aFirstPoint1,
+                          aFirstPoint2,
+                          aFillet,
                           UV1,
                           UV2,
                           tol3d,
@@ -2010,22 +2010,22 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
                           C3d,
                           Stripe->ChangeFirstPCurve(),
                           tolreached,
-                          Pardeb,
-                          Parfin,
+                          aFirstParam,
+                          aLastParam,
                           plane);
       if (!plane)
       {
-        ChFi3d_ComputeArete(cpdeb1,
-                            SDdeb->InterferenceOnS1().PCurveOnSurf()->Value(
-                              SDdeb->InterferenceOnS1().FirstParameter()),
-                            cpdeb2,
-                            SDdeb->InterferenceOnS2().PCurveOnSurf()->Value(
-                              SDdeb->InterferenceOnS2().FirstParameter()),
-                            DStr.Surface(SDdeb->Surf()).Surface(),
+        ChFi3d_ComputeArete(aFirstPoint1,
+                            aFirstData->InterferenceOnS1().PCurveOnSurf()->Value(
+                              aFirstData->InterferenceOnS1().FirstParameter()),
+                            aFirstPoint2,
+                            aFirstData->InterferenceOnS2().PCurveOnSurf()->Value(
+                              aFirstData->InterferenceOnS2().FirstParameter()),
+                            DStr.Surface(aFirstData->Surf()).Surface(),
                             C3d,
                             Stripe->ChangeFirstPCurve(),
-                            Pardeb,
-                            Parfin,
+                            aFirstParam,
+                            aLastParam,
                             tol3d,
                             tol2d,
                             tolreached,
@@ -2033,33 +2033,42 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
       }
       TopOpeBRepDS_Curve Crv(C3d, tolreached);
       Stripe->ChangeFirstCurve(DStr.AddCurve(Crv));
-      Stripe->ChangeFirstParameters(Pardeb, Parfin);
-      Stripe->ChangeIndexFirstPointOnS1(ChFi3d_IndexPointInDS(SDdeb->VertexFirstOnS1(), DStr));
-      Stripe->ChangeIndexFirstPointOnS2(
-        sectionEndPointIndex(cpdeb1, cpdeb2, Stripe->IndexFirstPointOnS1(), DStr, tol3d));
-      if (cpdeb1.IsOnArc())
+      Stripe->ChangeFirstParameters(aFirstParam, aLastParam);
+      Stripe->ChangeIndexFirstPointOnS1(ChFi3d_IndexPointInDS(aFirstData->VertexFirstOnS1(), DStr));
+      Stripe->ChangeIndexFirstPointOnS2(sectionEndPointIndex(aFirstPoint1,
+                                                             aFirstPoint2,
+                                                             Stripe->IndexFirstPointOnS1(),
+                                                             DStr,
+                                                             tol3d));
+      if (aFirstPoint1.IsOnArc())
       {
-        ChFi3d_EnlargeBox(cpdeb1.Arc(), EFMap(cpdeb1.Arc()), cpdeb1.ParameterOnArc(), b1);
+        ChFi3d_EnlargeBox(aFirstPoint1.Arc(),
+                          EFMap(aFirstPoint1.Arc()),
+                          aFirstPoint1.ParameterOnArc(),
+                          b1);
       }
-      if (cpdeb2.IsOnArc())
+      if (aFirstPoint2.IsOnArc())
       {
-        ChFi3d_EnlargeBox(cpdeb2.Arc(), EFMap(cpdeb2.Arc()), cpdeb2.ParameterOnArc(), b2);
+        ChFi3d_EnlargeBox(aFirstPoint2.Arc(),
+                          EFMap(aFirstPoint2.Arc()),
+                          aFirstPoint2.ParameterOnArc(),
+                          b2);
       }
-      ChFi3d_EnlargeBox(DStr, Stripe, SDdeb, b1, b2, true);
-      if (!cpdeb1.IsVertex())
+      ChFi3d_EnlargeBox(DStr, Stripe, aFirstData, b1, b2, true);
+      if (!aFirstPoint1.IsVertex())
       {
         ChFi3d_SetPointTolerance(DStr, b1, Stripe->IndexFirstPointOnS1());
       }
-      if (!cpdeb2.IsVertex())
+      if (!aFirstPoint2.IsVertex())
       {
         ChFi3d_SetPointTolerance(DStr, b2, Stripe->IndexFirstPointOnS2());
       }
     }
     else
     { // Case of a singular extremity
-      if (cpdeb1.IsVertex())
+      if (aFirstPoint1.IsVertex())
       {
-        ChFi3d_SingularExtremity(Stripe, DStr, cpdeb1.Vertex(), tol3d, tol2d);
+        ChFi3d_SingularExtremity(Stripe, DStr, aFirstPoint1.Vertex(), tol3d, tol2d);
       }
 #ifdef CHFI3D_DEB
       else
@@ -2069,32 +2078,32 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
 #endif
     }
   }
-  const occ::handle<ChFiDS_SurfData>& SDfin   = Stripe->SetOfSurfData()->Sequence().Last();
-  const ChFiDS_CommonPoint&           cpfin1  = SDfin->VertexLastOnS1();
-  const ChFiDS_CommonPoint&           cpfin2  = SDfin->VertexLastOnS2();
-  bool                                freefin = sp->LastStatus() == ChFiDS_FreeBoundary;
-  if (!freefin && cpfin1.IsOnArc() && cpfin2.IsOnArc())
+  const occ::handle<ChFiDS_SurfData>& aLastData   = Stripe->SetOfSurfData()->Sequence().Last();
+  const ChFiDS_CommonPoint&           aLastPoint1 = aLastData->VertexLastOnS1();
+  const ChFiDS_CommonPoint&           aLastPoint2 = aLastData->VertexLastOnS2();
+  bool                                aLastFree   = sp->LastStatus() == ChFiDS_FreeBoundary;
+  if (!aLastFree && aLastPoint1.IsOnArc() && aLastPoint2.IsOnArc())
   {
-    freefin = (IsFree(cpfin1.Arc(), EFMap) && IsFree(cpfin2.Arc(), EFMap));
+    aLastFree = (IsFree(aLastPoint1.Arc(), EFMap) && IsFree(aLastPoint2.Arc(), EFMap));
   }
-  if (freefin)
+  if (aLastFree)
   {
     sp->SetLastStatus(ChFiDS_FreeBoundary);
     Bnd_Box b1, b2;
-    if (!cpfin1.Point().IsEqual(cpfin2.Point(), 0))
+    if (!aLastPoint1.Point().IsEqual(aLastPoint2.Point(), 0))
     {
       bool     plane;
       gp_Pnt2d UV1, UV2;
-      UV1 =
-        SDfin->InterferenceOnS1().PCurveOnSurf()->Value(SDfin->InterferenceOnS1().LastParameter());
-      UV2 =
-        SDfin->InterferenceOnS2().PCurveOnSurf()->Value(SDfin->InterferenceOnS2().LastParameter());
+      UV1 = aLastData->InterferenceOnS1().PCurveOnSurf()->Value(
+        aLastData->InterferenceOnS1().LastParameter());
+      UV2 = aLastData->InterferenceOnS2().PCurveOnSurf()->Value(
+        aLastData->InterferenceOnS2().LastParameter());
       // Intersection of the fillet by a plane is attempted
 
-      occ::handle<GeomAdaptor_Surface> HConge = ChFi3d_BoundSurf(DStr, SDfin, 1, 2);
-      ChFi3d_CoupeParPlan(cpfin1,
-                          cpfin2,
-                          HConge,
+      occ::handle<GeomAdaptor_Surface> aFillet = ChFi3d_BoundSurf(DStr, aLastData, 1, 2);
+      ChFi3d_CoupeParPlan(aLastPoint1,
+                          aLastPoint2,
+                          aFillet,
                           UV1,
                           UV2,
                           tol3d,
@@ -2102,22 +2111,22 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
                           C3d,
                           Stripe->ChangeLastPCurve(),
                           tolreached,
-                          Pardeb,
-                          Parfin,
+                          aFirstParam,
+                          aLastParam,
                           plane);
       if (!plane)
       {
-        ChFi3d_ComputeArete(cpfin1,
-                            SDfin->InterferenceOnS1().PCurveOnSurf()->Value(
-                              SDfin->InterferenceOnS1().LastParameter()),
-                            cpfin2,
-                            SDfin->InterferenceOnS2().PCurveOnSurf()->Value(
-                              SDfin->InterferenceOnS2().LastParameter()),
-                            DStr.Surface(SDfin->Surf()).Surface(),
+        ChFi3d_ComputeArete(aLastPoint1,
+                            aLastData->InterferenceOnS1().PCurveOnSurf()->Value(
+                              aLastData->InterferenceOnS1().LastParameter()),
+                            aLastPoint2,
+                            aLastData->InterferenceOnS2().PCurveOnSurf()->Value(
+                              aLastData->InterferenceOnS2().LastParameter()),
+                            DStr.Surface(aLastData->Surf()).Surface(),
                             C3d,
                             Stripe->ChangeLastPCurve(),
-                            Pardeb,
-                            Parfin,
+                            aFirstParam,
+                            aLastParam,
                             tol3d,
                             tol2d,
                             tolreached,
@@ -2125,33 +2134,39 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
       }
       TopOpeBRepDS_Curve Crv(C3d, tolreached);
       Stripe->ChangeLastCurve(DStr.AddCurve(Crv));
-      Stripe->ChangeLastParameters(Pardeb, Parfin);
-      Stripe->ChangeIndexLastPointOnS1(ChFi3d_IndexPointInDS(SDfin->VertexLastOnS1(), DStr));
+      Stripe->ChangeLastParameters(aFirstParam, aLastParam);
+      Stripe->ChangeIndexLastPointOnS1(ChFi3d_IndexPointInDS(aLastData->VertexLastOnS1(), DStr));
       Stripe->ChangeIndexLastPointOnS2(
-        sectionEndPointIndex(cpfin1, cpfin2, Stripe->IndexLastPointOnS1(), DStr, tol3d));
-      if (cpfin1.IsOnArc())
+        sectionEndPointIndex(aLastPoint1, aLastPoint2, Stripe->IndexLastPointOnS1(), DStr, tol3d));
+      if (aLastPoint1.IsOnArc())
       {
-        ChFi3d_EnlargeBox(cpfin1.Arc(), EFMap(cpfin1.Arc()), cpfin1.ParameterOnArc(), b1);
+        ChFi3d_EnlargeBox(aLastPoint1.Arc(),
+                          EFMap(aLastPoint1.Arc()),
+                          aLastPoint1.ParameterOnArc(),
+                          b1);
       }
-      if (cpfin2.IsOnArc())
+      if (aLastPoint2.IsOnArc())
       {
-        ChFi3d_EnlargeBox(cpfin2.Arc(), EFMap(cpfin2.Arc()), cpfin2.ParameterOnArc(), b2);
+        ChFi3d_EnlargeBox(aLastPoint2.Arc(),
+                          EFMap(aLastPoint2.Arc()),
+                          aLastPoint2.ParameterOnArc(),
+                          b2);
       }
-      ChFi3d_EnlargeBox(DStr, Stripe, SDfin, b1, b2, false);
-      if (!cpfin1.IsVertex())
+      ChFi3d_EnlargeBox(DStr, Stripe, aLastData, b1, b2, false);
+      if (!aLastPoint1.IsVertex())
       {
         ChFi3d_SetPointTolerance(DStr, b1, Stripe->IndexLastPointOnS1());
       }
-      if (!cpfin2.IsVertex())
+      if (!aLastPoint2.IsVertex())
       {
         ChFi3d_SetPointTolerance(DStr, b2, Stripe->IndexLastPointOnS2());
       }
     }
     else
     { // Case of the single extremity
-      if (cpfin1.IsVertex())
+      if (aLastPoint1.IsVertex())
       {
-        ChFi3d_SingularExtremity(Stripe, DStr, cpfin1.Vertex(), tol3d, tol2d);
+        ChFi3d_SingularExtremity(Stripe, DStr, aLastPoint1.Vertex(), tol3d, tol2d);
       }
 #ifdef CHFI3D_DEB
       else
