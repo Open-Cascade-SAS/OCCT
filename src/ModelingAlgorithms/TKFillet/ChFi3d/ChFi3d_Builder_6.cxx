@@ -203,23 +203,23 @@ static bool IsObst(const ChFiDS_CommonPoint& CP, const TopoDS_Vertex& Vref, cons
 
 //=================================================================================================
 
-static void CompParam(const Geom2dAdaptor_Curve&       Carc,
-                      const occ::handle<Geom2d_Curve>& Ctg,
-                      double&                          parc,
-                      double&                          ptg,
-                      const double                     prefarc,
-                      const double                     preftg)
+static void CompParam(const Geom2dAdaptor_Curve&       theArc,
+                      const occ::handle<Geom2d_Curve>& theContact,
+                      double&                          theParamOnArc,
+                      double&                          theParamOnContact,
+                      const double                     theArcGuess,
+                      const double                     theContactGuess)
 {
   bool found = false;
   //(1) It is checked if the provided parameters are good
   //    if pcurves have the same parameters as the spine.
-  gp_Pnt2d point   = Carc.Value(prefarc);
-  double   distini = point.Distance(Ctg->Value(preftg));
+  gp_Pnt2d point   = theArc.Value(theArcGuess);
+  double   distini = point.Distance(theContact->Value(theContactGuess));
   if (distini <= Precision::PConfusion())
   {
-    parc  = prefarc;
-    ptg   = preftg;
-    found = true;
+    theParamOnArc     = theArcGuess;
+    theParamOnContact = theContactGuess;
+    found             = true;
   }
   else
   {
@@ -230,8 +230,8 @@ static void CompParam(const Geom2dAdaptor_Curve&       Carc,
     IntRes2d_IntersectionPoint int2d;
     Geom2dInt_GInter           Intersection;
     int                        nbpt, nbseg;
-    Intersection.Perform(Geom2dAdaptor_Curve(Ctg),
-                         Carc,
+    Intersection.Perform(Geom2dAdaptor_Curve(theContact),
+                         theArc,
                          Precision::PIntersection(),
                          Precision::PIntersection());
 
@@ -253,12 +253,12 @@ static void CompParam(const Geom2dAdaptor_Curve&       Carc,
           int2d = Intersection.Point(i);
           p1    = int2d.ParamOnFirst();
           p2    = int2d.ParamOnSecond();
-          if (std::abs(prefarc - p2) < dist)
+          if (std::abs(theArcGuess - p2) < dist)
           {
-            ptg   = p1;
-            parc  = p2;
-            dist  = std::abs(prefarc - p2);
-            found = true;
+            theParamOnContact = p1;
+            theParamOnArc     = p2;
+            dist              = std::abs(theArcGuess - p2);
+            found             = true;
           }
         }
       }
@@ -271,14 +271,14 @@ static void CompParam(const Geom2dAdaptor_Curve&       Carc,
 #ifdef OCCT_DEBUG
     std::cout << "CompParam : failed intersection PC, projection is created." << std::endl;
 #endif
-    parc = prefarc;
-    Geom2dAPI_ProjectPointOnCurve projector(point, Ctg);
+    theParamOnArc = theArcGuess;
+    Geom2dAPI_ProjectPointOnCurve projector(point, theContact);
 
     if (projector.NbPoints() == 0)
     {
       // This happens in some cases when there is a vertex
       // at the end of spine...
-      ptg = preftg;
+      theParamOnContact = theContactGuess;
 #ifdef OCCT_DEBUG
       std::cout << "CompParam : failed proj p2d/c2d, the extremity is taken!" << std::endl;
 #endif
@@ -288,11 +288,11 @@ static void CompParam(const Geom2dAdaptor_Curve&       Carc,
       // It is checked if everything was calculated correctly (EDC402 C2)
       if (projector.LowerDistance() < distini)
       {
-        ptg = projector.LowerDistanceParameter();
+        theParamOnContact = projector.LowerDistanceParameter();
       }
       else
       {
-        ptg = preftg;
+        theParamOnContact = theContactGuess;
       }
     }
   }
@@ -631,10 +631,10 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
                                const occ::handle<Adaptor3d_Surface>& S1,
                                const occ::handle<Adaptor3d_Surface>& S2,
                                const TopAbs_Orientation              Or1,
-                               const bool                            Gd1,
-                               const bool                            Gd2,
-                               const bool                            Gf1,
-                               const bool                            Gf2,
+                               const bool                            theKeepFirst1,
+                               const bool                            theKeepFirst2,
+                               const bool                            theKeepLast1,
+                               const bool                            theKeepLast2,
                                const bool                            Reversed)
 {
   // Small control tools.
@@ -652,12 +652,12 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
 
   TopOpeBRepDS_DataStructure& DStr = myDS->ChangeDS();
   // By default parametric space is created using a square surface
-  // to be able to parameterize in U by # R*teta // a revoir lbo 29/08/97
-  const NCollection_Array1<double>& ku   = approx.SurfUKnots();
-  const NCollection_Array1<double>& kv   = approx.SurfVKnots();
-  double                            larg = (kv(kv.Upper()) - kv(kv.Lower()));
-  NCollection_Array1<double>&       kku  = *((NCollection_Array1<double>*)((void*)&ku));
-  BSplCLib::Reparametrize(0., larg, kku);
+  // to be able to parameterize in U by # R*teta // to be reviewed, lbo 29/08/97
+  const NCollection_Array1<double>& ku       = approx.SurfUKnots();
+  const NCollection_Array1<double>& kv       = approx.SurfVKnots();
+  double                            aVLength = (kv(kv.Upper()) - kv(kv.Lower()));
+  NCollection_Array1<double>&       kku      = *((NCollection_Array1<double>*)((void*)&ku));
+  BSplCLib::Reparametrize(0., aVLength, kku);
   occ::handle<Geom_BSplineSurface> Surf = new Geom_BSplineSurface(approx.SurfPoles(),
                                                                   approx.SurfWeights(),
                                                                   kku,
@@ -721,7 +721,7 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
 
   Data->ChangeSurf(DStr.AddSurface(TopOpeBRepDS_Surface(Surf, tolget3d)));
 
-  double UFirst, ULast, VFirst, VLast, pppdeb, pppfin;
+  double UFirst, ULast, VFirst, VLast, aFirstParam, aLastParam;
   Surf->Bounds(UFirst, ULast, VFirst, VLast);
   BRepAdaptor_Curve2d              brc;
   BRepAdaptor_Curve                CArc;
@@ -764,42 +764,42 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
   }
   int Index1OfCurve = DStr.AddCurve(TopOpeBRepDS_Curve(Crv3d1, tolC1));
 
-  double uarc, utg;
-  if (Gd1)
+  double aParamOnArc, aParamOnContact;
+  if (theKeepFirst1)
   {
     TopoDS_Face forwfac = BS1->Face();
     forwfac.Orientation(TopAbs_FORWARD);
     brc.Initialize(Data->VertexFirstOnS1().Arc(), forwfac);
     ChFiDS_CommonPoint& V = Data->ChangeVertexFirstOnS1();
     CArc.Initialize(V.Arc());
-    CompParam(brc, PCurveOnFace, uarc, utg, V.ParameterOnArc(), V.Parameter());
-    tolcheck = CArc.Value(uarc).Distance(V.Point());
-    V.SetArc(tolC1 + tolcheck, V.Arc(), uarc, V.TransitionOnArc());
-    pppdeb = utg;
+    CompParam(brc, PCurveOnFace, aParamOnArc, aParamOnContact, V.ParameterOnArc(), V.Parameter());
+    tolcheck = CArc.Value(aParamOnArc).Distance(V.Point());
+    V.SetArc(tolC1 + tolcheck, V.Arc(), aParamOnArc, V.TransitionOnArc());
+    aFirstParam = aParamOnContact;
   }
   else
   {
-    pppdeb = VFirst;
+    aFirstParam = VFirst;
   }
-  if (Gf1)
+  if (theKeepLast1)
   {
     TopoDS_Face forwfac = BS1->Face();
     forwfac.Orientation(TopAbs_FORWARD);
     ChFiDS_CommonPoint& V = Data->ChangeVertexLastOnS1();
     brc.Initialize(V.Arc(), forwfac);
     CArc.Initialize(V.Arc());
-    CompParam(brc, PCurveOnFace, uarc, utg, V.ParameterOnArc(), V.Parameter());
-    tolcheck = CArc.Value(uarc).Distance(V.Point());
-    V.SetArc(tolC1 + tolcheck, V.Arc(), uarc, V.TransitionOnArc());
-    pppfin = utg;
+    CompParam(brc, PCurveOnFace, aParamOnArc, aParamOnContact, V.ParameterOnArc(), V.Parameter());
+    tolcheck = CArc.Value(aParamOnArc).Distance(V.Point());
+    V.SetArc(tolC1 + tolcheck, V.Arc(), aParamOnArc, V.TransitionOnArc());
+    aLastParam = aParamOnContact;
   }
   else
   {
-    pppfin = VLast;
+    aLastParam = VLast;
   }
   ChFiDS_FaceInterference& Fint1 = Data->ChangeInterferenceOnS1();
-  Fint1.SetFirstParameter(pppdeb);
-  Fint1.SetLastParameter(pppfin);
+  Fint1.SetFirstParameter(aFirstParam);
+  Fint1.SetLastParameter(aLastParam);
   TopAbs_Orientation TraOn1;
   if (Reversed)
   {
@@ -833,41 +833,41 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
     }
   }
   int Index2OfCurve = DStr.AddCurve(TopOpeBRepDS_Curve(Crv3d2, tolC2));
-  if (Gd2)
+  if (theKeepFirst2)
   {
     TopoDS_Face forwfac = BS2->Face();
     forwfac.Orientation(TopAbs_FORWARD);
     brc.Initialize(Data->VertexFirstOnS2().Arc(), forwfac);
     ChFiDS_CommonPoint& V = Data->ChangeVertexFirstOnS2();
     CArc.Initialize(V.Arc());
-    CompParam(brc, PCurveOnFace, uarc, utg, V.ParameterOnArc(), V.Parameter());
-    tolcheck = CArc.Value(uarc).Distance(V.Point());
-    V.SetArc(tolC2 + tolcheck, V.Arc(), uarc, V.TransitionOnArc());
-    pppdeb = utg;
+    CompParam(brc, PCurveOnFace, aParamOnArc, aParamOnContact, V.ParameterOnArc(), V.Parameter());
+    tolcheck = CArc.Value(aParamOnArc).Distance(V.Point());
+    V.SetArc(tolC2 + tolcheck, V.Arc(), aParamOnArc, V.TransitionOnArc());
+    aFirstParam = aParamOnContact;
   }
   else
   {
-    pppdeb = VFirst;
+    aFirstParam = VFirst;
   }
-  if (Gf2)
+  if (theKeepLast2)
   {
     TopoDS_Face forwfac = BS2->Face();
     forwfac.Orientation(TopAbs_FORWARD);
     brc.Initialize(Data->VertexLastOnS2().Arc(), forwfac);
     ChFiDS_CommonPoint& V = Data->ChangeVertexLastOnS2();
     CArc.Initialize(V.Arc());
-    CompParam(brc, PCurveOnFace, uarc, utg, V.ParameterOnArc(), V.Parameter());
-    tolcheck = CArc.Value(uarc).Distance(V.Point());
-    V.SetArc(tolC2 + tolcheck, V.Arc(), uarc, V.TransitionOnArc());
-    pppfin = utg;
+    CompParam(brc, PCurveOnFace, aParamOnArc, aParamOnContact, V.ParameterOnArc(), V.Parameter());
+    tolcheck = CArc.Value(aParamOnArc).Distance(V.Point());
+    V.SetArc(tolC2 + tolcheck, V.Arc(), aParamOnArc, V.TransitionOnArc());
+    aLastParam = aParamOnContact;
   }
   else
   {
-    pppfin = VLast;
+    aLastParam = VLast;
   }
   ChFiDS_FaceInterference& Fint2 = Data->ChangeInterferenceOnS2();
-  Fint2.SetFirstParameter(pppdeb);
-  Fint2.SetLastParameter(pppfin);
+  Fint2.SetFirstParameter(aFirstParam);
+  Fint2.SetLastParameter(aLastParam);
   if (!S2.IsNull())
   {
     TopAbs_Orientation TraOn2;
@@ -883,8 +883,8 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
   }
   else
   {
-    occ::handle<Geom2d_Curve> bidpc;
-    Fint2.SetInterference(Index2OfCurve, TopAbs_FORWARD, bidpc, PCurveOnSurf);
+    occ::handle<Geom2d_Curve> aNoPCurve;
+    Fint2.SetInterference(Index2OfCurve, TopAbs_FORWARD, aNoPCurve, PCurveOnSurf);
   }
 
   // the orientation of the fillet in relation to the faces is evaluated,
@@ -951,7 +951,7 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
   }
   //  Modified by skv - Wed Jun  9 17:16:26 2004 OCC5898 End
 
-  if (!Gd1 && !S1.IsNull())
+  if (!theKeepFirst1 && !S1.IsNull())
   {
     ChFi3d_FilCommonPoint(lin->StartPointOnFirst(),
                           lin->TransitionOnS1(),
@@ -959,7 +959,7 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
                           Data->ChangeVertex(true, ion1),
                           tolC1);
   }
-  if (!Gf1 && !S1.IsNull())
+  if (!theKeepLast1 && !S1.IsNull())
   {
     ChFi3d_FilCommonPoint(lin->EndPointOnFirst(),
                           lin->TransitionOnS1(),
@@ -967,7 +967,7 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
                           Data->ChangeVertex(false, ion1),
                           tolC1);
   }
-  if (!Gd2 && !S2.IsNull())
+  if (!theKeepFirst2 && !S2.IsNull())
   {
     ChFi3d_FilCommonPoint(lin->StartPointOnSecond(),
                           lin->TransitionOnS2(),
@@ -975,7 +975,7 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
                           Data->ChangeVertex(true, ion2),
                           tolC2);
   }
-  if (!Gf2 && !S2.IsNull())
+  if (!theKeepLast2 && !S2.IsNull())
   {
     ChFi3d_FilCommonPoint(lin->EndPointOnSecond(),
                           lin->TransitionOnS2(),
@@ -1003,24 +1003,24 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                  const occ::handle<Adaptor3d_Surface>&   S2,
                                  const occ::handle<Adaptor2d_Curve2d>&   PC2,
                                  const occ::handle<Adaptor3d_TopolTool>& I2,
-                                 bool&                                   Decroch,
+                                 bool&                                   theDetached,
                                  Blend_SurfRstFunction&                  Func,
                                  Blend_FuncInv&                          FInv,
                                  Blend_SurfPointFuncInv&                 FInvP,
                                  Blend_SurfCurvFuncInv&                  FInvC,
                                  const double                            PFirst,
                                  const double                            MaxStep,
-                                 const double                            Fleche,
+                                 const double                            theDeflection,
                                  const double                            TolGuide,
                                  double&                                 First,
                                  double&                                 Last,
-                                 const math_Vector&                      Soldep,
+                                 const math_Vector&                      theStartSol,
                                  const bool                              Inside,
                                  const bool                              Appro,
                                  const bool                              Forward,
-                                 const bool                              RecP,
-                                 const bool                              RecS,
-                                 const bool                              RecRst)
+                                 const bool                              theReframeOnPoint,
+                                 const bool                              theReframeOnSurf,
+                                 const bool                              theReframeOnRst)
 {
   BRepBlend_SurfRstLineBuilder TheWalk(S1, I1, S2, PC2, I2);
 
@@ -1035,7 +1035,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   {
     Target = SpFirst;
   }
-  double Targetsov = Target;
+  double aSavedTarget = Target;
 
   double MS      = MaxStep;
   int    again   = 0;
@@ -1044,7 +1044,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   // the initial solution is reframed if necessary.
   math_Vector ParSol(1, 3);
   double      NewFirst = PFirst;
-  if (RecP || RecS || RecRst)
+  if (theReframeOnPoint || theReframeOnSurf || theReframeOnRst)
   {
     if (!TheWalk.PerformFirstSection(Func,
                                      FInv,
@@ -1052,13 +1052,13 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                      FInvC,
                                      PFirst,
                                      Target,
-                                     Soldep,
+                                     theStartSol,
                                      tolapp3d,
                                      tolapp2d,
                                      TolGuide,
-                                     RecRst,
-                                     RecP,
-                                     RecS,
+                                     theReframeOnRst,
+                                     theReframeOnPoint,
+                                     theReframeOnSurf,
                                      NewFirst,
                                      ParSol))
     {
@@ -1070,7 +1070,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   }
   else
   {
-    ParSol = Soldep;
+    ParSol = theStartSol;
   }
 
   while (again < 2)
@@ -1086,7 +1086,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                     tolapp2d,
                     TolGuide,
                     ParSol,
-                    Fleche,
+                    theDeflection,
                     Appro);
 
     if (!TheWalk.IsDone())
@@ -1116,7 +1116,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
       std::cout << "one point of the path MS/50 is attempted." << std::endl;
 #endif
       MS     = MS / 50.;
-      Target = Targetsov;
+      Target = aSavedTarget;
     }
     else if (Nbpnt <= nbptmin && again == 0)
     {
@@ -1129,7 +1129,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
       MS        = (u2 - u1) / (nbptmin + 1.0);
       //      std::cout << " MS : " << MS << " u1 : " << u1 << " u2 : " << u2 << " nbptmin : " <<
       //      nbptmin << std::endl;
-      Target = Targetsov;
+      Target = aSavedTarget;
     }
     else if (Nbpnt <= nbptmin)
     {
@@ -1145,11 +1145,11 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   }
   if (Forward)
   {
-    Decroch = TheWalk.DecrochEnd();
+    theDetached = TheWalk.DecrochEnd();
   }
   else
   {
-    Decroch = TheWalk.DecrochStart();
+    theDetached = TheWalk.DecrochStart();
   }
   Last  = Lin->Point(Nbpnt).Parameter();
   First = Lin->Point(1).Parameter();
@@ -1167,11 +1167,11 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                  const occ::handle<Adaptor3d_Surface>&   S1,
                                  const occ::handle<Adaptor2d_Curve2d>&   PC1,
                                  const occ::handle<Adaptor3d_TopolTool>& I1,
-                                 bool&                                   Decroch1,
+                                 bool&                                   theDetached1,
                                  const occ::handle<Adaptor3d_Surface>&   S2,
                                  const occ::handle<Adaptor2d_Curve2d>&   PC2,
                                  const occ::handle<Adaptor3d_TopolTool>& I2,
-                                 bool&                                   Decroch2,
+                                 bool&                                   theDetached2,
                                  Blend_RstRstFunction&                   Func,
                                  Blend_SurfCurvFuncInv&                  FInv1,
                                  Blend_CurvPointFuncInv&                 FInvP1,
@@ -1179,18 +1179,18 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                  Blend_CurvPointFuncInv&                 FInvP2,
                                  const double                            PFirst,
                                  const double                            MaxStep,
-                                 const double                            Fleche,
+                                 const double                            theDeflection,
                                  const double                            TolGuide,
                                  double&                                 First,
                                  double&                                 Last,
-                                 const math_Vector&                      Soldep,
+                                 const math_Vector&                      theStartSol,
                                  const bool                              Inside,
                                  const bool                              Appro,
                                  const bool                              Forward,
-                                 const bool                              RecP1,
-                                 const bool                              RecRst1,
-                                 const bool                              RecP2,
-                                 const bool                              RecRst2)
+                                 const bool                              theReframeOnPoint1,
+                                 const bool                              theReframeOnRst1,
+                                 const bool                              theReframeOnPoint2,
+                                 const bool                              theReframeOnRst2)
 {
   BRepBlend_RstRstLineBuilder TheWalk(S1, PC1, I1, S2, PC2, I2);
 
@@ -1205,7 +1205,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   {
     Target = SpFirst;
   }
-  double Targetsov = Target;
+  double aSavedTarget = Target;
 
   double MS      = MaxStep;
   int    again   = 0;
@@ -1214,7 +1214,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   // the initial solution is reframed if necessary.
   math_Vector ParSol(1, 2);
   double      NewFirst = PFirst;
-  if (RecP1 || RecRst1 || RecP2 || RecRst2)
+  if (theReframeOnPoint1 || theReframeOnRst1 || theReframeOnPoint2 || theReframeOnRst2)
   {
     if (!TheWalk.PerformFirstSection(Func,
                                      FInv1,
@@ -1223,13 +1223,13 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                      FInvP2,
                                      PFirst,
                                      Target,
-                                     Soldep,
+                                     theStartSol,
                                      tolapp3d,
                                      TolGuide,
-                                     RecRst1,
-                                     RecP1,
-                                     RecRst2,
-                                     RecP2,
+                                     theReframeOnRst1,
+                                     theReframeOnPoint1,
+                                     theReframeOnRst2,
+                                     theReframeOnPoint2,
                                      NewFirst,
                                      ParSol))
     {
@@ -1241,7 +1241,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   }
   else
   {
-    ParSol = Soldep;
+    ParSol = theStartSol;
   }
 
   while (again < 2)
@@ -1257,7 +1257,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                     tolapp3d,
                     TolGuide,
                     ParSol,
-                    Fleche,
+                    theDeflection,
                     Appro);
 
     if (!TheWalk.IsDone())
@@ -1287,7 +1287,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
       std::cout << "one point of path MS/50 is attempted." << std::endl;
 #endif
       MS     = MS / 50.;
-      Target = Targetsov;
+      Target = aSavedTarget;
     }
     else if (Nbpnt <= nbptmin && again == 0)
     {
@@ -1298,7 +1298,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
       double u1 = Lin->Point(1).Parameter();
       double u2 = Lin->Point(Nbpnt).Parameter();
       MS        = (u2 - u1) / (nbptmin + 1);
-      Target    = Targetsov;
+      Target    = aSavedTarget;
     }
     else if (Nbpnt <= nbptmin)
     {
@@ -1314,13 +1314,13 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   }
   if (Forward)
   {
-    Decroch1 = TheWalk.Decroch1End();
-    Decroch2 = TheWalk.Decroch2End();
+    theDetached1 = TheWalk.Decroch1End();
+    theDetached2 = TheWalk.Decroch2End();
   }
   else
   {
-    Decroch1 = TheWalk.Decroch1Start();
-    Decroch2 = TheWalk.Decroch2Start();
+    theDetached1 = TheWalk.Decroch1Start();
+    theDetached2 = TheWalk.Decroch2Start();
   }
   Last  = Lin->Point(Nbpnt).Parameter();
   First = Lin->Point(1).Parameter();
@@ -1672,22 +1672,22 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                  Blend_FuncInv&                          FInv,
                                  const double                            PFirst,
                                  const double                            MaxStep,
-                                 const double                            Fleche,
+                                 const double                            theDeflection,
                                  const double                            tolguide,
                                  double&                                 First,
                                  double&                                 Last,
                                  const bool                              Inside,
                                  const bool                              Appro,
                                  const bool                              Forward,
-                                 const math_Vector&                      Soldep,
+                                 const math_Vector&                      theStartSol,
                                  int&                                    intf,
                                  int&                                    intl,
-                                 bool&                                   Gd1,
-                                 bool&                                   Gd2,
-                                 bool&                                   Gf1,
-                                 bool&                                   Gf2,
-                                 const bool                              RecOnS1,
-                                 const bool                              RecOnS2)
+                                 bool&                                   theKeepFirst1,
+                                 bool&                                   theKeepFirst2,
+                                 bool&                                   theKeepLast1,
+                                 bool&                                   theKeepLast2,
+                                 const bool                              theReframeOnS1,
+                                 const bool                              theReframeOnS2)
 {
   // Get offset guide if exists
   occ::handle<ChFiDS_ElSpine> OffsetHGuide;
@@ -1730,9 +1730,9 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
 
   BRepBlend_Walking TheWalk(S1, S2, I1, I2, HGuide);
 
-  // Start of removal, 2D path controls
-  // that qui s'accomodent mal des surfaces a parametrages non homogenes
-  // en u et en v are extinguished.
+  // The 2D path controls, which cope badly with surfaces whose
+  // parametrization is not homogeneous in u and in v, are turned
+  // off from the start
   TheWalk.Check2d(false);
 
   double MS = MaxStep;
@@ -1807,17 +1807,17 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   //**********************************************//
   math_Vector ParSol(1, 4);
   double      NewFirst = PFirst;
-  if (RecOnS1 || RecOnS2)
+  if (theReframeOnS1 || theReframeOnS2)
   {
     if (!TheWalk.PerformFirstSection(Func,
                                      FInv,
                                      PFirst,
                                      Target,
-                                     Soldep,
+                                     theStartSol,
                                      tolapp3d,
                                      TolGuide,
-                                     RecOnS1,
-                                     RecOnS2,
+                                     theReframeOnS1,
+                                     theReframeOnS2,
                                      NewFirst,
                                      ParSol))
     {
@@ -1829,15 +1829,15 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   }
   else
   {
-    ParSol = Soldep;
+    ParSol = theStartSol;
   }
 
   // First the valid part is calculate, without caring for the extensions.
   //******************************************************************//
-  int         again      = 0;
-  bool        tchernobyl = false;
-  double      u1sov = 0., u2sov = 0.;
-  TopoDS_Face bif;
+  int         again          = 0;
+  bool        aChecksRelaxed = false;
+  double      aSavedFirst = 0., aSavedLast = 0.;
+  TopoDS_Face aNextFace;
   // Max step is relevant, but too great, the vector is required to detect
   // the twists.
   if ((std::abs(Last - First) <= MS * 5.)
@@ -1860,7 +1860,8 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
         TolGuide = MS / 5;
       }
     }
-    TheWalk.Perform(Func, FInv, NewFirst, Target, MS, tolapp3d, TolGuide, ParSol, Fleche, Appro);
+    TheWalk
+      .Perform(Func, FInv, NewFirst, Target, MS, tolapp3d, TolGuide, ParSol, theDeflection, Appro);
     if (!TheWalk.IsDone())
     {
 #ifdef OCCT_DEBUG
@@ -1910,33 +1911,33 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
     double fpointpar = Lin->Point(1).Parameter();
     double lpointpar = Lin->Point(Nbpnt).Parameter();
 
-    double factor = 1. / (nbptmin + 1);
-    bool   okdeb  = (Forward && !Inside);
-    bool   okfin  = (!Forward && !Inside);
-    if (!okdeb)
+    double factor        = 1. / (nbptmin + 1);
+    bool   aFirstReached = (Forward && !Inside);
+    bool   aLastReached  = (!Forward && !Inside);
+    if (!aFirstReached)
     {
-      int narc1 = Lin->StartPointOnFirst().NbPointOnRst();
-      int narc2 = Lin->StartPointOnSecond().NbPointOnRst();
-      okdeb     = (narc1 > 0 || narc2 > 0 || (fpointpar - First) < 10 * TolGuide);
+      int narc1     = Lin->StartPointOnFirst().NbPointOnRst();
+      int narc2     = Lin->StartPointOnSecond().NbPointOnRst();
+      aFirstReached = (narc1 > 0 || narc2 > 0 || (fpointpar - First) < 10 * TolGuide);
     }
-    if (!okfin)
+    if (!aLastReached)
     {
-      int narc1 = Lin->EndPointOnFirst().NbPointOnRst();
-      int narc2 = Lin->EndPointOnSecond().NbPointOnRst();
-      okfin     = (narc1 > 0 || narc2 > 0 || (Last - lpointpar) < 10 * TolGuide);
+      int narc1    = Lin->EndPointOnFirst().NbPointOnRst();
+      int narc2    = Lin->EndPointOnSecond().NbPointOnRst();
+      aLastReached = (narc1 > 0 || narc2 > 0 || (Last - lpointpar) < 10 * TolGuide);
     }
-    if (!okdeb || !okfin || Nbpnt == 1)
+    if (!aFirstReached || !aLastReached || Nbpnt == 1)
     {
       // It drags, the controls are extended, it is  expected to evaluate a
       // satisfactory maximum step. If it already done, quit.
-      if (tchernobyl)
+      if (aChecksRelaxed)
       {
 #ifdef OCCT_DEBUG
         std::cout << "If it drags without control, quit." << std::endl;
 #endif
         return false;
       }
-      tchernobyl = true;
+      aChecksRelaxed = true;
       TheWalk.Check(false);
       if (Nbpnt == 1)
       {
@@ -1961,13 +1962,14 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
 #ifdef OCCT_DEBUG
         std::cout << "Number of points is too small, the step is reduced" << std::endl;
 #endif
-        u1sov = fpointpar;
-        u2sov = lpointpar;
-        MS    = (lpointpar - fpointpar) * factor;
+        aSavedFirst = fpointpar;
+        aSavedLast  = lpointpar;
+        MS          = (lpointpar - fpointpar) * factor;
       }
       else if (again == 1)
       {
-        if (std::abs(fpointpar - u1sov) >= TolGuide || std::abs(lpointpar - u2sov) >= TolGuide)
+        if (std::abs(fpointpar - aSavedFirst) >= TolGuide
+            || std::abs(lpointpar - aSavedLast) >= TolGuide)
         {
 #ifdef OCCT_DEBUG
           std::cout << "Number of points is still too small, the step is reduced" << std::endl;
@@ -2010,22 +2012,22 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   // The extensions are targeted.
   //*****************************//
 
-  Gd1 = Gd2 = Gf1 = Gf2 = false;
+  theKeepFirst1 = theKeepFirst2 = theKeepLast1 = theKeepLast2 = false;
 
-  bool unseulsuffitdeb = (intf >= 2);
-  bool unseulsuffitfin = (intl >= 2);
-  bool noproldeb       = (intf >= 3);
-  bool noprolfin       = (intl >= 3);
+  bool aOneContactEndsFirst = (intf >= 2);
+  bool aOneContactEndsLast  = (intl >= 2);
+  bool aNoContinueFirst     = (intf >= 3);
+  bool aNoContinueLast      = (intl >= 3);
 
-  double Rab = 0.03 * (SpLast - SpFirst);
+  double aMargin = 0.03 * (SpLast - SpFirst);
 
-  bool debarc1 = false, debarc2 = false;
-  bool debcas1 = false, debcas2 = false;
-  bool debobst1 = false, debobst2 = false;
+  bool aFirstOnArc1 = false, aFirstOnArc2 = false;
+  bool aFirstDeadEnd1 = false, aFirstDeadEnd2 = false;
+  bool aFirstObstacle1 = false, aFirstObstacle2 = false;
 
-  bool finarc1 = false, finarc2 = false;
-  bool fincas1 = false, fincas2 = false;
-  bool finobst1 = false, finobst2 = false;
+  bool aLastOnArc1 = false, aLastOnArc2 = false;
+  bool aLastDeadEnd1 = false, aLastDeadEnd2 = false;
+  bool aLastObstacle1 = false, aLastObstacle2 = false;
 
   int narc1, narc2;
 
@@ -2041,20 +2043,20 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                             true,
                             Data->ChangeVertexFirstOnS1(),
                             tolapp3d);
-      debarc1 = true;
-      if (!SearchFace(Spine, Data->VertexFirstOnS1(), F1, bif))
+      aFirstOnArc1 = true;
+      if (!SearchFace(Spine, Data->VertexFirstOnS1(), F1, aNextFace))
       {
         // It is checked if there is not an obstacle.
-        debcas1 = true;
+        aFirstDeadEnd1 = true;
         if (!Spine.IsNull())
         {
           if (Spine->IsPeriodic())
           {
-            debobst1 = true;
+            aFirstObstacle1 = true;
           }
           else
           {
-            debobst1 = IsObst(Data->VertexFirstOnS1(), Spine->FirstVertex(), myVEMap);
+            aFirstObstacle1 = IsObst(Data->VertexFirstOnS1(), Spine->FirstVertex(), myVEMap);
           }
         }
       }
@@ -2066,42 +2068,42 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                             true,
                             Data->ChangeVertexFirstOnS2(),
                             tolapp3d);
-      debarc2 = true;
-      if (!SearchFace(Spine, Data->VertexFirstOnS2(), F2, bif))
+      aFirstOnArc2 = true;
+      if (!SearchFace(Spine, Data->VertexFirstOnS2(), F2, aNextFace))
       {
         // It is checked if it is not an obstacle.
-        debcas2 = true;
+        aFirstDeadEnd2 = true;
         if (!Spine.IsNull())
         {
           if (Spine->IsPeriodic())
           {
-            debobst2 = true;
+            aFirstObstacle2 = true;
           }
           else
           {
-            debobst2 = IsObst(Data->VertexFirstOnS2(), Spine->FirstVertex(), myVEMap);
+            aFirstObstacle2 = IsObst(Data->VertexFirstOnS2(), Spine->FirstVertex(), myVEMap);
           }
         }
       }
     }
-    bool oncontinue = !noproldeb && (narc1 != 0 || narc2 != 0);
-    if (debobst1 || debobst2)
+    bool aContinue = !aNoContinueFirst && (narc1 != 0 || narc2 != 0);
+    if (aFirstObstacle1 || aFirstObstacle2)
     {
-      oncontinue = false;
+      aContinue = false;
     }
-    else if (debcas1 && debcas2)
+    else if (aFirstDeadEnd1 && aFirstDeadEnd2)
     {
-      oncontinue = false;
+      aContinue = false;
     }
-    else if ((!debcas1 && debarc1) || (!debcas2 && debarc2))
+    else if ((!aFirstDeadEnd1 && aFirstOnArc1) || (!aFirstDeadEnd2 && aFirstOnArc2))
     {
-      oncontinue = false;
+      aContinue = false;
     }
 
-    if (oncontinue)
+    if (aContinue)
     {
-      TheWalk.ClassificationOnS1(!debarc1);
-      TheWalk.ClassificationOnS2(!debarc2);
+      TheWalk.ClassificationOnS1(!aFirstOnArc1);
+      TheWalk.ClassificationOnS2(!aFirstOnArc2);
       TheWalk.Check2d(true); // It should be strict (PMN)
       TheWalk.Continu(Func, FInv, Target);
       TheWalk.ClassificationOnS1(true);
@@ -2110,7 +2112,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
       narc1 = Lin->StartPointOnFirst().NbPointOnRst();
       narc2 = Lin->StartPointOnSecond().NbPointOnRst();
       //  modified by eap Fri Feb  8 11:43:48 2002 ___BEGIN___
-      if (!debarc1)
+      if (!aFirstOnArc1)
       {
         if (narc1 == 0)
         {
@@ -2123,24 +2125,24 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                 true,
                                 Data->ChangeVertexFirstOnS1(),
                                 tolapp3d);
-          debarc1 = true;
-          if (!SearchFace(Spine, Data->VertexFirstOnS1(), F1, bif))
+          aFirstOnArc1 = true;
+          if (!SearchFace(Spine, Data->VertexFirstOnS1(), F1, aNextFace))
           {
             // It is checked if it is not an obstacle.
-            debcas1 = true;
+            aFirstDeadEnd1 = true;
             // 	    if(!Spine.IsNull()) {
             // 	      if(Spine->IsPeriodic()){
-            // 	        debobst1 = 1;
+            // 	        aFirstObstacle1 = 1;
             // 	      }
             // 	      else{
-            // 		debobst1 = IsObst(Data->VertexFirstOnS1(),
+            // 		aFirstObstacle1 = IsObst(Data->VertexFirstOnS1(),
             // 				  Spine->FirstVertex(),myVEMap);
             // 	      }
             // 	    }
           }
         }
       }
-      if (!debarc2)
+      if (!aFirstOnArc2)
       {
         if (narc2 == 0)
         {
@@ -2153,17 +2155,17 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                 true,
                                 Data->ChangeVertexFirstOnS2(),
                                 tolapp3d);
-          debarc2 = true;
-          if (!SearchFace(Spine, Data->VertexFirstOnS2(), F2, bif))
+          aFirstOnArc2 = true;
+          if (!SearchFace(Spine, Data->VertexFirstOnS2(), F2, aNextFace))
           {
             // It is checked if it is not an obstacle.
-            debcas2 = true;
+            aFirstDeadEnd2 = true;
             //             if(!Spine.IsNull()){
             //               if(Spine->IsPeriodic()){
-            //                 debobst2 = 1;
+            //                 aFirstObstacle2 = 1;
             //               }
             //               else{
-            //                 debobst2 = IsObst(Data->VertexFirstOnS2(),
+            //                 aFirstObstacle2 = IsObst(Data->VertexFirstOnS2(),
             //                                   Spine->FirstVertex(),myVEMap);
             //               }
             //             }
@@ -2175,8 +2177,9 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
         // if we leave backwContinueFailed as is, we will stop in this direction
         // but we are to continue if there are no more faces on the side with arc
         // check this condition
-        const ChFiDS_CommonPoint& aCP = debarc1 ? Data->VertexFirstOnS1() : Data->VertexFirstOnS2();
-        if (aCP.IsOnArc() && bif.IsNull())
+        const ChFiDS_CommonPoint& aCP =
+          aFirstOnArc1 ? Data->VertexFirstOnS1() : Data->VertexFirstOnS2();
+        if (aCP.IsOnArc() && aNextFace.IsNull())
         {
           backwContinueFailed = false;
         }
@@ -2197,14 +2200,14 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                             false,
                             Data->ChangeVertexLastOnS1(),
                             tolapp3d);
-      finarc1 = true;
-      if (!SearchFace(Spine, Data->VertexLastOnS1(), F1, bif))
+      aLastOnArc1 = true;
+      if (!SearchFace(Spine, Data->VertexLastOnS1(), F1, aNextFace))
       {
         // It is checked if it is not an obstacle.
-        fincas1 = true;
+        aLastDeadEnd1 = true;
         if (!Spine.IsNull())
         {
-          finobst1 = IsObst(Data->VertexLastOnS1(), Spine->LastVertex(), myVEMap);
+          aLastObstacle1 = IsObst(Data->VertexLastOnS1(), Spine->LastVertex(), myVEMap);
         }
       }
     }
@@ -2215,35 +2218,35 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                             false,
                             Data->ChangeVertexLastOnS2(),
                             tolapp3d);
-      finarc2 = true;
-      if (!SearchFace(Spine, Data->VertexLastOnS2(), F2, bif))
+      aLastOnArc2 = true;
+      if (!SearchFace(Spine, Data->VertexLastOnS2(), F2, aNextFace))
       {
         // It is checked if it is not an obstacle.
-        fincas2 = true;
+        aLastDeadEnd2 = true;
         if (!Spine.IsNull())
         {
-          finobst2 = IsObst(Data->VertexLastOnS2(), Spine->LastVertex(), myVEMap);
+          aLastObstacle2 = IsObst(Data->VertexLastOnS2(), Spine->LastVertex(), myVEMap);
         }
       }
     }
-    bool oncontinue = !noprolfin && (narc1 != 0 || narc2 != 0);
-    if (finobst1 || finobst2)
+    bool aContinue = !aNoContinueLast && (narc1 != 0 || narc2 != 0);
+    if (aLastObstacle1 || aLastObstacle2)
     {
-      oncontinue = false;
+      aContinue = false;
     }
-    else if (fincas1 && fincas2)
+    else if (aLastDeadEnd1 && aLastDeadEnd2)
     {
-      oncontinue = false;
+      aContinue = false;
     }
-    else if ((!fincas1 && finarc1) || (!fincas2 && finarc2))
+    else if ((!aLastDeadEnd1 && aLastOnArc1) || (!aLastDeadEnd2 && aLastOnArc2))
     {
-      oncontinue = false;
+      aContinue = false;
     }
 
-    if (oncontinue)
+    if (aContinue)
     {
-      TheWalk.ClassificationOnS1(!finarc1);
-      TheWalk.ClassificationOnS2(!finarc2);
+      TheWalk.ClassificationOnS1(!aLastOnArc1);
+      TheWalk.ClassificationOnS2(!aLastOnArc2);
       TheWalk.Check2d(true); // It should be strict (PMN)
       TheWalk.Continu(Func, FInv, Target);
       TheWalk.ClassificationOnS1(true);
@@ -2252,7 +2255,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
       narc1 = Lin->EndPointOnFirst().NbPointOnRst();
       narc2 = Lin->EndPointOnSecond().NbPointOnRst();
       //  modified by eap Fri Feb  8 11:44:57 2002 ___BEGIN___
-      if (!finarc1)
+      if (!aLastOnArc1)
       {
         if (narc1 == 0)
         {
@@ -2265,19 +2268,19 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                 false,
                                 Data->ChangeVertexLastOnS1(),
                                 tolapp3d);
-          finarc1 = true;
-          if (!SearchFace(Spine, Data->VertexLastOnS1(), F1, bif))
+          aLastOnArc1 = true;
+          if (!SearchFace(Spine, Data->VertexLastOnS1(), F1, aNextFace))
           {
             // It is checked if it is not an obstacle.
-            fincas1 = true;
+            aLastDeadEnd1 = true;
             // 	    if(!Spine.IsNull()){
-            // 	      finobst1 = IsObst(Data->VertexLastOnS1(),
+            // 	      aLastObstacle1 = IsObst(Data->VertexLastOnS1(),
             // 				Spine->LastVertex(),myVEMap);
             // 	    }
           }
         }
       }
-      if (!finarc2)
+      if (!aLastOnArc2)
       {
         if (narc2 == 0)
         {
@@ -2290,13 +2293,13 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                 false,
                                 Data->ChangeVertexLastOnS2(),
                                 tolapp3d);
-          finarc2 = true;
-          if (!SearchFace(Spine, Data->VertexLastOnS2(), F2, bif))
+          aLastOnArc2 = true;
+          if (!SearchFace(Spine, Data->VertexLastOnS2(), F2, aNextFace))
           {
-            // On regarde si ce n'est pas un obstacle.
-            fincas2 = true;
+            // It is checked if it is not an obstacle
+            aLastDeadEnd2 = true;
             // 	    if(!Spine.IsNull()){
-            // 	      finobst2 = IsObst(Data->VertexLastOnS2(),
+            // 	      aLastObstacle2 = IsObst(Data->VertexLastOnS2(),
             // 				Spine->LastVertex(),myVEMap);
             // 	    }
           }
@@ -2307,8 +2310,9 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
         // if we leave forwContinueFailed as is, we will stop in this direction
         // but we are to continue if there are no more faces on the side with arc
         // check this condition
-        const ChFiDS_CommonPoint& aCP = finarc1 ? Data->VertexLastOnS1() : Data->VertexLastOnS2();
-        if (aCP.IsOnArc() && bif.IsNull())
+        const ChFiDS_CommonPoint& aCP =
+          aLastOnArc1 ? Data->VertexLastOnS1() : Data->VertexLastOnS2();
+        if (aCP.IsOnArc() && aNextFace.IsNull())
         {
           forwContinueFailed = false;
         }
@@ -2320,30 +2324,30 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   First = Lin->Point(1).Parameter();
   Last  = Lin->Point(Nbpnt).Parameter();
 
-  // ============= INVALIDATION EVENTUELLE =============
-  // ------ Preparation des prolongement par plan tangent -----
+  // ============= POSSIBLE INVALIDATION =============
+  // ------ Preparation of the extensions by tangent plane -----
   if (reverse && intf)
   {
-    Gd1 = debcas1 /* && !debobst1*/; // skv(occ67)
-    Gd2 = debcas2 /* && !debobst2*/; // skv(occ67)
-    if ((debarc1 ^ debarc2) && !unseulsuffitdeb && (First != SpFirst))
+    theKeepFirst1 = aFirstDeadEnd1 /* && !aFirstObstacle1*/; // skv(occ67)
+    theKeepFirst2 = aFirstDeadEnd2 /* && !aFirstObstacle2*/; // skv(occ67)
+    if ((aFirstOnArc1 ^ aFirstOnArc2) && !aOneContactEndsFirst && (First != SpFirst))
     {
       // Case of incomplete path, of course this ends badly :
       // the result is truncated instead of exit.
-      double sortie;
+      double anExitParam;
       int    ind;
-      if (debarc1)
+      if (aFirstOnArc1)
       {
-        sortie = Data->VertexFirstOnS1().Parameter();
+        anExitParam = Data->VertexFirstOnS1().Parameter();
       }
       else
       {
-        sortie = Data->VertexFirstOnS2().Parameter();
+        anExitParam = Data->VertexFirstOnS2().Parameter();
       }
-      if (sortie - First > tolesp)
+      if (anExitParam - First > tolesp)
       {
-        ind = SearchIndex(sortie, Lin);
-        if (Lin->Point(ind).Parameter() == sortie)
+        ind = SearchIndex(anExitParam, Lin);
+        if (Lin->Point(ind).Parameter() == anExitParam)
         {
           ind--;
         }
@@ -2356,14 +2360,14 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
         First = Lin->Point(1).Parameter();
       }
     }
-    else if ((intf >= 5) && !debarc1 && !debarc2 && (First != SpFirst))
+    else if ((intf >= 5) && !aFirstOnArc1 && !aFirstOnArc2 && (First != SpFirst))
     {
-      double sortie = (2 * First + Last) / 3;
+      double anExitParam = (2 * First + Last) / 3;
       int    ind;
-      if (sortie - First > tolesp)
+      if (anExitParam - First > tolesp)
       {
-        ind = SearchIndex(sortie, Lin);
-        if (Lin->Point(ind).Parameter() == sortie)
+        ind = SearchIndex(anExitParam, Lin);
+        if (Lin->Point(ind).Parameter() == anExitParam)
         {
           ind--;
         }
@@ -2380,22 +2384,22 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
         First = Lin->Point(1).Parameter();
       }
     }
-    if (Gd1 && Gd2)
+    if (theKeepFirst1 && theKeepFirst2)
     {
-      Target = std::min((Lin->Point(1).Parameter() - Rab), First);
+      Target = std::min((Lin->Point(1).Parameter() - aMargin), First);
       Target = std::max(Target, SpFirst);
       Data->FirstExtensionValue(std::abs(Lin->Point(1).Parameter() - Target));
     }
-    if (intf && !unseulsuffitdeb)
+    if (intf && !aOneContactEndsFirst)
     {
-      intf = (Gd1 && Gd2)            //;
-             || backwContinueFailed; // eap
+      intf = (theKeepFirst1 && theKeepFirst2) //;
+             || backwContinueFailed;          // eap
     }
-    else if (intf && unseulsuffitdeb && (intf < 5))
+    else if (intf && aOneContactEndsFirst && (intf < 5))
     {
-      intf = (Gd1 || Gd2);
+      intf = (theKeepFirst1 || theKeepFirst2);
       // It is checked if there is no new face.
-      if (intf && ((!debcas1 && debarc1) || (!debcas2 && debarc2)))
+      if (intf && ((!aFirstDeadEnd1 && aFirstOnArc1) || (!aFirstDeadEnd2 && aFirstOnArc2)))
       {
         intf = 0;
       }
@@ -2408,26 +2412,26 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
 
   if (Forward && intl)
   {
-    Gf1 = fincas1 /* && !finobst1*/; // skv(occ67)
-    Gf2 = fincas2 /* && !finobst2*/; // skv(occ67)
-    if ((finarc1 ^ finarc2) && !unseulsuffitfin && (Last != SpLast))
+    theKeepLast1 = aLastDeadEnd1 /* && !aLastObstacle1*/; // skv(occ67)
+    theKeepLast2 = aLastDeadEnd2 /* && !aLastObstacle2*/; // skv(occ67)
+    if ((aLastOnArc1 ^ aLastOnArc2) && !aOneContactEndsLast && (Last != SpLast))
     {
       // Case of incomplete path, of course, this ends badly :
       // the result is truncated instead of exit.
-      double sortie;
+      double anExitParam;
       int    ind;
-      if (finarc1)
+      if (aLastOnArc1)
       {
-        sortie = Data->VertexLastOnS1().Parameter();
+        anExitParam = Data->VertexLastOnS1().Parameter();
       }
       else
       {
-        sortie = Data->VertexLastOnS2().Parameter();
+        anExitParam = Data->VertexLastOnS2().Parameter();
       }
-      if (Last - sortie > tolesp)
+      if (Last - anExitParam > tolesp)
       {
-        ind = SearchIndex(sortie, Lin);
-        if (Lin->Point(ind).Parameter() == sortie)
+        ind = SearchIndex(anExitParam, Lin);
+        if (Lin->Point(ind).Parameter() == anExitParam)
         {
           ind++;
         }
@@ -2440,15 +2444,15 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
         Last  = Lin->Point(Nbpnt).Parameter();
       }
     }
-    else if ((intl >= 5) && !finarc1 && !finarc2 && (Last != SpLast))
+    else if ((intl >= 5) && !aLastOnArc1 && !aLastOnArc2 && (Last != SpLast))
     {
       // The same in case when the entire "Lin" is an extension
-      double sortie = (First + 2 * Last) / 3;
+      double anExitParam = (First + 2 * Last) / 3;
       int    ind;
-      if (Last - sortie > tolesp)
+      if (Last - anExitParam > tolesp)
       {
-        ind = SearchIndex(sortie, Lin);
-        if (Lin->Point(ind).Parameter() == sortie)
+        ind = SearchIndex(anExitParam, Lin);
+        if (Lin->Point(ind).Parameter() == anExitParam)
         {
           ind++;
         }
@@ -2465,22 +2469,22 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
         Last  = Lin->Point(Nbpnt).Parameter();
       }
     }
-    if (Gf1 && Gf2)
+    if (theKeepLast1 && theKeepLast2)
     {
-      Target = std::max((Lin->Point(Nbpnt).Parameter() + Rab), Last);
+      Target = std::max((Lin->Point(Nbpnt).Parameter() + aMargin), Last);
       Target = std::min(Target, SpLast);
       Data->LastExtensionValue(std::abs(Target - Lin->Point(Nbpnt).Parameter()));
     }
 
-    if (intl && !unseulsuffitfin)
+    if (intl && !aOneContactEndsLast)
     {
-      intl = (Gf1 && Gf2)           //;
-             || forwContinueFailed; // eap
+      intl = (theKeepLast1 && theKeepLast2) //;
+             || forwContinueFailed;         // eap
     }
-    else if (intl && unseulsuffitfin && (intl < 5))
+    else if (intl && aOneContactEndsLast && (intl < 5))
     {
-      intl = (Gf1 || Gf2); // It is checked if there is no new face.
-      if (intl && ((!fincas1 && finarc1) || (!fincas2 && finarc2)))
+      intl = (theKeepLast1 || theKeepLast2); // It is checked if there is no new face.
+      if (intl && ((!aLastDeadEnd1 && aLastOnArc1) || (!aLastDeadEnd2 && aLastOnArc2)))
       {
         intl = 0;
       }
