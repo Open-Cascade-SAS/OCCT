@@ -15,7 +15,8 @@
 #define ChFi3d_ExtremityKind_HeaderFile
 
 //! Kinds of end for the first or last point of a fillet piece, passed as the
-//! Intf and Intl arguments of ChFi3d_Builder::ComputeData, PerformSurf and SimulSurf.
+//! theFirstEndKind and theLastEndKind arguments of ChFi3d_Builder::ComputeData,
+//! PerformSurf and SimulSurf.
 //! ComputeData compares them by order: from OnSame up one contact reaching a
 //! face boundary is enough to end the walking, from Corner up it does not go
 //! on past that boundary, and TangentPlane trims a piece that lies wholly

@@ -191,8 +191,8 @@ public:
                                   const occ::handle<Adaptor3d_TopolTool>&             I1,
                                   const occ::handle<Adaptor3d_Surface>&               S2,
                                   const occ::handle<Adaptor3d_TopolTool>&             I2,
-                                  bool&                                               Intf,
-                                  bool&                                               Intl);
+                                  bool&                                               theIsFirstEnd,
+                                  bool&                                               theIsLastEnd);
 
   Standard_EXPORT bool PerformTwoCornerbyInter(const int Index);
 
@@ -218,8 +218,8 @@ protected:
                                          const bool                              RecOnS1,
                                          const bool                              RecOnS2,
                                          const NCollection_Array1<double>&       Soldep,
-                                         ChFi3d_ExtremityKind&                   Intf,
-                                         ChFi3d_ExtremityKind&                   Intl) = 0;
+                                         ChFi3d_ExtremityKind&                   theFirstEndKind,
+                                         ChFi3d_ExtremityKind& theLastEndKind) = 0;
 
   Standard_EXPORT virtual void SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                          const occ::handle<ChFiDS_ElSpine>&      Guide,
@@ -437,10 +437,10 @@ protected:
                                        const bool                                          RecOnS1,
                                        const bool                                          RecOnS2,
                                        NCollection_Array1<double>&                         Soldep,
-                                       ChFi3d_ExtremityKind&                               Intf,
-                                       ChFi3d_ExtremityKind&                               Intl,
-                                       occ::handle<BRepAdaptor_Surface>&                   Surf1,
-                                       occ::handle<BRepAdaptor_Surface>&                   Surf2);
+                                       ChFi3d_ExtremityKind&             theFirstEndKind,
+                                       ChFi3d_ExtremityKind&             theLastEndKind,
+                                       occ::handle<BRepAdaptor_Surface>& Surf1,
+                                       occ::handle<BRepAdaptor_Surface>& Surf2);
 
   //! Method, implemented in the inheritants, calculating
   //! elements of construction of the surface (fillet or
@@ -464,8 +464,8 @@ protected:
                                            const bool                              RecOnS1,
                                            const bool                              RecOnS2,
                                            const NCollection_Array1<double>&       Soldep,
-                                           ChFi3d_ExtremityKind&                   Intf,
-                                           ChFi3d_ExtremityKind&                   Intl) = 0;
+                                           ChFi3d_ExtremityKind&                   theFirstEndKind,
+                                           ChFi3d_ExtremityKind& theLastEndKind) = 0;
 
   //! Method, implemented in inheritants, calculates
   //! the elements of construction of the surface (fillet
@@ -620,8 +620,8 @@ protected:
                                    const bool                              Appro,
                                    const bool                              Forward,
                                    const NCollection_Array1<double>&       Soldep,
-                                   ChFi3d_ExtremityKind&                   Intf,
-                                   ChFi3d_ExtremityKind&                   Intl,
+                                   ChFi3d_ExtremityKind&                   theFirstEndKind,
+                                   ChFi3d_ExtremityKind&                   theLastEndKind,
                                    bool&                                   Gd1,
                                    bool&                                   Gd2,
                                    bool&                                   Gf1,
