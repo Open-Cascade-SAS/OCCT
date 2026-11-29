@@ -227,8 +227,8 @@ static double ParamOnSpine(const TopOpeBRepDS_DataStructure&   DStr,
                            const occ::handle<ChFiDS_SurfData>& CD,
                            const occ::handle<ChFiDS_Spine>&    Spine,
                            const int                           iedge,
-                           const bool                          intf,
-                           const bool                          intl,
+                           const bool                          theIsFirstEnd,
+                           const bool                          theIsLastEnd,
                            const double                        tol,
                            bool&                               pok)
 {
@@ -237,7 +237,7 @@ static double ParamOnSpine(const TopOpeBRepDS_DataStructure&   DStr,
   double l = Spine->LastParameter(iedge);
 
   Nl = ComputeAbscissa(Spine->CurrentElementarySpine(iedge), ptg) + f;
-  if ((Nl >= (f - tol) || intf) && (Nl <= (l + tol) || intl))
+  if ((Nl >= (f - tol) || theIsFirstEnd) && (Nl <= (l + tol) || theIsLastEnd))
   {
     pok = true;
     return Nl;
@@ -888,8 +888,8 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
                                 const occ::handle<Adaptor3d_TopolTool>&             I1,
                                 const occ::handle<Adaptor3d_Surface>&               S2,
                                 const occ::handle<Adaptor3d_TopolTool>&             I2,
-                                bool&                                               intf,
-                                bool&                                               intl)
+                                bool&                                               theIsFirstEnd,
+                                bool&                                               theIsLastEnd)
 {
   // The hatching of each faces is started by tangency lines.
 
@@ -1046,30 +1046,30 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
       SetData.Append(CD);
       CD = CpSD(DStr, CD);
     }
-    if (intf)
+    if (theIsFirstEnd)
     {
       occ::handle<ChFiDS_SurfData>& sd  = SetData.ChangeValue(1);
       ChFiDS_CommonPoint&           CP2 = sd->ChangeVertexFirstOnS2();
       if (CP2.IsOnArc() && Spine->FirstStatus() == ChFiDS_OnSame)
       {
-        intf = !SearchFace(Spine, CP2, F2, FBID);
+        theIsFirstEnd = !SearchFace(Spine, CP2, F2, FBID);
       }
       else
       {
-        intf = false;
+        theIsFirstEnd = false;
       }
     }
-    if (intl)
+    if (theIsLastEnd)
     {
       occ::handle<ChFiDS_SurfData>& sd  = SetData.ChangeValue(SetData.Length());
       ChFiDS_CommonPoint&           CP2 = sd->ChangeVertexLastOnS2();
       if (CP2.IsOnArc() && Spine->LastStatus() == ChFiDS_OnSame)
       {
-        intl = !SearchFace(Spine, CP2, F2, FBID);
+        theIsLastEnd = !SearchFace(Spine, CP2, F2, FBID);
       }
       else
       {
-        intl = false;
+        theIsLastEnd = false;
       }
     }
   }
@@ -1101,30 +1101,30 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
       SetData.Append(CD);
       CD = CpSD(DStr, CD);
     }
-    if (intf)
+    if (theIsFirstEnd)
     {
       occ::handle<ChFiDS_SurfData>& sd  = SetData.ChangeValue(1);
       ChFiDS_CommonPoint&           CP1 = sd->ChangeVertexFirstOnS1();
       if (CP1.IsOnArc() && Spine->FirstStatus() == ChFiDS_OnSame)
       {
-        intf = !SearchFace(Spine, CP1, F1, FBID);
+        theIsFirstEnd = !SearchFace(Spine, CP1, F1, FBID);
       }
       else
       {
-        intf = false;
+        theIsFirstEnd = false;
       }
     }
-    if (intl)
+    if (theIsLastEnd)
     {
       occ::handle<ChFiDS_SurfData>& sd  = SetData.ChangeValue(SetData.Length());
       ChFiDS_CommonPoint&           CP1 = sd->ChangeVertexLastOnS1();
       if (CP1.IsOnArc() && Spine->LastStatus() == ChFiDS_OnSame)
       {
-        intl = !SearchFace(Spine, CP1, F1, FBID);
+        theIsLastEnd = !SearchFace(Spine, CP1, F1, FBID);
       }
       else
       {
-        intl = false;
+        theIsLastEnd = false;
       }
     }
   }
@@ -1239,7 +1239,7 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
     // extended to the extremities by methods Extent to permit
     // intersections. Extensions of  SurfData are preserved.
 
-    if (intf)
+    if (theIsFirstEnd)
     {
       // We are at the beginning of the spine
       //-------------------------
@@ -1289,7 +1289,7 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
 
       if (CP1.IsOnArc() && CP2.IsOnArc())
       {
-        intf = !SearchFace(Spine, CP1, F1, FBID) && !SearchFace(Spine, CP2, F2, FBID);
+        theIsFirstEnd = !SearchFace(Spine, CP1, F1, FBID) && !SearchFace(Spine, CP2, F2, FBID);
       }
       else if (CP1.IsOnArc())
       {
@@ -1311,13 +1311,13 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
             if (Spine->FirstStatus() != ChFiDS_OnSame)
             {
               CD2->ChangeInterference(2).SetParameter(CD2->Interference(1).Parameter(true), true);
-              intf = false;
+              theIsFirstEnd = false;
             }
           }
         }
         else
         {
-          intf = false;
+          theIsFirstEnd = false;
         }
       }
       else if (CP2.IsOnArc())
@@ -1340,19 +1340,19 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
             if (Spine->FirstStatus() != ChFiDS_OnSame)
             {
               CD2->ChangeInterference(1).SetParameter(CD2->Interference(2).Parameter(true), true);
-              intf = false;
+              theIsFirstEnd = false;
             }
           }
         }
         else
         {
-          intf = false;
+          theIsFirstEnd = false;
         }
       }
       // select <onS> switcher so that to get on spine params from
       // Interference with a face where both edges at corner are OnSame
       // eap occ293
-      if (intf && Spine->FirstStatus() == ChFiDS_OnSame)
+      if (theIsFirstEnd && Spine->FirstStatus() == ChFiDS_OnSame)
       {
         TopoDS_Edge threeE[3];
         ChFi3d_cherche_element(bout1, support, F1, threeE[0], boutemp);
@@ -1373,7 +1373,7 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
         cntlFiOnS = 3 - onS;
       }
     }
-    if (intl)
+    if (theIsLastEnd)
     {
       // we are at the end of the spine
       //-----------------------
@@ -1425,7 +1425,7 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
       ChFiDS_CommonPoint            sov;
       if (CP1.IsOnArc() && CP2.IsOnArc())
       {
-        intl = !SearchFace(Spine, CP1, F1, FBID) && !SearchFace(Spine, CP2, F2, FBID);
+        theIsLastEnd = !SearchFace(Spine, CP1, F1, FBID) && !SearchFace(Spine, CP2, F2, FBID);
       }
       else if (CP1.IsOnArc())
       {
@@ -1447,13 +1447,13 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
             if (Spine->LastStatus() != ChFiDS_OnSame)
             {
               CD4->ChangeInterference(2).SetParameter(CD4->Interference(1).Parameter(false), false);
-              intl = false;
+              theIsLastEnd = false;
             }
           }
         }
         else
         {
-          intl = false;
+          theIsLastEnd = false;
         }
       }
       else if (CP2.IsOnArc())
@@ -1476,20 +1476,20 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
             if (Spine->LastStatus() != ChFiDS_OnSame)
             {
               CD4->ChangeInterference(1).SetParameter(CD4->Interference(2).Parameter(false), false);
-              intl = false;
+              theIsLastEnd = false;
             }
           }
         }
         else
         {
-          intl = false;
+          theIsLastEnd = false;
         }
       }
 
       // select <onS> switcher so that to get on spine params from
       // Interference with a face where both edges at corner are OnSame
       // eap occ293
-      if (intl && Spine->LastStatus() == ChFiDS_OnSame)
+      if (theIsLastEnd && Spine->LastStatus() == ChFiDS_OnSame)
       {
         TopoDS_Edge threeE[3];
         ChFi3d_cherche_element(bout2, support, F1, threeE[0], boutemp);
@@ -1512,7 +1512,7 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
     }
   }
 
-  if (!intf)
+  if (!theIsFirstEnd)
   {
     // SurfData are entirely suspended before the beginning of the edge.
     bool okdoc = SetData.IsEmpty();
@@ -1533,7 +1533,7 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
       okdoc = (SetData.IsEmpty() || i > SetData.Length());
     }
   }
-  if (!intl)
+  if (!theIsLastEnd)
   {
     // SurfData are entirely suspended after the end of the edge.
     bool okdoc = SetData.IsEmpty();
@@ -1565,12 +1565,14 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
     occ::handle<ChFiDS_SurfData>& CD7 = SetData.ChangeValue(i);
     double                        ftg = CD7->Interference(onS).FirstParameter();
     double                        ltg = CD7->Interference(onS).LastParameter();
-    double fsp = ParamOnSpine(DStr, ftg, CD7, Spine, Iedge, intf, intl, tolesp, pokdeb);
+    double                        fsp =
+      ParamOnSpine(DStr, ftg, CD7, Spine, Iedge, theIsFirstEnd, theIsLastEnd, tolesp, pokdeb);
     if (!pokdeb)
     {
       fsp = ResetProl(DStr, CD7, Spine, Iedge, true);
     }
-    double lsp = ParamOnSpine(DStr, ltg, CD7, Spine, Iedge, intf, intl, tolesp, pokfin);
+    double lsp =
+      ParamOnSpine(DStr, ltg, CD7, Spine, Iedge, theIsFirstEnd, theIsLastEnd, tolesp, pokfin);
     if (!pokfin)
     {
       lsp = ResetProl(DStr, CD7, Spine, Iedge, false);
@@ -1587,7 +1589,7 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
     CD7->LastSpineParam(lsp);
   }
 
-  if (intf && !SetData.IsEmpty())
+  if (theIsFirstEnd && !SetData.IsEmpty())
   {
     // extension of the spine
     Spine->SetFirstParameter(SetData.First()->FirstSpineParam());
@@ -1619,7 +1621,7 @@ bool ChFi3d_Builder::SplitKPart(const occ::handle<ChFiDS_SurfData>&             
     }
   }
 
-  if (intl && !SetData.IsEmpty())
+  if (theIsLastEnd && !SetData.IsEmpty())
   {
     // extension of the spine
     Spine->SetLastParameter(SetData.Last()->LastSpineParam());
