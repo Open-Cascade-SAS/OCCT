@@ -2271,6 +2271,11 @@ void ChFi3d_FilBuilder::SplitSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDa
          ii++)
     {
     }
+    // The last points of the line can fail to advance along the guide. They bring no new section
+    if (ii > Nbpnt)
+    {
+      break;
+    }
 
     const Blend_Point& pnt = Line->Point(ii);
     c                      = pnt.Parameter();
