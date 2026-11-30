@@ -903,13 +903,6 @@ occ::handle<Geom_Surface> GeomConvert_SurfToAnaSurf::ConvertToAnalytical(const d
     }
   }
 
-  double diagonal = mySurf->Value(U1, V1).Distance(mySurf->Value((U1 + U2), (V1 + V2) / 2));
-  double twist    = 1000;
-  if (toler > diagonal / twist)
-  {
-    toler = diagonal / twist;
-  }
-
   isurf               = 1; // set cylinder
   bool aCylinderConus = false;
   bool aToroidSphere  = false;
