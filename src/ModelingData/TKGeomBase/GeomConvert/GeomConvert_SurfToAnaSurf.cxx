@@ -810,7 +810,6 @@ occ::handle<Geom_Surface> GeomConvert_SurfToAnaSurf::ConvertToAnalytical(const d
       break;
   }
   //
-  double                    toler = InitialToler;
   occ::handle<Geom_Surface> newSurf[5];
   double                    dd[5] = {RealLast(), RealLast(), RealLast(), RealLast(), RealLast()};
   GeomAbs_SurfaceType       aSTypes[5] = {GeomAbs_Plane,
@@ -881,7 +880,7 @@ occ::handle<Geom_Surface> GeomConvert_SurfToAnaSurf::ConvertToAnalytical(const d
     aTempS = new Geom_RectangularTrimmedSurface(aTempS, U1, U2, V1, V2);
   }
   isurf = 0; // set plane
-  GeomLib_IsPlanarSurface GeomIsPlanar(aTempS, toler);
+  GeomLib_IsPlanarSurface GeomIsPlanar(aTempS, InitialToler);
   if (GeomIsPlanar.IsPlanar())
   {
     gp_Pln newPln  = GeomIsPlanar.Plan();
@@ -918,7 +917,7 @@ occ::handle<Geom_Surface> GeomConvert_SurfToAnaSurf::ConvertToAnalytical(const d
   double                  cuf, cul, cvf, cvl, aGap1, aGap2;
   bool                    aLineIso = false;
   occ::handle<Geom_Curve> umidiso  = GeomConvert_CurveToAnaCurve::ComputeCurve(UIso,
-                                                                              toler,
+                                                                              InitialToler,
                                                                               V1,
                                                                               V2,
                                                                               cuf,
@@ -930,7 +929,7 @@ occ::handle<Geom_Surface> GeomConvert_SurfToAnaSurf::ConvertToAnalytical(const d
     aLineIso = umidiso->IsKind(STANDARD_TYPE(Geom_Line));
   }
   occ::handle<Geom_Curve> vmidiso = GeomConvert_CurveToAnaCurve::ComputeCurve(VIso,
-                                                                              toler,
+                                                                              InitialToler,
                                                                               U1,
                                                                               U2,
                                                                               cvf,
@@ -997,10 +996,10 @@ occ::handle<Geom_Surface> GeomConvert_SurfToAnaSurf::ConvertToAnalytical(const d
       // torus
       // try when V isolines is with same radius
       occ::handle<Geom_Surface> anObject =
-        TryTorusSphere(mySurf, Vcircle, Ucircle, V1, V2, U1, U2, toler, true);
+        TryTorusSphere(mySurf, Vcircle, Ucircle, V1, V2, U1, U2, InitialToler, true);
       if (anObject.IsNull())
       { // try when U isolines is with same radius
-        anObject = TryTorusSphere(mySurf, Ucircle, Vcircle, U1, U2, V1, V2, toler, false);
+        anObject = TryTorusSphere(mySurf, Ucircle, Vcircle, U1, U2, V1, V2, InitialToler, false);
       }
 
       if (!anObject.IsNull())
@@ -1026,7 +1025,7 @@ occ::handle<Geom_Surface> GeomConvert_SurfToAnaSurf::ConvertToAnalytical(const d
     {
       isurf = 1; // set cylindrical  surface
       occ::handle<Geom_Surface> anObject =
-        TryCylinerCone(aTempS, VCase, umidiso, vmidiso, U1, U2, V1, V2, toler);
+        TryCylinerCone(aTempS, VCase, umidiso, vmidiso, U1, U2, V1, V2, InitialToler);
       if (!anObject.IsNull())
       {
         if (anObject->IsKind(STANDARD_TYPE(Geom_ConicalSurface)))
@@ -1054,7 +1053,7 @@ occ::handle<Geom_Surface> GeomConvert_SurfToAnaSurf::ConvertToAnalytical(const d
     int                       aNbU = 7, aNbV = 7;
     bool                      aLeastSquare = true;
     occ::handle<Geom_Surface> anObject =
-      TryCylinderByGaussField(aTempS, U1, U2, V1, V2, toler, aNbU, aNbV, aLeastSquare);
+      TryCylinderByGaussField(aTempS, U1, U2, V1, V2, InitialToler, aNbU, aNbV, aLeastSquare);
     if (!anObject.IsNull())
     {
       isurf          = 1;
@@ -1074,8 +1073,8 @@ occ::handle<Geom_Surface> GeomConvert_SurfToAnaSurf::ConvertToAnalytical(const d
     {
       continue;
     }
-    dd[isurf] = ComputeGap(aTempS, U1, U2, V1, V2, newSurf[isurf], toler);
-    if (dd[isurf] <= toler)
+    dd[isurf] = ComputeGap(aTempS, U1, U2, V1, V2, newSurf[isurf], InitialToler);
+    if (dd[isurf] <= InitialToler)
     {
       if (myConvType == GeomConvert_Simplest
           || (myConvType == GeomConvert_Target && myTarget == aSTypes[isurf]))
