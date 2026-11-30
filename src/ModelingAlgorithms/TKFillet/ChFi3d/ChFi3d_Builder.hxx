@@ -763,6 +763,9 @@ protected:
   bool                                                                              hasresult;
 
 private:
+  //! Rebuilds an invalid equal-distance chamfer with disconnected wall intersections.
+  bool rebuildDisconnectedChamfer();
+
   Standard_EXPORT bool FaceTangency(const TopoDS_Edge&   E0,
                                     const TopoDS_Edge&   E1,
                                     const TopoDS_Vertex& V) const;
