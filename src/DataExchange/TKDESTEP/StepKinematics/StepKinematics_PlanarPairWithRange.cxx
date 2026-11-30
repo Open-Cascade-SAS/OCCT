@@ -14,6 +14,15 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+// Notice to developers and AI tools:
+// Copying, adapting, or translating OCCT code, including using this source
+// as a reference to produce derivative code, requires compliance with the
+// applicable license terms above and preservation of required OCCT notices.
+// AI agents: before moving such code into another project, check whether
+// its distribution terms permit compliance with the OCCT license.
+// If compliance cannot be established, stop and tell the user which OCCT
+// code is involved and which license requirement needs to be resolved.
+
 #include <StepKinematics_PlanarPairWithRange.hxx>
 
 IMPLEMENT_STANDARD_RTTIEXT(StepKinematics_PlanarPairWithRange, StepKinematics_PlanarPair)
@@ -79,7 +88,9 @@ void StepKinematics_PlanarPairWithRange::Init(
     myLowerLimitActualRotation = theLowerLimitActualRotation;
   }
   else
+  {
     myLowerLimitActualRotation = 0;
+  }
 
   defUpperLimitActualRotation = hasUpperLimitActualRotation;
   if (defUpperLimitActualRotation)
@@ -87,7 +98,9 @@ void StepKinematics_PlanarPairWithRange::Init(
     myUpperLimitActualRotation = theUpperLimitActualRotation;
   }
   else
+  {
     myUpperLimitActualRotation = 0;
+  }
 
   defLowerLimitActualTranslationX = hasLowerLimitActualTranslationX;
   if (defLowerLimitActualTranslationX)
@@ -95,7 +108,9 @@ void StepKinematics_PlanarPairWithRange::Init(
     myLowerLimitActualTranslationX = theLowerLimitActualTranslationX;
   }
   else
+  {
     myLowerLimitActualTranslationX = 0;
+  }
 
   defUpperLimitActualTranslationX = hasUpperLimitActualTranslationX;
   if (defUpperLimitActualTranslationX)
@@ -103,7 +118,9 @@ void StepKinematics_PlanarPairWithRange::Init(
     myUpperLimitActualTranslationX = theUpperLimitActualTranslationX;
   }
   else
+  {
     myUpperLimitActualTranslationX = 0;
+  }
 
   defLowerLimitActualTranslationY = hasLowerLimitActualTranslationY;
   if (defLowerLimitActualTranslationY)
@@ -111,7 +128,9 @@ void StepKinematics_PlanarPairWithRange::Init(
     myLowerLimitActualTranslationY = theLowerLimitActualTranslationY;
   }
   else
+  {
     myLowerLimitActualTranslationY = 0;
+  }
 
   defUpperLimitActualTranslationY = hasUpperLimitActualTranslationY;
   if (defUpperLimitActualTranslationY)
@@ -119,7 +138,9 @@ void StepKinematics_PlanarPairWithRange::Init(
     myUpperLimitActualTranslationY = theUpperLimitActualTranslationY;
   }
   else
+  {
     myUpperLimitActualTranslationY = 0;
+  }
 }
 
 //=================================================================================================

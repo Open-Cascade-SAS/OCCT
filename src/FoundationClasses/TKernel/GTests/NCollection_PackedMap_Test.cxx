@@ -16,12 +16,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
-//==================================================================================================
+//=================================================================================================
 // Type-parameterized tests for NCollection_PackedMap
-//==================================================================================================
+//=================================================================================================
 
 template <typename T>
 class NCollection_PackedMapTypedTest : public testing::Test
@@ -34,9 +35,11 @@ using TestedTypes = ::testing::Types<int, unsigned int, long, int64_t, size_t>;
 
 TYPED_TEST_SUITE(NCollection_PackedMapTypedTest, TestedTypes);
 
-//==================================================================================================
+static_assert(sizeof(NCollection_PackedMap<int64_t>::IndexType) >= sizeof(int64_t));
+
+//=================================================================================================
 // Basic Construction Tests
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, DefaultConstructor)
 {
@@ -124,9 +127,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, MoveAssignment)
   EXPECT_TRUE(aMap1.IsEmpty());
 }
 
-//==================================================================================================
+//=================================================================================================
 // Basic Operations Tests
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, AddAndContains)
 {
@@ -191,9 +194,25 @@ TYPED_TEST(NCollection_PackedMapTypedTest, Clear)
   EXPECT_TRUE(aMap.Contains(TypeParam(100)));
 }
 
-//==================================================================================================
+TYPED_TEST(NCollection_PackedMapTypedTest, STLIterator)
+{
+  typename TestFixture::MapType aMap;
+  aMap.Add(TypeParam(1));
+  aMap.Add(TypeParam(32));
+  aMap.Add(TypeParam(100));
+
+  std::vector<TypeParam> aValues;
+  for (const TypeParam aValue : aMap)
+  {
+    aValues.push_back(aValue);
+  }
+
+  EXPECT_EQ((std::vector<TypeParam>{TypeParam(1), TypeParam(32), TypeParam(100)}), aValues);
+}
+
+//=================================================================================================
 // Edge Cases and Special Values
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, ZeroValue)
 {
@@ -261,9 +280,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, BlockBoundary)
   EXPECT_TRUE(aMap.Contains(static_cast<TypeParam>(aBitsPerBlock + 1)));
 }
 
-//==================================================================================================
+//=================================================================================================
 // Min/Max Queries
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, GetMinimalMapped)
 {
@@ -297,9 +316,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, GetMaximalMapped)
   EXPECT_EQ(aMap.GetMaximalMapped(), TypeParam(75));
 }
 
-//==================================================================================================
+//=================================================================================================
 // Boolean Operations - Union
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, Union)
 {
@@ -366,9 +385,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, UniteInPlace)
   EXPECT_TRUE(aMap1.Contains(TypeParam(3)));
 }
 
-//==================================================================================================
+//=================================================================================================
 // Boolean Operations - Intersection
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, Intersection)
 {
@@ -449,9 +468,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, IntersectionDisjoint)
   EXPECT_TRUE(aResult.IsEmpty());
 }
 
-//==================================================================================================
+//=================================================================================================
 // Boolean Operations - Subtraction
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, Subtraction)
 {
@@ -514,9 +533,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, SubtractInPlace)
   EXPECT_FALSE(aMap1.Contains(TypeParam(2)));
 }
 
-//==================================================================================================
+//=================================================================================================
 // Boolean Operations - Difference (XOR)
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, Difference)
 {
@@ -577,9 +596,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, DifferInPlace)
   EXPECT_FALSE(aMap1.Contains(TypeParam(2)));
 }
 
-//==================================================================================================
+//=================================================================================================
 // Comparison Operations
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, IsEqual)
 {
@@ -668,9 +687,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, HasIntersection)
   EXPECT_FALSE(NCollection_PackedMapAlgo::HasIntersection(aMap1, aMap3));
 }
 
-//==================================================================================================
+//=================================================================================================
 // Iterator Tests
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, IteratorBasic)
 {
@@ -689,6 +708,38 @@ TYPED_TEST(NCollection_PackedMapTypedTest, IteratorBasic)
   EXPECT_NE(std::find(aValues.begin(), aValues.end(), TypeParam(10)), aValues.end());
   EXPECT_NE(std::find(aValues.begin(), aValues.end(), TypeParam(20)), aValues.end());
   EXPECT_NE(std::find(aValues.begin(), aValues.end(), TypeParam(30)), aValues.end());
+}
+
+TYPED_TEST(NCollection_PackedMapTypedTest, STLIterators)
+{
+  typename TestFixture::MapType aMap;
+  aMap.Add(TypeParam(10));
+  aMap.Add(TypeParam(20));
+  aMap.Add(TypeParam(30));
+
+  std::vector<TypeParam> aValues;
+  for (auto it = aMap.begin(); it != aMap.end(); ++it)
+  {
+    aValues.push_back(*it);
+  }
+
+  EXPECT_EQ(aValues.size(), 3);
+  EXPECT_NE(std::find(aValues.begin(), aValues.end(), TypeParam(10)), aValues.end());
+  EXPECT_NE(std::find(aValues.begin(), aValues.end(), TypeParam(20)), aValues.end());
+  EXPECT_NE(std::find(aValues.begin(), aValues.end(), TypeParam(30)), aValues.end());
+
+  const typename TestFixture::MapType& aConstMap = aMap;
+  const auto anFound = std::find(aConstMap.cbegin(), aConstMap.cend(), TypeParam(20));
+  ASSERT_NE(aConstMap.cend(), anFound);
+  EXPECT_EQ(TypeParam(20), *anFound);
+  EXPECT_EQ(1, std::count(aConstMap.cbegin(), aConstMap.cend(), TypeParam(10)));
+
+  int aCount = 0;
+  for (auto it = aConstMap.cbegin(); it != aConstMap.cend(); ++it)
+  {
+    ++aCount;
+  }
+  EXPECT_EQ(aCount, 3);
 }
 
 TYPED_TEST(NCollection_PackedMapTypedTest, IteratorEmpty)
@@ -759,9 +810,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, IteratorReset)
   EXPECT_EQ(aCount2, 2);
 }
 
-//==================================================================================================
+//=================================================================================================
 // Resize and Performance Tests
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, ReSize)
 {
@@ -794,9 +845,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, LargeValues)
   EXPECT_TRUE(aMap.Contains(TypeParam(3000000)));
 }
 
-//==================================================================================================
+//=================================================================================================
 // Self-Operations Tests
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, UnionWithSelf)
 {
@@ -852,9 +903,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, DifferenceWithSelf)
   EXPECT_TRUE(aResult.IsEmpty());
 }
 
-//==================================================================================================
+//=================================================================================================
 // Empty Map Operations
-//==================================================================================================
+//=================================================================================================
 
 TYPED_TEST(NCollection_PackedMapTypedTest, UnionWithEmpty)
 {
@@ -903,9 +954,9 @@ TYPED_TEST(NCollection_PackedMapTypedTest, SubtractionEmpty)
   EXPECT_TRUE(aResult2.IsEmpty());
 }
 
-//==================================================================================================
+//=================================================================================================
 // Signed Integer Specific Tests (only run for signed types)
-//==================================================================================================
+//=================================================================================================
 
 template <typename T>
 class NCollection_PackedMapSignedTest : public testing::Test
@@ -965,9 +1016,9 @@ TYPED_TEST(NCollection_PackedMapSignedTest, MinMaxWithNegatives)
   EXPECT_EQ(aMap.GetMaximalMapped(), TypeParam(100));
 }
 
-//==================================================================================================
+//=================================================================================================
 // 64-bit Type Specific Tests
-//==================================================================================================
+//=================================================================================================
 
 TEST(NCollection_PackedMap64BitTest, LargeValues64Bit)
 {
@@ -1022,9 +1073,9 @@ TEST(NCollection_PackedMap64BitTest, SizeTypeValues)
   EXPECT_TRUE(aMap.Contains(std::numeric_limits<size_t>::max() / 2));
 }
 
-//==================================================================================================
+//=================================================================================================
 // Type Configuration Verification Tests
-//==================================================================================================
+//=================================================================================================
 
 TEST(NCollection_PackedMapConfigTest, ConfigFor32BitTypes)
 {

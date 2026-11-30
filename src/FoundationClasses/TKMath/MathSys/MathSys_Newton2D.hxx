@@ -14,319 +14,525 @@
 #ifndef _MathSys_Newton2D_HeaderFile
 #define _MathSys_Newton2D_HeaderFile
 
-#include <MathUtils_Types.hxx>
-#include <MathUtils_Config.hxx>
+#include <MathSys_NewtonTypes.hxx>
 
-#include <cmath>
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <optional>
 
 //! @file MathSys_Newton2D.hxx
-//! @brief Optimized 2D Newton-Raphson solver for systems of 2 equations in 2 unknowns.
+//! @brief Optimized 2D Newton-Raphson solvers with strict convergence criteria.
 //!
-//! This solver is specifically optimized for 2D problems like:
+//! Specifically optimized for 2D problems like:
 //! - Point-surface extrema (find u,v where gradient is zero)
 //! - Curve intersection (find t1,t2 where curves meet)
 //! - Surface intersection curves
-//!
-//! Optimizations compared to general Newton:
-//! - No math_Vector/math_Matrix allocation overhead
-//! - Cramer's rule for 2x2 system (faster than LU decomposition)
-//! - Squared norm comparisons (avoid sqrt in convergence check)
-//! - Step limiting to prevent wild oscillations
-//! - Gradient descent fallback for singular Jacobian
 
 namespace MathSys
 {
-using namespace MathUtils;
-
-//! Result of 2D Newton iteration.
-struct Newton2DResult
+namespace Utils
 {
-  MathUtils::Status Status = MathUtils::Status::NotConverged; //!< Computation status
-  double            U      = 0.0;                             //!< Solution U coordinate
-  double            V      = 0.0;                             //!< Solution V coordinate
-  size_t            NbIter = 0;                               //!< Number of iterations performed
-  double            FNorm  = 0.0;                             //!< Final |F| norm
 
-  //! Returns true if computation succeeded.
-  bool IsDone() const { return Status == MathUtils::Status::OK; }
+constexpr double THE_CRITICAL_GRAD    = 1.0e-30;
+constexpr double THE_CRITICAL_GRAD_SQ = 1.0e-60;
 
-  //! Conversion to bool for convenient checking.
-  explicit operator bool() const { return IsDone(); }
-};
-
-//! Optimized 2D Newton-Raphson solver with bounds.
-//!
-//! Solves the system [F1, F2] = [0, 0] using Newton-Raphson iteration
-//! with Cramer's rule for the 2x2 linear system at each step.
-//!
-//! The function type must provide a method:
-//! @code
-//!   bool ValueAndJacobian(double theU, double theV,
-//!                         double& theF1, double& theF2,
-//!                         double& theDF1dU, double& theDF1dV,
-//!                         double& theDF2dU, double& theDF2dV) const;
-//! @endcode
-//!
-//! @tparam Function type with ValueAndJacobian method
-//! @param theFunc function to solve (provides F and Jacobian)
-//! @param theU0 initial U guess
-//! @param theV0 initial V guess
-//! @param theUMin U lower bound
-//! @param theUMax U upper bound
-//! @param theVMin V lower bound
-//! @param theVMax V upper bound
-//! @param theTol tolerance for convergence (|F| < tol)
-//! @param theMaxIter maximum iterations (default 20)
-//! @return Newton2DResult containing solution if converged
-template <typename Function>
-Newton2DResult Newton2D(const Function& theFunc,
-                        double          theU0,
-                        double          theV0,
-                        double          theUMin,
-                        double          theUMax,
-                        double          theVMin,
-                        double          theVMax,
-                        double          theTol,
-                        size_t          theMaxIter = 20)
+//! Check that NewtonOptions fields are positive and valid.
+inline bool IsOptionsValid(const NewtonOptions& theOptions)
 {
-  Newton2DResult aRes;
-  aRes.U = theU0;
-  aRes.V = theV0;
+  return std::isfinite(theOptions.FTolerance) && theOptions.FTolerance > 0.0
+         && std::isfinite(theOptions.XTolerance) && theOptions.XTolerance > 0.0
+         && theOptions.MaxIterations > 0 && std::isfinite(theOptions.MaxStepRatio)
+         && theOptions.MaxStepRatio > 0.0 && std::isfinite(theOptions.SoftBoundsExtension)
+         && theOptions.SoftBoundsExtension >= 0.0;
+}
 
-  // Pre-compute max step limit once
-  const double aMaxStep = 0.5 * std::max(theUMax - theUMin, theVMax - theVMin);
-  const double aTolSq   = theTol * theTol;
-
-  for (size_t i = 0; i < theMaxIter; ++i)
+//! Check that NewtonBoundsN<2> has valid (min <= max) ranges.
+inline bool IsBoundsValid2D(const NewtonBoundsN<2>& theBounds)
+{
+  if (!theBounds.HasBounds)
   {
-    aRes.NbIter = i + 1;
+    return true;
+  }
+  return Utils::IsFiniteArray(theBounds.Min) && Utils::IsFiniteArray(theBounds.Max)
+         && theBounds.Min[0] <= theBounds.Max[0] && theBounds.Min[1] <= theBounds.Max[1];
+}
 
-    double aF1, aF2, aDF1dU, aDF1dV, aDF2dU, aDF2dV;
-    if (!theFunc.ValueAndJacobian(aRes.U, aRes.V, aF1, aF2, aDF1dU, aDF1dV, aDF2dU, aDF2dV))
-    {
-      aRes.Status = Status::NumericalError;
-      return aRes;
-    }
-
-    // Check convergence using squared norm (avoid sqrt)
-    const double aFNormSq = aF1 * aF1 + aF2 * aF2;
-
-    if (aFNormSq < aTolSq)
-    {
-      aRes.FNorm  = std::sqrt(aFNormSq);
-      aRes.Status = Status::OK;
-      return aRes;
-    }
-
-    // Solve 2x2 linear system: J * [dU, dV]^T = -[F1, F2]^T
-    // J = [[DF1dU, DF1dV], [DF2dU, DF2dV]]
-    const double aDet = aDF1dU * aDF2dV - aDF1dV * aDF2dU;
-
-    double aDU, aDV;
-    if (std::abs(aDet) < 1.0e-30)
-    {
-      // Singular Jacobian - try gradient descent step
-      const double aNormSq = aDF1dU * aDF1dU + aDF1dV * aDF1dV + aDF2dU * aDF2dU + aDF2dV * aDF2dV;
-      if (aNormSq < 1.0e-60)
-      {
-        aRes.FNorm  = std::sqrt(aFNormSq);
-        aRes.Status = Status::Singular;
-        return aRes;
-      }
-      const double aStep = std::sqrt(aFNormSq / aNormSq) * 0.1;
-      // Use steepest descent direction: -J^T * F
-      aDU = -aStep * (aDF1dU * aF1 + aDF2dU * aF2);
-      aDV = -aStep * (aDF1dV * aF1 + aDF2dV * aF2);
-    }
-    else
-    {
-      // Cramer's rule (optimized: compute inverse determinant once)
-      const double aInvDet = 1.0 / aDet;
-      aDU                  = (-aF1 * aDF2dV + aF2 * aDF1dV) * aInvDet;
-      aDV                  = (-aF2 * aDF1dU + aF1 * aDF2dU) * aInvDet;
-
-      // Limit step size (optimized: avoid sqrt when possible)
-      const double aStepNormSq = aDU * aDU + aDV * aDV;
-      if (aStepNormSq > aMaxStep * aMaxStep)
-      {
-        const double aScale = aMaxStep / std::sqrt(aStepNormSq);
-        aDU *= aScale;
-        aDV *= aScale;
-      }
-    }
-
-    // Update and clamp to bounds
-    aRes.U = std::max(theUMin, std::min(theUMax, aRes.U + aDU));
-    aRes.V = std::max(theVMin, std::min(theVMax, aRes.V + aDV));
+//! Return the step limit for a bounded problem; no value means no step limit.
+inline std::optional<double> MaxStep2D(const NewtonBoundsN<2>& theBounds, double theMaxStepRatio)
+{
+  if (!theBounds.HasBounds)
+  {
+    return std::nullopt;
   }
 
-  // Final convergence check (only at max iterations)
-  double aF1, aF2, aDF1dU, aDF1dV, aDF2dU, aDF2dV;
-  if (theFunc.ValueAndJacobian(aRes.U, aRes.V, aF1, aF2, aDF1dU, aDF1dV, aDF2dU, aDF2dV))
+  const double aDU = theBounds.Max[0] - theBounds.Min[0];
+  const double aDV = theBounds.Max[1] - theBounds.Min[1];
+  return theMaxStepRatio * std::max(1.0, std::max(aDU, aDV));
+}
+
+//! Solve a general 2x2 system J*delta = -F using independent row scaling.
+inline bool Solve2x2(const double theJ[2][2], const double theF[2], double& theDU, double& theDV)
+{
+  const double aScale0 = std::max(std::abs(theJ[0][0]), std::abs(theJ[0][1]));
+  const double aScale1 = std::max(std::abs(theJ[1][0]), std::abs(theJ[1][1]));
+  if (!(aScale0 > 0.0) || !(aScale1 > 0.0))
   {
-    aRes.FNorm = std::sqrt(aF1 * aF1 + aF2 * aF2);
-    if (aRes.FNorm < theTol)
+    return false;
+  }
+
+  const double aJ00 = theJ[0][0] / aScale0;
+  const double aJ01 = theJ[0][1] / aScale0;
+  const double aJ10 = theJ[1][0] / aScale1;
+  const double aJ11 = theJ[1][1] / aScale1;
+  const double aF0  = theF[0] / aScale0;
+  const double aF1  = theF[1] / aScale1;
+  const double aDet = aJ00 * aJ11 - aJ01 * aJ10;
+  if (!std::isfinite(aF0) || !std::isfinite(aF1) || !(std::abs(aDet) > THE_NEWTON_PIVOT_TOL))
+  {
+    return false;
+  }
+
+  theDU = (-aF0 * aJ11 + aF1 * aJ01) / aDet;
+  theDV = (-aF1 * aJ00 + aF0 * aJ10) / aDet;
+  return std::isfinite(theDU) && std::isfinite(theDV);
+}
+
+//! Clamp solution array to bounds, optionally extending by soft-bounds ratio.
+inline void Clamp2D(std::array<double, 2>&  theX,
+                    const NewtonBoundsN<2>& theBounds,
+                    bool                    theUseSoftBounds,
+                    double                  theSoftExtRatio)
+{
+  if (!theBounds.HasBounds)
+  {
+    return;
+  }
+
+  const double aExtU =
+    theUseSoftBounds ? (theBounds.Max[0] - theBounds.Min[0]) * theSoftExtRatio : 0.0;
+  const double aExtV =
+    theUseSoftBounds ? (theBounds.Max[1] - theBounds.Min[1]) * theSoftExtRatio : 0.0;
+
+  const double aUMin = theBounds.Min[0] - aExtU;
+  const double aUMax = theBounds.Max[0] + aExtU;
+  const double aVMin = theBounds.Min[1] - aExtV;
+  const double aVMax = theBounds.Max[1] + aExtV;
+
+  theX[0] = std::clamp(theX[0], aUMin, aUMax);
+  theX[1] = std::clamp(theX[1], aVMin, aVMax);
+}
+
+//! Solve 2x2 symmetric system using eigenvalue decomposition (SVD fallback).
+//! More robust than Cramer's rule for ill-conditioned matrices.
+//! @param[in] theJ11, theJ12, theJ22 symmetric Jacobian elements
+//! @param[in] theF1, theF2 right-hand side
+//! @param[out] theDU, theDV solution components
+//! @param[in] theTol tolerance for eigenvalue regularization
+//! @return true if solution found
+inline bool SolveSymmetric2x2SVD(double  theJ11,
+                                 double  theJ12,
+                                 double  theJ22,
+                                 double  theF1,
+                                 double  theF2,
+                                 double& theDU,
+                                 double& theDV,
+                                 double  theTol = 1.0e-15)
+{
+  const double aScale = std::max({std::abs(theJ11), std::abs(theJ12), std::abs(theJ22)});
+  if (!(aScale > 0.0))
+  {
+    return false;
+  }
+  const double aJ11 = theJ11 / aScale;
+  const double aJ12 = theJ12 / aScale;
+  const double aJ22 = theJ22 / aScale;
+  const double aF1  = theF1 / aScale;
+  const double aF2  = theF2 / aScale;
+  if (!std::isfinite(aF1) || !std::isfinite(aF2))
+  {
+    return false;
+  }
+
+  const double aTrace   = aJ11 + aJ22;
+  const double aDiff    = (aJ11 - aJ22) * 0.5;
+  const double aDiscrim = std::hypot(aDiff, aJ12);
+
+  const double aLambda1 = aTrace * 0.5 + aDiscrim;
+  const double aLambda2 = aTrace * 0.5 - aDiscrim;
+
+  const double aMinLambda = std::max(std::abs(aLambda1), std::abs(aLambda2)) * theTol;
+  if (std::abs(aLambda1) < aMinLambda && std::abs(aLambda2) < aMinLambda)
+  {
+    return false;
+  }
+
+  double aV1x = 0.0;
+  double aV1y = 0.0;
+  if (std::abs(aJ12) > std::abs(aDiff))
+  {
+    const double aLen1 = std::hypot(aJ12, aLambda1 - aJ11);
+    if (aLen1 < theTol)
     {
-      aRes.Status = Status::OK;
+      return false;
     }
-    else
-    {
-      aRes.Status = Status::MaxIterations;
-    }
+
+    aV1x = aJ12 / aLen1;
+    aV1y = (aLambda1 - aJ11) / aLen1;
   }
   else
   {
-    aRes.Status = Status::NumericalError;
+    const double aLen1 = std::hypot(aLambda1 - aJ22, aJ12);
+    if (aLen1 < theTol)
+    {
+      return false;
+    }
+
+    aV1x = (aLambda1 - aJ22) / aLen1;
+    aV1y = aJ12 / aLen1;
   }
 
+  const double aV2x = -aV1y;
+  const double aV2y = aV1x;
+
+  const double aB1 = aV1x * (-aF1) + aV1y * (-aF2);
+  const double aB2 = aV2x * (-aF1) + aV2y * (-aF2);
+
+  const double aX1 = (std::abs(aLambda1) > aMinLambda) ? aB1 / aLambda1 : 0.0;
+  const double aX2 = (std::abs(aLambda2) > aMinLambda) ? aB2 / aLambda2 : 0.0;
+
+  theDU = aV1x * aX1 + aV2x * aX2;
+  theDV = aV1y * aX1 + aV2y * aX2;
+  return std::isfinite(theDU) && std::isfinite(theDV);
+}
+
+} // namespace Utils
+
+//! Solve a general 2x2 nonlinear system by Newton iteration.
+//! Function contract:
+//! bool operator()(double u, double v,
+//!                 double f[2], double j[2][2]) const;
+template <typename Function>
+NewtonResultN<2> Solve2D(const Function&              theFunc,
+                         const std::array<double, 2>& theX0,
+                         const NewtonBoundsN<2>&      theBounds,
+                         const NewtonOptions&         theOptions = NewtonOptions())
+{
+  NewtonResultN<2> aRes;
+  aRes.X = theX0;
+
+  if (!Utils::IsOptionsValid(theOptions) || !Utils::IsBoundsValid2D(theBounds)
+      || !Utils::IsFiniteArray(theX0))
+  {
+    aRes.Status = MathUtils::Status::InvalidInput;
+    return aRes;
+  }
+
+  Utils::Clamp2D(aRes.X, theBounds, theOptions.AllowSoftBounds, theOptions.SoftBoundsExtension);
+
+  const std::optional<double> aMaxStep = Utils::MaxStep2D(theBounds, theOptions.MaxStepRatio);
+
+  for (uint32_t anIter = 0; anIter < theOptions.MaxIterations; ++anIter)
+  {
+    aRes.NbIterations = anIter + 1;
+
+    double aF[2];
+    double aJ[2][2];
+    if (!theFunc(aRes.X[0], aRes.X[1], aF, aJ) || !Utils::IsFiniteSystemN(aF, aJ))
+    {
+      aRes.Status = MathUtils::Status::NumericalError;
+      return aRes;
+    }
+
+    aRes.ResidualNorm = Utils::SafeNormN(aF);
+
+    if (aRes.ResidualNorm <= theOptions.FTolerance)
+    {
+      aRes.Status = MathUtils::Status::OK;
+      return aRes;
+    }
+
+    double aDU = 0.0;
+    double aDV = 0.0;
+
+    if (!Utils::Solve2x2(aJ, aF, aDU, aDV))
+    {
+      const double aGradU    = aJ[0][0] * aF[0] + aJ[1][0] * aF[1];
+      const double aGradV    = aJ[0][1] * aF[0] + aJ[1][1] * aF[1];
+      const double aGradNorm = std::hypot(aGradU, aGradV);
+      if (aGradNorm < Utils::THE_CRITICAL_GRAD)
+      {
+        aRes.Status = MathUtils::Status::Singular;
+        return aRes;
+      }
+
+      const double aAlpha = std::min(1.0, aRes.ResidualNorm / aGradNorm * 0.1);
+      aDU                 = -aAlpha * aGradU;
+      aDV                 = -aAlpha * aGradV;
+    }
+
+    const double aStepNorm = std::hypot(aDU, aDV);
+    if (aMaxStep && aStepNorm > *aMaxStep)
+    {
+      const double aScale = *aMaxStep / aStepNorm;
+      aDU *= aScale;
+      aDV *= aScale;
+    }
+
+    std::array<double, 2> aNewX = aRes.X;
+    if (theOptions.EnableLineSearch)
+    {
+      bool isAccepted = false;
+      for (size_t aLineIter = 0; aLineIter < Utils::THE_LINE_SEARCH_MAX; ++aLineIter)
+      {
+        const double anAlpha = std::ldexp(1.0, -static_cast<int>(aLineIter));
+        aNewX                = {aRes.X[0] + anAlpha * aDU, aRes.X[1] + anAlpha * aDV};
+        Utils::Clamp2D(aNewX,
+                       theBounds,
+                       theOptions.AllowSoftBounds,
+                       theOptions.SoftBoundsExtension);
+        const std::array<double, 2> aProjectedStep = {aNewX[0] - aRes.X[0], aNewX[1] - aRes.X[1]};
+        const long double aDerivative = Utils::MeritDirectionalDerivative(aF, aJ, aProjectedStep);
+        double            aTrialF[2];
+        double            aTrialJ[2][2];
+        if (theFunc(aNewX[0], aNewX[1], aTrialF, aTrialJ)
+            && Utils::IsFiniteSystemN(aTrialF, aTrialJ)
+            && Utils::IsArmijoAccepted(aRes.ResidualNorm, Utils::SafeNormN(aTrialF), aDerivative))
+        {
+          isAccepted = true;
+          break;
+        }
+      }
+      if (!isAccepted)
+      {
+        aRes.Status = MathUtils::Status::NonDescentDirection;
+        return aRes;
+      }
+    }
+    else
+    {
+      aNewX = {aRes.X[0] + aDU, aRes.X[1] + aDV};
+      Utils::Clamp2D(aNewX, theBounds, theOptions.AllowSoftBounds, theOptions.SoftBoundsExtension);
+    }
+
+    const bool isStepWithinTolerance =
+      Utils::IsStepWithinTolerance(aNewX, aRes.X, theOptions.XTolerance);
+    aRes.StepNorm = Utils::SafeDistanceN(aNewX, aRes.X);
+    aRes.X        = aNewX;
+
+    if (isStepWithinTolerance)
+    {
+      double aCheckF[2];
+      double aCheckJ[2][2];
+      if (!theFunc(aRes.X[0], aRes.X[1], aCheckF, aCheckJ)
+          || !Utils::IsFiniteSystemN(aCheckF, aCheckJ))
+      {
+        aRes.Status = MathUtils::Status::NumericalError;
+        return aRes;
+      }
+
+      aRes.ResidualNorm = Utils::SafeNormN(aCheckF);
+      aRes.Status       = (aRes.ResidualNorm <= theOptions.FTolerance) ? MathUtils::Status::OK
+                                                                       : MathUtils::Status::MaxIterations;
+      return aRes;
+    }
+  }
+
+  double aF[2];
+  double aJ[2][2];
+  if (!theFunc(aRes.X[0], aRes.X[1], aF, aJ) || !Utils::IsFiniteSystemN(aF, aJ))
+  {
+    aRes.Status = MathUtils::Status::NumericalError;
+    return aRes;
+  }
+
+  aRes.ResidualNorm = Utils::SafeNormN(aF);
+  aRes.Status       = (aRes.ResidualNorm <= theOptions.FTolerance) ? MathUtils::Status::OK
+                                                                   : MathUtils::Status::MaxIterations;
   return aRes;
 }
 
-//! Unbounded 2D Newton-Raphson solver.
-//!
-//! @tparam Function type with ValueAndJacobian method
-//! @param theFunc function to solve
-//! @param theU0 initial U guess
-//! @param theV0 initial V guess
-//! @param theTol tolerance for convergence
-//! @param theMaxIter maximum iterations (default 20)
-//! @return Newton2DResult containing solution if converged
+//! Solve a 2x2 system with symmetric Jacobian by robust Newton iteration.
+//! Function contract:
+//! bool ValueAndJacobian(double u, double v,
+//!                       double& f1, double& f2,
+//!                       double& j11, double& j12, double& j22) const;
+//! bool Value(double u, double v, double& f1, double& f2) const; // required if line search is
+//! enabled
 template <typename Function>
-Newton2DResult Newton2D(const Function& theFunc,
-                        double          theU0,
-                        double          theV0,
-                        double          theTol,
-                        size_t          theMaxIter = 20)
+NewtonResultN<2> Solve2DSymmetric(const Function&              theFunc,
+                                  const std::array<double, 2>& theX0,
+                                  const NewtonBoundsN<2>&      theBounds,
+                                  const NewtonOptions&         theOptions = NewtonOptions())
 {
-  constexpr double aInf = 1.0e100;
-  return Newton2D(theFunc, theU0, theV0, -aInf, aInf, -aInf, aInf, theTol, theMaxIter);
-}
+  NewtonResultN<2> aRes;
+  aRes.X = theX0;
 
-//! Optimized 2D Newton solver for symmetric Jacobian.
-//!
-//! Many 2D problems have symmetric Jacobians (e.g., gradient of scalar function).
-//! This variant is optimized for the symmetric case where J12 = J21.
-//!
-//! The function type must provide a method:
-//! @code
-//!   bool ValueAndJacobian(double theU, double theV,
-//!                         double& theF1, double& theF2,
-//!                         double& theJ11, double& theJ12, double& theJ22) const;
-//! @endcode
-//! where J = [[J11, J12], [J12, J22]] (symmetric).
-//!
-//! @tparam Function type with symmetric ValueAndJacobian method
-//! @param theFunc function to solve
-//! @param theU0 initial U guess
-//! @param theV0 initial V guess
-//! @param theUMin U lower bound
-//! @param theUMax U upper bound
-//! @param theVMin V lower bound
-//! @param theVMax V upper bound
-//! @param theTol tolerance for convergence
-//! @param theMaxIter maximum iterations (default 20)
-//! @return Newton2DResult containing solution if converged
-template <typename Function>
-Newton2DResult Newton2DSymmetric(const Function& theFunc,
-                                 double          theU0,
-                                 double          theV0,
-                                 double          theUMin,
-                                 double          theUMax,
-                                 double          theVMin,
-                                 double          theVMax,
-                                 double          theTol,
-                                 size_t          theMaxIter = 20)
-{
-  Newton2DResult aRes;
-  aRes.U = theU0;
-  aRes.V = theV0;
-
-  // Pre-compute max step limit once
-  const double aMaxStep = 0.5 * std::max(theUMax - theUMin, theVMax - theVMin);
-  const double aTolSq   = theTol * theTol;
-
-  for (size_t i = 0; i < theMaxIter; ++i)
+  if (!Utils::IsOptionsValid(theOptions) || !Utils::IsBoundsValid2D(theBounds)
+      || !Utils::IsFiniteArray(theX0))
   {
-    aRes.NbIter = i + 1;
+    aRes.Status = MathUtils::Status::InvalidInput;
+    return aRes;
+  }
+
+  Utils::Clamp2D(aRes.X, theBounds, theOptions.AllowSoftBounds, theOptions.SoftBoundsExtension);
+
+  const std::optional<double> aMaxStep = Utils::MaxStep2D(theBounds, theOptions.MaxStepRatio);
+
+  for (uint32_t anIter = 0; anIter < theOptions.MaxIterations; ++anIter)
+  {
+    aRes.NbIterations = anIter + 1;
 
     double aF1, aF2, aJ11, aJ12, aJ22;
-    if (!theFunc.ValueAndJacobian(aRes.U, aRes.V, aF1, aF2, aJ11, aJ12, aJ22))
+    if (!theFunc.ValueAndJacobian(aRes.X[0], aRes.X[1], aF1, aF2, aJ11, aJ12, aJ22)
+        || !std::isfinite(aF1) || !std::isfinite(aF2) || !std::isfinite(aJ11)
+        || !std::isfinite(aJ12) || !std::isfinite(aJ22))
     {
-      aRes.Status = Status::NumericalError;
+      aRes.Status = MathUtils::Status::NumericalError;
       return aRes;
     }
 
-    // Check convergence using squared norm (avoid sqrt)
-    const double aFNormSq = aF1 * aF1 + aF2 * aF2;
-
-    if (aFNormSq < aTolSq)
+    aRes.ResidualNorm = std::hypot(aF1, aF2);
+    if (aRes.ResidualNorm <= theOptions.FTolerance)
     {
-      aRes.FNorm  = std::sqrt(aFNormSq);
-      aRes.Status = Status::OK;
+      aRes.Status = MathUtils::Status::OK;
       return aRes;
     }
 
-    // Solve 2x2 symmetric linear system: J * [dU, dV]^T = -[F1, F2]^T
-    // J = [[J11, J12], [J12, J22]] (symmetric)
-    const double aDet = aJ11 * aJ22 - aJ12 * aJ12;
+    double aDU = 0.0;
+    double aDV = 0.0;
 
-    double aDU, aDV;
-    if (std::abs(aDet) < 1.0e-30)
+    const double aJ[2][2] = {{aJ11, aJ12}, {aJ12, aJ22}};
+    const double aF[2]    = {aF1, aF2};
+    if (!Utils::Solve2x2(aJ, aF, aDU, aDV))
     {
-      // Singular Jacobian - try gradient descent step
-      const double aNormSq = aJ11 * aJ11 + 2.0 * aJ12 * aJ12 + aJ22 * aJ22;
-      if (aNormSq < 1.0e-60)
+      if (!Utils::SolveSymmetric2x2SVD(aJ11, aJ12, aJ22, aF1, aF2, aDU, aDV))
       {
-        aRes.FNorm  = std::sqrt(aFNormSq);
-        aRes.Status = Status::Singular;
+        const double aJScale   = std::max({std::abs(aJ11), std::abs(aJ12), std::abs(aJ22)});
+        const double aS11      = (aJScale > 0.0) ? aJ11 / aJScale : 0.0;
+        const double aS12      = (aJScale > 0.0) ? aJ12 / aJScale : 0.0;
+        const double aS22      = (aJScale > 0.0) ? aJ22 / aJScale : 0.0;
+        const double aFScale   = std::max(std::abs(aF1), std::abs(aF2));
+        const double aGradU    = aS11 * (aF1 / aFScale) + aS12 * (aF2 / aFScale);
+        const double aGradV    = aS12 * (aF1 / aFScale) + aS22 * (aF2 / aFScale);
+        const double aGradNorm = std::hypot(aGradU, aGradV);
+        if (!(aGradNorm >= Utils::THE_CRITICAL_GRAD))
+        {
+          aRes.Status = MathUtils::Status::Singular;
+          return aRes;
+        }
+
+        const double aAlpha =
+          (aRes.ResidualNorm >= 10.0 * aGradNorm) ? 1.0 : 0.1 * aRes.ResidualNorm / aGradNorm;
+        aDU = -aAlpha * aGradU / aGradNorm;
+        aDV = -aAlpha * aGradV / aGradNorm;
+      }
+    }
+
+    const double aStepNorm = std::hypot(aDU, aDV);
+    if (aMaxStep && aStepNorm > *aMaxStep)
+    {
+      const double aScale = *aMaxStep / aStepNorm;
+      aDU *= aScale;
+      aDV *= aScale;
+    }
+
+    std::array<double, 2> aNewX = aRes.X;
+    std::optional<double> aNewResidualNorm;
+
+    if (theOptions.EnableLineSearch)
+    {
+      bool isAccepted = false;
+
+      for (size_t aLineIter = 0; aLineIter < Utils::THE_LINE_SEARCH_MAX; ++aLineIter)
+      {
+        const double aAlpha = std::ldexp(1.0, -static_cast<int>(aLineIter));
+        aNewX[0]            = aRes.X[0] + aAlpha * aDU;
+        aNewX[1]            = aRes.X[1] + aAlpha * aDV;
+        Utils::Clamp2D(aNewX,
+                       theBounds,
+                       theOptions.AllowSoftBounds,
+                       theOptions.AllowSoftBounds ? theOptions.SoftBoundsExtension : 0.0);
+
+        const std::array<double, 2> aProjectedStep = {aNewX[0] - aRes.X[0], aNewX[1] - aRes.X[1]};
+        const long double           aProjectedDerivative =
+          Utils::MeritDirectionalDerivative(aF, aJ, aProjectedStep);
+        if (!(aProjectedDerivative < 0.0L))
+        {
+          continue;
+        }
+
+        double aTryF1, aTryF2;
+        if (!theFunc.Value(aNewX[0], aNewX[1], aTryF1, aTryF2) || !std::isfinite(aTryF1)
+            || !std::isfinite(aTryF2))
+        {
+          continue;
+        }
+
+        const double aTryF[2] = {aTryF1, aTryF2};
+        const double aTryNorm = Utils::SafeNormN(aTryF);
+        if (Utils::IsArmijoAccepted(aRes.ResidualNorm, aTryNorm, aProjectedDerivative))
+        {
+          isAccepted       = true;
+          aNewResidualNorm = aTryNorm;
+          break;
+        }
+      }
+
+      if (!isAccepted)
+      {
+        aRes.Status = MathUtils::Status::NonDescentDirection;
         return aRes;
       }
-      const double aStep = std::sqrt(aFNormSq / aNormSq) * 0.1;
-      aDU                = -aStep * aF1;
-      aDV                = -aStep * aF2;
     }
     else
     {
-      // Cramer's rule for symmetric matrix
-      const double aInvDet = 1.0 / aDet;
-      aDU                  = (-aF1 * aJ22 + aF2 * aJ12) * aInvDet;
-      aDV                  = (-aF2 * aJ11 + aF1 * aJ12) * aInvDet;
+      aNewX[0] += aDU;
+      aNewX[1] += aDV;
+      Utils::Clamp2D(aNewX,
+                     theBounds,
+                     theOptions.AllowSoftBounds,
+                     theOptions.AllowSoftBounds ? theOptions.SoftBoundsExtension : 0.0);
+    }
 
-      // Limit step size
-      const double aStepNormSq = aDU * aDU + aDV * aDV;
-      if (aStepNormSq > aMaxStep * aMaxStep)
+    const bool isStepWithinTolerance =
+      Utils::IsStepWithinTolerance(aNewX, aRes.X, theOptions.XTolerance);
+    aRes.StepNorm = Utils::SafeDistanceN(aNewX, aRes.X);
+    aRes.X        = aNewX;
+
+    if (aNewResidualNorm.has_value())
+    {
+      aRes.ResidualNorm = *aNewResidualNorm;
+    }
+
+    if (isStepWithinTolerance)
+    {
+      double aCheckF1, aCheckF2;
+      if (!theFunc.Value(aRes.X[0], aRes.X[1], aCheckF1, aCheckF2) || !std::isfinite(aCheckF1)
+          || !std::isfinite(aCheckF2))
       {
-        const double aScale = aMaxStep / std::sqrt(aStepNormSq);
-        aDU *= aScale;
-        aDV *= aScale;
+        aRes.Status = MathUtils::Status::NumericalError;
+        return aRes;
       }
-    }
 
-    // Update and clamp to bounds
-    aRes.U = std::max(theUMin, std::min(theUMax, aRes.U + aDU));
-    aRes.V = std::max(theVMin, std::min(theVMax, aRes.V + aDV));
+      aRes.ResidualNorm = std::hypot(aCheckF1, aCheckF2);
+      aRes.Status       = (aRes.ResidualNorm <= theOptions.FTolerance) ? MathUtils::Status::OK
+                                                                       : MathUtils::Status::MaxIterations;
+      return aRes;
+    }
   }
 
-  // Final convergence check (only at max iterations)
-  double aF1, aF2, aJ11, aJ12, aJ22;
-  if (theFunc.ValueAndJacobian(aRes.U, aRes.V, aF1, aF2, aJ11, aJ12, aJ22))
+  double aF1, aF2;
+  if (!theFunc.Value(aRes.X[0], aRes.X[1], aF1, aF2) || !std::isfinite(aF1) || !std::isfinite(aF2))
   {
-    aRes.FNorm = std::sqrt(aF1 * aF1 + aF2 * aF2);
-    if (aRes.FNorm < theTol)
-    {
-      aRes.Status = Status::OK;
-    }
-    else
-    {
-      aRes.Status = Status::MaxIterations;
-    }
-  }
-  else
-  {
-    aRes.Status = Status::NumericalError;
+    aRes.Status = MathUtils::Status::NumericalError;
+    return aRes;
   }
 
+  aRes.ResidualNorm = std::hypot(aF1, aF2);
+  aRes.Status       = (aRes.ResidualNorm <= theOptions.FTolerance) ? MathUtils::Status::OK
+                                                                   : MathUtils::Status::MaxIterations;
   return aRes;
 }
 

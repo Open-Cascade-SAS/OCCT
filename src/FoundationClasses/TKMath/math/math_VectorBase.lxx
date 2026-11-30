@@ -20,9 +20,25 @@
 #include <stdio.h>
 
 template <typename TheItemType>
+math_VectorBase<TheItemType>::math_VectorBase(const size_t theSize)
+    : Array(theSize <= math_VectorBase::THE_BUFFER_SIZE
+              ? NCollection_Array1<TheItemType>(bufferData(), theSize)
+              : NCollection_Array1<TheItemType>(theSize))
+{
+}
+
+template <typename TheItemType>
+math_VectorBase<TheItemType>::math_VectorBase(const size_t      theSize,
+                                              const TheItemType theInitialValue)
+    : math_VectorBase(theSize)
+{
+  Array.Init(theInitialValue);
+}
+
+template <typename TheItemType>
 math_VectorBase<TheItemType>::math_VectorBase(const int theLower, const int theUpper)
     : Array(theUpper - theLower + 1 <= math_VectorBase::THE_BUFFER_SIZE
-              ? NCollection_Array1<TheItemType>(*myBuffer.data(), theLower, theUpper)
+              ? NCollection_Array1<TheItemType>(*bufferData(), theLower, theUpper)
               : NCollection_Array1<TheItemType>(theLower, theUpper))
 {
 }
@@ -32,7 +48,7 @@ math_VectorBase<TheItemType>::math_VectorBase(const int         theLower,
                                               const int         theUpper,
                                               const TheItemType theInitialValue)
     : Array(theUpper - theLower + 1 <= math_VectorBase::THE_BUFFER_SIZE
-              ? NCollection_Array1<TheItemType>(*myBuffer.data(), theLower, theUpper)
+              ? NCollection_Array1<TheItemType>(*bufferData(), theLower, theUpper)
               : NCollection_Array1<TheItemType>(theLower, theUpper))
 {
   Array.Init(theInitialValue);
@@ -48,7 +64,7 @@ math_VectorBase<TheItemType>::math_VectorBase(const TheItemType* theTab,
 
 template <typename TheItemType>
 math_VectorBase<TheItemType>::math_VectorBase(const gp_XY& theOther)
-    : Array(*myBuffer.data(), 1, 2)
+    : Array(*bufferData(), 1, 2)
 {
   Array(1) = static_cast<TheItemType>(theOther.X());
   Array(2) = static_cast<TheItemType>(theOther.Y());
@@ -56,7 +72,7 @@ math_VectorBase<TheItemType>::math_VectorBase(const gp_XY& theOther)
 
 template <typename TheItemType>
 math_VectorBase<TheItemType>::math_VectorBase(const gp_XYZ& theOther)
-    : Array(*myBuffer.data(), 1, 3)
+    : Array(*bufferData(), 1, 3)
 {
   Array(1) = static_cast<TheItemType>(theOther.X());
   Array(2) = static_cast<TheItemType>(theOther.Y());
@@ -77,14 +93,12 @@ math_VectorBase<TheItemType>::math_VectorBase(const math_VectorBase<TheItemType>
 
 template <typename TheItemType>
 math_VectorBase<TheItemType>::math_VectorBase(math_VectorBase<TheItemType>&& theOther) noexcept
-    : myBuffer{},
-      Array(theOther.Array.IsDeletable()
-              ? std::move(theOther.Array)
-              : (theOther.Length() <= math_VectorBase::THE_BUFFER_SIZE
-                   ? NCollection_Array1<TheItemType>(*myBuffer.data(),
-                                                     theOther.Lower(),
-                                                     theOther.Upper())
-                   : NCollection_Array1<TheItemType>(theOther.Lower(), theOther.Upper())))
+    : Array(
+        theOther.Array.IsDeletable()
+          ? std::move(theOther.Array)
+          : (theOther.Length() <= math_VectorBase::THE_BUFFER_SIZE
+               ? NCollection_Array1<TheItemType>(*bufferData(), theOther.Lower(), theOther.Upper())
+               : NCollection_Array1<TheItemType>(theOther.Lower(), theOther.Upper())))
 {
   if (!theOther.Array.IsEmpty())
   {
@@ -101,66 +115,60 @@ void math_VectorBase<TheItemType>::SetLower(const int theLower)
 template <typename TheItemType>
 double math_VectorBase<TheItemType>::Norm() const
 {
-  // 4-way unrolled accumulation for better vectorization
-  double aSum1 = 0.0, aSum2 = 0.0, aSum3 = 0.0, aSum4 = 0.0;
-  int    anIndex  = Lower();
-  int    anUpper  = Upper();
-  int    anUpper4 = anUpper - 3;
+  const int          aLen  = Length();
+  const TheItemType* aPtr  = &Array(Lower());
+  double             aSum1 = 0.0, aSum2 = 0.0, aSum3 = 0.0, aSum4 = 0.0;
+  int                i     = 0;
+  int                aLen4 = aLen - 3;
 
-  // Process 4 elements at a time
-  for (; anIndex <= anUpper4; anIndex += 4)
+  for (; i < aLen4; i += 4)
   {
-    const double aVal0 = static_cast<double>(Array(anIndex));
-    const double aVal1 = static_cast<double>(Array(anIndex + 1));
-    const double aVal2 = static_cast<double>(Array(anIndex + 2));
-    const double aVal3 = static_cast<double>(Array(anIndex + 3));
+    const double aVal0 = static_cast<double>(aPtr[i]);
+    const double aVal1 = static_cast<double>(aPtr[i + 1]);
+    const double aVal2 = static_cast<double>(aPtr[i + 2]);
+    const double aVal3 = static_cast<double>(aPtr[i + 3]);
     aSum1 += aVal0 * aVal0;
     aSum2 += aVal1 * aVal1;
     aSum3 += aVal2 * aVal2;
     aSum4 += aVal3 * aVal3;
   }
 
-  // Process remaining elements
-  for (; anIndex <= anUpper; ++anIndex)
+  for (; i < aLen; ++i)
   {
-    const double aVal = static_cast<double>(Array(anIndex));
+    const double aVal = static_cast<double>(aPtr[i]);
     aSum1 += aVal * aVal;
   }
 
-  // Combine partial sums (pairwise for better numerical stability)
   return std::sqrt((aSum1 + aSum2) + (aSum3 + aSum4));
 }
 
 template <typename TheItemType>
 double math_VectorBase<TheItemType>::Norm2() const
 {
-  // 4-way unrolled accumulation for better vectorization
-  double aSum1 = 0.0, aSum2 = 0.0, aSum3 = 0.0, aSum4 = 0.0;
-  int    anIndex  = Lower();
-  int    anUpper  = Upper();
-  int    anUpper4 = anUpper - 3;
+  const int          aLen  = Length();
+  const TheItemType* aPtr  = &Array(Lower());
+  double             aSum1 = 0.0, aSum2 = 0.0, aSum3 = 0.0, aSum4 = 0.0;
+  int                i     = 0;
+  int                aLen4 = aLen - 3;
 
-  // Process 4 elements at a time
-  for (; anIndex <= anUpper4; anIndex += 4)
+  for (; i < aLen4; i += 4)
   {
-    const double aVal0 = static_cast<double>(Array(anIndex));
-    const double aVal1 = static_cast<double>(Array(anIndex + 1));
-    const double aVal2 = static_cast<double>(Array(anIndex + 2));
-    const double aVal3 = static_cast<double>(Array(anIndex + 3));
+    const double aVal0 = static_cast<double>(aPtr[i]);
+    const double aVal1 = static_cast<double>(aPtr[i + 1]);
+    const double aVal2 = static_cast<double>(aPtr[i + 2]);
+    const double aVal3 = static_cast<double>(aPtr[i + 3]);
     aSum1 += aVal0 * aVal0;
     aSum2 += aVal1 * aVal1;
     aSum3 += aVal2 * aVal2;
     aSum4 += aVal3 * aVal3;
   }
 
-  // Process remaining elements
-  for (; anIndex <= anUpper; ++anIndex)
+  for (; i < aLen; ++i)
   {
-    const double aVal = static_cast<double>(Array(anIndex));
+    const double aVal = static_cast<double>(aPtr[i]);
     aSum1 += aVal * aVal;
   }
 
-  // Combine partial sums (pairwise for better numerical stability)
   return (aSum1 + aSum2) + (aSum3 + aSum4);
 }
 
@@ -446,17 +454,22 @@ void math_VectorBase<TheItemType>::Multiply(const math_Matrix&                  
     (Length() != theLeft.RowNumber()) || (theLeft.ColNumber() != theRight.Length()),
     "math_VectorBase::Multiply() - input matrix and /or vector have wrong dimensions");
 
-  int Index = Lower();
-  for (int I = theLeft.LowerRow(); I <= theLeft.UpperRow(); I++)
+  // result[r] = sum_c theLeft(r, c) * theRight[c]
+  const int          aNRows    = theLeft.RowNumber();
+  const int          aNCols    = theLeft.ColNumber();
+  const double*      aMatData  = &theLeft(theLeft.LowerRow(), theLeft.LowerCol());
+  const TheItemType* aRightPtr = &theRight.Array(theRight.Lower());
+  TheItemType*       aResPtr   = &Array(Lower());
+
+  for (int r = 0; r < aNRows; r++)
   {
-    Array(Index) = 0.0;
-    int K        = theRight.Lower();
-    for (int J = theLeft.LowerCol(); J <= theLeft.UpperCol(); J++)
+    TheItemType   aSum     = 0.0;
+    const double* aRowData = aMatData + r * aNCols;
+    for (int c = 0; c < aNCols; c++)
     {
-      Array(Index) = Array(Index) + theLeft(I, J) * theRight.Array(K);
-      K++;
+      aSum += aRowData[c] * aRightPtr[c];
     }
-    Index++;
+    aResPtr[r] = aSum;
   }
 }
 
@@ -468,17 +481,21 @@ void math_VectorBase<TheItemType>::Multiply(const math_VectorBase<TheItemType>& 
     (Length() != theRight.ColNumber()) || (theLeft.Length() != theRight.RowNumber()),
     "math_VectorBase::Multiply() - input matrix and /or vector have wrong dimensions");
 
-  int Index = Lower();
-  for (int J = theRight.LowerCol(); J <= theRight.UpperCol(); J++)
+  // result[c] = sum_r theLeft[r] * theRight(r, c)
+  const int          aNCols   = theRight.ColNumber();
+  const int          aNRows   = theRight.RowNumber();
+  const double*      aMatData = &theRight(theRight.LowerRow(), theRight.LowerCol());
+  const TheItemType* aLeftPtr = &theLeft.Array(theLeft.Lower());
+  TheItemType*       aResPtr  = &Array(Lower());
+
+  for (int c = 0; c < aNCols; c++)
   {
-    Array(Index) = 0.0;
-    int K        = theLeft.Lower();
-    for (int I = theRight.LowerRow(); I <= theRight.UpperRow(); I++)
+    TheItemType aSum = 0.0;
+    for (int r = 0; r < aNRows; r++)
     {
-      Array(Index) = Array(Index) + theLeft.Array(K) * theRight(I, J);
-      K++;
+      aSum += aLeftPtr[r] * aMatData[r * aNCols + c];
     }
-    Index++;
+    aResPtr[c] = aSum;
   }
 }
 
@@ -490,17 +507,21 @@ void math_VectorBase<TheItemType>::TMultiply(const math_Matrix&                 
     (Length() != theTLeft.ColNumber()) || (theTLeft.RowNumber() != theRight.Length()),
     "math_VectorBase::TMultiply() - input matrix and /or vector have wrong dimensions");
 
-  int Index = Lower();
-  for (int I = theTLeft.LowerCol(); I <= theTLeft.UpperCol(); I++)
+  // result[c] = sum_r theTLeft(r, c) * theRight[r]  (transpose-multiply)
+  const int          aNCols    = theTLeft.ColNumber();
+  const int          aNRows    = theTLeft.RowNumber();
+  const double*      aMatData  = &theTLeft(theTLeft.LowerRow(), theTLeft.LowerCol());
+  const TheItemType* aRightPtr = &theRight.Array(theRight.Lower());
+  TheItemType*       aResPtr   = &Array(Lower());
+
+  for (int c = 0; c < aNCols; c++)
   {
-    Array(Index) = 0.0;
-    int K        = theRight.Lower();
-    for (int J = theTLeft.LowerRow(); J <= theTLeft.UpperRow(); J++)
+    TheItemType aSum = 0.0;
+    for (int r = 0; r < aNRows; r++)
     {
-      Array(Index) = Array(Index) + theTLeft(J, I) * theRight.Array(K);
-      K++;
+      aSum += aMatData[r * aNCols + c] * aRightPtr[r];
     }
-    Index++;
+    aResPtr[c] = aSum;
   }
 }
 
@@ -512,17 +533,22 @@ void math_VectorBase<TheItemType>::TMultiply(const math_VectorBase<TheItemType>&
     (Length() != theTRight.RowNumber()) || (theLeft.Length() != theTRight.ColNumber()),
     "math_VectorBase::TMultiply() - input matrix and /or vector have wrong dimensions");
 
-  int Index = Lower();
-  for (int J = theTRight.LowerRow(); J <= theTRight.UpperRow(); J++)
+  // result[r] = sum_c theLeft[c] * theTRight(r, c)
+  const int          aNCols   = theTRight.ColNumber();
+  const int          aNRows   = theTRight.RowNumber();
+  const double*      aMatData = &theTRight(theTRight.LowerRow(), theTRight.LowerCol());
+  const TheItemType* aLeftPtr = &theLeft.Array(theLeft.Lower());
+  TheItemType*       aResPtr  = &Array(Lower());
+
+  for (int r = 0; r < aNRows; r++)
   {
-    Array(Index) = 0.0;
-    int K        = theLeft.Lower();
-    for (int I = theTRight.LowerCol(); I <= theTRight.UpperCol(); I++)
+    TheItemType   aSum     = 0.0;
+    const double* aRowData = aMatData + r * aNCols;
+    for (int c = 0; c < aNCols; c++)
     {
-      Array(Index) = Array(Index) + theLeft.Array(K) * theTRight(J, I);
-      K++;
+      aSum += aLeftPtr[c] * aRowData[c];
     }
-    Index++;
+    aResPtr[r] = aSum;
   }
 }
 
@@ -530,19 +556,19 @@ template <typename TheItemType>
 TheItemType math_VectorBase<TheItemType>::Multiplied(
   const math_VectorBase<TheItemType>& theRight) const
 {
-  double Result = 0;
-
   Standard_DimensionError_Raise_if(
     Length() != theRight.Length(),
     "math_VectorBase::Multiplied() - input vector has wrong dimensions");
 
-  int I = theRight.Lower();
-  for (int Index = Lower(); Index <= Upper(); Index++)
+  const int          aLen      = Length();
+  const TheItemType* aLeftPtr  = &Array(Lower());
+  const TheItemType* aRightPtr = &theRight.Array(theRight.Lower());
+  TheItemType        aResult   = 0;
+  for (int i = 0; i < aLen; i++)
   {
-    Result = Result + Array(Index) * theRight.Array(I);
-    I++;
+    aResult += aLeftPtr[i] * aRightPtr[i];
   }
-  return Result;
+  return aResult;
 }
 
 template <typename TheItemType>
@@ -595,10 +621,7 @@ template <typename TheItemType>
 math_VectorBase<TheItemType>& math_VectorBase<TheItemType>::Initialized(
   const math_VectorBase<TheItemType>& theOther)
 {
-  Standard_DimensionError_Raise_if(
-    Length() != theOther.Length(),
-    "math_VectorBase::Initialized() - input vector has wrong dimensions");
-  memmove(&Array.ChangeFirst(), &theOther.Array.First(), sizeof(TheItemType) * Array.Length());
+  Array.CopyValues(theOther.Array);
   return *this;
 }
 
@@ -644,7 +667,7 @@ void math_VectorBase<TheItemType>::Resize(const int theSize)
   if (aWasOnStack && aNewFitsStack)
   {
     // Stack -> Stack: data is already in myBuffer, just update Array bounds
-    Array = NCollection_Array1<TheItemType>(*myBuffer.data(), theLower, theUpper);
+    Array = NCollection_Array1<TheItemType>(*bufferData(), theLower, theUpper);
   }
   else if (aNewFitsStack)
   {
@@ -652,9 +675,9 @@ void math_VectorBase<TheItemType>::Resize(const int theSize)
     const int aCopyLen = std::min(Array.Length(), theSize);
     for (int i = 0; i < aCopyLen; ++i)
     {
-      myBuffer[i] = Array.Value(theLower + i);
+      bufferData()[i] = Array.Value(theLower + i);
     }
-    Array = NCollection_Array1<TheItemType>(*myBuffer.data(), theLower, theUpper);
+    Array = NCollection_Array1<TheItemType>(*bufferData(), theLower, theUpper);
   }
   else
   {

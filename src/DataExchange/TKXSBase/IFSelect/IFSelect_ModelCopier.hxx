@@ -151,6 +151,21 @@ public:
                                                   const occ::handle<IFSelect_WorkLibrary>& WL,
                                                   const occ::handle<Interface_Protocol>& protocol);
 
+  //! Sends a model (defined in <G>) into one stream, without managing
+  //! remaining data, already sent files, etc. Applies the Model and
+  //! File Modifiers.
+  //! @param[out] theOStream destination stream
+  //! @param[in] theName logical stream name
+  //! @param[in] G source graph
+  //! @param[in] WL format-specific work library
+  //! @param[in] protocol source model protocol
+  //! @return checks produced while copying and writing
+  Standard_EXPORT Interface_CheckIterator SendAll(Standard_OStream&      theOStream,
+                                                  const char* const      theName,
+                                                  const Interface_Graph& G,
+                                                  const occ::handle<IFSelect_WorkLibrary>& WL,
+                                                  const occ::handle<Interface_Protocol>& protocol);
+
   //! Sends a part of a model into one file. Model is gotten from
   //! <G>, the part is defined in <iter>.
   //! Remaining data are managed and can be later be worked on.
@@ -167,6 +182,18 @@ public:
   //! <WL> performs the copy by using <TC>
   //! <TC> is assumed to have been defined with the starting model
   //! same as defined by <G>.
+  //! Produces a model copied from the remaining list.
+  //! @param[in] G the interface graph
+  //! @param[in] WL the work library performing the copy
+  //! @param[in,out] TC the copy tool
+  //! @return the new model with remaining data, or null handle if empty
+  [[nodiscard]] Standard_EXPORT occ::handle<Interface_InterfaceModel> CopiedRemaining(
+    const Interface_Graph&                   G,
+    const occ::handle<IFSelect_WorkLibrary>& WL,
+    Interface_CopyTool&                      TC);
+
+  //! @deprecated Use CopiedRemaining() returning handle by value instead.
+  Standard_DEPRECATED("Use CopiedRemaining() returning handle by value instead")
   Standard_EXPORT void CopiedRemaining(const Interface_Graph&                   G,
                                        const occ::handle<IFSelect_WorkLibrary>& WL,
                                        Interface_CopyTool&                      TC,
@@ -281,6 +308,19 @@ protected:
                                    Interface_CheckIterator&                 checks) const;
 
 private:
+  //! Sends all graph entities to either a file or a stream.
+  //! @param[in] theName destination name used by the writing context
+  //! @param[out] theOStream destination stream, or nullptr for file output
+  //! @param[in] theGraph source graph
+  //! @param[in] theWorkLibrary format-specific work library
+  //! @param[in] theProtocol source model protocol
+  //! @return checks produced while copying and writing
+  Interface_CheckIterator sendAll(const char* const                        theName,
+                                  Standard_OStream* const                  theOStream,
+                                  const Interface_Graph&                   theGraph,
+                                  const occ::handle<IFSelect_WorkLibrary>& theWorkLibrary,
+                                  const occ::handle<Interface_Protocol>&   theProtocol);
+
   NCollection_Sequence<occ::handle<Interface_InterfaceModel>>               thefilemodels;
   NCollection_Sequence<TCollection_AsciiString>                             thefilenames;
   NCollection_Sequence<occ::handle<IFSelect_AppliedModifiers>>              theapplieds;

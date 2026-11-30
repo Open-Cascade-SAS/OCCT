@@ -22,11 +22,10 @@
 #include <Standard_Handle.hxx>
 
 #include <NCollection_Array1.hxx>
-#include <NCollection_HArray1.hxx>
-#include <Standard_Integer.hxx>
-#include <gp_Pnt.hxx>
 #include <NCollection_Array2.hxx>
+#include <NCollection_HArray1.hxx>
 #include <NCollection_HArray2.hxx>
+#include <gp_Pnt.hxx>
 
 //! Convert a grid of Polynomial Surfaces
 //! that are have continuity CM to an
@@ -46,12 +45,23 @@ public:
   //! The <Coefficients> have to be formatted than an "C array"
   //! [MaxUDegree+1] [MaxVDegree+1] [3]
   Standard_EXPORT Convert_GridPolynomialToPoles(
-    const int                                       MaxUDegree,
-    const int                                       MaxVDegree,
-    const occ::handle<NCollection_HArray1<int>>&    NumCoeff,
-    const occ::handle<NCollection_HArray1<double>>& Coefficients,
-    const occ::handle<NCollection_HArray1<double>>& PolynomialUIntervals,
-    const occ::handle<NCollection_HArray1<double>>& PolynomialVIntervals);
+    const int                         theMaxUDegree,
+    const int                         theMaxVDegree,
+    const NCollection_Array1<int>&    theNumCoeff,
+    const NCollection_Array1<double>& theCoefficients,
+    const NCollection_Array1<double>& thePolynomialUIntervals,
+    const NCollection_Array1<double>& thePolynomialVIntervals);
+
+  //! Handle-based overload (delegates to the array-based constructor).
+  //! Provided for backward compatibility; new code should prefer the
+  //! @c NCollection_Array1 form which avoids unnecessary heap allocation.
+  Standard_EXPORT Convert_GridPolynomialToPoles(
+    const int                                       theMaxUDegree,
+    const int                                       theMaxVDegree,
+    const occ::handle<NCollection_HArray1<int>>&    theNumCoeff,
+    const occ::handle<NCollection_HArray1<double>>& theCoefficients,
+    const occ::handle<NCollection_HArray1<double>>& thePolynomialUIntervals,
+    const occ::handle<NCollection_HArray1<double>>& thePolynomialVIntervals);
 
   //! To one grid of polynomial Surface.
   //! Warning!
@@ -68,77 +78,100 @@ public:
   //! [1, NbVSurfaces*NbUSurfaces, 1,2] array.
   //! if <Coefficients> is not a
   Standard_EXPORT Convert_GridPolynomialToPoles(
-    const int                                       NbUSurfaces,
-    const int                                       NBVSurfaces,
-    const int                                       UContinuity,
-    const int                                       VContinuity,
-    const int                                       MaxUDegree,
-    const int                                       MaxVDegree,
-    const occ::handle<NCollection_HArray2<int>>&    NumCoeffPerSurface,
-    const occ::handle<NCollection_HArray1<double>>& Coefficients,
-    const occ::handle<NCollection_HArray1<double>>& PolynomialUIntervals,
-    const occ::handle<NCollection_HArray1<double>>& PolynomialVIntervals,
-    const occ::handle<NCollection_HArray1<double>>& TrueUIntervals,
-    const occ::handle<NCollection_HArray1<double>>& TrueVIntervals);
+    const int                         theNbUSurfaces,
+    const int                         theNbVSurfaces,
+    const int                         theUContinuity,
+    const int                         theVContinuity,
+    const int                         theMaxUDegree,
+    const int                         theMaxVDegree,
+    const NCollection_Array2<int>&    theNumCoeffPerSurface,
+    const NCollection_Array1<double>& theCoefficients,
+    const NCollection_Array1<double>& thePolynomialUIntervals,
+    const NCollection_Array1<double>& thePolynomialVIntervals,
+    const NCollection_Array1<double>& theTrueUIntervals,
+    const NCollection_Array1<double>& theTrueVIntervals);
 
-  Standard_EXPORT void Perform(const int                                       UContinuity,
-                               const int                                       VContinuity,
-                               const int                                       MaxUDegree,
-                               const int                                       MaxVDegree,
-                               const occ::handle<NCollection_HArray2<int>>&    NumCoeffPerSurface,
-                               const occ::handle<NCollection_HArray1<double>>& Coefficients,
-                               const occ::handle<NCollection_HArray1<double>>& PolynomialUIntervals,
-                               const occ::handle<NCollection_HArray1<double>>& PolynomialVIntervals,
-                               const occ::handle<NCollection_HArray1<double>>& TrueUIntervals,
-                               const occ::handle<NCollection_HArray1<double>>& TrueVIntervals);
+  //! Handle-based overload (delegates to the array-based constructor).
+  Standard_EXPORT Convert_GridPolynomialToPoles(
+    const int                                       theNbUSurfaces,
+    const int                                       theNbVSurfaces,
+    const int                                       theUContinuity,
+    const int                                       theVContinuity,
+    const int                                       theMaxUDegree,
+    const int                                       theMaxVDegree,
+    const occ::handle<NCollection_HArray2<int>>&    theNumCoeffPerSurface,
+    const occ::handle<NCollection_HArray1<double>>& theCoefficients,
+    const occ::handle<NCollection_HArray1<double>>& thePolynomialUIntervals,
+    const occ::handle<NCollection_HArray1<double>>& thePolynomialVIntervals,
+    const occ::handle<NCollection_HArray1<double>>& theTrueUIntervals,
+    const occ::handle<NCollection_HArray1<double>>& theTrueVIntervals);
 
-  Standard_EXPORT int NbUPoles() const;
+  //! Returns the number of poles in the U parametric direction.
+  [[nodiscard]] Standard_EXPORT int NbUPoles() const;
 
-  Standard_EXPORT int NbVPoles() const;
+  //! Returns the number of poles in the V parametric direction.
+  [[nodiscard]] Standard_EXPORT int NbVPoles() const;
 
-  //! returns the poles of the BSpline Surface
-  Standard_EXPORT const occ::handle<NCollection_HArray2<gp_Pnt>>& Poles() const;
+  //! Returns the poles of the BSpline Surface.
+  [[nodiscard]] Standard_EXPORT const NCollection_Array2<gp_Pnt>& Poles() const;
 
-  Standard_EXPORT int UDegree() const;
+  //! Returns the degree in the U parametric direction.
+  [[nodiscard]] Standard_EXPORT int UDegree() const;
 
-  Standard_EXPORT int VDegree() const;
+  //! Returns the degree in the V parametric direction.
+  [[nodiscard]] Standard_EXPORT int VDegree() const;
 
-  Standard_EXPORT int NbUKnots() const;
+  //! Returns the number of knots in the U parametric direction.
+  [[nodiscard]] Standard_EXPORT int NbUKnots() const;
 
-  Standard_EXPORT int NbVKnots() const;
+  //! Returns the number of knots in the V parametric direction.
+  [[nodiscard]] Standard_EXPORT int NbVKnots() const;
 
-  //! Knots in the U direction
-  Standard_EXPORT const occ::handle<NCollection_HArray1<double>>& UKnots() const;
+  //! Returns the knots in the U direction.
+  [[nodiscard]] Standard_EXPORT const NCollection_Array1<double>& UKnots() const;
 
-  //! Knots in the V direction
-  Standard_EXPORT const occ::handle<NCollection_HArray1<double>>& VKnots() const;
+  //! Returns the knots in the V direction.
+  [[nodiscard]] Standard_EXPORT const NCollection_Array1<double>& VKnots() const;
 
-  //! Multiplicities of the knots in the U direction
-  Standard_EXPORT const occ::handle<NCollection_HArray1<int>>& UMultiplicities() const;
+  //! Returns the multiplicities of the knots in the U direction.
+  [[nodiscard]] Standard_EXPORT const NCollection_Array1<int>& UMultiplicities() const;
 
-  //! Multiplicities of the knots in the V direction
-  Standard_EXPORT const occ::handle<NCollection_HArray1<int>>& VMultiplicities() const;
+  //! Returns the multiplicities of the knots in the V direction.
+  [[nodiscard]] Standard_EXPORT const NCollection_Array1<int>& VMultiplicities() const;
 
-  Standard_EXPORT bool IsDone() const;
+  //! Returns true if the conversion was successful.
+  [[nodiscard]] Standard_EXPORT bool IsDone() const;
 
 private:
-  Standard_EXPORT void BuildArray(const int                                       Degree,
-                                  const occ::handle<NCollection_HArray1<double>>& Knots,
-                                  const int                                       Continuty,
-                                  occ::handle<NCollection_HArray1<double>>&       FlatKnots,
-                                  occ::handle<NCollection_HArray1<int>>&          Mults,
-                                  occ::handle<NCollection_HArray1<double>>&       Parameters) const;
+  Standard_EXPORT void Perform(const int                         theUContinuity,
+                               const int                         theVContinuity,
+                               const int                         theMaxUDegree,
+                               const int                         theMaxVDegree,
+                               const NCollection_Array2<int>&    theNumCoeffPerSurface,
+                               const NCollection_Array1<double>& theCoefficients,
+                               const NCollection_Array1<double>& thePolynomialUIntervals,
+                               const NCollection_Array1<double>& thePolynomialVIntervals,
+                               const NCollection_Array1<double>& theTrueUIntervals,
+                               const NCollection_Array1<double>& theTrueVIntervals);
 
-  occ::handle<NCollection_HArray1<double>> myUFlatKnots;
-  occ::handle<NCollection_HArray1<double>> myVFlatKnots;
-  occ::handle<NCollection_HArray1<double>> myUKnots;
-  occ::handle<NCollection_HArray1<double>> myVKnots;
-  occ::handle<NCollection_HArray1<int>>    myUMults;
-  occ::handle<NCollection_HArray1<int>>    myVMults;
-  occ::handle<NCollection_HArray2<gp_Pnt>> myPoles;
-  int                                      myUDegree;
-  int                                      myVDegree;
-  bool                                     myDone;
+  Standard_EXPORT void BuildArray(const int                         Degree,
+                                  const NCollection_Array1<double>& Knots,
+                                  const int                         Continuity,
+                                  NCollection_Array1<double>&       FlatKnots,
+                                  NCollection_Array1<int>&          Mults,
+                                  NCollection_Array1<double>&       Parameters) const;
+
+private:
+  NCollection_Array1<double> myUFlatKnots;
+  NCollection_Array1<double> myVFlatKnots;
+  NCollection_Array1<double> myUKnots;
+  NCollection_Array1<double> myVKnots;
+  NCollection_Array1<int>    myUMults;
+  NCollection_Array1<int>    myVMults;
+  NCollection_Array2<gp_Pnt> myPoles;
+  int                        myUDegree;
+  int                        myVDegree;
+  bool                       myDone;
 };
 
 #endif // _Convert_GridPolynomialToPoles_HeaderFile

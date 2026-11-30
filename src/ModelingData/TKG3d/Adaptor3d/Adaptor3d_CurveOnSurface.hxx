@@ -96,44 +96,36 @@ public:
 
   Standard_EXPORT double Period() const override;
 
-  //! Computes the point of parameter U on the curve.
-  Standard_EXPORT gp_Pnt Value(const double U) const override;
+  //! Point evaluation. Raises an exception on failure.
+  [[nodiscard]] Standard_EXPORT gp_Pnt EvalD0(const double theU) const final;
 
-  //! Computes the point of parameter U on the curve.
-  Standard_EXPORT void D0(const double U, gp_Pnt& P) const override;
+  //! D1 evaluation. Raises an exception on failure.
+  [[nodiscard]] Standard_EXPORT Geom_Curve::ResD1 EvalD1(const double theU) const final;
 
-  //! Computes the point of parameter U on the curve with its
-  //! first derivative.
-  //! Raised if the continuity of the current interval
-  //! is not C1.
-  Standard_EXPORT void D1(const double U, gp_Pnt& P, gp_Vec& V) const override;
+  //! D2 evaluation. Raises an exception on failure.
+  [[nodiscard]] Standard_EXPORT Geom_Curve::ResD2 EvalD2(const double theU) const final;
 
-  //! Returns the point P of parameter U, the first and second
-  //! derivatives V1 and V2.
-  //! Raised if the continuity of the current interval
-  //! is not C2.
-  Standard_EXPORT void D2(const double U, gp_Pnt& P, gp_Vec& V1, gp_Vec& V2) const override;
+  //! D3 evaluation. Raises an exception on failure.
+  [[nodiscard]] Standard_EXPORT Geom_Curve::ResD3 EvalD3(const double theU) const final;
 
-  //! Returns the point P of parameter U, the first, the second
-  //! and the third derivative.
-  //! Raised if the continuity of the current interval
-  //! is not C3.
-  Standard_EXPORT void D3(const double U,
-                          gp_Pnt&      P,
-                          gp_Vec&      V1,
-                          gp_Vec&      V2,
-                          gp_Vec&      V3) const override;
+  //! DN evaluation. Raises an exception on failure.
+  [[nodiscard]] Standard_EXPORT gp_Vec EvalDN(const double theU, const int theN) const final;
 
-  //! The returned vector gives the value of the derivative for the
-  //! order of derivation N.
-  //! Raised if the continuity of the current interval
-  //! is not CN.
-  //! Raised if N < 1.
-  Standard_EXPORT gp_Vec DN(const double U, const int N) const override;
-
-  //! Returns the parametric resolution corresponding
-  //! to the real space resolution <R3d>.
+  //! Returns the parametric resolution corresponding to a spatial resolution.
+  //! Isoparametric lines use the resolution of their varying surface coordinate.
+  //! @param[in] R3d spatial resolution in model units
+  //! @return corresponding step in the pcurve parameter
   Standard_EXPORT double Resolution(const double R3d) const override;
+
+  //! Returns the pcurve resolution without constructing an adaptor.
+  //! Isoparametric lines use the resolution of their varying surface coordinate.
+  //! @param[in] theCurve pcurve to resolve
+  //! @param[in] theSurface supporting surface
+  //! @param[in] theTolerance spatial resolution in model units
+  //! @return corresponding step in the pcurve parameter
+  Standard_EXPORT static double Resolution(const Adaptor2d_Curve2d& theCurve,
+                                           const Adaptor3d_Surface& theSurface,
+                                           const double             theTolerance);
 
   //! Returns the type of the curve in the current
   //! interval: Line, Circle, Ellipse, Hyperbola,
@@ -163,6 +155,9 @@ public:
   Standard_EXPORT occ::handle<Geom_BSplineCurve> BSpline() const override;
 
 private:
+  //! Rebuild geometry-derived state after a curve or surface is loaded.
+  void rebuild();
+
   Standard_EXPORT void EvalKPart();
 
   //! Evaluates myFirstSurf and myLastSurf

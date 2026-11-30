@@ -21,10 +21,13 @@
 #include <Standard_Type.hxx>
 
 #include <BRepTools_ReShape.hxx>
+#include <NCollection_Map.hxx>
 #include <TopAbs_ShapeEnum.hxx>
+#include <TopoDS_TShape.hxx>
 #include <Standard_Integer.hxx>
 #include <ShapeExtend_Status.hxx>
 class TopoDS_Shape;
+class TopoDS_Edge;
 
 // resolve name collisions with X11 headers
 #ifdef Status
@@ -49,6 +52,14 @@ class ShapeBuild_ReShape : public BRepTools_ReShape
 public:
   //! Returns an empty Reshape
   Standard_EXPORT ShapeBuild_ReShape();
+
+  //! Returns a modifiable edge and records its replacement in this context.
+  //! Applies existing replacements and reuses edges already recorded as results.
+  //! Geometry and unchanged vertices remain shared; polygons are not copied.
+  //! Record vertex changes separately with CopyVertex().
+  //! @param[in] theEdge edge to copy or reuse
+  //! @return mutable replacement, or a null edge if the edge was removed or split
+  Standard_EXPORT TopoDS_Edge CopyEdge(const TopoDS_Edge& theEdge);
 
   //! Applies the substitutions requests to a shape
   //!
@@ -104,6 +115,15 @@ public:
   Standard_EXPORT virtual bool Status(const ShapeExtend_Status status) const;
 
   DEFINE_STANDARD_RTTIEXT(ShapeBuild_ReShape, BRepTools_ReShape)
+
+private:
+  //! Recursive worker for Apply with a DFS in-flight set keyed by TShape handle.
+  //! Prevents unbounded descent when a replacement is a compound that transitively
+  //! contains the original shape as a sub-shape (cyclic containment, distinct from
+  //! cycles in the replacement map itself).
+  TopoDS_Shape applyImpl(const TopoDS_Shape&                          theShape,
+                         const TopAbs_ShapeEnum                       theUntil,
+                         NCollection_Map<occ::handle<TopoDS_TShape>>& theInFlight);
 };
 
 #endif // _ShapeBuild_ReShape_HeaderFile

@@ -17,6 +17,7 @@
 #include <TCollection_AsciiString.hxx>
 
 #include <gtest/gtest.h>
+#include <algorithm>
 
 TEST(NCollection_MapTest, DefaultConstructor)
 {
@@ -322,4 +323,202 @@ TEST(NCollection_MapTest, EmplacedBasic)
   // Test Emplaced on existing key - should return existing
   const TCollection_AsciiString& aKey2 = aMap.Emplaced("World");
   EXPECT_EQ(&aKey1, &aKey2); // Same reference (after reconstruction)
+}
+
+// Tests for hasher constructor
+TEST(NCollection_MapTest, HasherConstructorCopy)
+{
+  // Custom hasher with state
+  struct StatefulHasher
+  {
+    int mySalt;
+
+    StatefulHasher(int theSalt = 0)
+        : mySalt(theSalt)
+    {
+    }
+
+    size_t operator()(int theKey) const { return std::hash<int>{}(theKey + mySalt); }
+
+    bool operator()(int theKey1, int theKey2) const { return theKey1 == theKey2; }
+  };
+
+  StatefulHasher                       aHasher(42);
+  NCollection_Map<int, StatefulHasher> aMap(aHasher, 10);
+
+  aMap.Add(1);
+  aMap.Add(2);
+  aMap.Add(3);
+
+  EXPECT_EQ(3, aMap.Size());
+  EXPECT_TRUE(aMap.Contains(1));
+  EXPECT_TRUE(aMap.Contains(2));
+  EXPECT_TRUE(aMap.Contains(3));
+
+  // Verify hasher was copied
+  const StatefulHasher& aMapHasher = aMap.GetHasher();
+  EXPECT_EQ(42, aMapHasher.mySalt);
+}
+
+TEST(NCollection_MapTest, HasherConstructorMove)
+{
+  struct StatefulHasher
+  {
+    int mySalt;
+
+    StatefulHasher(int theSalt = 0)
+        : mySalt(theSalt)
+    {
+    }
+
+    size_t operator()(int theKey) const { return std::hash<int>{}(theKey + mySalt); }
+
+    bool operator()(int theKey1, int theKey2) const { return theKey1 == theKey2; }
+  };
+
+  NCollection_Map<int, StatefulHasher> aMap(StatefulHasher(99), 10);
+
+  aMap.Add(10);
+  aMap.Add(20);
+
+  EXPECT_EQ(2, aMap.Size());
+  EXPECT_EQ(99, aMap.GetHasher().mySalt);
+}
+
+TEST(NCollection_MapTest, CopyConstructorPreservesHasher)
+{
+  struct StatefulHasher
+  {
+    int mySalt;
+
+    StatefulHasher(int theSalt = 0)
+        : mySalt(theSalt)
+    {
+    }
+
+    size_t operator()(int theKey) const { return std::hash<int>{}(theKey + mySalt); }
+
+    bool operator()(int theKey1, int theKey2) const { return theKey1 == theKey2; }
+  };
+
+  NCollection_Map<int, StatefulHasher> aMap1(StatefulHasher(123), 10);
+  aMap1.Add(1);
+  aMap1.Add(2);
+
+  // Copy construct
+  NCollection_Map<int, StatefulHasher> aMap2(aMap1);
+
+  EXPECT_EQ(123, aMap2.GetHasher().mySalt);
+  EXPECT_EQ(2, aMap2.Size());
+  EXPECT_TRUE(aMap2.Contains(1));
+  EXPECT_TRUE(aMap2.Contains(2));
+}
+
+// Tests for begin()/end() iterator
+TEST(NCollection_MapTest, BeginEndIterator)
+{
+  NCollection_Map<int> aMap;
+  aMap.Add(10);
+  aMap.Add(20);
+  aMap.Add(30);
+
+  // Test begin/end iteration
+  std::set<int> aFoundKeys;
+  for (auto it = aMap.begin(); it != aMap.end(); ++it)
+  {
+    aFoundKeys.insert(*it);
+  }
+
+  EXPECT_EQ(3u, aFoundKeys.size());
+  EXPECT_TRUE(aFoundKeys.count(10) > 0);
+  EXPECT_TRUE(aFoundKeys.count(20) > 0);
+  EXPECT_TRUE(aFoundKeys.count(30) > 0);
+
+  const NCollection_Map<int>& aConstMap = aMap;
+  EXPECT_EQ(aMap.begin(), aConstMap.cbegin());
+  EXPECT_EQ(aMap.end(), aConstMap.cend());
+
+  const auto anFound = std::find(aConstMap.cbegin(), aConstMap.cend(), 20);
+  ASSERT_NE(aConstMap.cend(), anFound);
+  EXPECT_EQ(20, *anFound);
+  EXPECT_EQ(1, std::count(aConstMap.cbegin(), aConstMap.cend(), 10));
+}
+
+TEST(NCollection_MapTest, RangeBasedForLoop)
+{
+  NCollection_Map<int> aMap;
+  aMap.Add(100);
+  aMap.Add(200);
+  aMap.Add(300);
+
+  // Test range-based for loop
+  std::set<int> aFoundKeys;
+  for (const auto& aKey : aMap)
+  {
+    aFoundKeys.insert(aKey);
+  }
+
+  EXPECT_EQ(3u, aFoundKeys.size());
+  EXPECT_TRUE(aFoundKeys.count(100) > 0);
+  EXPECT_TRUE(aFoundKeys.count(200) > 0);
+  EXPECT_TRUE(aFoundKeys.count(300) > 0);
+}
+
+// Tests for Contained method
+TEST(NCollection_MapTest, ContainedFound)
+{
+  NCollection_Map<int> aMap;
+  aMap.Add(10);
+  aMap.Add(20);
+  aMap.Add(30);
+
+  auto aResult = aMap.Contained(10);
+  ASSERT_TRUE(aResult.has_value());
+  EXPECT_EQ(10, aResult->get());
+
+  aResult = aMap.Contained(30);
+  ASSERT_TRUE(aResult.has_value());
+  EXPECT_EQ(30, aResult->get());
+}
+
+TEST(NCollection_MapTest, ContainedNotFound)
+{
+  NCollection_Map<int> aMap;
+  aMap.Add(10);
+
+  auto aResult = aMap.Contained(99);
+  EXPECT_FALSE(aResult.has_value());
+
+  // Contained on empty map
+  NCollection_Map<int> anEmptyMap;
+  EXPECT_FALSE(anEmptyMap.Contained(10).has_value());
+}
+
+// Test iterator equality
+TEST(NCollection_MapTest, IteratorEquality)
+{
+  NCollection_Map<int> aMap;
+  aMap.Add(1);
+  aMap.Add(2);
+  aMap.Add(3);
+
+  // begin() should equal begin()
+  EXPECT_EQ(aMap.begin(), aMap.begin());
+
+  // end() should equal end()
+  EXPECT_EQ(aMap.end(), aMap.end());
+
+  // begin() should not equal end() when map is not empty
+  EXPECT_NE(aMap.begin(), aMap.end());
+
+  // Two iterators at different positions must NOT be equal
+  auto anIt1 = aMap.begin();
+  auto anIt2 = aMap.begin();
+  ++anIt2;
+  EXPECT_NE(anIt1, anIt2);
+
+  // Iterators at same position should be equal
+  auto anIt3 = aMap.begin();
+  ++anIt3;
+  EXPECT_EQ(anIt2, anIt3);
 }

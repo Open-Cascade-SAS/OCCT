@@ -15,6 +15,7 @@
 #define _HelixGeom_HelixCurve_HeaderFile
 
 #include <Adaptor3d_Curve.hxx>
+#include <Geom_Curve.hxx>
 #include <GeomAbs_Shape.hxx>
 
 class gp_Pnt;
@@ -31,7 +32,7 @@ class gp_Vec;
 //! - x(t) = r(t) * cos(t)
 //! - y(t) = r(t) * sin(t) [* direction factor]
 //! - z(t) = pitch * t / (2*PI)
-//! where r(t) = rStart + taper_factor * t
+//! where r(t) = rStart + taper_factor * (t - t1)
 //!
 //! @sa HelixGeom_BuilderHelix, HelixGeom_BuilderHelixCoil
 class HelixGeom_HelixCurve : public Adaptor3d_Curve
@@ -80,20 +81,22 @@ public:
   //! Returns 2*PI
   Standard_EXPORT double Period() const override;
 
-  //! Gets curve point for parameter U
-  Standard_EXPORT gp_Pnt Value(const double U) const override;
+  //! Computes the point of parameter theU on the curve.
+  [[nodiscard]] Standard_EXPORT gp_Pnt EvalD0(const double theU) const final;
 
-  //! Gets curve point for parameter U
-  Standard_EXPORT void D0(const double U, gp_Pnt& P) const override;
+  //! Returns the tapered radius at theT.
+  //! @param[in] theT helix parameter
+  //! @return radius from the axis; RStart applies at FirstParameter()
+  [[nodiscard]] Standard_EXPORT double Radius(const double theT) const;
 
-  //! Gets curve point and first derivatives for parameter U
-  Standard_EXPORT void D1(const double U, gp_Pnt& P, gp_Vec& V1) const override;
+  //! Computes the point and first derivative at parameter theU.
+  [[nodiscard]] Standard_EXPORT Geom_Curve::ResD1 EvalD1(const double theU) const final;
 
-  //! Gets curve point, first and second derivatives for parameter U
-  Standard_EXPORT void D2(const double U, gp_Pnt& P, gp_Vec& V1, gp_Vec& V2) const override;
+  //! Computes the point and first two derivatives at parameter theU.
+  [[nodiscard]] Standard_EXPORT Geom_Curve::ResD2 EvalD2(const double theU) const final;
 
-  //! Gets curve derivative of demanded order for parameter U
-  Standard_EXPORT gp_Vec DN(const double U, const int N) const override;
+  //! Returns the derivative of order theN at parameter theU.
+  [[nodiscard]] Standard_EXPORT gp_Vec EvalDN(const double theU, const int theN) const final;
 
 protected:
   double myFirst;
@@ -104,7 +107,6 @@ protected:
   bool   myIsClockWise;
   double myC1;
   double myTgBeta;
-  double myTolAngle;
 };
 
 #endif // _HelixGeom_HelixCurve_HeaderFile

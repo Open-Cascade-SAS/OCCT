@@ -20,7 +20,6 @@ set(OCCT_HLRBRep_FILES
   HLRBRep_CInter.hxx
   HLRBRep_CInter_0.cxx
   HLRBRep_CLProps.hxx
-  HLRBRep_CLProps_0.cxx
   HLRBRep_CLPropsATool.hxx
   HLRBRep_CLPropsATool.lxx
   HLRBRep_Curve.cxx
@@ -83,7 +82,6 @@ set(OCCT_HLRBRep_FILES
   HLRBRep_ShapeToHLR.cxx
   HLRBRep_ShapeToHLR.hxx
   HLRBRep_SLProps.hxx
-  HLRBRep_SLProps_0.cxx
   HLRBRep_SLPropsATool.hxx
   HLRBRep_SLPropsATool.lxx
   HLRBRep_Surface.cxx
@@ -113,7 +111,6 @@ set(OCCT_HLRBRep_FILES
   HLRBRep_ThePolygonOfInterCSurf.hxx
   HLRBRep_ThePolygonOfInterCSurf.cxx
   HLRBRep_ThePolygonToolOfInterCSurf.hxx
-  HLRBRep_ThePolygonToolOfInterCSurf_0.cxx
   HLRBRep_ThePolyhedronOfInterCSurf.hxx
   HLRBRep_ThePolyhedronOfInterCSurf.cxx
   HLRBRep_ThePolyhedronToolOfInterCSurf.hxx

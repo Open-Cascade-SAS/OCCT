@@ -13,6 +13,7 @@
 
 #include <TCollection_ExtendedString.hxx>
 #include <TCollection_AsciiString.hxx>
+#include <NCollection_DataMap.hxx>
 #include <Standard_OutOfRange.hxx>
 
 #include <gtest/gtest.h>
@@ -43,6 +44,26 @@ TEST(TCollection_ExtendedStringTest, ConstructorWithAsciiString)
   TCollection_AsciiString    asciiString("ASCII Test");
   TCollection_ExtendedString extendedString(asciiString);
   EXPECT_EQ(asciiString.Length(), extendedString.Length());
+}
+
+TEST(TCollection_ExtendedStringTest, Constructor_Utf8Disabled_PreservesBytes)
+{
+  const char*                      aSource = "\xC3\xA9";
+  const TCollection_ExtendedString anExpected(u"\u00C3\u00A9");
+  EXPECT_EQ(TCollection_ExtendedString(aSource, false), anExpected);
+  EXPECT_EQ(TCollection_ExtendedString(TCollection_AsciiString(aSource), false), anExpected);
+  EXPECT_EQ(TCollection_ExtendedString(aSource, true), TCollection_ExtendedString(u"\u00E9"));
+}
+
+TEST(TCollection_ExtendedStringTest, Constructor_InvalidUtf8_FallsBackForWholeString)
+{
+  const char* aCases[] = {"\xC0\xAF", "\xED\xA0\x80", "A\x80Z", "\xC3\xA9\xFF"};
+  for (const char* aSource : aCases)
+  {
+    const TCollection_ExtendedString anExpected(aSource, false);
+    EXPECT_EQ(TCollection_ExtendedString(aSource, true), anExpected);
+    EXPECT_EQ(TCollection_ExtendedString(TCollection_AsciiString(aSource), true), anExpected);
+  }
 }
 
 TEST(TCollection_ExtendedStringTest, CopyConstructor)
@@ -196,6 +217,64 @@ TEST(TCollection_ExtendedStringTest, Cat)
   TCollection_ExtendedString result2 = aString.Cat('!');
   TCollection_AsciiString    asciiResult2(result2);
   EXPECT_STREQ("Hello!", asciiResult2.ToCString());
+
+  // Operator+ with ASCII character should append the character, not its numeric code
+  TCollection_ExtendedString result3 = aString + '!';
+  TCollection_AsciiString    asciiResult3(result3);
+  EXPECT_STREQ("Hello!", asciiResult3.ToCString());
+}
+
+TEST(TCollection_ExtendedStringTest, AssignCat_IntegerAndReal)
+{
+  TCollection_ExtendedString anIntegerString("Value: ");
+  anIntegerString.AssignCat(42);
+  TCollection_AsciiString anAsciiInteger(anIntegerString);
+  EXPECT_STREQ("Value: 42", anAsciiInteger.ToCString());
+
+  TCollection_ExtendedString aCharString("Value: ");
+  aCharString += '!';
+  TCollection_AsciiString anAsciiChar(aCharString);
+  EXPECT_STREQ("Value: !", anAsciiChar.ToCString());
+
+  TCollection_ExtendedString anOperatorString("Value: ");
+  anOperatorString += -7;
+  TCollection_AsciiString anAsciiOperator(anOperatorString);
+  EXPECT_STREQ("Value: -7", anAsciiOperator.ToCString());
+
+  TCollection_ExtendedString aZeroString("Value: ");
+  aZeroString += 0;
+  TCollection_AsciiString anAsciiZero(aZeroString);
+  EXPECT_STREQ("Value: 0", anAsciiZero.ToCString());
+
+  TCollection_ExtendedString aRealString("Pi is approximately ");
+  aRealString.AssignCat(3.14159);
+  TCollection_AsciiString anAsciiReal(aRealString);
+  EXPECT_TRUE(strstr(anAsciiReal.ToCString(), "3.14159") != nullptr);
+}
+
+TEST(TCollection_ExtendedStringTest, Cat_IntegerAndReal)
+{
+  TCollection_ExtendedString aString("Count: ");
+
+  TCollection_ExtendedString anIntegerResult = aString.Cat(42);
+  TCollection_AsciiString    anAsciiInteger(anIntegerResult);
+  EXPECT_STREQ("Count: 42", anAsciiInteger.ToCString());
+
+  TCollection_ExtendedString aNegativeResult = aString + (-100);
+  TCollection_AsciiString    anAsciiNegative(aNegativeResult);
+  EXPECT_STREQ("Count: -100", anAsciiNegative.ToCString());
+
+  TCollection_ExtendedString aZeroResult = aString.Cat(0);
+  TCollection_AsciiString    anAsciiZero(aZeroResult);
+  EXPECT_STREQ("Count: 0", anAsciiZero.ToCString());
+
+  TCollection_ExtendedString aRealSource("Value: ");
+  TCollection_ExtendedString aRealResult = aRealSource + 3.14;
+  TCollection_AsciiString    anAsciiReal(aRealResult);
+  EXPECT_TRUE(strstr(anAsciiReal.ToCString(), "3.14") != nullptr);
+
+  TCollection_AsciiString anAsciiOriginal(aString);
+  EXPECT_STREQ("Count: ", anAsciiOriginal.ToCString());
 }
 
 TEST(TCollection_ExtendedStringTest, ChangeAll)
@@ -793,7 +872,7 @@ TEST(TCollection_ExtendedStringTest, IsSameString_DifferentLengths)
 // Tests for C++17 std::u16string_view support
 // ========================================
 
-#if __cplusplus >= 201703L
+#if Standard_CPP17_OR_HIGHER
 TEST(TCollection_ExtendedStringTest, StringView_Constructor)
 {
   std::u16string_view        aView(u"Hello World");
@@ -838,6 +917,29 @@ TEST(TCollection_ExtendedStringTest, StringView_EmptyConstructor)
   TCollection_ExtendedString aString(aView);
   EXPECT_TRUE(aString.IsEmpty());
 }
+
+TEST(TCollection_ExtendedStringTest, StringView_BoundedInput_PreservesCodeUnits)
+{
+  const char16_t                   aSource[] = {u'A', u'\0', 0xD800, 0xDC00, u'B'};
+  const std::u16string_view        aView(aSource, 5);
+  const TCollection_ExtendedString aString(aView);
+  EXPECT_EQ(aString.Length(), 5);
+  EXPECT_EQ(std::u16string_view(aString), aView);
+  EXPECT_EQ(aString.ToExtString()[aString.Length()], u'\0');
+}
+
+TEST(TCollection_ExtendedStringTest, StringView_IsolatedSurrogate_CopiesWithoutValidation)
+{
+  char16_t                         aSource[] = {u'A', 0xD800, 0xDC00};
+  const TCollection_ExtendedString aString(std::u16string_view(aSource, 2));
+  aSource[0] = u'B';
+  aSource[1] = u'C';
+  ASSERT_EQ(aString.Length(), 2);
+  EXPECT_EQ(aString.Value(1), u'A');
+  EXPECT_EQ(aString.Value(2), char16_t(0xD800));
+  EXPECT_EQ(aString.ToExtString()[2], u'\0');
+}
+
 #endif
 
 // ========================================
@@ -1027,4 +1129,55 @@ TEST(TCollection_ExtendedStringTest, EndsWith_ZeroLength)
   TCollection_ExtendedString aString("Hello");
   // Any string ends with empty string
   EXPECT_TRUE(aString.EndsWith(nullptr, 0));
+}
+
+// ========================================
+// Tests for StartsWith/EndsWith bug fix (0030536)
+// ========================================
+
+TEST(TCollection_ExtendedStringTest, StartsWith_NoMatchLongerPrefix)
+{
+  // "hello" does NOT start with "help"
+  const TCollection_ExtendedString aStr("hello");
+  const TCollection_ExtendedString aPrefix("help");
+  EXPECT_FALSE(aStr.StartsWith(aPrefix));
+}
+
+TEST(TCollection_ExtendedStringTest, StartsWith_Match)
+{
+  // "hello" DOES start with "he"
+  const TCollection_ExtendedString aStr("hello");
+  const TCollection_ExtendedString aPrefix("he");
+  EXPECT_TRUE(aStr.StartsWith(aPrefix));
+}
+
+TEST(TCollection_ExtendedStringTest, EndsWith_NoMatchMiddlePart)
+{
+  // "hello" does NOT end with "ll"
+  const TCollection_ExtendedString aStr("hello");
+  const TCollection_ExtendedString aSuffix("ll");
+  EXPECT_FALSE(aStr.EndsWith(aSuffix));
+}
+
+TEST(TCollection_ExtendedStringTest, EndsWith_Match)
+{
+  // "hello" DOES end with "lo"
+  const TCollection_ExtendedString aStr("hello");
+  const TCollection_ExtendedString aSuffix("lo");
+  EXPECT_TRUE(aStr.EndsWith(aSuffix));
+}
+
+// OCC22744: A TCollection_ExtendedString containing a non-ASCII character must report
+// IsAscii() == false, and must be usable as a key in NCollection_DataMap without crash.
+TEST(TCollection_ExtendedStringTest, OCC22744_NonAsciiCharIsNotAsciiAndCanBeUsedAsMapKey)
+{
+  TCollection_ExtendedString anExtString;
+  const char16_t             aNonAsciiChar = 0x0f00;
+  anExtString.Insert(1, aNonAsciiChar);
+
+  EXPECT_FALSE(anExtString.IsAscii());
+
+  NCollection_DataMap<TCollection_ExtendedString, int> aMap;
+  EXPECT_NO_THROW(aMap.Bind(anExtString, 0));
+  EXPECT_EQ(aMap.Size(), 1);
 }

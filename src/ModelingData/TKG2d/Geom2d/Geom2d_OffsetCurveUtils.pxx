@@ -14,12 +14,14 @@
 #ifndef _Geom2d_OffsetCurveUtils_HeaderFile
 #define _Geom2d_OffsetCurveUtils_HeaderFile
 
+#include <Geom2d_Curve.hxx>
 #include <gp.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
 #include <gp_XY.hxx>
 
+#include <algorithm>
 #include <cmath>
 
 //! Internal helper namespace for 2D offset curve calculations.
@@ -193,74 +195,60 @@ inline bool CalculateD3(gp_Pnt2d&       theValue,
                         bool            theIsDirChange,
                         double          theOffset)
 {
-  // P(u) = p(u) + Offset * Ndir / R
-  // with R = || p' ^ Z|| and Ndir = P' ^ Z
+  // P = p + d*N/R, where p is the basis curve, d is the offset,
+  // N = p' x Z and R = |N|. Primes denote parameter derivatives.
+  // For q = 1/R, let a = N.N', b = N'.N' + N.N'', c = 3*N'.N'' + N.N'''.
+  // q' = -a/R^3, q'' = 3*a^2/R^5 - b/R^3,
+  // q''' = 9*a*b/R^5 - 15*a^3/R^7 - c/R^3.
+  // P' = p' + d*(q*N' + q'*N).
+  // P'' = p'' + d*(q*N'' + 2*q'*N' + q''*N).
+  // P''' = p''' + d*(q*N''' + 3*q'*N'' + 3*q''*N' + q'''*N).
 
-  // P'(u)  = p'(u) + (Offset / R**2) * (DNdir/DU * R -  Ndir * (DR/R))
-
-  // P"(u)  = p"(u) + (Offset / R) * (D2Ndir/DU - DNdir * (2.0 * Dr/ R**2) +
-  //          Ndir * ( (3.0 * Dr**2 / R**4) - (D2r / R**2)))
-
-  // P"'(u) = p"'(u) + (Offset / R) * (D3Ndir - (3.0 * Dr/R**2 ) * D2Ndir -
-  //          (3.0 * D2r / R2) * DNdir) + (3.0 * Dr * Dr / R4) * DNdir -
-  //          (D3r/R2) * Ndir + (6.0 * Dr * Dr / R4) * Ndir +
-  //          (6.0 * Dr * D2r / R4) * Ndir - (15.0 * Dr* Dr* Dr /R6) * Ndir
-
-  gp_XY  Ndir(theD1.Y(), -theD1.X());
-  gp_XY  DNdir(theD2.Y(), -theD2.X());
-  gp_XY  D2Ndir(theD3.Y(), -theD3.X());
-  gp_XY  D3Ndir(theD4.Y(), -theD4.X());
+  gp_XY Ndir(theD1.Y(), -theD1.X());
+  gp_XY DNdir(theD2.Y(), -theD2.X());
+  gp_XY D2Ndir(theD3.Y(), -theD3.X());
+  gp_XY D3Ndir(theD4.Y(), -theD4.X());
+  if (std::hypot(Ndir.X(), Ndir.Y()) <= gp::Resolution())
+  {
+    return false;
+  }
+  // A common power-of-two scale leaves the normalized normal and its derivatives unchanged.
+  const double aMaxComponent = std::max(std::abs(Ndir.X()), std::abs(Ndir.Y()));
+  if (!std::isfinite(aMaxComponent))
+  {
+    return false;
+  }
+  int anExponent = 0;
+  std::frexp(aMaxComponent, &anExponent);
+  for (int aCoord = 1; aCoord <= 2; ++aCoord)
+  {
+    Ndir.SetCoord(aCoord, std::scalbn(Ndir.Coord(aCoord), -anExponent));
+    DNdir.SetCoord(aCoord, std::scalbn(DNdir.Coord(aCoord), -anExponent));
+    D2Ndir.SetCoord(aCoord, std::scalbn(D2Ndir.Coord(aCoord), -anExponent));
+    D3Ndir.SetCoord(aCoord, std::scalbn(D3Ndir.Coord(aCoord), -anExponent));
+  }
   double R2  = Ndir.SquareModulus();
   double R   = std::sqrt(R2);
   double R3  = R2 * R;
-  double R4  = R2 * R2;
   double R5  = R3 * R2;
-  double R6  = R3 * R3;
   double R7  = R5 * R2;
   double Dr  = Ndir.Dot(DNdir);
   double D2r = Ndir.Dot(D2Ndir) + DNdir.Dot(DNdir);
   double D3r = Ndir.Dot(D3Ndir) + 3.0 * DNdir.Dot(D2Ndir);
 
-  if (R7 <= gp::Resolution())
-  {
-    if (R6 <= gp::Resolution())
-    {
-      return false;
-    }
-    // We try another computation but the stability is not very good dixit ISG.
-    // V3 = P"' (U) :
-    D3Ndir.Subtract(D2Ndir.Multiplied(3.0 * Dr / R2));
-    D3Ndir.Subtract(DNdir.Multiplied(3.0 * ((D2r / R2) + (Dr * Dr / R4))));
-    D3Ndir.Add(
-      Ndir.Multiplied(6.0 * Dr * Dr / R4 + 6.0 * Dr * D2r / R4 - 15.0 * Dr * Dr * Dr / R6 - D3r));
-    D3Ndir.Multiply(theOffset / R);
-    // V2 = P" (U) :
-    R4 = R2 * R2;
-    D2Ndir.Subtract(DNdir.Multiplied(2.0 * Dr / R2));
-    D2Ndir.Subtract(Ndir.Multiplied((3.0 * Dr * Dr / R4) - (D2r / R2)));
-    D2Ndir.Multiply(theOffset / R);
-    // V1 = P' (U) :
-    DNdir.Multiply(R);
-    DNdir.Subtract(Ndir.Multiplied(Dr / R));
-    DNdir.Multiply(theOffset / R2);
-  }
-  else
-  {
-    // Same computation as IICURV in EUCLID-IS because the stability is better.
-    // V3 = P"' (U) :
-    D3Ndir.Multiply(theOffset / R);
-    D3Ndir.Subtract(D2Ndir.Multiplied(3.0 * theOffset * Dr / R3));
-    D3Ndir.Subtract(DNdir.Multiplied(((3.0 * theOffset) * ((D2r / R3) + (Dr * Dr) / R5))));
-    D3Ndir.Add(Ndir.Multiplied(
-      (theOffset * (6.0 * Dr * Dr / R5 + 6.0 * Dr * D2r / R5 - 15.0 * Dr * Dr * Dr / R7 - D3r))));
-    // V2 = P" (U) :
-    D2Ndir.Multiply(theOffset / R);
-    D2Ndir.Subtract(DNdir.Multiplied(2.0 * theOffset * Dr / R3));
-    D2Ndir.Subtract(Ndir.Multiplied(theOffset * (((3.0 * Dr * Dr) / R5) - (D2r / R3))));
-    // V1 = P' (U) :
-    DNdir.Multiply(theOffset / R);
-    DNdir.Subtract(Ndir.Multiplied(theOffset * Dr / R3));
-  }
+  // Compute higher derivatives first, while the lower derivatives are unchanged.
+  D3Ndir.Multiply(theOffset / R);
+  D3Ndir.Subtract(D2Ndir.Multiplied(3.0 * theOffset * Dr / R3));
+  D3Ndir.Subtract(DNdir.Multiplied(theOffset * (3.0 * D2r / R3 - 9.0 * Dr * Dr / R5)));
+  D3Ndir.Add(
+    Ndir.Multiplied((theOffset * (9.0 * Dr * D2r / R5 - 15.0 * Dr * Dr * Dr / R7 - D3r / R3))));
+  // V2 = P" (U) :
+  D2Ndir.Multiply(theOffset / R);
+  D2Ndir.Subtract(DNdir.Multiplied(2.0 * theOffset * Dr / R3));
+  D2Ndir.Add(Ndir.Multiplied(theOffset * (((3.0 * Dr * Dr) / R5) - (D2r / R3))));
+  // V1 = P' (U) :
+  DNdir.Multiply(theOffset / R);
+  DNdir.Subtract(Ndir.Multiplied(theOffset * Dr / R3));
 
   Ndir.Multiply(theOffset / R);
   // P(u)
@@ -280,7 +268,8 @@ inline bool CalculateD3(gp_Pnt2d&       theValue,
 
 //! Adjusts derivatives at singular points where the first derivative is nearly zero.
 //! Uses Taylor series approximation to find a valid tangent direction.
-//! @tparam CurveType type supporting D0, DN methods (Geom2d_Curve or adaptor)
+//! Uses EvalDN/EvalD0 to avoid exceptions.
+//! @tparam CurveType type supporting EvalD0, EvalDN methods (Geom2d_Curve or adaptor)
 //! @param[in] theCurve basis curve for derivative evaluation
 //! @param[in] theMaxDerivative maximum derivative order to compute (3 or 4)
 //! @param[in] theU parameter value
@@ -288,7 +277,8 @@ inline bool CalculateD3(gp_Pnt2d&       theValue,
 //! @param[in,out] theD2 second derivative (will be adjusted)
 //! @param[in,out] theD3 third derivative (will be adjusted)
 //! @param[in,out] theD4 fourth derivative (will be adjusted if theMaxDerivative >= 4)
-//! @return true if direction change detected
+//! @param[out] theIsDirectionChange true if direction change detected
+//! @return true if evaluation succeeded, false if any evaluation failed
 template <typename CurveType>
 bool AdjustDerivative(const CurveType& theCurve,
                       int              theMaxDerivative,
@@ -296,15 +286,16 @@ bool AdjustDerivative(const CurveType& theCurve,
                       gp_Vec2d&        theD1,
                       gp_Vec2d&        theD2,
                       gp_Vec2d&        theD3,
-                      gp_Vec2d&        theD4)
+                      gp_Vec2d&        theD4,
+                      bool&            theIsDirectionChange)
 {
   static const double aTol           = gp::Resolution();
   static const double aMinStep       = 1e-7;
   static const int    aMaxDerivOrder = 3;
 
-  bool         isDirectionChange = false;
-  const double anUinfium         = theCurve.FirstParameter();
-  const double anUsupremum       = theCurve.LastParameter();
+  theIsDirectionChange     = false;
+  const double anUinfium   = theCurve.FirstParameter();
+  const double anUsupremum = theCurve.LastParameter();
 
   static const double DivisionFactor = 1.e-3;
   double              du;
@@ -325,7 +316,7 @@ bool AdjustDerivative(const CurveType& theCurve,
 
   do
   {
-    V = theCurve.DN(theU, ++anIndex);
+    V = theCurve.EvalDN(theU, ++anIndex);
   } while ((V.SquareMagnitude() <= aTol) && anIndex < aMaxDerivOrder);
 
   double u;
@@ -339,22 +330,24 @@ bool AdjustDerivative(const CurveType& theCurve,
     u = theU - aDelta;
   }
 
-  gp_Pnt2d P1, P2;
-  theCurve.D0(std::min(theU, u), P1);
-  theCurve.D0(std::max(theU, u), P2);
+  gp_Pnt2d aP1;
+  gp_Pnt2d aP2;
+  aP1 = theCurve.EvalD0(std::min(theU, u));
+  aP2 = theCurve.EvalD0(std::max(theU, u));
 
-  gp_Vec2d V1(P1, P2);
-  isDirectionChange  = V.Dot(V1) < 0.0;
-  const double aSign = isDirectionChange ? -1.0 : 1.0;
+  gp_Vec2d V1(aP1, aP2);
+  theIsDirectionChange = V.Dot(V1) < 0.0;
+  const double aSign   = theIsDirectionChange ? -1.0 : 1.0;
 
   theD1               = V * aSign;
   gp_Vec2d* aDeriv[3] = {&theD2, &theD3, &theD4};
   for (int i = 1; i < theMaxDerivative; i++)
   {
-    *(aDeriv[i - 1]) = theCurve.DN(theU, anIndex + i) * aSign;
+    const gp_Vec2d aDN = theCurve.EvalDN(theU, anIndex + i);
+    *(aDeriv[i - 1])   = aDN * aSign;
   }
 
-  return isDirectionChange;
+  return true;
 }
 
 //! Template function for D0 evaluation of 2D offset curve.
@@ -372,9 +365,9 @@ bool EvaluateD0(double                theU,
                 double                theOffset,
                 gp_Pnt2d&             theValue)
 {
-  gp_Vec2d aD1;
-  theBasisCurve->D1(theU, theValue, aD1);
-  return CalculateD0(theValue, aD1, theOffset);
+  const Geom2d_Curve::ResD1 aD1 = theBasisCurve->EvalD1(theU);
+  theValue                      = aD1.Point;
+  return CalculateD0(theValue, aD1.D1, theOffset);
 }
 
 //! Template function for D1 evaluation of 2D offset curve.
@@ -394,9 +387,10 @@ bool EvaluateD1(double                theU,
                 gp_Pnt2d&             theValue,
                 gp_Vec2d&             theD1)
 {
-  gp_Vec2d aD2;
-  theBasisCurve->D2(theU, theValue, theD1, aD2);
-  return CalculateD1(theValue, theD1, aD2, theOffset);
+  const Geom2d_Curve::ResD2 aD2 = theBasisCurve->EvalD2(theU);
+  theValue                      = aD2.Point;
+  theD1                         = aD2.D1;
+  return CalculateD1(theValue, theD1, aD2.D2, theOffset);
 }
 
 //! Template function for D2 evaluation of 2D offset curve.
@@ -419,14 +413,18 @@ bool EvaluateD2(double                theU,
                 gp_Vec2d&             theD1,
                 gp_Vec2d&             theD2)
 {
-  gp_Vec2d aD3;
-  theBasisCurve->D3(theU, theValue, theD1, theD2, aD3);
+  const Geom2d_Curve::ResD3 aD3Result = theBasisCurve->EvalD3(theU);
+  theValue                            = aD3Result.Point;
+  theD1                               = aD3Result.D1;
+  theD2                               = aD3Result.D2;
+  gp_Vec2d aD3                        = aD3Result.D3;
 
   bool isDirectionChange = false;
   if (theD1.SquareMagnitude() <= gp::Resolution())
   {
     gp_Vec2d aDummyD4;
-    isDirectionChange = AdjustDerivative(*theBasisCurve, 3, theU, theD1, theD2, aD3, aDummyD4);
+    if (!AdjustDerivative(*theBasisCurve, 3, theU, theD1, theD2, aD3, aDummyD4, isDirectionChange))
+      return false;
   }
 
   return CalculateD2(theValue, theD1, theD2, aD3, isDirectionChange, theOffset);
@@ -454,13 +452,19 @@ bool EvaluateD3(double                theU,
                 gp_Vec2d&             theD2,
                 gp_Vec2d&             theD3)
 {
-  theBasisCurve->D3(theU, theValue, theD1, theD2, theD3);
-  gp_Vec2d aD4 = theBasisCurve->DN(theU, 4);
+  const Geom2d_Curve::ResD3 aD3Result = theBasisCurve->EvalD3(theU);
+  theValue                            = aD3Result.Point;
+  theD1                               = aD3Result.D1;
+  theD2                               = aD3Result.D2;
+  theD3                               = aD3Result.D3;
+
+  gp_Vec2d aD4 = theBasisCurve->EvalDN(theU, 4);
 
   bool isDirectionChange = false;
   if (theD1.SquareMagnitude() <= gp::Resolution())
   {
-    isDirectionChange = AdjustDerivative(*theBasisCurve, 4, theU, theD1, theD2, theD3, aD4);
+    if (!AdjustDerivative(*theBasisCurve, 4, theU, theD1, theD2, theD3, aD4, isDirectionChange))
+      return false;
   }
 
   return CalculateD3(theValue, theD1, theD2, theD3, aD4, isDirectionChange, theOffset);
@@ -495,10 +499,11 @@ bool EvaluateDN(double                theU,
       return EvaluateD2(theU, theBasisCurve, theOffset, aPnt, aDummy, theDN);
     case 3:
       return EvaluateD3(theU, theBasisCurve, theOffset, aPnt, aDummy, aDummy, theDN);
-    default:
+    default: {
       // For derivatives > 3, return basis curve derivative (no offset contribution)
-      theDN = theBasisCurve->DN(theU, theN);
+      theDN = theBasisCurve->EvalDN(theU, theN);
       return true;
+    }
   }
 }
 

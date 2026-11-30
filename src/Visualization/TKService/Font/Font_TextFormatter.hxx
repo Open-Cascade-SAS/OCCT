@@ -20,8 +20,8 @@
 #include <Graphic3d_HorizontalTextAlignment.hxx>
 #include <Graphic3d_VerticalTextAlignment.hxx>
 #include <NCollection_DataMap.hxx>
-#include <NCollection_Vector.hxx>
-#include <NCollection_String.hxx>
+#include <NCollection_DynamicArray.hxx>
+#include <TCollection_UtfString.hxx>
 
 class Font_FTFont;
 
@@ -68,7 +68,7 @@ public:
     Iterator(const Font_TextFormatter& theFormatter,
              IterationFilter           theFilter = IterationFilter_None)
         : myFilter(theFilter),
-          myIter(theFormatter.myString.Iterator()),
+          myIter(theFormatter.myString.BoundedIterator()),
           mySymbolChar(0),
           mySymbolCharNext(0)
     {
@@ -107,7 +107,7 @@ public:
     int readNextSymbol(const int theSymbolStartingFrom, char32_t& theSymbolChar)
     {
       int aNextSymbol = theSymbolStartingFrom;
-      for (; *myIter != 0; ++myIter)
+      for (; myIter.More(); ++myIter)
       {
         const char32_t aCharCurr = *myIter;
         if (Font_TextFormatter::IsCommandSymbol(aCharCurr))
@@ -133,7 +133,7 @@ public:
   protected:
     IterationFilter myFilter;  //!< possibility to filter not-necessary symbols
                                // clang-format off
-    NCollection_UtfIterator<char> myIter; //!< the next symbol iterator value over the text formatter string
+    TCollection_UtfIterator<char> myIter; //!< the next symbol iterator value over the text formatter string
     int     mySymbolPosition; //!< the current position
     char32_t   mySymbolChar; //!< the current symbol
     int     mySymbolNext; //!< position of the next symbol in iterator, if zero, the iterator is finished
@@ -152,7 +152,7 @@ public:
   Standard_EXPORT void Reset();
 
   //! Render specified text to inner buffer.
-  Standard_EXPORT void Append(const NCollection_String& theString, Font_FTFont& theFont);
+  Standard_EXPORT void Append(const TCollection_UtfString<char>& theString, Font_FTFont& theFont);
 
   //! Perform formatting on the buffered text.
   //! Should not be called more than once after initialization!
@@ -168,7 +168,7 @@ public:
   }
 
   //! Returns current rendering string.
-  inline const NCollection_String& String() const { return myString; }
+  inline const TCollection_UtfString<char>& String() const { return myString; }
 
   //! Returns symbol bounding box
   //! @param bounding box.
@@ -250,10 +250,10 @@ public:
   }
 
   //! Returns internal container of the top left corners of a formatted rectangles.
-  const NCollection_Vector<NCollection_Vec2<float>>& Corners() const { return myCorners; }
+  const NCollection_DynamicArray<NCollection_Vec2<float>>& Corners() const { return myCorners; }
 
   //! Returns container of each line position at LF in formatted text
-  const NCollection_Vector<float>& NewLines() const { return myNewLines; }
+  const NCollection_DynamicArray<float>& NewLines() const { return myNewLines; }
 
   //! Returns true if the symbol is CR, BEL, FF, NP, BS or VT
   static inline bool IsCommandSymbol(const char32_t& theSymbol)
@@ -290,13 +290,13 @@ protected:                                    //! @name configuration
   float                myMaxSymbolWidth; //!< maximum symbol width of the formatter string
   // clang-format on
 
-protected:                          //! @name input data
-  NCollection_String      myString; //!< currently rendered text
-  NCollection_Vec2<float> myPen;    //!< current pen position
-  NCollection_Vector<NCollection_Vec2<float>>
-                            myCorners;  //!< The bottom left corners of a formatted rectangles.
-  NCollection_Vector<float> myNewLines; //!< position at LF
-                                        // clang-format off
+protected:                              //! @name input data
+  TCollection_UtfString<char> myString; //!< currently rendered text
+  NCollection_Vec2<float>     myPen;    //!< current pen position
+  NCollection_DynamicArray<NCollection_Vec2<float>>
+                                  myCorners; //!< The bottom left corners of a formatted rectangles.
+  NCollection_DynamicArray<float> myNewLines; //!< position at LF
+                                              // clang-format off
   float myLineSpacing;   //!< line spacing (computed as maximum of all fonts involved in text formatting)
   float myAscender;      //!< line spacing for the first line
   bool               myIsFormatted;   //!< formatting state
@@ -304,8 +304,8 @@ protected:                          //! @name input data
 protected: //! @name temporary variables for formatting routines
 
   int   myLinesNb;       //!< overall (new)lines number (including splitting by width limit)
-                                        // clang-format on
-  int myRectLineStart;                  //!< id of first rectangle on the current line
+                                              // clang-format on
+  int myRectLineStart;                        //!< id of first rectangle on the current line
   int myNewLineNb;
 
   float                   myPenCurrLine; //!< current baseline position

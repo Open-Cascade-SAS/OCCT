@@ -18,6 +18,9 @@
 #include <Standard_OutOfRange.hxx>
 #include <NCollection_DefaultHasher.hxx>
 
+#include <cstddef>
+#include <functional>
+#include <iterator>
 #include <new>
 #include <optional>
 #include <type_traits>
@@ -36,16 +39,26 @@
  * - Power-of-2 sizing for fast modulo operations
  * - No per-element allocations
  *
- * Best suited for:
+ * Typical faster usage patterns:
  * - POD or small key types
  * - Performance-critical code paths
- * - Membership testing workloads
+ * - Lookup-heavy workloads (Contains()/Seek())
+ * - Full traversal / iteration-heavy workloads
+ * - Stable-size maps with Reserve() called once before bulk insert
+ *
+ * Container-specific implementation notes:
+ * - Remove() keeps probe clusters consistent using backward-shift compaction.
+ *
+ * Relative to NCollection_Map:
+ * - Add()/Remove() can be faster in many workloads thanks to contiguous storage and
+ *   no per-element node allocation.
+ * - Iteration is often faster due to contiguous slot scanning and reduced pointer chasing.
  *
  * Limitations:
  * - Keys must be movable
  * - Higher memory usage at low load factors
  * - Iteration order is not insertion order
- * - Maximum probe distance is 250 (sufficient for normal hash distributions)
+ * - Probe distance grows with collisions (bounded by table capacity)
  *
  * @note This class is NOT thread-safe. External synchronization is required
  *       for concurrent access from multiple threads.
@@ -58,124 +71,250 @@ class NCollection_FlatMap
 {
 public:
   //! STL-compliant type alias for key type
-  using key_type = TheKeyType;
+  using key_type        = TheKeyType;
+  using value_type      = TheKeyType;
+  using size_type       = size_t;
+  using difference_type = std::ptrdiff_t;
+  using reference       = const TheKeyType&;
+  using const_reference = const TheKeyType&;
+  using pointer         = const TheKeyType*;
+  using const_pointer   = const TheKeyType*;
 
 private:
-  //! Default initial capacity (must be power of 2)
-  static constexpr size_t THE_DEFAULT_CAPACITY = 8;
-
-  //! Maximum allowed probe distance before throwing an exception.
-  //! This limit is sufficient for normal hash distributions with proper load factors.
-  static constexpr uint8_t THE_MAX_PROBE_DISTANCE = 250;
-
-  //! Slot state enumeration for hash table entries.
-  //! Uses Robin Hood hashing with backward shift deletion.
-  enum class SlotState : uint8_t
+  //! Raw storage for a key which is constructed only when its slot is used.
+  template <typename TheType>
+  struct UninitializedStorage
   {
-    Empty,   //!< Slot has never been used; search can stop here
-    Deleted, //!< Slot was used but element was removed; search must continue past this
-    Used     //!< Slot contains a valid element
+    struct Empty
+    {
+    };
+
+    union {
+      alignas(TheType) char myData[sizeof(TheType)];
+      Empty myEmpty;
+    };
+
+    UninitializedStorage() noexcept
+        : myEmpty()
+    {
+    }
   };
 
   //! Internal slot structure holding key and metadata.
   //! Key storage is uninitialized until state becomes Used.
   struct Slot
   {
-    alignas(TheKeyType) char myKeyStorage[sizeof(TheKeyType)]; //!< Uninitialized key storage
-    size_t    myHash;                                          //!< Cached hash code
-    uint8_t   myProbeDistance; //!< Distance from ideal bucket (for Robin Hood)
-    SlotState myState;         //!< Current state of this slot
+    using KeyStorage = UninitializedStorage<TheKeyType>;
 
-    Slot() noexcept
-        : myHash(0),
-          myProbeDistance(0),
-          myState(SlotState::Empty)
-    {
-      // Key is NOT constructed - myKeyStorage is uninitialized
-    }
+    KeyStorage myKeyStorage; //!< Uninitialized key storage
+    size_t     myHash = 0;   //!< Cached hash code
+    //! Distance from ideal bucket plus one; 0 means Empty, otherwise Used.
+    size_t myProbeDistancePlus1 = 0;
 
-    //! Access the key (only valid when myState == Used)
-    TheKeyType& Key() noexcept { return *reinterpret_cast<TheKeyType*>(myKeyStorage); }
+    //! Access the key (only valid when IsUsed() == true)
+    TheKeyType& Key() noexcept { return *reinterpret_cast<TheKeyType*>(myKeyStorage.myData); }
 
     const TheKeyType& Key() const noexcept
     {
-      return *reinterpret_cast<const TheKeyType*>(myKeyStorage);
+      return *reinterpret_cast<const TheKeyType*>(myKeyStorage.myData);
     }
+
+    bool IsEmpty() const noexcept { return myProbeDistancePlus1 == 0; }
+
+    bool IsUsed() const noexcept { return myProbeDistancePlus1 != 0; }
+
+    size_t ProbeDistance() const noexcept { return myProbeDistancePlus1 - 1; }
+
+    void SetProbeDistance(const size_t theProbeDistance) noexcept
+    {
+      myProbeDistancePlus1 = theProbeDistance + 1;
+    }
+
+    void SetEmpty() noexcept { myProbeDistancePlus1 = 0; }
+  };
+
+  static void destroyTable(Slot* theSlots, const size_t theCapacity) noexcept
+  {
+    if (theSlots == nullptr)
+    {
+      return;
+    }
+    for (size_t anIndex = 0; anIndex < theCapacity; ++anIndex)
+    {
+      if (theSlots[anIndex].IsUsed())
+      {
+        theSlots[anIndex].Key().~TheKeyType();
+        theSlots[anIndex].SetEmpty();
+      }
+      theSlots[anIndex].~Slot();
+    }
+    freeBytes(theSlots);
+  }
+
+  template <bool IsConstant>
+  class iterator_impl
+  {
+  public:
+    using iterator_category = std::forward_iterator_tag;
+    using value_type        = TheKeyType;
+    using difference_type   = std::ptrdiff_t;
+    using pointer           = const TheKeyType*;
+    using reference         = const TheKeyType&;
+    using slot_pointer      = typename std::conditional<IsConstant, const Slot*, Slot*>::type;
+    using container_type =
+      typename std::conditional<IsConstant, const NCollection_FlatMap, NCollection_FlatMap>::type;
+
+    iterator_impl() noexcept = default;
+
+    explicit iterator_impl(container_type& theContainer) noexcept
+        : mySlots(theContainer.slotData()),
+          myCapacity(theContainer.myCapacity)
+    {
+      skipEmptySlots();
+    }
+
+    template <bool B = IsConstant, typename std::enable_if<B, int>::type = 0>
+    iterator_impl(const iterator_impl<false>& theOther) noexcept
+        : mySlots(theOther.mySlots),
+          myCapacity(theOther.myCapacity),
+          myIndex(theOther.myIndex)
+    {
+    }
+
+    template <bool B = IsConstant, typename std::enable_if<B, int>::type = 0>
+    iterator_impl& operator=(const iterator_impl<false>& theOther) noexcept
+    {
+      mySlots    = theOther.mySlots;
+      myCapacity = theOther.myCapacity;
+      myIndex    = theOther.myIndex;
+      return *this;
+    }
+
+    reference operator*() const noexcept { return mySlots[myIndex].Key(); }
+
+    pointer operator->() const noexcept { return &operator*(); }
+
+    const TheKeyType& Key() const noexcept { return mySlots[myIndex].Key(); }
+
+    bool More() const noexcept { return myIndex < myCapacity; }
+
+    iterator_impl& operator++() noexcept
+    {
+      ++myIndex;
+      skipEmptySlots();
+      return *this;
+    }
+
+    iterator_impl operator++(int) noexcept
+    {
+      iterator_impl anOld(*this);
+      ++(*this);
+      return anOld;
+    }
+
+    template <bool theOtherIsConstant>
+    bool operator==(const iterator_impl<theOtherIsConstant>& theOther) const noexcept
+    {
+      return (!More() && !theOther.More())
+             || (mySlots == theOther.mySlots && myIndex == theOther.myIndex);
+    }
+
+    template <bool theOtherIsConstant>
+    bool operator!=(const iterator_impl<theOtherIsConstant>& theOther) const noexcept
+    {
+      return !(*this == theOther);
+    }
+
+  private:
+    template <bool>
+    friend class iterator_impl;
+
+    void skipEmptySlots() noexcept
+    {
+      while (myIndex < myCapacity && !mySlots[myIndex].IsUsed())
+      {
+        ++myIndex;
+      }
+    }
+
+    slot_pointer mySlots    = nullptr;
+    size_t       myCapacity = 0;
+    size_t       myIndex    = 0;
   };
 
 public:
   // **************** Iterator interface ****************
 
-  //! Forward iterator for NCollection_FlatMap
-  class Iterator
+  using iterator       = iterator_impl<true>;
+  using const_iterator = iterator;
+
+  //! Legacy OCCT cursor backed by the standard iterator state.
+  class Iterator : public const_iterator
   {
   public:
-    //! Empty constructor
-    Iterator() noexcept
-        : mySlots(nullptr),
-          myCapacity(0),
-          myIndex(0)
-    {
-    }
+    Iterator() noexcept = default;
 
     //! Constructor from map
     Iterator(const NCollection_FlatMap& theMap) noexcept
-        : mySlots(theMap.mySlots),
-          myCapacity(theMap.myCapacity),
-          myIndex(0)
+        : const_iterator(theMap)
     {
-      // Find first used slot
-      while (myIndex < myCapacity && mySlots[myIndex].myState != SlotState::Used)
-      {
-        ++myIndex;
-      }
     }
 
     //! Check if there are more elements
-    bool More() const noexcept { return myIndex < myCapacity; }
+    bool More() const noexcept { return const_iterator::More(); }
 
     //! Move to next element
-    void Next() noexcept
-    {
-      ++myIndex;
-      while (myIndex < myCapacity && mySlots[myIndex].myState != SlotState::Used)
-      {
-        ++myIndex;
-      }
-    }
+    void Next() noexcept { ++(*this); }
 
     //! Get current key
     const TheKeyType& Key() const
     {
       Standard_OutOfRange_Raise_if(!More(), "NCollection_FlatMap::Iterator::Key");
-      return mySlots[myIndex].Key();
+      return const_iterator::Key();
     }
 
     //! Get current value (alias for Key for compatibility)
     const TheKeyType& Value() const { return Key(); }
 
-  private:
-    const Slot* mySlots;
-    size_t      myCapacity;
-    size_t      myIndex;
+    //! Performs comparison of two iterators.
+    bool IsEqual(const Iterator& theOther) const noexcept
+    {
+      return const_iterator::operator==(static_cast<const const_iterator&>(theOther));
+    }
   };
 
 public:
   // **************** Constructors and destructor ****************
 
   //! Default constructor
-  NCollection_FlatMap()
-      : mySlots(nullptr),
-        myCapacity(0),
-        mySize(0)
-  {
-  }
+  NCollection_FlatMap() = default;
 
   //! Constructor with initial capacity hint
-  explicit NCollection_FlatMap(const int theNbBuckets)
-      : mySlots(nullptr),
-        myCapacity(0),
-        mySize(0)
+  explicit NCollection_FlatMap(const size_t theNbBuckets)
+  {
+    if (theNbBuckets > 0)
+    {
+      reserve(static_cast<size_t>(theNbBuckets));
+    }
+  }
+
+  //! Constructor with custom hasher (copy).
+  //! @param theHasher custom hasher instance
+  //! @param theNbBuckets initial capacity hint
+  explicit NCollection_FlatMap(const Hasher& theHasher, const size_t theNbBuckets = 0)
+      : myHasher(theHasher)
+  {
+    if (theNbBuckets > 0)
+    {
+      reserve(static_cast<size_t>(theNbBuckets));
+    }
+  }
+
+  //! Constructor with custom hasher (move).
+  //! @param theHasher custom hasher instance (moved)
+  //! @param theNbBuckets initial capacity hint
+  explicit NCollection_FlatMap(Hasher&& theHasher, const size_t theNbBuckets = 0)
+      : myHasher(std::move(theHasher))
   {
     if (theNbBuckets > 0)
     {
@@ -185,38 +324,33 @@ public:
 
   //! Copy constructor
   NCollection_FlatMap(const NCollection_FlatMap& theOther)
-      : mySlots(nullptr),
-        myCapacity(0),
-        mySize(0),
-        myHasher(theOther.myHasher)
+      : myHasher(theOther.myHasher)
   {
     if (theOther.mySize > 0)
     {
-      reserve(theOther.myCapacity);
+      // Allocate same capacity as the source (not through reserve which may change capacity)
+      mySlots = static_cast<Slot*>(allocateBytes(theOther.myCapacity * sizeof(Slot)));
       for (size_t i = 0; i < theOther.myCapacity; ++i)
       {
-        if (theOther.mySlots[i].myState == SlotState::Used)
+        new (&slotData()[i]) Slot();
+        if (theOther.slotData()[i].IsUsed())
         {
-          new (&mySlots[i].Key()) TheKeyType(theOther.mySlots[i].Key());
-          mySlots[i].myHash          = theOther.mySlots[i].myHash;
-          mySlots[i].myProbeDistance = theOther.mySlots[i].myProbeDistance;
-          mySlots[i].myState         = SlotState::Used;
+          new (&slotData()[i].Key()) TheKeyType(theOther.slotData()[i].Key());
+          slotData()[i].myHash               = theOther.slotData()[i].myHash;
+          slotData()[i].myProbeDistancePlus1 = theOther.slotData()[i].myProbeDistancePlus1;
         }
       }
-      mySize = theOther.mySize;
+      myCapacity = theOther.myCapacity;
+      mySize     = theOther.mySize;
     }
   }
 
   //! Move constructor
-  NCollection_FlatMap(NCollection_FlatMap&& theOther) noexcept
-      : mySlots(theOther.mySlots),
-        myCapacity(theOther.myCapacity),
-        mySize(theOther.mySize),
-        myHasher(std::move(theOther.myHasher))
+  NCollection_FlatMap(NCollection_FlatMap&& theOther) noexcept(
+    std::is_nothrow_move_constructible<Hasher>::value)
+      : myHasher(std::move(theOther.myHasher))
   {
-    theOther.mySlots    = nullptr;
-    theOther.myCapacity = 0;
-    theOther.mySize     = 0;
+    exchangeStorage(theOther);
   }
 
   //! Destructor
@@ -228,38 +362,37 @@ public:
     if (this != &theOther)
     {
       Clear(true);
+      myHasher = theOther.myHasher;
       if (theOther.mySize > 0)
       {
-        reserve(theOther.myCapacity);
+        // Allocate same capacity as the source (not through reserve which may change capacity)
+        mySlots = static_cast<Slot*>(allocateBytes(theOther.myCapacity * sizeof(Slot)));
         for (size_t i = 0; i < theOther.myCapacity; ++i)
         {
-          if (theOther.mySlots[i].myState == SlotState::Used)
+          new (&slotData()[i]) Slot();
+          if (theOther.slotData()[i].IsUsed())
           {
-            new (&mySlots[i].Key()) TheKeyType(theOther.mySlots[i].Key());
-            mySlots[i].myHash          = theOther.mySlots[i].myHash;
-            mySlots[i].myProbeDistance = theOther.mySlots[i].myProbeDistance;
-            mySlots[i].myState         = SlotState::Used;
+            new (&slotData()[i].Key()) TheKeyType(theOther.slotData()[i].Key());
+            slotData()[i].myHash               = theOther.slotData()[i].myHash;
+            slotData()[i].myProbeDistancePlus1 = theOther.slotData()[i].myProbeDistancePlus1;
           }
         }
-        mySize = theOther.mySize;
+        myCapacity = theOther.myCapacity;
+        mySize     = theOther.mySize;
       }
     }
     return *this;
   }
 
   //! Move assignment
-  NCollection_FlatMap& operator=(NCollection_FlatMap&& theOther) noexcept
+  NCollection_FlatMap& operator=(NCollection_FlatMap&& theOther) noexcept(
+    std::is_nothrow_move_assignable<Hasher>::value)
   {
     if (this != &theOther)
     {
       Clear(true);
-      mySlots             = theOther.mySlots;
-      myCapacity          = theOther.myCapacity;
-      mySize              = theOther.mySize;
-      myHasher            = std::move(theOther.myHasher);
-      theOther.mySlots    = nullptr;
-      theOther.myCapacity = 0;
-      theOther.mySize     = 0;
+      exchangeStorage(theOther);
+      myHasher = std::move(theOther.myHasher);
     }
     return *this;
   }
@@ -267,11 +400,8 @@ public:
 public:
   // **************** Query methods ****************
 
-  //! Returns number of elements
-  int Size() const noexcept { return static_cast<int>(mySize); }
-
-  //! Returns number of elements
-  int Extent() const noexcept { return static_cast<int>(mySize); }
+  //! Returns number of elements.
+  size_t Size() const noexcept { return mySize; }
 
   //! Returns true if map is empty
   bool IsEmpty() const noexcept { return mySize == 0; }
@@ -284,7 +414,42 @@ public:
   {
     if (mySize == 0)
       return false;
-    return findSlot(theKey).has_value();
+    size_t anIndex = 0;
+    return findSlotIndex(theKey, anIndex);
+  }
+
+  //! Contained returns optional const reference to the key in the map.
+  //! Returns std::nullopt if the key is not found.
+  std::optional<std::reference_wrapper<const TheKeyType>> Contained(const TheKeyType& theKey) const
+  {
+    if (mySize == 0)
+      return std::nullopt;
+    size_t aIdx = 0;
+    if (!findSlotIndex(theKey, aIdx))
+      return std::nullopt;
+    return std::cref(slotData()[aIdx].Key());
+  }
+
+  //! Seek returns pointer to key in map. Returns NULL if not found.
+  const TheKeyType* Seek(const TheKeyType& theKey) const
+  {
+    if (mySize == 0)
+      return nullptr;
+    size_t aIdx = 0;
+    if (!findSlotIndex(theKey, aIdx))
+      return nullptr;
+    return &slotData()[aIdx].Key();
+  }
+
+  //! ChangeSeek returns modifiable pointer to key in map. Returns NULL if not found.
+  TheKeyType* ChangeSeek(const TheKeyType& theKey)
+  {
+    if (mySize == 0)
+      return nullptr;
+    size_t aIdx = 0;
+    if (!findSlotIndex(theKey, aIdx))
+      return nullptr;
+    return &slotData()[aIdx].Key();
   }
 
 public:
@@ -347,6 +512,28 @@ public:
     return emplaceImpl(std::move(aTempKey), std::false_type{}, std::true_type{});
   }
 
+  //! TryEmplace constructs key in-place only if not already present.
+  //! @param theArgs arguments forwarded to key constructor
+  //! @return true if key was newly added, false if key already existed
+  template <typename... Args>
+  bool TryEmplace(Args&&... theArgs)
+  {
+    ensureCapacity();
+    TheKeyType aTempKey(std::forward<Args>(theArgs)...);
+    return emplaceImpl(std::move(aTempKey), std::true_type{}, std::false_type{});
+  }
+
+  //! TryEmplaced constructs key in-place only if not already present.
+  //! @param theArgs arguments forwarded to key constructor
+  //! @return const reference to the key (existing or newly added)
+  template <typename... Args>
+  const TheKeyType& TryEmplaced(Args&&... theArgs)
+  {
+    ensureCapacity();
+    TheKeyType aTempKey(std::forward<Args>(theArgs)...);
+    return emplaceImpl(std::move(aTempKey), std::true_type{}, std::true_type{});
+  }
+
   //! Remove key from set
   //! @return true if key was found and removed
   bool Remove(const TheKeyType& theKey)
@@ -354,17 +541,17 @@ public:
     if (mySize == 0)
       return false;
 
-    const std::optional<size_t> aFoundIndex = findSlot(theKey);
-    if (!aFoundIndex.has_value())
+    size_t aFoundIndex = 0;
+    if (!findSlotIndex(theKey, aFoundIndex))
     {
       return false;
     }
 
-    const size_t aIndex = *aFoundIndex;
+    const size_t aIndex = aFoundIndex;
 
     // Destroy key
-    mySlots[aIndex].Key().~TheKeyType();
-    mySlots[aIndex].myState = SlotState::Deleted;
+    slotData()[aIndex].Key().~TheKeyType();
+    slotData()[aIndex].SetEmpty();
     --mySize;
 
     // Backward shift delete
@@ -376,100 +563,150 @@ public:
   //! Clear all elements
   void Clear(bool doReleaseMemory = false)
   {
-    if (mySlots != nullptr)
+    if (slotData() != nullptr)
     {
       for (size_t i = 0; i < myCapacity; ++i)
       {
-        if (mySlots[i].myState == SlotState::Used)
+        if (slotData()[i].IsUsed())
         {
-          mySlots[i].Key().~TheKeyType();
-          mySlots[i].myState = SlotState::Empty;
-        }
-        else if (mySlots[i].myState == SlotState::Deleted)
-        {
-          mySlots[i].myState = SlotState::Empty;
+          slotData()[i].Key().~TheKeyType();
+          slotData()[i].SetEmpty();
         }
       }
       mySize = 0;
 
       if (doReleaseMemory)
       {
-        Standard::Free(mySlots);
-        mySlots    = nullptr;
-        myCapacity = 0;
+        releaseStorage(true);
       }
     }
   }
 
   //! Exchange content with another map
-  void Exchange(NCollection_FlatMap& theOther) noexcept
+  void Exchange(NCollection_FlatMap& theOther) noexcept(
+    noexcept(std::swap(std::declval<Hasher&>(), std::declval<Hasher&>())))
   {
-    std::swap(mySlots, theOther.mySlots);
-    std::swap(myCapacity, theOther.myCapacity);
-    std::swap(mySize, theOther.mySize);
+    exchangeStorage(theOther);
     std::swap(myHasher, theOther.myHasher);
   }
+
+  //! Returns const reference to the hasher.
+  const Hasher& GetHasher() const noexcept { return myHasher; }
 
   //! Reserve capacity for at least theN elements
   void reserve(size_t theN)
   {
-    size_t aNewCapacity = nextPowerOf2(theN + theN / 8);
+    const size_t aNewCapacity = capacityFor(theN);
     if (aNewCapacity > myCapacity)
     {
       rehash(aNewCapacity);
     }
   }
 
+  //! Reserve capacity for at least theN elements
+  void Reserve(const size_t theN) { reserve(theN); }
+
 public:
   // **************** Iterator access ****************
 
-  Iterator begin() const noexcept { return Iterator(*this); }
+  iterator begin() noexcept { return iterator(*this); }
 
-  Iterator end() const noexcept { return Iterator(); }
+  const_iterator begin() const noexcept { return const_iterator(*this); }
 
-  Iterator cbegin() const noexcept { return Iterator(*this); }
+  iterator end() noexcept { return iterator(); }
 
-  Iterator cend() const noexcept { return Iterator(); }
+  const_iterator end() const noexcept { return const_iterator(); }
+
+  const_iterator cbegin() const noexcept { return const_iterator(*this); }
+
+  const_iterator cend() const noexcept { return const_iterator(); }
 
 private:
   // **************** Internal implementation ****************
 
-  static size_t nextPowerOf2(size_t n) noexcept
+  static size_t capacityFor(const size_t theElementCount)
   {
-    if (n == 0)
+    constexpr size_t THE_DEFAULT_CAPACITY     = 8;
+    constexpr size_t THE_MAX_LOAD_NUMERATOR   = 13;
+    constexpr size_t THE_MAX_LOAD_DENOMINATOR = 16;
+
+    if (theElementCount == 0)
+    {
       return THE_DEFAULT_CAPACITY;
-    --n;
-    n |= n >> 1;
-    n |= n >> 2;
-    n |= n >> 4;
-    n |= n >> 8;
-    n |= n >> 16;
+    }
+
+    size_t aCapacity = (theElementCount * THE_MAX_LOAD_DENOMINATOR + THE_MAX_LOAD_NUMERATOR - 1)
+                       / THE_MAX_LOAD_NUMERATOR;
+    if (aCapacity < THE_DEFAULT_CAPACITY)
+    {
+      aCapacity = THE_DEFAULT_CAPACITY;
+    }
+
+    --aCapacity;
+    aCapacity |= aCapacity >> 1;
+    aCapacity |= aCapacity >> 2;
+    aCapacity |= aCapacity >> 4;
+    aCapacity |= aCapacity >> 8;
+    aCapacity |= aCapacity >> 16;
     if constexpr (sizeof(size_t) > 4)
     {
-      n |= n >> 32;
+      aCapacity |= aCapacity >> 32;
     }
-    return n + 1;
+    return aCapacity + 1;
+  }
+
+  size_t nextCapacity() const
+  {
+    constexpr size_t THE_DEFAULT_CAPACITY = 8;
+    if (myCapacity == 0)
+    {
+      return THE_DEFAULT_CAPACITY;
+    }
+
+    return myCapacity * 2;
+  }
+
+  bool needsGrowth() const { return myCapacity == 0 || capacityFor(mySize + 1) > myCapacity; }
+
+  static void* allocateBytes(const size_t theBytes) { return Standard::Allocate(theBytes); }
+
+  static void freeBytes(void* theAddress) noexcept { Standard::Free(theAddress); }
+
+  void releaseStorage(const bool doReleaseMemory) noexcept
+  {
+    if (doReleaseMemory)
+    {
+      Standard::Free(mySlots);
+      mySlots    = nullptr;
+      myCapacity = 0;
+    }
+  }
+
+  void exchangeStorage(NCollection_FlatMap& theOther) noexcept
+  {
+    std::swap(mySlots, theOther.mySlots);
+    std::swap(myCapacity, theOther.myCapacity);
+    std::swap(mySize, theOther.mySize);
   }
 
   void ensureCapacity()
   {
-    // Grow at ~87.5% load factor
-    if (myCapacity == 0 || (mySize + 1) * 8 > myCapacity * 7)
+    // Grow at ~81.25% load factor.
+    if (needsGrowth())
     {
-      size_t aNewCapacity = myCapacity == 0 ? THE_DEFAULT_CAPACITY : myCapacity * 2;
-      rehash(aNewCapacity);
+      rehash(nextCapacity());
     }
   }
 
   void rehash(size_t theNewCapacity)
   {
-    Slot*  aOldSlots    = mySlots;
-    size_t aOldCapacity = myCapacity;
+    Slot*        aOldSlots    = slotData();
+    const size_t aOldCapacity = myCapacity;
 
-    mySlots = static_cast<Slot*>(Standard::Allocate(theNewCapacity * sizeof(Slot)));
+    mySlots = static_cast<Slot*>(allocateBytes(theNewCapacity * sizeof(Slot)));
     for (size_t i = 0; i < theNewCapacity; ++i)
     {
-      new (&mySlots[i]) Slot();
+      new (&slotData()[i]) Slot();
     }
     myCapacity = theNewCapacity;
     mySize     = 0;
@@ -478,102 +715,129 @@ private:
     {
       for (size_t i = 0; i < aOldCapacity; ++i)
       {
-        if (aOldSlots[i].myState == SlotState::Used)
+        if (aOldSlots[i].IsUsed())
         {
-          insertImpl(std::move(aOldSlots[i].Key()));
+          insertRehashedImpl(std::move_if_noexcept(aOldSlots[i].Key()), aOldSlots[i].myHash);
           aOldSlots[i].Key().~TheKeyType();
+          aOldSlots[i].SetEmpty();
         }
       }
-      Standard::Free(aOldSlots);
+      for (size_t i = 0; i < aOldCapacity; ++i)
+      {
+        aOldSlots[i].~Slot();
+      }
+      freeBytes(aOldSlots);
     }
   }
 
   //! Find slot containing key.
   //! @param theKey key to find
-  //! @return index of found slot, or std::nullopt if not found
-  std::optional<size_t> findSlot(const TheKeyType& theKey) const
+  //! @param[out] theIndex found index
+  //! @return true if key was found
+  bool findSlotIndex(const TheKeyType& theKey, size_t& theIndex) const
   {
-    const size_t aHash     = myHasher(theKey);
-    const size_t aMask     = myCapacity - 1;
-    size_t       aIndex    = aHash & aMask;
-    uint8_t      aProbe    = 0;
-    const size_t aMaxProbe = myCapacity;
+    const size_t aHash  = myHasher(theKey);
+    const size_t aMask  = myCapacity - 1;
+    size_t       aIndex = aHash & aMask;
+    size_t       aProbe = 0;
 
-    while (aProbe < aMaxProbe)
+    while (true)
     {
-      const Slot& aSlot = mySlots[aIndex];
+      const Slot& aSlot = slotData()[aIndex];
 
-      if (aSlot.myState == SlotState::Empty)
+      if (aSlot.IsEmpty())
       {
-        return std::nullopt;
+        return false;
       }
 
-      if (aSlot.myState == SlotState::Used && aSlot.myHash == aHash
-          && myHasher(aSlot.Key(), theKey))
+      if (aProbe > aSlot.ProbeDistance())
       {
-        return aIndex;
+        return false;
       }
 
-      // Robin Hood optimization: if current probe > slot's probe, key can't exist further
-      if (aSlot.myState == SlotState::Used && aProbe > aSlot.myProbeDistance)
+      if (aSlot.myHash == aHash && myHasher(aSlot.Key(), theKey))
       {
-        return std::nullopt;
+        theIndex = aIndex;
+        return true;
+      }
+      aIndex = (aIndex + 1) & aMask;
+      ++aProbe;
+    }
+  }
+
+  template <typename K, bool CheckExisting>
+  bool insertRehashedImpl(K&&          theKey,
+                          const size_t theHash,
+                          std::bool_constant<CheckExisting>,
+                          size_t* theInsertedIndex = nullptr)
+  {
+    const size_t aMask             = myCapacity - 1;
+    size_t       aIndex            = theHash & aMask;
+    size_t       aProbe            = 0;
+    size_t       anInsertedIndex   = 0;
+    bool         aHasInsertedIndex = false;
+
+    TheKeyType aKeyToInsert  = std::forward<K>(theKey);
+    size_t     aHashToInsert = theHash;
+
+    while (true)
+    {
+      Slot& aSlot = slotData()[aIndex];
+      if (aSlot.IsEmpty())
+      {
+        new (&aSlot.Key()) TheKeyType(std::move(aKeyToInsert));
+        aSlot.myHash = aHashToInsert;
+        aSlot.SetProbeDistance(aProbe);
+        ++mySize;
+        if (theInsertedIndex != nullptr)
+        {
+          *theInsertedIndex = aHasInsertedIndex ? anInsertedIndex : aIndex;
+        }
+        return true;
+      }
+
+      if constexpr (CheckExisting)
+      {
+        if (aSlot.myHash == aHashToInsert && myHasher(aSlot.Key(), aKeyToInsert))
+        {
+          if (theInsertedIndex != nullptr)
+          {
+            *theInsertedIndex = aIndex;
+          }
+          return false;
+        }
+      }
+
+      if (aProbe > aSlot.ProbeDistance())
+      {
+        std::swap(aKeyToInsert, aSlot.Key());
+        std::swap(aHashToInsert, aSlot.myHash);
+        const size_t aTmp = aProbe;
+        aProbe            = aSlot.ProbeDistance();
+        aSlot.SetProbeDistance(aTmp);
+        if (!aHasInsertedIndex)
+        {
+          anInsertedIndex   = aIndex;
+          aHasInsertedIndex = true;
+        }
       }
 
       ++aProbe;
       aIndex = (aIndex + 1) & aMask;
     }
-    return std::nullopt;
+  }
+
+  template <typename K>
+  void insertRehashedImpl(K&& theKey, const size_t theHash)
+  {
+    (void)insertRehashedImpl(std::forward<K>(theKey), theHash, std::false_type{});
   }
 
   template <typename K>
   bool insertImpl(K&& theKey)
   {
-    const size_t aHash  = myHasher(theKey);
-    const size_t aMask  = myCapacity - 1;
-    size_t       aIndex = aHash & aMask;
-    uint8_t      aProbe = 0;
-
-    TheKeyType aKeyToInsert  = std::forward<K>(theKey);
-    size_t     aHashToInsert = aHash;
-
-    while (true)
-    {
-      Slot& aSlot = mySlots[aIndex];
-
-      if (aSlot.myState == SlotState::Empty || aSlot.myState == SlotState::Deleted)
-      {
-        new (&aSlot.Key()) TheKeyType(std::move(aKeyToInsert));
-        aSlot.myHash          = aHashToInsert;
-        aSlot.myProbeDistance = aProbe;
-        aSlot.myState         = SlotState::Used;
-        ++mySize;
-        return true;
-      }
-
-      if (aSlot.myState == SlotState::Used && aSlot.myHash == aHashToInsert
-          && myHasher(aSlot.Key(), aKeyToInsert))
-      {
-        return false; // Already exists
-      }
-
-      if (aSlot.myState == SlotState::Used && aProbe > aSlot.myProbeDistance)
-      {
-        std::swap(aKeyToInsert, aSlot.Key());
-        std::swap(aHashToInsert, aSlot.myHash);
-        uint8_t aTmp          = aProbe;
-        aProbe                = aSlot.myProbeDistance;
-        aSlot.myProbeDistance = aTmp;
-      }
-
-      ++aProbe;
-      aIndex = (aIndex + 1) & aMask;
-
-      if (aProbe > THE_MAX_PROBE_DISTANCE)
-      {
-        throw Standard_OutOfRange("NCollection_FlatMap: excessive probe length");
-      }
-    }
+    const size_t aHash = myHasher(theKey);
+    return insertRehashedImpl(std::forward<K>(theKey), aHash, std::true_type{});
   }
 
   //! Insert key and return reference to it (for Added method)
@@ -582,56 +846,9 @@ private:
   const TheKeyType& insertRefImpl(K&& theKey, std::bool_constant<IsTry>)
   {
     const size_t aHash  = myHasher(theKey);
-    const size_t aMask  = myCapacity - 1;
-    size_t       aIndex = aHash & aMask;
-    uint8_t      aProbe = 0;
-
-    TheKeyType aKeyToInsert  = std::forward<K>(theKey);
-    size_t     aHashToInsert = aHash;
-    size_t     aFoundIndex   = SIZE_MAX;
-
-    while (true)
-    {
-      Slot& aSlot = mySlots[aIndex];
-
-      if (aSlot.myState == SlotState::Empty || aSlot.myState == SlotState::Deleted)
-      {
-        new (&aSlot.Key()) TheKeyType(std::move(aKeyToInsert));
-        aSlot.myHash          = aHashToInsert;
-        aSlot.myProbeDistance = aProbe;
-        aSlot.myState         = SlotState::Used;
-        ++mySize;
-        return aSlot.Key();
-      }
-
-      if (aSlot.myState == SlotState::Used && aSlot.myHash == aHashToInsert
-          && myHasher(aSlot.Key(), aKeyToInsert))
-      {
-        return aSlot.Key(); // Already exists
-      }
-
-      if (aSlot.myState == SlotState::Used && aProbe > aSlot.myProbeDistance)
-      {
-        // Track where the original key ends up after swaps
-        if (aFoundIndex == SIZE_MAX)
-        {
-          aFoundIndex = aIndex;
-        }
-        std::swap(aKeyToInsert, aSlot.Key());
-        std::swap(aHashToInsert, aSlot.myHash);
-        uint8_t aTmp          = aProbe;
-        aProbe                = aSlot.myProbeDistance;
-        aSlot.myProbeDistance = aTmp;
-      }
-
-      ++aProbe;
-      aIndex = (aIndex + 1) & aMask;
-
-      if (aProbe > THE_MAX_PROBE_DISTANCE)
-      {
-        throw Standard_OutOfRange("NCollection_FlatMap: excessive probe length");
-      }
-    }
+    size_t       aIndex = 0;
+    (void)insertRehashedImpl(std::forward<K>(theKey), aHash, std::true_type{}, &aIndex);
+    return slotData()[aIndex].Key();
   }
 
   //! Implementation helper for Emplace/Emplaced.
@@ -644,21 +861,20 @@ private:
     const size_t aHash  = myHasher(theKey);
     const size_t aMask  = myCapacity - 1;
     size_t       aIndex = aHash & aMask;
-    uint8_t      aProbe = 0;
+    size_t       aProbe = 0;
 
     TheKeyType aKeyToInsert  = std::move(theKey);
     size_t     aHashToInsert = aHash;
 
     while (true)
     {
-      Slot& aSlot = mySlots[aIndex];
+      Slot& aSlot = slotData()[aIndex];
 
-      if (aSlot.myState == SlotState::Empty || aSlot.myState == SlotState::Deleted)
+      if (aSlot.IsEmpty())
       {
         new (&aSlot.Key()) TheKeyType(std::move(aKeyToInsert));
-        aSlot.myHash          = aHashToInsert;
-        aSlot.myProbeDistance = aProbe;
-        aSlot.myState         = SlotState::Used;
+        aSlot.myHash = aHashToInsert;
+        aSlot.SetProbeDistance(aProbe);
         ++mySize;
         if constexpr (ReturnRef)
           return aSlot.Key();
@@ -666,8 +882,7 @@ private:
           return true;
       }
 
-      if (aSlot.myState == SlotState::Used && aSlot.myHash == aHashToInsert
-          && myHasher(aSlot.Key(), aKeyToInsert))
+      if (aSlot.myHash == aHashToInsert && myHasher(aSlot.Key(), aKeyToInsert))
       {
         if constexpr (!IsTry)
           aSlot.Key() = std::move(aKeyToInsert);
@@ -677,20 +892,17 @@ private:
           return false;
       }
 
-      if (aSlot.myState == SlotState::Used && aProbe > aSlot.myProbeDistance)
+      if (aProbe > aSlot.ProbeDistance())
       {
         std::swap(aKeyToInsert, aSlot.Key());
         std::swap(aHashToInsert, aSlot.myHash);
-        uint8_t aTmp          = aProbe;
-        aProbe                = aSlot.myProbeDistance;
-        aSlot.myProbeDistance = aTmp;
+        const size_t aTmp = aProbe;
+        aProbe            = aSlot.ProbeDistance();
+        aSlot.SetProbeDistance(aTmp);
       }
 
       ++aProbe;
       aIndex = (aIndex + 1) & aMask;
-
-      if (aProbe > THE_MAX_PROBE_DISTANCE)
-        throw Standard_OutOfRange("NCollection_FlatMap: excessive probe length");
     }
   }
 
@@ -700,16 +912,15 @@ private:
     size_t       aCurrent = theIndex;
     size_t       aNext    = (aCurrent + 1) & aMask;
 
-    while (mySlots[aNext].myState == SlotState::Used && mySlots[aNext].myProbeDistance > 0)
+    while (slotData()[aNext].IsUsed() && slotData()[aNext].ProbeDistance() > 0)
     {
       // Construct key at aCurrent (which was destroyed or never had a key)
-      new (&mySlots[aCurrent].Key()) TheKeyType(std::move(mySlots[aNext].Key()));
-      mySlots[aCurrent].myHash          = mySlots[aNext].myHash;
-      mySlots[aCurrent].myProbeDistance = mySlots[aNext].myProbeDistance - 1;
-      mySlots[aCurrent].myState         = SlotState::Used;
+      new (&slotData()[aCurrent].Key()) TheKeyType(std::move(slotData()[aNext].Key()));
+      slotData()[aCurrent].myHash = slotData()[aNext].myHash;
+      slotData()[aCurrent].SetProbeDistance(slotData()[aNext].ProbeDistance() - 1);
 
       // Destroy the moved-from key at aNext
-      mySlots[aNext].Key().~TheKeyType();
+      slotData()[aNext].Key().~TheKeyType();
 
       aCurrent = aNext;
       aNext    = (aNext + 1) & aMask;
@@ -717,13 +928,17 @@ private:
 
     // Mark final slot as Empty (removes tombstone; either original deleted slot or last
     // shifted-from slot)
-    mySlots[aCurrent].myState = SlotState::Empty;
+    slotData()[aCurrent].SetEmpty();
   }
 
 private:
-  Slot*  mySlots;
-  size_t myCapacity;
-  size_t mySize;
+  Slot* slotData() noexcept { return static_cast<Slot*>(mySlots); }
+
+  const Slot* slotData() const noexcept { return static_cast<const Slot*>(mySlots); }
+
+  void*  mySlots    = nullptr;
+  size_t myCapacity = 0;
+  size_t mySize     = 0;
   Hasher myHasher;
 };
 

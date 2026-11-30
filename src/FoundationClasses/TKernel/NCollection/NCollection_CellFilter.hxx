@@ -22,6 +22,8 @@
 #include <NCollection_Map.hxx>
 #include <NCollection_IncAllocator.hxx>
 
+#include <cmath>
+
 //! Auxiliary enumeration serving as response from method Inspect
 enum NCollection_CellFilter_Action
 {
@@ -84,7 +86,7 @@ enum NCollection_CellFilter_Action
  *
  * - typedef "Point" defining type of geometrical points used
  *
- * - enum Dimension whose value must be dimension of the point
+ * - static constexpr int Dimension whose value must be dimension of the point
  *
  * - method Coord() returning value of the i-th coordinate of the point:
  *
@@ -97,7 +99,7 @@ enum NCollection_CellFilter_Action
  *   bool IsEqual (const Target& theT1, const Target& theT2);
  *
  * - method Inspect() performing necessary actions on the candidate target
- *   object (usially comparison with the currently checked bullet object):
+ *   object (usually comparison with the currently checked bullet object):
  *
  *   NCollection_CellFilter_Action Inspect (const Target& theObject);
  *
@@ -148,8 +150,7 @@ public:
   //! Clear the data structures, set new cell size and allocator
   void Reset(double theCellSize, const occ::handle<NCollection_IncAllocator>& theAlloc = nullptr)
   {
-    for (int i = 0; i < myDim; i++)
-      myCellSize(i) = theCellSize;
+    myCellSize.Init(theCellSize);
     resetAllocator(theAlloc);
   }
 
@@ -165,7 +166,7 @@ public:
   void Add(const Target& theTarget, const Point& thePnt)
   {
     Cell aCell(thePnt, myCellSize);
-    add(aCell, theTarget);
+    add(aCell.index, theTarget);
   }
 
   //! Adds a target object for further search in the range of cells
@@ -176,9 +177,9 @@ public:
     // get cells range by minimal and maximal coordinates
     Cell aCellMin(thePntMin, myCellSize);
     Cell aCellMax(thePntMax, myCellSize);
-    Cell aCell = aCellMin;
+    Cell aCell(aCellMin.index);
     // add object recursively into all cells in range
-    iterateAdd(myDim - 1, aCell, aCellMin, aCellMax, theTarget);
+    iterateAdd(myDim - 1, aCell.index, aCellMin, aCellMax, theTarget);
   }
 
   //! Find a target object at a point and remove it from the structures.
@@ -199,7 +200,7 @@ public:
     // get cells range by minimal and maximal coordinates
     Cell aCellMin(thePntMin, myCellSize);
     Cell aCellMax(thePntMax, myCellSize);
-    Cell aCell = aCellMin;
+    Cell aCell(aCellMin.index);
     // remove object recursively from all cells in range
     iterateRemove(myDim - 1, aCell, aCellMin, aCellMax, theTarget);
   }
@@ -219,34 +220,26 @@ public:
     // get cells range by minimal and maximal coordinates
     Cell aCellMin(thePntMin, myCellSize);
     Cell aCellMax(thePntMax, myCellSize);
-    Cell aCell = aCellMin;
+    Cell aCell(aCellMin.index);
     // inspect object recursively into all cells in range
     iterateInspect(myDim - 1, aCell, aCellMin, aCellMax, theInspector);
   }
 
-#if defined(__SUNPRO_CC) && (__SUNPRO_CC <= 0x530)
-public: // work-around against obsolete SUN WorkShop 5.3 compiler
-#else
 protected:
-#endif
-
   /**
    * Auxiliary class for storing points belonging to the cell as the list
    */
   struct ListNode
   {
-    ListNode()
-    {
-      // Empty constructor is forbidden.
-      throw Standard_NoSuchObject("NCollection_CellFilter::ListNode()");
-    }
+    ListNode() = delete;
 
     Target    Object;
     ListNode* Next;
   };
 
   //! Cell index type.
-  typedef int Cell_IndexType;
+  typedef int                                        Cell_IndexType;
+  typedef NCollection_LocalArray<Cell_IndexType, 10> CellIndex;
 
   /**
    * Auxiliary structure representing a cell in the space.
@@ -258,12 +251,13 @@ protected:
   public:
     //! Constructor; computes cell indices
     Cell(const Point& thePnt, const NCollection_Array1<double>& theCellSize)
-        : index(theCellSize.Size()),
+        : index(theCellSize.Length()),
           Objects(nullptr)
     {
-      for (int i = 0; i < theCellSize.Size(); i++)
+      for (int i = 0; i < theCellSize.Length(); i++)
       {
-        double aVal = (double)(Inspector::Coord(i, thePnt) / theCellSize(theCellSize.Lower() + i));
+        const double aCellSize = theCellSize(theCellSize.Lower() + i);
+        double       aVal      = (double)(Inspector::Coord(i, thePnt) / aCellSize);
         // If the value of index is greater than
         // INT_MAX it is decreased correspondingly for the value of INT_MAX. If the value
         // of index is less than INT_MIN it is increased correspondingly for the absolute
@@ -274,22 +268,28 @@ protected:
       }
     }
 
-    //! Copy constructor: ensure that list is not deleted twice
-    Cell(const Cell& theOther)
-        : index(theOther.index.Size())
+    //! Constructor from cell index; creates a lookup-only cell (no object list).
+    Cell(const CellIndex& theIndex)
+        : index(theIndex.Size()),
+          Objects(nullptr)
     {
-      (*this) = theOther;
+      std::memcpy(index, theIndex, theIndex.Size() * sizeof(Cell_IndexType));
     }
 
-    //! Assignment operator: ensure that list is not deleted twice
-    void operator=(const Cell& theOther) noexcept
+    //! Move constructor: transfers ownership of the object list
+    Cell(Cell&& theOther) noexcept
+        : index(std::move(theOther.index)),
+          Objects(theOther.Objects)
     {
-      int aDim = int(theOther.index.Size());
-      for (int anIdx = 0; anIdx < aDim; anIdx++)
-        index[anIdx] = theOther.index[anIdx];
+      theOther.Objects = nullptr;
+    }
 
-      Objects                   = theOther.Objects;
-      ((Cell&)theOther).Objects = nullptr;
+    Cell& operator=(Cell&& theOther) noexcept
+    {
+      index            = std::move(theOther.index);
+      Objects          = theOther.Objects;
+      theOther.Objects = nullptr;
+      return *this;
     }
 
     //! Destructor; calls destructors for targets contained in the list
@@ -304,8 +304,10 @@ protected:
     //! Compare cell with other one
     bool IsEqual(const Cell& theOther) const noexcept
     {
-      int aDim = int(theOther.index.Size());
-      for (int i = 0; i < aDim; i++)
+      const size_t aDim = index.Size();
+      if (aDim != theOther.index.Size())
+        return false;
+      for (size_t i = 0; i < aDim; i++)
         if (index[i] != theOther.index[i])
           return false;
       return true;
@@ -314,15 +316,14 @@ protected:
     bool operator==(const Cell& theOther) const noexcept { return IsEqual(theOther); }
 
   public:
-    NCollection_LocalArray<Cell_IndexType, 10> index;
-    ListNode*                                  Objects;
+    CellIndex         index;
+    mutable ListNode* Objects;
   };
 
   struct CellHasher
   {
     size_t operator()(const Cell& theCell) const noexcept
     {
-      // number of bits per each dimension in the hash code
       const std::size_t aDim = theCell.index.Size();
       return opencascade::hashBytes(&theCell.index[0],
                                     static_cast<int>(aDim * sizeof(Cell_IndexType)));
@@ -348,10 +349,10 @@ protected:
   }
 
   //! Add a new target object into the specified cell
-  void add(const Cell& theCell, const Target& theTarget)
+  void add(const CellIndex& theIndex, const Target& theTarget)
   {
     // add a new cell or get reference to existing one
-    Cell& aMapCell = (Cell&)myCells.Added(theCell);
+    const Cell& aMapCell = myCells.TryEmplaced(theIndex);
 
     // create a new list node and add it to the beginning of the list
     ListNode* aNode = (ListNode*)myAllocator->Allocate(sizeof(ListNode));
@@ -363,23 +364,31 @@ protected:
   //! Internal addition function, performing iteration for adjacent cells
   //! by one dimension; called recursively to cover all dimensions
   void iterateAdd(int           idim,
-                  Cell&         theCell,
-                  const Cell&   theCellMin,
-                  const Cell&   theCellMax,
+                  CellIndex&    theIndex,
+                  const Cell&   theMinIndex,
+                  const Cell&   theMaxIndex,
                   const Target& theTarget)
   {
-    const Cell_IndexType aStart = theCellMin.index[idim];
-    const Cell_IndexType anEnd  = theCellMax.index[idim];
-    for (Cell_IndexType i = aStart; i <= anEnd; ++i)
+    const Cell_IndexType aStart = theMinIndex.index[idim];
+    const Cell_IndexType anEnd  = theMaxIndex.index[idim];
+    if (aStart > anEnd)
     {
-      theCell.index[idim] = i;
+      return;
+    }
+    for (Cell_IndexType i = aStart;; ++i)
+    {
+      theIndex[idim] = i;
       if (idim) // recurse
       {
-        iterateAdd(idim - 1, theCell, theCellMin, theCellMax, theTarget);
+        iterateAdd(idim - 1, theIndex, theMinIndex, theMaxIndex, theTarget);
       }
       else // add to this cell
       {
-        add(theCell, theTarget);
+        add(theIndex, theTarget);
+      }
+      if (i == anEnd)
+      {
+        break;
       }
     }
   }
@@ -387,14 +396,16 @@ protected:
   //! Remove the target object from the specified cell
   void remove(const Cell& theCell, const Target& theTarget)
   {
-    // check if any objects are recorded in that cell
-    if (!myCells.Contains(theCell))
+    // Objects is mutable bookkeeping and is not part of the cell key.
+    auto aMapCellOpt = myCells.Contained(theCell);
+    if (!aMapCellOpt)
       return;
 
+    const Cell& aMapCell = aMapCellOpt->get();
+
     // iterate by objects in the cell and check each
-    Cell&     aMapCell = (Cell&)myCells.Added(theCell);
-    ListNode* aNode    = aMapCell.Objects;
-    ListNode* aPrev    = nullptr;
+    ListNode* aNode = aMapCell.Objects;
+    ListNode* aPrev = nullptr;
     while (aNode)
     {
       ListNode* aNext = aNode->Next;
@@ -408,6 +419,10 @@ protected:
         aPrev = aNode;
       aNode = aNext;
     }
+
+    // cleanup empty cell to prevent dead cell accumulation
+    if (!aMapCell.Objects)
+      myCells.Remove(theCell);
   }
 
   //! Internal removal function, performing iteration for adjacent cells
@@ -420,7 +435,11 @@ protected:
   {
     const Cell_IndexType aStart = theCellMin.index[idim];
     const Cell_IndexType anEnd  = theCellMax.index[idim];
-    for (Cell_IndexType i = aStart; i <= anEnd; ++i)
+    if (aStart > anEnd)
+    {
+      return;
+    }
+    for (Cell_IndexType i = aStart;; ++i)
     {
       theCell.index[idim] = i;
       if (idim) // recurse
@@ -431,20 +450,26 @@ protected:
       {
         remove(theCell, theTarget);
       }
+      if (i == anEnd)
+      {
+        break;
+      }
     }
   }
 
   //! Inspect the target objects in the specified cell.
   void inspect(const Cell& theCell, Inspector& theInspector)
   {
-    // check if any objects are recorded in that cell
-    if (!myCells.Contains(theCell))
+    // Objects is mutable bookkeeping and is not part of the cell key.
+    auto aMapCellOpt = myCells.Contained(theCell);
+    if (!aMapCellOpt)
       return;
 
+    const Cell& aMapCell = aMapCellOpt->get();
+
     // iterate by objects in the cell and check each
-    Cell&     aMapCell = (Cell&)myCells.Added(theCell);
-    ListNode* aNode    = aMapCell.Objects;
-    ListNode* aPrev    = nullptr;
+    ListNode* aNode = aMapCell.Objects;
+    ListNode* aPrev = nullptr;
     while (aNode)
     {
       ListNode*                     aNext    = aNode->Next;
@@ -460,6 +485,10 @@ protected:
         aPrev = aNode;
       aNode = aNext;
     }
+
+    // cleanup empty cell to prevent dead cell accumulation
+    if (!aMapCell.Objects)
+      myCells.Remove(theCell);
   }
 
   //! Inspect the target objects in the specified range of the cells
@@ -471,7 +500,11 @@ protected:
   {
     const Cell_IndexType aStart = theCellMin.index[idim];
     const Cell_IndexType anEnd  = theCellMax.index[idim];
-    for (Cell_IndexType i = aStart; i <= anEnd; ++i)
+    if (aStart > anEnd)
+    {
+      return;
+    }
+    for (Cell_IndexType i = aStart;; ++i)
     {
       theCell.index[idim] = i;
       if (idim) // recurse
@@ -482,6 +515,10 @@ protected:
       {
         inspect(theCell, theInspector);
       }
+      if (i == anEnd)
+      {
+        break;
+      }
     }
   }
 
@@ -490,64 +527,6 @@ protected:
   occ::handle<NCollection_BaseAllocator> myAllocator;
   CellMap                                myCells;
   NCollection_Array1<double>             myCellSize;
-};
-
-/**
- * Base class defining part of the Inspector interface
- * for CellFilter algorithm, working with gp_XYZ points in 3d space
- */
-
-class gp_XYZ;
-
-struct NCollection_CellFilter_InspectorXYZ
-{
-  //! Points dimension
-  enum
-  {
-    Dimension = 3
-  };
-
-  //! Points type
-  typedef gp_XYZ Point;
-
-  //! Access to coordinate
-  static double Coord(int i, const Point& thePnt) { return thePnt.Coord(i + 1); }
-
-  //! Auxiliary method to shift point by each coordinate on given value;
-  //! useful for preparing a points range for Inspect with tolerance
-  Point Shift(const Point& thePnt, double theTol) const
-  {
-    return Point(thePnt.X() + theTol, thePnt.Y() + theTol, thePnt.Z() + theTol);
-  }
-};
-
-/**
- * Base class defining part of the Inspector interface
- * for CellFilter algorithm, working with gp_XY points in 2d space
- */
-
-class gp_XY;
-
-struct NCollection_CellFilter_InspectorXY
-{
-  //! Points dimension
-  enum
-  {
-    Dimension = 2
-  };
-
-  //! Points type
-  typedef gp_XY Point;
-
-  //! Access to coordinate
-  static double Coord(int i, const Point& thePnt) { return thePnt.Coord(i + 1); }
-
-  //! Auxiliary method to shift point by each coordinate on given value;
-  //! useful for preparing a points range for Inspect with tolerance
-  Point Shift(const Point& thePnt, double theTol) const
-  {
-    return Point(thePnt.X() + theTol, thePnt.Y() + theTol);
-  }
 };
 
 #endif

@@ -11,8 +11,8 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-#include <gtest/gtest.h>
-
+#include <GeomEval_RepSurfaceDesc.hxx>
+#include <GeomAdaptor_TransformedSurface.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_ConicalSurface.hxx>
@@ -39,6 +39,8 @@
 #include <NCollection_Array2.hxx>
 #include <Standard_Integer.hxx>
 #include <NCollection_Array1.hxx>
+
+#include <gtest/gtest.h>
 
 #include <cmath>
 
@@ -85,9 +87,9 @@ occ::handle<Geom_BSplineSurface> CreateSimpleBSplineSurface()
 }
 } // namespace
 
-//==================================================================================================
+//=================================================================================================
 // Tests for GeomGridEval_Plane
-//==================================================================================================
+//=================================================================================================
 
 TEST(GeomGridEval_PlaneTest, BasicEvaluation)
 {
@@ -143,9 +145,9 @@ TEST(GeomGridEval_PlaneTest, NonOriginPlane)
   EXPECT_NEAR(aGrid.Value(2, 2).Y(), 2.0, THE_TOLERANCE);
 }
 
-//==================================================================================================
+//=================================================================================================
 // Tests for GeomGridEval_Sphere
-//==================================================================================================
+//=================================================================================================
 
 TEST(GeomGridEval_SphereTest, BasicEvaluation)
 {
@@ -213,9 +215,9 @@ TEST(GeomGridEval_SphereTest, NonUnitSphere)
   }
 }
 
-//==================================================================================================
+//=================================================================================================
 // Tests for GeomGridEval_OtherSurface (fallback)
-//==================================================================================================
+//=================================================================================================
 
 TEST(GeomGridEval_OtherSurfaceTest, CylinderFallback)
 {
@@ -242,18 +244,16 @@ TEST(GeomGridEval_OtherSurfaceTest, CylinderFallback)
   }
 }
 
-//==================================================================================================
+//=================================================================================================
 // Tests for GeomGridEval_Surface (unified dispatcher)
-//==================================================================================================
+//=================================================================================================
 
 TEST(GeomGridEval_SurfaceTest, PlaneDispatch)
 {
   occ::handle<Geom_Plane> aGeomPlane = new Geom_Plane(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1));
   GeomAdaptor_Surface     anAdaptor(aGeomPlane);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
-  EXPECT_TRUE(anEval.IsInitialized());
+  GeomGridEval_Surface anEval(anAdaptor);
   EXPECT_EQ(anEval.GetType(), GeomAbs_Plane);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(-5.0, 5.0, 11);
@@ -278,9 +278,7 @@ TEST(GeomGridEval_SurfaceTest, SphereDispatch)
     new Geom_SphericalSurface(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 2.0);
   GeomAdaptor_Surface anAdaptor(aGeomSphere);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
-  EXPECT_TRUE(anEval.IsInitialized());
+  GeomGridEval_Surface anEval(anAdaptor);
   EXPECT_EQ(anEval.GetType(), GeomAbs_Sphere);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 2 * M_PI, 13);
@@ -304,9 +302,7 @@ TEST(GeomGridEval_SurfaceTest, BSplineDispatch)
   occ::handle<Geom_BSplineSurface> aSurf = CreateSimpleBSplineSurface();
   GeomAdaptor_Surface              anAdaptor(aSurf);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
-  EXPECT_TRUE(anEval.IsInitialized());
+  GeomGridEval_Surface anEval(anAdaptor);
   EXPECT_EQ(anEval.GetType(), GeomAbs_BSplineSurface);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 1.0, 11);
@@ -335,9 +331,7 @@ TEST(GeomGridEval_SurfaceTest, BezierSurfaceDispatch)
   occ::handle<Geom_BezierSurface> aBezier = new Geom_BezierSurface(aPoles);
   GeomAdaptor_Surface             anAdaptor(aBezier);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
-  EXPECT_TRUE(anEval.IsInitialized());
+  GeomGridEval_Surface anEval(anAdaptor);
   EXPECT_EQ(anEval.GetType(), GeomAbs_BezierSurface);
 
   NCollection_Array1<double> aParams = CreateUniformParams(0.0, 1.0, 5);
@@ -360,9 +354,7 @@ TEST(GeomGridEval_SurfaceTest, CylinderDispatch)
     new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 2.0);
   GeomAdaptor_Surface anAdaptor(aCyl);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
-  EXPECT_TRUE(anEval.IsInitialized());
+  GeomGridEval_Surface anEval(anAdaptor);
   EXPECT_EQ(anEval.GetType(), GeomAbs_Cylinder);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 2 * M_PI, 9);
@@ -387,9 +379,7 @@ TEST(GeomGridEval_SurfaceTest, TorusDispatch)
     new Geom_ToroidalSurface(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 4.0, 1.0);
   GeomAdaptor_Surface anAdaptor(aTorus);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
-  EXPECT_TRUE(anEval.IsInitialized());
+  GeomGridEval_Surface anEval(anAdaptor);
   EXPECT_EQ(anEval.GetType(), GeomAbs_Torus);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 2 * M_PI, 9);
@@ -414,9 +404,7 @@ TEST(GeomGridEval_SurfaceTest, ConeDispatch)
     new Geom_ConicalSurface(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), M_PI / 4, 1.0);
   GeomAdaptor_Surface anAdaptor(aCone);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
-  EXPECT_TRUE(anEval.IsInitialized());
+  GeomGridEval_Surface anEval(anAdaptor);
   EXPECT_EQ(anEval.GetType(), GeomAbs_Cone);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 2 * M_PI, 9);
@@ -445,9 +433,7 @@ TEST(GeomGridEval_SurfaceTest, SurfaceOfRevolutionFallbackDispatch)
 
   GeomAdaptor_Surface anAdaptor(aRevSurf);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
-  EXPECT_TRUE(anEval.IsInitialized());
+  GeomGridEval_Surface anEval(anAdaptor);
   EXPECT_EQ(anEval.GetType(), GeomAbs_SurfaceOfRevolution);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 2 * M_PI, 9);
@@ -471,10 +457,7 @@ TEST(GeomGridEval_SurfaceTest, DirectHandleInit)
   occ::handle<Geom_Plane> aPlane = new Geom_Plane(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1));
 
   // Initialize directly from occ::handle<Geom_Surface>
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(aPlane);
-
-  EXPECT_TRUE(anEval.IsInitialized());
+  GeomGridEval_Surface anEval(aPlane);
   EXPECT_EQ(anEval.GetType(), GeomAbs_Plane);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 1.0, 5);
@@ -487,26 +470,12 @@ TEST(GeomGridEval_SurfaceTest, DirectHandleInit)
   EXPECT_NEAR(aGrid.Value(1, 1).Z(), 0.0, THE_TOLERANCE);
 }
 
-TEST(GeomGridEval_SurfaceTest, UninitializedState)
-{
-  GeomGridEval_Surface anEval;
-  EXPECT_FALSE(anEval.IsInitialized());
-
-  NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 1.0, 5);
-  NCollection_Array1<double> aVParams = CreateUniformParams(0.0, 1.0, 5);
-
-  NCollection_Array2<gp_Pnt> aGrid = anEval.EvaluateGrid(aUParams, aVParams);
-  EXPECT_TRUE(aGrid.IsEmpty());
-}
-
 TEST(GeomGridEval_SurfaceTest, EmptyParams)
 {
   occ::handle<Geom_Plane> aGeomPlane = new Geom_Plane(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1));
   GeomAdaptor_Surface     anAdaptor(aGeomPlane);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
-  EXPECT_TRUE(anEval.IsInitialized());
+  GeomGridEval_Surface anEval(anAdaptor);
 
   // EvaluateGrid with empty params should return empty
   NCollection_Array1<double> aEmptyParams;
@@ -514,9 +483,9 @@ TEST(GeomGridEval_SurfaceTest, EmptyParams)
   EXPECT_TRUE(aGrid.IsEmpty());
 }
 
-//==================================================================================================
+//=================================================================================================
 // Tests for Surface Derivative Evaluation (D1, D2)
-//==================================================================================================
+//=================================================================================================
 
 TEST(GeomGridEval_PlaneTest, DerivativeD1)
 {
@@ -627,8 +596,7 @@ TEST(GeomGridEval_SurfaceTest, UnifiedDerivativeD1)
     new Geom_SphericalSurface(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 2.0);
   GeomAdaptor_Surface anAdaptor(aSphere);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
+  GeomGridEval_Surface anEval(anAdaptor);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 2 * M_PI, 9);
   NCollection_Array1<double> aVParams = CreateUniformParams(-M_PI / 2, M_PI / 2, 5);
@@ -655,8 +623,7 @@ TEST(GeomGridEval_SurfaceTest, UnifiedDerivativeD2)
   occ::handle<Geom_BSplineSurface> aSurf = CreateSimpleBSplineSurface();
   GeomAdaptor_Surface              anAdaptor(aSurf);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
+  GeomGridEval_Surface anEval(anAdaptor);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 1.0, 5);
   NCollection_Array1<double> aVParams = CreateUniformParams(0.0, 1.0, 5);
@@ -681,9 +648,9 @@ TEST(GeomGridEval_SurfaceTest, UnifiedDerivativeD2)
   }
 }
 
-//==================================================================================================
+//=================================================================================================
 // Tests for Surface Third Derivative Evaluation (D3)
-//==================================================================================================
+//=================================================================================================
 
 TEST(GeomGridEval_PlaneTest, DerivativeD3)
 {
@@ -880,8 +847,7 @@ TEST(GeomGridEval_SurfaceTest, UnifiedDerivativeD3)
     new Geom_ToroidalSurface(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 4.0, 1.0);
   GeomAdaptor_Surface anAdaptor(aTorus);
 
-  GeomGridEval_Surface anEval;
-  anEval.Initialize(anAdaptor);
+  GeomGridEval_Surface anEval(anAdaptor);
 
   NCollection_Array1<double> aUParams = CreateUniformParams(0.0, 2 * M_PI, 9);
   NCollection_Array1<double> aVParams = CreateUniformParams(0.0, 2 * M_PI, 9);
@@ -911,6 +877,124 @@ TEST(GeomGridEval_SurfaceTest, UnifiedDerivativeD3)
       EXPECT_NEAR((aGrid.Value(iU, iV).D3V - aD3V).Magnitude(), 0.0, THE_TOLERANCE);
       EXPECT_NEAR((aGrid.Value(iU, iV).D3UUV - aD3UUV).Magnitude(), 0.0, THE_TOLERANCE);
       EXPECT_NEAR((aGrid.Value(iU, iV).D3UVV - aD3UVV).Magnitude(), 0.0, THE_TOLERANCE);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(GeomGridEval_TorusTest, NearHornPreservesSectionRadiusAtEveryDerivativeOrder)
+{
+  const double aRadius        = 1.1;
+  const double aV             = M_PI - 2.0e-8;
+  const double aSectionRadius = std::fma(aRadius, std::cos(aV), aRadius);
+  ASSERT_GT(aSectionRadius, 0.0);
+  const occ::handle<Geom_ToroidalSurface> aSurface =
+    new Geom_ToroidalSurface(gp_Ax3(), aRadius, aRadius);
+  const GeomGridEval_Torus   anEvaluator(aSurface);
+  NCollection_Array1<double> aUParameters(-2, -2);
+  NCollection_Array1<double> aVParameters(3, 3);
+  aUParameters.ChangeAt(0) = 0.0;
+  aVParameters.ChangeAt(0) = aV;
+
+  const NCollection_Array2<gp_Pnt> aD0 = anEvaluator.EvaluateGrid(aUParameters, aVParameters);
+  const NCollection_Array2<GeomGridEval::SurfD1> aD1 =
+    anEvaluator.EvaluateGridD1(aUParameters, aVParameters);
+  const NCollection_Array2<GeomGridEval::SurfD2> aD2 =
+    anEvaluator.EvaluateGridD2(aUParameters, aVParameters);
+  const NCollection_Array2<GeomGridEval::SurfD3> aD3 =
+    anEvaluator.EvaluateGridD3(aUParameters, aVParameters);
+  const NCollection_Array2<gp_Vec> aDN =
+    anEvaluator.EvaluateGridDN(aUParameters, aVParameters, 1, 0);
+
+  EXPECT_DOUBLE_EQ(aD0.At(0).X(), aSectionRadius);
+  for (const auto* aPoint : {&aD1.At(0).Point, &aD2.At(0).Point, &aD3.At(0).Point})
+  {
+    EXPECT_DOUBLE_EQ(aPoint->X(), aSectionRadius);
+  }
+  for (const auto* aDU : {&aD1.At(0).D1U, &aD2.At(0).D1U, &aD3.At(0).D1U, &aDN.At(0)})
+  {
+    EXPECT_DOUBLE_EQ(aDU->Y(), aSectionRadius);
+  }
+  EXPECT_DOUBLE_EQ(aD2.At(0).D2U.X(), -aSectionRadius);
+  EXPECT_DOUBLE_EQ(aD3.At(0).D3U.Y(), -aSectionRadius);
+}
+
+//==================================================================================================
+
+TEST(GeomGridEval_SurfaceTest, AlternateSplineEvaluationMatchesNativeEvaluation)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  for (int u = 1; u <= 2; ++u)
+  {
+    for (int v = 1; v <= 2; ++v)
+    {
+      aPoles.SetValue(u, v, gp_Pnt(u - 1, v - 1, 0));
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots.SetValue(1, 0);
+  aKnots.SetValue(2, 1);
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(2);
+  NCollection_Array1<double> anU(3, 4), aV(-2, -1);
+  anU.SetValue(3, .2);
+  anU.SetValue(4, .8);
+  aV.SetValue(-2, .3);
+  aV.SetValue(-1, .7);
+  for (const bool isSpline : {false, true})
+  {
+    const occ::handle<GeomEval_RepSurfaceDesc::Full> aDescriptor =
+      new GeomEval_RepSurfaceDesc::Full();
+    aDescriptor->Representation = new Geom_Plane(gp_Pln(gp_Pnt(100, 20, 5), gp::DZ()));
+    occ::handle<Geom_Surface> aGeometry;
+    if (isSpline)
+    {
+      const occ::handle<Geom_BSplineSurface> aSpline =
+        new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMults, aMults, 1, 1);
+      aSpline->SetEvalRepresentation(aDescriptor);
+      aGeometry = aSpline;
+    }
+    else
+    {
+      const occ::handle<Geom_BezierSurface> aBezier = new Geom_BezierSurface(aPoles);
+      aBezier->SetEvalRepresentation(aDescriptor);
+      aGeometry = aBezier;
+    }
+    const GeomAdaptor_Surface anAdaptor(aGeometry, 0, 1, 0, 1, 1.e-8, 2.e-8);
+    GeomGridEval_Surface      aFromGeometry(aGeometry), aFromAdaptor(anAdaptor);
+    for (const GeomGridEval_Surface* anEvaluator : {&aFromGeometry, &aFromAdaptor})
+    {
+      const NCollection_Array2<gp_Pnt>               aPoints = anEvaluator->EvaluateGrid(anU, aV);
+      const NCollection_Array2<GeomGridEval::SurfD1> aDerivatives =
+        anEvaluator->EvaluateGridD1(anU, aV);
+      for (size_t u = 0; u < 2; ++u)
+      {
+        for (size_t v = 0; v < 2; ++v)
+        {
+          const Geom_Surface::ResD1 aExpected = anAdaptor.EvalD1(anU.At(u), aV.At(v));
+          EXPECT_LE(aPoints.At(u, v).Distance(aExpected.Point), 1.e-12);
+          EXPECT_LE(aDerivatives.At(u, v).Point.Distance(aExpected.Point), 1.e-12);
+          EXPECT_LE((aDerivatives.At(u, v).D1U - aExpected.D1U).Magnitude(), 1.e-12);
+          EXPECT_LE((aDerivatives.At(u, v).D1V - aExpected.D1V).Magnitude(), 1.e-12);
+        }
+      }
+    }
+    gp_Trsf aPlacement;
+    aPlacement.SetTranslation(gp_Vec(7, 11, 13));
+    const GeomAdaptor_TransformedSurface aPlaced(aGeometry, 0, 1, 0, 1, aPlacement, 1.e-8, 2.e-8);
+    GeomGridEval_Surface                 aFromPlaced(aPlaced);
+    const NCollection_Array2<GeomGridEval::SurfD1> aPlacedValues =
+      aFromPlaced.EvaluateGridD1(anU, aV);
+    for (size_t u = 0; u < 2; ++u)
+    {
+      for (size_t v = 0; v < 2; ++v)
+      {
+        const Geom_Surface::ResD1 aExpected = aPlaced.EvalD1(anU.At(u), aV.At(v));
+        EXPECT_LE(aPlacedValues.At(u, v).Point.Distance(aExpected.Point), 1.e-12);
+        EXPECT_LE((aPlacedValues.At(u, v).D1U - aExpected.D1U).Magnitude(), 1.e-12);
+        EXPECT_LE((aPlacedValues.At(u, v).D1V - aExpected.D1V).Magnitude(), 1.e-12);
+      }
     }
   }
 }

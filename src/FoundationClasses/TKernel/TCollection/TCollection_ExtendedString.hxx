@@ -50,7 +50,7 @@ class TCollection_AsciiString;
 //! - Method ::Length() return the number of 16-bit code units, not the number of Unicode symbols.
 //! - Methods taking/returning symbol index work with 16-bit code units, not true Unicode symbols,
 //!   including ::Remove(), ::SetValue(), ::Value(), ::Search(), ::Trunc() and others.
-//! If application needs to process surrogate pairs, NCollection_UtfIterator<char16_t> class can be
+//! If application needs to process surrogate pairs, TCollection_UtfIterator<char16_t> class can be
 //! used for iterating through Unicode string (UTF-32 code unit will be returned for each position).
 class TCollection_ExtendedString
 {
@@ -146,31 +146,20 @@ public:
 
 #if Standard_CPP17_OR_HIGHER
   //! Initializes an ExtendedString from a std::u16string_view.
+  //! @pre the code-unit count fits in int
   //! @param[in] theStringView the string view to copy
   explicit TCollection_ExtendedString(const std::u16string_view& theStringView)
+      : TCollection_ExtendedString(theStringView.empty() ? u"" : theStringView.data(),
+                                   static_cast<int>(theStringView.size()))
   {
-    myLength = static_cast<int>(theStringView.size());
-    if (myLength == 0)
-    {
-      allocate(0);
-    }
-    else
-    {
-      allocate(myLength);
-      memcpy(myString, theStringView.data(), myLength * sizeof(char16_t));
-    }
   }
 
   //! Assignment from a std::u16string_view.
   //! @param[in] theStringView the string view to copy
   TCollection_ExtendedString& operator=(const std::u16string_view& theStringView)
   {
-    const int aNewLen = static_cast<int>(theStringView.size());
-    reallocate(aNewLen);
-    if (aNewLen > 0)
-    {
-      memcpy(myString, theStringView.data(), aNewLen * sizeof(char16_t));
-    }
+    TCollection_ExtendedString aCopy(theStringView);
+    Swap(aCopy);
     return *this;
   }
 
@@ -193,6 +182,24 @@ public:
   Standard_EXPORT void AssignCat(const TCollection_ExtendedString& theOther);
 
   void operator+=(const TCollection_ExtendedString& theOther) { AssignCat(theOther); }
+
+  //! Appends the integer value to this extended string.
+  //! @param[in] theOther the integer to append
+  Standard_EXPORT void AssignCat(const int theOther);
+
+  void operator+=(const int theOther) { AssignCat(theOther); }
+
+  //! Appends the ASCII character to this extended string.
+  //! @param[in] theChar the character to append
+  Standard_EXPORT void AssignCat(const char theChar);
+
+  void operator+=(const char theChar) { AssignCat(theChar); }
+
+  //! Appends the real value to this extended string.
+  //! @param[in] theOther the real value to append
+  Standard_EXPORT void AssignCat(const double theOther);
+
+  void operator+=(const double theOther) { AssignCat(theOther); }
 
   //! Appends the utf16 char to this extended string.
   //! @param[in] theChar the character to append
@@ -243,6 +250,7 @@ public:
 
 #if Standard_CPP17_OR_HIGHER
   //! Appends the std::u16string_view to this extended string.
+  //! @pre the resulting code-unit count fits in int
   //! @param[in] theStringView the string view to append
   void AssignCat(const std::u16string_view& theStringView)
   {
@@ -250,10 +258,7 @@ public:
     {
       return;
     }
-    const int anOtherLen = static_cast<int>(theStringView.size());
-    const int anOldLen   = myLength;
-    reallocate(myLength + anOtherLen);
-    memcpy(myString + anOldLen, theStringView.data(), anOtherLen * sizeof(char16_t));
+    AssignCat(theStringView.data(), static_cast<int>(theStringView.size()));
   }
 
   //! Appends the std::u16string_view to this extended string (alias of AssignCat()).
@@ -280,6 +285,32 @@ public:
   {
     return Cat(theOther);
   }
+
+  //! Appends the integer value to this string and returns a new string.
+  //! @param[in] theOther the integer to append
+  //! @return new string with integer appended
+  Standard_EXPORT TCollection_ExtendedString Cat(const int theOther) const;
+
+  TCollection_ExtendedString operator+(const int theOther) const { return Cat(theOther); }
+
+  //! Appends the real value to this string and returns a new string.
+  //! @param[in] theOther the real value to append
+  //! @return new string with real value appended
+  Standard_EXPORT TCollection_ExtendedString Cat(const double theOther) const;
+
+  TCollection_ExtendedString operator+(const double theOther) const { return Cat(theOther); }
+
+  //! Appends a single ASCII character to this string and returns a new string.
+  //! @param[in] theChar the ASCII character to append
+  Standard_EXPORT TCollection_ExtendedString Cat(const char theChar) const;
+
+  TCollection_ExtendedString operator+(const char theChar) const { return Cat(theChar); }
+
+  //! Appends a single extended (char16_t) character to this string and returns a new string.
+  //! @param[in] theChar the extended character to append
+  Standard_EXPORT TCollection_ExtendedString Cat(const char16_t theChar) const;
+
+  TCollection_ExtendedString operator+(const char16_t theChar) const { return Cat(theChar); }
 
   //! Appends the other extended string to this string and returns a new string.
   //!

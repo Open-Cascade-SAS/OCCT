@@ -18,11 +18,15 @@
 
 #include <NCollection_BaseMap.hxx>
 #include <NCollection_TListNode.hxx>
-#include <NCollection_StlIterator.hxx>
 #include <NCollection_DefaultHasher.hxx>
+#include <NCollection_ItemsView.hxx>
 
 #include <Standard_TypeMismatch.hxx>
 #include <Standard_NoSuchObject.hxx>
+#include <Standard_OutOfRange.hxx>
+#include <cstddef>
+#include <functional>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -54,6 +58,12 @@ public:
   typedef TheKeyType key_type;
   //! STL-compliant typedef for value type
   typedef TheItemType value_type;
+  using size_type       = size_t;
+  using difference_type = std::ptrdiff_t;
+  using reference       = TheItemType&;
+  using const_reference = const TheItemType&;
+  using pointer         = TheItemType*;
+  using const_pointer   = const TheItemType*;
 
 public:
   // **************** Adaptation of the TListNode to the DATAmap
@@ -114,106 +124,256 @@ public:
   };
 
 public:
+  using iterator = NCollection_BaseMap::
+    BasicIterator<NCollection_DataMap, DataMapNode, TheKeyType, TheItemType, false, false>;
+  using const_iterator = NCollection_BaseMap::
+    BasicIterator<NCollection_DataMap, DataMapNode, TheKeyType, TheItemType, false, true>;
+
   // **************** Implementation of the Iterator interface.
-  class Iterator : public NCollection_BaseMap::Iterator
+  class Iterator : public iterator
   {
+  private:
+    using base_iterator = iterator;
+
   public:
     //! Empty constructor
-    Iterator()
-        : NCollection_BaseMap::Iterator()
+    Iterator() noexcept = default;
+
+    //! Constructor
+    explicit Iterator(NCollection_DataMap& theMap) noexcept
+        : base_iterator(theMap),
+          myMap(&theMap)
     {
     }
 
-    //! Constructor
-    Iterator(const NCollection_DataMap& theMap)
-        : NCollection_BaseMap::Iterator(theMap)
+    //! Legacy cursor construction from a const map.
+    explicit Iterator(const NCollection_DataMap& theMap) noexcept
+        : base_iterator(const_cast<NCollection_DataMap&>(theMap)),
+          myMap(const_cast<NCollection_DataMap*>(&theMap))
     {
     }
 
     //! Query if the end of collection is reached by iterator
-    bool More() const noexcept { return PMore(); }
+    bool More() const noexcept { return base_iterator::More(); }
 
     //! Make a step along the collection
-    void Next() noexcept { PNext(); }
+    void Next() noexcept { ++(*this); }
+
+    //! Initialize
+    void Initialize(NCollection_DataMap& theMap) noexcept { *this = Iterator(theMap); }
+
+    void Initialize(const NCollection_DataMap& theMap) noexcept { *this = Iterator(theMap); }
+
+    //! Reset
+    void Reset() noexcept
+    {
+      if (myMap != nullptr)
+      {
+        *this = Iterator(*myMap);
+      }
+      else
+      {
+        *this = Iterator();
+      }
+    }
+
+    //! Performs comparison of two iterators.
+    bool IsEqual(const Iterator& theOther) const noexcept
+    {
+      return base_iterator::operator==(static_cast<const base_iterator&>(theOther));
+    }
 
     //! Value inquiry
     const TheItemType& Value() const
     {
       Standard_NoSuchObject_Raise_if(!More(), "NCollection_DataMap::Iterator::Value");
-      return ((DataMapNode*)myNode)->Value();
+      return base_iterator::operator*();
     }
 
     //! Value change access
     TheItemType& ChangeValue() const
     {
       Standard_NoSuchObject_Raise_if(!More(), "NCollection_DataMap::Iterator::ChangeValue");
-      return ((DataMapNode*)myNode)->ChangeValue();
+      return base_iterator::operator*();
     }
 
     //! Key
     const TheKeyType& Key() const
     {
       Standard_NoSuchObject_Raise_if(!More(), "NCollection_DataMap::Iterator::Key");
-      return ((DataMapNode*)myNode)->Key();
+      return base_iterator::Key();
+    }
+
+  private:
+    NCollection_DataMap* myMap = nullptr;
+  };
+
+  //! Returns an iterator pointing to the first element in the map.
+  iterator begin() noexcept { return iterator(*this); }
+
+  //! Returns a const iterator pointing to the first element in the map.
+  const_iterator begin() const noexcept { return const_iterator(*this); }
+
+  //! Returns an iterator referring to the past-the-end element in the map.
+  iterator end() noexcept { return iterator(); }
+
+  //! Returns a const iterator referring to the past-the-end element in the map.
+  const_iterator end() const noexcept { return const_iterator(); }
+
+  //! Returns a const iterator pointing to the first element in the map.
+  const_iterator cbegin() const noexcept { return const_iterator(*this); }
+
+  //! Returns a const iterator referring to the past-the-end element in the map.
+  const_iterator cend() const noexcept { return const_iterator(); }
+
+public:
+  // **************** Key-value pair iteration support for structured bindings
+
+  //! Key-value pair reference for structured binding support.
+  //! Enables: for (auto [key, value] : map.Items())
+  using KeyValueRef = NCollection_ItemsView::KeyValueRef<TheKeyType, TheItemType, false>;
+
+  //! Const key-value pair reference for structured binding support.
+  using ConstKeyValueRef = NCollection_ItemsView::KeyValueRef<TheKeyType, TheItemType, true>;
+
+private:
+  //! Extractor for mutable key-value pairs
+  struct ItemsExtractor
+  {
+    template <class TheIterator>
+    static KeyValueRef Extract(const TheIterator& theIter)
+    {
+      return {theIter.Key(), *theIter};
     }
   };
 
-  //! Shorthand for a regular iterator type.
-  typedef NCollection_StlIterator<std::forward_iterator_tag, Iterator, TheItemType, false> iterator;
+  //! Extractor for const key-value pairs
+  struct ConstItemsExtractor
+  {
+    template <class TheIterator>
+    static ConstKeyValueRef Extract(const TheIterator& theIter)
+    {
+      return {theIter.Key(), *theIter};
+    }
+  };
 
-  //! Shorthand for a constant iterator type.
-  typedef NCollection_StlIterator<std::forward_iterator_tag, Iterator, TheItemType, true>
-    const_iterator;
+public:
+  //! View class for key-value pair iteration (mutable).
+  using ItemsView =
+    NCollection_ItemsView::View<NCollection_DataMap, KeyValueRef, ItemsExtractor, false>;
 
-  //! Returns an iterator pointing to the first element in the map.
-  iterator begin() const noexcept { return Iterator(*this); }
+  //! View class for key-value pair iteration (const).
+  using ConstItemsView =
+    NCollection_ItemsView::View<NCollection_DataMap, ConstKeyValueRef, ConstItemsExtractor, true>;
 
-  //! Returns an iterator referring to the past-the-end element in the map.
-  iterator end() const noexcept { return Iterator(); }
+  //! Returns a view for key-value pair iteration.
+  //! Usage: for (auto [aKey, aValue] : aMap.Items())
+  ItemsView Items() { return ItemsView(*this); }
 
-  //! Returns a const iterator pointing to the first element in the map.
-  const_iterator cbegin() const noexcept { return Iterator(*this); }
-
-  //! Returns a const iterator referring to the past-the-end element in the map.
-  const_iterator cend() const noexcept { return Iterator(); }
+  //! Returns a const view for key-value pair iteration.
+  //! Usage: for (const auto& [aKey, aValue] : aMap.Items())
+  ConstItemsView Items() const { return ConstItemsView(*this); }
 
 public:
   // ---------- PUBLIC METHODS ------------
 
   //! Empty Constructor.
   NCollection_DataMap()
-      : NCollection_BaseMap(1, true, occ::handle<NCollection_BaseAllocator>())
+      : NCollection_BaseMap(1, occ::handle<NCollection_BaseAllocator>())
   {
   }
 
   //! Constructor
+  explicit NCollection_DataMap(const size_t                                  theNbBuckets,
+                               const occ::handle<NCollection_BaseAllocator>& theAllocator = nullptr)
+      : NCollection_BaseMap(theNbBuckets, theAllocator)
+  {
+  }
+
+  //! Constructor (legacy int-taking).
   explicit NCollection_DataMap(const int                                     theNbBuckets,
                                const occ::handle<NCollection_BaseAllocator>& theAllocator = nullptr)
-      : NCollection_BaseMap(theNbBuckets, true, theAllocator)
+      : NCollection_DataMap(NCollection_BaseMap::nbBucketsFromInt(theNbBuckets), theAllocator)
+  {
+  }
+
+  //! Constructor with custom hasher (copy).
+  //! @param theHasher custom hasher instance
+  //! @param theNbBuckets initial number of buckets
+  //! @param theAllocator custom memory allocator
+  explicit NCollection_DataMap(const Hasher&                                 theHasher,
+                               const size_t                                  theNbBuckets = 1,
+                               const occ::handle<NCollection_BaseAllocator>& theAllocator = nullptr)
+      : NCollection_BaseMap(theNbBuckets, theAllocator),
+        myHasher(theHasher)
+  {
+  }
+
+  //! Constructor with custom hasher (copy, legacy int-taking).
+  explicit NCollection_DataMap(const Hasher&                                 theHasher,
+                               const int                                     theNbBuckets,
+                               const occ::handle<NCollection_BaseAllocator>& theAllocator = nullptr)
+      : NCollection_DataMap(theHasher,
+                            NCollection_BaseMap::nbBucketsFromInt(theNbBuckets),
+                            theAllocator)
+  {
+  }
+
+  //! Constructor with custom hasher (move).
+  //! @param theHasher custom hasher instance (moved)
+  //! @param theNbBuckets initial number of buckets
+  //! @param theAllocator custom memory allocator
+  explicit NCollection_DataMap(Hasher&&                                      theHasher,
+                               const size_t                                  theNbBuckets = 1,
+                               const occ::handle<NCollection_BaseAllocator>& theAllocator = nullptr)
+      : NCollection_BaseMap(theNbBuckets, theAllocator),
+        myHasher(std::move(theHasher))
+  {
+  }
+
+  //! Constructor with custom hasher (move, legacy int-taking).
+  explicit NCollection_DataMap(Hasher&&                                      theHasher,
+                               const int                                     theNbBuckets,
+                               const occ::handle<NCollection_BaseAllocator>& theAllocator = nullptr)
+      : NCollection_DataMap(std::move(theHasher),
+                            NCollection_BaseMap::nbBucketsFromInt(theNbBuckets),
+                            theAllocator)
   {
   }
 
   //! Copy constructor
   NCollection_DataMap(const NCollection_DataMap& theOther)
-      : NCollection_BaseMap(theOther.NbBuckets(), true, theOther.myAllocator)
+      : NCollection_BaseMap(theOther.NbBuckets(), theOther.myAllocator),
+        myHasher(theOther.myHasher)
   {
     const int anExt = theOther.Extent();
     if (anExt <= 0)
       return;
     ReSize(anExt - 1);
-    for (Iterator anIter(theOther); anIter.More(); anIter.Next())
-      Bind(anIter.Key(), anIter.Value());
+    for (const_iterator anIter = theOther.cbegin(); anIter != theOther.cend(); ++anIter)
+      Bind(anIter.Key(), *anIter);
   }
 
   //! Move constructor
-  NCollection_DataMap(NCollection_DataMap&& theOther) noexcept
-      : NCollection_BaseMap(std::forward<NCollection_BaseMap>(theOther))
+  NCollection_DataMap(NCollection_DataMap&& theOther) noexcept(
+    std::is_nothrow_move_constructible<Hasher>::value)
+      : NCollection_BaseMap(theOther.NbBuckets(), theOther.myAllocator),
+        myHasher(std::move(theOther.myHasher))
   {
+    exchangeMapsData(theOther);
   }
 
   //! Exchange the content of two maps without re-allocations.
   //! Notice that allocators will be swapped as well!
-  void Exchange(NCollection_DataMap& theOther) noexcept { this->exchangeMapsData(theOther); }
+  void Exchange(NCollection_DataMap& theOther) noexcept(
+    noexcept(std::swap(std::declval<Hasher&>(), std::declval<Hasher&>())))
+  {
+    std::swap(myHasher, theOther.myHasher);
+    this->exchangeMapsData(theOther);
+  }
+
+  //! Returns const reference to the hasher.
+  const Hasher& GetHasher() const noexcept { return myHasher; }
 
   //! Assignment.
   //! This method does not change the internal allocator.
@@ -227,9 +387,8 @@ public:
     if (anExt)
     {
       ReSize(anExt - 1);
-      Iterator anIter(theOther);
-      for (; anIter.More(); anIter.Next())
-        Bind(anIter.Key(), anIter.Value());
+      for (const_iterator anIter = theOther.cbegin(); anIter != theOther.cend(); ++anIter)
+        Bind(anIter.Key(), *anIter);
     }
     return *this;
   }
@@ -238,34 +397,35 @@ public:
   NCollection_DataMap& operator=(const NCollection_DataMap& theOther) { return Assign(theOther); }
 
   //! Move operator
-  NCollection_DataMap& operator=(NCollection_DataMap&& theOther) noexcept
+  NCollection_DataMap& operator=(NCollection_DataMap&& theOther) noexcept(
+    noexcept(std::swap(std::declval<Hasher&>(), std::declval<Hasher&>())))
   {
     if (this == &theOther)
       return *this;
+    std::swap(myHasher, theOther.myHasher);
     exchangeMapsData(theOther);
     return *this;
   }
 
   //! ReSize
-  void ReSize(const int N)
+  void ReSize(const size_t N)
   {
     NCollection_ListNode** newdata = nullptr;
-    NCollection_ListNode** dummy   = nullptr;
-    int                    newBuck;
-    if (BeginResize(N, newBuck, newdata, dummy))
+    size_t                 newBuck;
+    if (beginResize(N, newBuck, newdata))
     {
       if (myData1)
       {
         DataMapNode** olddata = (DataMapNode**)myData1;
         DataMapNode * p, *q;
-        for (int i = 0; i <= NbBuckets(); i++)
+        for (size_t i = 0; i <= NbBuckets(); ++i)
         {
           if (olddata[i])
           {
             p = olddata[i];
             while (p)
             {
-              const size_t k = HashCode(p->Key(), newBuck);
+              const size_t k = hashCode(p->Key(), newBuck);
               q              = (DataMapNode*)p->Next();
               p->Next()      = newdata[k];
               newdata[k]     = p;
@@ -274,8 +434,14 @@ public:
           }
         }
       }
-      EndResize(N, newBuck, newdata, dummy);
+      endResize(N, newBuck, newdata);
     }
+  }
+
+  void ReSize(const int N)
+  {
+    Standard_OutOfRange_Raise_if(N < 0, "NCollection_DataMap::ReSize: negative size");
+    ReSize(static_cast<size_t>(N));
   }
 
   //! Bind binds Item to Key in map.
@@ -490,20 +656,44 @@ public:
     return lookup(theKey, p);
   }
 
+  //! Contained returns optional pair of const references to key and value.
+  //! Returns std::nullopt if the key is not found.
+  std::optional<
+    std::pair<std::reference_wrapper<const TheKeyType>, std::reference_wrapper<const TheItemType>>>
+    Contained(const TheKeyType& theKey) const
+  {
+    DataMapNode* p = nullptr;
+    if (!lookup(theKey, p))
+      return std::nullopt;
+    return std::make_pair(std::cref(p->Key()), std::cref(p->Value()));
+  }
+
+  //! Contained returns optional pair of const key reference and mutable value reference.
+  //! Returns std::nullopt if the key is not found.
+  std::optional<
+    std::pair<std::reference_wrapper<const TheKeyType>, std::reference_wrapper<TheItemType>>>
+    Contained(const TheKeyType& theKey)
+  {
+    DataMapNode* p = nullptr;
+    if (!lookup(theKey, p))
+      return std::nullopt;
+    return std::make_pair(std::cref(p->Key()), std::ref(p->ChangeValue()));
+  }
+
   //! UnBind removes Item Key pair from map
   bool UnBind(const TheKeyType& theKey)
   {
     if (IsEmpty())
       return false;
     DataMapNode** data = (DataMapNode**)myData1;
-    const size_t  k    = HashCode(theKey, NbBuckets());
+    const size_t  k    = hashCode(theKey, NbBuckets());
     DataMapNode*  p    = data[k];
     DataMapNode*  q    = nullptr;
     while (p)
     {
-      if (IsEqual(p->Key(), theKey))
+      if (isEqual(p->Key(), theKey))
       {
-        Decrement();
+        decrement();
         if (q)
           q->Next() = p->Next();
         else
@@ -562,7 +752,7 @@ public:
     return &p->ChangeValue();
   }
 
-  //! ChangeFind returns mofifiable Item by Key. Raises if Key was not bound
+  //! ChangeFind returns modifiable Item by Key. Raises if Key was not bound
   TheItemType& ChangeFind(const TheKeyType& theKey)
   {
     DataMapNode* p = nullptr;
@@ -576,7 +766,7 @@ public:
 
   //! Clear data. If doReleaseMemory is false then the table of
   //! buckets is not released and will be reused.
-  void Clear(const bool doReleaseMemory = false) { Destroy(DataMapNode::delNode, doReleaseMemory); }
+  void Clear(const bool doReleaseMemory = false) { destroy(DataMapNode::delNode, doReleaseMemory); }
 
   //! Clear data and reset allocator
   void Clear(const occ::handle<NCollection_BaseAllocator>& theAllocator)
@@ -587,10 +777,7 @@ public:
   }
 
   //! Destructor
-  ~NCollection_DataMap() override { Clear(true); }
-
-  //! Size
-  int Size() const noexcept { return Extent(); }
+  ~NCollection_DataMap() { Clear(true); }
 
 protected:
   //! Lookup for particular key in map.
@@ -601,10 +788,10 @@ protected:
   {
     if (IsEmpty())
       return false; // Not found
-    for (theNode = (DataMapNode*)myData1[HashCode(theKey, NbBuckets())]; theNode;
+    for (theNode = (DataMapNode*)myData1[hashCode(theKey, NbBuckets())]; theNode;
          theNode = (DataMapNode*)theNode->Next())
     {
-      if (IsEqual(theNode->Key(), theKey))
+      if (isEqual(theNode->Key(), theKey))
         return true;
     }
     return false; // Not found
@@ -617,12 +804,12 @@ protected:
   //! @return true if key is found
   bool lookup(const TheKeyType& theKey, DataMapNode*& theNode, size_t& theHash) const
   {
-    theHash = HashCode(theKey, NbBuckets());
+    theHash = hashCode(theKey, NbBuckets());
     if (IsEmpty())
       return false; // Not found
     for (theNode = (DataMapNode*)myData1[theHash]; theNode; theNode = (DataMapNode*)theNode->Next())
     {
-      if (IsEqual(theNode->Key(), theKey))
+      if (isEqual(theNode->Key(), theKey))
       {
         return true;
       }
@@ -630,12 +817,12 @@ protected:
     return false; // Not found
   }
 
-  bool IsEqual(const TheKeyType& theKey1, const TheKeyType& theKey2) const
+  bool isEqual(const TheKeyType& theKey1, const TheKeyType& theKey2) const
   {
     return myHasher(theKey1, theKey2);
   }
 
-  size_t HashCode(const TheKeyType& theKey, const int theUpperBound) const
+  size_t hashCode(const TheKeyType& theKey, const size_t theUpperBound) const
   {
     return myHasher(theKey) % theUpperBound + 1;
   }
@@ -654,7 +841,7 @@ protected:
                    std::bool_constant<ReturnRef>,
                    Args&&... theArgs) -> std::conditional_t<ReturnRef, TheItemType&, bool>
   {
-    if (Resizable())
+    if (resizable())
       ReSize(Extent());
     size_t       aHash;
     DataMapNode* aNode;
@@ -674,7 +861,7 @@ protected:
                                                       std::in_place,
                                                       data[aHash],
                                                       std::forward<Args>(theArgs)...);
-    Increment();
+    increment();
     if constexpr (ReturnRef)
       return data[aHash]->ChangeValue();
     else

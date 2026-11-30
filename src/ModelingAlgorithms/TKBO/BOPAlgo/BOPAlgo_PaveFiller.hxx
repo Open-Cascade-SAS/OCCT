@@ -35,9 +35,7 @@
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_Map.hxx>
 #include <BOPDS_Pair.hxx>
-#include <BOPDS_PDS.hxx>
-#include <BOPDS_PIterator.hxx>
-#include <NCollection_Vector.hxx>
+#include <NCollection_DynamicArray.hxx>
 #include <BOPDS_Curve.hxx>
 #include <BOPTools_BoxTree.hxx>
 #include <IntSurf_PntOn2S.hxx>
@@ -46,10 +44,15 @@
 #include <Standard_Real.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopoDS_Shape.hxx>
+
+#include <utility>
+
 class IntTools_Context;
 class BOPDS_PaveBlock;
 class gp_Pnt;
 class BOPDS_Curve;
+class BOPDS_Iterator;
+class BOPDS_DS;
 class TopoDS_Vertex;
 class TopoDS_Edge;
 class TopoDS_Face;
@@ -113,12 +116,15 @@ public:
 
   Standard_EXPORT const BOPDS_DS& DS();
 
-  Standard_EXPORT BOPDS_PDS PDS();
+  Standard_EXPORT BOPDS_DS* PDS();
 
-  Standard_EXPORT const BOPDS_PIterator& Iterator();
+  Standard_EXPORT BOPDS_Iterator* const& Iterator();
 
   //! Sets the arguments for operation
   void SetArguments(const NCollection_List<TopoDS_Shape>& theLS) { myArguments = theLS; }
+
+  //! Sets the arguments for operation (move semantics)
+  void SetArguments(NCollection_List<TopoDS_Shape>&& theLS) { myArguments = std::move(theLS); }
 
   //! Adds the argument for operation
   void AddArgument(const TopoDS_Shape& theShape) { myArguments.Append(theShape); }
@@ -269,8 +275,8 @@ protected:
                                        NCollection_DataMap<int, double>&                theMVTol,
                                        NCollection_DataMap<int, NCollection_List<int>>& theDMVLV);
 
-  Standard_EXPORT void FilterPavesOnCurves(const NCollection_Vector<BOPDS_Curve>& theVNC,
-                                           NCollection_DataMap<int, double>&      theMVTol);
+  Standard_EXPORT void FilterPavesOnCurves(const NCollection_DynamicArray<BOPDS_Curve>& theVNC,
+                                           NCollection_DataMap<int, double>&            theMVTol);
 
   //! Depending on the parameter aType it checks whether
   //! the vertex nV was created in EE or EF intersections.
@@ -341,7 +347,7 @@ protected:
                                  NCollection_List<IntSurf_PntOn2S>& aListOfPnts);
 
   //! Checks and puts paves created in EF intersections on the curve <theNC>.
-  Standard_EXPORT void PutEFPavesOnCurve(const NCollection_Vector<BOPDS_Curve>&           theVC,
+  Standard_EXPORT void PutEFPavesOnCurve(const NCollection_DynamicArray<BOPDS_Curve>&     theVC,
                                          const int                                        theIndex,
                                          const NCollection_Map<int>&                      theMI,
                                          const NCollection_Map<int>&                      theMVEF,
@@ -353,7 +359,7 @@ protected:
     const TopoDS_Face&                               aF1,
     const TopoDS_Face&                               aF2,
     const NCollection_Map<int>&                      theMI,
-    const NCollection_Vector<BOPDS_Curve>&           theVC,
+    const NCollection_DynamicArray<BOPDS_Curve>&     theVC,
     const int                                        theIndex,
     const NCollection_Map<int>&                      theMVStick,
     NCollection_DataMap<int, double>&                theMVTol,
@@ -376,8 +382,8 @@ protected:
   //! Removes indices of vertices that are already on the
   //! curve <theNC> from the map <theMV>.
   //! It is used in PutEFPavesOnCurve and PutStickPavesOnCurve methods.
-  Standard_EXPORT void RemoveUsedVertices(const NCollection_Vector<BOPDS_Curve>& theVC,
-                                          NCollection_Map<int>&                  theMV);
+  Standard_EXPORT void RemoveUsedVertices(const NCollection_DynamicArray<BOPDS_Curve>& theVC,
+                                          NCollection_Map<int>&                        theMV);
 
   //! Puts the pave nV on the curve theNC.
   //! Parameter aType defines whether to check the pave with
@@ -631,8 +637,8 @@ protected: //! Analyzing Progress steps
 
 protected: //! Fields
   NCollection_List<TopoDS_Shape> myArguments;
-  BOPDS_PDS                      myDS;
-  BOPDS_PIterator                myIterator;
+  BOPDS_DS*                      myDS;
+  BOPDS_Iterator*                myIterator;
   occ::handle<IntTools_Context>  myContext;
   BOPAlgo_SectionAttribute       mySectionAttribute;
   bool                           myNonDestructive;

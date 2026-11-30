@@ -21,7 +21,7 @@
 /**
  * Dynamically resizable sparse array of objects
  *
- * This class is similar to NCollection_Vector: it works like virtually
+ * This class is similar to NCollection_DynamicArray: it works like virtually
  * unlimited array of items accessible by index; however unlike simple
  * Vector it distinguishes items that have been set from the ones that
  * have not been set explicitly.
@@ -47,9 +47,22 @@ template <class TheItemType>
 class NCollection_SparseArray : public NCollection_SparseArrayBase
 {
 public:
+  using value_type      = TheItemType;
+  using size_type       = size_t;
+  using difference_type = std::ptrdiff_t;
+  using pointer         = TheItemType*;
+  using const_pointer   = const TheItemType*;
+  using reference       = TheItemType&;
+  using const_reference = const TheItemType&;
+  using iterator =
+    NCollection_SparseArrayBase::BasicIterator<NCollection_SparseArray, TheItemType, false>;
+  using const_iterator =
+    NCollection_SparseArrayBase::BasicIterator<NCollection_SparseArray, TheItemType, true>;
+
+public:
   //! Constructor; accepts size of blocks
   explicit NCollection_SparseArray(size_t theIncrement) noexcept
-      : NCollection_SparseArrayBase(sizeof(TheItemType), theIncrement)
+      : NCollection_SparseArrayBase(sizeof(TheItemType), theIncrement, destroyItemImpl)
   {
   }
 
@@ -58,7 +71,7 @@ public:
   {
     if (this == &theOther)
       return *this;
-    this->assign(theOther);
+    this->assign(theOther, createItemImpl, destroyItemImpl, copyItemImpl);
     return *this;
   }
 
@@ -67,8 +80,8 @@ public:
   //! in a fast way (without creation of duplicated data)
   void Exchange(NCollection_SparseArray& theOther) noexcept { this->exchange(theOther); }
 
-  //! Destructor
-  ~NCollection_SparseArray() override { Clear(); }
+  //! Clears all the data
+  void Clear() { clearItems(destroyItemImpl); }
 
 public:
   //!@name Array-like interface (in addition to inherited methods)
@@ -95,8 +108,12 @@ public:
   //! Set a value at specified index method
   TheItemType& SetValue(const size_t theIndex, const TheItemType& theValue)
   {
-    return *(TheItemType*)this->setValue(theIndex, (void*)&theValue);
+    return *(TheItemType*)this->setValue(theIndex, (void*)&theValue, createItemImpl, copyItemImpl);
   }
+
+  //! Deletes the item from the array;
+  //! returns True if that item was defined
+  bool UnsetValue(const size_t theIndex) { return this->unsetValue(theIndex, destroyItemImpl); }
 
   //!@}
 
@@ -126,93 +143,131 @@ public:
   bool IsBound(const size_t theIndex) const { return this->HasValue(theIndex); }
 
   //! Remove the item from array
-  bool UnBind(const size_t theIndex) { return this->UnsetValue(theIndex); }
+  bool UnBind(const size_t theIndex) { return UnsetValue(theIndex); }
 
   //!@}
 
 public:
   // Iterator interface
 
+  //! Returns an iterator pointing to the first defined item.
+  iterator begin() noexcept { return iterator(*this); }
+
+  //! Returns a const iterator pointing to the first defined item.
+  const_iterator begin() const noexcept { return const_iterator(*this); }
+
+  //! Returns an iterator referring to the past-the-end item.
+  iterator end() noexcept { return iterator(*this, Capacity()); }
+
+  //! Returns a const iterator referring to the past-the-end item.
+  const_iterator end() const noexcept { return const_iterator(*this, Capacity()); }
+
+  //! Returns a const iterator pointing to the first defined item.
+  const_iterator cbegin() const noexcept { return const_iterator(*this); }
+
+  //! Returns a const iterator referring to the past-the-end item.
+  const_iterator cend() const noexcept { return const_iterator(*this, Capacity()); }
+
   /**
    * Implementation of type-specific const Iterator class
    */
-  class ConstIterator : public NCollection_SparseArrayBase::Iterator
+  class ConstIterator : public const_iterator
   {
   public:
     //! Empty constructor - for later Init
     ConstIterator() noexcept = default;
 
     //! Constructor with initialisation
-    ConstIterator(const NCollection_SparseArray& theVector)
-        : NCollection_SparseArrayBase::Iterator(&theVector)
+    ConstIterator(const NCollection_SparseArray& theVector) noexcept
+        : const_iterator(theVector)
     {
     }
 
     //! Initialisation
-    void Init(const NCollection_SparseArray& theVector) { this->init(&theVector); }
+    void Init(const NCollection_SparseArray& theVector) noexcept
+    {
+      *this = ConstIterator(theVector);
+    }
+
+    //! Restart iterations on the same array
+    void Restart() noexcept { const_iterator::Restart(); }
+
+    //! Returns True if current item is available
+    bool More() const noexcept { return const_iterator::More(); }
+
+    //! Advances to the next item
+    void Next() noexcept { ++(*this); }
 
     //! Constant value access
-    const TheItemType& Value() const { return *(const TheItemType*)this->value(); }
+    const TheItemType& Value() const { return **this; }
 
     //! Constant value access operator
-    const TheItemType& operator()() const { return *(const TheItemType*)this->value(); }
+    const TheItemType& operator()() const { return **this; }
 
     //! Access current index with 'a-la map' interface
-    size_t Key() const noexcept { return Index(); }
+    size_t Key() const noexcept { return const_iterator::Key(); }
   };
 
   /**
    * Implementation of type-specific non-const Iterator class
    */
-  class Iterator : public ConstIterator
+  class Iterator : public iterator
   {
   public:
     //! Empty constructor - for later Init
     Iterator() noexcept = default;
 
     //! Constructor with initialisation
-    Iterator(NCollection_SparseArray& theVector)
-        : ConstIterator(theVector)
+    Iterator(NCollection_SparseArray& theVector) noexcept
+        : iterator(theVector)
     {
     }
 
     //! Initialisation
-    void Init(const NCollection_SparseArray& theVector) { this->init(&theVector); }
+    void Init(NCollection_SparseArray& theVector) noexcept { *this = Iterator(theVector); }
+
+    //! Restart iterations on the same array
+    void Restart() noexcept { iterator::Restart(); }
+
+    //! Returns True if current item is available
+    bool More() const noexcept { return iterator::More(); }
+
+    //! Advances to the next item
+    void Next() noexcept { ++(*this); }
+
+    //! Access current index with 'a-la map' interface
+    size_t Key() const noexcept { return iterator::Key(); }
+
+    //! Constant value access
+    const TheItemType& Value() const { return **this; }
 
     //! Value access
-    TheItemType& ChangeValue() { return *(TheItemType*)this->value(); }
+    TheItemType& ChangeValue() { return **this; }
 
     //! Value access operator
-    TheItemType& operator()() { return *(TheItemType*)this->value(); }
+    TheItemType& operator()() { return **this; }
 
     //! Const access operator - the same as in parent class
-    const TheItemType& operator()() const { return *(const TheItemType*)this->value(); }
+    const TheItemType& operator()() const { return **this; }
   };
 
 private:
-  // Implementation of virtual methods providing type-specific behaviour
+  // Static functions providing type-specific item operations
 
-  //! Create new item at the specified address with default constructor
-  //  virtual void createItem (void* theAddress)
-  //  {
-  //    new (theAddress) TheItemType;
-  //  }
-
-  //! Create new item at the specified address with copy constructor
-  //! from existing item
-  void createItem(void* theAddress, void* theOther) override
+  //! Copy-construct a new item from existing item
+  static void createItemImpl(void* theAddress, void* theOther)
   {
     new (theAddress) TheItemType(*(const TheItemType*)theOther);
   }
 
-  //! Call destructor to the item at given address
-  void destroyItem(void* theAddress) override
+  //! Call destructor on the item at given address
+  static void destroyItemImpl(void* theAddress)
   {
     ((TheItemType*)theAddress)->TheItemType::~TheItemType();
   }
 
-  //! Call assignment operator to the item
-  void copyItem(void* theAddress, void* theOther) override
+  //! Call assignment operator on the item
+  static void copyItemImpl(void* theAddress, void* theOther)
   {
     (*(TheItemType*)theAddress) = *(const TheItemType*)theOther;
   }

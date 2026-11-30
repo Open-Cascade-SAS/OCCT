@@ -65,6 +65,7 @@ enum OpenGl_StateVariable
   OpenGl_OCCT_COMMON_MATERIAL,
   OpenGl_OCCT_ALPHA_CUTOFF,
   OpenGl_OCCT_COLOR,
+  OpenGl_OCCT_BACK_COLOR,
 
   // Weighted, Blended Order-Independent Transparency rendering state
   OpenGl_OCCT_OIT_OUTPUT,
@@ -495,6 +496,23 @@ public:
                                   GLint                              theLocation,
                                   GLuint                             theCount,
                                   const NCollection_Mat3<float>*     theData);
+
+  //! Specifies the value of the float uniform 3x3 matrix.
+  //! Wrapper for glUniformMatrix3fv()
+  bool SetUniform(const occ::handle<OpenGl_Context>& theCtx,
+                  const GLchar*                      theName,
+                  const NCollection_Mat3<float>&     theValue,
+                  GLboolean                          theTranspose = GL_FALSE)
+  {
+    return SetUniform(theCtx, GetUniformLocation(theCtx, theName), theValue, theTranspose);
+  }
+
+  //! Specifies the value of the float uniform 3x3 matrix.
+  //! Wrapper for glUniformMatrix3fv()
+  Standard_EXPORT bool SetUniform(const occ::handle<OpenGl_Context>& theCtx,
+                                  GLint                              theLocation,
+                                  const NCollection_Mat3<float>&     theValue,
+                                  GLboolean                          theTranspose = GL_FALSE);
 
   //! Specifies the value of the float uniform 4x4 matrix.
   //! Wrapper for glUniformMatrix4fv()

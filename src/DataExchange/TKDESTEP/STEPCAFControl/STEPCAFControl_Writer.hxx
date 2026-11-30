@@ -20,7 +20,7 @@
 #include <Standard_Transient.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <NCollection_DataMap.hxx>
-#include <NCollection_Vector.hxx>
+#include <NCollection_DynamicArray.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 #include <TDF_Label.hxx>
@@ -381,14 +381,16 @@ protected:
     occ::handle<StepRepr_RepresentationContext>&       theRC,
     occ::handle<StepAP242_GeometricItemSpecificUsage>& theGISU);
 
-  void writePresentation(const occ::handle<XSControl_WorkSession>&    theWS,
-                         const TopoDS_Shape&                          thePresentation,
-                         const occ::handle<TCollection_HAsciiString>& thePrsName,
-                         const bool                                   theHasSemantic,
-                         const bool                                   theHasPlane,
-                         const gp_Ax2&                                theAnnotationPlane,
-                         const gp_Pnt&                                theTextPosition,
-                         const occ::handle<Standard_Transient>&       theDimension,
+  //! Write PMI curves and the annotation plane in the supplied representation context.
+  void writePresentation(const occ::handle<XSControl_WorkSession>&          theWS,
+                         const TopoDS_Shape&                                thePresentation,
+                         const occ::handle<TCollection_HAsciiString>&       thePrsName,
+                         const bool                                         theHasSemantic,
+                         const bool                                         theHasPlane,
+                         const gp_Ax2&                                      theAnnotationPlane,
+                         const gp_Pnt&                                      theTextPosition,
+                         const occ::handle<Standard_Transient>&             theDimension,
+                         const occ::handle<StepRepr_RepresentationContext>& theContext,
                          const StepData_Factors& theLocalFactors = StepData_Factors());
 
   occ::handle<StepDimTol_Datum> writeDatumAP242(
@@ -402,7 +404,8 @@ protected:
   void writeToleranceZone(const occ::handle<XSControl_WorkSession>&                 theWS,
                           const occ::handle<XCAFDimTolObjects_GeomToleranceObject>& theObject,
                           const occ::handle<StepDimTol_GeometricTolerance>&         theEntity,
-                          const occ::handle<StepRepr_RepresentationContext>&        theRC);
+                          const occ::handle<StepRepr_RepresentationContext>&        theRC,
+                          const StepData_Factors& theLocalFactors);
 
   void writeGeomTolerance(
     const occ::handle<XSControl_WorkSession>&                                  theWS,
@@ -426,13 +429,13 @@ private:
   bool                                         myMetadataMode;
   bool                                         mySHUOMode;
   NCollection_DataMap<TopoDS_Shape, occ::handle<Standard_Transient>, TopTools_ShapeMapHasher>
-                                                               myMapCompMDGPR;
-  bool                                                         myGDTMode;
-  bool                                                         myMatMode;
-  bool                                                         myVisMatMode;
-  bool                                                         myIsCleanDuplicates;
-  NCollection_Vector<occ::handle<StepRepr_RepresentationItem>> myGDTAnnotations;
-  occ::handle<StepVisual_DraughtingModel>                      myGDTPresentationDM;
+                                                                     myMapCompMDGPR;
+  bool                                                               myGDTMode;
+  bool                                                               myMatMode;
+  bool                                                               myVisMatMode;
+  bool                                                               myIsCleanDuplicates;
+  NCollection_DynamicArray<occ::handle<StepRepr_RepresentationItem>> myGDTAnnotations;
+  occ::handle<StepVisual_DraughtingModel>                            myGDTPresentationDM;
   occ::handle<NCollection_HArray1<occ::handle<StepVisual_PresentationStyleAssignment>>>
                                                myGDTPrsCurveStyle;
   occ::handle<StepRepr_ProductDefinitionShape> myGDTCommonPDS;

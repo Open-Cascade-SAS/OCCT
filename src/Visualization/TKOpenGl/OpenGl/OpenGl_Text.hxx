@@ -89,7 +89,7 @@ public: //! @name methods for compatibility with layers
 
   //! Compute text width
   Standard_EXPORT static void StringSize(const occ::handle<OpenGl_Context>& theCtx,
-                                         const NCollection_String&          theText,
+                                         const TCollection_UtfString<char>& theText,
                                          const OpenGl_Aspects&              theTextAspect,
                                          const float                        theHeight,
                                          const unsigned int                 theResolution,
@@ -111,6 +111,7 @@ public: //! @name methods for compatibility with layers
   //! @name obsolete methods
 public:
   //! Setup new string and position
+  //! Throws Standard_DomainError for malformed UTF-8 before changing text parameters.
   Standard_DEPRECATED(
     "Deprecated method Init() with obsolete arguments, use Init() and Text() instead of it")
   Standard_EXPORT void Init(const occ::handle<OpenGl_Context>& theCtx,
@@ -152,12 +153,13 @@ private:
               Font_Hinting                       theFontHinting) const;
 
 protected:
-  occ::handle<Graphic3d_Text>                                  myText; //!< text parameters
-  mutable occ::handle<OpenGl_Font>                             myFont;
-  mutable NCollection_Vector<GLuint>                           myTextures; //!< textures' IDs
-  mutable NCollection_Vector<occ::handle<OpenGl_VertexBuffer>> myVertsVbo; //!< VBOs of vertices
-                                                                           // clang-format off
-  mutable NCollection_Vector<occ::handle<OpenGl_VertexBuffer>> myTCrdsVbo;   //!< VBOs of texture coordinates
+  occ::handle<Graphic3d_Text>              myText; //!< text parameters
+  mutable occ::handle<OpenGl_Font>         myFont;
+  mutable NCollection_DynamicArray<GLuint> myTextures; //!< textures' IDs
+  mutable NCollection_DynamicArray<occ::handle<OpenGl_VertexBuffer>>
+    myVertsVbo; //!< VBOs of vertices
+                // clang-format off
+  mutable NCollection_DynamicArray<occ::handle<OpenGl_VertexBuffer>> myTCrdsVbo;   //!< VBOs of texture coordinates
   mutable occ::handle<OpenGl_VertexBuffer>                     myBndVertsVbo;//!< VBOs of vertices for bounding box
                                                         // clang-format on
   mutable Font_Rect myBndBox;

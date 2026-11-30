@@ -1,5 +1,3 @@
-puts "TODO OCC30286 Linux: Error : The length of result shape is 1021.54, expected 1021.47"
-
 set viewname "vright"
 set length 1021.47
 

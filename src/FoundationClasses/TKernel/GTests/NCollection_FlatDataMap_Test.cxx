@@ -15,11 +15,12 @@
 #include <TCollection_AsciiString.hxx>
 
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <set>
 
-//==================================================================================================
+//=================================================================================================
 // NCollection_FlatDataMap Tests
-//==================================================================================================
+//=================================================================================================
 
 class NCollection_FlatDataMapTest : public testing::Test
 {
@@ -266,6 +267,24 @@ TEST_F(NCollection_FlatDataMapTest, IteratorAccess)
   EXPECT_TRUE(foundValues.find("Three") != foundValues.end());
 }
 
+TEST_F(NCollection_FlatDataMapTest, STLIterators)
+{
+  NCollection_FlatDataMap<int, int> aMap;
+  aMap.Bind(1, 10);
+  aMap.Bind(2, 20);
+  aMap.Bind(3, 30);
+
+  for (int& aValue : aMap)
+  {
+    aValue /= 10;
+  }
+
+  const NCollection_FlatDataMap<int, int>& aConstMap = aMap;
+  const auto anIt = std::find(aConstMap.cbegin(), aConstMap.cend(), 2);
+  ASSERT_NE(aConstMap.cend(), anIt);
+  EXPECT_EQ(2, *anIt);
+}
+
 TEST_F(NCollection_FlatDataMapTest, LargeDataSet)
 {
   const int NUM_ELEMENTS = 10000;
@@ -297,6 +316,31 @@ TEST_F(NCollection_FlatDataMapTest, LargeDataSet)
   }
 
   EXPECT_EQ(NUM_ELEMENTS, count);
+}
+
+TEST_F(NCollection_FlatDataMapTest, LongProbeSequence)
+{
+  struct ConstantHasher
+  {
+    size_t operator()(int) const { return 0; }
+
+    bool operator()(int theKey1, int theKey2) const { return theKey1 == theKey2; }
+  };
+
+  constexpr int                                     THE_NUM_ELEMENTS = 400;
+  NCollection_FlatDataMap<int, int, ConstantHasher> aMap;
+
+  for (int i = 0; i < THE_NUM_ELEMENTS; ++i)
+  {
+    EXPECT_TRUE(aMap.Bind(i, i * 3));
+  }
+
+  EXPECT_EQ(THE_NUM_ELEMENTS, aMap.Size());
+  for (int i = 0; i < THE_NUM_ELEMENTS; ++i)
+  {
+    EXPECT_TRUE(aMap.IsBound(i)) << "Key " << i << " not found";
+    EXPECT_EQ(i * 3, aMap.Find(i));
+  }
 }
 
 TEST_F(NCollection_FlatDataMapTest, UnBindAndRebind)
@@ -504,4 +548,223 @@ TEST_F(NCollection_FlatDataMapTest, TryEmplacedExistingKey)
   TCollection_AsciiString& aRef = aMap.TryEmplaced(1, "New One");
   EXPECT_STREQ("One", aRef.ToCString()); // Original preserved
   EXPECT_EQ(1, aMap.Size());
+}
+
+// Tests for hasher constructor
+TEST_F(NCollection_FlatDataMapTest, HasherConstructorCopy)
+{
+  // Custom hasher with state
+  struct StatefulHasher
+  {
+    int mySalt;
+
+    StatefulHasher(int theSalt = 0)
+        : mySalt(theSalt)
+    {
+    }
+
+    size_t operator()(int theKey) const { return std::hash<int>{}(theKey + mySalt); }
+
+    bool operator()(int theKey1, int theKey2) const { return theKey1 == theKey2; }
+  };
+
+  StatefulHasher                                                        aHasher(42);
+  NCollection_FlatDataMap<int, TCollection_AsciiString, StatefulHasher> aMap(aHasher, 10);
+
+  aMap.Bind(1, "One");
+  aMap.Bind(2, "Two");
+
+  EXPECT_EQ(2, aMap.Size());
+  EXPECT_STREQ("One", aMap.Find(1).ToCString());
+  EXPECT_STREQ("Two", aMap.Find(2).ToCString());
+
+  // Verify hasher was copied
+  const StatefulHasher& aMapHasher = aMap.GetHasher();
+  EXPECT_EQ(42, aMapHasher.mySalt);
+}
+
+TEST_F(NCollection_FlatDataMapTest, HasherConstructorMove)
+{
+  struct StatefulHasher
+  {
+    int mySalt;
+
+    StatefulHasher(int theSalt = 0)
+        : mySalt(theSalt)
+    {
+    }
+
+    size_t operator()(int theKey) const { return std::hash<int>{}(theKey + mySalt); }
+
+    bool operator()(int theKey1, int theKey2) const { return theKey1 == theKey2; }
+  };
+
+  NCollection_FlatDataMap<int, TCollection_AsciiString, StatefulHasher> aMap(StatefulHasher(99),
+                                                                             10);
+
+  aMap.Bind(10, "Ten");
+
+  EXPECT_EQ(1, aMap.Size());
+  EXPECT_EQ(99, aMap.GetHasher().mySalt);
+}
+
+TEST_F(NCollection_FlatDataMapTest, CopyConstructorPreservesHasher)
+{
+  struct StatefulHasher
+  {
+    int mySalt;
+
+    StatefulHasher(int theSalt = 0)
+        : mySalt(theSalt)
+    {
+    }
+
+    size_t operator()(int theKey) const { return std::hash<int>{}(theKey + mySalt); }
+
+    bool operator()(int theKey1, int theKey2) const { return theKey1 == theKey2; }
+  };
+
+  NCollection_FlatDataMap<int, TCollection_AsciiString, StatefulHasher> aMap1(StatefulHasher(123),
+                                                                              10);
+  aMap1.Bind(1, "One");
+
+  // Copy construct
+  NCollection_FlatDataMap<int, TCollection_AsciiString, StatefulHasher> aMap2(aMap1);
+
+  EXPECT_EQ(123, aMap2.GetHasher().mySalt);
+  EXPECT_EQ(1, aMap2.Size());
+  EXPECT_STREQ("One", aMap2.Find(1).ToCString());
+}
+
+// Tests for Items() key-value pair iteration
+TEST_F(NCollection_FlatDataMapTest, ItemsIteration)
+{
+  NCollection_FlatDataMap<int, TCollection_AsciiString> aMap;
+  aMap.Bind(1, "One");
+  aMap.Bind(2, "Two");
+  aMap.Bind(3, "Three");
+
+  // Test Items() iteration
+  std::set<int>         aFoundKeys;
+  std::set<std::string> aFoundValues;
+  for (auto aKeyValue : aMap.Items())
+  {
+    aFoundKeys.insert(aKeyValue.Key);
+    aFoundValues.insert(aKeyValue.Value.ToCString());
+  }
+
+  EXPECT_EQ(3u, aFoundKeys.size());
+  EXPECT_TRUE(aFoundKeys.count(1) > 0);
+  EXPECT_TRUE(aFoundKeys.count(2) > 0);
+  EXPECT_TRUE(aFoundKeys.count(3) > 0);
+
+  EXPECT_EQ(3u, aFoundValues.size());
+  EXPECT_TRUE(aFoundValues.count("One") > 0);
+  EXPECT_TRUE(aFoundValues.count("Two") > 0);
+  EXPECT_TRUE(aFoundValues.count("Three") > 0);
+}
+
+TEST_F(NCollection_FlatDataMapTest, ItemsStructuredBindings)
+{
+  NCollection_FlatDataMap<int, TCollection_AsciiString> aMap;
+  aMap.Bind(10, "Ten");
+  aMap.Bind(20, "Twenty");
+
+  // Test structured bindings with Items()
+  int aSum = 0;
+  for (auto [aKey, aValue] : aMap.Items())
+  {
+    aSum += aKey;
+    (void)aValue;
+  }
+
+  EXPECT_EQ(30, aSum);
+}
+
+TEST_F(NCollection_FlatDataMapTest, ItemsModifyValue)
+{
+  NCollection_FlatDataMap<int, TCollection_AsciiString> aMap;
+  aMap.Bind(1, "Original");
+
+  // Test modifying values through Items()
+  for (auto [aKey, aValue] : aMap.Items())
+  {
+    (void)aKey;
+    aValue = "Modified";
+  }
+
+  EXPECT_STREQ("Modified", aMap.Find(1).ToCString());
+}
+
+TEST_F(NCollection_FlatDataMapTest, ConstItemsIteration)
+{
+  NCollection_FlatDataMap<int, TCollection_AsciiString> aMap;
+  aMap.Bind(1, "One");
+  aMap.Bind(2, "Two");
+
+  const NCollection_FlatDataMap<int, TCollection_AsciiString>& aConstMap = aMap;
+
+  // Test const Items() iteration
+  int aCount = 0;
+  for (const auto& [aKey, aValue] : aConstMap.Items())
+  {
+    (void)aKey;
+    (void)aValue;
+    ++aCount;
+  }
+
+  EXPECT_EQ(2, aCount);
+}
+
+// Test iterator equality for Items() view
+TEST_F(NCollection_FlatDataMapTest, ItemsIteratorEquality)
+{
+  NCollection_FlatDataMap<int, TCollection_AsciiString> aMap;
+  aMap.Bind(1, "One");
+  aMap.Bind(2, "Two");
+  aMap.Bind(3, "Three");
+
+  auto aView = aMap.Items();
+
+  // begin() should equal begin()
+  EXPECT_EQ(aView.begin(), aView.begin());
+
+  // end() should equal end()
+  EXPECT_EQ(aView.end(), aView.end());
+
+  // begin() should not equal end() when map is not empty
+  EXPECT_NE(aView.begin(), aView.end());
+
+  // Two iterators at different positions must NOT be equal
+  auto anIt1 = aView.begin();
+  auto anIt2 = aView.begin();
+  ++anIt2;
+  EXPECT_NE(anIt1, anIt2);
+
+  // Iterators at same position should be equal
+  auto anIt3 = aView.begin();
+  ++anIt3;
+  EXPECT_EQ(anIt2, anIt3);
+}
+
+TEST_F(NCollection_FlatDataMapTest, SlotStorageAccountingMatchesReserveAndRelease)
+{
+  using Map = NCollection_FlatDataMap<int, TCollection_AsciiString>;
+  for (const size_t aCount : {0u, 1u, 6u, 7u, 13u, 100u})
+  {
+    Map aMap;
+    EXPECT_EQ(aMap.AllocatedBytes(), 0u);
+    aMap.Reserve(aCount);
+    EXPECT_EQ(aMap.AllocatedBytes(), Map::ReservedBytes(aCount));
+    const size_t aReserved = aMap.AllocatedBytes();
+    for (size_t anItemIndex = 0; anItemIndex < aCount; ++anItemIndex)
+    {
+      aMap.Bind(int(anItemIndex), TCollection_AsciiString(int(anItemIndex)));
+    }
+    EXPECT_EQ(aMap.AllocatedBytes(), aReserved);
+    aMap.Clear();
+    EXPECT_EQ(aMap.AllocatedBytes(), aReserved);
+    aMap.Clear(true);
+    EXPECT_EQ(aMap.AllocatedBytes(), 0u);
+  }
 }

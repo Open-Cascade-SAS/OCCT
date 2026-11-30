@@ -42,12 +42,18 @@
 #include <Intf_SectionPoint.hxx>
 #include <Intf_TangentZone.hxx>
 #include <math_FunctionSetRoot.hxx>
-#include <NCollection_Vector.hxx>
+#include <NCollection_DynamicArray.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <Precision.hxx>
 #include <ProjLib_Plane.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_Array1.hxx>
+#include <Standard_Real.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <tuple>
 
 namespace IntCurveSurface_InterUtils
 {
@@ -165,14 +171,20 @@ void EstLimForInfExtr(const gp_Lin&      Line,
   occ::handle<Adaptor3d_Surface> aBasSurf;
 
   if (IsOffSurf)
+  {
     aBasSurf = SurfaceTool::BasisSurface(surface);
+  }
 
   gp_Dir aDirOfExt;
 
   if (IsOffSurf)
+  {
     aDirOfExt = aBasSurf->Direction();
+  }
   else
+  {
     aDirOfExt = SurfaceTool::Direction(surface);
+  }
 
   double tolang = THE_TOLERANCE_ANGULAIRE;
 
@@ -201,7 +213,9 @@ void EstLimForInfExtr(const gp_Lin&      Line,
       Extrema_ExtElC aExtr(aL, Line, tolang);
 
       if (!aExtr.IsDone())
+      {
         return;
+      }
 
       if (aExtr.IsParallel())
       {
@@ -235,16 +249,22 @@ void EstLimForInfExtr(const gp_Lin&      Line,
     occ::handle<Adaptor3d_Curve> aBasCurv;
 
     if (IsOffSurf)
+    {
       aBasCurv = aBasSurf->BasisCurve();
+    }
     else
+    {
       aBasCurv = SurfaceTool::BasisCurve(surface);
+    }
 
     ProjLib_Plane Projector(aRefPln);
 
     Projector.Project(Line);
 
     if (!Projector.IsDone())
+    {
       return;
+    }
 
     gp_Lin2d Line2d = Projector.Line();
 
@@ -255,14 +275,18 @@ void EstLimForInfExtr(const gp_Lin&      Line,
       Projector.Project(aBasCurv->Line());
 
       if (!Projector.IsDone())
+      {
         return;
+      }
 
       gp_Lin2d aL2d = Projector.Line();
 
       IntAna2d_AnaIntersection anInter(Line2d, aL2d);
 
       if (!anInter.IsDone())
+      {
         return;
+      }
 
       if (anInter.IsEmpty() || anInter.IdenticalElements() || anInter.ParallelElements())
       {
@@ -282,7 +306,9 @@ void EstLimForInfExtr(const gp_Lin&      Line,
       {
         Projector.Project(aBasCurv->Parabola());
         if (!Projector.IsDone())
+        {
           return;
+        }
 
         const gp_Parab2d& aP2d = Projector.Parabola();
 
@@ -292,14 +318,18 @@ void EstLimForInfExtr(const gp_Lin&      Line,
       {
         Projector.Project(aBasCurv->Hyperbola());
         if (!Projector.IsDone())
+        {
           return;
+        }
 
         const gp_Hypr2d& aH2d = Projector.Hyperbola();
         anInter.Perform(aH2d, aCon);
       }
 
       if (!anInter.IsDone())
+      {
         return;
+      }
 
       if (anInter.IsEmpty())
       {
@@ -367,11 +397,17 @@ void EstLimForInfRevl(const gp_Lin&      Line,
   if (U1inf || U2inf)
   {
     if (U1inf)
+    {
       U1new = std::max(0., U1new);
+    }
     else
+    {
       U2new = std::min(2 * M_PI, U2new);
+    }
     if (!V1inf && !V2inf)
+    {
       return;
+    }
   }
 
   occ::handle<Adaptor3d_Curve> aBasisCurve = SurfaceTool::BasisCurve(surface);
@@ -388,8 +424,10 @@ void EstLimForInfRevl(const gp_Lin&      Line,
     aU += 1.;
     P = aBasisCurve->Value(aU);
     if (aU > 3)
+    {
       // basis curve is a line coinciding with aXVec, P is any not on aXVec
       P = gp_Pnt(aU, aU + 1, aU + 2);
+    }
   }
   gp_Vec aNVec = aXVec ^ gp_Vec(O, P);
   gp_Pln aPln(gp_Ax3(O, aNVec, aXVec));
@@ -426,7 +464,9 @@ void EstLimForInfRevl(const gp_Lin&      Line,
     aNVec = aXVec ^ gp_Vec(O, P);
   }
   else
+  {
     aNVec = aXVec.Crossed(Line.Direction());
+  }
 
   aPln = gp_Pln(gp_Ax3(O, aNVec, aXVec));
 
@@ -450,9 +490,13 @@ void EstLimForInfRevl(const gp_Lin&      Line,
   aVmax = aVmax + std::abs(aVmax) + 10;
 
   if (V1inf)
+  {
     V1new = aVmin;
+  }
   if (V2inf)
+  {
     V2new = aVmax;
+  }
 }
 
 //! Estimate limits for infinite offset surfaces.
@@ -489,7 +533,9 @@ void EstLimForInfOffs(const gp_Lin&      Line,
     IntAna_IntConicQuad LinPlane(Line, aPln, THE_TOLERANCE_ANGULAIRE);
 
     if (!LinPlane.IsDone())
+    {
       return;
+    }
 
     if (LinPlane.IsParallel() || LinPlane.IsInQuadric())
     {
@@ -512,9 +558,13 @@ void EstLimForInfOffs(const gp_Lin&      Line,
     gp_Ax3 anA = aCyl.Position();
 
     if (anA.Direct())
+    {
       aR += anOffVal;
+    }
     else
+    {
       aR -= anOffVal;
+    }
 
     if (aR >= THE_TOLTANGENCY)
     {
@@ -535,7 +585,9 @@ void EstLimForInfOffs(const gp_Lin&      Line,
     IntAna_IntConicQuad LinCylinder(Line, aCyl);
 
     if (!LinCylinder.IsDone())
+    {
       return;
+    }
 
     if (LinCylinder.IsParallel() || LinCylinder.IsInQuadric())
     {
@@ -579,7 +631,9 @@ void EstLimForInfOffs(const gp_Lin&      Line,
     IntAna_IntConicQuad LinCone(Line, aCon);
 
     if (!LinCone.IsDone())
+    {
       return;
+    }
 
     if (LinCone.IsParallel() || LinCone.IsInQuadric())
     {
@@ -619,7 +673,9 @@ void EstLimForInfOffs(const gp_Lin&      Line,
                                                NoIntersection);
 
     if (NoIntersection)
+    {
       return;
+    }
 
     if (U1inf || U2inf)
     {
@@ -735,12 +791,51 @@ void SectionPointToParameters(const Intf_SectionPoint& Sp,
       cb   = (gp_Vec(PC, PA).Crossed(gp_Vec(PC, P))).Dot(Normale);
       cabc = ca + cb + cc;
 
-      ca /= cabc;
-      cb /= cabc;
-      cc /= cabc;
+      if (std::abs(cabc) > Precision::Computational())
+      {
+        ca /= cabc;
+        cb /= cabc;
+        cc /= cabc;
 
-      u1 = ca * ua + cb * ub + cc * uc;
-      v1 = ca * va + cb * vb + cc * vc;
+        u1 = ca * ua + cb * ub + cc * uc;
+        v1 = ca * va + cb * vb + cc * vc;
+      }
+      else
+      {
+        const gp_Vec aAB(PA, PB);
+        const gp_Vec aBC(PB, PC);
+        const gp_Vec aCA(PC, PA);
+        const double aSqAB = aAB.SquareMagnitude();
+        const double aSqBC = aBC.SquareMagnitude();
+        const double aSqCA = aCA.SquareMagnitude();
+
+        if (aSqAB >= aSqBC && aSqAB >= aSqCA && aSqAB > Precision::SquareConfusion())
+        {
+          double aT = gp_Vec(PA, P).Dot(aAB) / aSqAB;
+          aT        = std::min(1.0, std::max(0.0, aT));
+          u1        = ua + aT * (ub - ua);
+          v1        = va + aT * (vb - va);
+        }
+        else if (aSqBC >= aSqCA && aSqBC > Precision::SquareConfusion())
+        {
+          double aT = gp_Vec(PB, P).Dot(aBC) / aSqBC;
+          aT        = std::min(1.0, std::max(0.0, aT));
+          u1        = ub + aT * (uc - ub);
+          v1        = vb + aT * (vc - vb);
+        }
+        else if (aSqCA > Precision::SquareConfusion())
+        {
+          double aT = gp_Vec(PC, P).Dot(aCA) / aSqCA;
+          aT        = std::min(1.0, std::max(0.0, aT));
+          u1        = uc + aT * (ua - uc);
+          v1        = vc + aT * (va - vc);
+        }
+        else
+        {
+          u1 = ua;
+          v1 = va;
+        }
+      }
       break;
     }
     default: {
@@ -773,26 +868,35 @@ void ComputeTransitions(const CurveType&                   curve,
 {
   gp_Vec NSurf, D1U, D1V;
   gp_Pnt Psurf;
-  double CosDir;
 
   SurfaceTool::D1(surface, u, v, Psurf, D1U, D1V);
+  // Derivative magnitudes depend on the parameterization, not the crossing angle.
+  const auto aScaleDirection = [](gp_Vec& theVector) {
+    const double aScale =
+      std::max({std::abs(theVector.X()), std::abs(theVector.Y()), std::abs(theVector.Z())});
+    if (aScale == 0.0)
+    {
+      return false;
+    }
+    theVector.SetCoord(theVector.X() / aScale, theVector.Y() / aScale, theVector.Z() / aScale);
+    return true;
+  };
+  if (!aScaleDirection(D1U) || !aScaleDirection(D1V))
+  {
+    TransOnCurve = IntCurveSurface_Tangent;
+    return;
+  }
   NSurf = D1U.Crossed(D1V);
   CurveTool::D1(curve, w, Psurf, D1U);
-  double Norm = NSurf.Magnitude();
-  if (Norm > THE_TOLERANCE_ANGULAIRE && D1U.SquareMagnitude() > THE_TOLERANCE_ANGULAIRE)
+  if (aScaleDirection(NSurf) && aScaleDirection(D1U))
   {
-    D1U.Normalize();
-    CosDir = NSurf.Dot(D1U);
-    CosDir /= Norm;
-    if (-CosDir > THE_TOLERANCE_ANGULAIRE)
+    // Component scaling bounds the squared lengths and prevents overflow in the angle test.
+    const double aDot              = NSurf.Dot(D1U);
+    const double aSquaredTolerance = THE_TOLERANCE_ANGULAIRE * THE_TOLERANCE_ANGULAIRE
+                                     * NSurf.SquareMagnitude() * D1U.SquareMagnitude();
+    if (aDot * aDot > aSquaredTolerance)
     {
-      //--  --Curve--->    <----Surface----
-      TransOnCurve = IntCurveSurface_In;
-    }
-    else if (CosDir > THE_TOLERANCE_ANGULAIRE)
-    {
-      //--  --Curve--->  ----Surface-->
-      TransOnCurve = IntCurveSurface_Out;
+      TransOnCurve = aDot < 0.0 ? IntCurveSurface_In : IntCurveSurface_Out;
     }
     else
     {
@@ -856,20 +960,32 @@ void DoSurface(const SurfaceType&          theSurface,
   for (iU = 0; iU < 50; iU++)
   {
     if (iU == 0)
+    {
       U = theU0;
+    }
     else if (iU == 49)
+    {
       U = theU1;
+    }
     else
+    {
       U = theU0 + dU * ((double)iU);
+    }
 
     for (iV = 0; iV < 50; iV++)
     {
       if (iV == 0)
+      {
         V = theV0;
+      }
       else if (iV == 49)
+      {
         V = theV1;
+      }
       else
+      {
         V = theV0 + dV * ((double)iV);
+      }
 
       SurfaceTool::D0(theSurface, U, V, aPnt);
       theBoxSurface.Add(aPnt);
@@ -933,13 +1049,21 @@ void DoNewBounds(const SurfaceType&                theSurface,
           }
         }
         if (diU > 0 && diU < iUmin)
+        {
           iUmin = diU;
+        }
         if (diU > 0 && diU > iUmax)
+        {
           iUmax = diU;
+        }
         if (diV > 0 && diV < iVmin)
+        {
           iVmin = diV;
+        }
         if (diV > 0 && diV > iVmax)
+        {
           iVmax = diV;
+        }
       }
     }
   }
@@ -966,16 +1090,24 @@ void DoNewBounds(const SurfaceType&                theSurface,
 
   USmin -= 1.5 * dU;
   if (USmin < theU0)
+  {
     USmin = theU0;
+  }
   USmax += 1.5 * dU;
   if (USmax > theU1)
+  {
     USmax = theU1;
+  }
   VSmin -= 1.5 * dV;
   if (VSmin < theV0)
+  {
     VSmin = theV0;
+  }
   VSmax += 1.5 * dV;
   if (VSmax > theV1)
+  {
     VSmax = theV1;
+  }
 
   if (checkU)
   {
@@ -1021,7 +1153,9 @@ bool ComputeAppendPoint(const CurveType&                   theCurve,
   }
 
   if ((W0 - w) >= THE_TOLTANGENCY || (w - W1) >= THE_TOLTANGENCY)
+  {
     return false;
+  }
 
   GeomAbs_SurfaceType aSType = SurfaceTool::GetType(theSurface);
   if (SurfaceTool::IsUPeriodic(theSurface) || aSType == GeomAbs_Cylinder || aSType == GeomAbs_Cone
@@ -1036,9 +1170,13 @@ bool ComputeAppendPoint(const CurveType&                   theCurve,
   }
 
   if ((U0 - u) >= THE_TOLTANGENCY || (u - U1) >= THE_TOLTANGENCY)
+  {
     return false;
+  }
   if ((V0 - v) >= THE_TOLTANGENCY || (v - V1) >= THE_TOLTANGENCY)
+  {
     return false;
+  }
 
   IntCurveSurface_TransitionOnCurve TransOnCurve;
   ComputeTransitions<CurveType, CurveTool, SurfaceType, SurfaceTool>(theCurve,
@@ -1062,11 +1200,11 @@ bool ComputeAppendPoint(const CurveType&                   theCurve,
 //! @param[out] thePoints Vector of computed intersection points
 //! @return true if the operation was done successfully
 template <typename CurveType, typename CurveTool, typename SurfaceType, typename SurfaceTool>
-bool ProcessIntAna(const CurveType&                                       theCurve,
-                   const SurfaceType&                                     theSurface,
-                   const IntAna_IntConicQuad&                             theIntAna,
-                   bool&                                                  theIsParallel,
-                   NCollection_Vector<IntCurveSurface_IntersectionPoint>& thePoints)
+bool ProcessIntAna(const CurveType&                                             theCurve,
+                   const SurfaceType&                                           theSurface,
+                   const IntAna_IntConicQuad&                                   theIntAna,
+                   bool&                                                        theIsParallel,
+                   NCollection_DynamicArray<IntCurveSurface_IntersectionPoint>& thePoints)
 {
   theIsParallel = false;
   thePoints.Clear();
@@ -1117,9 +1255,9 @@ template <typename QuadCurvExactType,
           typename CurveTool,
           typename SurfaceType,
           typename SurfaceTool>
-void PerformCurveQuadric(const CurveType&                                       theCurve,
-                         const SurfaceType&                                     theSurface,
-                         NCollection_Vector<IntCurveSurface_IntersectionPoint>& thePoints)
+void PerformCurveQuadric(const CurveType&                                             theCurve,
+                         const SurfaceType&                                           theSurface,
+                         NCollection_DynamicArray<IntCurveSurface_IntersectionPoint>& thePoints)
 {
   thePoints.Clear();
 
@@ -1157,10 +1295,10 @@ void PerformCurveQuadric(const CurveType&                                       
 //! @tparam SurfaceTool The surface tool class
 //! @return true if intersection was processed successfully, false if fallback is needed
 template <typename CurveType, typename CurveTool, typename SurfaceType, typename SurfaceTool>
-bool ProcessLinTorus(const gp_Lin&                                          theLine,
-                     const CurveType&                                       theCurve,
-                     const SurfaceType&                                     theSurface,
-                     NCollection_Vector<IntCurveSurface_IntersectionPoint>& thePoints)
+bool ProcessLinTorus(const gp_Lin&                                                theLine,
+                     const CurveType&                                             theCurve,
+                     const SurfaceType&                                           theSurface,
+                     NCollection_DynamicArray<IntCurveSurface_IntersectionPoint>& thePoints)
 {
   thePoints.Clear();
 
@@ -1191,29 +1329,15 @@ bool ProcessLinTorus(const gp_Lin&                                          theL
   return true;
 }
 
-//! Structure to hold sorted intersection start points.
-struct SortedStartPoints
+//! Parameters of an intersection start point.
+struct StartPoint
 {
-  NCollection_Vector<double> TabU;
-  NCollection_Vector<double> TabV;
-  NCollection_Vector<double> TabW;
-
-  void Clear()
-  {
-    TabU.Clear();
-    TabV.Clear();
-    TabW.Clear();
-  }
-
-  int Size() const { return TabU.Size(); }
-
-  void Append(double theU, double theV, double theW)
-  {
-    TabU.Append(theU);
-    TabV.Append(theV);
-    TabW.Append(theW);
-  }
+  double U; //!< Surface U parameter.
+  double V; //!< Surface V parameter.
+  double W; //!< Curve parameter.
 };
+
+using SortedStartPoints = NCollection_LinearVector<StartPoint>;
 
 //! Collect section points from interference and convert to parameters.
 //! @tparam InterferenceType The interference type
@@ -1229,6 +1353,7 @@ void CollectInterferencePoints(const InterferenceType& theInterference,
 
   int NbSectionPoints = theInterference.NbSectionPoints();
   int NbTangentZones  = theInterference.NbTangentZones();
+  thePoints.Reserve(static_cast<size_t>(NbSectionPoints));
 
   double u, v, w;
 
@@ -1236,7 +1361,7 @@ void CollectInterferencePoints(const InterferenceType& theInterference,
   {
     const Intf_SectionPoint& SP = theInterference.PntValue(i);
     SectionPointToParameters<PolyhedronType, PolygonType>(SP, thePolyhedron, thePolygon, u, v, w);
-    thePoints.Append(u, v, w);
+    thePoints.Append({u, v, w});
   }
 
   for (int i = 1; i <= NbTangentZones; i++)
@@ -1247,78 +1372,23 @@ void CollectInterferencePoints(const InterferenceType& theInterference,
     {
       const Intf_SectionPoint& SP = TZ.GetPoint(j);
       SectionPointToParameters<PolyhedronType, PolygonType>(SP, thePolyhedron, thePolygon, u, v, w);
-      thePoints.Append(u, v, w);
+      thePoints.Append({u, v, w});
     }
   }
 }
 
-//! Sort start points by W, then U, then V parameters.
-//! Uses bubble sort to eliminate duplicates.
+//! Sort complete parameter triples by W, then U, then V without changing coordinates.
 inline void SortStartPoints(SortedStartPoints& thePoints)
 {
-  int NbStartPoints = thePoints.Size();
-  if (NbStartPoints == 0)
-    return;
-
-  double ptol = 10 * Precision::PConfusion();
-
-  // Sort by W
-  bool Triok;
-  do
+  if (thePoints.Size() > 1)
   {
-    Triok = true;
-    for (int i = 1; i < NbStartPoints; i++)
-    {
-      int im1 = i - 1;
-      if (thePoints.TabW(i) < thePoints.TabW(im1))
-      {
-        std::swap(thePoints.TabW.ChangeValue(i), thePoints.TabW.ChangeValue(im1));
-        std::swap(thePoints.TabU.ChangeValue(i), thePoints.TabU.ChangeValue(im1));
-        std::swap(thePoints.TabV.ChangeValue(i), thePoints.TabV.ChangeValue(im1));
-        Triok = false;
-      }
-    }
-  } while (!Triok);
-
-  // Sort by U for same W
-  do
-  {
-    Triok = true;
-    for (int i = 1; i < NbStartPoints; i++)
-    {
-      int im1 = i - 1;
-      if ((thePoints.TabW(i) - thePoints.TabW(im1)) < ptol)
-      {
-        thePoints.TabW.ChangeValue(i) = thePoints.TabW(im1);
-        if (thePoints.TabU(i) < thePoints.TabU(im1))
-        {
-          std::swap(thePoints.TabU.ChangeValue(i), thePoints.TabU.ChangeValue(im1));
-          std::swap(thePoints.TabV.ChangeValue(i), thePoints.TabV.ChangeValue(im1));
-          Triok = false;
-        }
-      }
-    }
-  } while (!Triok);
-
-  // Sort by V for same W and U
-  do
-  {
-    Triok = true;
-    for (int i = 1; i < NbStartPoints; i++)
-    {
-      int im1 = i - 1;
-      if (((thePoints.TabW(i) - thePoints.TabW(im1)) < ptol)
-          && ((thePoints.TabU(i) - thePoints.TabU(im1)) < ptol))
-      {
-        thePoints.TabU.ChangeValue(i) = thePoints.TabU(im1);
-        if (thePoints.TabV(i) < thePoints.TabV(im1))
-        {
-          std::swap(thePoints.TabV.ChangeValue(i), thePoints.TabV.ChangeValue(im1));
-          Triok = false;
-        }
-      }
-    }
-  } while (!Triok);
+    std::sort(thePoints.begin(),
+              thePoints.end(),
+              [](const StartPoint& theLeft, const StartPoint& theRight) {
+                return std::tie(theLeft.W, theLeft.U, theLeft.V)
+                       < std::tie(theRight.W, theRight.U, theRight.V);
+              });
+  }
 }
 
 //! Process sorted start points through exact intersection.
@@ -1332,33 +1402,36 @@ template <typename ExactInterType,
           typename CurveTool,
           typename SurfaceType,
           typename SurfaceTool>
-void ProcessSortedPoints(ExactInterType&                                        theExactInter,
-                         math_FunctionSetRoot&                                  theRsnld,
-                         const SortedStartPoints&                               thePoints,
-                         const double                                           theU0,
-                         const double                                           theU1,
-                         const double                                           theV0,
-                         const double                                           theV1,
-                         const double                                           theWinf,
-                         const double                                           theWsup,
-                         const CurveType&                                       theCurve,
-                         const SurfaceType&                                     theSurface,
-                         NCollection_Vector<IntCurveSurface_IntersectionPoint>& theResult)
+void ProcessSortedPoints(ExactInterType&                                              theExactInter,
+                         math_FunctionSetRoot&                                        theRsnld,
+                         const SortedStartPoints&                                     thePoints,
+                         const double                                                 theU0,
+                         const double                                                 theU1,
+                         const double                                                 theV0,
+                         const double                                                 theV1,
+                         const double                                                 theWinf,
+                         const double                                                 theWsup,
+                         const CurveType&                                             theCurve,
+                         const SurfaceType&                                           theSurface,
+                         NCollection_DynamicArray<IntCurveSurface_IntersectionPoint>& theResult)
 {
   theResult.Clear();
 
-  int NbStartPoints = thePoints.Size();
+  const size_t NbStartPoints = thePoints.Size();
   if (NbStartPoints == 0)
+  {
     return;
+  }
 
   double ptol = 10 * Precision::PConfusion();
   double su = 0, sv = 0, sw = 0;
 
-  for (int i = 0; i < NbStartPoints; i++)
+  for (size_t i = 0; i < NbStartPoints; i++)
   {
-    double u = thePoints.TabU(i);
-    double v = thePoints.TabV(i);
-    double w = thePoints.TabW(i);
+    const StartPoint& aStartPoint = thePoints.Value(i);
+    double            u           = aStartPoint.U;
+    double            v           = aStartPoint.V;
+    double            w           = aStartPoint.W;
 
     if (i == 0)
     {
@@ -1385,9 +1458,9 @@ void ProcessSortedPoints(ExactInterType&                                        
         }
       }
     }
-    su = thePoints.TabU(i);
-    sv = thePoints.TabV(i);
-    sw = thePoints.TabW(i);
+    su = aStartPoint.U;
+    sv = aStartPoint.V;
+    sw = aStartPoint.W;
   }
 }
 
@@ -1420,8 +1493,8 @@ struct UVBounds
 //! @tparam SurfaceType The surface type
 //! @tparam SurfaceTool The surface tool class
 template <typename SurfaceType, typename SurfaceTool>
-void DecomposeSurfaceIntervals(const SurfaceType&            theSurface,
-                               NCollection_Vector<UVBounds>& theIntervals)
+void DecomposeSurfaceIntervals(const SurfaceType&                  theSurface,
+                               NCollection_DynamicArray<UVBounds>& theIntervals)
 {
   theIntervals.Clear();
 
@@ -1488,13 +1561,21 @@ inline void ClampUVParameters(double& theU1, double& theU2, double& theV1, doubl
 {
   constexpr double THE_PARAM_LIMIT = 1.0e50;
   if (theU1 < -THE_PARAM_LIMIT)
+  {
     theU1 = -THE_PARAM_LIMIT;
+  }
   if (theU2 > THE_PARAM_LIMIT)
+  {
     theU2 = THE_PARAM_LIMIT;
+  }
   if (theV1 < -THE_PARAM_LIMIT)
+  {
     theV1 = -THE_PARAM_LIMIT;
+  }
   if (theV2 > THE_PARAM_LIMIT)
+  {
     theV2 = THE_PARAM_LIMIT;
+  }
 }
 
 } // namespace IntCurveSurface_InterUtils
