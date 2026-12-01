@@ -2331,7 +2331,6 @@ void ChFi3d_FilBuilder::SplitSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDa
     TopOpeBRepDS_Curve           C1, C2;
     double                       T, VertexTol;
     gp_Pnt                       P3d, P1, P2;
-    ChFiDS_CommonPoint           LePoint;
     for (ii = 1; ii <= LesVi.Length(); ii++)
     {
 
