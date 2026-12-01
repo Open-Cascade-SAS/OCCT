@@ -25,7 +25,9 @@
 
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <Geom2d_Curve.hxx>
 #include <NCollection_FlatDataMap.hxx>
+#include <Precision.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopOpeBRepBuild_define.hxx>
@@ -36,6 +38,24 @@
 #include <TopOpeBRepDS_BuildTool.hxx>
 #include <TopOpeBRepDS_CurveIterator.hxx>
 #include <TopOpeBRepDS_HDataStructure.hxx>
+
+//=================================================================================================
+
+// Returns true for a degenerated edge whose pcurve on the face is a single point.
+// Such an edge closes no gap in the wire, as when a fillet contact shrinks to the
+// point where the fillets on all edges of a face meet
+static bool isCollapsedToPoint(const TopoDS_Edge& theEdge, const TopoDS_Face& theFace)
+{
+  if (!BRep_Tool::Degenerated(theEdge))
+  {
+    return false;
+  }
+  double                          aFirst = 0.0, aLast = 0.0;
+  const occ::handle<Geom2d_Curve> aPCurve =
+    BRep_Tool::CurveOnSurface(theEdge, theFace, aFirst, aLast);
+  return !aPCurve.IsNull()
+         && aPCurve->Value(aFirst).Distance(aPCurve->Value(aLast)) <= Precision::PConfusion();
+}
 
 //=================================================================================================
 
@@ -124,6 +144,10 @@ void TopOpeBRepBuild_Builder::BuildFaces(const int                              
       myBuildTool.Orientation(anEdge, ori);
       const occ::handle<Geom2d_Curve>& PC = SCurves.PCurve();
       myBuildTool.PCurve(aFace, anEdge, CDS, PC);
+      if (isCollapsedToPoint(aE, TopoDS::Face(aFace)))
+      {
+        continue;
+      }
       WES.AddStartElement(anEdge);
     }
   }
