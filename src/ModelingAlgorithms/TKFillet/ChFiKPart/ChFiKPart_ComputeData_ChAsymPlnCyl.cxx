@@ -386,8 +386,8 @@ bool ChFiKPart_MakeChAsym(TopOpeBRepDS_DataStructure&         DStr,
                           const occ::handle<ChFiDS_SurfData>& Data,
                           const gp_Pln&                       Pln,
                           const gp_Cylinder&                  Cyl,
-                          const double /*fu*/,
-                          const double /*lu*/,
+                          const double fu,
+                          const double lu,
                           const TopAbs_Orientation Or1,
                           const TopAbs_Orientation Or2,
                           const double             Dis,
@@ -504,6 +504,11 @@ bool ChFiKPart_MakeChAsym(TopOpeBRepDS_DataStructure&         DStr,
   double UOnCyl, VOnCyl, UOnPln, VOnPln;
   gp_Vec DUOnCyl, DVOnCyl;
   ElSLib::Parameters(Cyl, POnCyl, UOnCyl, VOnCyl);
+  constexpr double tesp = Precision::Confusion();
+  if (UOnCyl < fu - tesp || UOnCyl > lu + tesp)
+  {
+    UOnCyl = ElCLib::InPeriod(UOnCyl, fu, fu + 2 * M_PI);
+  }
   ElSLib::CylinderD1(UOnCyl, VOnCyl, AxCyl, Cyl.Radius(), POnCyl, DUOnCyl, DVOnCyl);
 
   // Construction of the point on the plane

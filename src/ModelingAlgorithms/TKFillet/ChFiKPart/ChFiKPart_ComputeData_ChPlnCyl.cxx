@@ -383,8 +383,8 @@ bool ChFiKPart_MakeChamfer(TopOpeBRepDS_DataStructure&         DStr,
                            const ChFiDS_ChamfMode              theMode,
                            const gp_Pln&                       Pln,
                            const gp_Cylinder&                  Cyl,
-                           const double /*fu*/,
-                           const double /*lu*/,
+                           const double fu,
+                           const double lu,
                            const TopAbs_Orientation Or1,
                            const TopAbs_Orientation Or2,
                            const double             dis1,
@@ -472,6 +472,11 @@ bool ChFiKPart_MakeChamfer(TopOpeBRepDS_DataStructure&         DStr,
   // construction of chamfer
   double UOnCyl, VOnCyl, UOnPln, VOnPln;
   ElSLib::Parameters(Cyl, POnCyl, UOnCyl, VOnCyl);
+  constexpr double tesp = Precision::Confusion();
+  if (UOnCyl < fu - tesp || UOnCyl > lu + tesp)
+  {
+    UOnCyl = ElCLib::InPeriod(UOnCyl, fu, fu + 2 * M_PI);
+  }
   POnCyl = ElSLib::CylinderValue(UOnCyl, VOnCyl, AxCyl, Cyl.Radius());
   ElSLib::Parameters(Pln, POnPln, UOnPln, VOnPln);
   POnPln = ElSLib::PlaneValue(UOnPln, VOnPln, AxPln);
