@@ -384,3 +384,144 @@ TEST(BRepFilletAPI_MakeChamferTest, PenetrationChamferOnClosedSplineEdge)
     }
   }
 }
+
+namespace
+{
+//! Finds the two top edges of a 10mm cube that run along X, theFront at Y = 0 and theBack at
+//! Y = 10
+void findOpposingTopEdges(BRepPrimAPI_MakeBox& theBoxMaker,
+                          TopoDS_Edge&         theFront,
+                          TopoDS_Edge&         theBack)
+{
+  for (TopExp_Explorer anExp(theBoxMaker.TopFace(), TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Edge& anEdge = TopoDS::Edge(anExp.Current());
+    const gp_Pnt       aFirst = BRep_Tool::Pnt(TopExp::FirstVertex(anEdge));
+    const gp_Pnt       aLast  = BRep_Tool::Pnt(TopExp::LastVertex(anEdge));
+    if (std::abs(aFirst.Y() - aLast.Y()) > Precision::Confusion())
+    {
+      continue;
+    }
+    (aFirst.Y() < Precision::Confusion() ? theFront : theBack) = anEdge;
+  }
+  ASSERT_FALSE(theFront.IsNull());
+  ASSERT_FALSE(theBack.IsNull());
+}
+
+//! Chamfers the two top edges of a 10mm cube that run along X, the front one with distance
+//! theFrontDist and the back one with theBackDist, both symmetric
+void chamferOpposingTopEdges(BRepFilletAPI_MakeChamfer& theChamfer,
+                             BRepPrimAPI_MakeBox&       theBoxMaker,
+                             const double               theFrontDist,
+                             const double               theBackDist)
+{
+  TopoDS_Edge aFront, aBack;
+  findOpposingTopEdges(theBoxMaker, aFront, aBack);
+  theChamfer.Add(theFrontDist, aFront);
+  theChamfer.Add(theBackDist, aBack);
+}
+
+void checkOpposingChamfersResult(BRepFilletAPI_MakeChamfer& theChamfer, const double theVolume)
+{
+  const TopoDS_Shape& aResult = theChamfer.Shape();
+  ASSERT_FALSE(aResult.IsNull());
+  EXPECT_TRUE(BRepCheck_Analyzer(aResult, true, false, true).IsValid());
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aSolids;
+  TopExp::MapShapes(aResult, TopAbs_SOLID, aSolids);
+  EXPECT_EQ(aSolids.Extent(), 1);
+
+  GProp_GProps aProps;
+  BRepGProp::VolumeProperties(aResult, aProps);
+  EXPECT_NEAR(aProps.Mass(), theVolume, 1.e-6);
+}
+} // namespace
+
+// Chamfers of distance 5 on the two opposite top edges of a 10mm cube meet in a ridge along
+// the middle of the top face, which disappears. On each side face the two end caps join at
+// the ridge end at a right angle (issue #1177)
+TEST(BRepFilletAPI_MakeChamferTest, Issue1177_OpposingChamfersMeetInRidge)
+{
+  BRepPrimAPI_MakeBox       aBoxMaker(10.0, 10.0, 10.0);
+  BRepFilletAPI_MakeChamfer aChamfer(aBoxMaker.Shape());
+  chamferOpposingTopEdges(aChamfer, aBoxMaker, 5.0, 5.0);
+
+  ASSERT_NO_THROW(aChamfer.Build());
+  ASSERT_TRUE(aChamfer.IsDone());
+  checkOpposingChamfersResult(aChamfer, 1000.0 - 10.0 * (25.0 + 25.0) / 2.0);
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aFaces;
+  TopExp::MapShapes(aChamfer.Shape(), TopAbs_FACE, aFaces);
+  // The top face is gone: 5 box faces and 2 chamfers
+  EXPECT_EQ(aFaces.Extent(), 7);
+}
+
+// Distance-angle chamfers, 5 on the top face at 30 and 60 degrees, so the side faces are cut
+// to depths 5 tan 30 and 5 tan 60
+TEST(BRepFilletAPI_MakeChamferTest, Issue1177_OpposingChamfersMeetInRidge_DistAngle)
+{
+  BRepPrimAPI_MakeBox       aBoxMaker(10.0, 10.0, 10.0);
+  BRepFilletAPI_MakeChamfer aChamfer(aBoxMaker.Shape());
+  TopoDS_Edge               aFront, aBack;
+  findOpposingTopEdges(aBoxMaker, aFront, aBack);
+  aChamfer.AddDA(5.0, M_PI / 6.0, aFront, aBoxMaker.TopFace());
+  aChamfer.AddDA(5.0, M_PI / 3.0, aBack, aBoxMaker.TopFace());
+
+  ASSERT_NO_THROW(aChamfer.Build());
+  ASSERT_TRUE(aChamfer.IsDone());
+  checkOpposingChamfersResult(
+    aChamfer,
+    1000.0 - 10.0 * 25.0 * (std::tan(M_PI / 6.0) + std::tan(M_PI / 3.0)) / 2.0);
+}
+
+// Two-distance chamfers, 5 on the top face and 3 and 7 down the side faces. The ridge is still
+// in the middle, but the two chamfers slope differently
+TEST(BRepFilletAPI_MakeChamferTest, Issue1177_OpposingChamfersMeetInRidge_TwoDistances)
+{
+  BRepPrimAPI_MakeBox       aBoxMaker(10.0, 10.0, 10.0);
+  BRepFilletAPI_MakeChamfer aChamfer(aBoxMaker.Shape());
+  TopoDS_Edge               aFront, aBack;
+  findOpposingTopEdges(aBoxMaker, aFront, aBack);
+  aChamfer.Add(5.0, 3.0, aFront, aBoxMaker.TopFace());
+  aChamfer.Add(5.0, 7.0, aBack, aBoxMaker.TopFace());
+
+  ASSERT_NO_THROW(aChamfer.Build());
+  ASSERT_TRUE(aChamfer.IsDone());
+  checkOpposingChamfersResult(aChamfer, 1000.0 - 10.0 * (15.0 + 35.0) / 2.0);
+}
+
+// Distances 3 and 7 add up to the width of the top face, so the chamfers meet in a ridge off
+// the middle and the end caps on each side face join at an acute and an obtuse angle
+TEST(BRepFilletAPI_MakeChamferTest, Issue1177_OpposingChamfersMeetInRidge_Asymmetric)
+{
+  BRepPrimAPI_MakeBox       aBoxMaker(10.0, 10.0, 10.0);
+  BRepFilletAPI_MakeChamfer aChamfer(aBoxMaker.Shape());
+  chamferOpposingTopEdges(aChamfer, aBoxMaker, 3.0, 7.0);
+
+  ASSERT_NO_THROW(aChamfer.Build());
+  ASSERT_TRUE(aChamfer.IsDone());
+  checkOpposingChamfersResult(aChamfer, 1000.0 - 10.0 * (9.0 + 49.0) / 2.0);
+}
+
+// Distances 6 and 6 overlap on the top face: the end caps cross inside both curves, which
+// joining their ends does not resolve. The builder must refuse, or build a valid solid cut by
+// both chamfer planes, which meet at height 9
+TEST(BRepFilletAPI_MakeChamferTest, Issue1177_OpposingChamfersOverlap_NotJoined)
+{
+  BRepPrimAPI_MakeBox       aBoxMaker(10.0, 10.0, 10.0);
+  BRepFilletAPI_MakeChamfer aChamfer(aBoxMaker.Shape());
+  chamferOpposingTopEdges(aChamfer, aBoxMaker, 6.0, 6.0);
+
+  try
+  {
+    aChamfer.Build();
+  }
+  catch (const Standard_Failure&)
+  {
+    return;
+  }
+  if (aChamfer.IsDone())
+  {
+    checkOpposingChamfersResult(aChamfer, 1000.0 - 10.0 * (18.0 + 18.0 - 1.0));
+  }
+}
