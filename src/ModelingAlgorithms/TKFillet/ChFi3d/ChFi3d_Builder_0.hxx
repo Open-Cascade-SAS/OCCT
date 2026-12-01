@@ -387,6 +387,13 @@ void ChFi3d_StripeEdgeInter(const occ::handle<ChFiDS_Stripe>& theStripe1,
                             TopOpeBRepDS_DataStructure&       DStr,
                             const double                      tol2d);
 
+//! Merges the ends of the curves on a face that the stripes shrink to a single point.
+//! A face qualifies when all its curves have zero length, lie at one point and close up
+//! into a chain, as when fillets on all the edges of a face meet in its middle. The merged
+//! ends become one vertex, and the face is then dropped by the reconstruction
+//! @param[in,out] DStr data structure holding the curves of the stripes
+void ChFi3d_MergeCollapsedFaceCurves(TopOpeBRepDS_DataStructure& DStr);
+
 //! Checks whether a 2D intersection contains a transversal crossing.
 //! @param[in] theIntersector intersection result to examine
 //! @return true if at least one intersection point crosses either curve
