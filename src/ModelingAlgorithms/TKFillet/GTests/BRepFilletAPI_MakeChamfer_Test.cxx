@@ -139,6 +139,50 @@ TEST(BRepFilletAPI_MakeChamferTest, Issue1177_ChamferAllEdgesFlatBox_SucceedsWit
     << "Chamfer construction must not hide inconsistent edge parameterization with tolerance";
 }
 
+// Chamfers of distance 5 on the four edges of the 10x10 top face of a 10mm cube shrink that
+// face to its center. The face must be removed and the four chamfers must meet at one apex,
+// leaving a square pyramid of height 5 on the lower half: volume 500 + 500 / 3 (issue #1177)
+TEST(BRepFilletAPI_MakeChamferTest, Issue1177_ChamfersShrinkFaceToPoint)
+{
+  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
+
+  BRepFilletAPI_MakeChamfer                                     aChamfer(aBox);
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> anEdges;
+  TopExp::MapShapes(aBox, TopAbs_EDGE, anEdges);
+  int aNbTopEdges = 0;
+  for (int anIndex = 1; anIndex <= anEdges.Extent(); ++anIndex)
+  {
+    const TopoDS_Edge& anEdge = TopoDS::Edge(anEdges(anIndex));
+    if (BRep_Tool::Pnt(TopExp::FirstVertex(anEdge)).Z() > 9.0
+        && BRep_Tool::Pnt(TopExp::LastVertex(anEdge)).Z() > 9.0)
+    {
+      aChamfer.Add(5.0, anEdge);
+      ++aNbTopEdges;
+    }
+  }
+  ASSERT_EQ(aNbTopEdges, 4);
+
+  ASSERT_NO_THROW(aChamfer.Build());
+  ASSERT_TRUE(aChamfer.IsDone());
+  const TopoDS_Shape& aResult = aChamfer.Shape();
+  ASSERT_FALSE(aResult.IsNull());
+  EXPECT_TRUE(BRepCheck_Analyzer(aResult, true, false, true).IsValid());
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aSolids, aFaces, aVertices;
+  TopExp::MapShapes(aResult, TopAbs_SOLID, aSolids);
+  TopExp::MapShapes(aResult, TopAbs_FACE, aFaces);
+  TopExp::MapShapes(aResult, TopAbs_VERTEX, aVertices);
+  EXPECT_EQ(aSolids.Extent(), 1);
+  // The top face is gone: 4 trimmed sides, the bottom and 4 chamfers
+  EXPECT_EQ(aFaces.Extent(), 9);
+  // The 8 box corners that remain at the bottom and side, and the apex
+  EXPECT_EQ(aVertices.Extent(), 9);
+
+  GProp_GProps aProps;
+  BRepGProp::VolumeProperties(aResult, aProps);
+  EXPECT_NEAR(aProps.Mass(), 500.0 + 500.0 / 3.0, 1.e-3);
+}
+
 TEST(BRepFilletAPI_MakeChamferTest, ChamferMoreFaces)
 {
   BRepPrimAPI_MakeBox aBoxMaker(20.0, 20.0, 20.0);
