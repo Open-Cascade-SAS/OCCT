@@ -36,6 +36,7 @@
 #include <BRepTopAdaptor_HVertex.hxx>
 #include <BRepTopAdaptor_TopolTool.hxx>
 #include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
 #include <ChFi3d.hxx>
 #include <ChFiDS_FilSpine.hxx>
 #include <ElCLib.hxx>
@@ -79,6 +80,7 @@
 #include <Standard_NotImplemented.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_DataMap.hxx>
 #include <gp_XYZ.hxx>
 #include <TopAbs.hxx>
 #include <TopExp.hxx>
@@ -87,6 +89,8 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Vertex.hxx>
+#include <TopoDS.hxx>
+#include <TopOpeBRepDS_CurvePointInterference.hxx>
 #include <TopOpeBRepDS_InterferenceIterator.hxx>
 #include <TopOpeBRepDS_SolidSurfaceInterference.hxx>
 
@@ -3576,6 +3580,178 @@ void ChFi3d_StripeEdgeInter(const occ::handle<ChFiDS_Stripe>& theStripe1,
                                         aFI2.LineIndex(),
                                         isSecondCurveStart);
       }
+    }
+  }
+}
+
+//=================================================================================================
+
+namespace
+{
+// Point at one end of a collapsed face curve
+struct ChFi3d_CollapsedCurveEnd
+{
+  int    Index    = 0;
+  bool   IsVertex = false;
+  gp_Pnt Point;
+  double Tolerance = 0.0;
+};
+
+// Reads the two ends of a DS curve whose parameters coincide.
+// Returns false if the curve does not have exactly two ends at the same parameter
+bool ChFi3d_CollapsedCurveEnds(const TopOpeBRepDS_DataStructure& theDS,
+                               const int                         theCurve,
+                               ChFi3d_CollapsedCurveEnd          theEnds[2])
+{
+  int    aNbEnds        = 0;
+  double aParameters[2] = {0.0, 0.0};
+  for (NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator anIt(
+         theDS.CurveInterferences(theCurve));
+       anIt.More();
+       anIt.Next())
+  {
+    occ::handle<TopOpeBRepDS_CurvePointInterference> anInterf =
+      occ::down_cast<TopOpeBRepDS_CurvePointInterference>(anIt.Value());
+    if (anInterf.IsNull())
+    {
+      continue;
+    }
+    const TopOpeBRepDS_Kind aKind = anInterf->GeometryType();
+    if (aKind != TopOpeBRepDS_POINT && aKind != TopOpeBRepDS_VERTEX)
+    {
+      continue;
+    }
+    if (aNbEnds == 2)
+    {
+      return false;
+    }
+    ChFi3d_CollapsedCurveEnd& anEnd = theEnds[aNbEnds];
+    anEnd.Index                     = anInterf->Geometry();
+    anEnd.IsVertex                  = (aKind == TopOpeBRepDS_VERTEX);
+    if (anEnd.IsVertex)
+    {
+      const TopoDS_Vertex& aVertex = TopoDS::Vertex(theDS.Shape(anEnd.Index));
+      anEnd.Point                  = BRep_Tool::Pnt(aVertex);
+      anEnd.Tolerance              = BRep_Tool::Tolerance(aVertex);
+    }
+    else
+    {
+      anEnd.Point     = theDS.Point(anEnd.Index).Point();
+      anEnd.Tolerance = theDS.Point(anEnd.Index).Tolerance();
+    }
+    aParameters[aNbEnds] = anInterf->Parameter();
+    ++aNbEnds;
+  }
+  return aNbEnds == 2 && std::abs(aParameters[0] - aParameters[1]) <= Precision::PConfusion();
+}
+} // namespace
+
+//=================================================================================================
+
+void ChFi3d_MergeCollapsedFaceCurves(TopOpeBRepDS_DataStructure& DStr)
+{
+  for (int aShapeIndex = 1; aShapeIndex <= DStr.NbShapes(); ++aShapeIndex)
+  {
+    const TopoDS_Shape& aFace = DStr.Shape(aShapeIndex);
+    if (aFace.IsNull() || aFace.ShapeType() != TopAbs_FACE)
+    {
+      continue;
+    }
+
+    NCollection_List<int> aCurves;
+    gp_Pnt                aCenter;
+    double                aTolerance  = 0.0;
+    bool                  isCollapsed = true;
+    // Number of curve ends at each DS point; a face that shrinks to a point is bounded by a
+    // closed chain of collapsed curves, so every point is the end of exactly two of them
+    NCollection_DataMap<int, int> aPointValence;
+    for (NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator anIt(
+           DStr.ShapeInterferences(aShapeIndex));
+         anIt.More() && isCollapsed;
+         anIt.Next())
+    {
+      const occ::handle<TopOpeBRepDS_Interference>& anInterf = anIt.Value();
+      if (anInterf->GeometryType() != TopOpeBRepDS_CURVE)
+      {
+        continue;
+      }
+      const int                aCurve = anInterf->Geometry();
+      ChFi3d_CollapsedCurveEnd anEnds[2];
+      if (DStr.Curve(aCurve).Curve().IsNull() || !ChFi3d_CollapsedCurveEnds(DStr, aCurve, anEnds))
+      {
+        isCollapsed = false;
+        break;
+      }
+      if (aCurves.IsEmpty())
+      {
+        aCenter = anEnds[0].Point;
+      }
+      for (const ChFi3d_CollapsedCurveEnd& anEnd : anEnds)
+      {
+        if (anEnd.IsVertex)
+        {
+          isCollapsed = false;
+          break;
+        }
+        aTolerance = std::max(aTolerance, anEnd.Tolerance);
+        if (anEnd.Point.Distance(aCenter) > aTolerance)
+        {
+          isCollapsed = false;
+          break;
+        }
+        int* aValence = aPointValence.ChangeSeek(anEnd.Index);
+        if (aValence == nullptr)
+        {
+          aPointValence.Bind(anEnd.Index, 1);
+        }
+        else
+        {
+          ++(*aValence);
+        }
+      }
+      aCurves.Append(aCurve);
+    }
+    if (!isCollapsed || aCurves.Extent() < 2)
+    {
+      continue;
+    }
+    for (NCollection_DataMap<int, int>::Iterator aValenceIt(aPointValence); aValenceIt.More();
+         aValenceIt.Next())
+    {
+      if (aValenceIt.Value() != 2)
+      {
+        isCollapsed = false;
+        break;
+      }
+    }
+    if (!isCollapsed)
+    {
+      continue;
+    }
+
+    // Every curve that ends at one of these points, the corner curves included, must end at
+    // the same vertex: refer them all to one point
+    const int aPoint = NCollection_DataMap<int, int>::Iterator(aPointValence).Key();
+    for (int aCurve = 1; aCurve <= DStr.NbCurves(); ++aCurve)
+    {
+      for (NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator anIt(
+             DStr.ChangeCurveInterferences(aCurve));
+           anIt.More();
+           anIt.Next())
+      {
+        const occ::handle<TopOpeBRepDS_Interference>& anInterf = anIt.Value();
+        if (anInterf->GeometryType() == TopOpeBRepDS_POINT
+            && aPointValence.IsBound(anInterf->Geometry()))
+        {
+          anInterf->Geometry(aPoint);
+        }
+      }
+    }
+    const int aFirstCurve = aCurves.First();
+    for (NCollection_List<int>::Iterator aCurveIt(aCurves); aCurveIt.More(); aCurveIt.Next())
+    {
+      DStr.MergeEquivalentCurvePoints(aFirstCurve, true, aCurveIt.Value(), true);  // start
+      DStr.MergeEquivalentCurvePoints(aFirstCurve, true, aCurveIt.Value(), false); // end
     }
   }
 }

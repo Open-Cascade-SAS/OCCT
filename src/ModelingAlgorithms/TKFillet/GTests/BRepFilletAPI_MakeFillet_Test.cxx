@@ -409,6 +409,51 @@ TEST(BRepFilletAPI_MakeFilletTest, Issue1177_FilletAllEdgesFlatBox_SucceedsWitho
     << "Fillet construction must not hide inconsistent edge parameterization with tolerance";
 }
 
+// Fillets of radius 5 on the four edges of the 10x10 top face of a 10mm cube shrink that face
+// to its center. The face must be removed and the four fillets must meet at one apex, giving a
+// dome whose cross-section at height h above the fillet start is a square of side
+// 2 * sqrt(25 - h^2): volume 500 + 4 * (125 - 125 / 3) (issue #1177)
+TEST(BRepFilletAPI_MakeFilletTest, Issue1177_FilletsShrinkFaceToPoint)
+{
+  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
+
+  BRepFilletAPI_MakeFillet                                      aFillet(aBox);
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> anEdges;
+  TopExp::MapShapes(aBox, TopAbs_EDGE, anEdges);
+  int aNbTopEdges = 0;
+  for (int anIndex = 1; anIndex <= anEdges.Extent(); ++anIndex)
+  {
+    const TopoDS_Edge& anEdge = TopoDS::Edge(anEdges(anIndex));
+    if (BRep_Tool::Pnt(TopExp::FirstVertex(anEdge)).Z() > 9.0
+        && BRep_Tool::Pnt(TopExp::LastVertex(anEdge)).Z() > 9.0)
+    {
+      aFillet.Add(5.0, anEdge);
+      ++aNbTopEdges;
+    }
+  }
+  ASSERT_EQ(aNbTopEdges, 4);
+
+  ASSERT_NO_THROW(aFillet.Build());
+  ASSERT_TRUE(aFillet.IsDone());
+  const TopoDS_Shape& aResult = aFillet.Shape();
+  ASSERT_FALSE(aResult.IsNull());
+  EXPECT_TRUE(BRepCheck_Analyzer(aResult, true, false, true).IsValid());
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aSolids, aFaces, aVertices;
+  TopExp::MapShapes(aResult, TopAbs_SOLID, aSolids);
+  TopExp::MapShapes(aResult, TopAbs_FACE, aFaces);
+  TopExp::MapShapes(aResult, TopAbs_VERTEX, aVertices);
+  EXPECT_EQ(aSolids.Extent(), 1);
+  // The top face is gone: 4 trimmed sides, the bottom and 4 fillets
+  EXPECT_EQ(aFaces.Extent(), 9);
+  // The 8 box corners that remain at the bottom and side, and the apex
+  EXPECT_EQ(aVertices.Extent(), 9);
+
+  GProp_GProps aProps;
+  BRepGProp::VolumeProperties(aResult, aProps);
+  EXPECT_NEAR(aProps.Mass(), 500.0 + 1000.0 / 3.0, 1.e-3);
+}
+
 TEST(BRepFilletAPI_MakeFilletTest, FilletOneEdge)
 {
   BRepPrimAPI_MakeBox aBoxMaker(20.0, 20.0, 20.0);

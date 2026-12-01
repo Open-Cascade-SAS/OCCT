@@ -253,6 +253,41 @@ static bool IsConsumedByCoincidentCurves(
 
 //=================================================================================================
 
+// Returns true if every curve on the face has both ends merged into one equivalent point,
+// so that the face has shrunk to that point (fillets on all its edges meeting in its middle)
+static bool IsConsumedByCollapsedCurves(
+  const TopoDS_Shape&                             theFace,
+  const occ::handle<TopOpeBRepDS_HDataStructure>& theDataStructure)
+{
+  const TopOpeBRepDS_DataStructure& aDS       = theDataStructure->DS();
+  int                               aRoot     = -1;
+  int                               aNbCurves = 0;
+  for (TopOpeBRepDS_CurveIterator aCurveIt(theDataStructure->FaceCurves(theFace)); aCurveIt.More();
+       aCurveIt.Next())
+  {
+    for (int anEnd = 0; anEnd < 2; ++anEnd)
+    {
+      bool      isRootStart = false;
+      const int aRootCurve =
+        aDS.FindEquivalentCurvePoint(aCurveIt.Current(), anEnd == 0, isRootStart);
+      const int anEndRoot = 2 * aRootCurve + (isRootStart ? 0 : 1);
+      if (aRoot < 0)
+      {
+        aRoot = anEndRoot;
+      }
+      else if (anEndRoot != aRoot)
+      {
+        return false;
+      }
+    }
+    ++aNbCurves;
+  }
+  // A single curve with merged ends is a closed curve, not a collapsed face
+  return aNbCurves >= 2;
+}
+
+//=================================================================================================
+
 static void RegisterConsumedFaceEdges(
   const TopoDS_Shape&                                                     theFace,
   const NCollection_DataMap<TopoDS_Shape, bool, TopTools_ShapeMapHasher>& theRestrictions,
@@ -296,7 +331,7 @@ void TopOpeBRepBuild_Builder::Perform(const occ::handle<TopOpeBRepDS_HDataStruct
   {
     const TopoDS_Shape& aShape = HDS->Shape(aShapeIndex, false);
     if (!aShape.IsNull() && aShape.ShapeType() == TopAbs_FACE
-        && IsConsumedByCoincidentCurves(aShape, HDS))
+        && (IsConsumedByCoincidentCurves(aShape, HDS) || IsConsumedByCollapsedCurves(aShape, HDS)))
     {
       myConsumedFaces.Bind(aShape, true);
       RegisterConsumedFaceEdges(aShape, aReusedRestrictionEdges, myConsumedFaceEdges);
