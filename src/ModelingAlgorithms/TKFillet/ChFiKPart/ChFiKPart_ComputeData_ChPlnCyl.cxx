@@ -383,16 +383,16 @@ bool ChFiKPart_MakeChamfer(TopOpeBRepDS_DataStructure&         DStr,
                            const ChFiDS_ChamfMode              theMode,
                            const gp_Pln&                       Pln,
                            const gp_Cylinder&                  Cyl,
-                           const double fu,
-                           const double lu,
-                           const TopAbs_Orientation Or1,
-                           const TopAbs_Orientation Or2,
-                           const double             dis1,
-                           const double             dis2,
-                           const gp_Lin&            Spine,
-                           const double             First,
-                           const TopAbs_Orientation Ofpl,
-                           const bool               plandab)
+                           const double                        fu,
+                           const double                        lu,
+                           const TopAbs_Orientation            Or1,
+                           const TopAbs_Orientation            Or2,
+                           const double                        dis1,
+                           const double                        dis2,
+                           const gp_Lin&                       Spine,
+                           const double                        First,
+                           const TopAbs_Orientation            Ofpl,
+                           const bool                          plandab)
 {
   // calculation of the fillet plane.
   // or1 and or2 permit to determine in which of four sides created by
