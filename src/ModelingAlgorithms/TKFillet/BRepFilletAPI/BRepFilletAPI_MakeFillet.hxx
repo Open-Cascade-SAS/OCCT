@@ -329,7 +329,9 @@ public:
   //! <F>.
   Standard_EXPORT const NCollection_List<TopoDS_Shape>& Modified(const TopoDS_Shape& F) override;
 
-  Standard_EXPORT bool IsDeleted(const TopoDS_Shape& F) override;
+  //! Returns true if the shape <S>, a face, an edge or a vertex of the initial shape, is not in the
+  //! result and no shape replaces it.
+  Standard_EXPORT bool IsDeleted(const TopoDS_Shape& S) override;
 
   //! returns the number of surfaces
   //! after the shape creation.
