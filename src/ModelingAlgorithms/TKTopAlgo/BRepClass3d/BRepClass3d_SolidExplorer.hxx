@@ -192,15 +192,19 @@ protected:
                                                const gp_Pnt2d& theP2d) const;
 
 private:
-  TopoDS_Shape                                                      myShape;
-  bool                                                              myReject;
-  int                                                               myFirstFace;
-  double                                                            myParamOnEdge;
-  TopExp_Explorer                                                   myShellExplorer;
-  TopExp_Explorer                                                   myFaceExplorer;
-  NCollection_DataMap<TopoDS_Shape, void*, TopTools_ShapeMapHasher> myMapOfInter;
-  NCollection_UBTree<int, Bnd_Box>                                  myTree;
-  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>     myMapEV;
+  using IntersectorMap = NCollection_DataMap<TopoDS_Shape,
+                                             occ::handle<IntCurvesFace_Intersector>,
+                                             TopTools_ShapeMapHasher>;
+
+  TopoDS_Shape                                                  myShape;
+  bool                                                          myReject;
+  int                                                           myFirstFace;
+  double                                                        myParamOnEdge;
+  TopExp_Explorer                                               myShellExplorer;
+  TopExp_Explorer                                               myFaceExplorer;
+  IntersectorMap                                                myMapOfInter;
+  NCollection_UBTree<int, Bnd_Box>                              myTree;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> myMapEV;
 };
 
 #endif // _BRepClass3d_SolidExplorer_HeaderFile
