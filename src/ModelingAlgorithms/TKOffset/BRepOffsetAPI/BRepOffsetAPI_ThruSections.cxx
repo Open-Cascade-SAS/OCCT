@@ -421,10 +421,6 @@ void BRepOffsetAPI_ThruSections::Build(const Message_ProgressRange& /*theRange*/
 
     // use BRepFill_CompatibleWires
     NCollection_Sequence<TopoDS_Shape> WorkingSections;
-    WorkingSections.Clear();
-    NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
-      WorkingMap;
-    WorkingMap.Clear();
 
     // Calculate the working sections
     BRepFill_CompatibleWires Georges(myWires);
@@ -432,7 +428,6 @@ void BRepOffsetAPI_ThruSections::Build(const Message_ProgressRange& /*theRange*/
     if (Georges.IsDone())
     {
       WorkingSections = Georges.Shape();
-      WorkingMap      = Georges.Generated();
       myDegen1        = Georges.IsDegeneratedFirstSection();
       myDegen2        = Georges.IsDegeneratedLastSection();
       // For each sub-edge of each section
@@ -444,8 +439,21 @@ void BRepOffsetAPI_ThruSections::Build(const Message_ProgressRange& /*theRange*/
       }
       TopoDS_Wire aWorkingSection = TopoDS::Wire(WorkingSections(IndFirstSec));
       myNbEdgesInSection += aWorkingSection.NbChildren();
+      // Index of each edge in the order the wire explorer walks the working section, negative
+      // for an edge that is not forward. An edge met twice keeps its first index
+      NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> aWorkingIndices;
       for (int ii = 1; ii <= myWires.Length(); ii++)
       {
+        aWorkingSection = TopoDS::Wire(WorkingSections(ii));
+        aWorkingIndices.Clear();
+        int aNbWorkingEdges = 0;
+        for (BRepTools_WireExplorer wexp(aWorkingSection); wexp.More(); wexp.Next())
+        {
+          ++aNbWorkingEdges;
+          aWorkingIndices.TryBind(
+            wexp.Current(),
+            wexp.Current().Orientation() == TopAbs_FORWARD ? aNbWorkingEdges : -aNbWorkingEdges);
+        }
         TopoDS_Iterator itw(myWires(ii));
         for (; itw.More(); itw.Next())
         {
@@ -453,43 +461,39 @@ void BRepOffsetAPI_ThruSections::Build(const Message_ProgressRange& /*theRange*/
           int                aSign  = 1;
           TopoDS_Vertex      Vfirst, Vlast;
           TopExp::Vertices(anEdge, Vfirst, Vlast);
-          const NCollection_List<TopoDS_Shape>& aNewEdges = Georges.GeneratedShapes(anEdge);
-          NCollection_List<int>                 IList;
-          aWorkingSection                                     = TopoDS::Wire(WorkingSections(ii));
+          const NCollection_List<TopoDS_Shape>&    aNewEdges = Georges.GeneratedShapes(anEdge);
+          NCollection_List<int>                    IList;
           int                                      NbNewEdges = aNewEdges.Extent();
           NCollection_List<TopoDS_Shape>::Iterator itl(aNewEdges);
           for (int kk = 1; itl.More(); itl.Next(), kk++)
           {
-            const TopoDS_Edge&     aNewEdge = TopoDS::Edge(itl.Value());
-            int                    inde     = 1;
-            BRepTools_WireExplorer wexp(aWorkingSection);
-            for (; wexp.More(); wexp.Next(), inde++)
+            const TopoDS_Edge& aNewEdge = TopoDS::Edge(itl.Value());
+            // A piece that isn't in the working section gets the index past its last edge, and
+            // keeps the sign of the piece before it
+            int aNewEdgeIndex = aNbWorkingEdges + 1;
+            if (const int* anIndex = aWorkingIndices.Seek(aNewEdge))
             {
-              const TopoDS_Shape& aWorkingEdge = wexp.Current();
-              if (aWorkingEdge.IsSame(aNewEdge))
-              {
-                aSign = (aWorkingEdge.Orientation() == TopAbs_FORWARD) ? 1 : -1;
-                break;
-              }
+              aNewEdgeIndex = std::abs(*anIndex);
+              aSign         = *anIndex > 0 ? 1 : -1;
             }
-            IList.Append(inde);
+            IList.Append(aNewEdgeIndex);
             if (kk == 1 || kk == NbNewEdges)
             {
               // For each sub-vertex of each section
               // we save its index of new edge
               TopoDS_Vertex NewVfirst, NewVlast;
               TopExp::Vertices(aNewEdge, NewVfirst, NewVlast);
-              if (NewVfirst.IsSame(Vfirst) && !myVertexIndex.IsBound(Vfirst))
+              if (NewVfirst.IsSame(Vfirst))
               {
-                myVertexIndex.Bind(Vfirst, aSign * inde);
+                myVertexIndex.TryBind(Vfirst, aSign * aNewEdgeIndex);
               }
-              if (NewVlast.IsSame(Vlast) && !myVertexIndex.IsBound(Vlast))
+              if (NewVlast.IsSame(Vlast))
               {
-                myVertexIndex.Bind(Vlast, aSign * (-inde));
+                myVertexIndex.TryBind(Vlast, aSign * (-aNewEdgeIndex));
               }
             }
           }
-          myEdgeNewIndices.Bind(anEdge, IList);
+          myEdgeNewIndices.Bind(anEdge, std::move(IList));
         }
       }
     }
@@ -514,17 +518,11 @@ void BRepOffsetAPI_ThruSections::Build(const Message_ProgressRange& /*theRange*/
         anEdge = TopoDS::Edge(Explo.Current());
         NCollection_List<int> IList;
         IList.Append(inde);
-        myEdgeNewIndices.Bind(anEdge, IList);
+        myEdgeNewIndices.Bind(anEdge, std::move(IList));
         TopoDS_Vertex V1, V2;
         TopExp::Vertices(anEdge, V1, V2);
-        if (!myVertexIndex.IsBound(V1))
-        {
-          myVertexIndex.Bind(V1, inde);
-        }
-        if (!myVertexIndex.IsBound(V2))
-        {
-          myVertexIndex.Bind(V2, -inde);
-        }
+        myVertexIndex.TryBind(V1, inde);
+        myVertexIndex.TryBind(V2, -inde);
       }
       inde--;
       if (inde > myNbEdgesInSection)
