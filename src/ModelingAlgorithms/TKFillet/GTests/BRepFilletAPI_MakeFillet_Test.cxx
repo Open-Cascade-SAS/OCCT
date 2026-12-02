@@ -914,3 +914,79 @@ TEST(BRepFilletAPI_MakeFilletTest, CollapsedFreeBoundarySectionSharesEndpoint)
     EXPECT_NEAR(aProperties.Mass(), 803799.0, 803799.0 * 1.e-4) << aShift;
   }
 }
+
+namespace
+{
+// A shape of the input is deleted when it is not in the result and was not modified.
+void checkIsDeleted(BRepFilletAPI_MakeFillet& theBuilder,
+                    const TopoDS_Shape&       theInput,
+                    int&                      theEdgesInResult,
+                    int&                      theVerticesInResult)
+{
+  theEdgesInResult                = 0;
+  theVerticesInResult             = 0;
+  const TopAbs_ShapeEnum aTypes[] = {TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX};
+  for (const TopAbs_ShapeEnum aType : aTypes)
+  {
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aResultShapes, anInputShapes;
+    TopExp::MapShapes(theBuilder.Shape(), aType, aResultShapes);
+    TopExp::MapShapes(theInput, aType, anInputShapes);
+    for (int anIndex = 1; anIndex <= anInputShapes.Extent(); ++anIndex)
+    {
+      const TopoDS_Shape& aShape     = anInputShapes(anIndex);
+      const bool          isInResult = aResultShapes.Contains(aShape);
+      const bool          isModified = !theBuilder.Modified(aShape).IsEmpty();
+      EXPECT_EQ(theBuilder.IsDeleted(aShape), !isInResult && !isModified)
+        << "shape type " << aType << ", index " << anIndex;
+      theEdgesInResult += (aType == TopAbs_EDGE && isInResult) ? 1 : 0;
+      theVerticesInResult += (aType == TopAbs_VERTEX && isInResult) ? 1 : 0;
+    }
+  }
+}
+} // namespace
+
+TEST(BRepFilletAPI_MakeFilletTest, IsDeleted_OneEdge_SurvivingEdgesAndVerticesAreNotDeleted)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(20.0, 20.0, 20.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+  const TopoDS_Edge anEdge = TopoDS::Edge(anExp.Current());
+
+  BRepFilletAPI_MakeFillet aBuilder(aBox);
+  aBuilder.Add(2.0, anEdge);
+  aBuilder.Build();
+  ASSERT_TRUE(aBuilder.IsDone());
+
+  int anEdgesInResult   = 0;
+  int aVerticesInResult = 0;
+  checkIsDeleted(aBuilder, aBox, anEdgesInResult, aVerticesInResult);
+  // 7 of the 12 edges and 6 of the 8 vertices of the box are in the result as they were
+  EXPECT_EQ(anEdgesInResult, 7);
+  EXPECT_EQ(aVerticesInResult, 6);
+
+  // the edge is gone although the face it generated is in the result
+  EXPECT_TRUE(aBuilder.IsDeleted(anEdge));
+  EXPECT_FALSE(aBuilder.Generated(anEdge).IsEmpty());
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, IsDeleted_EveryEdge_MatchesResultAndModified)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(20.0, 20.0, 20.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  BRepFilletAPI_MakeFillet aBuilder(aBox);
+  for (TopExp_Explorer anExp(aBox, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    aBuilder.Add(2.0, TopoDS::Edge(anExp.Current()));
+  }
+  aBuilder.Build();
+  ASSERT_TRUE(aBuilder.IsDone());
+
+  int anEdgesInResult   = 0;
+  int aVerticesInResult = 0;
+  checkIsDeleted(aBuilder, aBox, anEdgesInResult, aVerticesInResult);
+}
