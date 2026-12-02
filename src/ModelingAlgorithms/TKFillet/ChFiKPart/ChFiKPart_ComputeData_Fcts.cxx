@@ -40,24 +40,24 @@
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomAdaptor_Surface.hxx>
 
+#include <algorithm>
+#include <cmath>
+
 //=================================================================================================
 
-double ChFiKPart_InPeriod(const double U, const double UFirst, const double ULast, const double Eps)
+double ChFiKPart_InPeriod(double theU,
+                          double theFirst,
+                          double theLast,
+                          double thePeriod,
+                          double theTolerance,
+                          bool   theSnapToFace)
 {
-  double u = U, period = ULast - UFirst;
-  while (Eps < (UFirst - u))
+  if (theU >= theFirst - theTolerance && theU <= theLast + theTolerance)
   {
-    u += period;
+    return theSnapToFace ? std::clamp(theU, theFirst, theLast) : theU;
   }
-  while (Eps > (ULast - u))
-  {
-    u -= period;
-  }
-  if (u < UFirst)
-  {
-    u = UFirst;
-  }
-  return u;
+  const double aTurns = std::ceil((theFirst - theU) / thePeriod);
+  return std::fma(aTurns, thePeriod, theU);
 }
 
 //=======================================================================

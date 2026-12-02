@@ -312,18 +312,7 @@ bool ChFiKPart_MakeChamfer(TopOpeBRepDS_DataStructure&         DStr,
   {
     careaboutsens = true;
   }
-  if (u >= fu - tol && u < fu)
-  {
-    u = fu;
-  }
-  if (u <= lu + tol && u > lu)
-  {
-    u = lu;
-  }
-  if (u < fu || u > lu)
-  {
-    u = ChFiKPart_InPeriod(u, fu, fu + 2 * M_PI, tol);
-  }
+  u = ChFiKPart_InPeriod(u, fu, lu, 2 * M_PI, tol, true);
 
   ElSLib::D1(u, v, Cyl, Pt, deru, derv);
   gp_Dir   norcyl = deru.Crossed(derv);
@@ -472,11 +461,7 @@ bool ChFiKPart_MakeChamfer(TopOpeBRepDS_DataStructure&         DStr,
   // construction of chamfer
   double UOnCyl, VOnCyl, UOnPln, VOnPln;
   ElSLib::Parameters(Cyl, POnCyl, UOnCyl, VOnCyl);
-  constexpr double tesp = Precision::Confusion();
-  if (UOnCyl < fu - tesp || UOnCyl > lu + tesp)
-  {
-    UOnCyl = ElCLib::InPeriod(UOnCyl, fu, fu + 2 * M_PI);
-  }
+  UOnCyl = ChFiKPart_InPeriod(UOnCyl, fu, lu, 2 * M_PI, Precision::Confusion());
   POnCyl = ElSLib::CylinderValue(UOnCyl, VOnCyl, AxCyl, Cyl.Radius());
   ElSLib::Parameters(Pln, POnPln, UOnPln, VOnPln);
   POnPln = ElSLib::PlaneValue(UOnPln, VOnPln, AxPln);
