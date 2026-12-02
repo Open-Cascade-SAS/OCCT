@@ -281,7 +281,11 @@ public:
   //! <F>.
   Standard_EXPORT const NCollection_List<TopoDS_Shape>& Modified(const TopoDS_Shape& F) override;
 
-  Standard_EXPORT bool IsDeleted(const TopoDS_Shape& F) override;
+  //! Returns true if <theShape> is not a sub-shape of the result and Modified() gives nothing for
+  //! it.
+  //! @param[in] theShape a sub-shape of the initial shape
+  //! @return true if the shape is deleted
+  Standard_EXPORT bool IsDeleted(const TopoDS_Shape& theShape) override;
 
   Standard_EXPORT void Simulate(const int IC) override;
 

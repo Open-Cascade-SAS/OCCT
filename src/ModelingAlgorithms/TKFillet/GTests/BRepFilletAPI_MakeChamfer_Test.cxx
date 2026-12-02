@@ -11,6 +11,9 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <TopoDS_Compound.hxx>
+#include <BRep_Builder.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -72,6 +75,36 @@ TopoDS_Edge findDisjointEdge(const TopoDS_Shape& theShape, const TopoDS_Edge& th
     }
   }
   return TopoDS_Edge();
+}
+
+//==================================================================================================
+
+// A shape of the input is deleted when it is not in the result and was not modified.
+void checkIsDeleted(BRepFilletAPI_MakeChamfer& theBuilder,
+                    const TopoDS_Shape&        theInput,
+                    int&                       theEdgesInResult,
+                    int&                       theVerticesInResult)
+{
+  theEdgesInResult    = 0;
+  theVerticesInResult = 0;
+  const TopAbs_ShapeEnum aTypes[] =
+    {TopAbs_SOLID, TopAbs_SHELL, TopAbs_FACE, TopAbs_WIRE, TopAbs_EDGE, TopAbs_VERTEX};
+  for (const TopAbs_ShapeEnum aType : aTypes)
+  {
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aResultShapes, anInputShapes;
+    TopExp::MapShapes(theBuilder.Shape(), aType, aResultShapes);
+    TopExp::MapShapes(theInput, aType, anInputShapes);
+    for (int anIndex = 1; anIndex <= anInputShapes.Extent(); ++anIndex)
+    {
+      const TopoDS_Shape& aShape     = anInputShapes(anIndex);
+      const bool          isInResult = aResultShapes.Contains(aShape);
+      const bool          isModified = !theBuilder.Modified(aShape).IsEmpty();
+      EXPECT_EQ(theBuilder.IsDeleted(aShape), !isInResult && !isModified)
+        << "shape type " << aType << ", index " << anIndex;
+      theEdgesInResult += (aType == TopAbs_EDGE && isInResult) ? 1 : 0;
+      theVerticesInResult += (aType == TopAbs_VERTEX && isInResult) ? 1 : 0;
+    }
+  }
 }
 
 } // namespace
@@ -263,6 +296,122 @@ TEST(BRepFilletAPI_MakeChamferTest, Sect_EdgeAddedNeverRun_ReturnsNull)
   ASSERT_EQ(aChamfer.NbContours(), 1);
 
   EXPECT_TRUE(aChamfer.Sect(1, 1).IsNull());
+}
+
+//==================================================================================================
+
+TEST(BRepFilletAPI_MakeChamferTest, IsDeleted_OneEdge_SurvivingEdgesAndVerticesAreNotDeleted)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(20.0, 20.0, 20.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+  const TopoDS_Edge anEdge = TopoDS::Edge(anExp.Current());
+
+  BRepFilletAPI_MakeChamfer aBuilder(aBox);
+  aBuilder.Add(2.0, anEdge);
+  aBuilder.Build();
+  ASSERT_TRUE(aBuilder.IsDone());
+
+  int anEdgesInResult   = 0;
+  int aVerticesInResult = 0;
+  checkIsDeleted(aBuilder, aBox, anEdgesInResult, aVerticesInResult);
+  // 7 of the 12 edges and 6 of the 8 vertices of the box are in the result as they were
+  EXPECT_EQ(anEdgesInResult, 7);
+  EXPECT_EQ(aVerticesInResult, 6);
+
+  // the edge is gone although the face it generated is in the result
+  EXPECT_TRUE(aBuilder.IsDeleted(anEdge));
+  EXPECT_FALSE(aBuilder.Generated(anEdge).IsEmpty());
+}
+
+//==================================================================================================
+
+TEST(BRepFilletAPI_MakeChamferTest, IsDeleted_EveryEdge_MatchesResultAndModified)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(20.0, 20.0, 20.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  BRepFilletAPI_MakeChamfer aBuilder(aBox);
+  for (TopExp_Explorer anExp(aBox, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    aBuilder.Add(2.0, TopoDS::Edge(anExp.Current()));
+  }
+  aBuilder.Build();
+  ASSERT_TRUE(aBuilder.IsDone());
+
+  int anEdgesInResult   = 0;
+  int aVerticesInResult = 0;
+  checkIsDeleted(aBuilder, aBox, anEdgesInResult, aVerticesInResult);
+}
+
+//==================================================================================================
+
+// Some edges of the notch are left flagged as split with no parts when they are blended.
+TEST(BRepFilletAPI_MakeChamferTest, IsDeleted_NotchedBox_BlendedEdgeIsDeleted)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(20.0, 20.0, 20.0);
+  BRepPrimAPI_MakeBox aCornerMaker(gp_Pnt(10.0, 10.0, 10.0), 10.0, 10.0, 10.0);
+  BRepAlgoAPI_Cut     aCut(aBoxMaker.Shape(), aCornerMaker.Shape());
+  ASSERT_TRUE(aCut.IsDone());
+  const TopoDS_Shape& aNotchedBox = aCut.Shape();
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> anEdges;
+  TopExp::MapShapes(aNotchedBox, TopAbs_EDGE, anEdges);
+  ASSERT_EQ(anEdges.Extent(), 21);
+  for (int anIndex = 1; anIndex <= anEdges.Extent(); ++anIndex)
+  {
+    SCOPED_TRACE(testing::Message() << "blended edge " << anIndex);
+    const TopoDS_Edge anEdge = TopoDS::Edge(anEdges(anIndex));
+
+    BRepFilletAPI_MakeChamfer aBuilder(aNotchedBox);
+    aBuilder.Add(2.0, anEdge);
+    aBuilder.Build();
+    ASSERT_TRUE(aBuilder.IsDone());
+
+    EXPECT_TRUE(aBuilder.IsDeleted(anEdge));
+    int anEdgesInResult   = 0;
+    int aVerticesInResult = 0;
+    checkIsDeleted(aBuilder, aNotchedBox, anEdgesInResult, aVerticesInResult);
+  }
+}
+
+//==================================================================================================
+
+TEST(BRepFilletAPI_MakeChamferTest, IsDeleted_CompoundInput_UntouchedSolidIsNotDeleted)
+{
+  BRepPrimAPI_MakeBox aBoxMaker1(20.0, 20.0, 20.0);
+  BRepPrimAPI_MakeBox aBoxMaker2(gp_Pnt(40.0, 0.0, 0.0), 20.0, 20.0, 20.0);
+  const TopoDS_Shape& aBox1 = aBoxMaker1.Shape();
+  const TopoDS_Shape& aBox2 = aBoxMaker2.Shape();
+
+  BRep_Builder    aCompoundBuilder;
+  TopoDS_Compound aCompound;
+  aCompoundBuilder.MakeCompound(aCompound);
+  aCompoundBuilder.Add(aCompound, aBox1);
+  aCompoundBuilder.Add(aCompound, aBox2);
+
+  TopExp_Explorer anExp(aBox1, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+
+  BRepFilletAPI_MakeChamfer aBuilder(aCompound);
+  aBuilder.Add(2.0, TopoDS::Edge(anExp.Current()));
+  aBuilder.Build();
+  ASSERT_TRUE(aBuilder.IsDone());
+
+  const TopAbs_ShapeEnum aTypes[] = {TopAbs_SOLID, TopAbs_SHELL, TopAbs_WIRE};
+  for (const TopAbs_ShapeEnum aType : aTypes)
+  {
+    TopExp_Explorer anOtherExp(aBox2, aType);
+    ASSERT_TRUE(anOtherExp.More());
+    EXPECT_FALSE(aBuilder.IsDeleted(anOtherExp.Current())) << "shape type " << aType;
+  }
+  int anEdgesInResult   = 0;
+  int aVerticesInResult = 0;
+  checkIsDeleted(aBuilder, aCompound, anEdgesInResult, aVerticesInResult);
 }
 
 // Chamfer every edge of a flat 50x50x10 slab with distance 5. The top and
