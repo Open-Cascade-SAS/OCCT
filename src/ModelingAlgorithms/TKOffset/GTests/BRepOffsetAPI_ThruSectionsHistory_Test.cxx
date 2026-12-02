@@ -12,14 +12,19 @@
 // commercial license or contractual agreement.
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <NCollection_List.hxx>
 #include <TopAbs_ShapeEnum.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp.hxx>
 #include <gp_Ax2.hxx>
@@ -28,6 +33,8 @@
 #include <gp_Pnt.hxx>
 
 #include <gtest/gtest.h>
+
+#include <cmath>
 
 namespace
 {
@@ -44,6 +51,28 @@ TopoDS_Wire makeCapsuleWire(const double theX)
   aWire.Add(BRepBuilderAPI_MakeEdge(aRight, 1.5 * M_PI, 2.5 * M_PI).Edge());
   aWire.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(theX + 10.0, 5.0, 0.0), gp_Pnt(theX, 5.0, 0.0)).Edge());
   return aWire.Wire();
+}
+
+//==================================================================================================
+
+TopoDS_Wire makeRegularPolygon(const int theNbSides, const double theRadius, const double theZ)
+{
+  BRepBuilderAPI_MakePolygon aPolygon;
+  for (int i = 0; i < theNbSides; ++i)
+  {
+    const double anAngle = 2.0 * M_PI * i / theNbSides + M_PI / 4.0;
+    aPolygon.Add(gp_Pnt(theRadius * std::cos(anAngle), theRadius * std::sin(anAngle), theZ));
+  }
+  aPolygon.Close();
+  return aPolygon.Wire();
+}
+
+//==================================================================================================
+
+double distance(const TopoDS_Shape& theShape1, const TopoDS_Shape& theShape2)
+{
+  BRepExtrema_DistShapeShape aDist(theShape1, theShape2);
+  return aDist.IsDone() ? aDist.Value() : -1.0;
 }
 } // namespace
 
@@ -74,5 +103,49 @@ TEST(BRepOffsetAPI_ThruSectionsTest, RepeatedClosedSectionPreservesGeneratedFace
       ASSERT_FALSE(aFace.IsNull());
       EXPECT_EQ(aFace.ShapeType(), TopAbs_FACE);
     }
+  }
+}
+
+// The square's edges are split in two to match the octagon, so each of them generates two faces.
+// Those faces and the edges generated from the square's corners must start on the square where
+// the edge or the corner is
+TEST(BRepOffsetAPI_ThruSectionsTest, SplitSectionEdgesGenerateTheirOwnFaces)
+{
+  const TopoDS_Wire aSquare   = makeRegularPolygon(4, 10.0, 0.0);
+  const TopoDS_Wire anOctagon = makeRegularPolygon(8, 10.0, 10.0);
+
+  BRepOffsetAPI_ThruSections aLoft(false, true);
+  aLoft.AddWire(aSquare);
+  aLoft.AddWire(anOctagon);
+  aLoft.Build();
+
+  ASSERT_TRUE(aLoft.IsDone());
+  EXPECT_TRUE(BRepCheck_Analyzer(aLoft.Shape()).IsValid());
+  for (TopExp_Explorer anExp(aSquare, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const NCollection_List<TopoDS_Shape>& aFaces = aLoft.Generated(anExp.Current());
+    ASSERT_EQ(aFaces.Extent(), 2);
+    for (const TopoDS_Shape& aFace : aFaces)
+    {
+      ASSERT_EQ(aFace.ShapeType(), TopAbs_FACE);
+      int aNbOnEdge = 0;
+      for (TopExp_Explorer aFaceEdges(aFace, TopAbs_EDGE); aFaceEdges.More(); aFaceEdges.Next())
+      {
+        TopoDS_Vertex aFirst, aLast;
+        TopExp::Vertices(TopoDS::Edge(aFaceEdges.Current()), aFirst, aLast);
+        if (distance(aFirst, anExp.Current()) < 1.e-7 && distance(aLast, anExp.Current()) < 1.e-7)
+        {
+          ++aNbOnEdge;
+        }
+      }
+      EXPECT_EQ(aNbOnEdge, 1);
+    }
+  }
+  for (TopExp_Explorer anExp(aSquare, TopAbs_VERTEX); anExp.More(); anExp.Next())
+  {
+    const NCollection_List<TopoDS_Shape>& anEdges = aLoft.Generated(anExp.Current());
+    ASSERT_EQ(anEdges.Extent(), 1);
+    ASSERT_EQ(anEdges.First().ShapeType(), TopAbs_EDGE);
+    EXPECT_LT(distance(anEdges.First(), anExp.Current()), 1.e-7);
   }
 }
