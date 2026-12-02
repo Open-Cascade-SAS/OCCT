@@ -28,6 +28,7 @@
 #include <BRepBlend_Line.hxx>
 #include <BRepLib_MakeFace.hxx>
 #include <BRepLProp_SLProps.hxx>
+#include <BRep_Tool.hxx>
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRepTopAdaptor_TopolTool.hxx>
@@ -868,10 +869,10 @@ bool ChFi3d_Builder::StripeOrientations(const occ::handle<ChFiDS_Spine>& Spine,
   }
   Of1 = ff1.Orientation();
   ff1.Orientation(TopAbs_FORWARD);
-  Sb1.Initialize(ff1);
+  InitRestrictedSurface(Sb1, ff1);
   Of2 = ff2.Orientation();
   ff2.Orientation(TopAbs_FORWARD);
-  Sb2.Initialize(ff2);
+  InitRestrictedSurface(Sb2, ff2);
 
   ChoixConge = ChFi3d::ConcaveSide(Sb1, Sb2, Spine->Edges(1), Or1, Or2);
   Or1        = TopAbs::Compose(Or1, Of1);
@@ -909,8 +910,31 @@ void ChFi3d_Builder::ConexFaces(const occ::handle<ChFiDS_Spine>&  Spine,
     ff2                 = TmpFace;
   }
 
-  Sb1.Initialize(ff1);
-  Sb2.Initialize(ff2);
+  InitRestrictedSurface(Sb1, ff1);
+  InitRestrictedSurface(Sb2, ff2);
+}
+
+//=================================================================================================
+
+void ChFi3d_Builder::InitRestrictedSurface(BRepAdaptor_Surface& theSurface,
+                                           const TopoDS_Face&   theFace) const
+{
+  if (theFace.IsNull() || BRep_Tool::Surface(theFace).IsNull())
+  {
+    theSurface.Initialize(theFace);
+    return;
+  }
+
+  // The bounds come from the pcurves of the boundary, which the fillet does not change,
+  // and do not depend on the orientation of the face.
+  const std::array<double, 4>* aBounds = myFaceUVBounds.Seek(theFace);
+  if (aBounds == nullptr)
+  {
+    std::array<double, 4> aNewBounds;
+    BRepTools::UVBounds(theFace, aNewBounds[0], aNewBounds[1], aNewBounds[2], aNewBounds[3]);
+    aBounds = myFaceUVBounds.Bound(theFace, aNewBounds);
+  }
+  theSurface.Initialize(theFace, (*aBounds)[0], (*aBounds)[1], (*aBounds)[2], (*aBounds)[3]);
 }
 
 //=======================================================================

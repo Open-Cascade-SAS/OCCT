@@ -2278,15 +2278,15 @@ void ChFi3d_ChBuilder::ConexFaces(const occ::handle<ChFiDS_Spine>& Spine,
   //  ChFi3d_Builder::StripeOrientations is private
   SearchCommonFaces(myEFMap, Spine->Edges(1), ff1, ff2);
   ff1.Orientation(TopAbs_FORWARD);
-  Sb1.Initialize(ff1);
+  InitRestrictedSurface(Sb1, ff1);
   ff2.Orientation(TopAbs_FORWARD);
-  Sb2.Initialize(ff2);
+  InitRestrictedSurface(Sb2, ff2);
   RC = ChFi3d::ConcaveSide(Sb1, Sb2, Spine->Edges(1), tmp1, tmp2);
 
   // calculate the connected faces
   SearchCommonFaces(myEFMap, Spine->Edges(IEdge), f1, f2);
-  Sb1.Initialize(f1);
-  Sb2.Initialize(f2);
+  InitRestrictedSurface(Sb1, f1);
+  InitRestrictedSurface(Sb2, f2);
   Choix = ChFi3d::ConcaveSide(Sb1, Sb2, Spine->Edges(IEdge), tmp1, tmp2);
 
   if (RC % 2 != Choix % 2)

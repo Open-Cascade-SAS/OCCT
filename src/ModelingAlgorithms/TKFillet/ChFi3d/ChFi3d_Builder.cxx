@@ -732,6 +732,7 @@ void ChFi3d_Builder::PerformFilletOnVertex(const int Index)
 void ChFi3d_Builder::Reset()
 {
   done = false;
+  myFaceUVBounds.Clear();
   myVDataMap.Clear();
   myRegul.Clear();
   myEVIMap.Clear();

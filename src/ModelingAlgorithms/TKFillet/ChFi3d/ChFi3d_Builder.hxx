@@ -36,6 +36,8 @@
 #include <TopAbs_Orientation.hxx>
 #include <TopAbs_State.hxx>
 
+#include <array>
+
 class TopOpeBRepDS_HDataStructure;
 class TopOpeBRepBuild_HBuilder;
 class TopoDS_Edge;
@@ -598,6 +600,11 @@ protected:
                                           TopAbs_Orientation&              Or2,
                                           int&                             ChoixConge) const;
 
+  //! Initializes theSurface on theFace of the input shape, restricted to the UV bounds of
+  //! its boundary. The bounds are computed once per face and kept until Reset().
+  Standard_EXPORT void InitRestrictedSurface(BRepAdaptor_Surface& theSurface,
+                                             const TopoDS_Face&   theFace) const;
+
   //! Calculates a Line of contact face/face.
   Standard_EXPORT bool ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                    const occ::handle<ChFiDS_ElSpine>&      Guide,
@@ -764,10 +771,18 @@ protected:
   bool                                                                              done;
   bool                                                                              hasresult;
 
+  mutable NCollection_DataMap<TopoDS_Shape, std::array<double, 4>, TopTools_ShapeMapHasher>
+    myFaceUVBounds;
+
 private:
   Standard_EXPORT bool FaceTangency(const TopoDS_Edge&   E0,
                                     const TopoDS_Edge&   E1,
                                     const TopoDS_Vertex& V) const;
+
+  //! Tests whether the faces of E are tangent at V within the angle theAngTol.
+  Standard_EXPORT bool TangentOnVertex(const TopoDS_Vertex& V,
+                                       const TopoDS_Edge&   E,
+                                       const double         theAngTol) const;
 
   Standard_EXPORT void PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>&     ES,
                                                  occ::handle<ChFiDS_Stripe>&            St,
