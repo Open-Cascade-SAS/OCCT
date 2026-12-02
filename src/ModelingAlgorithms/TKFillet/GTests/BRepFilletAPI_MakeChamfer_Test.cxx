@@ -34,6 +34,7 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRep_Tool.hxx>
 #include <gp_Ax2.hxx>
@@ -458,6 +459,77 @@ TEST(BRepFilletAPI_MakeChamferTest, ChamferStraightEdgeOnShiftedCylinder)
 
   BRepFilletAPI_MakeChamfer aChamfer(aShape);
   aChamfer.Add(1.0, anEdge);
+  aChamfer.Build();
+  ASSERT_TRUE(aChamfer.IsDone());
+  const TopoDS_Shape& aResult = aChamfer.Shape();
+  EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aSolids;
+  TopExp::MapShapes(aResult, TopAbs_SOLID, aSolids);
+  EXPECT_EQ(aSolids.Extent(), 1);
+  BOPAlgo_ArgumentAnalyzer aCheck;
+  aCheck.SetShape1(aResult);
+  aCheck.SelfInterMode()      = true;
+  aCheck.CurveOnSurfaceMode() = true;
+  aCheck.Perform();
+  EXPECT_FALSE(aCheck.HasErrors());
+  EXPECT_FALSE(aCheck.HasFaulty());
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, ChamferCircularEdgeOnShiftedCone)
+{
+  const TopoDS_Shape aCone = BRepPrimAPI_MakeCone(6.0, 4.8, 20.0).Shape();
+  TopoDS_Face        aSupport;
+  for (TopExp_Explorer anIt(aCone, TopAbs_FACE); anIt.More(); anIt.Next())
+  {
+    const auto& aFace = TopoDS::Face(anIt.Current());
+    if (BRepAdaptor_Surface(aFace).GetType() == GeomAbs_Cone)
+    {
+      aSupport = aFace;
+      break;
+    }
+  }
+  ASSERT_FALSE(aSupport.IsNull());
+
+  const gp_Vec2d                                                aShift(10 * (2 * M_PI), 0.0);
+  BRep_Builder                                                  aBuilder;
+  TopoDS_Edge                                                   aRim;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aBoundaries;
+  TopExp::MapShapes(aSupport, TopAbs_EDGE, aBoundaries);
+  for (const TopoDS_Shape& aBoundary : aBoundaries)
+  {
+    const auto aForward = TopoDS::Edge(aBoundary.Oriented(TopAbs_FORWARD));
+    double     aFirst, aLast;
+    const auto aCurve = BRep_Tool::CurveOnSurface(aForward, aSupport, aFirst, aLast);
+    ASSERT_FALSE(aCurve.IsNull());
+    const auto aShifted = occ::down_cast<Geom2d_Curve>(aCurve->Translated(aShift));
+    if (BRep_Tool::IsClosed(aForward, aSupport))
+    {
+      const auto aReverse = TopoDS::Edge(aForward.Reversed());
+      const auto aSeam    = BRep_Tool::CurveOnSurface(aReverse, aSupport, aFirst, aLast);
+      ASSERT_FALSE(aSeam.IsNull());
+      const auto aShiftedSeam = occ::down_cast<Geom2d_Curve>(aSeam->Translated(aShift));
+      aBuilder.UpdateEdge(aForward,
+                          aShifted,
+                          aShiftedSeam,
+                          aSupport,
+                          BRep_Tool::Tolerance(aForward));
+    }
+    else
+    {
+      aBuilder.UpdateEdge(aForward, aShifted, aSupport, BRep_Tool::Tolerance(aForward));
+      const BRepAdaptor_Curve aBoundaryCurve(TopoDS::Edge(aBoundary));
+      if (aBoundaryCurve.GetType() == GeomAbs_Circle
+          && std::abs(aBoundaryCurve.Circle().Location().Z()) <= Precision::Confusion())
+      {
+        aRim = TopoDS::Edge(aBoundary);
+      }
+    }
+  }
+  ASSERT_FALSE(aRim.IsNull());
+  ASSERT_TRUE(BRepCheck_Analyzer(aCone).IsValid());
+
+  BRepFilletAPI_MakeChamfer aChamfer(aCone);
+  aChamfer.Add(0.6, aRim);
   aChamfer.Build();
   ASSERT_TRUE(aChamfer.IsDone());
   const TopoDS_Shape& aResult = aChamfer.Shape();
