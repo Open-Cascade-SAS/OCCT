@@ -41,6 +41,8 @@
 #include <Precision.hxx>
 #include <NCollection_Array1.hxx>
 
+#include <cmath>
+
 //=================================================================================================
 
 class Approx_SameParameter_Evaluator : public AdvApprox_EvaluatorFunction
@@ -187,7 +189,14 @@ static double ComputeTolReached(const occ::handle<Adaptor3d_Curve>& c3d,
       d2 = Precision::Infinite();
       break;
     }
-    d2 = std::max(d2, Pc3d.SquareDistance(Pcons));
+    const double aSqDist = Pc3d.SquareDistance(Pcons);
+    // std::max skips a NaN, so a sample that cannot be evaluated is treated like an infinite one.
+    if (!std::isfinite(aSqDist))
+    {
+      d2 = Precision::Infinite();
+      break;
+    }
+    d2 = std::max(d2, aSqDist);
   }
 
   const double aMult      = 1. + 0.05; //
