@@ -40,6 +40,7 @@
 #include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Dir2d.hxx>
@@ -1457,4 +1458,169 @@ TEST(BRepGPropTest, PeriodicBSplineSurface_ShiftedURange_SplitsAtKnotImages)
                 2.0 / 3.0 * aSectionArea * aHeight,
                 1.0e-10 * aSectionArea * aHeight);
   }
+}
+
+namespace
+{
+// Frame tilted against the world axes, so that the products of inertia are not zero.
+gp_Ax3 tiltedFrame()
+{
+  return gp_Ax3(gp_Pnt(1.0, 2.0, 3.0), gp_Dir(1.0, 2.0, 2.0), gp_Dir(2.0, 1.0, -2.0));
+}
+
+// Checks mass, centre and the matrix of inertia about the centre against a body whose principal
+// moments are theMoments along the X, Y and main directions of theFrame.
+void expectPropsInFrame(const GProp_GProps& theProps,
+                        const double        theMass,
+                        const gp_Ax3&       theFrame,
+                        const gp_XYZ&       theLocalCentre,
+                        const gp_XYZ&       theMoments,
+                        const double        theRelTolerance)
+{
+  const gp_XYZ aX      = theFrame.XDirection().XYZ();
+  const gp_XYZ aY      = theFrame.YDirection().XYZ();
+  const gp_XYZ aZ      = theFrame.Direction().XYZ();
+  const gp_XYZ aCentre = theFrame.Location().XYZ() + aX * theLocalCentre.X()
+                         + aY * theLocalCentre.Y() + aZ * theLocalCentre.Z();
+  const gp_Mat aRotation(aX, aY, aZ);
+  const gp_Mat aMoments(gp_XYZ(theMoments.X(), 0.0, 0.0),
+                        gp_XYZ(0.0, theMoments.Y(), 0.0),
+                        gp_XYZ(0.0, 0.0, theMoments.Z()));
+  const gp_Mat anExpected = aRotation * aMoments * aRotation.Transposed();
+
+  EXPECT_NEAR(theProps.Mass(), theMass, theMass * theRelTolerance);
+  const double aLength = std::sqrt(theMass);
+  EXPECT_NEAR(theProps.CentreOfMass().X(), aCentre.X(), aLength * theRelTolerance);
+  EXPECT_NEAR(theProps.CentreOfMass().Y(), aCentre.Y(), aLength * theRelTolerance);
+  EXPECT_NEAR(theProps.CentreOfMass().Z(), aCentre.Z(), aLength * theRelTolerance);
+
+  const double aScale   = theMoments.Modulus();
+  const gp_Mat anActual = theProps.MatrixOfInertia();
+  for (int aRow = 1; aRow <= 3; ++aRow)
+  {
+    for (int aColumn = 1; aColumn <= 3; ++aColumn)
+    {
+      EXPECT_NEAR(anActual.Value(aRow, aColumn),
+                  anExpected.Value(aRow, aColumn),
+                  aScale * theRelTolerance)
+        << "row " << aRow << ", column " << aColumn;
+    }
+  }
+}
+} // namespace
+
+// Two edges of a rectangle run along U and one lies on the lower U bound, so three of its four
+// edges give integration strips of zero weight.
+TEST(BRepGPropTest, SurfaceProperties_TiltedRectangle_Inertia)
+{
+  const gp_Ax3            aFrame = tiltedFrame();
+  BRepBuilderAPI_MakeFace aFaceBuilder(gp_Pln(aFrame), 0.0, 3.0, 0.0, 4.0);
+  ASSERT_TRUE(aFaceBuilder.IsDone());
+
+  GProp_GProps aProps;
+  BRepGProp::SurfaceProperties(aFaceBuilder.Face(), aProps);
+  expectPropsInFrame(aProps, 12.0, aFrame, gp_XYZ(1.5, 2.0, 0.0), gp_XYZ(16.0, 9.0, 25.0), 1.0e-12);
+}
+
+TEST(BRepGPropTest, VolumeProperties_TiltedBox_Inertia)
+{
+  const gp_Ax3       aFrame = tiltedFrame();
+  const TopoDS_Shape aBox   = BRepPrimAPI_MakeBox(aFrame.Ax2(), 3.0, 4.0, 5.0).Shape();
+
+  GProp_GProps aVolume;
+  BRepGProp::VolumeProperties(aBox, aVolume);
+  expectPropsInFrame(aVolume,
+                     60.0,
+                     aFrame,
+                     gp_XYZ(1.5, 2.0, 2.5),
+                     gp_XYZ(205.0, 170.0, 125.0),
+                     1.0e-12);
+
+  // A face of area m adds m (s1^2 + s2^2) / 12 about its normal through the centre, and
+  // m (s^2 / 12 + d^2) about an axis in its plane, with s its side across that axis and d its
+  // distance from the centre.
+  GProp_GProps aSurface;
+  BRepGProp::SurfaceProperties(aBox, aSurface);
+  const double aXY = 12.0, aXZ = 15.0, aYZ = 20.0;
+  const double anIxx = 2.0 * aYZ * (16.0 + 25.0) / 12.0 + 2.0 * aXY * (16.0 / 12.0 + 25.0 / 4.0)
+                       + 2.0 * aXZ * (25.0 / 12.0 + 16.0 / 4.0);
+  const double anIyy = 2.0 * aXZ * (9.0 + 25.0) / 12.0 + 2.0 * aXY * (9.0 / 12.0 + 25.0 / 4.0)
+                       + 2.0 * aYZ * (25.0 / 12.0 + 9.0 / 4.0);
+  const double anIzz = 2.0 * aXY * (9.0 + 16.0) / 12.0 + 2.0 * aXZ * (9.0 / 12.0 + 16.0 / 4.0)
+                       + 2.0 * aYZ * (16.0 / 12.0 + 9.0 / 4.0);
+  expectPropsInFrame(aSurface,
+                     2.0 * (aXY + aXZ + aYZ),
+                     aFrame,
+                     gp_XYZ(1.5, 2.0, 2.5),
+                     gp_XYZ(anIxx, anIyy, anIzz),
+                     1.0e-12);
+}
+
+// The circles of a cylinder run along U and one side of its seam lies on the lower U bound.
+TEST(BRepGPropTest, TiltedCylinder_Inertia)
+{
+  const gp_Ax3       aFrame    = tiltedFrame();
+  const double       aRadius   = 2.0;
+  const double       aHeight   = 5.0;
+  const double       aR2       = aRadius * aRadius;
+  const double       aH2       = aHeight * aHeight;
+  const TopoDS_Shape aCylinder = BRepPrimAPI_MakeCylinder(aFrame.Ax2(), aRadius, aHeight).Shape();
+  const gp_XYZ       aLocalCentre(0.0, 0.0, 0.5 * aHeight);
+
+  GProp_GProps aVolume;
+  BRepGProp::VolumeProperties(aCylinder, aVolume);
+  const double aSolidMass = M_PI * aR2 * aHeight;
+  const double aSolidPerp = aSolidMass * (3.0 * aR2 + aH2) / 12.0;
+  expectPropsInFrame(aVolume,
+                     aSolidMass,
+                     aFrame,
+                     aLocalCentre,
+                     gp_XYZ(aSolidPerp, aSolidPerp, 0.5 * aSolidMass * aR2),
+                     1.0e-6);
+
+  GProp_GProps aSurface;
+  BRepGProp::SurfaceProperties(aCylinder, aSurface);
+  const double aSideMass = 2.0 * M_PI * aRadius * aHeight;
+  const double aCapMass  = M_PI * aR2;
+  const double aShellPerp =
+    aSideMass * (0.5 * aR2 + aH2 / 12.0) + 2.0 * aCapMass * (0.25 * aR2 + 0.25 * aH2);
+  const double aShellAxis = aSideMass * aR2 + aCapMass * aR2;
+  expectPropsInFrame(aSurface,
+                     aSideMass + 2.0 * aCapMass,
+                     aFrame,
+                     aLocalCentre,
+                     gp_XYZ(aShellPerp, aShellPerp, aShellAxis),
+                     1.0e-6);
+}
+
+// A planar Bezier patch with evenly spaced poles is the rectangle of
+// SurfaceProperties_TiltedRectangle_Inertia, parametrised linearly, bounded by its four
+// natural edges.
+TEST(BRepGPropTest, SurfaceProperties_NaturalBezierPatch_Inertia)
+{
+  const gp_Ax3               aFrame = tiltedFrame();
+  const gp_XYZ               aX     = aFrame.XDirection().XYZ();
+  const gp_XYZ               aY     = aFrame.YDirection().XYZ();
+  NCollection_Array2<gp_Pnt> aPoles(1, 4, 1, 4);
+  for (int anI = 1; anI <= 4; ++anI)
+  {
+    for (int aJ = 1; aJ <= 4; ++aJ)
+    {
+      aPoles(anI, aJ) =
+        gp_Pnt(aFrame.Location().XYZ() + aX * (anI - 1) + aY * (4.0 * (aJ - 1) / 3.0));
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  NCollection_Array1<int> aMultiplicities(1, 2);
+  aMultiplicities.Init(4);
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMultiplicities, aMultiplicities, 3, 3);
+  BRepBuilderAPI_MakeFace aFaceBuilder(aSurface, Precision::Confusion());
+  ASSERT_TRUE(aFaceBuilder.IsDone());
+
+  GProp_GProps aProps;
+  BRepGProp::SurfaceProperties(aFaceBuilder.Face(), aProps);
+  expectPropsInFrame(aProps, 12.0, aFrame, gp_XYZ(1.5, 2.0, 0.0), gp_XYZ(16.0, 9.0, 25.0), 1.0e-12);
 }
