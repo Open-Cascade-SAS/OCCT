@@ -255,7 +255,8 @@ static size_t fillIntervalBounds(const double                      theA,
 BRepGProp_Gauss::BRepGProp_Gauss(const GaussType theType)
     : myType(theType),
       add(::Add),
-      mult(::Mult)
+      mult(::Mult),
+      myHasInfiniteBounds(false)
 {
 }
 
@@ -351,6 +352,43 @@ void BRepGProp_Gauss::computeSInertiaOfElementaryPart(const gp_Pnt&             
                                                       const double              theWeight,
                                                       BRepGProp_Gauss::Inertia& theOutInertia)
 {
+  if (!myHasInfiniteBounds)
+  {
+    // Same operations in the same order as the add() and mult() calls below. Each product has
+    // its own statement: -ffp-contract=on would fuse a product written inside a sum into an FMA
+    const double ds = theNormal.Magnitude() * theWeight;
+    const double x  = thePoint.X() - theLocation.X();
+    const double y  = thePoint.Y() - theLocation.Y();
+    const double z  = thePoint.Z() - theLocation.Z();
+
+    theOutInertia.Mass += ds;
+
+    const double XdS = x * ds;
+    const double YdS = y * ds;
+    const double ZdS = z * ds;
+
+    theOutInertia.Ix += XdS;
+    theOutInertia.Iy += YdS;
+    theOutInertia.Iz += ZdS;
+
+    const double XYdS = x * YdS;
+    const double YZdS = y * ZdS;
+    const double XZdS = x * ZdS;
+
+    theOutInertia.Ixy += XYdS;
+    theOutInertia.Iyz += YZdS;
+    theOutInertia.Ixz += XZdS;
+
+    const double XXdS = x * XdS;
+    const double YYdS = y * YdS;
+    const double ZZdS = z * ZdS;
+
+    theOutInertia.Ixx += (YYdS + ZZdS);
+    theOutInertia.Iyy += (XXdS + ZZdS);
+    theOutInertia.Izz += (XXdS + YYdS);
+    return;
+  }
+
   // ds - Jacobien (x, y, z) -> (u, v) = ||n||
   const double ds = mult(theNormal.Magnitude(), theWeight);
   const double x  = add(thePoint.X(), -theLocation.X());
@@ -389,8 +427,9 @@ void BRepGProp_Gauss::checkBounds(const double theU1,
   if (Precision::IsInfinite(theU1) || Precision::IsInfinite(theU2) || Precision::IsInfinite(theV1)
       || Precision::IsInfinite(theV2))
   {
-    add  = (::AddInf);
-    mult = (::MultInf);
+    add                 = (::AddInf);
+    mult                = (::MultInf);
+    myHasInfiniteBounds = true;
   }
 }
 
@@ -399,6 +438,21 @@ void BRepGProp_Gauss::checkBounds(const double theU1,
 void BRepGProp_Gauss::addAndRestoreInertia(const BRepGProp_Gauss::Inertia& theInInertia,
                                            BRepGProp_Gauss::Inertia&       theOutInertia)
 {
+  if (!myHasInfiniteBounds)
+  {
+    theOutInertia.Mass += theInInertia.Mass;
+    theOutInertia.Ix += theInInertia.Ix;
+    theOutInertia.Iy += theInInertia.Iy;
+    theOutInertia.Iz += theInInertia.Iz;
+    theOutInertia.Ixx += theInInertia.Ixx;
+    theOutInertia.Iyy += theInInertia.Iyy;
+    theOutInertia.Izz += theInInertia.Izz;
+    theOutInertia.Ixy += theInInertia.Ixy;
+    theOutInertia.Ixz += theInInertia.Ixz;
+    theOutInertia.Iyz += theInInertia.Iyz;
+    return;
+  }
+
   theOutInertia.Mass = add(theOutInertia.Mass, theInInertia.Mass);
   theOutInertia.Ix   = add(theOutInertia.Ix, theInInertia.Ix);
   theOutInertia.Iy   = add(theOutInertia.Iy, theInInertia.Iy);
@@ -416,6 +470,21 @@ void BRepGProp_Gauss::addAndRestoreInertia(const BRepGProp_Gauss::Inertia& theIn
 void BRepGProp_Gauss::multAndRestoreInertia(const double              theValue,
                                             BRepGProp_Gauss::Inertia& theInOutInertia)
 {
+  if (!myHasInfiniteBounds)
+  {
+    theInOutInertia.Mass *= theValue;
+    theInOutInertia.Ix *= theValue;
+    theInOutInertia.Iy *= theValue;
+    theInOutInertia.Iz *= theValue;
+    theInOutInertia.Ixx *= theValue;
+    theInOutInertia.Iyy *= theValue;
+    theInOutInertia.Izz *= theValue;
+    theInOutInertia.Ixy *= theValue;
+    theInOutInertia.Ixz *= theValue;
+    theInOutInertia.Iyz *= theValue;
+    return;
+  }
+
   theInOutInertia.Mass = mult(theInOutInertia.Mass, theValue);
   theInOutInertia.Ix   = mult(theInOutInertia.Ix, theValue);
   theInOutInertia.Iy   = mult(theInOutInertia.Iy, theValue);
@@ -1130,7 +1199,16 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
       BRepGProp_Gauss::Inertia aLocalInertia;
       for (size_t j = 0; j < static_cast<size_t>(NbGaussgp_Pnts); ++j)
       {
-        const double u       = add(um, mult(ur, GaussSPV.At(j)));
+        double u = 0.0;
+        if (myHasInfiniteBounds)
+        {
+          u = add(um, mult(ur, GaussSPV.At(j)));
+        }
+        else
+        {
+          const double aShift = ur * GaussSPV.At(j);
+          u                   = um + aShift;
+        }
         const double aWeight = Dul * GaussSWV.At(j);
 
         gp_Pnt aPoint;

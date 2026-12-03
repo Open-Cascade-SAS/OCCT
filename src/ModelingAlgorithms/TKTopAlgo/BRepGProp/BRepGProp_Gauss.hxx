@@ -229,10 +229,11 @@ private: //! @name private methods
                gp_Mat&                         theOutMatrixOfInertia,
                double&                         theOutMass);
 
-private:            //! @name private fields
-  GaussType myType; //!< Type of geometric object
-  GaussFunc add;    //!< Addition operation
-  GaussFunc mult;   //!< Multiplication operation
+private:                         //! @name private fields
+  GaussType myType;              //!< Type of geometric object
+  GaussFunc add;                 //!< Addition operation
+  GaussFunc mult;                //!< Multiplication operation
+  bool      myHasInfiniteBounds; //!< add and mult are AddInf and MultInf
 };
 
 #endif
