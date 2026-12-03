@@ -1120,6 +1120,13 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
       const double um  = 0.5 * (u2 + u1);
       const double ur  = 0.5 * (u2 - u1);
 
+      // Every term of this strip is scaled by Dul or ur. The sums start at +0.0 and can't become
+      // -0.0, so adding the strip's +-0.0 changes no bit: skip the surface evaluations
+      if (Dul == 0.0 || ur == 0.0)
+      {
+        continue;
+      }
+
       BRepGProp_Gauss::Inertia aLocalInertia;
       for (size_t j = 0; j < static_cast<size_t>(NbGaussgp_Pnts); ++j)
       {
@@ -1206,6 +1213,13 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
       const double Dul = Vuv.Y() * GaussW.At(i);
       const double um  = 0.5 * (u2 + u1);
       const double ur  = 0.5 * (u2 - u1);
+
+      // Every term of this strip is scaled by Dul or ur. The sums start at +0.0 and can't become
+      // -0.0, so adding the strip's +-0.0 changes no bit: skip the surface evaluations
+      if (Dul == 0.0 || ur == 0.0)
+      {
+        continue;
+      }
 
       BRepGProp_Gauss::Inertia aLocalInertia;
       for (size_t j = 0; j < static_cast<size_t>(aNbGaussgp_Pnts); ++j)
