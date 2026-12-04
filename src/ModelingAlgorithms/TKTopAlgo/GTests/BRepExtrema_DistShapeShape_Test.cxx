@@ -18,6 +18,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+#include <Geom_BSplineSurface.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_Line.hxx>
 #include <gp_Ax2.hxx>
@@ -26,6 +27,8 @@
 #include <gp_Lin.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
+#include <NCollection_Array2.hxx>
+#include <ShapeFix_ShapeTolerance.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Vertex.hxx>
@@ -91,4 +94,48 @@ TEST(BRepExtrema_DistShapeShapeTest, EdgeFace_Null3DCurve_NoCrash)
 
   BRepExtrema_DistShapeShape aDist(aEdge, aFace, 10.0);
   (void)aDist;
+}
+
+//=================================================================================================
+
+// Bug with the minimum distance calculation in case of a big face with small parametrization
+// range, partially covered by the face tolerance.
+TEST(BRepExtrema_DistShapeShapeTest, ToleranceDifference2d3d)
+{
+  NCollection_Array1<double> aUKnots(1, 2);
+  NCollection_Array1<int>    aUMultiplicities(1, 2);
+  aUKnots(1) = 0.0;
+  aUKnots(2) = 1.0;
+  aUMultiplicities.Init(2);
+
+  NCollection_Array1<double> aVKnots(1, 2);
+  NCollection_Array1<int>    aVMultiplicities(1, 2);
+  aVKnots(1) = 0.0;
+  aVKnots(2) = 1.0;
+  aVMultiplicities.Init(2);
+
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  aPoles(1, 1).SetCoord(0, 0, 0);
+  aPoles(1, 2).SetCoord(3000, 0, 0);
+  aPoles(2, 1).SetCoord(0, 4000, 0);
+  aPoles(2, 2).SetCoord(3000, 4000, 0);
+
+  occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aPoles, aUKnots, aVKnots, aUMultiplicities, aVMultiplicities, 1, 1);
+  TopoDS_Face aFace = BRepBuilderAPI_MakeFace(aSurface, Precision::Confusion());
+
+  // Set 3d tolerance to 0.5 (parametric range of the face is 0-1, 0-1)
+  ShapeFix_ShapeTolerance sat;
+  sat.LimitTolerance(aFace, 0.5, 0.5, TopAbs_SHAPE);
+
+  // Center of the face
+  const TopoDS_Vertex        aVertex = BRepBuilderAPI_MakeVertex(gp_Pnt(1500.0, 2000.0, 0.0));
+  BRepExtrema_DistShapeShape aDist(aFace, aVertex, Precision::Confusion());
+
+  ASSERT_TRUE(aDist.IsDone()) << "BRepExtrema_DistShapeShape failed to compute";
+  ASSERT_GE(aDist.NbSolution(), 1) << "Expected at least one solution";
+
+  const double aTheorDist = 0.0;
+  EXPECT_NEAR(aDist.Value(), aTheorDist, Precision::Confusion())
+    << "Minimum distance deviates from expected value 0.0";
 }
