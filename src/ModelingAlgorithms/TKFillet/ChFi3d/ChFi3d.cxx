@@ -311,6 +311,12 @@ bool ChFi3d::IsTangentFaces(const TopoDS_Edge&  theEdge,
                             const TopoDS_Face&  theFace2,
                             const GeomAbs_Shape theOrder)
 {
+  // A corner may have fewer faces than its edges suggest (ChFi3d_Builder::PerformIntersectionAtEnd).
+  if (theEdge.IsNull() || theFace1.IsNull() || theFace2.IsNull())
+  {
+    return false;
+  }
+
   if (theOrder == GeomAbs_G1 && BRep_Tool::Continuity(theEdge, theFace1, theFace2) != GeomAbs_C0)
   {
     return true;

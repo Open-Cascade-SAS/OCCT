@@ -108,6 +108,14 @@ TEST(ChFi3d_IsTangentFacesTest, PlanesAndCurvatureMismatch)
                                       Precision::Angular()));
 }
 
+TEST(ChFi3d_IsTangentFacesTest, MissingFaceIsNotTangent)
+{
+  const ChFi3d_TestFaces aFaces;
+  EXPECT_FALSE(ChFi3d::IsTangentFaces(aFaces.Edge, aFaces.First, TopoDS_Face()));
+  EXPECT_FALSE(ChFi3d::IsTangentFaces(aFaces.Edge, TopoDS_Face(), aFaces.Second));
+  EXPECT_FALSE(ChFi3d::IsTangentFaces(TopoDS_Edge(), aFaces.First, aFaces.Second));
+}
+
 TEST(ChFi3d_IsTangentFacesTest, StoredRegularityDoesNotOverrideOrientation)
 {
   ChFi3d_TestFaces aFaces;
