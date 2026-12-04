@@ -74,18 +74,18 @@ BRepBlend_Walking::BRepBlend_Walking(const occ::handle<Adaptor3d_Surface>&   Sur
       twistflag2(false)
 
 {
-  domain1    = Domain1;
-  domain2    = Domain2;
-  recdomain1 = Domain1;
-  recdomain2 = Domain2;
-  hguide     = HGuide;
+  domain1          = Domain1;
+  domain2          = Domain2;
+  myReframeDomain1 = Domain1;
+  myReframeDomain2 = Domain2;
+  hguide           = HGuide;
 }
 
 void BRepBlend_Walking::SetDomainsToRecadre(const occ::handle<Adaptor3d_TopolTool>& Domain1,
                                             const occ::handle<Adaptor3d_TopolTool>& Domain2)
 {
-  recdomain1 = Domain1;
-  recdomain2 = Domain2;
+  myReframeDomain1 = Domain1;
+  myReframeDomain2 = Domain2;
 }
 
 void BRepBlend_Walking::AddSingularPoint(const Blend_Point& P)
@@ -139,17 +139,17 @@ void BRepBlend_Walking::Perform(Blend_Function&    Func,
     doextremities = false;
   }
   tolpoint3d = Tol3d;
-  tolgui     = std::abs(TolGuide);
+  myTolGuide = std::abs(TolGuide);
   fleche     = std::abs(Fleche);
   rebrou     = false;
-  pasmax     = std::abs(MaxStep);
+  myMaxStep  = std::abs(MaxStep);
   if (Pmax - Pdep >= 0.)
   {
-    sens = 1.;
+    myDirection = 1.;
   }
   else
   {
-    sens = -1.;
+    myDirection = -1.;
   }
 
   Blend_Status State;
@@ -202,7 +202,7 @@ void BRepBlend_Walking::Perform(Blend_Function&    Func,
     sol = ParDep;
   }
 
-  State = TestArret(Func, Blend_OK, false);
+  State = TestStop(Func, Blend_OK, false);
   if (State != Blend_OK)
   {
     return;
@@ -225,7 +225,7 @@ void BRepBlend_Walking::Perform(Blend_Function&    Func,
       ptf2.SetTangent(previousP.TangentOnS2());
     }
 
-    if (sens > 0.)
+    if (myDirection > 0.)
     {
       line->SetStartPoints(ptf1, ptf2);
     }
@@ -252,7 +252,7 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function& Func,
   comptra    = false;
   line       = new BRepBlend_Line();
   tolpoint3d = Tol3d;
-  tolgui     = std::abs(TolGuide);
+  myTolGuide = std::abs(TolGuide);
 
   Pos1 = Pos2 = TopAbs_UNKNOWN;
 
@@ -279,7 +279,7 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function& Func,
     return false;
   }
 
-  TestArret(Func, Blend_OK, false);
+  TestStop(Func, Blend_OK, false);
   return true;
 }
 
@@ -304,14 +304,14 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
   bool   recad1, recad2;
 
   tolpoint3d = Tol3d;
-  tolgui     = std::abs(TolGuide);
+  myTolGuide = std::abs(TolGuide);
   if (Pmax - Pdep >= 0.0)
   {
-    sens = 1.;
+    myDirection = 1.;
   }
   else
   {
-    sens = -1.;
+    myDirection = -1.;
   }
   extrapol = std::abs(Pmax - Pdep) / 50.0; // 2%
 
@@ -344,13 +344,13 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
 
   w1 = w2 = Pmax;
 
-  recad1 = RecOnS1 && Recadre(FuncInv, true, sol, solrst1, Index1, Isvtx1, Vtx1, extrapol);
+  recad1 = RecOnS1 && Reframe(FuncInv, true, sol, solrst1, Index1, Isvtx1, Vtx1, extrapol);
   if (recad1)
   {
     w1 = solrst1(2);
   }
 
-  recad2 = RecOnS2 && Recadre(FuncInv, false, sol, solrst2, Index2, Isvtx2, Vtx2, extrapol);
+  recad2 = RecOnS2 && Reframe(FuncInv, false, sol, solrst2, Index2, Isvtx2, Vtx2, extrapol);
   if (recad2)
   {
     w2 = solrst2(2);
@@ -363,7 +363,7 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
 
   if (recad1 && recad2)
   {
-    if (std::abs(w1 - w2) <= tolgui)
+    if (std::abs(w1 - w2) <= myTolGuide)
     {
       // sol sur 1 et 2 a la fois
       State     = Blend_OnRst12;
@@ -373,20 +373,20 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
       ParSol(3) = solrst1(3);
       ParSol(4) = solrst1(4);
     }
-    else if (sens * (w2 - w1) < 0.0)
+    else if (myDirection * (w2 - w1) < 0.0)
     { // on garde le plus grand
       // sol sur 1
       State = Blend_OnRst1;
       param = w1;
 
-      recdomain1->Init();
+      myReframeDomain1->Init();
       nbarc = 1;
       while (nbarc < Index1)
       {
         nbarc++;
-        recdomain1->Next();
+        myReframeDomain1->Next();
       }
-      p2d       = BRepBlend_HCurve2dTool::Value(recdomain1->Value(), solrst1(1));
+      p2d       = BRepBlend_HCurve2dTool::Value(myReframeDomain1->Value(), solrst1(1));
       ParSol(1) = p2d.X();
       ParSol(2) = p2d.Y();
       ParSol(3) = solrst1(3);
@@ -398,14 +398,14 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
       State = Blend_OnRst2;
       param = w2;
 
-      recdomain2->Init();
+      myReframeDomain2->Init();
       nbarc = 1;
       while (nbarc < Index2)
       {
         nbarc++;
-        recdomain2->Next();
+        myReframeDomain2->Next();
       }
-      p2d       = BRepBlend_HCurve2dTool::Value(recdomain2->Value(), solrst2(1));
+      p2d       = BRepBlend_HCurve2dTool::Value(myReframeDomain2->Value(), solrst2(1));
       ParSol(1) = solrst2(3);
       ParSol(2) = solrst2(4);
       ParSol(3) = p2d.X();
@@ -417,14 +417,14 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
     // sol sur 1
     State = Blend_OnRst1;
     param = w1;
-    recdomain1->Init();
+    myReframeDomain1->Init();
     nbarc = 1;
     while (nbarc < Index1)
     {
       nbarc++;
-      recdomain1->Next();
+      myReframeDomain1->Next();
     }
-    p2d                = BRepBlend_HCurve2dTool::Value(recdomain1->Value(), solrst1(1));
+    p2d                = BRepBlend_HCurve2dTool::Value(myReframeDomain1->Value(), solrst1(1));
     ParSol(1)          = p2d.X();
     ParSol(2)          = p2d.Y();
     ParSol(3)          = solrst1(3);
@@ -449,14 +449,14 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
     State = Blend_OnRst2;
     param = w2;
 
-    recdomain2->Init();
+    myReframeDomain2->Init();
     nbarc = 1;
     while (nbarc < Index2)
     {
       nbarc++;
-      recdomain2->Next();
+      myReframeDomain2->Next();
     }
-    p2d                = BRepBlend_HCurve2dTool::Value(recdomain2->Value(), solrst2(1));
+    p2d                = BRepBlend_HCurve2dTool::Value(myReframeDomain2->Value(), solrst2(1));
     ParSol(1)          = solrst2(3);
     ParSol(2)          = solrst2(4);
     ParSol(3)          = p2d.X();
@@ -479,7 +479,7 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
   Psol = param;
   sol  = ParSol;
   Func.Set(param);
-  State = TestArret(Func, State, false);
+  State = TestStop(Func, State, false);
   switch (State)
   {
     case Blend_OnRst1: {
@@ -517,7 +517,7 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
       throw Standard_Failure("BRepBlend_Walking::PerformFirstSection : echec");
     }
   }
-  if (sens < 0.0)
+  if (myDirection < 0.0)
   {
     line->SetEndPoints(Ext1, Ext2);
   }
@@ -539,13 +539,13 @@ bool BRepBlend_Walking::Continu(Blend_Function& Func, Blend_FuncInv& FuncInv, co
 
   if (P < firstBP.Parameter())
   {
-    sens      = -1.;
-    previousP = firstBP;
+    myDirection = -1.;
+    previousP   = firstBP;
   }
   else if (P > lastBP.Parameter())
   {
-    sens      = 1.;
-    previousP = lastBP;
+    myDirection = 1.;
+    previousP   = lastBP;
   }
 
   param = previousP.Parameter();
@@ -566,7 +566,7 @@ bool BRepBlend_Walking::Continu(Blend_Function& Func,
     throw StdFail_NotDone();
   }
   BRepBlend_Extremity Ext1, Ext2;
-  if (sens < 0.)
+  if (myDirection < 0.)
   {
     Ext1 = line->StartPointOnFirst();
     Ext2 = line->StartPointOnSecond();
@@ -607,7 +607,7 @@ bool BRepBlend_Walking::Continu(Blend_Function& Func,
   clasonS2 = true;
 
   int newlength = line->NbPoints();
-  if (sens < 0.)
+  if (myDirection < 0.)
   {
     if ((OnS1 && line->StartPointOnSecond().NbPointOnRst() == 0)
         || (!OnS1 && line->StartPointOnFirst().NbPointOnRst() == 0))
@@ -641,7 +641,7 @@ bool BRepBlend_Walking::Complete(Blend_Function& Func, Blend_FuncInv& FuncInv, c
     return true;
   }
 
-  if (sens > 0.)
+  if (myDirection > 0.)
   {
     previousP = line->Point(1);
   }
@@ -650,7 +650,7 @@ bool BRepBlend_Walking::Complete(Blend_Function& Func, Blend_FuncInv& FuncInv, c
     previousP = line->Point(line->NbPoints());
   }
 
-  sens = -sens;
+  myDirection = -myDirection;
 
   param = previousP.Parameter();
   previousP.ParametersOnS1(sol(1), sol(2));
@@ -682,11 +682,11 @@ void BRepBlend_Walking::Check(const bool C)
   check = C;
 }
 
-Blend_Status BRepBlend_Walking::TestArret(Blend_Function&    Function,
-                                          const Blend_Status State,
-                                          const bool         TestDefl,
-                                          const bool         TestSolu,
-                                          const bool         TestLengthStep)
+Blend_Status BRepBlend_Walking::TestStop(Blend_Function&    Function,
+                                         const Blend_Status State,
+                                         const bool         TestDefl,
+                                         const bool         TestSolu,
+                                         const bool         TestLengthStep)
 
 // On regarde si le point donne est solution.
 // Si c est le cas,
@@ -954,7 +954,7 @@ Blend_Status BRepBlend_Walking::CheckDeflection(const bool OnFirst, const Blend_
     {
       return Blend_SamePoints;
     }
-    Cosi = sens * Corde * prevTg;
+    Cosi = myDirection * Corde * prevTg;
     if (Cosi < 0.)
     { // angle 3d>pi/2. --> retour arriere
       return Blend_Backward;
@@ -970,7 +970,7 @@ Blend_Status BRepBlend_Walking::CheckDeflection(const bool OnFirst, const Blend_
   if (!curpointistangent)
   {
     // Voir s il faut faire le controle sur le signe de prevtg*Tgsurf
-    Cosi  = sens * Corde * Tgsurf;
+    Cosi  = myDirection * Corde * Tgsurf;
     Cosi2 = Cosi * Cosi / Tgsurf.SquareMagnitude() / Norme;
     if (Cosi2 < CosRef3D || Cosi < 0.)
     {
@@ -1022,7 +1022,7 @@ Blend_Status BRepBlend_Walking::CheckDeflection(const bool OnFirst, const Blend_
         // il faudra peut etre  forcer meme point
         return Blend_SamePoints; // point confondu 2d
       }
-      Cosi = sens * (Du * previousd2d.X() + Dv * previousd2d.Y());
+      Cosi = myDirection * (Du * previousd2d.X() + Dv * previousd2d.Y());
       if (Cosi < 0)
       {
         return Blend_Backward;
@@ -1031,7 +1031,7 @@ Blend_Status BRepBlend_Walking::CheckDeflection(const bool OnFirst, const Blend_
     if (!curpointistangent)
     {
       // Voir s il faut faire le controle sur le signe de Cosi
-      Cosi  = sens * (Du * Tgonsurf.X() + Dv * Tgonsurf.Y()) / Tgonsurf.Magnitude();
+      Cosi  = myDirection * (Du * Tgonsurf.X() + Dv * Tgonsurf.Y()) / Tgonsurf.Magnitude();
       Cosi2 = Cosi * Cosi / Duv;
       if (Cosi2 < CosRef2D || Cosi < 0.)
       {
@@ -1058,7 +1058,7 @@ Blend_Status BRepBlend_Walking::CheckDeflection(const bool OnFirst, const Blend_
   return Blend_OK;
 }
 
-int BRepBlend_Walking::ArcToRecadre(const bool         OnFirst,
+int BRepBlend_Walking::ArcToReframe(const bool         OnFirst,
                                     const math_Vector& theSol,
                                     const int          PrevIndex,
                                     gp_Pnt2d&          lastpt2d,
@@ -1079,7 +1079,7 @@ int BRepBlend_Walking::ArcToRecadre(const bool         OnFirst,
       previousP.ParametersOnS1(uprev, vprev);
     }
     pt2d.SetCoord(theSol(1), theSol(2));
-    Iter = recdomain1;
+    Iter = myReframeDomain1;
   }
   else
   {
@@ -1088,7 +1088,7 @@ int BRepBlend_Walking::ArcToRecadre(const bool         OnFirst,
       previousP.ParametersOnS2(uprev, vprev);
     }
     pt2d.SetCoord(theSol(3), theSol(4));
-    Iter = recdomain2;
+    Iter = myReframeDomain2;
   }
   lastpt2d.SetCoord(uprev, vprev);
   Iter->Init();
@@ -1136,7 +1136,7 @@ int BRepBlend_Walking::ArcToRecadre(const bool         OnFirst,
   return IndexSol;
 }
 
-bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
+bool BRepBlend_Walking::Reframe(Blend_FuncInv&                  FuncInv,
                                 const bool                      OnFirst,
                                 const math_Vector&              theSol,
                                 math_Vector&                    solrst,
@@ -1162,14 +1162,14 @@ bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
 
   if (OnFirst)
   {
-    Iter = recdomain1;
+    Iter = myReframeDomain1;
   }
   else
   {
-    Iter = recdomain2;
+    Iter = myReframeDomain2;
   }
 
-  Indexsol = ArcToRecadre(OnFirst, theSol, 0, lastpt2d, pt2d, pmin);
+  Indexsol = ArcToReframe(OnFirst, theSol, 0, lastpt2d, pt2d, pmin);
   IsVtx    = false;
   if (Indexsol == 0)
   {
@@ -1407,7 +1407,7 @@ bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
     if (!rsnld.IsDone())
     {
 #ifdef OCCT_DEBUG
-      std::cout << "Walking::Recadre : RSNLD not done " << std::endl;
+      std::cout << "Walking::Reframe : RSNLD not done " << std::endl;
 #endif
       recadre = false;
     }
@@ -1423,7 +1423,7 @@ bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
   dist = (ulast - ufirst) / 100;
   if ((!recadre) && ((std::abs(pmin - ulast) < dist) || (std::abs(pmin - ufirst) < dist)))
   {
-    Indexsol = ArcToRecadre(OnFirst, theSol, Indexsol, lastpt2d, pt2d, pmin);
+    Indexsol = ArcToReframe(OnFirst, theSol, Indexsol, lastpt2d, pt2d, pmin);
     if (Indexsol == 0)
     {
       return false;
@@ -1459,7 +1459,7 @@ bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
     if (!aRsnld.IsDone())
     {
 #ifdef OCCT_DEBUG
-      std::cout << "Walking::Recadre : RSNLD not done " << std::endl;
+      std::cout << "Walking::Reframe : RSNLD not done " << std::endl;
 #endif
       recadre = false;
     }
@@ -1531,7 +1531,7 @@ void BRepBlend_Walking::Transition(const bool                            OnFirst
       return;
     }
     computetranstionaveclacorde = true;
-    if (sens < 0)
+    if (myDirection < 0)
     {
       prevprev = line->Point(2);
     }
@@ -1647,7 +1647,7 @@ void BRepBlend_Walking::MakeExtremity(BRepBlend_Extremity&                  Extr
     {
       Extrem.SetTangent(previousP.TangentOnS1());
     }
-    Iter = recdomain1;
+    Iter = myReframeDomain1;
   }
   else
   {
@@ -1656,7 +1656,7 @@ void BRepBlend_Walking::MakeExtremity(BRepBlend_Extremity&                  Extr
     {
       Extrem.SetTangent(previousP.TangentOnS2());
     }
-    Iter = recdomain2;
+    Iter = myReframeDomain2;
   }
 
   Iter->Init();
@@ -1686,7 +1686,7 @@ void BRepBlend_Walking::MakeSingularExtremity(BRepBlend_Extremity&              
 
   if (OnFirst)
   {
-    Iter = recdomain1;
+    Iter = myReframeDomain1;
     if (!previousP.IsTangencyPoint())
     {
       Extrem.SetTangent(previousP.TangentOnS1());
@@ -1698,7 +1698,7 @@ void BRepBlend_Walking::MakeSingularExtremity(BRepBlend_Extremity&              
     {
       Extrem.SetTangent(previousP.TangentOnS2());
     }
-    Iter = recdomain2;
+    Iter = myReframeDomain2;
   }
 
   Iter->Init();
@@ -1821,11 +1821,11 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
 {
   double Cosi = 0., Cosi2 = 0.;
 
-  double stepw = pasmax;
+  double stepw = myMaxStep;
   int    nbp   = line->NbPoints();
   if (nbp >= 2)
-  { // On reprend le dernier step s'il n est pas trop petit.
-    if (sens < 0.)
+  { // Reuse the last step if it is not too small
+    if (myDirection < 0.)
     {
       stepw = (line->Point(2).Parameter() - line->Point(1).Parameter());
     }
@@ -1833,15 +1833,15 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
     {
       stepw = (line->Point(nbp).Parameter() - line->Point(nbp - 1).Parameter());
     }
-    stepw = std::max(stepw, 100. * tolgui);
+    stepw = std::max(stepw, 100. * myTolGuide);
   }
-  double parprec = param;
+  double aPrevParam = param;
   gp_Vec TgOnGuide, PrevTgOnGuide;
   gp_Pnt PtOnGuide;
-  hguide->D1(parprec, PtOnGuide, TgOnGuide);
+  hguide->D1(aPrevParam, PtOnGuide, TgOnGuide);
   PrevTgOnGuide = TgOnGuide;
 
-  if (sens * (parprec - Bound) >= -tolgui)
+  if (myDirection * (aPrevParam - Bound) >= -myTolGuide)
   {
     return;
   }
@@ -1849,8 +1849,8 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
   TopAbs_State                   situ1 = TopAbs_IN, situ2 = TopAbs_IN;
   double                         w1, w2;
   int                            Index1 = 0, Index2 = 0, nbarc;
-  bool                           Arrive, recad1, recad2, control;
-  bool                           Isvtx1 = false, Isvtx2 = false, echecrecad;
+  bool                           aWalkEnded, aOnRst1, aOnRst2, control;
+  bool                           Isvtx1 = false, Isvtx2 = false, aRstFailed;
   gp_Pnt2d                       p2d;
   math_Vector                    tolerance(1, 4), infbound(1, 4), supbound(1, 4), parinit(1, 4);
   math_Vector                    solrst1(1, 4), solrst2(1, 4);
@@ -1865,17 +1865,17 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
   math_FunctionSetRoot rsnld(Func, tolerance, 30);
   parinit = sol;
 
-  Arrive = false;
-  param  = parprec + sens * stepw;
-  if (sens * (param - Bound) > 0.)
+  aWalkEnded = false;
+  param      = aPrevParam + myDirection * stepw;
+  if (myDirection * (param - Bound) > 0.)
   {
-    stepw = sens * (Bound - parprec) * 0.5;
-    param = parprec + sens * stepw;
+    stepw = myDirection * (Bound - aPrevParam) * 0.5;
+    param = aPrevParam + myDirection * stepw;
   }
 
-  evalpinit(parinit, previousP, parprec, param, infbound, supbound, clasonS1, clasonS2);
+  evalpinit(parinit, previousP, aPrevParam, param, infbound, supbound, clasonS1, clasonS2);
 
-  while (!Arrive)
+  while (!aWalkEnded)
   {
     hguide->D1(param, PtOnGuide, TgOnGuide);
     // Check deflection on guide
@@ -1892,8 +1892,8 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
     {
       State = Blend_StepTooLarge;
       stepw = stepw / 2.;
-      param = parprec + sens * stepw; // on ne risque pas de depasser Bound.
-      if (std::abs(stepw) < tolgui)
+      param = aPrevParam + myDirection * stepw; // Bound cannot be overshot
+      if (std::abs(stepw) < myTolGuide)
       {
         Ext1.SetValue(previousP.PointOnS1(), sol(1), sol(2), previousP.Parameter(), tolpoint3d);
         Ext2.SetValue(previousP.PointOnS2(), sol(3), sol(4), previousP.Parameter(), tolpoint3d);
@@ -1902,21 +1902,21 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
           Ext1.SetTangent(previousP.TangentOnS1());
           Ext2.SetTangent(previousP.TangentOnS2());
         }
-        Arrive = true;
+        aWalkEnded = true;
       }
       continue;
     }
     PrevTgOnGuide = TgOnGuide;
     //////////////////////////
 
-    bool bonpoint = true;
+    bool aGoodPoint = true;
     Func.Set(param);
     rsnld.Perform(Func, parinit, infbound, supbound);
 
     if (!rsnld.IsDone())
     {
-      State    = Blend_StepTooLarge;
-      bonpoint = false;
+      State      = Blend_StepTooLarge;
+      aGoodPoint = false;
     }
     else
     {
@@ -1941,151 +1941,151 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
         situ2 = TopAbs_IN;
       }
     }
-    if (bonpoint && line->NbPoints() == 1 && (situ1 != TopAbs_IN || situ2 != TopAbs_IN))
+    if (aGoodPoint && line->NbPoints() == 1 && (situ1 != TopAbs_IN || situ2 != TopAbs_IN))
     {
-      State    = Blend_StepTooLarge;
-      bonpoint = false;
+      State      = Blend_StepTooLarge;
+      aGoodPoint = false;
     }
-    if (bonpoint)
+    if (aGoodPoint)
     {
       w1 = w2    = Bound;
-      recad1     = false;
-      recad2     = false;
-      echecrecad = false;
+      aOnRst1    = false;
+      aOnRst2    = false;
+      aRstFailed = false;
       control    = false;
 
       if (situ1 == TopAbs_OUT || situ1 == TopAbs_ON)
       {
-        // pb inverse sur surf1
-        // Si le recadrage s'effectue dans le sens de la progression a une tolerance pres,
-        // on a pris la mauvaise solution.
-        recad1 = Recadre(FuncInv, true, sol, solrst1, Index1, Isvtx1, Vtx1);
+        // Inverse problem on surf1.
+        // If the reframing goes forward in the walking direction, beyond a tolerance,
+        // the wrong solution was taken
+        aOnRst1 = Reframe(FuncInv, true, sol, solrst1, Index1, Isvtx1, Vtx1);
 
-        if (recad1)
+        if (aOnRst1)
         {
           double wtemp;
           wtemp = solrst1(2);
-          if ((param - wtemp) / sens >= -10 * tolgui)
+          if ((param - wtemp) / myDirection >= -10 * myTolGuide)
           {
             w1      = solrst1(2);
             control = true;
           }
           else
           {
-            echecrecad = true;
-            recad1     = false;
+            aRstFailed = true;
+            aOnRst1    = false;
             State      = Blend_StepTooLarge;
-            bonpoint   = false;
+            aGoodPoint = false;
             stepw      = stepw / 2.;
           }
         }
         else
         {
-          echecrecad = true;
+          aRstFailed = true;
         }
       }
       if (situ2 == TopAbs_OUT || situ2 == TopAbs_ON)
       {
-        // pb inverse sur surf2
-        // Si le recadrage s'effectue dans le sens de la progression a une tolerance pres,
-        // on a pris la mauvaise solution.
-        recad2 = Recadre(FuncInv, false, sol, solrst2, Index2, Isvtx2, Vtx2);
+        // Inverse problem on surf2.
+        // If the reframing goes forward in the walking direction, beyond a tolerance,
+        // the wrong solution was taken
+        aOnRst2 = Reframe(FuncInv, false, sol, solrst2, Index2, Isvtx2, Vtx2);
 
-        if (recad2)
+        if (aOnRst2)
         {
           double wtemp;
           wtemp = solrst2(2);
-          if ((param - wtemp) / sens >= -10 * tolgui)
+          if ((param - wtemp) / myDirection >= -10 * myTolGuide)
           {
             w2      = solrst2(2);
             control = true;
           }
           else
           {
-            echecrecad = true;
-            recad2     = false;
+            aRstFailed = true;
+            aOnRst2    = false;
             State      = Blend_StepTooLarge;
-            bonpoint   = false;
+            aGoodPoint = false;
             stepw      = stepw / 2.;
           }
         }
         else
         {
-          echecrecad = true;
+          aRstFailed = true;
         }
       }
 
-      // Que faut il controler
-      if (recad1 && recad2)
+      // What has to be checked
+      if (aOnRst1 && aOnRst2)
       {
-        if (std::abs(w1 - w2) <= tolgui)
+        if (std::abs(w1 - w2) <= myTolGuide)
         {
           // Merge only within the guide tolerance, as in PerformFirstSection.
           // Enlarging it can skip the patch between two distinct boundary crossings.
           // No further classification is needed for simultaneous crossings (blend10).
           control = false;
         }
-        else if (sens * (w1 - w2) < 0.)
+        else if (myDirection * (w1 - w2) < 0.)
         {
-          // sol sur 1 ?
-          recad2 = false;
+          // Solution on 1?
+          aOnRst2 = false;
         }
         else
         {
-          // sol sur 2 ?
-          recad1 = false;
+          // Solution on 2?
+          aOnRst1 = false;
         }
       }
 
-      // Controle effectif des recadrage
+      // Actual check of the reframings
       if (control)
       {
         TopAbs_State situ;
-        if (recad1 && clasonS2)
+        if (aOnRst1 && clasonS2)
         {
-          situ = recdomain2->Classify(gp_Pnt2d(solrst1(3), solrst1(4)),
-                                      std::min(tolerance(3), tolerance(4)));
+          situ = myReframeDomain2->Classify(gp_Pnt2d(solrst1(3), solrst1(4)),
+                                            std::min(tolerance(3), tolerance(4)));
           if (situ == TopAbs_OUT)
           {
-            recad1     = false;
-            echecrecad = true;
+            aOnRst1    = false;
+            aRstFailed = true;
           }
         }
-        else if (recad2 && clasonS1)
+        else if (aOnRst2 && clasonS1)
         {
-          situ = recdomain1->Classify(gp_Pnt2d(solrst2(3), solrst2(4)),
-                                      std::min(tolerance(1), tolerance(1)));
+          situ = myReframeDomain1->Classify(gp_Pnt2d(solrst2(3), solrst2(4)),
+                                            std::min(tolerance(1), tolerance(1)));
           if (situ == TopAbs_OUT)
           {
-            recad2     = false;
-            echecrecad = true;
+            aOnRst2    = false;
+            aRstFailed = true;
           }
         }
       }
 
-      if (recad1 || recad2)
+      if (aOnRst1 || aOnRst2)
       {
-        echecrecad = false;
+        aRstFailed = false;
       }
 
-      if (!echecrecad)
+      if (!aRstFailed)
       {
-        if (recad1 && recad2)
+        if (aOnRst1 && aOnRst2)
         {
-          // sol sur 1 et 2 a la fois
-          //  On passe par les arcs , pour ne pas avoir de probleme
-          //  avec les surfaces periodiques.
+          // Solution on 1 and 2 at once.
+          // Go through the arcs to avoid problems
+          // with periodic surfaces
           State = Blend_OnRst12;
           param = (w1 + w2) / 2;
           gp_Pnt Pnt1, Pnt2;
-          p2d                     = BRepBlend_HCurve2dTool::Value(recdomain1->Value(), solrst1(1));
-          sol(1)                  = p2d.X();
-          sol(2)                  = p2d.Y();
-          Pnt1                    = Adaptor3d_HSurfaceTool::Value(surf1, sol(1), sol(2));
-          p2d                     = BRepBlend_HCurve2dTool::Value(recdomain2->Value(), solrst2(1));
-          sol(3)                  = p2d.X();
-          sol(4)                  = p2d.Y();
-          Pnt2                    = Adaptor3d_HSurfaceTool::Value(surf2, sol(3), sol(4));
+          p2d    = BRepBlend_HCurve2dTool::Value(myReframeDomain1->Value(), solrst1(1));
+          sol(1) = p2d.X();
+          sol(2) = p2d.Y();
+          Pnt1   = Adaptor3d_HSurfaceTool::Value(surf1, sol(1), sol(2));
+          p2d    = BRepBlend_HCurve2dTool::Value(myReframeDomain2->Value(), solrst2(1));
+          sol(3) = p2d.X();
+          sol(4) = p2d.Y();
+          Pnt2   = Adaptor3d_HSurfaceTool::Value(surf2, sol(3), sol(4));
           const double    TolProd = 1.e-5;
           double          SavedParams[2];
           bool            SameDirs[2] = {false, false};
@@ -2160,19 +2160,19 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
             param = theParam;
           }
         }
-        else if (recad1)
+        else if (aOnRst1)
         {
-          // sol sur 1
+          // Solution on 1
           State = Blend_OnRst1;
           param = w1;
-          recdomain1->Init();
+          myReframeDomain1->Init();
           nbarc = 1;
           while (nbarc < Index1)
           {
             nbarc++;
-            recdomain1->Next();
+            myReframeDomain1->Next();
           }
-          p2d                = BRepBlend_HCurve2dTool::Value(recdomain1->Value(), solrst1(1));
+          p2d                = BRepBlend_HCurve2dTool::Value(myReframeDomain1->Value(), solrst1(1));
           sol(1)             = p2d.X();
           sol(2)             = p2d.Y();
           sol(3)             = solrst1(3);
@@ -2196,20 +2196,20 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
             sol(4) = NewV;
           }
         }
-        else if (recad2)
+        else if (aOnRst2)
         {
-          // sol sur 2
+          // Solution on 2
           State = Blend_OnRst2;
           param = w2;
 
-          recdomain2->Init();
+          myReframeDomain2->Init();
           nbarc = 1;
           while (nbarc < Index2)
           {
             nbarc++;
-            recdomain2->Next();
+            myReframeDomain2->Next();
           }
-          p2d                = BRepBlend_HCurve2dTool::Value(recdomain2->Value(), solrst2(1));
+          p2d                = BRepBlend_HCurve2dTool::Value(myReframeDomain2->Value(), solrst2(1));
           sol(1)             = solrst2(3);
           sol(2)             = solrst2(4);
           sol(3)             = p2d.X();
@@ -2238,30 +2238,30 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
           State = Blend_OK;
         }
 
-        if (recad1 || recad2)
+        if (aOnRst1 || aOnRst2)
         {
           Func.Set(param);
-          // Il vaut mieux un pas non orthodoxe que pas de recadrage!! PMN
-          State = TestArret(Func, State, std::abs(stepw) > 3 * tolgui, false, true);
+          // An unorthodox step is better than no reframing (PMN)
+          State = TestStop(Func, State, std::abs(stepw) > 3 * myTolGuide, false, true);
         }
         else
         {
-          State = TestArret(Func, State, true);
+          State = TestStop(Func, State, true);
         }
       }
       else
       {
-        // Ou bien le pas max est mal regle. On divise.
+        // Or the maximum step is badly set, so it is halved
         //	if(line->NbPoints() == 1) State = Blend_StepTooLarge;
-        if (stepw > 2 * tolgui)
+        if (stepw > 2 * myTolGuide)
         {
           State = Blend_StepTooLarge;
-          // Sinon echec recadrage. On sort avec PointsConfondus
+          // Otherwise the reframing failed. Leave with Blend_SamePoints
         }
         else
         {
 #ifdef OCCT_DEBUG
-          std::cout << "Echec recadrage" << std::endl;
+          std::cout << "Reframing failed" << std::endl;
 #endif
           State = Blend_SamePoints;
         }
@@ -2271,8 +2271,8 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
     switch (State)
     {
       case Blend_OK: {
-        // Mettre a jour la ligne.
-        if (sens > 0.)
+        // Update the line
+        if (myDirection > 0.)
         {
           line->Append(previousP);
         }
@@ -2281,11 +2281,11 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
           line->Prepend(previousP);
         }
 
-        parprec = param;
+        aPrevParam = param;
 
         if (param == Bound)
         {
-          Arrive = true;
+          aWalkEnded = true;
           Ext1.SetValue(previousP.PointOnS1(), sol(1), sol(2), previousP.Parameter(), tolpoint3d);
           Ext2.SetValue(previousP.PointOnS2(), sol(3), sol(4), previousP.Parameter(), tolpoint3d);
           if (!previousP.IsTangencyPoint())
@@ -2294,23 +2294,23 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
             Ext2.SetTangent(previousP.TangentOnS2());
           }
 
-          // Indiquer que fin sur Bound.
+          // Mark that it ends on Bound
         }
         else
         {
-          param = param + sens * stepw;
-          if (sens * (param - Bound) > -tolgui)
+          param = param + myDirection * stepw;
+          if (myDirection * (param - Bound) > -myTolGuide)
           {
             param = Bound;
           }
         }
-        evalpinit(parinit, previousP, parprec, param, infbound, supbound, clasonS1, clasonS2);
+        evalpinit(parinit, previousP, aPrevParam, param, infbound, supbound, clasonS1, clasonS2);
       }
       break;
 
       case Blend_StepTooLarge: {
         stepw = stepw / 2.;
-        if (std::abs(stepw) < tolgui)
+        if (std::abs(stepw) < myTolGuide)
         {
           Ext1.SetValue(previousP.PointOnS1(), sol(1), sol(2), previousP.Parameter(), tolpoint3d);
           Ext2.SetValue(previousP.PointOnS2(), sol(3), sol(4), previousP.Parameter(), tolpoint3d);
@@ -2319,10 +2319,10 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
             Ext1.SetTangent(previousP.TangentOnS1());
             Ext2.SetTangent(previousP.TangentOnS2());
           }
-          Arrive = true;
+          aWalkEnded = true;
           if (line->NbPoints() >= 2)
           {
-            // Indiquer qu on s arrete en cours de cheminement
+            // Mark that the walking stops midway
           }
           //	  else {
           //	    line->Clear();
@@ -2330,15 +2330,15 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
         }
         else
         {
-          param = parprec + sens * stepw; // on ne risque pas de depasser Bound.
-          evalpinit(parinit, previousP, parprec, param, infbound, supbound, clasonS1, clasonS2);
+          param = aPrevParam + myDirection * stepw; // Bound cannot be overshot
+          evalpinit(parinit, previousP, aPrevParam, param, infbound, supbound, clasonS1, clasonS2);
         }
       }
       break;
 
       case Blend_StepTooSmall: {
-        // Mettre a jour la ligne.
-        if (sens > 0.)
+        // Update the line
+        if (myDirection > 0.)
         {
           line->Append(previousP);
         }
@@ -2347,12 +2347,12 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
           line->Prepend(previousP);
         }
 
-        parprec = param;
+        aPrevParam = param;
 
-        stepw = std::min(1.5 * stepw, pasmax);
+        stepw = std::min(1.5 * stepw, myMaxStep);
         if (param == Bound)
         {
-          Arrive = true;
+          aWalkEnded = true;
           Ext1.SetValue(previousP.PointOnS1(), sol(1), sol(2), previousP.Parameter(), tolpoint3d);
           Ext2.SetValue(previousP.PointOnS2(), sol(3), sol(4), previousP.Parameter(), tolpoint3d);
           if (!previousP.IsTangencyPoint())
@@ -2360,22 +2360,22 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
             Ext1.SetTangent(previousP.TangentOnS1());
             Ext2.SetTangent(previousP.TangentOnS2());
           }
-          // Indiquer que fin sur Bound.
+          // Mark that it ends on Bound
         }
         else
         {
-          param = param + sens * stepw;
-          if (sens * (param - Bound) > -tolgui)
+          param = param + myDirection * stepw;
+          if (myDirection * (param - Bound) > -myTolGuide)
           {
             param = Bound;
           }
         }
-        evalpinit(parinit, previousP, parprec, param, infbound, supbound, clasonS1, clasonS2);
+        evalpinit(parinit, previousP, aPrevParam, param, infbound, supbound, clasonS1, clasonS2);
       }
       break;
 
       case Blend_OnRst1: {
-        if (sens > 0.)
+        if (myDirection > 0.)
         {
           line->Append(previousP);
         }
@@ -2385,7 +2385,7 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
         }
 
         MakeExtremity(Ext1, true, Index1, solrst1(1), Isvtx1, Vtx1);
-        // On blinde le cas singulier ou un des recadrage a planter
+        // Guard the singular case where one of the reframings failed
         if (previousP.PointOnS1().IsEqual(previousP.PointOnS2(), 2.0 * tolpoint3d))
         {
           Ext2.SetValue(previousP.PointOnS1(), sol(3), sol(4), tolpoint3d);
@@ -2398,12 +2398,12 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
         {
           Ext2.SetValue(previousP.PointOnS2(), sol(3), sol(4), previousP.Parameter(), tolpoint3d);
         }
-        Arrive = true;
+        aWalkEnded = true;
       }
       break;
 
       case Blend_OnRst2: {
-        if (sens > 0.)
+        if (myDirection > 0.)
         {
           line->Append(previousP);
         }
@@ -2412,7 +2412,7 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
           line->Prepend(previousP);
         }
 
-        // On blinde le cas singulier ou un des recadrage a plante
+        // Guard the singular case where one of the reframings failed
         if (previousP.PointOnS1().IsEqual(previousP.PointOnS2(), 2.0 * tolpoint3d))
         {
           Ext1.SetValue(previousP.PointOnS2(), sol(1), sol(2), tolpoint3d);
@@ -2426,12 +2426,12 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
           Ext1.SetValue(previousP.PointOnS1(), sol(1), sol(2), previousP.Parameter(), tolpoint3d);
         }
         MakeExtremity(Ext2, false, Index2, solrst2(1), Isvtx2, Vtx2);
-        Arrive = true;
+        aWalkEnded = true;
       }
       break;
 
       case Blend_OnRst12: {
-        if (sens > 0.)
+        if (myDirection > 0.)
         {
           line->Append(previousP);
         }
@@ -2443,8 +2443,8 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
         if ((Isvtx1 != Isvtx2)
             && (previousP.PointOnS1().IsEqual(previousP.PointOnS2(), 2.0 * tolpoint3d)))
         {
-          // On blinde le cas singulier ou un seul recadrage
-          // est reconnu comme vertex.
+          // Guard the singular case where only one reframing
+          // is recognized as a vertex
           if (Isvtx1)
           {
             Isvtx2 = true;
@@ -2459,14 +2459,14 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
 
         MakeExtremity(Ext1, true, Index1, solrst1(1), Isvtx1, Vtx1);
         MakeExtremity(Ext2, false, Index2, solrst2(1), Isvtx2, Vtx2);
-        Arrive = true;
+        aWalkEnded = true;
       }
       break;
 
       case Blend_SamePoints: {
-        // On arrete
+        // Stop
 #ifdef OCCT_DEBUG
-        std::cout << " Points confondus dans le cheminement" << std::endl;
+        std::cout << " Same points in the walking" << std::endl;
 #endif
         Ext1.SetValue(previousP.PointOnS1(), sol(1), sol(2), previousP.Parameter(), tolpoint3d);
         Ext2.SetValue(previousP.PointOnS2(), sol(3), sol(4), previousP.Parameter(), tolpoint3d);
@@ -2475,15 +2475,15 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
           Ext1.SetTangent(previousP.TangentOnS1());
           Ext2.SetTangent(previousP.TangentOnS2());
         }
-        Arrive = true;
+        aWalkEnded = true;
       }
       break;
       default:
         break;
     }
-    if (Arrive)
+    if (aWalkEnded)
     {
-      if (sens > 0.)
+      if (myDirection > 0.)
       {
         line->SetEndPoints(Ext1, Ext2);
       }
@@ -2513,9 +2513,10 @@ bool BRepBlend_Walking::CorrectExtremityOnOneRst(const int     IndexOfRst,
     return false;
   }
 
-  occ::handle<Adaptor3d_TopolTool> DomainOfRst = (IndexOfRst == 1) ? recdomain1 : recdomain2;
-  occ::handle<Adaptor3d_Surface>   SurfOfRst   = (IndexOfRst == 1) ? surf1 : surf2;
-  occ::handle<Adaptor3d_Surface>   AnotherSurf = (IndexOfRst == 1) ? surf2 : surf1;
+  occ::handle<Adaptor3d_TopolTool> DomainOfRst =
+    (IndexOfRst == 1) ? myReframeDomain1 : myReframeDomain2;
+  occ::handle<Adaptor3d_Surface> SurfOfRst   = (IndexOfRst == 1) ? surf1 : surf2;
+  occ::handle<Adaptor3d_Surface> AnotherSurf = (IndexOfRst == 1) ? surf2 : surf1;
 
   // Correct point on surface 2
   // First we find right <param>
