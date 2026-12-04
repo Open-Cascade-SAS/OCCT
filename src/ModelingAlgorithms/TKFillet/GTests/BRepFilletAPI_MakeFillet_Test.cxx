@@ -39,6 +39,8 @@
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRep_Tool.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
+#include <Geom_BezierCurve.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
@@ -1592,4 +1594,72 @@ TEST(BRepFilletAPI_MakeFilletTest, ThreeEdgeCorner_TorusSector_KeepsCornerShape)
   GProp_GProps aProps;
   BRepGProp::SurfaceProperties(aFillet.Shape(), aProps, 1.e-6);
   EXPECT_NEAR(aProps.Mass(), 101890.0, 1.0);
+}
+
+// Curved edges meet in a notch of a few degrees, like the bowls of the digit 3. The fillet surfaces
+// meet far away from the corner, and a walk from most start points covers only a part of the way.
+TEST(BRepFilletAPI_MakeFilletTest, NarrowNotchBetweenCurves_ResultIsValid)
+{
+  const auto aCurve = [](const gp_Pnt& theFirst, const gp_Pnt& theMiddle, const gp_Pnt& theLast) {
+    NCollection_Array1<gp_Pnt> aPoles(1, 3);
+    aPoles(1) = theFirst;
+    aPoles(2) = theMiddle;
+    aPoles(3) = theLast;
+    return BRepBuilderAPI_MakeEdge(occ::handle<Geom_Curve>(new Geom_BezierCurve(aPoles))).Edge();
+  };
+  const gp_Pnt aNotch(0., 0., 1.);
+  const gp_Pnt anUpper(1.270973, 0.746644, 1.);
+  const gp_Pnt aLower(1.424916, -0.810403, 1.);
+  const gp_Pnt aLowest(1.937919, -2.330537, 1.);
+  const gp_Pnt aCorners[5] = {gp_Pnt(1.937919, -4., 1.),
+                              gp_Pnt(-4., -4., 1.),
+                              gp_Pnt(-4., 4., 1.),
+                              gp_Pnt(1.270973, 4., 1.),
+                              anUpper};
+
+  BRepBuilderAPI_MakeWire aWire;
+  aWire.Add(aCurve(anUpper, gp_Pnt(0.824245, 0.208054, 1.), aNotch));
+  aWire.Add(aCurve(aNotch, gp_Pnt(0.912332, -0.194631, 1.), aLower));
+  aWire.Add(aCurve(aLower, gp_Pnt(1.937919, -1.425755, 1.), aLowest));
+  gp_Pnt aLast = aLowest;
+  for (const gp_Pnt& aCorner : aCorners)
+  {
+    aWire.Add(BRepBuilderAPI_MakeEdge(aLast, aCorner).Edge());
+    aLast = aCorner;
+  }
+  const TopoDS_Shape aSolid =
+    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aWire.Wire()).Face(), gp_Vec(0., 0., -1.))
+      .Shape();
+  ASSERT_TRUE(BRepCheck_Analyzer(aSolid).IsValid());
+
+  // Fillet the edges of the top on the side of the notch
+  BRepFilletAPI_MakeFillet                                      aFillet(aSolid);
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> anEdges;
+  TopExp::MapShapes(aSolid, TopAbs_EDGE, anEdges);
+  double aLength  = 0.;
+  int    aNbEdges = 0;
+  for (const TopoDS_Shape& aShape : anEdges)
+  {
+    const TopoDS_Edge&      anEdge = TopoDS::Edge(aShape);
+    const BRepAdaptor_Curve aGeometry(anEdge);
+    const gp_Pnt            aFirst  = aGeometry.Value(aGeometry.FirstParameter());
+    const gp_Pnt            aSecond = aGeometry.Value(aGeometry.LastParameter());
+    if (std::min(aFirst.Z(), aSecond.Z()) > 0.5 && std::min(aFirst.X(), aSecond.X()) > -0.5)
+    {
+      aFillet.Add(0.1, anEdge);
+      aLength += GCPnts_AbscissaPoint::Length(aGeometry);
+      ++aNbEdges;
+    }
+  }
+  ASSERT_EQ(aNbEdges, 5);
+  aFillet.Build();
+  ASSERT_TRUE(aFillet.IsDone());
+  EXPECT_TRUE(BRepCheck_Analyzer(aFillet.Shape()).IsValid());
+
+  GProp_GProps aBefore, anAfter;
+  BRepGProp::VolumeProperties(aSolid, aBefore);
+  BRepGProp::VolumeProperties(aFillet.Shape(), anAfter);
+  // A fillet of radius r on a right angled edge takes away (1 - PI / 4) r^2 per length
+  const double aRemoved = (1. - M_PI / 4.) * 0.01 * aLength;
+  EXPECT_NEAR(aBefore.Mass() - anAfter.Mass(), aRemoved, 0.1 * aRemoved);
 }
