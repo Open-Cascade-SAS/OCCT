@@ -991,6 +991,16 @@ Extrema_ExtElC::Extrema_ExtElC(const gp_Circ& C1, const gp_Circ& C2)
   bIsSamePlane = aDc1.IsParallel(aDc2, aTolA) && aD2 < aTolD2;
   if (!bIsSamePlane)
   {
+    // Coaxial circles in two planes h apart: points at equal angles stand
+    // sqrt(h^2 + (R1 - R2)^2) apart, the least distance over a common range.
+    if (aDc1.IsParallel(aDc2, aTolA) && gp_Lin(C1.Axis()).Distance(aPc2) <= aTolD)
+    {
+      myIsPar          = true;
+      myNbExt          = 1;
+      myDone           = true;
+      const double aDR = C1.Radius() - C2.Radius();
+      mySqDist[0]      = aD2 + aDR * aDR;
+    }
     return;
   }
 
