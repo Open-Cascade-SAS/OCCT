@@ -4026,6 +4026,9 @@ bool approxByWalking(const occ::handle<Adaptor3d_Surface>& S1,
                      double&                               tolreached)
 {
   double Step = 0.1;
+  // A walk can take a wrong first direction and stop short. Walks from the later start points
+  // may not, so they are tried before the step is halved
+  uint32_t aFirstStart = 2;
   for (;;)
   {
     // Attention the parameters of arrow for the path and
@@ -4041,7 +4044,8 @@ bool approxByWalking(const occ::handle<Adaptor3d_Surface>& S1,
     bool                       depok = false;
     IntSurf_PntOn2S            pintdep;
     NCollection_Array1<double> depart(1, 4);
-    for (uint32_t ipdep = 2; ipdep <= 7 && !depok; ipdep++)
+    uint32_t                   ipdep = aFirstStart;
+    for (; ipdep <= 7 && !depok; ipdep++)
     {
       double alpha        = 0.1 * ipdep;
       double unmoinsalpha = 1. - alpha;
@@ -4051,20 +4055,30 @@ bool approxByWalking(const occ::handle<Adaptor3d_Surface>& S1,
       depart(4)           = alpha * Pardeb(4) + unmoinsalpha * Parfin(4);
       depok               = IntKK.PerformFirstPoint(depart, pintdep);
     }
-    if (!depok)
+    if (!depok && aFirstStart == 2)
     {
       return false;
     }
-    pintdep.Parameters(depart(1), depart(2), depart(3), depart(4));
-    IntKK.Perform(depart);
-    if (!IntKK.IsDone())
+    if (depok)
     {
-      return false;
+      pintdep.Parameters(depart(1), depart(2), depart(3), depart(4));
+      IntKK.Perform(depart);
     }
     // Refine a line with few points. A short line can have few points for any step, so it is
     // accepted at smallest step.
-    if (IntKK.NbPoints() <= 30 && 0.5 * Step > 0.0001)
+    const bool isWalked = depok && IntKK.IsDone();
+    if (!isWalked || (IntKK.NbPoints() <= 30 && 0.5 * Step > 0.0001))
     {
+      if (depok && ipdep <= 7)
+      {
+        aFirstStart = ipdep;
+        continue;
+      }
+      if (0.5 * Step <= 0.0001)
+      {
+        return false;
+      }
+      aFirstStart = 2;
       Step *= 0.5;
     }
     else
