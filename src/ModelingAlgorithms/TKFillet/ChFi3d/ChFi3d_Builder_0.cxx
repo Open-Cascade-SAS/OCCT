@@ -4229,6 +4229,9 @@ bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
   // classic intersections have failed, the path is approached in vain.
 
   double Step = 0.1;
+  // A walk can take a wrong first direction and stop short. Walks from the later start points
+  // may not, so they are tried before the step is halved
+  int aFirstStart = 2;
   for (;;)
   {
     // Attention the parameters of arrow for the path and
@@ -4244,7 +4247,8 @@ bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
     bool                       depok = false;
     IntSurf_PntOn2S            pintdep;
     NCollection_Array1<double> depart(1, 4);
-    for (int ipdep = 2; ipdep <= 7 && !depok; ipdep++)
+    int                        ipdep = aFirstStart;
+    for (; ipdep <= 7 && !depok; ipdep++)
     {
       double alpha        = 0.1 * ipdep;
       double unmoinsalpha = 1. - alpha;
@@ -4254,18 +4258,23 @@ bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
       depart(4)           = alpha * Pardeb(4) + unmoinsalpha * Parfin(4);
       depok               = IntKK.PerformFirstPoint(depart, pintdep);
     }
-    if (!depok)
+    if (!depok && aFirstStart == 2)
     {
       return false;
     }
-    pintdep.Parameters(depart(1), depart(2), depart(3), depart(4));
-    IntKK.Perform(depart);
-    if (!IntKK.IsDone())
+    if (depok)
     {
-      return false;
+      pintdep.Parameters(depart(1), depart(2), depart(3), depart(4));
+      IntKK.Perform(depart);
     }
-    if (IntKK.NbPoints() <= 30)
+    if (!depok || !IntKK.IsDone() || IntKK.NbPoints() <= 30)
     {
+      if (depok && ipdep <= 7)
+      {
+        aFirstStart = ipdep;
+        continue;
+      }
+      aFirstStart = 2;
       Step *= 0.5;
       if (Step <= 0.0001)
       {
