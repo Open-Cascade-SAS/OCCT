@@ -311,7 +311,7 @@ bool ChFi3d::IsTangentFaces(const TopoDS_Edge&  theEdge,
                             const TopoDS_Face&  theFace2,
                             const GeomAbs_Shape theOrder)
 {
-  // A corner may have fewer faces than its edges suggest (ChFi3d_Builder::PerformIntersectionAtEnd).
+  // A corner where a face meets itself has fewer faces than edges.
   if (theEdge.IsNull() || theFace1.IsNull() || theFace2.IsNull())
   {
     return false;
