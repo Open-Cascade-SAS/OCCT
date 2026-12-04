@@ -52,6 +52,7 @@
 #include <ChFiDS_Stripe.hxx>
 #include <ChFiKPart_ComputeData.hxx>
 #include <ElCLib.hxx>
+#include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Plane.hxx>
@@ -236,6 +237,20 @@ static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
       {
         Pardeb = C3d->FirstParameter();
         Parfin = C3d->LastParameter();
+        if (const occ::handle<Geom2d_BSplineCurve> aBSpline =
+              occ::down_cast<Geom2d_BSplineCurve>(pcurve))
+        {
+          for (int i = 1; i <= aBSpline->NbPoles(); ++i)
+          {
+            const gp_Pnt2d aPole = aBSpline->Pole(i);
+            if (aPole.X() < HConge->FirstUParameter() || aPole.X() > HConge->LastUParameter()
+                || aPole.Y() < HConge->FirstVParameter() || aPole.Y() > HConge->LastVParameter())
+            {
+              plane = false;
+              break;
+            }
+          }
+        }
       }
       else
       {
