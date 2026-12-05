@@ -52,9 +52,21 @@ double ChFiKPart_InPeriod(double theU,
                           double theTolerance,
                           bool   theSnapToFace)
 {
+  // Corner fillets can pass their endpoints in decreasing parameter order.
+  if (theSnapToFace)
+  {
+    if (theU >= theFirst - theTolerance)
+    {
+      theU = std::max(theU, theFirst);
+    }
+    if (theU <= theLast + theTolerance)
+    {
+      theU = std::min(theU, theLast);
+    }
+  }
   if (theU >= theFirst - theTolerance && theU <= theLast + theTolerance)
   {
-    return theSnapToFace ? std::clamp(theU, theFirst, theLast) : theU;
+    return theU;
   }
   const double aTurns = std::ceil((theFirst - theU) / thePeriod);
   return std::fma(aTurns, thePeriod, theU);

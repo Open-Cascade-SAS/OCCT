@@ -24,7 +24,7 @@
 
 //! Keep a parameter near the face range or shift it by whole surface periods.
 //! theFirst and theLast are the face bounds, independent of the surface period.
-//! theSnapToFace clamps parameters within tolerance of the face bounds.
+//! theSnapToFace snaps parameters near the face bounds before wrapping.
 double ChFiKPart_InPeriod(double theU,
                           double theFirst,
                           double theLast,
