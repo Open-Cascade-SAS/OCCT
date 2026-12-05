@@ -102,7 +102,7 @@ static TopoDS_Shape SubstituteCoincidentEdges(
 
   TopoDS_Shape aCopy      = theShape.EmptyCopied();
   bool         isModified = false;
-  for (TopoDS_Iterator anIt(theShape, false, false); anIt.More(); anIt.Next())
+  for (TopoDS_Iterator anIt(theShape, false, true); anIt.More(); anIt.Next())
   {
     TopoDS_Shape aSubShape = anIt.Value();
     if (aSubShape.ShapeType() == TopAbs_EDGE && theEdges.IsBound(aSubShape))
