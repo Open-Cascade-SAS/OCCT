@@ -316,18 +316,7 @@ bool ChFiKPart_MakeChAsym(TopOpeBRepDS_DataStructure&         DStr,
   {
     careaboutsens = true;
   }
-  if (u >= fu - tol && u < fu)
-  {
-    u = fu;
-  }
-  if (u <= lu + tol && u > lu)
-  {
-    u = lu;
-  }
-  if (u < fu || u > lu)
-  {
-    u = ChFiKPart_InPeriod(u, fu, fu + 2 * M_PI, tol);
-  }
+  u = ChFiKPart_InPeriod(u, fu, lu, 2 * M_PI, tol, true);
 
   ElSLib::D1(u, v, Cyl, Pt, deru, derv);
   gp_Dir   norcyl = deru.Crossed(derv);
@@ -386,17 +375,17 @@ bool ChFiKPart_MakeChAsym(TopOpeBRepDS_DataStructure&         DStr,
                           const occ::handle<ChFiDS_SurfData>& Data,
                           const gp_Pln&                       Pln,
                           const gp_Cylinder&                  Cyl,
-                          const double /*fu*/,
-                          const double /*lu*/,
-                          const TopAbs_Orientation Or1,
-                          const TopAbs_Orientation Or2,
-                          const double             Dis,
-                          const double             Angle,
-                          const gp_Lin&            Spine,
-                          const double             First,
-                          const TopAbs_Orientation Ofpl,
-                          const bool               plandab,
-                          const bool               DisOnP)
+                          const double                        fu,
+                          const double                        lu,
+                          const TopAbs_Orientation            Or1,
+                          const TopAbs_Orientation            Or2,
+                          const double                        Dis,
+                          const double                        Angle,
+                          const gp_Lin&                       Spine,
+                          const double                        First,
+                          const TopAbs_Orientation            Ofpl,
+                          const bool                          plandab,
+                          const bool                          DisOnP)
 {
   // calculation of the fillet plane.
   // or1 and or2 permit to determine in which of four sides created by
@@ -504,6 +493,7 @@ bool ChFiKPart_MakeChAsym(TopOpeBRepDS_DataStructure&         DStr,
   double UOnCyl, VOnCyl, UOnPln, VOnPln;
   gp_Vec DUOnCyl, DVOnCyl;
   ElSLib::Parameters(Cyl, POnCyl, UOnCyl, VOnCyl);
+  UOnCyl = ChFiKPart_InPeriod(UOnCyl, fu, lu, 2 * M_PI, Precision::Confusion());
   ElSLib::CylinderD1(UOnCyl, VOnCyl, AxCyl, Cyl.Radius(), POnCyl, DUOnCyl, DVOnCyl);
 
   // Construction of the point on the plane
