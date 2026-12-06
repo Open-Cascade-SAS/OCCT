@@ -803,7 +803,7 @@ TEST(Geom2d_BSplineCurveTest, Segment_TwoUlpAndCoincidentBounds_ValidCurve)
   aKnots(23) = 2.0 * aPi;
   for (int anIndex = 1; anIndex <= 25; ++anIndex)
   {
-    aPoles(anIndex).SetCoord(2 * anIndex - 1, 2 * anIndex);
+    aPoles(anIndex).SetCoord(2.0 * anIndex - 1.0, 2.0 * anIndex);
   }
   const Geom2d_BSplineCurve anOriginal(aPoles, aKnots, aMults, 3, false);
 
