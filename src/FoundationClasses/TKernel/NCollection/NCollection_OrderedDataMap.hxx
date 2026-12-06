@@ -482,7 +482,7 @@ public:
       {
         OrderedDataMapNode** olddata = (OrderedDataMapNode**)myData1;
         OrderedDataMapNode * p, *q;
-        for (size_t i = 0; i <= NbBuckets(); ++i)
+        for (size_t i = 0; i < NbBuckets(); ++i)
         {
           if (olddata[i])
           {
@@ -899,7 +899,7 @@ protected:
 
   size_t hashCode(const TheKeyType& theKey, const size_t theUpperBound) const
   {
-    return myHasher(theKey) % theUpperBound + 1;
+    return bucketIndex(myHasher(theKey), theUpperBound);
   }
 
   //! Append a node to the tail of the insertion-order linked list.
@@ -929,9 +929,21 @@ protected:
       myLast = aPrev;
   }
 
+  template <typename V, std::enable_if_t<std::is_assignable_v<TheItemType&, V&&>, int> = 0>
+  static void assignItem(TheItemType& theTarget, V&& theValue)
+  {
+    theTarget = std::forward<V>(theValue);
+  }
+
+  template <typename... Args>
+  static void assignItem(TheItemType& theTarget, Args&&... theArgs)
+  {
+    theTarget = TheItemType(std::forward<Args>(theArgs)...);
+  }
+
   //! Implementation helper for Bind/TryBind/Bound/TryBound/Emplace/TryEmplace/Emplaced/TryEmplaced.
   //! @tparam K forwarding reference type for key
-  //! @tparam IsTry if true, does not overwrite existing; if false, destroys and reconstructs
+  //! @tparam IsTry if true, does not overwrite existing; if false, updates existing value
   //! @tparam ReturnRef if true, returns reference; if false, returns bool
   //! @param theKey  key to add/update
   //! @param theArgs arguments forwarded to value constructor
@@ -950,7 +962,7 @@ protected:
     {
       if constexpr (!IsTry)
       {
-        aNode->ChangeValue() = TheItemType(std::forward<Args>(theArgs)...);
+        assignItem(aNode->ChangeValue(), std::forward<Args>(theArgs)...);
       }
       if constexpr (ReturnRef)
         return aNode->ChangeValue();

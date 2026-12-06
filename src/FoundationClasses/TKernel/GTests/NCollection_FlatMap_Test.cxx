@@ -441,3 +441,93 @@ TEST_F(NCollection_FlatMapTest, IteratorEquality)
   NCollection_FlatMap<int>::Iterator anEndIt2;
   EXPECT_TRUE(anEndIt.IsEqual(anEndIt2));
 }
+
+TEST_F(NCollection_FlatMapTest, DuplicateAddDoesNotCopyKey)
+{
+  struct CountingKey
+  {
+    int  myValue;
+    int* myCopyCount;
+
+    CountingKey(const int theValue, int* theCopyCount)
+        : myValue(theValue),
+          myCopyCount(theCopyCount)
+    {
+    }
+
+    CountingKey(const CountingKey& theOther)
+        : myValue(theOther.myValue),
+          myCopyCount(theOther.myCopyCount)
+    {
+      ++(*myCopyCount);
+    }
+
+    CountingKey(CountingKey&& theOther) noexcept
+        : myValue(theOther.myValue),
+          myCopyCount(theOther.myCopyCount)
+    {
+    }
+
+    CountingKey& operator=(const CountingKey& theOther)
+    {
+      myValue     = theOther.myValue;
+      myCopyCount = theOther.myCopyCount;
+      ++(*myCopyCount);
+      return *this;
+    }
+
+    CountingKey& operator=(CountingKey&& theOther) noexcept
+    {
+      myValue     = theOther.myValue;
+      myCopyCount = theOther.myCopyCount;
+      return *this;
+    }
+  };
+
+  struct CountingKeyHasher
+  {
+    size_t operator()(const CountingKey& theKey) const noexcept
+    {
+      return static_cast<size_t>(theKey.myValue);
+    }
+
+    bool operator()(const CountingKey& theLeft, const CountingKey& theRight) const noexcept
+    {
+      return theLeft.myValue == theRight.myValue;
+    }
+  };
+
+  int                                                 aCopyCount = 0;
+  NCollection_FlatMap<CountingKey, CountingKeyHasher> aMap;
+  aMap.Reserve(16);
+  const CountingKey aKey(42, &aCopyCount);
+  EXPECT_TRUE(aMap.Add(aKey));
+  EXPECT_EQ(aCopyCount, 1);
+  EXPECT_FALSE(aMap.Add(aKey));
+  EXPECT_EQ(aCopyCount, 1);
+}
+
+TEST_F(NCollection_FlatMapTest, EmplacedReturnsInsertedKeyOnDisplacement)
+{
+  struct BucketHasher
+  {
+    size_t operator()(const int theKey) const noexcept { return static_cast<size_t>(theKey & 7); }
+
+    bool operator()(const int theLeft, const int theRight) const noexcept
+    {
+      return theLeft == theRight;
+    }
+  };
+
+  NCollection_FlatMap<int, BucketHasher> aMap;
+  aMap.Reserve(8);
+  // Fill bucket 0 and 1 so bucket 1 has probe distance 0, then displace bucket 1 with a key hashing
+  // to 0.
+  EXPECT_TRUE(aMap.Add(0));
+  EXPECT_TRUE(aMap.Add(1));
+  const int& aRef = aMap.Emplaced(8);
+  EXPECT_EQ(aRef, 8);
+  EXPECT_TRUE(aMap.Contains(0));
+  EXPECT_TRUE(aMap.Contains(1));
+  EXPECT_TRUE(aMap.Contains(8));
+}

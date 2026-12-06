@@ -32,6 +32,8 @@
 #include <TopAbs_Orientation.hxx>
 #include <Precision.hxx>
 
+#include <cmath>
+
 static const double Probing_Start = 0.123;
 static const double Probing_End   = 0.8;
 static const double Probing_Step  = 0.2111;
@@ -145,24 +147,23 @@ bool Geom2dHatch_Elements::OtherSegment(const gp_Pnt2d& P, gp_Lin2d& L, double& 
         aLPar = aFPar + 1.;
       }
 
+      const double aSpan = aLPar - aFPar;
       for (; myCurEdgePar < Probing_End; myCurEdgePar += Probing_Step)
       {
-        double   aParam = myCurEdgePar * aFPar + (1. - myCurEdgePar) * aLPar;
-        gp_Vec2d aTanVec;
-        gp_Pnt2d aPOnC;
-        E.D1(aParam, aPOnC, aTanVec);
+        const double aParam   = myCurEdgePar * aFPar + (1. - myCurEdgePar) * aLPar;
+        auto [aPOnC, aTanVec] = E.EvalD1(aParam);
         gp_Vec2d aLinVec(P, aPOnC);
         Par = aLinVec.SquareMagnitude();
         if (Par > Precision::SquarePConfusion())
         {
           gp_Dir2d aLinDir(aLinVec);
-          double   aTanMod = aTanVec.SquareMagnitude();
-          if (aTanMod < Precision::SquarePConfusion())
+          // Scale the local tangent by the parameter span.
+          const double aTanMod = std::hypot(aTanVec.X(), aTanVec.Y());
+          if (aTanMod * aSpan < Precision::PConfusion())
           {
             continue;
           }
-
-          aTanVec /= std::sqrt(aTanMod);
+          aTanVec /= aTanMod;
           double aSinA = aTanVec.Crossed(aLinDir);
           if (std::abs(aSinA) < 0.001)
           {

@@ -104,7 +104,7 @@ inline size_t Poly_MergeNodesTool::MergedNodesMap::vec3iHashCode(
   aHashCode                     = (aHashCode << aShiftBits) ^ theVec[0];
   aHashCode                     = (aHashCode << aShiftBits) ^ theVec[1];
   aHashCode                     = (aHashCode << aShiftBits) ^ theVec[2];
-  return aHashCode % theUpper + 1;
+  return bucketIndex(static_cast<size_t>(aHashCode), theUpper);
 }
 
 //=================================================================================================
@@ -124,7 +124,7 @@ inline size_t Poly_MergeNodesTool::MergedNodesMap::hashCode(const NCollection_Ve
     {
       aHashCode = ((aHashCode << 5) + aHashCode) ^ (*c);
     }
-    return aHashCode % theUpper + 1;
+    return bucketIndex(static_cast<size_t>(aHashCode), theUpper);
   }
 
   const CellVec3i anIndex = vec3ToCell(thePos);
@@ -254,7 +254,7 @@ inline void Poly_MergeNodesTool::MergedNodesMap::ReSize(const int theSize)
   {
     if (DataMapNode** anOldData = (DataMapNode**)myData1)
     {
-      for (size_t anOldBuckIter = 0; anOldBuckIter <= NbBuckets(); ++anOldBuckIter)
+      for (size_t anOldBuckIter = 0; anOldBuckIter < NbBuckets(); ++anOldBuckIter)
       {
         for (DataMapNode* anOldNodeIter = anOldData[anOldBuckIter]; anOldNodeIter != nullptr;)
         {

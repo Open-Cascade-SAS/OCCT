@@ -366,7 +366,7 @@ public:
       {
         OrderedMapNode** olddata = (OrderedMapNode**)myData1;
         OrderedMapNode * p, *q;
-        for (size_t i = 0; i <= NbBuckets(); ++i)
+        for (size_t i = 0; i < NbBuckets(); ++i)
         {
           if (olddata[i])
           {
@@ -577,7 +577,7 @@ protected:
 
   size_t hashCode(const TheKeyType& theKey, const size_t theUpperBound) const
   {
-    return myHasher(theKey) % theUpperBound + 1;
+    return bucketIndex(myHasher(theKey), theUpperBound);
   }
 
   //! Append a node to the tail of the insertion-order linked list.

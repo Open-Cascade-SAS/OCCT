@@ -214,6 +214,16 @@ void GeomFill_Profiler::AddCurve(const occ::handle<Geom_Curve>& Curve)
 
 void GeomFill_Profiler::Perform(const double PTol)
 {
+  myIsPeriodic = true;
+  for (const occ::handle<Geom_Curve>& aSection : myCurves)
+  {
+    if (!aSection->IsPeriodic())
+    {
+      myIsPeriodic = false;
+      break;
+    }
+  }
+
   //  int myDegree = 0, myNbPoles = 0;
   int                            myDegree = 0;
   occ::handle<Geom_BSplineCurve> C;

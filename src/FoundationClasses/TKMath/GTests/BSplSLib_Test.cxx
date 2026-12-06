@@ -11,11 +11,13 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-#include <gtest/gtest.h>
-
 #include <BSplSLib.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
+
+#include <gtest/gtest.h>
 
 namespace
 {
@@ -221,4 +223,61 @@ TEST(BSplSLibTest, ReversedLocatedRangeUsesLastAdjacentSpan)
   EXPECT_EQ(aSpan.First, 2);
   EXPECT_EQ(aSpan.Last, 3);
   EXPECT_FALSE(aSpan.IsKnot);
+}
+
+TEST(BSplSLibTest, FlatSpanHintKeepsSelectedPolynomial)
+{
+  // X equals U on span 2 and 2 - U on span 3. An explicit span selects
+  // which line to extrapolate.
+  const double               aUValues[] = {0., 0., 1., 2., 2.};
+  const double               aVValues[] = {0., 0., 1., 1.};
+  NCollection_Array1<double> aUKnots(aUValues[0], 1, 5);
+  NCollection_Array1<double> aVKnots(aVValues[0], 1, 4);
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 2);
+  const double               aX[] = {0., 1., 0.};
+  for (int aRow = 1; aRow <= 3; ++aRow)
+  {
+    for (int aCol = 1; aCol <= 2; ++aCol)
+    {
+      aPoles(aRow, aCol) = gp_Pnt(aX[aRow - 1], static_cast<double>(aCol - 1), 0.);
+    }
+  }
+
+  struct Case
+  {
+    int    UIndex;
+    double X;
+    double DUX;
+  };
+
+  // Hint 4 lies past the last domain span.
+  for (const Case& aCase :
+       {Case{3, 1.5, -1.0}, Case{2, 0.5, 1.0}, Case{0, 0.5, 1.0}, Case{4, 0.5, 1.0}})
+  {
+    gp_Pnt aPoint;
+    gp_Vec aDU, aDV;
+    BSplSLib::D1(0.5,
+                 0.25,
+                 aCase.UIndex,
+                 0,
+                 aPoles,
+                 nullptr,
+                 aUKnots,
+                 aVKnots,
+                 nullptr,
+                 nullptr,
+                 1,
+                 1,
+                 false,
+                 false,
+                 false,
+                 false,
+                 aPoint,
+                 aDU,
+                 aDV);
+    EXPECT_NEAR(aPoint.X(), aCase.X, 1.0e-14) << "hint=" << aCase.UIndex;
+    EXPECT_NEAR(aPoint.Y(), 0.25, 1.0e-14) << "hint=" << aCase.UIndex;
+    EXPECT_NEAR(aDU.X(), aCase.DUX, 1.0e-14) << "hint=" << aCase.UIndex;
+    EXPECT_NEAR(aDV.Y(), 1.0, 1.0e-14) << "hint=" << aCase.UIndex;
+  }
 }

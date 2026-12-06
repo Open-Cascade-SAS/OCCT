@@ -18,6 +18,8 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+
 //==================================================================================================
 
 TEST(Law_BSplineTest, InputArrayBoundsDoNotChangePoleAndKnotIndices)
@@ -87,5 +89,54 @@ TEST(Law_BSplineTest, InputArrayBoundsDoNotChangePoleAndKnotIndices)
     const Law_BSpline aCurve(aPoles, aWeights, aKnots, aMults, 2);
     EXPECT_TRUE(aCurve.IsRational());
     EXPECT_NEAR(aCurve.Value(0.5), 1.2, 1.e-14);
+  }
+}
+
+TEST(Law_BSplineTest, LocalEvaluationContinuesSelectedSpan)
+{
+  // Degree 1, knots 0 1 2 with multiplicities 2 1 2, poles 0 1 0: L = U on [0, 1] and
+  // L = 2 - U on [1, 2]. The knot bounds select the polynomial, also outside its interval
+  // and on either side of the C0 knot.
+  const std::array<double, 3>      aPoleValues{0.0, 1.0, 0.0};
+  const std::array<double, 3>      aKnotValues{0.0, 1.0, 2.0};
+  const std::array<int, 3>         aMultValues{2, 1, 2};
+  const NCollection_Array1<double> aPoles(aPoleValues[0], 1, 3);
+  const NCollection_Array1<double> aKnots(aKnotValues[0], 1, 3);
+  const NCollection_Array1<int>    aMults(aMultValues[0], 1, 3);
+  const occ::handle<Law_BSpline>   aLaw = new Law_BSpline(aPoles, aKnots, aMults, 1);
+
+  struct Case
+  {
+    double Parameter;
+    int    FromK1;
+    int    ToK2;
+    double Value;
+    double D1;
+  };
+
+  const Case aCases[] = {{0.5, 2, 3, 1.5, -1.0},
+                         {1.5, 1, 2, 1.5, 1.0},
+                         {1.0, 1, 2, 1.0, 1.0},
+                         {1.0, 2, 3, 1.0, -1.0}};
+  for (const Case& aCase : aCases)
+  {
+    double aValue = 0.0, aD1 = 0.0;
+    aLaw->LocalD1(aCase.Parameter, aCase.FromK1, aCase.ToK2, aValue, aD1);
+    EXPECT_NEAR(aValue, aCase.Value, 1.0e-14) << "U=" << aCase.Parameter << " K=" << aCase.FromK1;
+    EXPECT_NEAR(aD1, aCase.D1, 1.0e-14) << "U=" << aCase.Parameter << " K=" << aCase.FromK1;
+    EXPECT_NEAR(aLaw->LocalValue(aCase.Parameter, aCase.FromK1, aCase.ToK2), aCase.Value, 1.0e-14)
+      << "U=" << aCase.Parameter << " K=" << aCase.FromK1;
+    EXPECT_NEAR(aLaw->LocalDN(aCase.Parameter, aCase.FromK1, aCase.ToK2, 1), aCase.D1, 1.0e-14)
+      << "U=" << aCase.Parameter << " K=" << aCase.FromK1;
+
+    double aD2 = 1.0, aD3 = 1.0;
+    aLaw->LocalD2(aCase.Parameter, aCase.FromK1, aCase.ToK2, aValue, aD1, aD2);
+    EXPECT_NEAR(aValue, aCase.Value, 1.0e-14) << "U=" << aCase.Parameter << " K=" << aCase.FromK1;
+    EXPECT_NEAR(aD1, aCase.D1, 1.0e-14) << "U=" << aCase.Parameter << " K=" << aCase.FromK1;
+    aLaw->LocalD3(aCase.Parameter, aCase.FromK1, aCase.ToK2, aValue, aD1, aD2, aD3);
+    EXPECT_NEAR(aValue, aCase.Value, 1.0e-14) << "U=" << aCase.Parameter << " K=" << aCase.FromK1;
+    EXPECT_NEAR(aD1, aCase.D1, 1.0e-14) << "U=" << aCase.Parameter << " K=" << aCase.FromK1;
+    EXPECT_NEAR(aD2, 0.0, 1.0e-14);
+    EXPECT_NEAR(aD3, 0.0, 1.0e-14);
   }
 }

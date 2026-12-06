@@ -17,6 +17,7 @@
 #ifndef _TopoDS_Shape_HeaderFile
 #define _TopoDS_Shape_HeaderFile
 
+#include <Standard_DomainError.hxx>
 #include <Standard_Handle.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS_TShape.hxx>
@@ -91,7 +92,7 @@ public:
 
   //! Sets the shape local coordinate system.
   //! @param theLoc the new local coordinate system.
-  //! @param theRaiseExc flag to raise exception in case of transformation with scale or negative.
+  //! @param theRaiseExc if true, throws Standard_DomainError for scaling or mirroring.
   void Location(const TopLoc_Location& theLoc, const bool theRaiseExc = false)
   {
     const gp_Trsf& aTrsf = theLoc.Transformation();
@@ -105,7 +106,7 @@ public:
   //! Returns a shape similar to <me> with the local
   //! coordinate system set to <Loc>.
   //! @param theLoc the new local coordinate system.
-  //! @param theRaiseExc flag to raise exception in case of transformation with scale or negative.
+  //! @param theRaiseExc if true, throws Standard_DomainError for scaling or mirroring.
   //! @return the located shape.
   TopoDS_Shape Located(const TopLoc_Location& theLoc, const bool theRaiseExc = false) const
   {
@@ -134,9 +135,7 @@ public:
 
   //! Returns the value of the TopAbs_ShapeEnum
   //! enumeration that corresponds to this shape, for
-  //! example VERTEX, EDGE, and so on.
-  //! Exceptions
-  //! Standard_NullObject if this shape is null.
+  //! example VERTEX, EDGE, and so on. The shape must not be null.
   TopAbs_ShapeEnum ShapeType() const { return myTShape->ShapeType(); }
 
   //! Returns the free flag.
@@ -189,7 +188,7 @@ public:
 
   //! Multiplies the Shape location by thePosition.
   //! @param thePosition the transformation to apply.
-  //! @param theRaiseExc flag to raise exception in case of transformation with scale or negative.
+  //! @param theRaiseExc if true, throws Standard_DomainError for scaling or mirroring.
   void Move(const TopLoc_Location& thePosition, const bool theRaiseExc = false)
   {
     const gp_Trsf& aTrsf = thePosition.Transformation();
@@ -202,7 +201,7 @@ public:
 
   //! Returns a shape similar to <me> with a location multiplied by thePosition.
   //! @param thePosition the transformation to apply.
-  //! @param theRaiseExc flag to raise exception in case of transformation with scale or negative.
+  //! @param theRaiseExc if true, throws Standard_DomainError for scaling or mirroring.
   //! @return the moved shape.
   TopoDS_Shape Moved(const TopLoc_Location& thePosition, const bool theRaiseExc = false) const
   {
@@ -307,15 +306,13 @@ public:
   Standard_EXPORT void DumpJson(Standard_OStream& theOStream, int theDepth = -1) const;
 
 protected:
-  //! Checks if the transformation contains scaling or negative values.
-  //! Raises an exception if the transformation is invalid.
+  //! Throws Standard_DomainError if the transformation has scaling or mirroring.
   //! @param theTrsf transformation to validate
   void validateTransformation(const gp_Trsf& theTrsf) const
   {
     if (std::abs(std::abs(theTrsf.ScaleFactor()) - 1.) > TopLoc_Location::ScalePrec()
         || theTrsf.IsNegative())
     {
-      // Exception
       throw Standard_DomainError("Transformation with scaling transformation is forbidden");
     }
   }

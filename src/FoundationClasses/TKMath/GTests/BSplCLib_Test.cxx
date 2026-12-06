@@ -21,13 +21,17 @@
 #include <gp_Vec2d.hxx>
 #include <Standard_Real.hxx>
 #include <Precision.hxx>
+#include <BSplCLib_CacheParams.hxx>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cfenv>
 #include <cmath>
+#include <iterator>
 #include <limits>
+#include <utility>
 
 namespace
 {
@@ -137,6 +141,117 @@ void checkRationalDerivativeTranslation()
       }
     }
   }
+}
+
+//==================================================================================================
+
+// Only flat spans 6 and 7 have positive length in the domain [3, 5].
+NCollection_Array1<double> emptyEndSpanFlatKnots()
+{
+  const double               aValues[] = {0., 1., 2., 3., 3., 3., 4., 5., 5., 5., 6., 7., 8.};
+  NCollection_Array1<double> aKnots(1, static_cast<int>(std::size(aValues)));
+  for (size_t anIndex = 0; anIndex < aKnots.Size(); ++anIndex)
+  {
+    aKnots.ChangeAt(anIndex) = aValues[anIndex];
+  }
+  return aKnots;
+}
+
+int locateFlatKnotSpan(const NCollection_Array1<double>& theKnots,
+                       const int                         theDegree,
+                       const bool                        theIsPeriodic,
+                       const double                      theParameter,
+                       const int                         theHint,
+                       double&                           theNewParameter)
+{
+  int aSpan = theHint;
+  BSplCLib::LocateParameter(theDegree,
+                            theKnots,
+                            BSplCLib::NoMults(),
+                            theParameter,
+                            theIsPeriodic,
+                            aSpan,
+                            theNewParameter);
+  return aSpan;
+}
+
+//==================================================================================================
+
+// Basis functions and derivatives of the polynomial pieces of span theSpan (0-based,
+// theKnots[theSpan] < theKnots[theSpan + 1]) evaluated at any theU: the triangular scheme of
+// Piegl and Tiller (A2.3). Its denominators are knot differences only, so for theU outside
+// the span it gives the analytic continuation of the span polynomials.
+template <int THE_DEGREE, int THE_NB_DERIVATIVES>
+std::array<std::array<double, THE_DEGREE + 1>, THE_NB_DERIVATIVES + 1> spanBasisDerivatives(
+  const double* theKnots,
+  const int     theSpan,
+  const double  theU)
+{
+  constexpr int aDeg                     = THE_DEGREE;
+  double        aNdu[aDeg + 1][aDeg + 1] = {};
+  double        aLeft[aDeg + 1]          = {};
+  double        aRight[aDeg + 1]         = {};
+  aNdu[0][0]                             = 1.0;
+  for (int j = 1; j <= aDeg; ++j)
+  {
+    aLeft[j]      = theU - theKnots[theSpan + 1 - j];
+    aRight[j]     = theKnots[theSpan + j] - theU;
+    double aSaved = 0.0;
+    for (int r = 0; r < j; ++r)
+    {
+      aNdu[j][r]         = aRight[r + 1] + aLeft[j - r];
+      const double aTemp = aNdu[r][j - 1] / aNdu[j][r];
+      aNdu[r][j]         = aSaved + aRight[r + 1] * aTemp;
+      aSaved             = aLeft[j - r] * aTemp;
+    }
+    aNdu[j][j] = aSaved;
+  }
+
+  std::array<std::array<double, aDeg + 1>, THE_NB_DERIVATIVES + 1> aDers{};
+  for (int j = 0; j <= aDeg; ++j)
+  {
+    aDers[0][j] = aNdu[j][aDeg];
+  }
+  for (int r = 0; r <= aDeg; ++r)
+  {
+    double aCoeffs[2][aDeg + 1] = {};
+    int    aS1 = 0, aS2 = 1;
+    aCoeffs[0][0] = 1.0;
+    for (int k = 1; k <= THE_NB_DERIVATIVES; ++k)
+    {
+      double    aDer = 0.0;
+      const int aRk = r - k, aPk = aDeg - k;
+      if (r >= k)
+      {
+        aCoeffs[aS2][0] = aCoeffs[aS1][0] / aNdu[aPk + 1][aRk];
+        aDer            = aCoeffs[aS2][0] * aNdu[aRk][aPk];
+      }
+      const int aJ1 = aRk >= -1 ? 1 : -aRk;
+      const int aJ2 = r - 1 <= aPk ? k - 1 : aDeg - r;
+      for (int j = aJ1; j <= aJ2; ++j)
+      {
+        aCoeffs[aS2][j] = (aCoeffs[aS1][j] - aCoeffs[aS1][j - 1]) / aNdu[aPk + 1][aRk + j];
+        aDer += aCoeffs[aS2][j] * aNdu[aRk + j][aPk];
+      }
+      if (r <= aPk)
+      {
+        aCoeffs[aS2][k] = -aCoeffs[aS1][k - 1] / aNdu[aPk + 1][r];
+        aDer += aCoeffs[aS2][k] * aNdu[r][aPk];
+      }
+      aDers[k][r] = aDer;
+      std::swap(aS1, aS2);
+    }
+  }
+  double aFactor = aDeg;
+  for (int k = 1; k <= THE_NB_DERIVATIVES; ++k)
+  {
+    for (int j = 0; j <= aDeg; ++j)
+    {
+      aDers[k][j] *= aFactor;
+    }
+    aFactor *= aDeg - k;
+  }
+  return aDers;
 }
 } // namespace
 
@@ -1120,4 +1235,211 @@ TEST(BSplCLibTest, RationalEvaluationPreservesCommonWeightScale)
     EXPECT_NEAR(aD1.X(), 32.0 / 9.0, 1.0e-14);
     EXPECT_EQ(aD1.Y(), 0.0);
   }
+}
+
+//==================================================================================================
+
+TEST(BSplCLibTest, FlatKnotsEmptyEndSpansContinueNearestNonemptySpan)
+{
+  constexpr int                    aDegree    = 3;
+  const NCollection_Array1<double> aFlatKnots = emptyEndSpanFlatKnots();
+
+  for (const double aParameter :
+       {1.0, 2.5, std::nextafter(3.0, 0.0), 3.0, 3.5, 4.0, 4.5, 5.0, std::nextafter(5.0, 6.0), 7.5})
+  {
+    const int anExpectedSpan = aParameter < 4.0 ? 6 : 7;
+    double    aNewParameter  = 0.0;
+    EXPECT_EQ(locateFlatKnotSpan(aFlatKnots, aDegree, false, aParameter, 0, aNewParameter),
+              anExpectedSpan)
+      << "U=" << aParameter;
+    EXPECT_EQ(aNewParameter, aParameter);
+
+    // An empty span hint must give the same result as a fresh search.
+    for (const int aHint : {4, 5, 8, 9, anExpectedSpan})
+    {
+      EXPECT_EQ(locateFlatKnotSpan(aFlatKnots, aDegree, false, aParameter, aHint, aNewParameter),
+                anExpectedSpan)
+        << "U=" << aParameter << " hint=" << aHint;
+    }
+  }
+
+  // The cache stays valid for further extrapolation on the same end span, at both ends.
+  BSplCLib_CacheParams aCacheParams(aDegree, false, aFlatKnots);
+  EXPECT_EQ(aCacheParams.SpanIndexMin, 6);
+  EXPECT_EQ(aCacheParams.SpanIndexMax, 7);
+  double aCacheParameter = 2.0;
+  aCacheParams.LocateParameter(aCacheParameter, aFlatKnots);
+  EXPECT_EQ(aCacheParams.SpanIndex, 6);
+  EXPECT_EQ(aCacheParams.SpanStart, 3.0);
+  EXPECT_EQ(aCacheParams.SpanLength, 1.0);
+  EXPECT_TRUE(aCacheParams.IsCacheValid(1.0));
+  EXPECT_FALSE(aCacheParams.IsCacheValid(4.5));
+  aCacheParameter = 6.0;
+  aCacheParams.LocateParameter(aCacheParameter, aFlatKnots);
+  EXPECT_EQ(aCacheParams.SpanIndex, 7);
+  EXPECT_EQ(aCacheParams.SpanStart, 4.0);
+  EXPECT_EQ(aCacheParams.SpanLength, 1.0);
+  EXPECT_TRUE(aCacheParams.IsCacheValid(7.5));
+  EXPECT_FALSE(aCacheParams.IsCacheValid(3.5));
+}
+
+TEST(BSplCLibTest, FlatKnotsEmptyHintAtC0KnotMatchesFreshSearch)
+{
+  // Degree 3 Bezier pieces joined at the C0 knot 1: flat knots 0 0 0 0 1 1 1 2 2 2 2.
+  constexpr int                    aDegree   = 3;
+  const double                     aValues[] = {0., 0., 0., 0., 1., 1., 1., 2., 2., 2., 2.};
+  const NCollection_Array1<double> aFlatKnots(aValues[0], 1, static_cast<int>(std::size(aValues)));
+
+  for (const double aParameter : {0.0, 0.5, 1.0, 1.5, 2.0})
+  {
+    double    aNewParameter = 0.0;
+    const int aFreshSpan =
+      locateFlatKnotSpan(aFlatKnots, aDegree, false, aParameter, 0, aNewParameter);
+    EXPECT_EQ(aFreshSpan, aParameter < 1.0 ? 4 : 7) << "U=" << aParameter;
+    for (const int aHint : {5, 6})
+    {
+      EXPECT_EQ(locateFlatKnotSpan(aFlatKnots, aDegree, false, aParameter, aHint, aNewParameter),
+                aFreshSpan)
+        << "U=" << aParameter << " hint=" << aHint;
+    }
+  }
+
+  // An explicit nonempty span on the left side of the knot is kept (left derivative).
+  double aNewParameter = 0.0;
+  EXPECT_EQ(locateFlatKnotSpan(aFlatKnots, aDegree, false, 1.0, 4, aNewParameter), 4);
+}
+
+TEST(BSplCLibTest, FlatKnotsPeriodicExplicitLastSpanKeepsSeamSide)
+{
+  // Degree 1 periodic curve with period 2: flat knots -1 0 1 2 3, domain [0, 2]
+  // (flat indices 2 .. 4). X rises on [0, 1] and falls on [1, 2].
+  constexpr int                    aDegree   = 1;
+  const double                     aValues[] = {-1., 0., 1., 2., 3.};
+  const NCollection_Array1<double> aFlatKnots(aValues[0], 1, static_cast<int>(std::size(aValues)));
+  NCollection_Array1<gp_Pnt>       aPoles(1, 2);
+  aPoles(1) = gp_Pnt(0., 0., 0.);
+  aPoles(2) = gp_Pnt(1., 0., 0.);
+
+  // The explicit last span selects the right side of the seam U = 2.
+  gp_Pnt aPoint;
+  gp_Vec aD1;
+  BSplCLib::D1(2.0, 4, aDegree, true, aPoles, nullptr, aFlatKnots, nullptr, aPoint, aD1);
+  EXPECT_NEAR(aPoint.X(), 0.0, 1.0e-12);
+  EXPECT_NEAR(aD1.X(), 1.0, 1.0e-12);
+
+  // A parameter after the period wraps into the domain.
+  for (const double aParameter : {2.5, 4.5, -1.5})
+  {
+    double    aNewParameter = 0.0;
+    const int aSpan = locateFlatKnotSpan(aFlatKnots, aDegree, true, aParameter, 0, aNewParameter);
+    EXPECT_NEAR(aNewParameter, 0.5, 1.0e-12) << "U=" << aParameter;
+    math_Matrix aBasis(1, 2, 1, 2);
+    int         aFirst = 0;
+    ASSERT_EQ(BSplCLib::EvalBsplineBasis(1, 2, aFlatKnots, aParameter, aFirst, aBasis, true), 0);
+    EXPECT_DOUBLE_EQ(aBasis(1, 1), 0.5);
+    EXPECT_DOUBLE_EQ(aBasis(1, 2), 0.5);
+    EXPECT_EQ(aSpan, 2) << "U=" << aParameter;
+    BSplCLib::D1(aParameter, 0, aDegree, true, aPoles, nullptr, aFlatKnots, nullptr, aPoint, aD1);
+    EXPECT_NEAR(aPoint.X(), 0.5, 1.0e-12) << "U=" << aParameter;
+    EXPECT_NEAR(aD1.X(), 1.0, 1.0e-12) << "U=" << aParameter;
+  }
+}
+
+TEST(BSplCLibTest, FlatKnotsReversedDomainKeepsPlainLocation)
+{
+  // A cubic with two poles: flat knots 0 0 0 1 1 1 give the reversed domain indices
+  // first = 4 > last = 3. Location keeps the previous span and cache bounds.
+  constexpr int                    aDegree   = 3;
+  const double                     aValues[] = {0., 0., 0., 1., 1., 1.};
+  const NCollection_Array1<double> aFlatKnots(aValues[0], 1, static_cast<int>(std::size(aValues)));
+  for (const double aParameter : {-0.5, 0.0, 0.5, 1.0, 1.5})
+  {
+    double aNewParameter = 0.0;
+    EXPECT_EQ(locateFlatKnotSpan(aFlatKnots, aDegree, false, aParameter, 0, aNewParameter), 3)
+      << "U=" << aParameter;
+  }
+  const BSplCLib_CacheParams aCacheParams(aDegree, false, aFlatKnots);
+  EXPECT_EQ(aCacheParams.SpanIndexMin, 4);
+  EXPECT_EQ(aCacheParams.SpanIndexMax, 2);
+}
+
+TEST(BSplCLibTest, FlatKnotsNonperiodicLastHintUsesDomainSpan)
+{
+  // Degree 1, flat knots 0 1 2 3 4: domain [1, 3] (flat indices 2 .. 4). Span 4 = [3, 4]
+  // lies after the domain, so the hint 4 is replaced and U = 3.5 continues span 3.
+  constexpr int                    aDegree   = 1;
+  const double                     aValues[] = {0., 1., 2., 3., 4.};
+  const NCollection_Array1<double> aFlatKnots(aValues[0], 1, static_cast<int>(std::size(aValues)));
+  NCollection_Array1<gp_Pnt>       aPoles(1, 3);
+  aPoles(1) = gp_Pnt(0., 0., 0.);
+  aPoles(2) = gp_Pnt(1., 0., 0.);
+  aPoles(3) = gp_Pnt(3., 0., 0.);
+
+  double aNewParameter = 0.0;
+  EXPECT_EQ(locateFlatKnotSpan(aFlatKnots, aDegree, false, 3.5, 4, aNewParameter), 3);
+  EXPECT_EQ(locateFlatKnotSpan(aFlatKnots, aDegree, false, 3.5, 3, aNewParameter), 3);
+
+  gp_Pnt aPoint;
+  BSplCLib::D0(3.5, 4, aDegree, false, aPoles, nullptr, aFlatKnots, nullptr, aPoint);
+  EXPECT_NEAR(aPoint.X(), 4.0, 1.0e-12);
+}
+
+TEST(BSplCLibTest, EvalBsplineBasis_AutomaticSideExtrapolatesOverEmptyEndSpans)
+{
+  // Use the polynomial on the nearest nonempty span as the reference for extrapolation.
+  // The reference uses zero-based span indices 4 and 5.
+  constexpr int                    aDegree   = 3;
+  constexpr int                    anOrder   = aDegree + 1;
+  constexpr int                    aNbDers   = 2;
+  const double                     aValues[] = {0., 1., 2., 3., 3., 4., 5., 5., 6., 7., 8.};
+  const NCollection_Array1<double> aFlatKnots(aValues[0], 1, static_cast<int>(std::size(aValues)));
+  for (const double aParameter : {2.5, 3.0, 3.5, 4.0, 5.0, 6.5})
+  {
+    const int                                                  aSpan = aParameter < 4.0 ? 4 : 5;
+    const std::array<std::array<double, anOrder>, aNbDers + 1> aReference =
+      spanBasisDerivatives<aDegree, aNbDers>(aValues, aSpan, aParameter);
+    math_Matrix aBasis(1, aNbDers + 1, 1, anOrder);
+    int         aFirst = 0;
+    ASSERT_EQ(
+      BSplCLib::EvalBsplineBasis(aNbDers, anOrder, aFlatKnots, aParameter, aFirst, aBasis, false),
+      0)
+      << "U=" << aParameter;
+    EXPECT_EQ(aFirst, aSpan - aDegree + 1) << "U=" << aParameter;
+    for (int aRow = 0; aRow <= aNbDers; ++aRow)
+    {
+      for (int aCol = 0; aCol < anOrder; ++aCol)
+      {
+        EXPECT_NEAR(aBasis(aRow + 1, aCol + 1), aReference[aRow][aCol], 1.0e-12)
+          << "U=" << aParameter << " derivative=" << aRow << " function=" << aCol;
+      }
+    }
+  }
+}
+
+TEST(BSplCLibTest, ZeroToleranceIntervalsEndAtInteriorKnot)
+{
+  const double                     aValues[] = {0., 1., 2.};
+  const int                        aCounts[] = {3, 2, 3};
+  const NCollection_Array1<double> aKnots(aValues[0], 1, 3);
+  const NCollection_Array1<int>    aMults(aCounts[0], 1, 3);
+  NCollection_Array1<double>       anIntervals;
+  EXPECT_EQ(BSplCLib::Intervals(aKnots, aMults, 2, false, 1, 0., 1., 0., &anIntervals), 1);
+  ASSERT_EQ(anIntervals.Size(), 2u);
+  EXPECT_EQ(anIntervals.At(0), 0.);
+  EXPECT_EQ(anIntervals.At(1), 1.);
+}
+
+TEST(BSplCLibTest, ZeroTolerancePeriodicIntervalsEndAtUpperBound)
+{
+  const double                     aValues[] = {0.036827094413739998, 19.0, 38.054981240056001};
+  const int                        aCounts[] = {10, 9, 10};
+  const NCollection_Array1<double> aKnots(aValues[0], 1, 3);
+  const NCollection_Array1<int>    aMults(aCounts[0], 1, 3);
+  NCollection_Array1<double>       anIntervals;
+  EXPECT_EQ(
+    BSplCLib::Intervals(aKnots, aMults, 10, true, 1, aValues[0], aValues[2], 0.0, &anIntervals),
+    1);
+  ASSERT_EQ(anIntervals.Size(), 2u);
+  EXPECT_EQ(anIntervals.At(0), aValues[0]);
+  EXPECT_EQ(anIntervals.At(1), aValues[2]);
 }

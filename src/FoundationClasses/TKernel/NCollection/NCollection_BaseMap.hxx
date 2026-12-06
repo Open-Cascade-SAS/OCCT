@@ -23,9 +23,14 @@
 #include <NCollection_ListNode.hxx>
 
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <type_traits>
 #include <utility>
+
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+  #include <intrin.h>
+#endif
 
 typedef void (*NCollection_DelMapNode)(NCollection_ListNode*,
                                        occ::handle<NCollection_BaseAllocator>& theAl);
@@ -111,7 +116,7 @@ public:
           return;
       }
       ++myBucket;
-      while (myBucket <= myNbBuckets)
+      while (myBucket < myNbBuckets)
       {
         myNode = myBuckets[myBucket];
         if (myNode)
@@ -126,7 +131,7 @@ public:
     {
       if (!myBuckets)
         return;
-      for (; myBucket <= myNbBuckets; ++myBucket)
+      for (; myBucket < myNbBuckets; ++myBucket)
       {
         myNode = myBuckets[myBucket];
         if (myNode)
@@ -180,7 +185,7 @@ protected:
         else
         {
           myBucket = theContainer.Buckets();
-          myEnd    = myBucket == nullptr ? nullptr : myBucket + theContainer.NbBuckets() + 1;
+          myEnd    = myBucket == nullptr ? nullptr : myBucket + theContainer.NbBuckets();
           skipEmptyBuckets();
         }
       }
@@ -195,7 +200,7 @@ protected:
         else
         {
           myBucket = theContainer.Buckets();
-          myEnd    = myBucket == nullptr ? nullptr : myBucket + theContainer.NbBuckets() + 1;
+          myEnd    = myBucket == nullptr ? nullptr : myBucket + theContainer.NbBuckets();
           skipEmptyBuckets();
         }
       }
@@ -708,8 +713,35 @@ protected:
     endResize(theExtent, theNewBuckets, theData1, theData2);
   }
 
+  //! Maps a hash code to a 0-based bucket index in [0, theUpperBound - 1] without hardware
+  //! division.
+  static size_t bucketIndex(const size_t theHash, const size_t theUpperBound) noexcept
+  {
+    if constexpr (sizeof(size_t) == 8)
+    {
+      const uint64_t aMixed =
+        (static_cast<uint64_t>(theHash) ^ (static_cast<uint64_t>(theHash) >> 32))
+        * UINT64_C(0x9e3779b97f4a7c15);
+#if defined(__SIZEOF_INT128__)
+      return static_cast<size_t>(
+        (static_cast<unsigned __int128>(aMixed) * static_cast<uint64_t>(theUpperBound)) >> 64);
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+      return static_cast<size_t>(__umulh(aMixed, static_cast<uint64_t>(theUpperBound)));
+#else
+      return static_cast<size_t>(aMixed % static_cast<uint64_t>(theUpperBound));
+#endif
+    }
+    else
+    {
+      const uint32_t aHash32 = static_cast<uint32_t>(theHash);
+      const uint32_t aMixed  = (aHash32 ^ (aHash32 >> 16)) * UINT32_C(0x9e3779b9);
+      return static_cast<size_t>(
+        (static_cast<uint64_t>(aMixed) * static_cast<uint32_t>(theUpperBound)) >> 32);
+    }
+  }
+
   //! resizable
-  bool resizable() const noexcept { return IsEmpty() || (mySize > myNbBuckets); }
+  bool resizable() const noexcept { return myData1 == nullptr || (mySize > myNbBuckets); }
 
   bool Resizable() const noexcept { return resizable(); }
 

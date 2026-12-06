@@ -710,6 +710,14 @@ void Geom_BSplineSurface::segment(const double U1,
   {
     index2U++;
   }
+  if (SegmentInU && myUMults.Value(index1U) < myUDeg)
+  {
+    IncreaseUMultiplicity(index1U, myUDeg);
+  }
+  if (SegmentInU && myUMults.Value(index2U) < myUDeg)
+  {
+    IncreaseUMultiplicity(index2U, myUDeg);
+  }
 
   int nbuknots = index2U - index1U + 1;
 
@@ -778,6 +786,14 @@ void Geom_BSplineSurface::segment(const double U1,
   if (std::abs(myVKnots.Value(index2V + 1) - V) <= EpsV || index2V == index1V)
   {
     index2V++;
+  }
+  if (SegmentInV && myVMults.Value(index1V) < myVDeg)
+  {
+    IncreaseVMultiplicity(index1V, myVDeg);
+  }
+  if (SegmentInV && myVMults.Value(index2V) < myVDeg)
+  {
+    IncreaseVMultiplicity(index2V, myVDeg);
   }
 
   int nbvknots = index2V - index1V + 1;

@@ -570,6 +570,7 @@ public:
   //!
   //! Parameters theUTolerance, theVTolerance define the possible proximity along the corresponding
   //! direction of the segment boundaries and B-spline knots to treat them as equal.
+  //! A zero tolerance still merges knots within machine precision in that direction.
   //!
   //! Warnings :
   //! Even if <me> is not closed it can become closed after the
@@ -597,6 +598,7 @@ public:
   //!
   //! Parameters theUTolerance, theVTolerance define the possible proximity along the corresponding
   //! direction of the segment boundaries and B-spline knots to treat them as equal.
+  //! A zero tolerance still merges knots within machine precision in that direction.
   //!
   //! Warnings :
   //! Even if <me> is not closed it can become closed after the

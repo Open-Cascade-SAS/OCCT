@@ -177,14 +177,14 @@ GeomAbs_Shape GeomAdaptor_Curve::LocalContinuity(const double U1, const double U
                             Nb,
                             Index2,
                             newLast);
-  if (std::abs(newFirst - TK(Index1 + 1)) < Precision::PConfusion())
+  if (newFirst == TK(Index1 + 1))
   {
     if (Index1 < Nb)
     {
       Index1++;
     }
   }
-  if (std::abs(newLast - TK(Index2)) < Precision::PConfusion())
+  if (newLast == TK(Index2))
   {
     Index2--;
   }
@@ -412,8 +412,6 @@ int GeomAdaptor_Curve::NbIntervals(const GeomAbs_Shape S) const
         throw Standard_DomainError("GeomAdaptor_Curve::NbIntervals()");
     }
 
-    double anEps = std::min(Resolution(Precision::Confusion()), Precision::PConfusion());
-
     return BSplCLib::Intervals(aBSpl->Knots(),
                                aBSpl->Multiplicities(),
                                aDegree,
@@ -421,7 +419,7 @@ int GeomAdaptor_Curve::NbIntervals(const GeomAbs_Shape S) const
                                aCont,
                                myFirst,
                                myLast,
-                               anEps,
+                               0.0,
                                nullptr);
   }
 
@@ -509,8 +507,6 @@ void GeomAdaptor_Curve::Intervals(NCollection_Array1<double>& T, const GeomAbs_S
         throw Standard_DomainError("GeomAdaptor_Curve::Intervals()");
     }
 
-    double anEps = std::min(Resolution(Precision::Confusion()), Precision::PConfusion());
-
     BSplCLib::Intervals(aBSpl->Knots(),
                         aBSpl->Multiplicities(),
                         aDegree,
@@ -518,7 +514,7 @@ void GeomAdaptor_Curve::Intervals(NCollection_Array1<double>& T, const GeomAbs_S
                         aCont,
                         myFirst,
                         myLast,
-                        anEps,
+                        0.0,
                         &T);
   }
 
