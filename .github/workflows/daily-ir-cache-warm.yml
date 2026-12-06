@@ -3,9 +3,6 @@
 name: Daily IR Branch Cache Warm
 
 on:
-  push:
-    branches:
-      - opt_ci_cd
   schedule:
     - cron: '0 2 * * *'
   workflow_dispatch:
@@ -14,7 +11,7 @@ jobs:
   warm-cache:
     name: Warm Cache (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    if: github.event_name == 'push' || github.repository == 'Open-Cascade-SAS/OCCT'
+    if: github.repository == 'Open-Cascade-SAS/OCCT'
     strategy:
       fail-fast: false
       matrix:
@@ -45,7 +42,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v7.0.1
       with:
-        ref: ${{ github.event_name == 'push' && github.ref || 'IR' }}
+        ref: IR
 
     - name: Build OCCT and save ccache
       uses: ./.github/actions/build-occt
