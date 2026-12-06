@@ -4075,6 +4075,9 @@ void BOPAlgo_PaveFiller::UpdateBlocksWithSharedVertices()
   } // for (i=0; i<aNbFF; ++i) {
   //
   UpdateCommonBlocksWithSDVertices();
+  // Replace the source vertices in the face info by their new SD vertices
+  myDS->UpdateFaceInfoOn(aMF);
+  myDS->UpdateFaceInfoIn(aMF);
 }
 
 //=================================================================================================

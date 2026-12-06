@@ -15,6 +15,7 @@
 #include <Font_FTLibrary.hxx>
 #include <Font_FontMgr.hxx>
 #include <Font_GlyphOutline.hxx>
+#include <Font_NameOfFont.hxx>
 #include <Font_SystemFont.hxx>
 #include <NCollection_List.hxx>
 #include <Message_Printer.hxx>
@@ -234,7 +235,7 @@ TEST(Font_FTFontTest, FindAndInitPreservesExplicitSingleStrokeMode)
   ASSERT_FALSE(aManager.IsNull());
   Font_FontAspect                    anAspect = Font_FontAspect_Regular;
   const occ::handle<Font_SystemFont> aSystemFont =
-    aManager->FindFont("", Font_StrictLevel_Any, anAspect, false);
+    aManager->FindFont(Font_NOF_SANS_SERIF, Font_StrictLevel_Any, anAspect, false);
   if (aSystemFont.IsNull() || aSystemFont->IsSingleStrokeFont())
   {
     GTEST_SKIP() << "A regular system font is unavailable";
@@ -243,7 +244,7 @@ TEST(Font_FTFontTest, FindAndInitPreservesExplicitSingleStrokeMode)
   Font_FTFont::Params aParams{72, 4800};
   aParams.IsSingleStrokeFont           = true;
   const occ::handle<Font_FTFont> aFont = new Font_FTFont();
-  ASSERT_TRUE(aFont->FindAndInit("", anAspect, aParams, Font_StrictLevel_Any));
+  ASSERT_TRUE(aFont->FindAndInit(Font_NOF_SANS_SERIF, anAspect, aParams, Font_StrictLevel_Any));
   EXPECT_TRUE(aFont->IsSingleStrokeFont());
 
   const std::optional<Font_GlyphOutline> anOutline = aFont->LoadGlyphOutline(U'A');

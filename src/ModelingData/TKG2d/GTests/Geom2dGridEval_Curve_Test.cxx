@@ -749,7 +749,10 @@ TEST(Geom2dGridEval_CurveTest, AlternateCurveEvaluationMatchesScalarEvaluation)
   aBezier->SetEvalRepresentation(aDescriptor);
   aSpline->SetEvalRepresentation(aDescriptor);
   anOffset->SetEvalRepresentation(aDescriptor);
-  const std::array<occ::handle<Geom2d_Curve>, 3> aCurves{aBezier, aSpline, anOffset};
+  const std::array<occ::handle<Geom2d_Curve>, 3> aCurves{
+    occ::handle<Geom2d_Curve>(aBezier.get()),
+    occ::handle<Geom2d_Curve>(aSpline.get()),
+    occ::handle<Geom2d_Curve>(anOffset.get())};
   NCollection_Array1<double>                     aParameters(-2, -1);
   aParameters.ChangeAt(0) = 0.25;
   aParameters.ChangeAt(1) = 0.75;

@@ -3,3 +3,23 @@ pload XDE
 
 cpulimit 1000
 
+proc normalize_metadata_lines {theLines} {
+  set aResult {}
+  set aBlock {}
+  foreach aLine $theLines {
+    if {[string match "Property for *:" $aLine]} {
+      foreach aSortedLine [lsort $aBlock] {
+        lappend aResult $aSortedLine
+      }
+      set aBlock {}
+      lappend aResult $aLine
+    } elseif {$aLine ne ""} {
+      lappend aBlock $aLine
+    }
+  }
+  foreach aSortedLine [lsort $aBlock] {
+    lappend aResult $aSortedLine
+  }
+  return $aResult
+}
+

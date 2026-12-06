@@ -4667,11 +4667,23 @@ int BSplCLib::Intervals(const NCollection_Array1<double>& theKnots,
     }
     while (aCurFirst >= anUpper)
     {
+      if (aCurFirst == anUpper)
+      {
+        aCurFirst = aLower;
+        aFirstPeriod += 1;
+        break;
+      }
       aCurFirst -= aPeriod;
       aFirstPeriod += 1;
     }
     while (aCurLast >= anUpper)
     {
+      if (aCurLast == anUpper)
+      {
+        aCurLast = aLower;
+        aLastPeriod += 1;
+        break;
+      }
       aCurLast -= aPeriod;
       aLastPeriod += 1;
     }
@@ -4699,19 +4711,25 @@ int BSplCLib::Intervals(const NCollection_Array1<double>& theKnots,
                   aNbNewKnots,
                   anIndex2,
                   aDummyDouble);
-  // the case when the beginning of the range coincides with the next knot
-  if (anIndex1 < aNbNewKnots
-      && (aNewKnots[anIndex1 + 1] == aCurFirst
-          || std::abs(aNewKnots[anIndex1 + 1] - aCurFirst) < theTolerance))
+  // Compare in the caller's parameter space so periodic period-shift rounding
+  // cannot leave an internal knot coinciding with or outside [theFirst, theLast].
+  if (anIndex1 < aNbNewKnots)
   {
-    anIndex1 += 1;
+    const double aNextKnot = aNewKnots[anIndex1 + 1] + aFirstPeriod * aPeriod;
+    if (aNewKnots[anIndex1 + 1] == aCurFirst || aNextKnot <= theFirst
+        || std::abs(aNextKnot - theFirst) < theTolerance)
+    {
+      anIndex1 += 1;
+    }
   }
-  // the case when the ending of the range coincides with the current knot
-  if (aNbNewKnots
-      && (aNewKnots[anIndex2] == aCurLast
-          || std::abs(aNewKnots[anIndex2] - aCurLast) < theTolerance))
+  if (aNbNewKnots)
   {
-    anIndex2 -= 1;
+    const double aPrevKnot = aNewKnots[anIndex2] + aLastPeriod * aPeriod;
+    if (aNewKnots[anIndex2] == aCurLast || aPrevKnot >= theLast
+        || std::abs(aPrevKnot - theLast) < theTolerance)
+    {
+      anIndex2 -= 1;
+    }
   }
   int aNbIntervals = anIndex2 - anIndex1 + 1 + (aLastPeriod - aFirstPeriod) * (aNbNewKnots - 1);
 

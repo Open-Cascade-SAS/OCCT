@@ -1428,3 +1428,18 @@ TEST(BSplCLibTest, ZeroToleranceIntervalsEndAtInteriorKnot)
   EXPECT_EQ(anIntervals.At(0), 0.);
   EXPECT_EQ(anIntervals.At(1), 1.);
 }
+
+TEST(BSplCLibTest, ZeroTolerancePeriodicIntervalsEndAtUpperBound)
+{
+  const double                     aValues[] = {0.036827094413739998, 19.0, 38.054981240056001};
+  const int                        aCounts[] = {10, 9, 10};
+  const NCollection_Array1<double> aKnots(aValues[0], 1, 3);
+  const NCollection_Array1<int>    aMults(aCounts[0], 1, 3);
+  NCollection_Array1<double>       anIntervals;
+  EXPECT_EQ(
+    BSplCLib::Intervals(aKnots, aMults, 10, true, 1, aValues[0], aValues[2], 0.0, &anIntervals),
+    1);
+  ASSERT_EQ(anIntervals.Size(), 2u);
+  EXPECT_EQ(anIntervals.At(0), aValues[0]);
+  EXPECT_EQ(anIntervals.At(1), aValues[2]);
+}
