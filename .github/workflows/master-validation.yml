@@ -157,6 +157,7 @@ jobs:
         compiler: msvc
         target-arch: arm64
         artifact-name: install-windows-arm64
+        build-use-ccache: 'false'
         github-token: ${{ secrets.GITHUB_TOKEN }}
 
   windows-arm64-test:
@@ -294,6 +295,7 @@ jobs:
         compiler: ${{ runner.os == 'Windows' && 'msvc' || 'clang' }}
         artifact-name: occt-${{ matrix.os }}-${{ matrix.build_type }}
         cmake-build-type: ${{ matrix.build_type }}
+        build-use-ccache: 'false'
         github-token: ${{ secrets.GITHUB_TOKEN }}
 
   # Code analysis
@@ -357,6 +359,7 @@ jobs:
       with:
         platform: 'windows'
         compiler: 'msvc'
+        generator: 'Visual Studio'
         build-use-pch: 'false'
         cmake-build-type: ${{ env.config }}
         github-token: ${{ secrets.GITHUB_TOKEN }}

@@ -12,6 +12,10 @@ inputs:
     description: 'Target architecture (x64, arm64)'
     required: false
     default: 'x64'
+  generator:
+    description: 'CMake generator (Ninja or Visual Studio)'
+    required: false
+    default: 'Ninja'
   additional-cmake-flags:
     description: 'Additional CMake flags'
     required: false
@@ -23,7 +27,11 @@ inputs:
   build-use-pch:
     description: 'Enable precompiled headers'
     required: false
-    default: 'true'
+    default: 'false'
+  build-use-ccache:
+    description: 'Enable ccache compiler cache'
+    required: false
+    default: 'false'
   build-opt-profile:
     description: 'Build optimization profile'
     required: false
@@ -61,19 +69,23 @@ runs:
 
     - name: Install dependencies (Linux)
       if: ${{ inputs.platform == 'linux' }}
-      run: sudo apt-get update && sudo apt-get install -y cmake ${{ inputs.compiler == 'clang' && 'clang' || 'gcc g++' }} make libglu1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev
+      run: sudo apt-get update && sudo apt-get install -y cmake ninja-build ${{ inputs.compiler == 'clang' && 'clang' || 'gcc g++' }} libglu1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev
       shell: bash
 
     - name: Install required packages (macOS)
       if: ${{ inputs.platform == 'macos' }}
       run: |
         brew update || true
-        # temporary workaround for missing tcl-tk
         brew install tcl-tk || true
-        # Force link any conflicting packages (only if the keg is installed)
         brew list python@3.12 >/dev/null 2>&1 && brew link --overwrite python@3.12 || true
         brew list python@3.13 >/dev/null 2>&1 && brew link --overwrite python@3.13 || true
       shell: bash
+
+    - name: Setup MSVC environment (Windows)
+      if: ${{ inputs.platform == 'windows' && inputs.generator == 'Ninja' }}
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: ${{ inputs.target-arch == 'arm64' && 'arm64' || 'x64' }}
 
     - name: Configure OCCT (Windows)
       if: ${{ inputs.platform == 'windows' }}
@@ -92,7 +104,6 @@ runs:
             "arm64" {
               $cmakeArch = "ARM64"
               $vcpkgTriplet = "arm64-windows"
-              # Visual Studio ARM64 generators do not accept host=arm64 here.
               $cmakeToolset = if ("${{ inputs.compiler }}" -eq "msvc") { "" } else { "ClangCL" }
               $useTk = "OFF"
               $useOpenVr = "OFF"
@@ -103,10 +114,10 @@ runs:
           }
 
           $cmakeArgs = @(
-            "-A", $cmakeArch,
             "-D", "USE_FREETYPE=ON",
             "-D", "USE_TK=$useTk",
             "-D", "BUILD_USE_PCH=${{ inputs.build-use-pch }}",
+            "-D", "BUILD_USE_CCACHE=${{ inputs.build-use-ccache }}",
             "-D", "BUILD_OPT_PROFILE=${{ inputs.build-opt-profile }}",
             "-D", "BUILD_INCLUDE_SYMLINK=ON",
             "-D", "CMAKE_BUILD_TYPE=${{ inputs.cmake-build-type }}",
@@ -128,8 +139,14 @@ runs:
             "-D", "INSTALL_GTEST=ON"
           )
 
-          if ($cmakeToolset) {
-            $cmakeArgs = @("-T", $cmakeToolset) + $cmakeArgs
+          if ("${{ inputs.generator }}" -eq "Ninja") {
+            $cc = if ("${{ inputs.compiler }}" -eq "msvc") { "cl" } else { "clang-cl" }
+            $cmakeArgs = @("-G", "Ninja", "-D", "CMAKE_C_COMPILER=$cc", "-D", "CMAKE_CXX_COMPILER=$cc") + $cmakeArgs
+          } else {
+            $cmakeArgs = @("-A", $cmakeArch) + $cmakeArgs
+            if ($cmakeToolset) {
+              $cmakeArgs = @("-T", $cmakeToolset) + $cmakeArgs
+            }
           }
 
           if ("${{ inputs.additional-cmake-flags }}") {
@@ -141,7 +158,6 @@ runs:
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
-          echo "Configuration completed successfully for Windows"
       shell: pwsh
 
     - name: Configure OCCT (macOS)
@@ -149,10 +165,11 @@ runs:
       run: |
         mkdir -p build
         cd build
-        cmake -G "Unix Makefiles" \
+        cmake -G "${{ inputs.generator }}" \
               -D CMAKE_C_COMPILER=${{ inputs.compiler == 'clang' && 'clang' || 'gcc' }} \
               -D CMAKE_CXX_COMPILER=${{ inputs.compiler == 'clang' && 'clang++' || 'g++' }} \
               -D BUILD_USE_PCH=${{ inputs.build-use-pch }} \
+              -D BUILD_USE_CCACHE=${{ inputs.build-use-ccache }} \
               -D BUILD_OPT_PROFILE=${{ inputs.build-opt-profile }} \
               -D BUILD_INCLUDE_SYMLINK=ON \
               -D CMAKE_BUILD_TYPE=${{ inputs.cmake-build-type }} \
@@ -169,7 +186,6 @@ runs:
               -D INSTALL_GTEST=ON \
               -D CMAKE_CXX_FLAGS="-Werror -Wall -Wextra -Wno-deprecated-declarations -Wno-unknown-warning-option -Wno-error=cast-function-type-mismatch" \
               ${{ inputs.additional-cmake-flags }} ..
-        echo "Configuration completed successfully for macOS"
       shell: bash
 
     - name: Configure OCCT (Linux)
@@ -177,13 +193,13 @@ runs:
       run: |
         mkdir -p build
         cd build
-        # Set environment to help vcpkg find system libraries
         export PKG_CONFIG_PATH="/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig:$PKG_CONFIG_PATH"
         export CMAKE_PREFIX_PATH="/usr:/usr/local:$CMAKE_PREFIX_PATH"
-        cmake -G "Unix Makefiles" \
+        cmake -G "${{ inputs.generator }}" \
               -D CMAKE_C_COMPILER=${{ inputs.compiler == 'clang' && 'clang' || 'gcc' }} \
               -D CMAKE_CXX_COMPILER=${{ inputs.compiler == 'clang' && 'clang++' || 'g++' }} \
               -D BUILD_USE_PCH=${{ inputs.build-use-pch }} \
+              -D BUILD_USE_CCACHE=${{ inputs.build-use-ccache }} \
               -D BUILD_INCLUDE_SYMLINK=ON \
               -D BUILD_OPT_PROFILE=${{ inputs.build-opt-profile }} \
               -D USE_TK=ON \
@@ -206,5 +222,4 @@ runs:
               -D BUILD_CPP_STANDARD=C++17 \
               -D INSTALL_GTEST=ON \
               ${{ inputs.additional-cmake-flags }} ..
-        echo "Configuration completed successfully for Linux"
       shell: bash

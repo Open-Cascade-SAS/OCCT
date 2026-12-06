@@ -26,5 +26,8 @@ set exclude_list [list \
     "opengles3 textures alpha_mask"
 ]
 
+source [file join [file dirname [info script]] slow_ci_exclude.tcl]
+lappend exclude_list {*}$slow_ci_exclude_list
+
 set exclude_str [join $exclude_list ,]
 testgrid -exclude {*}$exclude_str -outdir results/windows-x64

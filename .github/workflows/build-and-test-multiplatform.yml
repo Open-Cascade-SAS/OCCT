@@ -122,7 +122,6 @@ jobs:
 
   prepare-and-build-linux-gcc-no-pch:
     name: Prepare and Build on Ubuntu with GCC (No PCH)
-    needs: prepare-and-build-linux-clang-x64
     runs-on: ubuntu-24.04
 
     steps:
@@ -135,7 +134,6 @@ jobs:
         platform: linux
         compiler: gcc
         artifact-name: install-linux-gcc-no-pch
-        build-use-pch: 'false'
         build-opt-profile: 'Default'
         additional-cmake-flags: '-D CMAKE_CXX_FLAGS="-Werror -Wall -Wextra -Wno-error=cast-function-type -Wno-error=deprecated-declarations" -D CMAKE_C_FLAGS="-Werror -Wall -Wextra -Wno-error=cast-function-type -Wno-error=deprecated-declarations"'
         cmake-build-type: 'Debug'

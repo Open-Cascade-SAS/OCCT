@@ -1,0 +1,65 @@
+# Daily IR branch build to warm vcpkg and ccache caches for CI.
+
+name: Daily IR Branch Cache Warm
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  warm-cache:
+    name: Warm Cache (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    if: github.repository == 'Open-Cascade-SAS/OCCT'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows MSVC x64
+            os: windows-2025
+            platform: windows
+            compiler: msvc
+            build-type: Release
+            opt-profile: Production
+          - name: macOS Clang x64
+            os: macos-15
+            platform: macos
+            compiler: clang
+            build-type: Release
+            opt-profile: Production
+          - name: Linux Clang x64
+            os: ubuntu-24.04
+            platform: linux
+            compiler: clang
+            build-type: Release
+            opt-profile: Production
+          - name: Linux GCC Debug
+            os: ubuntu-24.04
+            platform: linux
+            compiler: gcc
+            build-type: Debug
+            opt-profile: Default
+            parallel-jobs: '4'
+            # Keep in sync with prepare-and-build-linux-gcc-no-pch in build-and-test-multiplatform.yml
+            cmake-flags: '-D CMAKE_CXX_FLAGS="-Werror -Wall -Wextra -Wno-error=cast-function-type -Wno-error=deprecated-declarations" -D CMAKE_C_FLAGS="-Werror -Wall -Wextra -Wno-error=cast-function-type -Wno-error=deprecated-declarations"'
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4.2.2
+      with:
+        ref: IR
+
+    - name: Build OCCT and save ccache
+      uses: ./.github/actions/build-occt
+      with:
+        platform: ${{ matrix.platform }}
+        compiler: ${{ matrix.compiler }}
+        artifact-name: warm-${{ matrix.platform }}-${{ matrix.compiler }}
+        cmake-build-type: ${{ matrix.build-type }}
+        build-opt-profile: ${{ matrix.opt-profile }}
+        build-parallel-jobs: ${{ matrix.parallel-jobs || '' }}
+        additional-cmake-flags: ${{ matrix.cmake-flags || '' }}
+        ccache-save: 'true'
+        upload-artifacts: 'false'
+        github-token: ${{ secrets.GITHUB_TOKEN }}

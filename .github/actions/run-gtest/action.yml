@@ -43,7 +43,7 @@ runs:
       if: inputs.platform == 'linux'
       shell: bash
       run: |
-        sudo apt-get update && sudo apt-get install -y tcl-dev tk-dev cmake clang make libbtbb-dev libx11-dev libglu1-mesa-dev tcllib tcl-thread tcl libvtk9-dev libopenvr-dev libdraco-dev libfreeimage-dev libegl1-mesa-dev libgles2-mesa-dev libfreetype-dev
+        sudo apt-get update && sudo apt-get install -y libx11-6 libglu1-mesa libegl1 libgles2
 
     - name: Setup Xvfb and Mesa for Linux
       if: inputs.platform == 'linux'
