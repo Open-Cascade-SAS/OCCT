@@ -183,7 +183,7 @@ inline int BinObjMgt_Persistent::prepareForPut(const int theSize)
 
 inline bool BinObjMgt_Persistent::noMoreData(const int theSize) const
 {
-  ((BinObjMgt_Persistent*)this)->myIsError = Position() + theSize > mySize;
+  ((BinObjMgt_Persistent*)this)->myIsError = theSize < 0 || theSize > mySize - Position();
   return myIsError;
 }
 
