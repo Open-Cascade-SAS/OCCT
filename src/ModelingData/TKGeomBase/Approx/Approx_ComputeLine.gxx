@@ -662,7 +662,6 @@ void Approx_ComputeLine::LastTangencyVector(const MultiLine& Line,
   }
 }
 
-
 //==================================================================================================
 
 double Approx_ComputeLine::SearchFirstLambda(const MultiLine&   Line,
@@ -1413,10 +1412,10 @@ bool Approx_ComputeLine::Compute(const MultiLine& Line,
 
 bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, const int lastpt)
 {
-  int      i, j, nbP3d, nbP2d, deg;
-  gp_Pnt   P1, P2;
-  gp_Pnt2d P12d, P22d;
-  bool     Tangent1, Tangent2, mydone = false;
+  int         i, j, nbP3d, nbP2d, deg;
+  gp_Pnt      P1, P2;
+  gp_Pnt2d    P12d, P22d;
+  bool        Tangent1, Tangent2, mydone = false;
   int         myfirstpt = firstpt, mylastpt = lastpt;
   int         nbp = lastpt - firstpt + 1;
   math_Vector Para(firstpt, lastpt);
@@ -1549,9 +1548,9 @@ bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, 
   // Two endpoints determine the cubic once the tangent scales are fixed below.
   const AppParCurves_Constraint Cons =
     nbp == 2 ? AppParCurves_PassPoint : AppParCurves_TangencyPoint;
-  double                  lambda1, lambda2;
-  math_Vector             V1(1, nbP3d * 3 + nbP2d * 2);
-  math_Vector             V2(1, nbP3d * 3 + nbP2d * 2);
+  double      lambda1, lambda2;
+  math_Vector V1(1, nbP3d * 3 + nbP2d * 2);
+  math_Vector V2(1, nbP3d * 3 + nbP2d * 2);
   if (nbp == 2)
   {
     int aCoordinate = 1;
@@ -1592,7 +1591,7 @@ bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, 
   if (mydone)
   {
     const AppParCurves_MultiCurve& mySCU = LSQ.BezierValue();
-    double Fv, TheTol3d, TheTol2d;
+    double                         Fv, TheTol3d, TheTol2d;
     LSQ.Error(Fv, TheTol3d, TheTol2d);
 
     // Stockage de la multicurve approximee.

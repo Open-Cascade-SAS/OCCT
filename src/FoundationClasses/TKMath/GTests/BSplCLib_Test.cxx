@@ -1239,7 +1239,6 @@ TEST(BSplCLibTest, RationalEvaluationPreservesCommonWeightScale)
 
 //==================================================================================================
 
-
 TEST(BSplCLibTest, FlatKnotsEmptyEndSpansContinueNearestNonemptySpan)
 {
   constexpr int                    aDegree    = 3;
@@ -1287,8 +1286,8 @@ TEST(BSplCLibTest, FlatKnotsEmptyEndSpansContinueNearestNonemptySpan)
 TEST(BSplCLibTest, FlatKnotsEmptyHintAtC0KnotMatchesFreshSearch)
 {
   // Degree 3 Bezier pieces joined at the C0 knot 1: flat knots 0 0 0 0 1 1 1 2 2 2 2.
-  constexpr int              aDegree   = 3;
-  const double               aValues[] = {0., 0., 0., 0., 1., 1., 1., 2., 2., 2., 2.};
+  constexpr int                    aDegree   = 3;
+  const double                     aValues[] = {0., 0., 0., 0., 1., 1., 1., 2., 2., 2., 2.};
   const NCollection_Array1<double> aFlatKnots(aValues[0], 1, static_cast<int>(std::size(aValues)));
 
   for (const double aParameter : {0.0, 0.5, 1.0, 1.5, 2.0})
@@ -1314,10 +1313,10 @@ TEST(BSplCLibTest, FlatKnotsPeriodicExplicitLastSpanKeepsSeamSide)
 {
   // Degree 1 periodic curve with period 2: flat knots -1 0 1 2 3, domain [0, 2]
   // (flat indices 2 .. 4). X rises on [0, 1] and falls on [1, 2].
-  constexpr int              aDegree   = 1;
-  const double               aValues[] = {-1., 0., 1., 2., 3.};
+  constexpr int                    aDegree   = 1;
+  const double                     aValues[] = {-1., 0., 1., 2., 3.};
   const NCollection_Array1<double> aFlatKnots(aValues[0], 1, static_cast<int>(std::size(aValues)));
-  NCollection_Array1<gp_Pnt> aPoles(1, 2);
+  NCollection_Array1<gp_Pnt>       aPoles(1, 2);
   aPoles(1) = gp_Pnt(0., 0., 0.);
   aPoles(2) = gp_Pnt(1., 0., 0.);
 
@@ -1350,8 +1349,8 @@ TEST(BSplCLibTest, FlatKnotsReversedDomainKeepsPlainLocation)
 {
   // A cubic with two poles: flat knots 0 0 0 1 1 1 give the reversed domain indices
   // first = 4 > last = 3. Location keeps the previous span and cache bounds.
-  constexpr int              aDegree   = 3;
-  const double               aValues[] = {0., 0., 0., 1., 1., 1.};
+  constexpr int                    aDegree   = 3;
+  const double                     aValues[] = {0., 0., 0., 1., 1., 1.};
   const NCollection_Array1<double> aFlatKnots(aValues[0], 1, static_cast<int>(std::size(aValues)));
   for (const double aParameter : {-0.5, 0.0, 0.5, 1.0, 1.5})
   {
@@ -1368,10 +1367,10 @@ TEST(BSplCLibTest, FlatKnotsNonperiodicLastHintUsesDomainSpan)
 {
   // Degree 1, flat knots 0 1 2 3 4: domain [1, 3] (flat indices 2 .. 4). Span 4 = [3, 4]
   // lies after the domain, so the hint 4 is replaced and U = 3.5 continues span 3.
-  constexpr int              aDegree   = 1;
-  const double               aValues[] = {0., 1., 2., 3., 4.};
+  constexpr int                    aDegree   = 1;
+  const double                     aValues[] = {0., 1., 2., 3., 4.};
   const NCollection_Array1<double> aFlatKnots(aValues[0], 1, static_cast<int>(std::size(aValues)));
-  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  NCollection_Array1<gp_Pnt>       aPoles(1, 3);
   aPoles(1) = gp_Pnt(0., 0., 0.);
   aPoles(2) = gp_Pnt(1., 0., 0.);
   aPoles(3) = gp_Pnt(3., 0., 0.);
@@ -1385,15 +1384,14 @@ TEST(BSplCLibTest, FlatKnotsNonperiodicLastHintUsesDomainSpan)
   EXPECT_NEAR(aPoint.X(), 4.0, 1.0e-12);
 }
 
-
 TEST(BSplCLibTest, EvalBsplineBasis_AutomaticSideExtrapolatesOverEmptyEndSpans)
 {
   // Use the polynomial on the nearest nonempty span as the reference for extrapolation.
   // The reference uses zero-based span indices 4 and 5.
-  constexpr int              aDegree   = 3;
-  constexpr int              anOrder   = aDegree + 1;
-  constexpr int              aNbDers   = 2;
-  const double               aValues[] = {0., 1., 2., 3., 3., 4., 5., 5., 6., 7., 8.};
+  constexpr int                    aDegree   = 3;
+  constexpr int                    anOrder   = aDegree + 1;
+  constexpr int                    aNbDers   = 2;
+  const double                     aValues[] = {0., 1., 2., 3., 3., 4., 5., 5., 6., 7., 8.};
   const NCollection_Array1<double> aFlatKnots(aValues[0], 1, static_cast<int>(std::size(aValues)));
   for (const double aParameter : {2.5, 3.0, 3.5, 4.0, 5.0, 6.5})
   {

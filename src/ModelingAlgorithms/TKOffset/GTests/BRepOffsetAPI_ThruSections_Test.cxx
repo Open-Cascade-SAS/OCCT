@@ -115,8 +115,8 @@ TEST(BRepOffsetAPI_ThruSectionsTest, SmoothedLoftToVertex_LowMaxDegree_BuildsSol
 
       for (TopExp_Explorer anExp(aLoft.Shape(), TopAbs_FACE); anExp.More(); anExp.Next())
       {
-        const occ::handle<Geom_BSplineSurface> aSurface = occ::down_cast<Geom_BSplineSurface>(
-          BRep_Tool::Surface(TopoDS::Face(anExp.Current())));
+        const occ::handle<Geom_BSplineSurface> aSurface =
+          occ::down_cast<Geom_BSplineSurface>(BRep_Tool::Surface(TopoDS::Face(anExp.Current())));
         if (!aSurface.IsNull())
         {
           EXPECT_LE(aSurface->VDegree(), aMaxDegree);

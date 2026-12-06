@@ -96,10 +96,10 @@ TEST(GeomProjLibTest, ParabolaProjectionKeepsParametersWithRoundedAxisLength)
   const gp_Ax3 aPlane(gp::XOY());
   for (int aStep = 1; aStep <= 15; ++aStep)
   {
-    const double aCos = std::cos(0.1 * aStep);
-    const double aSin = std::sin(0.1 * aStep);
-    const gp_Dir aY(aCos, aSin, 0.0);
-    const gp_Dir aX(-0.6 * aSin, 0.6 * aCos, 0.8);
+    const double                     aCos = std::cos(0.1 * aStep);
+    const double                     aSin = std::sin(0.1 * aStep);
+    const gp_Dir                     aY(aCos, aSin, 0.0);
+    const gp_Dir                     aX(-0.6 * aSin, 0.6 * aCos, 0.8);
     const occ::handle<Geom_Parabola> aParabola =
       new Geom_Parabola(gp_Ax2(gp::Origin(), aX ^ aY, aX), 3);
     const occ::handle<GeomAdaptor_Curve> aCurve = new GeomAdaptor_Curve(aParabola, -3., 4.);

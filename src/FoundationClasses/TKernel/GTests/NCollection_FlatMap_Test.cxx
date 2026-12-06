@@ -446,7 +446,7 @@ TEST_F(NCollection_FlatMapTest, DuplicateAddDoesNotCopyKey)
 {
   struct CountingKey
   {
-    int myValue;
+    int  myValue;
     int* myCopyCount;
 
     CountingKey(const int theValue, int* theCopyCount)
@@ -486,14 +486,18 @@ TEST_F(NCollection_FlatMapTest, DuplicateAddDoesNotCopyKey)
 
   struct CountingKeyHasher
   {
-    size_t operator()(const CountingKey& theKey) const noexcept { return static_cast<size_t>(theKey.myValue); }
+    size_t operator()(const CountingKey& theKey) const noexcept
+    {
+      return static_cast<size_t>(theKey.myValue);
+    }
+
     bool operator()(const CountingKey& theLeft, const CountingKey& theRight) const noexcept
     {
       return theLeft.myValue == theRight.myValue;
     }
   };
 
-  int aCopyCount = 0;
+  int                                                 aCopyCount = 0;
   NCollection_FlatMap<CountingKey, CountingKeyHasher> aMap;
   aMap.Reserve(16);
   const CountingKey aKey(42, &aCopyCount);
@@ -508,12 +512,17 @@ TEST_F(NCollection_FlatMapTest, EmplacedReturnsInsertedKeyOnDisplacement)
   struct BucketHasher
   {
     size_t operator()(const int theKey) const noexcept { return static_cast<size_t>(theKey & 7); }
-    bool operator()(const int theLeft, const int theRight) const noexcept { return theLeft == theRight; }
+
+    bool operator()(const int theLeft, const int theRight) const noexcept
+    {
+      return theLeft == theRight;
+    }
   };
 
   NCollection_FlatMap<int, BucketHasher> aMap;
   aMap.Reserve(8);
-  // Fill bucket 0 and 1 so bucket 1 has probe distance 0, then displace bucket 1 with a key hashing to 0.
+  // Fill bucket 0 and 1 so bucket 1 has probe distance 0, then displace bucket 1 with a key hashing
+  // to 0.
   EXPECT_TRUE(aMap.Add(0));
   EXPECT_TRUE(aMap.Add(1));
   const int& aRef = aMap.Emplaced(8);

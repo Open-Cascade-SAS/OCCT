@@ -146,7 +146,6 @@ TEST(Geom2dHatch_Elements, Clear_RemovesAll)
   EXPECT_FALSE(anElements.IsBound(2));
 }
 
-
 // The probing ray of Segment() depends only on the UV geometry, not on the native
 // parameter span of the edges.
 TEST(Geom2dHatch_Elements, Segment_NativeParameterSpan_SameRayAsUnitSpan)

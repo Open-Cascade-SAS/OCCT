@@ -117,7 +117,7 @@ void Approx_MCurvesToBSpCurve::Perform(const NCollection_Sequence<AppParCurves_M
     int                     nb2d = P.NbPoints2d();
 
     // Tangent angle for C1 junctions, also the relative derivative mismatch bound below.
-    constexpr double THE_ANGULAR_TOLERANCE = 1.0e-4;
+    constexpr double                           THE_ANGULAR_TOLERANCE = 1.0e-4;
     Convert_CompBezierCurvesToBSplineCurve     conv(THE_ANGULAR_TOLERANCE);
     Convert_CompBezierCurves2dToBSplineCurve2d conv2d(THE_ANGULAR_TOLERANCE);
 

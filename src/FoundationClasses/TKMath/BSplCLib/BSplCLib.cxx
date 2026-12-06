@@ -161,13 +161,13 @@ KnotInsertionCounts traverseKnotInsertions(const int                         the
                                            const bool                        theAdd,
                                            const Insert&                     theInsert)
 {
-  KnotInsertionCounts aCounts     = {BSplCLib::NbPoles(theDegree, thePeriodic, theMults),
-                                     theKnots.Length(),
-                                     0};
-  int                 anOldIndex  = theKnots.Lower() - 1;
-  double              aLastKnot   = 0.0;
-  int                 aLastMult   = 0;
-  bool                hasLastKnot = false;
+  KnotInsertionCounts aCounts       = {BSplCLib::NbPoles(theDegree, thePeriodic, theMults),
+                                       theKnots.Length(),
+                                       0};
+  int                 anOldIndex    = theKnots.Lower() - 1;
+  double              aLastKnot     = 0.0;
+  int                 aLastMult     = 0;
+  bool                hasLastKnot   = false;
   bool                isOldKnot     = false;
   const auto          requestedMult = [&](int theIndex) {
     return std::clamp(theAddMults ? (*theAddMults)(theIndex) : 1, 0, theDegree);
@@ -1914,10 +1914,10 @@ void BSplCLib::InsertKnots(const int                         Degree,
                            const double                      Tolerance,
                            const bool                        Add)
 {
-  int    i, k, mult;
-  int    index, curnk, curk;
-  int    p, np, curp, curnp, length, depth;
-  int    need;
+  int i, k, mult;
+  int index, curnk, curk;
+  int p, np, curp, curnp, length, depth;
+  int need;
 
   // -------------------
   // create local arrays

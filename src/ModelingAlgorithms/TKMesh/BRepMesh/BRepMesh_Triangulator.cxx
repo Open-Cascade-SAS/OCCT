@@ -196,8 +196,8 @@ bool BRepMesh_Triangulator::checkCondition(const int (&theNodes)[4],
 bool BRepMesh_Triangulator::prepareMeshStructure()
 {
   const int aNbNodes = wireNodesNb(myWires);
-  myIndices       = new IMeshData::VectorOfInteger(aNbNodes);
-  myMeshStructure = new BRepMesh_DataStructureOfDelaun(new NCollection_IncAllocator);
+  myIndices          = new IMeshData::VectorOfInteger(aNbNodes);
+  myMeshStructure    = new BRepMesh_DataStructureOfDelaun(new NCollection_IncAllocator);
 
   // fill this structure created BRepMesh_Vertexes using 2d points received
   // by projection initial 3d point on plane.

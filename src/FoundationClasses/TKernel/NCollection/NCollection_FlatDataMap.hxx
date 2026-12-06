@@ -591,7 +591,8 @@ public:
   TheItemType& Bound(const TheKeyType& theKey, TheItemType&& theItem)
   {
     ensureCapacity();
-    return slotData()[emplaceKeyImpl<true, true>(theKey, myHasher(theKey), std::move(theItem)).first]
+    return slotData()[emplaceKeyImpl<true, true>(theKey, myHasher(theKey), std::move(theItem))
+                        .first]
       .Item();
   }
 
@@ -608,7 +609,8 @@ public:
   {
     ensureCapacity();
     const size_t aHash = myHasher(theKey);
-    return slotData()[emplaceKeyImpl<true, true>(std::move(theKey), aHash, std::move(theItem)).first]
+    return slotData()[emplaceKeyImpl<true, true>(std::move(theKey), aHash, std::move(theItem))
+                        .first]
       .Item();
   }
 
@@ -626,7 +628,8 @@ public:
   TheItemType& TryBound(const TheKeyType& theKey, TheItemType&& theItem)
   {
     ensureCapacity();
-    return slotData()[emplaceKeyImpl<true, false>(theKey, myHasher(theKey), std::move(theItem)).first]
+    return slotData()[emplaceKeyImpl<true, false>(theKey, myHasher(theKey), std::move(theItem))
+                        .first]
       .Item();
   }
 
@@ -643,7 +646,8 @@ public:
   {
     ensureCapacity();
     const size_t aHash = myHasher(theKey);
-    return slotData()[emplaceKeyImpl<true, false>(std::move(theKey), aHash, std::move(theItem)).first]
+    return slotData()[emplaceKeyImpl<true, false>(std::move(theKey), aHash, std::move(theItem))
+                        .first]
       .Item();
   }
 
@@ -656,7 +660,9 @@ public:
   {
     ensureCapacity();
     const size_t aHash = myHasher(theKey);
-    return emplaceKeyImpl<true, true>(std::forward<K>(theKey), aHash, std::forward<Args>(theArgs)...)
+    return emplaceKeyImpl<true, true>(std::forward<K>(theKey),
+                                      aHash,
+                                      std::forward<Args>(theArgs)...)
       .second;
   }
 
@@ -1035,10 +1041,7 @@ private:
   }
 
   template <typename K, typename... Args>
-  static void constructSlot(Slot&          theSlot,
-                            K&&            theKey,
-                            const uint32_t theProbe,
-                            Args&&...      theArgs)
+  static void constructSlot(Slot& theSlot, K&& theKey, const uint32_t theProbe, Args&&... theArgs)
   {
     new (&theSlot.Key()) TheKeyType(std::forward<K>(theKey));
     if constexpr (std::is_nothrow_constructible_v<TheItemType, Args&&...>)

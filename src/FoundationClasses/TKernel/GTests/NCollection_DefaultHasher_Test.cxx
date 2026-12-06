@@ -38,6 +38,7 @@ namespace
 struct CollisionHasher
 {
   size_t operator()(int) const { return 7; }
+
   bool operator()(int theLeft, int theRight) const { return theLeft == theRight; }
 };
 
@@ -52,8 +53,8 @@ enum class HasherEnum : uint64_t
 template <typename Key>
 void checkDistribution(const uint64_t theStride)
 {
-  std::array<bool, 1024>         aLowSlots{};
-  std::array<bool, 1009>         aPrimeBuckets{};
+  std::array<bool, 1024>               aLowSlots{};
+  std::array<bool, 1009>               aPrimeBuckets{};
   const NCollection_DefaultHasher<Key> aHasher;
   for (uint64_t anIndex = 0; anIndex < 4096; ++anIndex)
   {
@@ -150,7 +151,7 @@ TEST(NCollection_DefaultHasherTest, EvenlySpacedFloatsUseFlatMapBuckets)
   const NCollection_DefaultHasher<float> aHasher;
   for (int anIndex = 0; anIndex < THE_KEY_COUNT; ++anIndex)
   {
-    const float aKey = static_cast<float>(anIndex) * 0.125f - 127.5f;
+    const float aKey                          = static_cast<float>(anIndex) * 0.125f - 127.5f;
     aUsed[aHasher(aKey) & (aUsed.size() - 1)] = true;
   }
   EXPECT_GT(std::count(aUsed.begin(), aUsed.end(), true), 3 * THE_KEY_COUNT / 4);

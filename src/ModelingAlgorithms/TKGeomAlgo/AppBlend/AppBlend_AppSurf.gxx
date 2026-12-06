@@ -465,8 +465,8 @@ void AppBlend_AppSurf::InternalPerform(const occ::handle<TheLine>& Lin,
           return;
         }
 
-        mytol3d = Variation.MaxError();
-        mytol2d = 0.;
+        mytol3d      = Variation.MaxError();
+        mytol2d      = 0.;
         tol3dreached = mytol3d;
         tol2dreached = mytol2d;
         multC        = Variation.Value();

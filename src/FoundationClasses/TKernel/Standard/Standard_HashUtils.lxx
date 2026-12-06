@@ -70,7 +70,8 @@ inline T unaligned_load(const char* thePnt) noexcept
   T aResult;
   memcpy(&aResult, thePnt, sizeof(T));
   return aResult;
-#elif defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__ && (defined(__GNUC__) || defined(__clang__))
+#elif defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__                            \
+  && (defined(__GNUC__) || defined(__clang__))
   static_assert(sizeof(T) == sizeof(uint32_t) || sizeof(T) == sizeof(uint64_t),
                 "unaligned_load requires a 32-bit or 64-bit integer");
   T aResult;

@@ -621,7 +621,7 @@ TEST(BSplCLib_CacheParamsTest, PeriodicNormalizationMatchesLocatedSpan)
 {
   constexpr int THE_DEGREE       = 1;
   constexpr int THE_IMAGE_EXTENT = 12;
-  const double                     aPeriod          = 2.0 * M_PI;
+  const double  aPeriod          = 2.0 * M_PI;
   const double  aKnotValues[]    = {-.5 * aPeriod, 0., .5 * aPeriod, aPeriod, 1.5 * aPeriod};
   const NCollection_Array1<double> aKnots(aKnotValues[0], size_t{5}, true);
   BSplCLib_CacheParams             aPeriodic(THE_DEGREE, true, aKnots);

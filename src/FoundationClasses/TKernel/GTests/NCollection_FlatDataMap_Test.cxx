@@ -813,15 +813,19 @@ TEST_F(NCollection_FlatDataMapTest, DuplicateTryBindDoesNotCopyKeyOrItem)
 
   struct CountingKeyHasher
   {
-    size_t operator()(const CountingValue& theKey) const noexcept { return static_cast<size_t>(theKey.myValue); }
+    size_t operator()(const CountingValue& theKey) const noexcept
+    {
+      return static_cast<size_t>(theKey.myValue);
+    }
+
     bool operator()(const CountingValue& theLeft, const CountingValue& theRight) const noexcept
     {
       return theLeft.myValue == theRight.myValue;
     }
   };
 
-  int aKeyCopies  = 0;
-  int aItemCopies = 0;
+  int                                                                      aKeyCopies  = 0;
+  int                                                                      aItemCopies = 0;
   NCollection_FlatDataMap<CountingValue, CountingValue, CountingKeyHasher> aMap;
   aMap.Reserve(16);
   const CountingValue aKey(7, &aKeyCopies);
@@ -862,7 +866,7 @@ TEST_F(NCollection_FlatDataMapTest, ThrowingItemConstructorDestroysKey)
       ++(*myLiveCount);
     }
 
-    TrackedKey& operator=(const TrackedKey&) = default;
+    TrackedKey& operator=(const TrackedKey&)     = default;
     TrackedKey& operator=(TrackedKey&&) noexcept = default;
 
     ~TrackedKey() { --(*myLiveCount); }
@@ -870,7 +874,11 @@ TEST_F(NCollection_FlatDataMapTest, ThrowingItemConstructorDestroysKey)
 
   struct TrackedKeyHasher
   {
-    size_t operator()(const TrackedKey& theKey) const noexcept { return static_cast<size_t>(theKey.myId); }
+    size_t operator()(const TrackedKey& theKey) const noexcept
+    {
+      return static_cast<size_t>(theKey.myId);
+    }
+
     bool operator()(const TrackedKey& theLeft, const TrackedKey& theRight) const noexcept
     {
       return theLeft.myId == theRight.myId;
@@ -899,8 +907,8 @@ TEST_F(NCollection_FlatDataMapTest, ThrowingItemConstructorDestroysKey)
       }
     }
 
-    ThrowingItem(ThrowingItem&&) noexcept = default;
-    ThrowingItem& operator=(const ThrowingItem&) = default;
+    ThrowingItem(ThrowingItem&&) noexcept            = default;
+    ThrowingItem& operator=(const ThrowingItem&)     = default;
     ThrowingItem& operator=(ThrowingItem&&) noexcept = default;
   };
 
@@ -927,9 +935,9 @@ TEST_F(NCollection_FlatDataMapTest, BindSupportsDeletedCopyAssignmentWithMoveAss
     {
     }
 
-    CopyConstructMoveAssignOnly(const CopyConstructMoveAssignOnly&) = default;
-    CopyConstructMoveAssignOnly(CopyConstructMoveAssignOnly&&) noexcept = default;
-    CopyConstructMoveAssignOnly& operator=(const CopyConstructMoveAssignOnly&) = delete;
+    CopyConstructMoveAssignOnly(const CopyConstructMoveAssignOnly&)                = default;
+    CopyConstructMoveAssignOnly(CopyConstructMoveAssignOnly&&) noexcept            = default;
+    CopyConstructMoveAssignOnly& operator=(const CopyConstructMoveAssignOnly&)     = delete;
     CopyConstructMoveAssignOnly& operator=(CopyConstructMoveAssignOnly&&) noexcept = default;
   };
 

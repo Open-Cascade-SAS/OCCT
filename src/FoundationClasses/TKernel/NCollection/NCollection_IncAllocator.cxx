@@ -185,11 +185,11 @@ void* NCollection_IncAllocator::allocateSlow(const size_t theSize)
   }
   else // Allocate new block from OS.
   {
-    const bool   toGrow    = (myBlockCount + 1) % THE_BLOCKS_PER_GROWTH == 0;
-    const size_t aNextSize = toGrow ? increasedBlockSize(myBlockSize) : myBlockSize;
-    const size_t aBlockSize  = std::max(aNextSize, theSize);
-    const size_t aBufferSize = alignedSize(aBlockSize, sizeof(IBlock));
-    void* aBufferBlock = Standard::AllocateAligned(aBufferSize, THE_ALIGNMENT);
+    const bool   toGrow       = (myBlockCount + 1) % THE_BLOCKS_PER_GROWTH == 0;
+    const size_t aNextSize    = toGrow ? increasedBlockSize(myBlockSize) : myBlockSize;
+    const size_t aBlockSize   = std::max(aNextSize, theSize);
+    const size_t aBufferSize  = alignedSize(aBlockSize, sizeof(IBlock));
+    void*        aBufferBlock = Standard::AllocateAligned(aBufferSize, THE_ALIGNMENT);
     if (aBufferBlock == nullptr)
     {
       throw Standard_OutOfMemory("NCollection_IncAllocator: block allocation failed");

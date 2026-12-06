@@ -713,7 +713,8 @@ protected:
     endResize(theExtent, theNewBuckets, theData1, theData2);
   }
 
-  //! Maps a hash code to a 0-based bucket index in [0, theUpperBound - 1] without hardware division.
+  //! Maps a hash code to a 0-based bucket index in [0, theUpperBound - 1] without hardware
+  //! division.
   static size_t bucketIndex(const size_t theHash, const size_t theUpperBound) noexcept
   {
     if constexpr (sizeof(size_t) == 8)

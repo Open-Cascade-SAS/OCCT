@@ -139,7 +139,7 @@ private:
 
   occ::handle<Adaptor2d_Curve2d> myOwnedAdaptor; //!< Owns the fallback adaptor.
   EvaluatorVariant               myEvaluator;    //!< Evaluator used for grid calls.
-  GeomAbs_CurveType              myCurveType;    //!< Geometry type, including when using the adaptor fallback.
+  GeomAbs_CurveType myCurveType; //!< Geometry type, including when using the adaptor fallback.
 };
 
 #endif // _Geom2dGridEval_Curve_HeaderFile

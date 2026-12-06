@@ -106,7 +106,7 @@ int evalBsplineBasis(const int                         theDerivativeRequest,
     }
   }
 
-  int    ii        = 0;
+  int    ii         = 0;
   double aParameter = theParameter;
   if constexpr (TheLocalSpan)
   {

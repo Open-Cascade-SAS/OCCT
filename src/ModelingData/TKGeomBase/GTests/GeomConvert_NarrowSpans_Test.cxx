@@ -101,7 +101,7 @@ void checkSurfaceDecomposition(const double theWidth)
   anExact->Segment(0, 1, 0, 1, 0, 0);
   EXPECT_EQ(anExact->NbUKnots(), 3);
   EXPECT_EQ(anExact->NbVKnots(), 3);
-  GeomConvert_BSplineSurfaceToBezierSurface aConverter(aSurface);
+  GeomConvert_BSplineSurfaceToBezierSurface       aConverter(aSurface);
   const GeomConvert_BSplineSurfaceToBezierSurface aRange(aSurface, 0., 1., 0., 1., 0.);
   EXPECT_EQ(aRange.NbUPatches(), 2);
   EXPECT_EQ(aRange.NbVPatches(), 2);
