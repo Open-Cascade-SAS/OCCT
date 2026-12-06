@@ -18,8 +18,15 @@
 #include <gp_Trsf2d.hxx>
 #include <NCollection_Array1.hxx>
 #include <Precision.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
 
 #include <gtest/gtest.h>
+
+#include <array>
+#include <cmath>
+#include <initializer_list>
+#include <limits>
+#include <utility>
 
 class Geom2d_BSplineCurve_Test : public ::testing::Test
 {
@@ -661,4 +668,180 @@ TEST(Geom2dBSplineCurveTest, IsG1_PeriodicTranslatedIntervals_CheckCornersAndThe
   }
   EXPECT_EQ(aSource->FirstParameter(), 0.0);
   EXPECT_EQ(aSource->LastParameter(), 4.0);
+}
+
+TEST(Geom2d_BSplineCurve_EvaluationTest, OutsideDomainContinuesNearestNonemptyEndSpan)
+{
+  // Repeated end knots leave two nonempty spans. The Taylor polynomial inside each
+  // span gives its exact cubic continuation outside the domain.
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 7);
+  for (int anIndex = 1; anIndex <= aPoles.Upper(); ++anIndex)
+  {
+    const double aX = static_cast<double>(anIndex);
+    aPoles(anIndex) = gp_Pnt2d(aX, 2.0 * std::sin(aX));
+  }
+  NCollection_Array1<double> aKnots(1, 9);
+  NCollection_Array1<int>    aMults(1, 9);
+  for (int anIndex = 1; anIndex <= aKnots.Upper(); ++anIndex)
+  {
+    aKnots(anIndex) = static_cast<double>(anIndex - 1);
+    aMults(anIndex) = 1;
+  }
+  aMults(4)                               = 2;
+  aMults(6)                               = 2;
+  occ::handle<Geom2d_BSplineCurve> aCurve = new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 3);
+  ASSERT_EQ(aCurve->FirstParameter(), 3.0);
+  ASSERT_EQ(aCurve->LastParameter(), 5.0);
+  Geom2dAdaptor_Curve anAdaptor(aCurve);
+
+  const std::pair<double, double> aCases[] = {{1.5, 3.5},
+                                              {std::nextafter(3.0, 0.0), 3.5},
+                                              {3.0, 3.5},
+                                              {5.0, 4.5},
+                                              {std::nextafter(5.0, 6.0), 4.5},
+                                              {6.5, 4.5}};
+  for (const auto& [aParameter, aCenter] : aCases)
+  {
+    const Geom2d_Curve::ResD3 aJet = aCurve->EvalD3(aCenter);
+    const double              aH   = aParameter - aCenter;
+    const gp_Pnt2d anExpected(aJet.Point.XY() + aJet.D1.XY() * aH + aJet.D2.XY() * (aH * aH / 2.0)
+                              + aJet.D3.XY() * (aH * aH * aH / 6.0));
+
+    const gp_Pnt2d aPoint = aCurve->EvalD0(aParameter);
+    ASSERT_TRUE(std::isfinite(aPoint.X()) && std::isfinite(aPoint.Y())) << "U=" << aParameter;
+    EXPECT_LT(aPoint.Distance(anExpected), 1.0e-9) << "U=" << aParameter;
+    EXPECT_LT(anAdaptor.EvalD0(aParameter).Distance(anExpected), 1.0e-9) << "U=" << aParameter;
+  }
+}
+
+TEST(Geom2d_BSplineCurve_EvaluationTest, LocalEvaluationContinuesSelectedSpan)
+{
+  // Degree 1, knots 0 1 2 with multiplicities 2 1 2, pole X 0 1 0: X = U on [0, 1] and
+  // X = 2 - U on [1, 2]. The knot bounds select the polynomial, also outside its interval
+  // and on either side of the C0 knot.
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 3);
+  aPoles(1) = gp_Pnt2d(0.0, 0.0);
+  aPoles(2) = gp_Pnt2d(1.0, 0.0);
+  aPoles(3) = gp_Pnt2d(0.0, 0.0);
+  NCollection_Array1<double> aKnots(1, 3);
+  NCollection_Array1<int>    aMults(1, 3);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  aKnots(3) = 2.0;
+  aMults(1) = 2;
+  aMults(2) = 1;
+  aMults(3) = 2;
+  const Geom2d_BSplineCurve aCurve(aPoles, aKnots, aMults, 1);
+
+  struct Case
+  {
+    double Parameter;
+    int    FromK1;
+    int    ToK2;
+    double X;
+    double D1X;
+  };
+
+  const Case aCases[] = {{0.5, 2, 3, 1.5, -1.0},
+                         {1.5, 1, 2, 1.5, 1.0},
+                         {1.0, 1, 2, 1.0, 1.0},
+                         {1.0, 2, 3, 1.0, -1.0}};
+  for (const Case& aCase : aCases)
+  {
+    gp_Pnt2d aPoint;
+    gp_Vec2d aD1;
+    aCurve.LocalD1(aCase.Parameter, aCase.FromK1, aCase.ToK2, aPoint, aD1);
+    EXPECT_NEAR(aPoint.X(), aCase.X, 1.0e-14) << "U=" << aCase.Parameter << " K=" << aCase.FromK1;
+    EXPECT_NEAR(aD1.X(), aCase.D1X, 1.0e-14) << "U=" << aCase.Parameter << " K=" << aCase.FromK1;
+  }
+}
+
+TEST(Geom2d_BSplineCurve_EvaluationTest, LocalBoundsAfterDomainContinueLastSpan)
+{
+  // Knot bounds [2, 3] extend past the last knot and select the last span for extrapolation.
+  const std::array<double, 2>            aKnotValues{3.14159265359, 6.28318530718};
+  const std::array<int, 2>               aMultValues{2, 2};
+  const std::array<gp_Pnt2d, 2>          aPoleValues{gp_Pnt2d(aKnotValues[0], 1.875),
+                                            gp_Pnt2d(aKnotValues[1], 1.875)};
+  const std::array<double, 2>            aWeightValues{1.0, 2.0};
+  const occ::handle<Geom2d_BSplineCurve> aCurve = new Geom2d_BSplineCurve(
+    NCollection_Array1<gp_Pnt2d>(aPoleValues.front(), aPoleValues.size(), true),
+    NCollection_Array1<double>(aWeightValues.front(), aWeightValues.size(), true),
+    NCollection_Array1<double>(aKnotValues.front(), aKnotValues.size(), true),
+    NCollection_Array1<int>(aMultValues.front(), aMultValues.size(), true),
+    1);
+  const double aRight = std::nextafter(aKnotValues[1], 7.0);
+
+  gp_Pnt2d aPoint;
+  gp_Vec2d aD1;
+  ASSERT_NO_THROW(aCurve->LocalD1(aRight, 2, 3, aPoint, aD1));
+  const Geom2d_Curve::ResD1 anExpected = aCurve->EvalD1(aRight);
+  EXPECT_LT(aPoint.Distance(anExpected.Point), 1.0e-12);
+  EXPECT_LT((aD1 - anExpected.D1).Magnitude(), 1.0e-12);
+
+  Geom2dAdaptor_Curve anAdaptor(aCurve, aRight, std::nextafter(aRight, 7.0));
+  Geom2d_Curve::ResD1 anActual;
+  ASSERT_NO_THROW(anActual = anAdaptor.EvalD1(aRight));
+  EXPECT_LT(anActual.Point.Distance(anExpected.Point), 1.0e-12);
+  EXPECT_LT((anActual.D1 - anExpected.D1).Magnitude(), 1.0e-12);
+}
+
+//==================================================================================================
+
+TEST(Geom2d_BSplineCurveTest, Segment_TwoUlpAndCoincidentBounds_ValidCurve)
+{
+  constexpr double             aPi = 0x1.921fb54442d18p+1;
+  NCollection_Array1<double>   aKnots(1, 23);
+  NCollection_Array1<int>      aMults(1, 23);
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 25);
+  for (int anIndex = 1; anIndex <= 23; ++anIndex)
+  {
+    aKnots(anIndex) = 2.0 * aPi * (anIndex - 1) / 22;
+    aMults(anIndex) = anIndex == 1 || anIndex == 23 ? 4 : 1;
+  }
+  aKnots(12) = std::nextafter(aPi, 0.0);
+  aKnots(23) = 2.0 * aPi;
+  for (int anIndex = 1; anIndex <= 25; ++anIndex)
+  {
+    aPoles(anIndex).SetCoord(2 * anIndex - 1, 2 * anIndex);
+  }
+  const Geom2d_BSplineCurve anOriginal(aPoles, aKnots, aMults, 3, false);
+
+  // Include an upper boundary that snaps to the next original knot.
+  const double aNextUlp =
+    std::nextafter(aKnots(13), std::numeric_limits<double>::infinity()) - aKnots(13);
+  for (const double aFirst : {aPi, aPi + 0.1, aKnots(13) - 3.0 * aNextUlp})
+  {
+    double aLast = aFirst;
+    for (int anOffset = 0; anOffset <= 3; ++anOffset)
+    {
+      SCOPED_TRACE(aFirst);
+      SCOPED_TRACE(anOffset);
+      Geom2d_BSplineCurve aCurve(aPoles, aKnots, aMults, 3, false);
+      aCurve.Segment(aFirst, aLast, 0.0);
+
+      ASSERT_GE(aCurve.NbKnots(), 2);
+      ASSERT_GT(aCurve.LastParameter(), aCurve.FirstParameter());
+      EXPECT_FALSE(aCurve.IsPeriodic());
+      EXPECT_LE(aCurve.FirstParameter(), aFirst);
+      EXPECT_GE(aCurve.LastParameter(), aLast);
+      EXPECT_EQ(aCurve.Multiplicity(1), 4);
+      EXPECT_EQ(aCurve.Multiplicity(aCurve.NbKnots()), 4);
+      ASSERT_EQ(aCurve.NbPoles(), BSplCLib::NbPoles(3, false, aCurve.Multiplicities()));
+      EXPECT_NEAR(aCurve.EvalD0(aFirst).Distance(anOriginal.EvalD0(aFirst)), 0.0, 1.0e-11);
+      EXPECT_NEAR(aCurve.EvalD0(aLast).Distance(anOriginal.EvalD0(aLast)), 0.0, 1.0e-11);
+      // Segment uses a machine-precision floor even with tolerance zero. If
+      // the boundaries merge, its enclosing span must still preserve geometry.
+      for (int aSample = 0; aSample <= 8; ++aSample)
+      {
+        const double aParameter =
+          aCurve.FirstParameter()
+          + (aCurve.LastParameter() - aCurve.FirstParameter()) * aSample / 8;
+        EXPECT_NEAR(aCurve.EvalD0(aParameter).Distance(anOriginal.EvalD0(aParameter)),
+                    0.0,
+                    1.0e-11);
+      }
+      aLast = std::nextafter(aLast, std::numeric_limits<double>::infinity());
+    }
+  }
 }

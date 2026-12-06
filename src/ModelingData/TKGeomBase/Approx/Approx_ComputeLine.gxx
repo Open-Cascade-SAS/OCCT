@@ -28,11 +28,11 @@
 #include <math_Uzawa.hxx>
 #include <Approx_MCurvesToBSpCurve.hxx>
 
+#include <algorithm>
+#include <cmath>
 #include <stdio.h>
 
 #ifdef OCCT_DEBUG
-static bool mydebug = false;
-
   #include <Geom_BezierCurve.hxx>
   #include <Geom2d_BezierCurve.hxx>
   #ifdef DRAW
@@ -40,6 +40,74 @@ static bool mydebug = false;
     #include <Draw.hxx>
     #include <Draw_Appli.hxx>
   #endif
+  #include <iostream>
+#endif
+
+namespace
+{
+//==================================================================================================
+
+double tangentScale(const MultiLine&   theLine,
+                    const math_Vector& theParameters,
+                    const math_Vector& theTangent,
+                    const int          theFirst,
+                    const int          theLast)
+{
+  // All curves share one parameter and one tangent scale.
+  const int                    aNb3d = LineTool::NbP3d(theLine);
+  const int                    aNb2d = LineTool::NbP2d(theLine);
+  NCollection_Array1<gp_Pnt>   aFirst3d(1, std::max(1, aNb3d)), aLast3d(1, std::max(1, aNb3d));
+  NCollection_Array1<gp_Pnt2d> aFirst2d(1, std::max(1, aNb2d)), aLast2d(1, std::max(1, aNb2d));
+  if (aNb3d != 0 && aNb2d != 0)
+  {
+    LineTool::Value(theLine, theFirst, aFirst3d, aFirst2d);
+    LineTool::Value(theLine, theLast, aLast3d, aLast2d);
+  }
+  else if (aNb3d != 0)
+  {
+    LineTool::Value(theLine, theFirst, aFirst3d);
+    LineTool::Value(theLine, theLast, aLast3d);
+  }
+  else
+  {
+    LineTool::Value(theLine, theFirst, aFirst2d);
+    LineTool::Value(theLine, theLast, aLast2d);
+  }
+  double aSquareChord = 0.0, aSquareTangent = 0.0, aScalarProduct = 0.0;
+  int    aCoordinate = theTangent.Lower();
+  for (int aComponent = 1; aComponent <= aNb3d; ++aComponent)
+  {
+    const gp_Vec aChord(aFirst3d(aComponent), aLast3d(aComponent));
+    const gp_Vec aTangent(theTangent(aCoordinate),
+                          theTangent(aCoordinate + 1),
+                          theTangent(aCoordinate + 2));
+    aSquareChord += aChord.SquareMagnitude();
+    aSquareTangent += aTangent.SquareMagnitude();
+    aScalarProduct += aChord.Dot(aTangent);
+    aCoordinate += 3;
+  }
+  for (int aComponent = 1; aComponent <= aNb2d; ++aComponent)
+  {
+    const gp_Vec2d aChord(aFirst2d(aComponent), aLast2d(aComponent));
+    const gp_Vec2d aTangent(theTangent(aCoordinate), theTangent(aCoordinate + 1));
+    aSquareChord += aChord.SquareMagnitude();
+    aSquareTangent += aTangent.SquareMagnitude();
+    aScalarProduct += aChord.Dot(aTangent);
+    aCoordinate += 2;
+  }
+  // A stationary endpoint has a zero derivative in every component.
+  if (aSquareTangent == 0.0)
+  {
+    return 0.0;
+  }
+  const double aScale =
+    std::sqrt(aSquareChord / aSquareTangent) / (theParameters(theLast) - theParameters(theFirst));
+  return aScalarProduct < 0.0 ? -aScale : aScale;
+}
+} // namespace
+
+#ifdef OCCT_DEBUG
+static bool mydebug = false;
 
 static void DUMP(const MultiLine& Line)
 {
@@ -594,124 +662,25 @@ void Approx_ComputeLine::LastTangencyVector(const MultiLine& Line,
   }
 }
 
+
+//==================================================================================================
+
 double Approx_ComputeLine::SearchFirstLambda(const MultiLine&   Line,
                                              const math_Vector& TheParam,
                                              const math_Vector& V,
                                              const int          index) const
 {
-
-  // dq/dw = lambda* V = (p2-p1)/(u2-u1)
-
-  int      nbP2d, nbP3d;
-  gp_Pnt   P1, P2;
-  gp_Pnt2d P12d, P22d;
-  nbP3d       = LineTool::NbP3d(Line);
-  nbP2d       = LineTool::NbP2d(Line);
-  int mynbP3d = nbP3d, mynbP2d = nbP2d;
-  if (nbP3d == 0)
-    mynbP3d = 1;
-  if (nbP2d == 0)
-    mynbP2d = 1;
-  NCollection_Array1<gp_Pnt>   tabP1(1, mynbP3d), tabP2(1, mynbP3d);
-  NCollection_Array1<gp_Pnt2d> tabP12d(1, mynbP2d), tabP22d(1, mynbP2d);
-
-  if (nbP3d != 0 && nbP2d != 0)
-    LineTool::Value(Line, index, tabP1, tabP12d);
-  else if (nbP2d != 0)
-    LineTool::Value(Line, index, tabP12d);
-  else if (nbP3d != 0)
-    LineTool::Value(Line, index, tabP1);
-
-  if (nbP3d != 0 && nbP2d != 0)
-    LineTool::Value(Line, index + 1, tabP2, tabP22d);
-  else if (nbP2d != 0)
-    LineTool::Value(Line, index + 1, tabP22d);
-  else if (nbP3d != 0)
-    LineTool::Value(Line, index + 1, tabP2);
-
-  double U1 = TheParam(index), U2 = TheParam(index + 1);
-  double lambda, S;
-  int    low = V.Lower();
-
-  if (nbP3d != 0)
-  {
-    P1 = tabP1(1);
-    P2 = tabP2(1);
-    gp_Vec P1P2(P1, P2), myV;
-    myV.SetCoord(V(low), V(low + 1), V(low + 2));
-    lambda = (P1P2.Magnitude()) / (myV.Magnitude() * (U2 - U1));
-    S      = (P1P2.Dot(myV) > 0.0) ? 1.0 : -1.0;
-  }
-  else
-  {
-    P12d = tabP12d(1);
-    P22d = tabP22d(1);
-    gp_Vec2d P1P2(P12d, P22d), myV;
-    myV.SetCoord(V(low), V(low + 1));
-    lambda = (P1P2.Magnitude()) / (myV.Magnitude() * (U2 - U1));
-    S      = (P1P2.Dot(myV) > 0.0) ? 1.0 : -1.0;
-  }
-  return (S * lambda);
+  return tangentScale(Line, TheParam, V, index, index + 1);
 }
+
+//==================================================================================================
 
 double Approx_ComputeLine::SearchLastLambda(const MultiLine&   Line,
                                             const math_Vector& TheParam,
                                             const math_Vector& V,
                                             const int          index) const
 {
-  // dq/dw = lambda* V = (p2-p1)/(u2-u1)
-
-  int      nbP2d, nbP3d;
-  gp_Pnt   P1, P2;
-  gp_Pnt2d P12d, P22d;
-  nbP3d       = LineTool::NbP3d(Line);
-  nbP2d       = LineTool::NbP2d(Line);
-  int mynbP3d = nbP3d, mynbP2d = nbP2d;
-  if (nbP3d == 0)
-    mynbP3d = 1;
-  if (nbP2d == 0)
-    mynbP2d = 1;
-  NCollection_Array1<gp_Pnt>   tabP(1, mynbP3d), tabP2(1, mynbP3d);
-  NCollection_Array1<gp_Pnt2d> tabP2d(1, mynbP2d), tabP22d(1, mynbP2d);
-
-  if (nbP3d != 0 && nbP2d != 0)
-    LineTool::Value(Line, index - 1, tabP, tabP2d);
-  else if (nbP2d != 0)
-    LineTool::Value(Line, index - 1, tabP2d);
-  else if (nbP3d != 0)
-    LineTool::Value(Line, index - 1, tabP);
-
-  if (nbP3d != 0 && nbP2d != 0)
-    LineTool::Value(Line, index, tabP2, tabP22d);
-  else if (nbP2d != 0)
-    LineTool::Value(Line, index, tabP22d);
-  else if (nbP3d != 0)
-    LineTool::Value(Line, index, tabP2);
-
-  double U1 = TheParam(index - 1), U2 = TheParam(index);
-  double lambda, S;
-  int    low = V.Lower();
-
-  if (nbP3d != 0)
-  {
-    P1 = tabP(1);
-    P2 = tabP2(1);
-    gp_Vec P1P2(P1, P2), myV;
-    myV.SetCoord(V(low), V(low + 1), V(low + 2));
-    lambda = (P1P2.Magnitude()) / (myV.Magnitude() * (U2 - U1));
-    S      = (P1P2.Dot(myV) > 0.0) ? 1.0 : -1.0;
-  }
-  else
-  {
-    P12d = tabP2d(1);
-    P22d = tabP22d(1);
-    gp_Vec2d P1P2(P12d, P22d), myV;
-    myV.SetCoord(V(low), V(low + 1));
-    lambda = (P1P2.Magnitude()) / (myV.Magnitude() * (U2 - U1));
-    S      = (P1P2.Dot(myV) > 0.0) ? 1.0 : -1.0;
-  }
-
-  return (S * lambda);
+  return tangentScale(Line, TheParam, V, index - 1, index);
 }
 
 Approx_ComputeLine::Approx_ComputeLine(const MultiLine&   Line,
@@ -1445,14 +1414,9 @@ bool Approx_ComputeLine::Compute(const MultiLine& Line,
 bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, const int lastpt)
 {
   int      i, j, nbP3d, nbP2d, deg;
-  gp_Vec   V13d, V23d;
-  gp_Vec2d V12d, V22d;
   gp_Pnt   P1, P2;
   gp_Pnt2d P12d, P22d;
   bool     Tangent1, Tangent2, mydone = false;
-#ifdef OCCT_DEBUG
-  bool Parallel;
-#endif
   int         myfirstpt = firstpt, mylastpt = lastpt;
   int         nbp = lastpt - firstpt + 1;
   math_Vector Para(firstpt, lastpt);
@@ -1493,76 +1457,8 @@ bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, 
     Tangent1 = LineTool::Tangency(Line, myfirstpt, tabV1);
     Tangent2 = LineTool::Tangency(Line, mylastpt, tabV2);
   }
-  if (nbp == 2)
+  if (nbp == 2 && !Tangent1 && !Tangent2)
   {
-    // If there are only 2 points, we still verify that the tangents are
-    // aligned.
-#ifdef OCCT_DEBUG
-    Parallel = true;
-#endif
-    if (Tangent1)
-    {
-      for (i = 1; i <= nbP3d; i++)
-      {
-        gp_Vec PVec(tabP1(i), tabP2(i));
-        V13d = tabV1(i);
-        if (!PVec.IsParallel(V13d, Precision::Angular()))
-        {
-#ifdef OCCT_DEBUG
-          Parallel = false;
-#endif
-          break;
-        }
-      }
-      for (i = 1; i <= nbP2d; i++)
-      {
-        gp_Vec2d PVec2d(tabP12d(i), tabP22d(i));
-        V12d = tabV12d(i);
-        if (!PVec2d.IsParallel(V12d, Precision::Angular()))
-        {
-#ifdef OCCT_DEBUG
-          Parallel = false;
-#endif
-          break;
-        }
-      }
-    }
-
-    if (Tangent2)
-    {
-      for (i = 1; i <= nbP3d; i++)
-      {
-        gp_Vec PVec(tabP1(i), tabP2(i));
-        V23d = tabV2(i);
-        if (!PVec.IsParallel(V23d, Precision::Angular()))
-        {
-#ifdef OCCT_DEBUG
-          Parallel = false;
-#endif
-          break;
-        }
-      }
-      for (i = 1; i <= nbP2d; i++)
-      {
-        gp_Vec2d PVec2d(tabP12d(i), tabP22d(i));
-        V22d = tabV22d(i);
-        if (!PVec2d.IsParallel(V22d, Precision::Angular()))
-        {
-#ifdef OCCT_DEBUG
-          Parallel = false;
-#endif
-          break;
-        }
-      }
-    }
-
-#ifdef OCCT_DEBUG
-    if (!Parallel)
-    {
-      if (mydebug)
-        std::cout << "droite mais tangentes pas vraiment paralleles!!" << std::endl;
-    }
-#endif
     AppParCurves_MultiCurve mySCU(mydegremin + 1);
     if (nbP3d != 0 && nbP2d != 0)
     {
@@ -1646,27 +1542,56 @@ bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, 
 
   // with the tangents.
   deg = nbp + 1;
-  AppParCurves_MultiCurve mySCU(deg + 1);
-  AppParCurves_Constraint Cons = AppParCurves_TangencyPoint;
+  if (deg > mydegremax)
+  {
+    return false;
+  }
+  // Two endpoints determine the cubic once the tangent scales are fixed below.
+  const AppParCurves_Constraint Cons =
+    nbp == 2 ? AppParCurves_PassPoint : AppParCurves_TangencyPoint;
   double                  lambda1, lambda2;
   math_Vector             V1(1, nbP3d * 3 + nbP2d * 2);
   math_Vector             V2(1, nbP3d * 3 + nbP2d * 2);
-  FirstTangencyVector(Line, myfirstpt, V1);
+  if (nbp == 2)
+  {
+    int aCoordinate = 1;
+    for (int aComponent = 1; aComponent <= nbP3d; ++aComponent)
+    {
+      const gp_Vec aChord(tabP1(aComponent), tabP2(aComponent));
+      const gp_Vec aFirst = Tangent1 ? tabV1(aComponent) : aChord;
+      const gp_Vec aLast  = Tangent2 ? tabV2(aComponent) : aChord;
+      aFirst.Coord(V1(aCoordinate), V1(aCoordinate + 1), V1(aCoordinate + 2));
+      aLast.Coord(V2(aCoordinate), V2(aCoordinate + 1), V2(aCoordinate + 2));
+      aCoordinate += 3;
+    }
+    for (int aComponent = 1; aComponent <= nbP2d; ++aComponent)
+    {
+      const gp_Vec2d aChord(tabP12d(aComponent), tabP22d(aComponent));
+      const gp_Vec2d aFirst = Tangent1 ? tabV12d(aComponent) : aChord;
+      const gp_Vec2d aLast  = Tangent2 ? tabV22d(aComponent) : aChord;
+      aFirst.Coord(V1(aCoordinate), V1(aCoordinate + 1));
+      aLast.Coord(V2(aCoordinate), V2(aCoordinate + 1));
+      aCoordinate += 2;
+    }
+  }
+  else
+  {
+    FirstTangencyVector(Line, myfirstpt, V1);
+    LastTangencyVector(Line, mylastpt, V2);
+  }
   lambda1 = SearchFirstLambda(Line, Para, V1, myfirstpt);
-
-  LastTangencyVector(Line, mylastpt, V2);
   lambda2 = SearchLastLambda(Line, Para, V2, mylastpt);
 
-  Approx_ParLeastSquareOfMyGradient LSQ(Line, myfirstpt, mylastpt, Cons, Cons, Para, deg + 1);
+  Approx_ParLeastSquareOfMyGradient LSQ(Line, myfirstpt, mylastpt, Cons, Cons, deg + 1);
 
   lambda1 = lambda1 / deg;
   lambda2 = lambda2 / deg;
   LSQ.Perform(Para, V1, V2, lambda1, lambda2);
   mydone = LSQ.IsDone();
-  mySCU  = LSQ.BezierValue();
 
   if (mydone)
   {
+    const AppParCurves_MultiCurve& mySCU = LSQ.BezierValue();
     double Fv, TheTol3d, TheTol2d;
     LSQ.Error(Fv, TheTol3d, TheTol2d);
 

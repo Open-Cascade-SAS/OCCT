@@ -16,7 +16,9 @@
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -384,4 +386,39 @@ TEST(BRepOffsetAPI_MakePipeShell_Test, NullAuxiliarySpinePreservesMode)
   aPipe.Build();
   ASSERT_TRUE(aPipe.IsDone());
   EXPECT_TRUE(BRepCheck_Analyzer(aPipe.Shape()).IsValid());
+}
+
+TEST(BRepOffsetAPI_MakePipeShell_Test, AuxiliarySpineParallelGuide_GivesPlanarBox)
+{
+  BRepBuilderAPI_MakePolygon aSquare;
+  aSquare.Add(gp_Pnt(-3, -3, 0));
+  aSquare.Add(gp_Pnt(3, -3, 0));
+  aSquare.Add(gp_Pnt(3, 3, 0));
+  aSquare.Add(gp_Pnt(-3, 3, 0));
+  aSquare.Close();
+
+  const TopoDS_Wire aSpine =
+    BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Pnt(0, 0, 0), gp_Pnt(0, 0, 30))).Wire();
+  const TopoDS_Wire aGuide =
+    BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Pnt(6, 0, 0), gp_Pnt(6, 0, 30))).Wire();
+
+  BRepOffsetAPI_MakePipeShell aPipe(aSpine);
+  aPipe.SetMode(aGuide, true);
+  aPipe.Add(aSquare.Wire(), false, false);
+  aPipe.Build();
+  ASSERT_TRUE(aPipe.IsDone());
+  ASSERT_TRUE(aPipe.MakeSolid());
+  const TopoDS_Shape& aSolid = aPipe.Shape();
+  EXPECT_TRUE(BRepCheck_Analyzer(aSolid).IsValid());
+
+  GProp_GProps aProps;
+  BRepGProp::VolumeProperties(aSolid, aProps);
+  EXPECT_NEAR(aProps.Mass(), 1080.0, 1.0e-6);
+
+  int aNbFaces = 0;
+  for (TopExp_Explorer anExp(aSolid, TopAbs_FACE); anExp.More(); anExp.Next(), ++aNbFaces)
+  {
+    EXPECT_EQ(BRepAdaptor_Surface(TopoDS::Face(anExp.Current())).GetType(), GeomAbs_Plane);
+  }
+  EXPECT_EQ(aNbFaces, 6);
 }

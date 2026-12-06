@@ -339,7 +339,7 @@ public:
       if (myData1)
       {
         DoubleMapNode *p, *q;
-        for (size_t i = 0; i <= NbBuckets(); ++i)
+        for (size_t i = 0; i < NbBuckets(); ++i)
         {
           if (myData1[i])
           {
@@ -445,66 +445,15 @@ public:
   //!* AreBound
   bool AreBound(const TheKey1Type& theKey1, const TheKey2Type& theKey2) const
   {
-    if (IsEmpty())
-      return false;
-    const size_t   iK1 = hashCode1(theKey1, NbBuckets());
-    const size_t   iK2 = hashCode2(theKey2, NbBuckets());
-    DoubleMapNode *pNode1, *pNode2;
-    pNode1 = (DoubleMapNode*)myData1[iK1];
-    while (pNode1)
-    {
-      if (isEqual1(pNode1->Key1(), theKey1))
-        break;
-      pNode1 = (DoubleMapNode*)pNode1->Next();
-    }
-    if (pNode1 == NULL)
-      return false;
-    pNode2 = (DoubleMapNode*)myData2[iK2];
-    while (pNode2)
-    {
-      if (isEqual2(pNode2->Key2(), theKey2))
-        break;
-      pNode2 = (DoubleMapNode*)pNode2->Next();
-    }
-    if (pNode2 == NULL)
-      return false;
-
-    return (pNode1 == pNode2);
+    const TheKey2Type* aKey2 = Seek1(theKey1);
+    return aKey2 != nullptr && isEqual2(*aKey2, theKey2);
   }
 
   //! IsBound1
-  bool IsBound1(const TheKey1Type& theKey1) const
-  {
-    if (IsEmpty())
-      return false;
-    const size_t   iK1 = hashCode1(theKey1, NbBuckets());
-    DoubleMapNode* pNode1;
-    pNode1 = (DoubleMapNode*)myData1[iK1];
-    while (pNode1)
-    {
-      if (isEqual1(pNode1->Key1(), theKey1))
-        return true;
-      pNode1 = (DoubleMapNode*)pNode1->Next();
-    }
-    return false;
-  }
+  bool IsBound1(const TheKey1Type& theKey1) const { return Seek1(theKey1) != nullptr; }
 
   //! IsBound2
-  bool IsBound2(const TheKey2Type& theKey2) const
-  {
-    if (IsEmpty())
-      return false;
-    const size_t   iK2 = hashCode2(theKey2, NbBuckets());
-    DoubleMapNode* pNode2;
-    pNode2 = (DoubleMapNode*)myData2[iK2];
-    while (pNode2)
-    {
-      if (isEqual2(pNode2->Key2(), theKey2))
-        return true;
-      pNode2 = (DoubleMapNode*)pNode2->Next2();
-    }
-    return false;
-  }
+  bool IsBound2(const TheKey2Type& theKey2) const { return Seek2(theKey2) != nullptr; }
 
   //! UnBind1
   bool UnBind1(const TheKey1Type& theKey1)
@@ -710,7 +659,7 @@ protected:
 
   size_t hashCode1(const TheKey1Type& theKey, const size_t theUpperBound) const
   {
-    return myHasher1(theKey) % theUpperBound + 1;
+    return bucketIndex(myHasher1(theKey), theUpperBound);
   }
 
   bool isEqual2(const TheKey2Type& theKey1, const TheKey2Type& theKey2) const
@@ -720,7 +669,7 @@ protected:
 
   size_t hashCode2(const TheKey2Type& theKey, const size_t theUpperBound) const
   {
-    return myHasher2(theKey) % theUpperBound + 1;
+    return bucketIndex(myHasher2(theKey), theUpperBound);
   }
 
   //! Lookup for particular key1 in map.

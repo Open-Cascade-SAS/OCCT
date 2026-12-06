@@ -31,11 +31,10 @@ namespace
 NCollection_ListNode** allocateDoubleBuckets(const size_t            theNbBuckets,
                                              NCollection_ListNode**& theData2)
 {
-  const size_t           aCount = theNbBuckets + 1;
-  const size_t           aBytes = aCount * sizeof(NCollection_ListNode*) * 2;
+  const size_t           aBytes = theNbBuckets * sizeof(NCollection_ListNode*) * 2;
   NCollection_ListNode** aData1 = static_cast<NCollection_ListNode**>(Standard::Allocate(aBytes));
   std::memset(aData1, 0, aBytes);
-  theData2 = aData1 + aCount;
+  theData2 = aData1 + theNbBuckets;
   return aData1;
 }
 } // namespace
@@ -85,7 +84,7 @@ void NCollection_BaseDoubleMap::destroy(NCollection_DelMapNode fDel, const bool 
   if (!IsEmpty())
   {
     const size_t aNbBuckets = NbBuckets();
-    for (size_t anIndex = 0; anIndex <= aNbBuckets; ++anIndex)
+    for (size_t anIndex = 0; anIndex < aNbBuckets; ++anIndex)
     {
       if (myData1[anIndex] != nullptr)
       {
@@ -96,15 +95,13 @@ void NCollection_BaseDoubleMap::destroy(NCollection_DelMapNode fDel, const bool 
           fDel(aCurrent, myAllocator);
           aCurrent = aNext;
         }
-        myData1[anIndex] = nullptr;
+        if (!theReleaseMemory)
+        {
+          myData1[anIndex] = nullptr;
+        }
       }
     }
     mySize = 0;
-  }
-
-  if (myData2 != nullptr)
-  {
-    std::memset(myData2, 0, (NbBuckets() + 1) * sizeof(NCollection_ListNode*));
   }
 
   if (theReleaseMemory)
@@ -112,6 +109,10 @@ void NCollection_BaseDoubleMap::destroy(NCollection_DelMapNode fDel, const bool 
     Standard::Free(myData1);
     myData1 = nullptr;
     myData2 = nullptr;
+  }
+  else if (myData2 != nullptr)
+  {
+    std::memset(myData2, 0, NbBuckets() * sizeof(NCollection_ListNode*));
   }
 }
 

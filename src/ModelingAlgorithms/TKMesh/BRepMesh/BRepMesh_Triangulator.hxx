@@ -24,7 +24,7 @@
 #include <NCollection_Shared.hxx>
 #include <Standard_Integer.hxx>
 #include <NCollection_Sequence.hxx>
-#include <NCollection_DataMap.hxx>
+#include <NCollection_Array1.hxx>
 #include <BRepMesh_DataStructureOfDelaun.hxx>
 
 class Message_Messenger;
@@ -76,7 +76,7 @@ private:
   occ::handle<Message_Messenger>                     myMess;
 
   occ::handle<BRepMesh_DataStructureOfDelaun> myMeshStructure;
-  NCollection_DataMap<int, int>               myTmpMap;
+  NCollection_Array1<int>                     mySourceNodeIds; //!< Source index for each mesh node.
   Handle(IMeshData::VectorOfInteger)          myIndices;
 };
 

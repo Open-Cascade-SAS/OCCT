@@ -195,6 +195,15 @@ public:
                                               int&                              KnotIndex,
                                               double&                           NewU);
 
+  //! Locates the knot span for U.
+  //! For nonperiodic flat knots, extrapolation uses the nearest nonempty end span.
+  //! @param[in] Degree B-spline degree
+  //! @param[in] Knots distinct knots, or the expanded knot sequence when Mults is null
+  //! @param[in] Mults multiplicities of distinct knots, or null for flat knots
+  //! @param[in] U parameter to locate
+  //! @param[in] Periodic whether to normalize U into the periodic domain
+  //! @param[in,out] KnotIndex optional span hint on input and selected span on output
+  //! @param[out] NewU normalized parameter, or U for a retained hint or nonperiodic curve
   Standard_EXPORT static void LocateParameter(const int                         Degree,
                                               const NCollection_Array1<double>& Knots,
                                               const NCollection_Array1<int>*    Mults,
@@ -540,21 +549,11 @@ public:
                                       int&                        Position,
                                       NCollection_Array1<double>& Pole);
 
-  //! Returns in <NbPoles, NbKnots> the new number of poles
-  //! and knots if the sequence of knots <AddKnots,
-  //! AddMults> is inserted in the sequence <Knots, Mults>.
-  //!
-  //! Epsilon is used to compare knots for equality.
-  //!
-  //! If Add is True the multiplicities on equal knots are
-  //! added.
-  //!
-  //! If Add is False the max value of the multiplicities is
-  //! kept.
-  //!
-  //! Return False if:
-  //! The knew knots are knot increasing.
-  //! The new knots are not in the range.
+  //! Computes the pole and knot counts after inserting AddKnots with the given multiplicities.
+  //! Requests are grouped relative to the first knot in each group using Epsilon,
+  //! with machine precision as the minimum tolerance.
+  //! Add selects the sum of matching multiplicities when true and their maximum otherwise.
+  //! Returns false if AddKnots is out of order or outside the knot range beyond Epsilon.
   Standard_EXPORT static bool PrepareInsertKnots(const int                         Degree,
                                                  const bool                        Periodic,
                                                  const NCollection_Array1<double>& Knots,

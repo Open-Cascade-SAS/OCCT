@@ -161,3 +161,43 @@ TEST(IntImpParGenTest, RegularEndpointRetainsFirstDerivative)
     }
   }
 }
+
+TEST(IntImpParGenTest, DetermineTransition_TangentContact_IndependentOfParameterScale)
+{
+  const double aScales[][2] = {{1.0, 1.0},
+                               {2.0, 1.0},
+                               {1.0, 2.0},
+                               {1.0e6, 1.0},
+                               {1.0, 1.0e-3},
+                               {1.0e150, 1.0},
+                               {1.0, 1.0e-150}};
+  for (const bool isOpposite : {false, true})
+  {
+    for (const auto& aScale : aScales)
+    {
+      const double s1 = aScale[0], s2 = aScale[1];
+      SCOPED_TRACE(testing::Message() << "s1 " << s1 << " s2 " << s2 << " opposite " << isOpposite);
+
+      gp_Vec2d       aTan1(s1, 0.0);
+      const gp_Vec2d aD2On1(0.0, 2.0 * s1 * s1);
+      gp_Vec2d       aTan2(isOpposite ? -s2 : s2, 0.0);
+      const gp_Vec2d aD2On2(0.0, 4.0 * s2 * s2);
+
+      IntRes2d_Transition aTrans1, aTrans2;
+      IntImpParGen::DetermineTransition(IntRes2d_Middle,
+                                        aTan1,
+                                        aD2On1,
+                                        aTrans1,
+                                        IntRes2d_Middle,
+                                        aTan2,
+                                        aD2On2,
+                                        aTrans2,
+                                        0.0);
+      ASSERT_EQ(aTrans1.TransitionType(), IntRes2d_Touch);
+      ASSERT_EQ(aTrans2.TransitionType(), IntRes2d_Touch);
+      EXPECT_EQ(aTrans1.IsOpposite(), isOpposite);
+      EXPECT_EQ(aTrans2.Situation(), IntRes2d_Inside);
+      EXPECT_EQ(aTrans1.Situation(), isOpposite ? IntRes2d_Inside : IntRes2d_Outside);
+    }
+  }
+}

@@ -768,3 +768,176 @@ TEST_F(NCollection_FlatDataMapTest, SlotStorageAccountingMatchesReserveAndReleas
     EXPECT_EQ(aMap.AllocatedBytes(), 0u);
   }
 }
+
+TEST_F(NCollection_FlatDataMapTest, DuplicateTryBindDoesNotCopyKeyOrItem)
+{
+  struct CountingValue
+  {
+    int  myValue;
+    int* myCopyCount;
+
+    CountingValue(const int theValue, int* theCopyCount)
+        : myValue(theValue),
+          myCopyCount(theCopyCount)
+    {
+    }
+
+    CountingValue(const CountingValue& theOther)
+        : myValue(theOther.myValue),
+          myCopyCount(theOther.myCopyCount)
+    {
+      ++(*myCopyCount);
+    }
+
+    CountingValue(CountingValue&& theOther) noexcept
+        : myValue(theOther.myValue),
+          myCopyCount(theOther.myCopyCount)
+    {
+    }
+
+    CountingValue& operator=(const CountingValue& theOther)
+    {
+      myValue     = theOther.myValue;
+      myCopyCount = theOther.myCopyCount;
+      ++(*myCopyCount);
+      return *this;
+    }
+
+    CountingValue& operator=(CountingValue&& theOther) noexcept
+    {
+      myValue     = theOther.myValue;
+      myCopyCount = theOther.myCopyCount;
+      return *this;
+    }
+  };
+
+  struct CountingKeyHasher
+  {
+    size_t operator()(const CountingValue& theKey) const noexcept { return static_cast<size_t>(theKey.myValue); }
+    bool operator()(const CountingValue& theLeft, const CountingValue& theRight) const noexcept
+    {
+      return theLeft.myValue == theRight.myValue;
+    }
+  };
+
+  int aKeyCopies  = 0;
+  int aItemCopies = 0;
+  NCollection_FlatDataMap<CountingValue, CountingValue, CountingKeyHasher> aMap;
+  aMap.Reserve(16);
+  const CountingValue aKey(7, &aKeyCopies);
+  const CountingValue aVal(99, &aItemCopies);
+  EXPECT_TRUE(aMap.TryBind(aKey, aVal));
+  EXPECT_EQ(aKeyCopies, 1);
+  EXPECT_EQ(aItemCopies, 1);
+  EXPECT_FALSE(aMap.TryBind(aKey, aVal));
+  EXPECT_EQ(aKeyCopies, 1);
+  EXPECT_EQ(aItemCopies, 1);
+}
+
+TEST_F(NCollection_FlatDataMapTest, ThrowingItemConstructorDestroysKey)
+{
+  struct TrackedKey
+  {
+    int  myId;
+    int* myLiveCount;
+
+    TrackedKey(const int theId, int* theLiveCount)
+        : myId(theId),
+          myLiveCount(theLiveCount)
+    {
+      ++(*myLiveCount);
+    }
+
+    TrackedKey(const TrackedKey& theOther)
+        : myId(theOther.myId),
+          myLiveCount(theOther.myLiveCount)
+    {
+      ++(*myLiveCount);
+    }
+
+    TrackedKey(TrackedKey&& theOther) noexcept
+        : myId(theOther.myId),
+          myLiveCount(theOther.myLiveCount)
+    {
+      ++(*myLiveCount);
+    }
+
+    TrackedKey& operator=(const TrackedKey&) = default;
+    TrackedKey& operator=(TrackedKey&&) noexcept = default;
+
+    ~TrackedKey() { --(*myLiveCount); }
+  };
+
+  struct TrackedKeyHasher
+  {
+    size_t operator()(const TrackedKey& theKey) const noexcept { return static_cast<size_t>(theKey.myId); }
+    bool operator()(const TrackedKey& theLeft, const TrackedKey& theRight) const noexcept
+    {
+      return theLeft.myId == theRight.myId;
+    }
+  };
+
+  struct ThrowingItem
+  {
+    bool myShouldThrow;
+
+    explicit ThrowingItem(const bool theShouldThrow)
+        : myShouldThrow(theShouldThrow)
+    {
+      if (myShouldThrow)
+      {
+        throw std::runtime_error("item construction failed");
+      }
+    }
+
+    ThrowingItem(const ThrowingItem& theOther)
+        : myShouldThrow(theOther.myShouldThrow)
+    {
+      if (myShouldThrow)
+      {
+        throw std::runtime_error("item copy failed");
+      }
+    }
+
+    ThrowingItem(ThrowingItem&&) noexcept = default;
+    ThrowingItem& operator=(const ThrowingItem&) = default;
+    ThrowingItem& operator=(ThrowingItem&&) noexcept = default;
+  };
+
+  int aLiveKeys = 0;
+  {
+    NCollection_FlatDataMap<TrackedKey, ThrowingItem, TrackedKeyHasher> aMap;
+    aMap.Reserve(8);
+    const TrackedKey aKey(1, &aLiveKeys);
+    EXPECT_THROW(aMap.Emplace(aKey, true), std::runtime_error);
+    EXPECT_EQ(aMap.Size(), 0u);
+    EXPECT_EQ(aLiveKeys, 1);
+  }
+  EXPECT_EQ(aLiveKeys, 0);
+}
+
+TEST_F(NCollection_FlatDataMapTest, BindSupportsDeletedCopyAssignmentWithMoveAssign)
+{
+  struct CopyConstructMoveAssignOnly
+  {
+    int myValue;
+
+    explicit CopyConstructMoveAssignOnly(const int theValue)
+        : myValue(theValue)
+    {
+    }
+
+    CopyConstructMoveAssignOnly(const CopyConstructMoveAssignOnly&) = default;
+    CopyConstructMoveAssignOnly(CopyConstructMoveAssignOnly&&) noexcept = default;
+    CopyConstructMoveAssignOnly& operator=(const CopyConstructMoveAssignOnly&) = delete;
+    CopyConstructMoveAssignOnly& operator=(CopyConstructMoveAssignOnly&&) noexcept = default;
+  };
+
+  NCollection_FlatDataMap<int, CopyConstructMoveAssignOnly> aMap;
+  const CopyConstructMoveAssignOnly                         aFirst(10);
+  const CopyConstructMoveAssignOnly                         aSecond(20);
+  EXPECT_TRUE(aMap.Bind(1, aFirst));
+  EXPECT_EQ(aMap.Find(1).myValue, 10);
+  EXPECT_FALSE(aMap.Bind(1, aSecond));
+  EXPECT_EQ(aMap.Find(1).myValue, 20);
+}

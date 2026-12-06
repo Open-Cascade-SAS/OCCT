@@ -11,17 +11,18 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-#include <gtest/gtest.h>
-
 #include <Geom2d_BezierCurve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Circle.hxx>
+#include <Geom2d_Curve.hxx>
 #include <Geom2d_Ellipse.hxx>
 #include <Geom2d_Hyperbola.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom2d_OffsetCurve.hxx>
 #include <Geom2d_Parabola.hxx>
+#include <Geom2d_TrimmedCurve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
+#include <Geom2dEval_RepCurveDesc.hxx>
 #include <Geom2dGridEval_BSplineCurve.hxx>
 #include <Geom2dGridEval_Circle.hxx>
 #include <Geom2dGridEval_Curve.hxx>
@@ -29,11 +30,16 @@
 #include <Geom2dGridEval_OtherCurve.hxx>
 #include <gp_Ax22d.hxx>
 #include <gp_Circ2d.hxx>
+#include <gp_Dir2d.hxx>
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <NCollection_Array1.hxx>
 
+#include <gtest/gtest.h>
+
+#include <array>
 #include <cmath>
+#include <iterator>
 
 namespace
 {
@@ -676,5 +682,247 @@ TEST(Geom2dGridEval_CurveTest, OffsetCurveDerivativeD3)
     EXPECT_NEAR((aGrid.Value(i).D1 - aD1).Magnitude(), 0.0, THE_TOLERANCE);
     EXPECT_NEAR((aGrid.Value(i).D2 - aD2).Magnitude(), 0.0, THE_TOLERANCE);
     EXPECT_NEAR((aGrid.Value(i).D3 - aD3).Magnitude(), 0.0, THE_TOLERANCE);
+  }
+}
+
+TEST(Geom2dGridEval_BSplineCurveTest, ExtrapolationRunsMatchCurveEvaluation)
+{
+  // Degree 3 flat knots 0 1 2 3 3 4 5 5 6 7 8: the domain [3, 5] starts and ends with
+  // spans of equal knots. Runs that start outside the domain and continue in the first or
+  // last nonempty span share one span, so the grid may evaluate them through one cache.
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 7);
+  for (int anIndex = 1; anIndex <= aPoles.Upper(); ++anIndex)
+  {
+    const double aX = static_cast<double>(anIndex);
+    aPoles(anIndex) = gp_Pnt2d(aX, 2.0 * std::sin(aX));
+  }
+  NCollection_Array1<double> aKnots(1, 9);
+  NCollection_Array1<int>    aMults(1, 9);
+  for (int anIndex = 1; anIndex <= aKnots.Upper(); ++anIndex)
+  {
+    aKnots(anIndex) = static_cast<double>(anIndex - 1);
+    aMults(anIndex) = 1;
+  }
+  aMults(4) = 2;
+  aMults(6) = 2;
+  const occ::handle<Geom2d_BSplineCurve> aCurve =
+    new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 3);
+
+  const double aValues[] = {1.5, 2.5, 3.1, 3.2, 3.5, 3.9, 4.0, 4.5, 5.0, 5.5, 6.5, 2.0, 7.0};
+  NCollection_Array1<double> aParams(1, static_cast<int>(std::size(aValues)));
+  for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+  {
+    aParams.ChangeAt(anIndex) = aValues[anIndex];
+  }
+  Geom2dGridEval_BSplineCurve                       anEval(aCurve);
+  const NCollection_Array1<gp_Pnt2d>                aGrid   = anEval.EvaluateGrid(aParams);
+  const NCollection_Array1<Geom2dGridEval::CurveD1> aGridD1 = anEval.EvaluateGridD1(aParams);
+  ASSERT_EQ(aGrid.Size(), aParams.Size());
+  ASSERT_EQ(aGridD1.Size(), aParams.Size());
+  for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+  {
+    const double              aParameter = aParams.At(anIndex);
+    const Geom2d_Curve::ResD1 anExpected = aCurve->EvalD1(aParameter);
+    EXPECT_LT(aGrid.At(anIndex).Distance(anExpected.Point), 1.0e-9) << "U=" << aParameter;
+    EXPECT_LT(aGridD1.At(anIndex).Point.Distance(anExpected.Point), 1.0e-9) << "U=" << aParameter;
+    EXPECT_LT((aGridD1.At(anIndex).D1 - anExpected.D1).Magnitude(), 1.0e-9) << "U=" << aParameter;
+  }
+}
+
+TEST(Geom2dGridEval_CurveTest, AlternateCurveEvaluationMatchesScalarEvaluation)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(0, 1);
+  aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(1, 0);
+  NCollection_Array1<double> aKnots(0, 1);
+  aKnots.ChangeAt(0) = 0;
+  aKnots.ChangeAt(1) = 1;
+  NCollection_Array1<int> aMultiplicities(0, 1);
+  aMultiplicities.Init(2);
+  const occ::handle<Geom2dEval_RepCurveDesc::Full> aDescriptor = new Geom2dEval_RepCurveDesc::Full;
+  aDescriptor->Representation = new Geom2d_Line(gp_Pnt2d(100, 20), gp_Dir2d(1, 0));
+  const occ::handle<Geom2d_BezierCurve>  aBezier = new Geom2d_BezierCurve(aPoles);
+  const occ::handle<Geom2d_BSplineCurve> aSpline =
+    new Geom2d_BSplineCurve(aPoles, aKnots, aMultiplicities, 1);
+  const occ::handle<Geom2d_OffsetCurve> anOffset =
+    new Geom2d_OffsetCurve(new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(1, 0)), 0.5);
+  aBezier->SetEvalRepresentation(aDescriptor);
+  aSpline->SetEvalRepresentation(aDescriptor);
+  anOffset->SetEvalRepresentation(aDescriptor);
+  const std::array<occ::handle<Geom2d_Curve>, 3> aCurves{aBezier, aSpline, anOffset};
+  NCollection_Array1<double>                     aParameters(-2, -1);
+  aParameters.ChangeAt(0) = 0.25;
+  aParameters.ChangeAt(1) = 0.75;
+  for (const auto& aCurve : aCurves)
+  {
+    const Geom2dAdaptor_Curve  anAdaptor(aCurve);
+    const Geom2dGridEval_Curve aGeometryEvaluator(aCurve), anAdaptorEvaluator(anAdaptor);
+    const std::array<const Geom2dGridEval_Curve*, 2> anEvaluators{&aGeometryEvaluator,
+                                                                  &anAdaptorEvaluator};
+    for (const Geom2dGridEval_Curve* anEvaluator : anEvaluators)
+    {
+      const NCollection_Array1<Geom2dGridEval::CurveD3> aValues =
+        anEvaluator->EvaluateGridD3(aParameters);
+      ASSERT_EQ(aValues.Size(), aParameters.Size());
+      for (size_t anIndex = 0; anIndex < aParameters.Size(); ++anIndex)
+      {
+        const Geom2d_Curve::ResD3 anExpected = aCurve->EvalD3(aParameters.At(anIndex));
+        EXPECT_LE(aValues.At(anIndex).Point.Distance(anExpected.Point), 1.e-12);
+        EXPECT_LE((aValues.At(anIndex).D1 - anExpected.D1).Magnitude(), 1.e-12);
+        EXPECT_LE((aValues.At(anIndex).D2 - anExpected.D2).Magnitude(), 1.e-12);
+        EXPECT_LE((aValues.At(anIndex).D3 - anExpected.D3).Magnitude(), 1.e-12);
+      }
+    }
+  }
+}
+
+namespace
+{
+void checkRationalDN(const int theOrder)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(size_t{2});
+  aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(1, 0);
+  NCollection_Array1<double> aWeights(size_t{2});
+  aWeights.ChangeAt(0) = 2;
+  aWeights.ChangeAt(1) = 1;
+  NCollection_Array1<double> aKnots(size_t{2});
+  aKnots.ChangeAt(0) = 0;
+  aKnots.ChangeAt(1) = 1;
+  NCollection_Array1<int> aMults(size_t{2});
+  aMults.Init(2);
+  const occ::handle<Geom2d_BSplineCurve> aCurve =
+    new Geom2d_BSplineCurve(aPoles, aWeights, aKnots, aMults, 1);
+  const Geom2dGridEval_BSplineCurve anEvaluator(aCurve);
+  NCollection_Array1<double>        aParameters(-1, 1);
+  aParameters.ChangeAt(0)                    = 0;
+  aParameters.ChangeAt(1)                    = .3;
+  aParameters.ChangeAt(2)                    = 1;
+  const NCollection_Array1<gp_Vec2d> aValues = anEvaluator.EvaluateGridDN(aParameters, theOrder);
+  ASSERT_EQ(aValues.Size(), aParameters.Size());
+  for (size_t anIndex = 0; anIndex < aParameters.Size(); ++anIndex)
+  {
+    const double aU         = aParameters.At(anIndex);
+    const double anExpected = theOrder == 1 ? 2 / std::pow(2 - aU, 2) : 12 / std::pow(2 - aU, 4);
+    EXPECT_NEAR(aCurve->EvalDN(aU, theOrder).X(), anExpected, 1.e-12);
+    EXPECT_NEAR(aValues.At(anIndex).X(), anExpected, 1.e-12);
+  }
+}
+
+//==================================================================================================
+
+occ::handle<Geom2d_BSplineCurve> makeCorner()
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(size_t{5});
+  aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(.25, 0);
+  aPoles.ChangeAt(2) = gp_Pnt2d(.5, 0);
+  aPoles.ChangeAt(3) = gp_Pnt2d(.75, 1);
+  aPoles.ChangeAt(4) = gp_Pnt2d(1, 3);
+  NCollection_Array1<double> aKnots(size_t{3});
+  aKnots.ChangeAt(0) = 0;
+  aKnots.ChangeAt(1) = .5;
+  aKnots.ChangeAt(2) = 1;
+  NCollection_Array1<int> aMults(size_t{3});
+  aMults.Init(3);
+  aMults.ChangeAt(1) = 2;
+  return new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 2);
+}
+} // namespace
+
+TEST(Geom2dGridEval_CurveTest, PolynomialHigherDerivativeControl)
+{
+  const occ::handle<Geom2d_BSplineCurve> aCurve = makeCorner();
+  const Geom2dGridEval_BSplineCurve      anEvaluator(aCurve);
+  NCollection_Array1<double>             aParameters(size_t{2});
+  aParameters.ChangeAt(0)                    = .25;
+  aParameters.ChangeAt(1)                    = .75;
+  const NCollection_Array1<gp_Vec2d> aValues = anEvaluator.EvaluateGridDN(aParameters, 3);
+  ASSERT_EQ(aValues.Size(), aParameters.Size());
+  for (const gp_Vec2d& aValue : aValues)
+  {
+    EXPECT_EQ(aValue.SquareMagnitude(), 0);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2dGridEval_CurveTest, RationalDNWithinDegree)
+{
+  checkRationalDN(1);
+}
+
+//==================================================================================================
+
+TEST(Geom2dGridEval_CurveTest, RationalDNAboveDegree)
+{
+  checkRationalDN(3);
+}
+
+//==================================================================================================
+
+TEST(Geom2dGridEval_CurveTest, DNUsesCorrectSpan)
+{
+  const occ::handle<Geom2d_BSplineCurve> aCurve = makeCorner();
+  const Geom2dGridEval_BSplineCurve      anEvaluator(aCurve);
+  NCollection_Array1<double>             aParameters(size_t{4});
+  aParameters.ChangeAt(0)                    = .1;
+  aParameters.ChangeAt(1)                    = .25;
+  aParameters.ChangeAt(2)                    = .75;
+  aParameters.ChangeAt(3)                    = .9;
+  const NCollection_Array1<gp_Vec2d> aValues = anEvaluator.EvaluateGridDN(aParameters, 1);
+  ASSERT_EQ(aValues.Size(), aParameters.Size());
+  for (size_t anIndex = 0; anIndex < aParameters.Size(); ++anIndex)
+  {
+    EXPECT_NEAR((aValues.At(anIndex) - aCurve->EvalDN(aParameters.At(anIndex), 1)).Magnitude(),
+                0,
+                1.e-12);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2dGridEval_CurveTest, Trimmed2dEndpointDerivative)
+{
+  const occ::handle<Geom2d_BSplineCurve> aCurve = makeCorner();
+  const Geom2dAdaptor_Curve              anAdaptor(aCurve, 0, .5);
+  const Geom2dGridEval_Curve             anEvaluator(anAdaptor);
+  NCollection_Array1<double>             aParameters(size_t{2});
+  aParameters.ChangeAt(0) = .25;
+  aParameters.ChangeAt(1) = .5;
+  const NCollection_Array1<Geom2dGridEval::CurveD1> aValues =
+    anEvaluator.EvaluateGridD1(aParameters);
+  ASSERT_EQ(aValues.Size(), aParameters.Size());
+  for (size_t anIndex = 0; anIndex < aParameters.Size(); ++anIndex)
+  {
+    const Geom2d_Curve::ResD1 anExpected = anAdaptor.EvalD1(aParameters.At(anIndex));
+    EXPECT_NEAR(aValues.At(anIndex).Point.Distance(anExpected.Point), 0, 1.e-12);
+    EXPECT_NEAR((aValues.At(anIndex).D1 - anExpected.D1).Magnitude(), 0, 1.e-12);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2dGridEval_CurveTest, TrimmedGeometryKeepsEndpointDerivatives)
+{
+  const occ::handle<Geom2d_BSplineCurve> aCurve = makeCorner();
+  const occ::handle<Geom2d_Curve>        aTrim  = new Geom2d_TrimmedCurve(aCurve, 0, .5);
+  const Geom2dAdaptor_Curve              anAdaptor(aTrim);
+  const Geom2dGridEval_Curve             anEvaluator(aTrim);
+  NCollection_Array1<double>             aParams(-2, -1);
+  aParams.ChangeAt(0)                                       = .25;
+  aParams.ChangeAt(1)                                       = .5;
+  const NCollection_Array1<Geom2dGridEval::CurveD3> aValues = anEvaluator.EvaluateGridD3(aParams);
+  const NCollection_Array1<gp_Vec2d> aDerivatives = anEvaluator.EvaluateGridDN(aParams, 1);
+  ASSERT_EQ(aValues.Size(), aParams.Size());
+  ASSERT_EQ(aDerivatives.Size(), aParams.Size());
+  for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+  {
+    const Geom2d_Curve::ResD3 anExpected = anAdaptor.EvalD3(aParams.At(anIndex));
+    EXPECT_NEAR(aValues.At(anIndex).Point.Distance(anExpected.Point), 0, 1.e-12);
+    EXPECT_NEAR((aValues.At(anIndex).D1 - anExpected.D1).Magnitude(), 0, 1.e-12);
+    EXPECT_NEAR((aValues.At(anIndex).D2 - anExpected.D2).Magnitude(), 0, 1.e-12);
+    EXPECT_NEAR((aValues.At(anIndex).D3 - anExpected.D3).Magnitude(), 0, 1.e-12);
+    EXPECT_NEAR((aDerivatives.At(anIndex) - anExpected.D1).Magnitude(), 0, 1.e-12);
   }
 }

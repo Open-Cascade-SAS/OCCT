@@ -21,6 +21,7 @@
 #include <NCollection_ItemsView.hxx>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <new>
@@ -86,23 +87,31 @@ public:
   using const_pointer   = const TheItemType*;
 
 private:
-  //! Raw storage for an object which is constructed only when its slot is used.
-  template <typename TheType>
-  struct UninitializedStorage
+  //! Omit cached hash storage for native scalar and pointer keys using the default hasher,
+  //! where equality is a single register comparison and recomputing the hash on rehash is cheap.
+  static constexpr bool THE_CACHE_HASH =
+    !(std::is_same_v<Hasher, NCollection_DefaultHasher<TheKeyType>>
+      && (std::is_arithmetic_v<TheKeyType> || std::is_enum_v<TheKeyType>
+          || std::is_pointer_v<TheKeyType>));
+
+  struct CachedHashField
   {
-    struct Empty
-    {
-    };
+    size_t myHash = 0; //!< Cached hash code
 
-    union {
-      alignas(TheType) char myData[sizeof(TheType)];
-      Empty myEmpty;
-    };
+    void SetHash(const size_t theHash) noexcept { myHash = theHash; }
 
-    UninitializedStorage() noexcept
-        : myEmpty()
-    {
-    }
+    void CopyHashFrom(const CachedHashField& theOther) noexcept { myHash = theOther.myHash; }
+
+    void SwapHashWith(size_t& theHash) noexcept { std::swap(myHash, theHash); }
+  };
+
+  struct EmptyHashField
+  {
+    void SetHash(const size_t) noexcept {}
+
+    void CopyHashFrom(const EmptyHashField&) noexcept {}
+
+    void SwapHashWith(size_t&) noexcept {}
   };
 
   //! Internal slot structure holding key, value, and metadata.
@@ -111,38 +120,34 @@ private:
   #pragma warning(push)
   #pragma warning(disable : 4324) // structure was padded due to alignment specifier
 #endif
-  struct Slot
+  struct Slot : std::conditional_t<THE_CACHE_HASH, CachedHashField, EmptyHashField>
   {
-    using KeyStorage  = UninitializedStorage<TheKeyType>;
-    using ItemStorage = UninitializedStorage<TheItemType>;
-
-    size_t myHash = 0; //!< Cached hash code
     //! Distance from ideal bucket plus one; 0 means Empty, otherwise Used.
-    size_t      myProbeDistancePlus1 = 0;
-    KeyStorage  myKeyStorage;
-    ItemStorage myItemStorage;
+    uint32_t myProbeDistancePlus1 = 0;
+    alignas(TheKeyType) char myKeyData[sizeof(TheKeyType)];
+    alignas(TheItemType) char myItemData[sizeof(TheItemType)];
 
-    TheKeyType& Key() noexcept { return *reinterpret_cast<TheKeyType*>(myKeyStorage.myData); }
+    TheKeyType& Key() noexcept { return *reinterpret_cast<TheKeyType*>(myKeyData); }
 
     const TheKeyType& Key() const noexcept
     {
-      return *reinterpret_cast<const TheKeyType*>(myKeyStorage.myData);
+      return *reinterpret_cast<const TheKeyType*>(myKeyData);
     }
 
-    TheItemType& Item() noexcept { return *reinterpret_cast<TheItemType*>(myItemStorage.myData); }
+    TheItemType& Item() noexcept { return *reinterpret_cast<TheItemType*>(myItemData); }
 
     const TheItemType& Item() const noexcept
     {
-      return *reinterpret_cast<const TheItemType*>(myItemStorage.myData);
+      return *reinterpret_cast<const TheItemType*>(myItemData);
     }
 
     bool IsEmpty() const noexcept { return myProbeDistancePlus1 == 0; }
 
     bool IsUsed() const noexcept { return myProbeDistancePlus1 != 0; }
 
-    size_t ProbeDistance() const noexcept { return myProbeDistancePlus1 - 1; }
+    uint32_t ProbeDistance() const noexcept { return myProbeDistancePlus1 - 1; }
 
-    void SetProbeDistance(const size_t theProbeDistance) noexcept
+    void SetProbeDistance(const uint32_t theProbeDistance) noexcept
     {
       myProbeDistancePlus1 = theProbeDistance + 1;
     }
@@ -153,24 +158,8 @@ private:
   #pragma warning(pop)
 #endif
 
-  static void destroyTable(Slot* theSlots, const size_t theCapacity) noexcept
-  {
-    if (theSlots == nullptr)
-    {
-      return;
-    }
-    for (size_t anIndex = 0; anIndex < theCapacity; ++anIndex)
-    {
-      if (theSlots[anIndex].IsUsed())
-      {
-        theSlots[anIndex].Key().~TheKeyType();
-        theSlots[anIndex].Item().~TheItemType();
-        theSlots[anIndex].SetEmpty();
-      }
-      theSlots[anIndex].~Slot();
-    }
-    freeBytes(theSlots);
-  }
+  static_assert(std::is_trivially_destructible_v<Slot>,
+                "NCollection_FlatDataMap::Slot must be trivially destructible");
 
   template <bool IsConstant>
   class iterator_impl
@@ -365,24 +354,7 @@ public:
   NCollection_FlatDataMap(const NCollection_FlatDataMap& theOther)
       : myHasher(theOther.myHasher)
   {
-    if (theOther.mySize > 0)
-    {
-      // Allocate same capacity as the source (not through reserve which may change capacity)
-      mySlots = static_cast<Slot*>(allocateBytes(theOther.myCapacity * sizeof(Slot)));
-      for (size_t i = 0; i < theOther.myCapacity; ++i)
-      {
-        new (&slotData()[i]) Slot();
-        if (theOther.slotData()[i].IsUsed())
-        {
-          new (&slotData()[i].Key()) TheKeyType(theOther.slotData()[i].Key());
-          new (&slotData()[i].Item()) TheItemType(theOther.slotData()[i].Item());
-          slotData()[i].myHash               = theOther.slotData()[i].myHash;
-          slotData()[i].myProbeDistancePlus1 = theOther.slotData()[i].myProbeDistancePlus1;
-        }
-      }
-      myCapacity = theOther.myCapacity;
-      mySize     = theOther.mySize;
-    }
+    copyFrom(theOther);
   }
 
   //! Move constructor
@@ -403,24 +375,7 @@ public:
     {
       Clear(true);
       myHasher = theOther.myHasher;
-      if (theOther.mySize > 0)
-      {
-        // Allocate same capacity as the source (not through reserve which may change capacity)
-        mySlots = static_cast<Slot*>(allocateBytes(theOther.myCapacity * sizeof(Slot)));
-        for (size_t i = 0; i < theOther.myCapacity; ++i)
-        {
-          new (&slotData()[i]) Slot();
-          if (theOther.slotData()[i].IsUsed())
-          {
-            new (&slotData()[i].Key()) TheKeyType(theOther.slotData()[i].Key());
-            new (&slotData()[i].Item()) TheItemType(theOther.slotData()[i].Item());
-            slotData()[i].myHash               = theOther.slotData()[i].myHash;
-            slotData()[i].myProbeDistancePlus1 = theOther.slotData()[i].myProbeDistancePlus1;
-          }
-        }
-        myCapacity = theOther.myCapacity;
-        mySize     = theOther.mySize;
-      }
+      copyFrom(theOther);
     }
     return *this;
   }
@@ -563,28 +518,30 @@ public:
   bool Bind(const TheKeyType& theKey, const TheItemType& theItem)
   {
     ensureCapacity();
-    return insertImpl(theKey, theItem);
+    return emplaceKeyImpl<true, true>(theKey, myHasher(theKey), theItem).second;
   }
 
   //! Bind key to value (move semantics for value)
   bool Bind(const TheKeyType& theKey, TheItemType&& theItem)
   {
     ensureCapacity();
-    return insertImpl(theKey, std::forward<TheItemType>(theItem));
+    return emplaceKeyImpl<true, true>(theKey, myHasher(theKey), std::move(theItem)).second;
   }
 
   //! Bind key to value (move semantics for key)
   bool Bind(TheKeyType&& theKey, const TheItemType& theItem)
   {
     ensureCapacity();
-    return insertImpl(std::forward<TheKeyType>(theKey), theItem);
+    const size_t aHash = myHasher(theKey);
+    return emplaceKeyImpl<true, true>(std::move(theKey), aHash, theItem).second;
   }
 
   //! Bind key to value (move semantics for both)
   bool Bind(TheKeyType&& theKey, TheItemType&& theItem)
   {
     ensureCapacity();
-    return insertImpl(std::forward<TheKeyType>(theKey), std::forward<TheItemType>(theItem));
+    const size_t aHash = myHasher(theKey);
+    return emplaceKeyImpl<true, true>(std::move(theKey), aHash, std::move(theItem)).second;
   }
 
   //! TryBind binds key to value only if key is not yet bound.
@@ -594,28 +551,30 @@ public:
   bool TryBind(const TheKeyType& theKey, const TheItemType& theItem)
   {
     ensureCapacity();
-    return tryInsertImpl(theKey, theItem);
+    return emplaceKeyImpl<true, false>(theKey, myHasher(theKey), theItem).second;
   }
 
   //! TryBind binds key to value only if key is not yet bound.
   bool TryBind(const TheKeyType& theKey, TheItemType&& theItem)
   {
     ensureCapacity();
-    return tryInsertImpl(theKey, std::move(theItem));
+    return emplaceKeyImpl<true, false>(theKey, myHasher(theKey), std::move(theItem)).second;
   }
 
   //! TryBind binds key to value only if key is not yet bound.
   bool TryBind(TheKeyType&& theKey, const TheItemType& theItem)
   {
     ensureCapacity();
-    return tryInsertImpl(std::move(theKey), theItem);
+    const size_t aHash = myHasher(theKey);
+    return emplaceKeyImpl<true, false>(std::move(theKey), aHash, theItem).second;
   }
 
   //! TryBind binds key to value only if key is not yet bound.
   bool TryBind(TheKeyType&& theKey, TheItemType&& theItem)
   {
     ensureCapacity();
-    return tryInsertImpl(std::move(theKey), std::move(theItem));
+    const size_t aHash = myHasher(theKey);
+    return emplaceKeyImpl<true, false>(std::move(theKey), aHash, std::move(theItem)).second;
   }
 
   //! Bound binds key to value and returns reference to the value.
@@ -625,28 +584,32 @@ public:
   TheItemType& Bound(const TheKeyType& theKey, const TheItemType& theItem)
   {
     ensureCapacity();
-    return insertRefImpl(theKey, theItem, std::false_type{});
+    return slotData()[emplaceKeyImpl<true, true>(theKey, myHasher(theKey), theItem).first].Item();
   }
 
   //! Bound binds key to value and returns reference to the value.
   TheItemType& Bound(const TheKeyType& theKey, TheItemType&& theItem)
   {
     ensureCapacity();
-    return insertRefImpl(theKey, std::move(theItem), std::false_type{});
+    return slotData()[emplaceKeyImpl<true, true>(theKey, myHasher(theKey), std::move(theItem)).first]
+      .Item();
   }
 
   //! Bound binds key to value and returns reference to the value.
   TheItemType& Bound(TheKeyType&& theKey, const TheItemType& theItem)
   {
     ensureCapacity();
-    return insertRefImpl(std::move(theKey), theItem, std::false_type{});
+    const size_t aHash = myHasher(theKey);
+    return slotData()[emplaceKeyImpl<true, true>(std::move(theKey), aHash, theItem).first].Item();
   }
 
   //! Bound binds key to value and returns reference to the value.
   TheItemType& Bound(TheKeyType&& theKey, TheItemType&& theItem)
   {
     ensureCapacity();
-    return insertRefImpl(std::move(theKey), std::move(theItem), std::false_type{});
+    const size_t aHash = myHasher(theKey);
+    return slotData()[emplaceKeyImpl<true, true>(std::move(theKey), aHash, std::move(theItem)).first]
+      .Item();
   }
 
   //! TryBound binds key to value only if key is not yet bound.
@@ -656,28 +619,32 @@ public:
   TheItemType& TryBound(const TheKeyType& theKey, const TheItemType& theItem)
   {
     ensureCapacity();
-    return insertRefImpl(theKey, theItem, std::true_type{});
+    return slotData()[emplaceKeyImpl<true, false>(theKey, myHasher(theKey), theItem).first].Item();
   }
 
   //! TryBound binds key to value only if key is not yet bound.
   TheItemType& TryBound(const TheKeyType& theKey, TheItemType&& theItem)
   {
     ensureCapacity();
-    return insertRefImpl(theKey, std::move(theItem), std::true_type{});
+    return slotData()[emplaceKeyImpl<true, false>(theKey, myHasher(theKey), std::move(theItem)).first]
+      .Item();
   }
 
   //! TryBound binds key to value only if key is not yet bound.
   TheItemType& TryBound(TheKeyType&& theKey, const TheItemType& theItem)
   {
     ensureCapacity();
-    return insertRefImpl(std::move(theKey), theItem, std::true_type{});
+    const size_t aHash = myHasher(theKey);
+    return slotData()[emplaceKeyImpl<true, false>(std::move(theKey), aHash, theItem).first].Item();
   }
 
   //! TryBound binds key to value only if key is not yet bound.
   TheItemType& TryBound(TheKeyType&& theKey, TheItemType&& theItem)
   {
     ensureCapacity();
-    return insertRefImpl(std::move(theKey), std::move(theItem), std::true_type{});
+    const size_t aHash = myHasher(theKey);
+    return slotData()[emplaceKeyImpl<true, false>(std::move(theKey), aHash, std::move(theItem)).first]
+      .Item();
   }
 
   //! Emplace constructs value in-place; if key exists, updates the value.
@@ -688,7 +655,9 @@ public:
   bool Emplace(K&& theKey, Args&&... theArgs)
   {
     ensureCapacity();
-    return emplaceImpl(std::forward<K>(theKey), std::false_type{}, std::forward<Args>(theArgs)...);
+    const size_t aHash = myHasher(theKey);
+    return emplaceKeyImpl<true, true>(std::forward<K>(theKey), aHash, std::forward<Args>(theArgs)...)
+      .second;
   }
 
   //! Emplaced constructs value in-place; if key exists, updates the value.
@@ -699,7 +668,12 @@ public:
   TheItemType& Emplaced(K&& theKey, Args&&... theArgs)
   {
     ensureCapacity();
-    return emplacedImpl(std::forward<K>(theKey), std::false_type{}, std::forward<Args>(theArgs)...);
+    const size_t aHash = myHasher(theKey);
+    return slotData()[emplaceKeyImpl<true, true>(std::forward<K>(theKey),
+                                                 aHash,
+                                                 std::forward<Args>(theArgs)...)
+                        .first]
+      .Item();
   }
 
   //! TryEmplace constructs value in-place only if key not already bound.
@@ -710,7 +684,11 @@ public:
   bool TryEmplace(K&& theKey, Args&&... theArgs)
   {
     ensureCapacity();
-    return emplaceImpl(std::forward<K>(theKey), std::true_type{}, std::forward<Args>(theArgs)...);
+    const size_t aHash = myHasher(theKey);
+    return emplaceKeyImpl<true, false>(std::forward<K>(theKey),
+                                       aHash,
+                                       std::forward<Args>(theArgs)...)
+      .second;
   }
 
   //! TryEmplaced constructs value in-place only if key not already bound.
@@ -721,7 +699,12 @@ public:
   TheItemType& TryEmplaced(K&& theKey, Args&&... theArgs)
   {
     ensureCapacity();
-    return emplacedImpl(std::forward<K>(theKey), std::true_type{}, std::forward<Args>(theArgs)...);
+    const size_t aHash = myHasher(theKey);
+    return slotData()[emplaceKeyImpl<true, false>(std::forward<K>(theKey),
+                                                  aHash,
+                                                  std::forward<Args>(theArgs)...)
+                        .first]
+      .Item();
   }
 
   //! Remove key from map
@@ -755,20 +738,30 @@ public:
   {
     if (slotData() != nullptr)
     {
-      for (size_t i = 0; i < myCapacity; ++i)
+      constexpr bool THE_TRIVIAL_DTOR = std::is_trivially_destructible_v<TheKeyType>
+                                        && std::is_trivially_destructible_v<TheItemType>;
+      if (mySize > 0 && !(doReleaseMemory && THE_TRIVIAL_DTOR))
       {
-        if (slotData()[i].IsUsed())
+        for (size_t i = 0; i < myCapacity; ++i)
         {
-          slotData()[i].Key().~TheKeyType();
-          slotData()[i].Item().~TheItemType();
-          slotData()[i].SetEmpty();
+          if (slotData()[i].IsUsed())
+          {
+            slotData()[i].Key().~TheKeyType();
+            slotData()[i].Item().~TheItemType();
+            if (!doReleaseMemory)
+            {
+              slotData()[i].SetEmpty();
+            }
+          }
         }
       }
       mySize = 0;
 
       if (doReleaseMemory)
       {
-        releaseStorage(true);
+        Standard::Free(mySlots);
+        mySlots    = nullptr;
+        myCapacity = 0;
       }
     }
   }
@@ -908,19 +901,57 @@ private:
     return myCapacity * 2;
   }
 
-  bool needsGrowth() const { return myCapacity == 0 || capacityFor(mySize + 1) > myCapacity; }
-
-  static void* allocateBytes(const size_t theBytes) { return Standard::Allocate(theBytes); }
-
-  static void freeBytes(void* theAddress) noexcept { Standard::Free(theAddress); }
-
-  void releaseStorage(const bool doReleaseMemory) noexcept
+  bool needsGrowth() const noexcept
   {
-    if (doReleaseMemory)
+    // Grow at 13/16 (81.25%) load factor; exact for myCapacity == 0 and all powers of two >= 8.
+    return mySize >= (myCapacity - (myCapacity >> 2) + (myCapacity >> 4));
+  }
+
+  bool slotMatches(const Slot& theSlot, const size_t theHash, const TheKeyType& theKey) const
+  {
+    if constexpr (THE_CACHE_HASH)
     {
-      Standard::Free(mySlots);
-      mySlots    = nullptr;
-      myCapacity = 0;
+      return theSlot.myHash == theHash && myHasher(theSlot.Key(), theKey);
+    }
+    else
+    {
+      (void)theHash;
+      return myHasher(theSlot.Key(), theKey);
+    }
+  }
+
+  size_t slotHash(const Slot& theSlot) const
+  {
+    if constexpr (THE_CACHE_HASH)
+    {
+      return theSlot.myHash;
+    }
+    else
+    {
+      return myHasher(theSlot.Key());
+    }
+  }
+
+  void copyFrom(const NCollection_FlatDataMap& theOther)
+  {
+    if (theOther.mySize > 0)
+    {
+      // Allocate same capacity as the source (not through reserve which may change capacity)
+      mySlots = static_cast<Slot*>(Standard::Allocate(theOther.myCapacity * sizeof(Slot)));
+      for (size_t i = 0; i < theOther.myCapacity; ++i)
+      {
+        new (&slotData()[i]) Slot();
+        if (theOther.slotData()[i].IsUsed())
+        {
+          constructSlot(slotData()[i],
+                        theOther.slotData()[i].Key(),
+                        theOther.slotData()[i].ProbeDistance(),
+                        theOther.slotData()[i].Item());
+          slotData()[i].CopyHashFrom(theOther.slotData()[i]);
+        }
+      }
+      myCapacity = theOther.myCapacity;
+      mySize     = theOther.mySize;
     }
   }
 
@@ -931,7 +962,6 @@ private:
     std::swap(mySize, theOther.mySize);
   }
 
-  //! Get next power of 2 >= n
   //! Ensure there's room for at least one more element
   void ensureCapacity()
   {
@@ -948,7 +978,7 @@ private:
     Slot*        aOldSlots    = slotData();
     const size_t aOldCapacity = myCapacity;
 
-    mySlots = static_cast<Slot*>(allocateBytes(theNewCapacity * sizeof(Slot)));
+    mySlots = static_cast<Slot*>(Standard::Allocate(theNewCapacity * sizeof(Slot)));
     for (size_t i = 0; i < theNewCapacity; ++i)
     {
       new (&slotData()[i]) Slot();
@@ -962,19 +992,15 @@ private:
       {
         if (aOldSlots[i].IsUsed())
         {
-          insertRehashedImpl(std::move_if_noexcept(aOldSlots[i].Key()),
-                             std::move_if_noexcept(aOldSlots[i].Item()),
-                             aOldSlots[i].myHash);
+          const size_t aHash = slotHash(aOldSlots[i]);
+          (void)emplaceKeyImpl<false, false>(std::move_if_noexcept(aOldSlots[i].Key()),
+                                             aHash,
+                                             std::move_if_noexcept(aOldSlots[i].Item()));
           aOldSlots[i].Key().~TheKeyType();
           aOldSlots[i].Item().~TheItemType();
-          aOldSlots[i].SetEmpty();
         }
       }
-      for (size_t i = 0; i < aOldCapacity; ++i)
-      {
-        aOldSlots[i].~Slot();
-      }
-      freeBytes(aOldSlots);
+      Standard::Free(aOldSlots);
     }
   }
 
@@ -987,23 +1013,18 @@ private:
     const size_t aHash  = myHasher(theKey);
     const size_t aMask  = myCapacity - 1;
     size_t       aIndex = aHash & aMask;
-    size_t       aProbe = 0;
+    uint32_t     aProbe = 0;
 
     while (true)
     {
       const Slot& aSlot = slotData()[aIndex];
 
-      if (aSlot.IsEmpty())
+      if (aProbe >= aSlot.myProbeDistancePlus1)
       {
         return false;
       }
 
-      if (aProbe > aSlot.ProbeDistance())
-      {
-        return false;
-      }
-
-      if (aSlot.myHash == aHash && myHasher(aSlot.Key(), theKey))
+      if (slotMatches(aSlot, aHash, theKey))
       {
         theIndex = aIndex;
         return true;
@@ -1013,289 +1034,109 @@ private:
     }
   }
 
-  template <typename K, typename V, bool CheckExisting, bool UpdateExisting>
-  bool insertRehashedImpl(K&&          theKey,
-                          V&&          theItem,
-                          const size_t theHash,
-                          std::bool_constant<CheckExisting>,
-                          std::bool_constant<UpdateExisting>,
-                          size_t* theInsertedIndex = nullptr)
+  template <typename K, typename... Args>
+  static void constructSlot(Slot&          theSlot,
+                            K&&            theKey,
+                            const uint32_t theProbe,
+                            Args&&...      theArgs)
   {
-    const size_t aMask             = myCapacity - 1;
-    size_t       aIndex            = theHash & aMask;
-    size_t       aProbe            = 0;
-    size_t       anInsertedIndex   = 0;
-    bool         aHasInsertedIndex = false;
+    new (&theSlot.Key()) TheKeyType(std::forward<K>(theKey));
+    if constexpr (std::is_nothrow_constructible_v<TheItemType, Args&&...>)
+    {
+      new (&theSlot.Item()) TheItemType(std::forward<Args>(theArgs)...);
+    }
+    else
+    {
+      try
+      {
+        new (&theSlot.Item()) TheItemType(std::forward<Args>(theArgs)...);
+      }
+      catch (...)
+      {
+        theSlot.Key().~TheKeyType();
+        throw;
+      }
+    }
+    theSlot.SetProbeDistance(theProbe);
+  }
 
-    TheKeyType  aKeyToInsert  = std::forward<K>(theKey);
-    TheItemType aItemToInsert = std::forward<V>(theItem);
-    size_t      aHashToInsert = theHash;
+  template <typename V, std::enable_if_t<std::is_assignable_v<TheItemType&, V&&>, int> = 0>
+  static void assignItem(TheItemType& theTarget, V&& theValue)
+  {
+    theTarget = std::forward<V>(theValue);
+  }
+
+  template <typename... Args>
+  static void assignItem(TheItemType& theTarget, Args&&... theArgs)
+  {
+    theTarget = TheItemType(std::forward<Args>(theArgs)...);
+  }
+
+  template <bool CheckExisting, bool UpdateExisting, typename K, typename... Args>
+  std::pair<size_t, bool> emplaceKeyImpl(K&& theKey, const size_t theHash, Args&&... theArgs)
+  {
+    const size_t aMask  = myCapacity - 1;
+    size_t       aIndex = theHash & aMask;
+    uint32_t     aProbe = 0;
 
     while (true)
     {
       Slot& aSlot = slotData()[aIndex];
       if (aSlot.IsEmpty())
       {
-        new (&aSlot.Key()) TheKeyType(std::move(aKeyToInsert));
-        new (&aSlot.Item()) TheItemType(std::move(aItemToInsert));
-        aSlot.myHash = aHashToInsert;
-        aSlot.SetProbeDistance(aProbe);
+        constructSlot(aSlot, std::forward<K>(theKey), aProbe, std::forward<Args>(theArgs)...);
+        aSlot.SetHash(theHash);
         ++mySize;
-        if (theInsertedIndex != nullptr)
-        {
-          *theInsertedIndex = aHasInsertedIndex ? anInsertedIndex : aIndex;
-        }
-        return true;
+        return {aIndex, true};
       }
 
       if constexpr (CheckExisting)
       {
-        if (aSlot.myHash == aHashToInsert && myHasher(aSlot.Key(), aKeyToInsert))
+        if (slotMatches(aSlot, theHash, theKey))
         {
           if constexpr (UpdateExisting)
           {
-            aSlot.Item() = std::move(aItemToInsert);
+            assignItem(aSlot.Item(), std::forward<Args>(theArgs)...);
           }
-          if (theInsertedIndex != nullptr)
-          {
-            *theInsertedIndex = aIndex;
-          }
-          return false;
+          return {aIndex, false};
         }
       }
 
-      if (aProbe > aSlot.ProbeDistance())
+      if (aProbe >= aSlot.myProbeDistancePlus1)
       {
-        std::swap(aKeyToInsert, aSlot.Key());
-        std::swap(aItemToInsert, aSlot.Item());
-        std::swap(aHashToInsert, aSlot.myHash);
-        const size_t aTmp = aProbe;
-        aProbe            = aSlot.ProbeDistance();
-        aSlot.SetProbeDistance(aTmp);
-        if (!aHasInsertedIndex)
-        {
-          anInsertedIndex   = aIndex;
-          aHasInsertedIndex = true;
-        }
-      }
-
-      ++aProbe;
-      aIndex = (aIndex + 1) & aMask;
-    }
-  }
-
-  template <typename K, typename V>
-  void insertRehashedImpl(K&& theKey, V&& theItem, const size_t theHash)
-  {
-    (void)insertRehashedImpl(std::forward<K>(theKey),
-                             std::forward<V>(theItem),
-                             theHash,
-                             std::false_type{},
-                             std::false_type{});
-  }
-
-  template <typename K, typename V>
-  bool insertImpl(K&& theKey, V&& theItem)
-  {
-    const size_t aHash = myHasher(theKey);
-    return insertRehashedImpl(std::forward<K>(theKey),
-                              std::forward<V>(theItem),
-                              aHash,
-                              std::true_type{},
-                              std::true_type{});
-  }
-
-  template <typename K, typename V>
-  bool tryInsertImpl(K&& theKey, V&& theItem)
-  {
-    const size_t aHash = myHasher(theKey);
-    return insertRehashedImpl(std::forward<K>(theKey),
-                              std::forward<V>(theItem),
-                              aHash,
-                              std::true_type{},
-                              std::false_type{});
-  }
-
-  template <typename K, typename V, bool IsTry>
-  TheItemType& insertRefImpl(K&& theKey, V&& theItem, std::bool_constant<IsTry>)
-  {
-    const size_t aHash  = myHasher(theKey);
-    size_t       aIndex = 0;
-    if constexpr (IsTry)
-    {
-      (void)insertRehashedImpl(std::forward<K>(theKey),
-                               std::forward<V>(theItem),
-                               aHash,
-                               std::true_type{},
-                               std::false_type{},
-                               &aIndex);
-    }
-    else
-    {
-      (void)insertRehashedImpl(std::forward<K>(theKey),
-                               std::forward<V>(theItem),
-                               aHash,
-                               std::true_type{},
-                               std::true_type{},
-                               &aIndex);
-    }
-    return slotData()[aIndex].Item();
-  }
-
-  template <typename K, bool IsTry, typename... Args>
-  bool emplaceImpl(K&& theKey, std::bool_constant<IsTry>, Args&&... theArgs)
-  {
-    const size_t aHash  = myHasher(theKey);
-    const size_t aMask  = myCapacity - 1;
-    size_t       aIndex = aHash & aMask;
-    size_t       aProbe = 0;
-
-    TheKeyType aKeyToInsert  = std::forward<K>(theKey);
-    size_t     aHashToInsert = aHash;
-
-    while (true)
-    {
-      Slot& aSlot = slotData()[aIndex];
-
-      if (aSlot.IsEmpty())
-      {
-        new (&aSlot.Key()) TheKeyType(std::move(aKeyToInsert));
-        new (&aSlot.Item()) TheItemType(std::forward<Args>(theArgs)...);
-        aSlot.myHash = aHashToInsert;
-        aSlot.SetProbeDistance(aProbe);
-        ++mySize;
-        return true;
-      }
-
-      if (aSlot.myHash == aHashToInsert && myHasher(aSlot.Key(), aKeyToInsert))
-      {
-        if constexpr (!IsTry)
-          aSlot.Item() = TheItemType(std::forward<Args>(theArgs)...);
-        return false;
-      }
-
-      if (aProbe > aSlot.ProbeDistance())
-      {
+        TheKeyType  aKeyToInsert(std::forward<K>(theKey));
         TheItemType aItemToInsert(std::forward<Args>(theArgs)...);
-
+        size_t      aHashToInsert = theHash;
         std::swap(aKeyToInsert, aSlot.Key());
         std::swap(aItemToInsert, aSlot.Item());
-        std::swap(aHashToInsert, aSlot.myHash);
-        const size_t aTmp = aProbe;
-        aProbe            = aSlot.ProbeDistance();
+        aSlot.SwapHashWith(aHashToInsert);
+        const uint32_t aTmp = aProbe;
+        aProbe              = aSlot.ProbeDistance();
         aSlot.SetProbeDistance(aTmp);
-
-        ++aProbe;
-        aIndex = (aIndex + 1) & aMask;
+        const size_t anInsertedIndex = aIndex;
 
         while (true)
         {
+          ++aProbe;
+          aIndex       = (aIndex + 1) & aMask;
           Slot& aSlot2 = slotData()[aIndex];
-
           if (aSlot2.IsEmpty())
           {
-            new (&aSlot2.Key()) TheKeyType(std::move(aKeyToInsert));
-            new (&aSlot2.Item()) TheItemType(std::move(aItemToInsert));
-            aSlot2.myHash = aHashToInsert;
-            aSlot2.SetProbeDistance(aProbe);
+            constructSlot(aSlot2, std::move(aKeyToInsert), aProbe, std::move(aItemToInsert));
+            aSlot2.SetHash(aHashToInsert);
             ++mySize;
-            return true;
+            return {anInsertedIndex, true};
           }
 
-          if (aProbe > aSlot2.ProbeDistance())
+          if (aProbe >= aSlot2.myProbeDistancePlus1)
           {
             std::swap(aKeyToInsert, aSlot2.Key());
             std::swap(aItemToInsert, aSlot2.Item());
-            std::swap(aHashToInsert, aSlot2.myHash);
-            const size_t aTmp2 = aProbe;
-            aProbe             = aSlot2.ProbeDistance();
+            aSlot2.SwapHashWith(aHashToInsert);
+            const uint32_t aTmp2 = aProbe;
+            aProbe               = aSlot2.ProbeDistance();
             aSlot2.SetProbeDistance(aTmp2);
           }
-
-          ++aProbe;
-          aIndex = (aIndex + 1) & aMask;
-        }
-      }
-
-      ++aProbe;
-      aIndex = (aIndex + 1) & aMask;
-    }
-  }
-
-  template <typename K, bool IsTry, typename... Args>
-  TheItemType& emplacedImpl(K&& theKey, std::bool_constant<IsTry>, Args&&... theArgs)
-  {
-    const size_t aHash  = myHasher(theKey);
-    const size_t aMask  = myCapacity - 1;
-    size_t       aIndex = aHash & aMask;
-    size_t       aProbe = 0;
-
-    TheKeyType aKeyToInsert  = std::forward<K>(theKey);
-    size_t     aHashToInsert = aHash;
-
-    while (true)
-    {
-      Slot& aSlot = slotData()[aIndex];
-
-      if (aSlot.IsEmpty())
-      {
-        new (&aSlot.Key()) TheKeyType(std::move(aKeyToInsert));
-        new (&aSlot.Item()) TheItemType(std::forward<Args>(theArgs)...);
-        aSlot.myHash = aHashToInsert;
-        aSlot.SetProbeDistance(aProbe);
-        ++mySize;
-        return aSlot.Item();
-      }
-
-      if (aSlot.myHash == aHashToInsert && myHasher(aSlot.Key(), aKeyToInsert))
-      {
-        if constexpr (!IsTry)
-          aSlot.Item() = TheItemType(std::forward<Args>(theArgs)...);
-        return aSlot.Item();
-      }
-
-      if (aProbe > aSlot.ProbeDistance())
-      {
-        TheItemType aItemToInsert(std::forward<Args>(theArgs)...);
-
-        std::swap(aKeyToInsert, aSlot.Key());
-        std::swap(aItemToInsert, aSlot.Item());
-        std::swap(aHashToInsert, aSlot.myHash);
-        const size_t aTmp = aProbe;
-        aProbe            = aSlot.ProbeDistance();
-        aSlot.SetProbeDistance(aTmp);
-
-        TheItemType& aResult = aSlot.Item();
-
-        ++aProbe;
-        aIndex = (aIndex + 1) & aMask;
-
-        while (true)
-        {
-          Slot& aSlot2 = slotData()[aIndex];
-
-          if (aSlot2.IsEmpty())
-          {
-            new (&aSlot2.Key()) TheKeyType(std::move(aKeyToInsert));
-            new (&aSlot2.Item()) TheItemType(std::move(aItemToInsert));
-            aSlot2.myHash = aHashToInsert;
-            aSlot2.SetProbeDistance(aProbe);
-            ++mySize;
-            return aResult;
-          }
-
-          if (aProbe > aSlot2.ProbeDistance())
-          {
-            std::swap(aKeyToInsert, aSlot2.Key());
-            std::swap(aItemToInsert, aSlot2.Item());
-            std::swap(aHashToInsert, aSlot2.myHash);
-            const size_t aTmp2 = aProbe;
-            aProbe             = aSlot2.ProbeDistance();
-            aSlot2.SetProbeDistance(aTmp2);
-          }
-
-          ++aProbe;
-          aIndex = (aIndex + 1) & aMask;
         }
       }
 
@@ -1310,12 +1151,12 @@ private:
     size_t       aCurrent = theIndex;
     size_t       aNext    = (aCurrent + 1) & aMask;
 
-    while (slotData()[aNext].IsUsed() && slotData()[aNext].ProbeDistance() > 0)
+    while (slotData()[aNext].myProbeDistancePlus1 > 1)
     {
       new (&slotData()[aCurrent].Key()) TheKeyType(std::move(slotData()[aNext].Key()));
       new (&slotData()[aCurrent].Item()) TheItemType(std::move(slotData()[aNext].Item()));
-      slotData()[aCurrent].myHash = slotData()[aNext].myHash;
-      slotData()[aCurrent].SetProbeDistance(slotData()[aNext].ProbeDistance() - 1);
+      slotData()[aCurrent].CopyHashFrom(slotData()[aNext]);
+      slotData()[aCurrent].myProbeDistancePlus1 = slotData()[aNext].myProbeDistancePlus1 - 1;
 
       slotData()[aNext].Key().~TheKeyType();
       slotData()[aNext].Item().~TheItemType();

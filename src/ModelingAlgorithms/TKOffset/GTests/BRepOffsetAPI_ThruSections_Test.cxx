@@ -12,16 +12,21 @@
 // commercial license or contractual agreement.
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRep_Tool.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepFill_ThruSectionErrorStatus.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
+#include <Geom_BSplineSurface.hxx>
 #include <Precision.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp.hxx>
+#include <gp_Circ.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Pnt.hxx>
 
@@ -80,5 +85,43 @@ TEST(BRepOffsetAPI_ThruSectionsTest, BoundedOpenSectionsBuildFace)
     ASSERT_TRUE(anExp.More());
     anExp.Next();
     EXPECT_FALSE(anExp.More());
+  }
+}
+
+TEST(BRepOffsetAPI_ThruSectionsTest, SmoothedLoftToVertex_LowMaxDegree_BuildsSolid)
+{
+  const auto aCircle = [](const double theZ, const double theR) {
+    const gp_Circ aCirc(gp_Ax2(gp_Pnt(0, 0, theZ), gp::DZ()), theR);
+    return BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(aCirc).Edge()).Wire();
+  };
+  for (const GeomAbs_Shape aContinuity : {GeomAbs_C1, GeomAbs_C2})
+  {
+    for (int aMaxDegree = 4; aMaxDegree <= 6; ++aMaxDegree)
+    {
+      SCOPED_TRACE(aContinuity);
+      SCOPED_TRACE(aMaxDegree);
+      BRepOffsetAPI_ThruSections aLoft(true, false, 1.0e-6);
+      aLoft.CheckCompatibility(true);
+      aLoft.SetSmoothing(true);
+      aLoft.SetContinuity(aContinuity);
+      aLoft.SetParType(Approx_Centripetal);
+      aLoft.SetMaxDegree(aMaxDegree);
+      aLoft.AddWire(aCircle(0.0, 10.0));
+      aLoft.AddWire(aCircle(12.0, 6.0));
+      aLoft.AddVertex(BRepBuilderAPI_MakeVertex(gp_Pnt(0, 0, 22)).Vertex());
+      aLoft.Build();
+      ASSERT_TRUE(aLoft.IsDone());
+      EXPECT_TRUE(BRepCheck_Analyzer(aLoft.Shape()).IsValid());
+
+      for (TopExp_Explorer anExp(aLoft.Shape(), TopAbs_FACE); anExp.More(); anExp.Next())
+      {
+        const occ::handle<Geom_BSplineSurface> aSurface = occ::down_cast<Geom_BSplineSurface>(
+          BRep_Tool::Surface(TopoDS::Face(anExp.Current())));
+        if (!aSurface.IsNull())
+        {
+          EXPECT_LE(aSurface->VDegree(), aMaxDegree);
+        }
+      }
+    }
   }
 }

@@ -61,12 +61,37 @@ inline uint64_t load_bytes(const char* thePnt, int theNb) noexcept
   return aResult;
 }
 
+//==================================================================================================
+
 template <typename T>
 inline T unaligned_load(const char* thePnt) noexcept
 {
-  T aRes;
-  memcpy(&aRes, thePnt, sizeof(aRes));
-  return aRes;
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+  T aResult;
+  memcpy(&aResult, thePnt, sizeof(T));
+  return aResult;
+#elif defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__ && (defined(__GNUC__) || defined(__clang__))
+  static_assert(sizeof(T) == sizeof(uint32_t) || sizeof(T) == sizeof(uint64_t),
+                "unaligned_load requires a 32-bit or 64-bit integer");
+  T aResult;
+  memcpy(&aResult, thePnt, sizeof(T));
+  if constexpr (sizeof(T) == sizeof(uint32_t))
+  {
+    return __builtin_bswap32(aResult);
+  }
+  else
+  {
+    return __builtin_bswap64(aResult);
+  }
+#else
+  // Decode little-endian blocks when the native byte order is unknown.
+  T aResult = 0;
+  for (size_t anOffset = 0; anOffset < sizeof(T); ++anOffset)
+  {
+    aResult |= static_cast<T>(static_cast<unsigned char>(thePnt[anOffset])) << (8 * anOffset);
+  }
+  return aResult;
+#endif
 }
 } // namespace MurmurHashUtils
 
