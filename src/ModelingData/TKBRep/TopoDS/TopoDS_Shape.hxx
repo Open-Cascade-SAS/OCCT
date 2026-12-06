@@ -135,56 +135,71 @@ public:
   //! Returns the value of the TopAbs_ShapeEnum
   //! enumeration that corresponds to this shape, for
   //! example VERTEX, EDGE, and so on.
-  //! Exceptions
-  //! Standard_NullObject if this shape is null.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   TopAbs_ShapeEnum ShapeType() const { return myTShape->ShapeType(); }
 
   //! Returns the free flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   bool Free() const { return myTShape->Free(); }
 
   //! Sets the free flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   void Free(bool theIsFree) { myTShape->Free(theIsFree); }
 
   //! Returns the locked flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   bool Locked() const { return myTShape->Locked(); }
 
   //! Sets the locked flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   void Locked(bool theIsLocked) { myTShape->Locked(theIsLocked); }
 
   //! Returns the modification flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   bool Modified() const { return myTShape->Modified(); }
 
   //! Sets the modification flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   void Modified(bool theIsModified) { myTShape->Modified(theIsModified); }
 
   //! Returns the checked flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   bool Checked() const { return myTShape->Checked(); }
 
   //! Sets the checked flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   void Checked(bool theIsChecked) { myTShape->Checked(theIsChecked); }
 
   //! Returns the orientability flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   bool Orientable() const { return myTShape->Orientable(); }
 
   //! Sets the orientability flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   void Orientable(const bool theIsOrientable) { myTShape->Orientable(theIsOrientable); }
 
   //! Returns the closedness flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   bool Closed() const { return myTShape->Closed(); }
 
   //! Sets the closedness flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   void Closed(bool theIsClosed) { myTShape->Closed(theIsClosed); }
 
   //! Returns the infinity flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   bool Infinite() const { return myTShape->Infinite(); }
 
   //! Sets the infinity flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   void Infinite(bool theIsInfinite) { myTShape->Infinite(theIsInfinite); }
 
   //! Returns the convexness flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   bool Convex() const { return myTShape->Convex(); }
 
   //! Sets the convexness flag.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   void Convex(bool theIsConvex) { myTShape->Convex(theIsConvex); }
 
   //! Multiplies the Shape location by thePosition.
@@ -289,11 +304,13 @@ public:
   //! Replace <me> by a new Shape with the same
   //! Orientation and Location and a new TShape with the
   //! same geometry and no sub-shapes.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   void EmptyCopy() { myTShape = myTShape->EmptyCopy(); }
 
   //! Returns a new Shape with the same Orientation and
   //! Location and a new TShape with the same geometry
   //! and no sub-shapes.
+  //! @warning Unsafe on a null shape (null dereference); check IsNull() first.
   TopoDS_Shape EmptyCopied() const
   {
     TopoDS_Shape aShape(*this);
