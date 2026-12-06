@@ -46,7 +46,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Setup Windows MSVC dependencies
       uses: ./.github/actions/setup-windows-msvc-deps
@@ -107,7 +107,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Setup MSYS2
       uses: ./.github/actions/setup-msys2
@@ -148,7 +148,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Build OCCT
       uses: ./.github/actions/build-occt
@@ -168,7 +168,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Run tests
       uses: ./.github/actions/run-tests
@@ -188,7 +188,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Run retest
       uses: ./.github/actions/retest-failures
@@ -208,7 +208,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Run GTests
       uses: ./.github/actions/run-gtest
@@ -245,7 +245,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Setup Ubuntu dependencies
       uses: ./.github/actions/setup-ubuntu-deps
@@ -281,12 +281,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-22.04, windows-2022, windows-2025, macos-15, macos-14]
+        os: [ubuntu-24.04, ubuntu-22.04, windows-2022, windows-2025, macos-15]
         build_type: [Debug, Release]
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Build OCCT with vcpkg
       uses: ./.github/actions/build-occt
@@ -311,7 +311,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Install dependencies
       run: sudo apt-get update && sudo apt-get install -y tcl-dev tk-dev cmake gcc g++ make libbtbb-dev libx11-dev libglu1-mesa-dev
@@ -352,7 +352,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Configure OCCT for analysis
       uses: ./.github/actions/configure-occt

@@ -22,7 +22,7 @@ runs:
   steps:
 
     - name: Download vcpkg tar archive
-      uses: actions/download-artifact@v4.3.0
+      uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.artifact-name }}
         path: ${{ inputs.build-directory }}

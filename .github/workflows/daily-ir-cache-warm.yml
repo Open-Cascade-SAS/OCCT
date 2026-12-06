@@ -23,20 +23,14 @@ jobs:
             os: windows-2025
             platform: windows
             compiler: msvc
-            build-type: Release
-            opt-profile: Production
           - name: macOS Clang x64
             os: macos-15
             platform: macos
             compiler: clang
-            build-type: Release
-            opt-profile: Production
           - name: Linux Clang x64
             os: ubuntu-24.04
             platform: linux
             compiler: clang
-            build-type: Release
-            opt-profile: Production
           - name: Linux GCC Debug
             os: ubuntu-24.04
             platform: linux
@@ -49,7 +43,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
       with:
         ref: ${{ github.event_name == 'push' && github.ref || 'IR' }}
 
@@ -58,11 +52,9 @@ jobs:
       with:
         platform: ${{ matrix.platform }}
         compiler: ${{ matrix.compiler }}
-        artifact-name: warm-${{ matrix.platform }}-${{ matrix.compiler }}
-        cmake-build-type: ${{ matrix.build-type }}
-        build-opt-profile: ${{ matrix.opt-profile }}
+        cmake-build-type: ${{ matrix.build-type || 'Release' }}
+        build-opt-profile: ${{ matrix.opt-profile || 'Production' }}
         build-parallel-jobs: ${{ matrix.parallel-jobs || '' }}
         additional-cmake-flags: ${{ matrix.cmake-flags || '' }}
         ccache-save: 'true'
-        upload-artifacts: 'false'
         github-token: ${{ secrets.GITHUB_TOKEN }}

@@ -83,7 +83,7 @@ runs:
 
     - name: Setup MSVC environment (Windows)
       if: ${{ inputs.platform == 'windows' && inputs.generator == 'Ninja' }}
-      uses: ilammy/msvc-dev-cmd@v1
+      uses: ilammy/msvc-dev-cmd@v1.13.0
       with:
         arch: ${{ inputs.target-arch == 'arm64' && 'arm64' || 'x64' }}
 

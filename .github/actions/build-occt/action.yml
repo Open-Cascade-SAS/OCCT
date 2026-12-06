@@ -13,8 +13,9 @@ inputs:
     required: false
     default: 'x64'
   artifact-name:
-    description: 'Name of the artifact to store build results'
-    required: true
+    description: 'Artifact name for build results (empty to skip upload)'
+    required: false
+    default: ''
   additional-cmake-flags:
     description: 'Additional CMake flags'
     required: false
@@ -47,10 +48,6 @@ inputs:
     description: 'Save updated ccache to GitHub cache'
     required: false
     default: 'false'
-  upload-artifacts:
-    description: 'Upload vcpkg cache and install artifacts'
-    required: false
-    default: 'true'
   github-token:
     description: 'GitHub token for vcpkg NuGet package access'
     required: true
@@ -60,19 +57,10 @@ runs:
   steps:
     - name: Setup ccache
       if: ${{ inputs.build-use-ccache == 'true' }}
-      uses: hendrikmuhs/ccache-action@v1.2.14
+      uses: hendrikmuhs/ccache-action@v1.2.27
       with:
-        key: ccache-${{ inputs.platform }}-${{ inputs.compiler }}-${{ inputs.target-arch }}-${{ inputs.cmake-build-type }}-${{ inputs.build-opt-profile }}
+        key: ${{ inputs.platform }}-${{ inputs.compiler }}-${{ inputs.target-arch }}-${{ inputs.cmake-build-type }}-${{ inputs.build-opt-profile }}
         save: ${{ inputs.ccache-save }}
-        max-size: ${{ inputs.cmake-build-type == 'Debug' && '1.5G' || '800M' }}
-
-    - name: Configure ccache environment
-      if: ${{ inputs.build-use-ccache == 'true' }}
-      shell: bash
-      run: |
-        echo 'CCACHE_BASEDIR=${{ github.workspace }}' >> "$GITHUB_ENV"
-        echo 'CCACHE_NOHASHDIR=true' >> "$GITHUB_ENV"
-        echo 'CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime' >> "$GITHUB_ENV"
 
     - name: Configure OCCT
       uses: ./.github/actions/configure-occt
@@ -89,7 +77,7 @@ runs:
         github-token: ${{ inputs.github-token }}
 
     - name: Upload vcpkg cache
-      if: ${{ inputs.upload-artifacts == 'true' }}
+      if: ${{ inputs.artifact-name != '' }}
       uses: ./.github/actions/upload-vcpkg-cache
       with:
         artifact-name: ${{ inputs.artifact-name }}-cache
@@ -98,15 +86,10 @@ runs:
 
     - name: Build OCCT
       shell: bash
-      run: |
-        if [ -n "${{ inputs.build-parallel-jobs }}" ]; then
-          cmake --build build --target install --config ${{ inputs.cmake-build-type }} --parallel ${{ inputs.build-parallel-jobs }}
-        else
-          cmake --build build --target install --config ${{ inputs.cmake-build-type }} --parallel
-        fi
+      run: cmake --build build --target install --config ${{ inputs.cmake-build-type }} --parallel ${{ inputs.build-parallel-jobs }}
 
     - name: Upload install directory
-      if: ${{ inputs.upload-artifacts == 'true' }}
+      if: ${{ inputs.artifact-name != '' }}
       uses: ./.github/actions/upload-artifacts
       with:
         name: ${{ inputs.artifact-name }}
