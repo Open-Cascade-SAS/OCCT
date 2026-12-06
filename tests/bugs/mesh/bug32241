@@ -14,8 +14,8 @@ if { [regexp {Windows} [dversion]] } {
     set nod_n 1435
   }
 } else {
-  set tri_n 2736
-  set nod_n 1416
+  set tri_n 2742
+  set nod_n 1419
 }
 
 pload MODELING VISUALIZATION

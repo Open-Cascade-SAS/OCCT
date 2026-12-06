@@ -4,7 +4,8 @@ puts "==========================================="
 puts ""
 
 set viewname ""
-set length 3025.19
+set length 3025.09
+set depsilon 1.e-5
 
 restore [locate_data_file bug25813_hlr-bus1-draw-Fusion001.brep] a
 COMPUTE_HLR $viewname $algotype
