@@ -33,9 +33,9 @@ runs:
         ARCHIVE_NAME="${{ inputs.name }}.tar.gz"
         
         if [ -d "$BASE_PATH" ]; then
-          tar -czf "$ARCHIVE_NAME" -C "$(dirname "$BASE_PATH")" "$(basename "$BASE_PATH")"
+          GZIP=-1 tar -czf "$ARCHIVE_NAME" -C "$(dirname "$BASE_PATH")" "$(basename "$BASE_PATH")"
         elif [ -f "$BASE_PATH" ]; then
-          tar -czf "$ARCHIVE_NAME" -C "$(dirname "$BASE_PATH")" "$(basename "$BASE_PATH")"
+          GZIP=-1 tar -czf "$ARCHIVE_NAME" -C "$(dirname "$BASE_PATH")" "$(basename "$BASE_PATH")"
         else
           echo "Error: Path $BASE_PATH does not exist"
           exit 1
@@ -51,3 +51,4 @@ runs:
         name: ${{ inputs.name }}
         path: ${{ inputs.name }}.tar.gz
         retention-days: ${{ inputs.retention-days }}
+        compression-level: 0

@@ -53,10 +53,13 @@ jobs:
   documentation:
     name: Build Documentation
     runs-on: windows-2025
-    if: github.ref == 'refs/heads/master'
+    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/master' }}
     needs:
       - clang-format
       - ascii-check
+      - test-windows-x64
+      - test-macos-x64
+      - test-linux-clang-x64
       - retest-windows-x64
       - retest-macos-x64
       - retest-linux-clang-x64
@@ -145,12 +148,15 @@ jobs:
     runs-on: windows-2025
     needs: prepare-and-build-windows-x64
     timeout-minutes: 60
+    outputs:
+      failed-count: ${{ steps.run-tests.outputs.failed-count }}
 
     steps:
     - name: Checkout repository
       uses: actions/checkout@v7.0.1
 
     - name: Run tests
+      id: run-tests
       uses: ./.github/actions/run-tests
       with:
         platform: windows
@@ -163,6 +169,7 @@ jobs:
     name: Regression Test on Windows (x64)
     runs-on: windows-2025
     needs: test-windows-x64
+    if: ${{ needs.test-windows-x64.outputs.failed-count != '0' }}
     timeout-minutes: 60
 
     steps:
@@ -183,12 +190,15 @@ jobs:
     runs-on: macos-15
     needs: prepare-and-build-macos-x64
     timeout-minutes: 60
+    outputs:
+      failed-count: ${{ steps.run-tests.outputs.failed-count }}
 
     steps:
     - name: Checkout repository
       uses: actions/checkout@v7.0.1
 
     - name: Run tests
+      id: run-tests
       uses: ./.github/actions/run-tests
       with:
         platform: macos
@@ -201,6 +211,7 @@ jobs:
     name: Regression Test on macOS (x64)
     runs-on: macos-15
     needs: test-macos-x64
+    if: ${{ needs.test-macos-x64.outputs.failed-count != '0' }}
     timeout-minutes: 60
 
     steps:
@@ -221,12 +232,15 @@ jobs:
     runs-on: ubuntu-24.04
     needs: prepare-and-build-linux-clang-x64
     timeout-minutes: 60
+    outputs:
+      failed-count: ${{ steps.run-tests.outputs.failed-count }}
 
     steps:
     - name: Checkout repository
       uses: actions/checkout@v7.0.1
 
     - name: Run tests
+      id: run-tests
       uses: ./.github/actions/run-tests
       with:
         platform: linux
@@ -239,6 +253,7 @@ jobs:
     name: Regression Test on Linux with Clang (x64)
     runs-on: ubuntu-24.04
     needs: test-linux-clang-x64
+    if: ${{ needs.test-linux-clang-x64.outputs.failed-count != '0' }}
     timeout-minutes: 60
 
     steps:

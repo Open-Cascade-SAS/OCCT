@@ -94,14 +94,14 @@ runs:
       with:
         artifact-name: ${{ inputs.install-artifact-name }}-cache
 
-    - name: Install dependencies (Linux)
-      if: ${{ inputs.platform == 'linux' && steps.check_failures.outputs.failed_count > 0 }}
-      shell: bash
-      run: sudo apt-get update && sudo apt-get install -y cmake ${{ inputs.compiler == 'clang' && 'clang' || 'gcc g++' }} make libglu1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev fonts-noto-cjk fonts-liberation fonts-ubuntu fonts-liberation fonts-ubuntu fonts-noto-cjk fonts-ipafont-gothic fonts-ipafont-mincho fonts-unfonts-core
-
     - name: Setup Xvfb and Mesa (Linux)
       if: ${{ inputs.platform == 'linux' && steps.check_failures.outputs.failed_count > 0 }}
       uses: ./.github/actions/setup-xvfb-mesa
+
+    - name: Install fonts (Linux)
+      if: ${{ inputs.platform == 'linux' && steps.check_failures.outputs.failed_count > 0 }}
+      shell: bash
+      run: sudo apt-get install -y --no-install-recommends fonts-noto-cjk fonts-liberation fonts-ubuntu fonts-ipafont-gothic fonts-ipafont-mincho fonts-unfonts-core
 
     - name: Download test data (Windows)
       if: ${{ inputs.platform == 'windows' && steps.check_failures.outputs.failed_count > 0 }}

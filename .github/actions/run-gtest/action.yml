@@ -39,12 +39,6 @@ runs:
       with:
         artifact-name: ${{ inputs.install-artifact-name }}-cache
 
-    - name: Install Linux dependencies
-      if: inputs.platform == 'linux'
-      shell: bash
-      run: |
-        sudo apt-get update && sudo apt-get install -y libx11-6 libglu1-mesa libegl1 libgles2
-
     - name: Setup Xvfb and Mesa for Linux
       if: inputs.platform == 'linux'
       uses: ./.github/actions/setup-xvfb-mesa

@@ -22,6 +22,11 @@ inputs:
     description: 'The test script to run'
     required: true
 
+outputs:
+  failed-count:
+    description: 'Number of failed tests'
+    value: ${{ steps.count_failures.outputs.failed_count }}
+
 runs:
   using: "composite"
   steps:
@@ -30,14 +35,14 @@ runs:
       with:
         artifact-name: ${{ inputs.install-artifact-name }}-cache
 
-    - name: Install dependencies (Linux)
-      if: ${{ inputs.platform == 'linux' }}
-      run: sudo apt-get update && sudo apt-get install -y cmake ${{ inputs.compiler == 'gcc' && 'gcc g++' || 'clang' }} make libglu1-mesa-dev libegl1-mesa-dev fonts-noto-cjk fonts-liberation fonts-ubuntu fonts-liberation fonts-ubuntu fonts-noto-cjk fonts-ipafont-gothic fonts-ipafont-mincho fonts-unfonts-core
-      shell: bash
-
     - name: Setup Xvfb and Mesa (Linux)
       if: ${{ inputs.platform == 'linux' }}
       uses: ./.github/actions/setup-xvfb-mesa
+
+    - name: Install fonts (Linux)
+      if: ${{ inputs.platform == 'linux' }}
+      run: sudo apt-get install -y --no-install-recommends fonts-noto-cjk fonts-liberation fonts-ubuntu fonts-ipafont-gothic fonts-ipafont-mincho fonts-unfonts-core
+      shell: bash
 
     - name: Download and extract test data (Windows)
       if: ${{ inputs.platform == 'windows' }}
@@ -154,6 +159,25 @@ runs:
         LIBGL_ALWAYS_SOFTWARE: 1
         CSF_TestScriptsPath: ${{ github.workspace }}/tests
         CSF_TestDataPath: ${{ github.workspace }}/data
+
+    - name: Count test failures
+      id: count_failures
+      shell: bash
+      run: |
+        if [ "${{ inputs.platform }}" = "windows" ]; then
+          LOG_FILE="install/results/${{ inputs.test-directory-name }}/tests.log"
+        else
+          LOG_FILE="install/bin/results/${{ inputs.test-directory-name }}/tests.log"
+        fi
+        failed_count=0
+        if [ -f "$LOG_FILE" ]; then
+          total_line=$(grep "Total cases:" "$LOG_FILE" | tail -n 1 || true)
+          if [[ "$total_line" =~ ([0-9]+)[[:space:]]FAILED ]]; then
+            failed_count="${BASH_REMATCH[1]}"
+          fi
+        fi
+        echo "failed_count=$failed_count" >> "$GITHUB_OUTPUT"
+        echo "Test failed count: $failed_count"
 
     - name: Upload test results (Windows)
       if: ${{ inputs.platform == 'windows' }}

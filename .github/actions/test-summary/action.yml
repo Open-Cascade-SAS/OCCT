@@ -9,10 +9,6 @@ runs:
       with:
         artifact-name: install-linux-clang-x64-cache
 
-    - name: Install dependencies
-      run: sudo apt-get update && sudo apt-get install -y cmake clang g++ make libglu1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev
-      shell: bash
-
     - name: Setup Xvfb and Mesa
       uses: ./.github/actions/setup-xvfb-mesa
 

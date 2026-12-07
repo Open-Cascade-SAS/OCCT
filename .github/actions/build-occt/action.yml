@@ -60,7 +60,14 @@ runs:
       uses: hendrikmuhs/ccache-action@v1.2.27
       with:
         key: ${{ inputs.platform }}-${{ inputs.compiler }}-${{ inputs.target-arch }}-${{ inputs.cmake-build-type }}-${{ inputs.build-opt-profile }}
+        max-size: '0'
+        evict-old-files: job
         save: ${{ inputs.ccache-save }}
+
+    - name: Configure ccache compiler check (Linux)
+      if: ${{ inputs.build-use-ccache == 'true' && inputs.platform == 'linux' }}
+      shell: bash
+      run: ccache --set-config=compiler_check=content
 
     - name: Configure OCCT
       uses: ./.github/actions/configure-occt
