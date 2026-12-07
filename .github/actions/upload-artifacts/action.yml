@@ -32,14 +32,11 @@ runs:
         BASE_PATH="${{ inputs.path }}"
         ARCHIVE_NAME="${{ inputs.name }}.tar.gz"
         
-        if [ -d "$BASE_PATH" ]; then
-          GZIP=-1 tar -czf "$ARCHIVE_NAME" -C "$(dirname "$BASE_PATH")" "$(basename "$BASE_PATH")"
-        elif [ -f "$BASE_PATH" ]; then
-          GZIP=-1 tar -czf "$ARCHIVE_NAME" -C "$(dirname "$BASE_PATH")" "$(basename "$BASE_PATH")"
-        else
+        if [ ! -e "$BASE_PATH" ]; then
           echo "Error: Path $BASE_PATH does not exist"
           exit 1
         fi
+        GZIP=-1 tar -czf "$ARCHIVE_NAME" -C "$(dirname "$BASE_PATH")" "$(basename "$BASE_PATH")"
         
         echo "Created archive: $ARCHIVE_NAME"
         ls -la "$ARCHIVE_NAME"

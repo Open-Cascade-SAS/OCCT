@@ -2,9 +2,6 @@ name: 'Download vcpkg Cache'
 description: 'Download and restore vcpkg installed packages and cache'
 
 inputs:
-  platform:
-    description: 'Platform (windows, macos, linux)'
-    required: true
   target-arch:
     description: 'Target architecture (x64, arm64)'
     required: false
@@ -20,7 +17,6 @@ inputs:
 runs:
   using: "composite"
   steps:
-
     - name: Download vcpkg tar archive
       uses: actions/download-artifact@v8.0.2
       with:
@@ -35,39 +31,19 @@ runs:
       shell: bash
 
     - name: Copy manual-link libraries and set paths for Windows
-      if: ${{ inputs.platform == 'windows' && inputs.target-arch == 'x64' }}
+      if: runner.os == 'Windows'
       run: |
-        $vcpkg_bin = "${{ inputs.build-directory }}/vcpkg_installed/x64-windows/bin"
-        $vcpkg_lib = "${{ inputs.build-directory }}/vcpkg_installed/x64-windows/lib"
-        $vcpkg_manual = "${{ inputs.build-directory }}/vcpkg_installed/x64-windows/lib/manual-link"
-        
-        # Copy manual-link DLLs to bin directory for runtime access
+        $triplet = if ("${{ inputs.target-arch }}" -eq "arm64") { "arm64-windows" } else { "x64-windows" }
+        $vcpkg_bin = "${{ inputs.build-directory }}/vcpkg_installed/$triplet/bin"
+        $vcpkg_lib = "${{ inputs.build-directory }}/vcpkg_installed/$triplet/lib"
+        $vcpkg_manual = "${{ inputs.build-directory }}/vcpkg_installed/$triplet/lib/manual-link"
+
         if (Test-Path $vcpkg_manual) {
           Write-Host "Copying manual-link libraries to bin directory"
           Copy-Item "$vcpkg_manual\*" "$vcpkg_bin\" -Force -ErrorAction SilentlyContinue
         }
-        
-        # Set library search paths
-        $current_path = $env:PATH
-        echo "PATH=$vcpkg_bin;$vcpkg_lib;$vcpkg_manual;$current_path" >> $env:GITHUB_ENV
-      shell: pwsh
 
-    - name: Copy manual-link libraries and set paths for Windows arm64
-      if: ${{ inputs.platform == 'windows' && inputs.target-arch == 'arm64' }}
-      run: |
-        $vcpkg_bin = "${{ inputs.build-directory }}/vcpkg_installed/arm64-windows/bin"
-        $vcpkg_lib = "${{ inputs.build-directory }}/vcpkg_installed/arm64-windows/lib"
-        $vcpkg_manual = "${{ inputs.build-directory }}/vcpkg_installed/arm64-windows/lib/manual-link"
-            
-        # Copy manual-link DLLs to bin directory for runtime access
-        if (Test-Path $vcpkg_manual) {
-            Write-Host "Copying manual-link libraries to bin directory"
-            Copy-Item "$vcpkg_manual\*" "$vcpkg_bin\" -Force -ErrorAction SilentlyContinue
-        }
-        
-        # Set library search paths
-        $current_path = $env:PATH
-        echo "PATH=$vcpkg_bin;$vcpkg_lib;$vcpkg_manual;$current_path" >> $env:GITHUB_ENV
+        echo "PATH=$vcpkg_bin;$vcpkg_lib;$vcpkg_manual;$env:PATH" >> $env:GITHUB_ENV
       shell: pwsh
 
 

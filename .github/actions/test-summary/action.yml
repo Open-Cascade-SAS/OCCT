@@ -12,12 +12,6 @@ runs:
     - name: Setup Xvfb and Mesa
       uses: ./.github/actions/setup-xvfb-mesa
 
-    - name: Set environment variables
-      run: |
-        echo "DISPLAY=:99" >> $GITHUB_ENV
-        echo "LIBGL_ALWAYS_SOFTWARE=1" >> $GITHUB_ENV
-      shell: bash
-
     - name: Download and extract install directory
       uses: ./.github/actions/download-artifacts
       with:
