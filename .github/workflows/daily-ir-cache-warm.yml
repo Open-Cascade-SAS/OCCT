@@ -3,7 +3,6 @@
 name: Daily IR Branch Cache Warm
 
 on:
-  push:
   schedule:
     - cron: '0 2 * * *'
   workflow_dispatch:
@@ -43,7 +42,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v7.0.1
       with:
-        ref: ${{ github.event_name == 'push' && github.ref || 'IR' }}
+        ref: IR
 
     - name: Build OCCT and save ccache
       uses: ./.github/actions/build-occt
