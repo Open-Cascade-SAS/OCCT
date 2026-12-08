@@ -80,6 +80,7 @@
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Curve.hxx>
+#include <Geom_ElementarySurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_Surface.hxx>
 #include <Geom_TrimmedCurve.hxx>
@@ -5589,21 +5590,13 @@ int circularBlendSurface(const ChFiDS_Spine&                                    
   for (const auto& aPatch : {thePatches.First(), thePatches.Last()})
   {
     const GeomAdaptor_Surface aSurface(theData.Surface(aPatch->Surf()).Surface());
-    gp_Ax1                    anAxis;
-    if (aSurface.GetType() == GeomAbs_Cone)
-    {
-      anAxis = aSurface.Cone().Axis();
-    }
-    else if (aSurface.GetType() == GeomAbs_Torus)
-    {
-      anAxis = aSurface.Torus().Axis();
-    }
-    else
+    if (aSurface.GetType() != GeomAbs_Cone && aSurface.GetType() != GeomAbs_Torus)
     {
       continue;
     }
+    const auto& anAxis = occ::down_cast<Geom_ElementarySurface>(aSurface.Surface())->Axis();
     if (aCircle.Axis().IsParallel(anAxis, Precision::Angular())
-        && gp_Lin(anAxis).Distance(aCircle.Location()) <= Precision::Confusion())
+        && gp_Lin(anAxis).Contains(aCircle.Location(), Precision::Confusion()))
     {
       return aPatch->Surf();
     }
@@ -5787,22 +5780,18 @@ bool ChFi3d_Builder::rebuildWallBlend()
     const TopoDS_Shape&                                           aSolid = aSolidIt.Current();
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aMembers;
     TopExp::MapShapes(aSolid, aMembers);
-    const auto hasGuide = [&](const TopoDS_Edge& theEdge) {
-      if (aMembers.Contains(theEdge))
+    bool hasAllGuides = true;
+    for (int i = 1; i <= aSpine->NbEdges(); ++i)
+    {
+      const auto& aGuideEdge = aSpine->Edges(i);
+      bool        hasGuide   = aMembers.Contains(aGuideEdge);
+      for (const auto& anImage : aVolumeBuilder.Modified(aGuideEdge))
       {
-        return true;
+        hasGuide |= aMembers.Contains(anImage);
       }
-      for (const auto& anImage : aVolumeBuilder.Modified(theEdge))
-      {
-        if (aMembers.Contains(anImage))
-        {
-          return true;
-        }
-      }
-      return false;
-    };
-    if (!hasGuide(anEdge) || (isSplitCircle && !hasGuide(aSpine->Edges(2)))
-        || !BRepCheck_Analyzer(aSolid).IsValid())
+      hasAllGuides &= hasGuide;
+    }
+    if (!hasAllGuides || !BRepCheck_Analyzer(aSolid).IsValid())
     {
       continue;
     }

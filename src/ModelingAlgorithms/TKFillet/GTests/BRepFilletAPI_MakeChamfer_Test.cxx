@@ -403,36 +403,19 @@ TEST(BRepFilletAPI_MakeChamferTest, CircularBlendTrimsAtPocketWall)
   aCavity.SimplifyResult();
   BRepAlgoAPI_Cut aPocketCut(aLid, aCavity.Shape());
   ASSERT_TRUE(aPocketCut.IsDone());
-  const TopoDS_Shape aBoss = BRepPrimAPI_MakeCylinder(4.8, 2.0).Shape();
-  BRepAlgoAPI_Fuse   aFuse(aPocketCut.Shape(), aBoss);
+  BRepPrimAPI_MakeCylinder aBoss(4.8, 2.0);
+  BRepAlgoAPI_Fuse         aFuse(aPocketCut.Shape(), aBoss.Shape());
   ASSERT_TRUE(aFuse.IsDone());
-  // Keep the circular edges on each side of the cylinder seam.
+  // Keep the two arcs of the boss rim on either side of the cylinder seam.
   aFuse.SimplifyResult(false, true);
   const TopoDS_Shape& aBase = aFuse.Shape();
   ASSERT_TRUE(BRepCheck_Analyzer(aBase).IsValid());
+  const auto& aRim = aFuse.Modified(aBoss.Cylinder().TopEdge());
+  ASSERT_EQ(aRim.Extent(), 2);
+  const TopoDS_Edge aGuide = TopoDS::Edge(aRim.First());
 
-  TopoDS_Edge aGuide;
-  double      aLongest = 0.0;
-  for (TopExp_Explorer anExp(aBase, TopAbs_EDGE); anExp.More(); anExp.Next())
-  {
-    const TopoDS_Edge&      anEdge = TopoDS::Edge(anExp.Current());
-    const BRepAdaptor_Curve aCurve(anEdge);
-    if (aCurve.GetType() != GeomAbs_Circle
-        || aCurve.Circle().Location().Distance(gp_Pnt(0.0, 0.0, 2.0)) > Precision::Confusion()
-        || std::abs(aCurve.Circle().Radius() - 4.8) > Precision::Confusion())
-    {
-      continue;
-    }
-    const double aLength = aCurve.LastParameter() - aCurve.FirstParameter();
-    if (aLength > aLongest)
-    {
-      aLongest = aLength;
-      aGuide   = anEdge;
-    }
-  }
-  ASSERT_FALSE(aGuide.IsNull());
-
-  auto check = [&](auto& theBlend, const double theSize) {
+  auto check = [&](auto& theBlend, const double theSize, const char* theName) {
+    SCOPED_TRACE(theName);
     theBlend.Add(theSize, aGuide);
     ASSERT_EQ(theBlend.NbContours(), 1);
     ASSERT_EQ(theBlend.NbEdges(1), 2);
@@ -450,9 +433,9 @@ TEST(BRepFilletAPI_MakeChamferTest, CircularBlendTrimsAtPocketWall)
     anAnalyzer.CurveOnSurfaceMode() = true;
     anAnalyzer.Perform();
     EXPECT_FALSE(anAnalyzer.HasFaulty());
-    for (int i = 1; i <= theBlend.NbEdges(1); ++i)
+    for (const auto& anArc : aRim)
     {
-      const auto& aGenerated = theBlend.Generated(theBlend.Edge(1, i));
+      const auto& aGenerated = theBlend.Generated(anArc);
       ASSERT_FALSE(aGenerated.IsEmpty());
       for (const auto& aFace : aGenerated)
       {
@@ -470,15 +453,9 @@ TEST(BRepFilletAPI_MakeChamferTest, CircularBlendTrimsAtPocketWall)
   for (const double aSize : {0.4, 0.6})
   {
     SCOPED_TRACE(aSize);
-    {
-      SCOPED_TRACE("chamfer");
-      BRepFilletAPI_MakeChamfer aChamfer(aBase);
-      check(aChamfer, aSize);
-    }
-    {
-      SCOPED_TRACE("fillet");
-      BRepFilletAPI_MakeFillet aFillet(aBase);
-      check(aFillet, aSize);
-    }
+    BRepFilletAPI_MakeChamfer aChamfer(aBase);
+    BRepFilletAPI_MakeFillet  aFillet(aBase);
+    check(aChamfer, aSize, "chamfer");
+    check(aFillet, aSize, "fillet");
   }
 }
