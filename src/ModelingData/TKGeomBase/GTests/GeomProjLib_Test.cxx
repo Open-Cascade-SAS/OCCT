@@ -402,8 +402,10 @@ TEST(GeomProjLibTest, OffsetProjectionTrimNearContinuityKnot)
                                                               {0.0, std::nextafter(anAfter, 1.0)},
                                                               {0.0, anAfter},
                                                               {0.0, 0.5}}};
-  for (const auto& [aFirst, aLast] : aDomains)
+  for (const auto& aDomain : aDomains)
   {
+    const double aFirst = aDomain.first;
+    const double aLast  = aDomain.second;
     SCOPED_TRACE(aFirst);
     SCOPED_TRACE(aLast);
     const occ::handle<Geom_TrimmedCurve> aCurve = new Geom_TrimmedCurve(anOffset, aFirst, aLast);

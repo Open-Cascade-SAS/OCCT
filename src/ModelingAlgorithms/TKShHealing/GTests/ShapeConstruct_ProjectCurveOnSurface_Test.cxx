@@ -58,6 +58,7 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 TEST(ShapeAnalysis_SurfaceTest, ConvergedHintAtSingularityKeepsParameters)
 {
@@ -2105,7 +2106,7 @@ namespace
 {
 //==================================================================================================
 
-occ::handle<Geom_BSplineCurve> makeStoppedClosedTurn()
+occ::handle<Geom_BSplineCurve> makeStoppedClosedTurn(const double theRotation = 0.0)
 {
   // Five stopped quarters allow trimming one complete turn at the stationary points.
   constexpr std::array<std::array<double, 2>, 7> aCoordinates{{{{1.0, 0.0}},
@@ -2146,7 +2147,7 @@ occ::handle<Geom_BSplineCurve> makeStoppedClosedTurn()
   {
     aCurve->InsertKnot(aQuarter + 0.5, 3, 0.0, false);
   }
-  aCurve->Rotate(gp_Ax1(gp::Origin(), gp::DZ()), -0.25 * std::acos(-1.0));
+  aCurve->Rotate(gp_Ax1(gp::Origin(), gp::DZ()), -0.25 * std::acos(-1.0) + theRotation);
   return aCurve;
 }
 } // namespace
@@ -2201,7 +2202,60 @@ TEST(ShapeConstruct_GlobalProjectionTest, ClosedAdaptiveFitKeepsEndpointCache)
           const gp_Pnt   aSource = aSourceCurve->EvalD0(aParameter);
           const gp_Pnt   aReference(aSource.X() / 1.02, aSource.Y() / 1.02, aSource.Z());
           const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
-          EXPECT_LE(aReference.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), aTolerance);
+          EXPECT_LE(aReference.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), aTolerance)
+            << aParameter;
+        }
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_GlobalProjectionTest, ClosedAdaptiveFitKeepsSeamChart)
+{
+  const double                    aPeriod    = 2.0 * std::acos(-1.0);
+  constexpr double                aTolerance = 1.e-3;
+  const occ::handle<Geom_Surface> aCylinder  = new Geom_CylindricalSurface(gp_Ax3(), 10.0);
+  const occ::handle<Geom_Surface> aSpline    = GeomConvert::SurfaceToBSplineSurface(
+    new Geom_RectangularTrimmedSurface(aCylinder, 0.0, aPeriod, -1.0, 1.0));
+  double aLast = 4.5;
+  for (int anIndex = 0; anIndex < 14; ++anIndex)
+  {
+    aLast = std::nextafter(aLast, 5.0);
+  }
+  const std::array<std::pair<occ::handle<Geom_Surface>, double>, 4> aCases = {
+    std::make_pair(aCylinder, 1.e-14),
+    std::make_pair(aSpline, -1.e-14),
+    std::make_pair(aSpline, 0.0),
+    std::make_pair(aSpline, 1.e-14)};
+  for (const auto& [aSurface, aRotation] : aCases)
+  {
+    SCOPED_TRACE(aRotation);
+    const occ::handle<Geom_BSplineCurve> aCurve = makeStoppedClosedTurn(aRotation);
+    {
+      SCOPED_TRACE(aSurface == aCylinder ? "analytic" : "bspline");
+      ShapeConstruct_ProjectCurveOnSurface aProjector;
+      aProjector.Init(aSurface, aTolerance);
+      for (int aRepeat = 0; aRepeat < 2; ++aRepeat)
+      {
+        SCOPED_TRACE(aRepeat);
+        occ::handle<Geom2d_Curve> aPCurve;
+        ASSERT_TRUE(aProjector.Perform(aCurve, 0.5, aLast, aPCurve));
+        ASSERT_FALSE(aPCurve.IsNull());
+        EXPECT_EQ(aPCurve->FirstParameter(), 0.5);
+        EXPECT_EQ(aPCurve->LastParameter(), aLast);
+        EXPECT_NEAR(aPCurve->EvalD0(aLast).X() - aPCurve->EvalD0(0.5).X(),
+                    aPeriod,
+                    Precision::PConfusion());
+        for (int anIndex = 0; anIndex <= 256; ++anIndex)
+        {
+          const double aParameter = anIndex == 256 ? aLast : 0.5 + (aLast - 0.5) * anIndex / 256.0;
+          const gp_Pnt aSource    = aCurve->EvalD0(aParameter);
+          const gp_Pnt aReference(aSource.X() / 1.02, aSource.Y() / 1.02, aSource.Z());
+          const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
+          EXPECT_LE(aReference.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), aTolerance)
+            << aParameter;
         }
       }
     }
