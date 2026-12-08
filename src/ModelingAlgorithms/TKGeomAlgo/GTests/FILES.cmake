@@ -5,6 +5,7 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   IntImpParGen_Test.cxx
   IntPatch_SurfFunction_Test.cxx
   IntPatch_Walking_Test.cxx
+  IntWalk_ContactProgress_Test.cxx
   Geom2dAPI_InterCurveCurve_Test.cxx
   Geom2dInt_GInter_Test.cxx
   Geom2dAPI_ExtremaCurveCurve_Test.cxx
@@ -55,5 +56,6 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   Law_BSpFunc_Test.cxx
   GeomAPI_Test.cxx
   IntCurve_IntConicConic_Test.cxx
+  IntCurve_ExactIntersectionPoint_Test.cxx
   GeomFill_ProfilerPeriodicity_Test.cxx
 )

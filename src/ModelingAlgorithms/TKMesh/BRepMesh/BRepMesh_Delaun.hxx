@@ -17,7 +17,6 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Macro.hxx>
-
 #include <BRepMesh_CircleTool.hxx>
 #include <BRepMesh_Triangle.hxx>
 #include <BRepMesh_Edge.hxx>
@@ -247,8 +246,8 @@ private:
   //! Returns start and end nodes of the given edge in respect to its orientation.
   void getOrientedNodes(const BRepMesh_Edge& theEdge, const bool isForward, int* theNodes) const;
 
-  //! Processes loop within the given polygon formed by range of its
-  //! links specified by start and end link indices.
+  //! Processes the closed loop formed by the inclusive range of polygon link indices.
+  //! Ranges containing fewer than three links are ignored.
   void processLoop(const int                           theLinkFrom,
                    const int                           theLinkTo,
                    const IMeshData::SequenceOfInteger& thePolygon,

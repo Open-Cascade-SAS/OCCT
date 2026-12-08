@@ -1,5 +1,5 @@
 set viewname "vright"
-set length 6443.08
+set length 6441.31
 
 testreadstep [locate_data_file bug27341_HEE_Grundhalter_CAD.stp] a
 COMPUTE_HLR $viewname $algotype

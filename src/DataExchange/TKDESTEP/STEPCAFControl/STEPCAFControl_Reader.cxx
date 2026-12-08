@@ -23,6 +23,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <STEPCAFControl_Reader.hxx>
+
 #include <DE_ValidationUtils.hxx>
 #include <BRep_Builder.hxx>
 #include <Geom_Axis2Placement.hxx>
@@ -4653,12 +4654,14 @@ static void setDimObjectToXCAF(const occ::handle<Standard_Transient>&    theEnt,
     occ::down_cast<StepShape_DimensionalLocation>(theEnt);
 
   aDimObj = new XCAFDimTolObjects_DimensionObject();
-  std::optional<double>                           aNominal;
-  std::optional<double>                           aLower;
-  std::optional<double>                           anUpper;
-  bool                                            isPlusMinusTolerance = false;
-  occ::handle<StepShape_ValueFormatTypeQualifier> aVFTQ;
-  // Only nominal qualifiers map to the dimension qualifier and decimal format.
+  std::optional<double>                              aNominal;
+  std::optional<double>                              aLower;
+  std::optional<double>                              anUpper;
+  bool                                               isPlusMinusTolerance = false;
+  occ::handle<StepShape_ValueFormatTypeQualifier>    aVFTQ;
+  occ::handle<StepShape_QualifiedRepresentationItem> aLowerItem;
+  occ::handle<StepShape_QualifiedRepresentationItem> anUpperItem;
+  // Qualifiers belong to the nominal value, or to the lone qualified limit.
   const auto readQualifiers =
     [&aDimObj, &aVFTQ](const occ::handle<StepShape_QualifiedRepresentationItem>& theItem) {
       if (theItem.IsNull() || theItem->Qualifiers().IsNull())
@@ -4775,11 +4778,13 @@ static void setDimObjectToXCAF(const occ::handle<Standard_Transient>&    theEnt,
           if (isLower)
           {
             aLower               = aVal;
+            aLowerItem           = anItem;
             isPlusMinusTolerance = false;
           }
           else if (isUpper)
           {
             anUpper              = aVal;
+            anUpperItem          = anItem;
             isPlusMinusTolerance = false;
           }
           else
@@ -4839,6 +4844,18 @@ static void setDimObjectToXCAF(const occ::handle<Standard_Transient>&    theEnt,
         isPlusMinusTolerance = true;
       }
     }
+  }
+
+  // A lone limit stores its threshold as the dimension value.
+  if (!aNominal && (aLower.has_value() != anUpper.has_value()))
+  {
+    const bool isMinimum = aLower.has_value();
+    aNominal             = isMinimum ? *aLower : *anUpper;
+    readQualifiers(isMinimum ? aLowerItem : anUpperItem);
+    aDimObj->SetQualifier(isMinimum ? XCAFDimTolObjects_DimensionQualifier_Min
+                                    : XCAFDimTolObjects_DimensionQualifier_Max);
+    aLower.reset();
+    anUpper.reset();
   }
 
   // A nominal at the midpoint of both limits is a range (STEPCAFControl_Writer format).

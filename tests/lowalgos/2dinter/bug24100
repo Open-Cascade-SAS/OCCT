@@ -1,5 +1,3 @@
-puts "TODO OCC24100 ALL: Error : Bad pcurve is built on a face while converting the shape from STEP format"
-
 puts "========"
 puts "OCC24100"
 puts "========"
@@ -9,14 +7,18 @@ puts ""
 ############################################################################
 
 pload XDE
-stepread [locate_data_file bug24100_REFLECT_CURVE_PART_5_SOL_ohne_Metadaten.stp] a *
+# The selected ADVANCED_FACE contains the pcurves checked below.
+stepread [locate_data_file bug24100_REFLECT_CURVE_PART_5_SOL_ohne_Metadaten.stp] a #102923
 
-explode a_1 f
+checkshape a_1
+pcurve a_1
 
-pcurve a_1_686
-
-set inter2 [2dintersect a_1_686_4 a_1_686_3]
+set inter2 [2dintersect a_1_4 a_1_3]
 set int2 [regexp {Intersection point 2} ${inter2}]
+set nbinter2 [regexp -all {Intersection point [0-9]+} ${inter2}]
+if { ${nbinter2} != 1 } {
+    puts "Error : Expected one shared endpoint intersection"
+}
 if { ${int2} == 1 } {
     puts "Error : Bad pcurve is built on a face while converting the shape from STEP format"
 } 

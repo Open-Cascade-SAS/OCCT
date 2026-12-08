@@ -183,18 +183,27 @@ void IntImpParGen::DetermineTransition(const IntRes2d_Position Pos1,
         // Signed curvature uses derivatives divided by speed squared.
         // Divide twice to avoid squaring a very small or large speed.
         double Val1 = 0.0, Val2 = 0.0;
+        double aCurvatureError1 = 0.0, aCurvatureError2 = 0.0;
         if (courbure1)
         {
           const double aSpeed = std::hypot(Tan1.X(), Tan1.Y());
           Val1                = (aDirection1.Crossed(Norm1) / aSpeed) / aSpeed;
+          aCurvatureError1 =
+            TOLERANCE_ANGULAIRE * ((std::hypot(Norm1.X(), Norm1.Y()) / aSpeed) / aSpeed);
         }
         if (courbure2)
         {
           const double aSpeed = std::hypot(Tan2.X(), Tan2.Y());
           Val2                = (aDirection1.Crossed(Norm2) / aSpeed) / aSpeed;
+          aCurvatureError2 =
+            TOLERANCE_ANGULAIRE * ((std::hypot(Norm2.X(), Norm2.Y()) / aSpeed) / aSpeed);
         }
 
-        if (std::abs(Val1 - Val2) <= TOLERANCE_ANGULAIRE)
+        // Use angular tolerance * |D2| / speed^2 as curvature uncertainty (1/length).
+        const double aCurvatureError      = aCurvatureError1 + aCurvatureError2;
+        const double aCurvatureDifference = Val1 - Val2;
+        if (!std::isfinite(aCurvatureDifference) || !std::isfinite(aCurvatureError)
+            || std::abs(aCurvatureDifference) <= aCurvatureError)
         {
           T1.SetValue(true, Pos1, IntRes2d_Unknown, opos);
           T2.SetValue(true, Pos2, IntRes2d_Unknown, opos);

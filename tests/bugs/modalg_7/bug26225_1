@@ -1,5 +1,4 @@
-puts "TODO OCC26225 ALL: compute of chamfer failed"
-puts "TODO OCC26225 ALL: TEST INCOMPLETE"
+puts "TODO OCC26225 ALL: Faulty shapes in variables"
 
 puts "========"
 puts "OCC26225"
@@ -23,5 +22,6 @@ donly b1 f1 e
 fit
 
 chamf r b1 e f1 0.1 0.1
+checkshape r
 
 checkview -screenshot -2d -path ${imagedir}/${test_image}.png

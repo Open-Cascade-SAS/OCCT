@@ -23,7 +23,8 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <algorithm>
+#include <BRep_Tool.hxx>
+
 #include <BRep_Curve3D.hxx>
 #include <BRep_CurveOnClosedSurface.hxx>
 #include <BRep_CurveOnSurface.hxx>
@@ -33,7 +34,6 @@
 #include <BRep_PolygonOnTriangulation.hxx>
 #include <BRep_TEdge.hxx>
 #include <BRep_TFace.hxx>
-#include <BRep_Tool.hxx>
 #include <BRep_TVertex.hxx>
 #include <ElSLib.hxx>
 #include <Geom2d_Curve.hxx>
@@ -68,6 +68,8 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <NCollection_Map.hxx>
 #include <BRep_GCurve.hxx>
+
+#include <algorithm>
 
 // modified by NIZNHY-PKV Fri Oct 17 14:13:29 2008f
 static bool IsPlane(const occ::handle<Geom_Surface>& aS);
@@ -481,6 +483,10 @@ occ::handle<Geom2d_Curve> BRep_Tool::CurveOnPlane(const TopoDS_Edge&            
     GP->Position().Direction(),
     true,
     std::min(Precision::Approximation(), 0.5 * BRep_Tool::Tolerance(E)));
+  if (aProjected.IsNull())
+  {
+    return nullPCurve;
+  }
   occ::handle<Geom2d_Curve> pc = GeomProjLib::Curve2d(aProjected, f, l, GP);
 
   if (!pc.IsNull() && pc->DynamicType() == STANDARD_TYPE(Geom2d_TrimmedCurve))

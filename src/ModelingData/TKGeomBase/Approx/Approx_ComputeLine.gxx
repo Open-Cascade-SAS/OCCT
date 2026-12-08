@@ -27,6 +27,7 @@
 #include <math_Gauss.hxx>
 #include <math_Uzawa.hxx>
 #include <Approx_MCurvesToBSpCurve.hxx>
+#include <NCollection_LocalArray.hxx>
 
 #include <algorithm>
 #include <cmath>
@@ -216,11 +217,11 @@ static bool CheckMultiCurve(const AppParCurves_MultiCurve& theMultiCurve,
   const double     MinScalProd = -0.9;
   constexpr double SqTol3d     = Precision::SquareConfusion();
 
-  theIndbad = 0;
-  int indbads[4];
-  indbads[1] = indbads[2] = indbads[3] = 0;
+  theIndbad                            = 0;
+  const int                      NbCur = theMultiCurve.NbCurves();
+  NCollection_LocalArray<int, 4> indbads(static_cast<size_t>(NbCur) + 1);
+  std::fill(indbads.begin(), indbads.end(), 0);
 
-  int  NbCur     = theMultiCurve.NbCurves();
   bool LoopFound = false;
 
   int aNbP3d = std::max(nbp3d, 1);
@@ -296,18 +297,28 @@ static bool CheckMultiCurve(const AppParCurves_MultiCurve& theMultiCurve,
       for (int FirstInd = theIndfirst; FirstInd <= theIndlast - 2; FirstInd++)
       {
         LineTool::Value(theLine, FirstInd, tabP);
-        gp_Pnt FirstPnt = tabP(1);
+        gp_Pnt FirstPnt             = tabP(1);
+        bool   aHasLeftNeighborhood = false;
         for (int k = FirstInd + 1; k < theIndlast; k++)
         {
           LineTool::Value(theLine, k, tabP);
           gp_Pnt Pnt1 = tabP(1);
           LineTool::Value(theLine, k + 1, tabP);
-          gp_Pnt Pnt2 = tabP(1);
-          if (FirstPnt.SquareDistance(Pnt1) <= SqTol3d || FirstPnt.SquareDistance(Pnt2) <= SqTol3d)
+          gp_Pnt     Pnt2       = tabP(1);
+          const bool aFirstNear = FirstPnt.SquareDistance(Pnt1) <= SqTol3d;
+          const bool aLastNear  = FirstPnt.SquareDistance(Pnt2) <= SqTol3d;
+          if (aFirstNear || aLastNear)
           {
-            LoopFound = false;
-            break;
+            // A return to the same point requires leaving its tolerance neighborhood first.
+            if (aHasLeftNeighborhood || !aFirstNear)
+            {
+              LoopFound = false;
+              break;
+            }
+            aHasLeftNeighborhood = !aLastNear;
+            continue;
           }
+          aHasLeftNeighborhood = true;
           gp_Vec Vec1(FirstPnt, Pnt1);
           Vec1.Normalize();
           gp_Vec Vec2(FirstPnt, Pnt2);
@@ -482,7 +493,7 @@ static bool CheckMultiCurve(const AppParCurves_MultiCurve& theMultiCurve,
   }
 
   // Define <indbad>
-  for (int i = 1; i <= 3; i++)
+  for (int i = 1; i <= NbCur; i++)
     if (indbads[i] != 0)
     {
       theIndbad = indbads[i];
@@ -709,6 +720,7 @@ Approx_ComputeLine::Approx_ComputeLine(const MultiLine&   Line,
   mycut         = cutting;
   myitermax     = NbIterations;
   alldone       = false;
+  tolreached    = false;
   myfirstC      = AppParCurves_TangencyPoint;
   mylastC       = AppParCurves_TangencyPoint;
   Perform(Line);
@@ -742,6 +754,7 @@ Approx_ComputeLine::Approx_ComputeLine(const math_Vector& Parameters,
   mycut         = cutting;
   myitermax     = NbIterations;
   alldone       = false;
+  tolreached    = false;
 }
 
 Approx_ComputeLine::Approx_ComputeLine(const int                        degreemin,
@@ -767,6 +780,7 @@ Approx_ComputeLine::Approx_ComputeLine(const int                        degreemi
   myfirstC      = AppParCurves_TangencyPoint;
   mylastC       = AppParCurves_TangencyPoint;
   alldone       = false;
+  tolreached    = false;
 }
 
 Approx_ComputeLine::Approx_ComputeLine(const MultiLine&                 Line,
@@ -783,6 +797,7 @@ Approx_ComputeLine::Approx_ComputeLine(const MultiLine&                 Line,
 {
   myConstraints = new NCollection_HArray1<AppParCurves_ConstraintCouple>(1, 2);
   alldone       = false;
+  tolreached    = false;
   mydegremin    = degreemin;
   mydegremax    = degreemax;
   mytol3d       = Tolerance3d;
@@ -806,6 +821,7 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
   if (!myIsClear)
   {
     myMultiCurves.Clear();
+    tolreached = true;
     myPar.Clear();
     Tolers3d.Clear();
     Tolers2d.Clear();
@@ -871,14 +887,8 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
       myMultiCurves.Append(TheMultiCurve);
       Tolers3d.Append(currenttol3d);
       Tolers2d.Append(currenttol2d);
-      int                                      mylen    = mylastpt - myfirstpt + 1;
-      int                                      myParLen = myParameters->Length();
-      int                                      aLen     = (myParLen > mylen) ? myParLen : mylen;
-      occ::handle<NCollection_HArray1<double>> ThePar =
-        new NCollection_HArray1<double>(myfirstpt, myfirstpt + aLen - 1);
-      for (i = 0; i < aLen; i++)
-        ThePar->SetValue(myfirstpt + i, myParameters->Value(myParameters->Lower() + i));
-      myPar.Append(ThePar);
+      tolreached = tolreached && currenttol3d <= mytol3d && currenttol2d <= mytol2d;
+      myPar.Append(new NCollection_HArray1<double>(myParameters->Array1()));
     }
   }
   else
@@ -896,6 +906,8 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
             // Calcul de la partie a approximer.
             myfirstpt = mylastpt;
             mylastpt  = Thelastpt;
+            // The cached candidate belongs to the preceding input range.
+            TheMultiCurve = AppParCurves_MultiCurve();
             if (myfirstpt == Thelastpt)
             {
               Finish  = true;
@@ -918,6 +930,10 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
                   alldone = true;
                   return;
                 }
+                // Resume subdivision at the accepted interpolation endpoint.
+                Ok            = true;
+                TheMultiCurve = AppParCurves_MultiCurve();
+                continue;
               }
             }
             mylastpt = int((myfirstpt + mylastpt) / 2);
@@ -1029,7 +1045,6 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
             oldlastpt = mylastpt;
             if (!Ok)
             {
-              tolreached = false;
               if (TheMultiCurve.NbCurves() == 0)
               {
                 myMultiCurves.Clear();
@@ -1060,14 +1075,8 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
                 myMultiCurves.Append(TheMultiCurve);
                 Tolers3d.Append(currenttol3d);
                 Tolers2d.Append(currenttol2d);
-                int mylen    = oldlastpt - myfirstpt + 1;
-                int myParLen = myParameters->Length();
-                int aLen     = (myParLen > mylen) ? myParLen : mylen;
-                occ::handle<NCollection_HArray1<double>> ThePar =
-                  new NCollection_HArray1<double>(myfirstpt, myfirstpt + aLen - 1);
-                for (i = 0; i < aLen; i++)
-                  ThePar->SetValue(myfirstpt + i, myParameters->Value(myParameters->Lower() + i));
-                myPar.Append(ThePar);
+                tolreached = tolreached && currenttol3d <= mytol3d && currenttol2d <= mytol2d;
+                myPar.Append(new NCollection_HArray1<double>(myParameters->Array1()));
               }
             }
             myfirstpt = oldlastpt;
@@ -1085,35 +1094,30 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
           }
         }
 
-        if (MyStatus == Approx_NoPointsAdded && !begin)
+        if (MyStatus == Approx_NoPointsAdded && !begin && TheMultiCurve.NbCurves() > 0)
         {
-          // On rend la meilleure approximation obtenue precedemment.
-          // ========================================================
-          GoUp       = true;
-          tolreached = false;
-          if (TheMultiCurve.NbCurves() == 0)
+          int        anIndBad         = 0;
+          const bool aCanSubdivide    = mylastpt > myfirstpt && mylastpt < oldlastpt;
+          const bool aWithinTolerance = currenttol3d <= mytol3d && currenttol2d <= mytol2d;
+          // Subdivide an inaccurate cached fit while a smaller range remains.
+          if ((!aCanSubdivide || aWithinTolerance)
+              && CheckMultiCurve(TheMultiCurve, Line, myfirstpt, oldlastpt, anIndBad))
           {
-            myMultiCurves.Clear();
-            return;
-          }
+            GoUp       = true;
+            tolreached = tolreached && aWithinTolerance;
 #ifdef OCCT_DEBUG
-          if (mydebug)
-            DUMP(TheMultiCurve);
+            if (mydebug)
+              DUMP(TheMultiCurve);
 #endif
-          myMultiCurves.Append(TheMultiCurve);
-          Tolers3d.Append(currenttol3d);
-          Tolers2d.Append(currenttol2d);
-          int                                      mylen    = oldlastpt - myfirstpt + 1;
-          int                                      myParLen = myParameters->Length();
-          int                                      aLen     = (myParLen > mylen) ? myParLen : mylen;
-          occ::handle<NCollection_HArray1<double>> ThePar =
-            new NCollection_HArray1<double>(myfirstpt, myfirstpt + aLen - 1);
-          for (i = 0; i < aLen; i++)
-            ThePar->SetValue(myfirstpt + i, myParameters->Value(myParameters->Lower() + i));
-          myPar.Append(ThePar);
+            myMultiCurves.Append(TheMultiCurve);
+            Tolers3d.Append(currenttol3d);
+            Tolers2d.Append(currenttol2d);
+            myPar.Append(new NCollection_HArray1<double>(myParameters->Array1()));
 
-          myfirstpt = oldlastpt;
-          mylastpt  = Thelastpt;
+            myfirstpt     = oldlastpt;
+            mylastpt      = Thelastpt;
+            TheMultiCurve = AppParCurves_MultiCurve();
+          }
         }
 
         else if (MyStatus == Approx_NoApproximation)
@@ -1328,7 +1332,11 @@ bool Approx_ComputeLine::Compute(const MultiLine& Line,
     {
       Approx_ParLeastSquareOfMyGradient SQ(Line, fpt, lpt, myfirstC, mylastC, Para, deg + 1);
       mydone = SQ.IsDone();
-      mySCU  = SQ.BezierValue();
+      if (!mydone)
+      {
+        continue;
+      }
+      mySCU = SQ.BezierValue();
       SQ.Error(Fv, TheTol3d, TheTol2d);
     }
     else
@@ -1366,7 +1374,6 @@ bool Approx_ComputeLine::Compute(const MultiLine& Line,
       if (TheTol3d <= mytol3d && TheTol2d <= mytol2d)
       {
         // Stockage de la multicurve approximee.
-        tolreached = true;
 #ifdef OCCT_DEBUG
         if (mydebug)
           DUMP(mySCU);
@@ -1521,7 +1528,6 @@ bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, 
     }
     mydone = true;
     // Stockage de la multicurve approximee.
-    tolreached = true;
 #ifdef OCCT_DEBUG
     if (mydebug)
       DUMP(mySCU);
@@ -1534,8 +1540,11 @@ bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, 
       ThePar->SetValue(i, Para(i));
     }
     myPar.Append(ThePar);
-    Tolers3d.Append(Precision::Confusion());
-    Tolers2d.Append(Precision::PConfusion());
+    const double aError3d = nbP3d != 0 ? Precision::Confusion() : 0.0;
+    const double aError2d = nbP2d != 0 ? Precision::PConfusion() : 0.0;
+    Tolers3d.Append(aError3d);
+    Tolers2d.Append(aError2d);
+    tolreached = tolreached && aError3d <= mytol3d && aError2d <= mytol2d;
     return mydone;
   }
 
@@ -1594,8 +1603,15 @@ bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, 
     double                         Fv, TheTol3d, TheTol2d;
     LSQ.Error(Fv, TheTol3d, TheTol2d);
 
+    int anIndBad = 0;
+    // Interpolation must satisfy the same geometric constraints as approximation.
+    if (!CheckMultiCurve(mySCU, Line, myfirstpt, mylastpt, anIndBad))
+    {
+      return false;
+    }
+
     // Stockage de la multicurve approximee.
-    tolreached = true;
+    tolreached = tolreached && TheTol3d <= mytol3d && TheTol2d <= mytol2d;
 #ifdef OCCT_DEBUG
     if (mydebug)
       DUMP(mySCU);
@@ -1660,7 +1676,7 @@ bool Approx_ComputeLine::IsAllApproximated() const
 
 bool Approx_ComputeLine::IsToleranceReached() const
 {
-  return tolreached;
+  return !myMultiCurves.IsEmpty() && tolreached;
 }
 
 void Approx_ComputeLine::Error(const int Index, double& tol3d, double& tol2d) const

@@ -28,17 +28,13 @@
 #include <gp_XY.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
-
 #include <Precision.hxx>
 #include <Bnd_Box2d.hxx>
 #include <Bnd_B2.hxx>
-
 #include <BRepMesh_SelectorOfDataStructureOfDelaun.hxx>
-
 #include <BRepMesh_Edge.hxx>
 #include <BRepMesh_Vertex.hxx>
 #include <BRepMesh_Triangle.hxx>
-
 #include <NCollection_DynamicArray.hxx>
 #include <NCollection_LinearVector.hxx>
 
@@ -1772,7 +1768,7 @@ void BRepMesh_Delaun::processLoop(const int                           theLinkFro
                                   const IMeshData::SequenceOfInteger& thePolygon,
                                   const IMeshData::SequenceOfBndB2d&  thePolyBoxes)
 {
-  int aNbOfLinksInLoop = theLinkTo - theLinkFrom - 1;
+  int aNbOfLinksInLoop = theLinkTo - theLinkFrom + 1;
   if (aNbOfLinksInLoop < 3)
   {
     return;
@@ -1782,7 +1778,7 @@ void BRepMesh_Delaun::processLoop(const int                           theLinkFro
   IMeshData::SequenceOfBndB2d  aPolyBoxes;
   for (; aNbOfLinksInLoop > 0; --aNbOfLinksInLoop)
   {
-    int aLoopLinkIndex = theLinkFrom + aNbOfLinksInLoop;
+    int aLoopLinkIndex = theLinkFrom + aNbOfLinksInLoop - 1;
     aPolygon.Prepend(thePolygon(aLoopLinkIndex));
     aPolyBoxes.Prepend(thePolyBoxes(aLoopLinkIndex));
   }
@@ -1947,9 +1943,7 @@ void BRepMesh_Delaun::meshPolygon(IMeshData::SequenceOfInteger&   thePolygon,
         {
           gp_Pnt2d& aRefPoint = aCurPnts[aCheckPointIt];
           // Check is second link touches the first one
-          gp_Vec2d aVec1(aRefPoint, aNextPnts[0]);
-          gp_Vec2d aVec2(aRefPoint, aNextPnts[1]);
-          if (std::abs(aVec1 ^ aVec2) < Precision)
+          if (aRefPoint.IsEqual(anIntPnt, Precision))
           {
             isFirstChopping = true;
             break;
@@ -1982,10 +1976,10 @@ void BRepMesh_Delaun::meshPolygon(IMeshData::SequenceOfInteger&   thePolygon,
         }
         else
         {
-          // Split first link
-          int aSplitLinkNodes[2] = {aNextNodes[1], aCurNodes[1]};
+          const int aChoppingIndex     = aNextPnts[0].IsEqual(anIntPnt, Precision) ? 0 : 1;
+          int       aSplitLinkNodes[2] = {aNextNodes[aChoppingIndex], aCurNodes[1]};
 
-          gp_Pnt2d aSplitLinkPnts[2] = {aNextPnts[1], aCurPnts[1]};
+          gp_Pnt2d aSplitLinkPnts[2] = {aNextPnts[aChoppingIndex], aCurPnts[1]};
           createAndReplacePolygonLink(aSplitLinkNodes,
                                       aSplitLinkPnts,
                                       aPolyIt,
@@ -1993,9 +1987,10 @@ void BRepMesh_Delaun::meshPolygon(IMeshData::SequenceOfInteger&   thePolygon,
                                       thePolygon,
                                       thePolyBoxes);
 
-          aCurNodes[1] = aNextNodes[1];
-          aCurPnts[1]  = aNextPnts[1];
-          ++aIndexToRemoveTo;
+          aCurNodes[1] = aNextNodes[aChoppingIndex];
+          aCurPnts[1]  = aNextPnts[aChoppingIndex];
+          // Include the next link only when its last endpoint is the split point.
+          aIndexToRemoveTo += aChoppingIndex;
 
           processLoop(aPolyIt + 1, aIndexToRemoveTo, thePolygon, thePolyBoxes);
         }
@@ -2011,7 +2006,7 @@ void BRepMesh_Delaun::meshPolygon(IMeshData::SequenceOfInteger&   thePolygon,
       }
       else if (aIntFlag == BRepMesh_GeomTool::Same)
       {
-        processLoop(aPolyIt, aNextPolyIt, thePolygon, thePolyBoxes);
+        processLoop(aPolyIt + 1, aNextPolyIt - 1, thePolygon, thePolyBoxes);
 
         isRemoveFromFirst  = true;
         isAddReplacingEdge = false;

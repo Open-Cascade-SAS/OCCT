@@ -7,8 +7,8 @@ puts ""
 #################################################
 
 set GoodNbCurv 1
-set ToleranceReachedf1f3 6.0605798668789834e-08
-set ToleranceReachedf2f3 7.0639332021089653e-08
+set ToleranceReachedf1f3 4.3801712168891367e-08
+set ToleranceReachedf2f3 6.1540225296110082e-08
 
 restore [locate_data_file bug27747_faces.brep] f
 explode f

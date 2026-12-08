@@ -6,7 +6,7 @@ puts ""
 
 
 set viewname ""
-set length 302.181
+set length 302.292
 
 ptorus a 30 10
 

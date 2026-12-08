@@ -19,7 +19,6 @@
 
 #include <Standard.hxx>
 #include <Standard_Type.hxx>
-
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <NCollection_Array1.hxx>
@@ -232,6 +231,17 @@ protected:
                                                               const ArrayOfPnt2d& thePoints2d,
                                                               const ArrayOfReal&  theParams) const;
 
+  //! Interpolates points with near-coincident sample filtering.
+  //! @param[in] theNbPnt number of points
+  //! @param[in] thePoints2d array of 2D points
+  //! @param[in] theParams array of parameters
+  //! @param[in] theResolution maximum parameter spacing for filtering near-coincident points
+  //! @return the interpolated 2D curve or null on failure
+  Standard_EXPORT occ::handle<Geom2d_Curve> interpolatePCurve(const int           theNbPnt,
+                                                              const ArrayOfPnt2d& thePoints2d,
+                                                              const ArrayOfReal&  theParams,
+                                                              const double theResolution) const;
+
   //! Approximates 2D curve from points
   //! @param[in] thePoints2d array of 2D points
   //! @param[in] theParams array of parameters
@@ -254,6 +264,16 @@ protected:
   Standard_EXPORT void checkPoints2d(ArrayOfPnt2d& thePoints2d,
                                      ArrayOfReal&  theParams,
                                      double&       thePreci) const;
+
+  //! Removes coincident points and close samples within a parameter resolution.
+  //! @param[in,out] thePoints2d array of 2D points
+  //! @param[in,out] theParams array of parameters
+  //! @param[in,out] thePreci precision (may be adjusted)
+  //! @param[in] theResolution maximum parameter spacing for near-coincident points
+  Standard_EXPORT void checkPoints2d(ArrayOfPnt2d& thePoints2d,
+                                     ArrayOfReal&  theParams,
+                                     double&       thePreci,
+                                     const double  theResolution) const;
 
   //! Detects if curve is isoparametric (U=const or V=const)
   //! @param[in] theNbPnt number of points

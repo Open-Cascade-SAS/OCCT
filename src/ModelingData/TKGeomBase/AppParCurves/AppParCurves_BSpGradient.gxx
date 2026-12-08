@@ -168,7 +168,18 @@ void AppParCurves_BSpGradient::Perform(
   gp_Vec V1, MyV;
   //  gp_Vec2d V12d, V22d, MyV2d;
   gp_Vec2d V12d, MyV2d;
-  Done = false;
+  Done    = false;
+  SCU     = AppParCurves_MultiBSpCurve();
+  AvError = MError3d = MError2d = 0.0;
+  if (ParError.Lower() != FirstPoint || ParError.Upper() != LastPoint)
+  {
+    ParError.Resize(FirstPoint, LastPoint, false);
+  }
+  ParError.Init(0.0);
+  if (!myIsLambdaDefined)
+  {
+    mylambda1 = mylambda2 = 0.0;
+  }
 
   if (nbP3d == 0)
     mynbP3d = 1;
@@ -208,6 +219,10 @@ void AppParCurves_BSpGradient::Perform(
     {
       AppParCurves_BSpParLeastSquare
         thefitt(SSP, Knots, Mults, FirstPoint, LastPoint, FirstCons, LastCons, Parameters, nbpoles);
+      if (!thefitt.IsDone())
+      {
+        return;
+      }
       if (FirstCons >= AppParCurves_TangencyPoint)
       {
         mylambda1 = thefitt.FirstLambda();
@@ -226,7 +241,10 @@ void AppParCurves_BSpGradient::Perform(
     }
   }
 
-  MyF.Value(Parameters, Fval);
+  if (!MyF.Value(Parameters, Fval))
+  {
+    return;
+  }
   MError3d = MyF.MaxError3d();
   MError2d = MyF.MaxError2d();
   SCU      = MyF.CurveValue();
@@ -341,7 +359,12 @@ void AppParCurves_BSpGradient::Perform(
       }
     }
 
-    MyF.Value(Parameters, Fval);
+    if (!MyF.Value(Parameters, Fval))
+    {
+      SCU     = AppParCurves_MultiBSpCurve();
+      AvError = MError3d = MError2d = 0.0;
+      return;
+    }
     MError3d = MyF.MaxError3d();
     MError2d = MyF.MaxError2d();
   }
@@ -356,6 +379,16 @@ void AppParCurves_BSpGradient::Perform(
     // =================================
     double                        Eps = 1.e-07;
     AppParCurves_BSpGradient_BFGS FResol(MyF, Parameters, Tol3d, Tol2d, Eps, NbIterations);
+    // A line search can leave the function at a rejected trial parameter.
+    const math_Vector& aResultParameters =
+      FResol.IsDone() ? FResol.Location() : MyF.NewParameters();
+    if (!MyF.Value(aResultParameters, Fval))
+    {
+      Done    = false;
+      SCU     = AppParCurves_MultiBSpCurve();
+      AvError = MError3d = MError2d = 0.0;
+      return;
+    }
   }
 
   SCU = MyF.CurveValue();

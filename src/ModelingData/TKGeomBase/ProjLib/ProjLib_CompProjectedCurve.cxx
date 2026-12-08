@@ -23,13 +23,12 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <algorithm>
-#include <cmath>
+#include <ProjLib_CompProjectedCurve.hxx>
+
 #include <Geom_Curve.hxx>
 #include <Geom_Surface.hxx>
 #include <gp.hxx>
 #include <Standard_ConstructionError.hxx>
-
 #include <Approx_CurveOnSurface.hxx>
 #include <Extrema_ExtCS.hxx>
 #include <Extrema_ExtPS.hxx>
@@ -43,7 +42,6 @@
 #include <gp_Vec2d.hxx>
 #include <gp_XY.hxx>
 #include <Precision.hxx>
-#include <ProjLib_CompProjectedCurve.hxx>
 #include <ProjLib_HCompProjectedCurve.hxx>
 #include <ProjLib_PrjResolve.hxx>
 #include <Standard_DomainError.hxx>
@@ -63,6 +61,9 @@
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Extrema_ExtCC.hxx>
 #include <NCollection_DynamicArray.hxx>
+
+#include <algorithm>
+#include <cmath>
 
 #define FuncTol 1.e-10
 
@@ -1053,8 +1054,29 @@ void ProjLib_CompProjectedCurve::Init()
     if (mySequence->Value(i)->Value(mySequence->Value(i)->Length()).X()
         >= mySequence->Value(i + 1)->Value(1).X())
     {
-      mySequence->ChangeValue(i + 1)->ChangeValue(1).SetX(
-        mySequence->Value(i)->Value(mySequence->Value(i)->Length()).X() + 1.e-12);
+      const gp_Pnt& aLast  = mySequence->Value(i)->Last();
+      gp_Pnt&       aFirst = mySequence->ChangeValue(i + 1)->ChangeFirst();
+      const bool    isUSeam =
+        mySurface->IsUPeriodic()
+        && ((aLast.Y() == mySurface->FirstUParameter() && aFirst.Y() == mySurface->LastUParameter())
+            || (aLast.Y() == mySurface->LastUParameter()
+                && aFirst.Y() == mySurface->FirstUParameter()))
+        && std::abs(mySurface->LastUParameter() - mySurface->FirstUParameter()
+                    - mySurface->UPeriod())
+             <= myTolU;
+      const bool isVSeam =
+        mySurface->IsVPeriodic()
+        && ((aLast.Z() == mySurface->FirstVParameter() && aFirst.Z() == mySurface->LastVParameter())
+            || (aLast.Z() == mySurface->LastVParameter()
+                && aFirst.Z() == mySurface->FirstVParameter()))
+        && std::abs(mySurface->LastVParameter() - mySurface->FirstVParameter()
+                    - mySurface->VPeriod())
+             <= myTolV;
+      const bool isSameSeam = (isUSeam || isVSeam)
+                              && (isUSeam || std::abs(aLast.Y() - aFirst.Y()) <= myTolU)
+                              && (isVSeam || std::abs(aLast.Z() - aFirst.Z()) <= myTolV);
+      // Overlapping parts at equivalent seam charts share a crossing parameter.
+      aFirst.SetX(isSameSeam ? aLast.X() : aLast.X() + 1.e-12);
     }
   }
 
@@ -1791,9 +1813,23 @@ void ProjLib_CompProjectedCurve::BuildIntervals(const GeomAbs_Shape S) const
 
   occ::handle<NCollection_HArray1<double>> anIntervals =
     new NCollection_HArray1<double>(1, 2 * myNbCurves);
+  size_t aNbBounds = 0;
   for (int i = 1; i <= myNbCurves; ++i)
   {
-    Bounds(i, anIntervals->ChangeValue(2 * i - 1), anIntervals->ChangeValue(2 * i));
+    double aFirst, aLast;
+    Bounds(i, aFirst, aLast);
+    if (aNbBounds == 0 || anIntervals->Array1().At(aNbBounds - 1) != aFirst)
+    {
+      anIntervals->ChangeArray1().ChangeAt(aNbBounds++) = aFirst;
+    }
+    if (anIntervals->Array1().At(aNbBounds - 1) != aLast)
+    {
+      anIntervals->ChangeArray1().ChangeAt(aNbBounds++) = aLast;
+    }
+  }
+  if (aNbBounds < anIntervals->Array1().Size())
+  {
+    anIntervals->Resize(1, static_cast<int>(aNbBounds), true);
   }
 
   NCollection_LinearVector<double> aMerged;

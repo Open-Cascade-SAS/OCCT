@@ -33,7 +33,8 @@ AppParCurves_BSpFunction::AppParCurves_BSpFunction(
   const NCollection_Array1<double>&                                      Knots,
   const NCollection_Array1<int>&                                         Mults,
   const int                                                              NbPol)
-    : MyMultiLine(SSP),
+    : Done(false),
+      MyMultiLine(SSP),
       MyMultiBSpCurve(NbPol),
       myParameters(Parameters.Lower(), Parameters.Upper()),
       ValGrad_F(FirstPoint, LastPoint),
@@ -50,7 +51,9 @@ AppParCurves_BSpFunction::AppParCurves_BSpFunction(
                     LastPoint,
                     FirstConstraint(TheConstraints, FirstPoint),
                     LastConstraint(TheConstraints, LastPoint),
-                    NbPol)
+                    NbPol),
+      mylambda1(0.0),
+      mylambda2(0.0)
 {
   int i;
   for (i = Parameters.Lower(); i <= Parameters.Upper(); i++)
@@ -185,6 +188,7 @@ AppParCurves_Constraint AppParCurves_BSpFunction::LastConstraint(
 
 bool AppParCurves_BSpFunction::Value(const math_Vector& X, double& F)
 {
+  Done = false;
 
   myParameters = X;
 
@@ -207,11 +211,13 @@ bool AppParCurves_BSpFunction::Value(const math_Vector& X, double& F)
   else
   {
   }
+  Done = true;
   return true;
 }
 
 void AppParCurves_BSpFunction::Perform(const math_Vector& X)
 {
+  Done = false;
   int j;
 
   myParameters = X;
@@ -237,6 +243,7 @@ void AppParCurves_BSpFunction::Perform(const math_Vector& X)
   else
   {
   }
+  Done = true;
 }
 
 void AppParCurves_BSpFunction::SetFirstLambda(const double l1)
@@ -258,6 +265,10 @@ bool AppParCurves_BSpFunction::Gradient(const math_Vector& X, math_Vector& G)
 {
 
   Perform(X);
+  if (!Done)
+  {
+    return false;
+  }
   G = ValGrad_F;
 
   return true;
@@ -267,6 +278,10 @@ bool AppParCurves_BSpFunction::Values(const math_Vector& X, double& F, math_Vect
 {
 
   Perform(X);
+  if (!Done)
+  {
+    return false;
+  }
   F = FVal;
   G = ValGrad_F;
 

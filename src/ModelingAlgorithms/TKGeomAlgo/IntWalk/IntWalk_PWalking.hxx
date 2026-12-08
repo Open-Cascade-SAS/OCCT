@@ -20,6 +20,7 @@
 #include <Adaptor3d_Surface.hxx>
 #include <gp_Dir.hxx>
 #include <IntImp_ConstIsoparametric.hxx>
+#include <IntSurf_LineOn2S.hxx>
 #include <IntSurf_PntOn2S.hxx>
 #include <gp_Dir2d.hxx>
 #include <IntWalk_TheInt2S.hxx>

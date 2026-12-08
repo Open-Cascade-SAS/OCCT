@@ -21,8 +21,10 @@
 #include <gp_Pnt.hxx>
 
 #include <gtest/gtest.h>
-
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <utility>
 
 namespace
 {
@@ -182,6 +184,149 @@ TEST(Adaptor3d_TopolToolTest, BSplineSamplingReusesCandidatePoints)
           }
         }
       }
+    }
+  }
+}
+
+namespace
+{
+//==================================================================================================
+
+occ::handle<Geom_BSplineSurface> makePeriodicSamplingSurface(const bool thePeriodicU)
+{
+  constexpr int              aNbPeriodicPoles = 10;
+  NCollection_Array2<gp_Pnt> aPoles(1, thePeriodicU ? 10 : 11, 1, thePeriodicU ? 11 : 10);
+  for (int anIndex = 0; anIndex < aNbPeriodicPoles; ++anIndex)
+  {
+    const double anAngle = 2.0 * std::acos(-1.0) * anIndex / aNbPeriodicPoles;
+    for (int aHeight = 0; aHeight <= 10; ++aHeight)
+    {
+      const gp_Pnt aPoint(std::cos(anAngle), std::sin(anAngle), aHeight);
+      if (thePeriodicU)
+      {
+        aPoles(anIndex + 1, aHeight + 1) = aPoint;
+      }
+      else
+      {
+        aPoles(aHeight + 1, anIndex + 1) = aPoint;
+      }
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 11);
+  NCollection_Array1<int>    aPeriodicMults(1, 11), aClampedMults(1, 11);
+  aPeriodicMults.Init(1);
+  aClampedMults.Init(1);
+  aClampedMults.ChangeFirst() = aClampedMults.ChangeLast() = 2;
+  for (int anIndex = 0; anIndex <= 10; ++anIndex)
+  {
+    aKnots.ChangeAt(anIndex) = anIndex;
+  }
+  return new Geom_BSplineSurface(aPoles,
+                                 aKnots,
+                                 aKnots,
+                                 thePeriodicU ? aPeriodicMults : aClampedMults,
+                                 thePeriodicU ? aClampedMults : aPeriodicMults,
+                                 1,
+                                 1,
+                                 thePeriodicU,
+                                 !thePeriodicU);
+}
+} // namespace
+
+//==================================================================================================
+
+TEST(Adaptor3d_TopolToolTest, PeriodicSampling_TranslatedTrimRanges_StayInsideBounds)
+{
+  const std::array<std::pair<double, double>, 11> aRanges = {{{0.0, 10.0},
+                                                              {-20.0, -10.0},
+                                                              {20.0, 30.0},
+                                                              {-20.0, std::nextafter(-20.0, 0.0)},
+                                                              {20.0, std::nextafter(20.0, 30.0)},
+                                                              {9.5, 10.5},
+                                                              {-12.5, 23.5},
+                                                              {1.25, 3.75},
+                                                              {-1.e10, -1.e10 + 10.0},
+                                                              {-1.e10, 1.e10},
+                                                              {-1.e-20, 1.e-20}}};
+  for (const bool isPeriodicU : {true, false})
+  {
+    const occ::handle<Geom_BSplineSurface> aGeometry = makePeriodicSamplingSurface(isPeriodicU);
+    for (const auto& [aFirst, aLast] : aRanges)
+    {
+      SCOPED_TRACE(::testing::Message() << isPeriodicU << ' ' << aFirst << ' ' << aLast);
+      const occ::handle<GeomAdaptor_Surface> aSurface =
+        isPeriodicU ? new GeomAdaptor_Surface(aGeometry, aFirst, aLast, 0.0, 10.0)
+                    : new GeomAdaptor_Surface(aGeometry, 0.0, 10.0, aFirst, aLast);
+      Adaptor3d_TopolTool aTool(aSurface);
+      aTool.SamplePnts(Precision::Confusion(), 4, 4);
+      const int aCount = isPeriodicU ? aTool.NbSamplesU() : aTool.NbSamplesV();
+      ASSERT_GE(aCount, 4);
+      EXPECT_LE(aCount, 1001);
+      NCollection_Array1<double> aParameters(1, aCount);
+      if (isPeriodicU)
+      {
+        aTool.UParameters(aParameters);
+      }
+      else
+      {
+        aTool.VParameters(aParameters);
+      }
+      EXPECT_EQ(aParameters.First(), aFirst);
+      EXPECT_EQ(aParameters.Last(), aLast);
+      for (size_t anIndex = 0; anIndex < aParameters.Size(); ++anIndex)
+      {
+        EXPECT_GE(aParameters.At(anIndex), aFirst);
+        EXPECT_LE(aParameters.At(anIndex), aLast);
+        if (anIndex > 0)
+        {
+          EXPECT_LE(aParameters.At(anIndex - 1), aParameters.At(anIndex));
+        }
+      }
+      if (aLast - aFirst == 10.0)
+      {
+        // The polygonal periodic direction needs each corner at this deflection.
+        for (int anIndex = 1; anIndex < 10; ++anIndex)
+        {
+          const double aKnot = aFirst + anIndex;
+          EXPECT_NE(std::find(aParameters.begin(), aParameters.end(), aKnot), aParameters.end());
+        }
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(Adaptor3d_TopolToolTest, PeriodicSampling_HighDegreeOneUlpRange_StayInsideBounds)
+{
+  for (const bool isPeriodicU : {true, false})
+  {
+    const occ::handle<Geom_BSplineSurface> aGeometry = makePeriodicSamplingSurface(isPeriodicU);
+    aGeometry->IncreaseDegree(isPeriodicU ? 25 : 1, isPeriodicU ? 1 : 25);
+    const double                           aFirst = -20.0;
+    const double                           aLast  = std::nextafter(aFirst, 0.0);
+    const occ::handle<GeomAdaptor_Surface> aSurface =
+      isPeriodicU ? new GeomAdaptor_Surface(aGeometry, aFirst, aLast, 0.0, 10.0)
+                  : new GeomAdaptor_Surface(aGeometry, 0.0, 10.0, aFirst, aLast);
+    Adaptor3d_TopolTool aTool(aSurface);
+    aTool.SamplePnts(Precision::Confusion(), 4, 4);
+    const int aCount = isPeriodicU ? aTool.NbSamplesU() : aTool.NbSamplesV();
+    ASSERT_GE(aCount, 4);
+    NCollection_Array1<double> aParameters(1, aCount);
+    if (isPeriodicU)
+    {
+      aTool.UParameters(aParameters);
+    }
+    else
+    {
+      aTool.VParameters(aParameters);
+    }
+    EXPECT_EQ(aParameters.First(), aFirst);
+    EXPECT_EQ(aParameters.Last(), aLast);
+    for (const double aParameter : aParameters)
+    {
+      EXPECT_GE(aParameter, aFirst);
+      EXPECT_LE(aParameter, aLast);
     }
   }
 }

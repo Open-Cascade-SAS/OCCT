@@ -30,6 +30,7 @@
 #define No_Standard_OutOfRange
 
 #include <ElCLib.hxx>
+
 #include <gp.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
@@ -109,7 +110,6 @@ static inline void normalizeAngle(double& theAngle)
 
 //=======================================================================
 // function : InPeriod
-// purpose  : Value theULast is never returned.
 //          Example of some case (checked on WIN64 platform)
 //          with some surface having period 2*PI = 6.2831853071795862.
 //            Let theUFirst be equal to 6.1645624650899675. Then,
@@ -142,7 +142,13 @@ double ElCLib::InPeriod(const double theU, const double theUFirst, const double 
     return theU;
   }
 
-  return std::max(theUFirst, theU + aPeriod * std::ceil((theUFirst - theU) / aPeriod));
+  double aNbPeriods = std::ceil((theUFirst - theU) / aPeriod);
+  // A positive quotient can underflow to zero, but its ceiling is at least one.
+  if (theU < theUFirst && aNbPeriods < 1.0)
+  {
+    aNbPeriods = 1.0;
+  }
+  return std::max(theUFirst, theU + aPeriod * aNbPeriods);
 }
 
 //=================================================================================================

@@ -23,8 +23,13 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <HLRAlgo_PolyAlgo.hxx>
+#include <HLRBRep_PolyAlgo.hxx>
 
+#include <HLRAlgo_PolyAlgo.hxx>
+#include <HLRAlgo_Projector.hxx>
+#include <HLRAlgo_PolyInternalNode.hxx>
+#include <HLRAlgo_PolyInternalSegment.hxx>
+#include <HLRAlgo_TriangleData.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepLib_MakeEdge.hxx>
@@ -39,7 +44,6 @@
 #include <HLRAlgo_PolyInternalData.hxx>
 #include <HLRAlgo_PolyMask.hxx>
 #include <HLRAlgo_PolyShellData.hxx>
-#include <HLRBRep_PolyAlgo.hxx>
 #include <Poly_Polygon3D.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
@@ -47,9 +51,6 @@
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <Standard_Macro.hxx>
-#include <iostream>
-#include <iomanip>
-#include <fstream>
 #include <Standard_Type.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -60,6 +61,13 @@
 #include <NCollection_List.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <NCollection_IndexedDataMap.hxx>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <iomanip>
+#include <fstream>
 
 IMPLEMENT_STANDARD_RTTIEXT(HLRBRep_PolyAlgo, Standard_Transient)
 
@@ -3058,6 +3066,134 @@ void HLRBRep_PolyAlgo::InsertOnOutLine(
 
 //=================================================================================================
 
+namespace
+{
+//==================================================================================================
+
+void limitNodeMove(const int                                                        theNodeIndex,
+                   double&                                                          theMoveX,
+                   double&                                                          theMoveY,
+                   const HLRAlgo_Projector&                                         theProjector,
+                   const NCollection_Array1<HLRAlgo_TriangleData>&                  theTriangles,
+                   const NCollection_Array1<HLRAlgo_PolyInternalSegment>&           theSegments,
+                   const NCollection_Array1<occ::handle<HLRAlgo_PolyInternalNode>>& theNodes)
+{
+  // Bound a factor in [0, 1] from each incident triangle's linear orientation change.
+  // Keep the original move when no factor corrects the complete fan.
+  double       aLower          = 0.0;
+  double       anUpper         = 1.0;
+  bool         isFullMoveValid = true;
+  const gp_XYZ aMove(theMoveX, theMoveY, 0.0);
+  double       aFactor = 1.0;
+  for (const bool isCheck : std::array<bool, 2>{false, true})
+  {
+    int aSegmentIndex = theNodes.Value(theNodeIndex)->Indices().NdSg;
+    while (aSegmentIndex != 0)
+    {
+      const HLRAlgo_PolyInternalSegment& aSegment = theSegments.Value(aSegmentIndex);
+      for (const int aTriangleIndex : std::array<int, 2>{aSegment.Conex1, aSegment.Conex2})
+      {
+        if (aTriangleIndex == 0)
+        {
+          continue;
+        }
+        const HLRAlgo_TriangleData& aTriangle = theTriangles.Value(aTriangleIndex);
+        if ((aTriangle.Flags & HLRAlgo_PolyMask_FMskSide) != 0)
+        {
+          continue;
+        }
+        gp_XYZ aFirst  = theNodes.Value(aTriangle.Node1)->Data().Point;
+        gp_XYZ aSecond = theNodes.Value(aTriangle.Node2)->Data().Point;
+        gp_XYZ aThird  = theNodes.Value(aTriangle.Node3)->Data().Point;
+        if (isCheck)
+        {
+          gp_XYZ& aMovedPoint = aTriangle.Node1 == theNodeIndex
+                                  ? aFirst
+                                  : (aTriangle.Node2 == theNodeIndex ? aSecond : aThird);
+          aMovedPoint.ChangeCoord(1) += theMoveX * aFactor;
+          aMovedPoint.ChangeCoord(2) += theMoveY * aFactor;
+        }
+        const gp_XYZ aNormal = (aSecond - aFirst) ^ (aThird - aFirst);
+        double       aValue  = aNormal.Z();
+        if (theProjector.Perspective())
+        {
+          // The eye is at (0, 0, focus) in these projector coordinates.
+          aValue = aNormal.Z() * theProjector.Focus() - aNormal.Dot(aFirst);
+        }
+        if ((aTriangle.Flags & HLRAlgo_PolyMask_FMskBack) != 0)
+        {
+          aValue = -aValue;
+        }
+        if (isCheck)
+        {
+          if (!std::isfinite(aValue) || aValue <= 0.0)
+          {
+            return;
+          }
+          continue;
+        }
+        const gp_XYZ aNormalChange =
+          aTriangle.Node1 == theNodeIndex
+            ? (aThird - aSecond) ^ aMove
+            : (aTriangle.Node2 == theNodeIndex ? aMove ^ (aThird - aFirst)
+                                               : (aSecond - aFirst) ^ aMove);
+        double aChange = aNormalChange.Z();
+        if (theProjector.Perspective())
+        {
+          aChange = aNormalChange.Z() * theProjector.Focus() - aNormalChange.Dot(aFirst);
+          if (aTriangle.Node1 == theNodeIndex)
+          {
+            aChange -= aNormal.Dot(aMove);
+          }
+        }
+        if ((aTriangle.Flags & HLRAlgo_PolyMask_FMskBack) != 0)
+        {
+          aChange = -aChange;
+        }
+        if (!std::isfinite(aValue) || !std::isfinite(aChange))
+        {
+          return;
+        }
+        if (aValue <= 0.0 && aChange <= 0.0)
+        {
+          return;
+        }
+        if (aChange > 0.0 && aValue < 0.0)
+        {
+          if (-aValue >= aChange)
+          {
+            return;
+          }
+          aLower = std::max(aLower, -aValue / aChange);
+        }
+        else if (aChange < 0.0 && aValue <= -aChange)
+        {
+          anUpper         = std::min(anUpper, aValue / -aChange);
+          isFullMoveValid = false;
+        }
+      }
+      aSegmentIndex = aSegment.LstSg1 == theNodeIndex ? aSegment.NxtSg1 : aSegment.NxtSg2;
+    }
+    if (!isCheck)
+    {
+      if (isFullMoveValid || anUpper <= aLower)
+      {
+        return;
+      }
+      aFactor = aLower + 0.5 * (anUpper - aLower);
+      if (!(aFactor > aLower && aFactor < anUpper))
+      {
+        return;
+      }
+    }
+  }
+  theMoveX *= aFactor;
+  theMoveY *= aFactor;
+}
+} // namespace
+
+//==================================================================================================
+
 void HLRBRep_PolyAlgo::CheckFrBackTriangles(
   NCollection_List<HLRAlgo_BiPoint>&                         theList,
   NCollection_Array1<occ::handle<HLRAlgo_PolyInternalData>>& thePID)
@@ -3077,7 +3213,9 @@ void HLRBRep_PolyAlgo::CheckFrBackTriangles(
   bool      isModif  = true;
   int       iLoop    = 0;
 
-  while (isModif && iLoop < 4)
+  // The final pass cannot rely on another sweep to repair a new inversion.
+  constexpr int aMaxCorrectionPasses = 4;
+  while (isModif && iLoop < aMaxCorrectionPasses)
   {
     iLoop++;
     isModif             = false;
@@ -3187,6 +3325,10 @@ void HLRBRep_PolyAlgo::CheckFrBackTriangles(
           }
           if (D1 > D2 && D1 > D3)
           {
+            if (iLoop == aMaxCorrectionPasses)
+            {
+              limitNodeMove(tdata->Node1, X1, Y1, myProj, *aTData, *aPISeg, *aPINod);
+            }
             aNod11RValues->Point.ChangeCoord(1) += X1;
             aNod11RValues->Point.ChangeCoord(2) += Y1;
             aNod11Indices->Flag |= NMsk_Move;
@@ -3195,6 +3337,10 @@ void HLRBRep_PolyAlgo::CheckFrBackTriangles(
           }
           else if (D2 > D3 && D2 > D1)
           {
+            if (iLoop == aMaxCorrectionPasses)
+            {
+              limitNodeMove(tdata->Node2, X2, Y2, myProj, *aTData, *aPISeg, *aPINod);
+            }
             aNod12RValues->Point.ChangeCoord(1) += X2;
             aNod12RValues->Point.ChangeCoord(2) += Y2;
             aNod12Indices->Flag |= NMsk_Move;
@@ -3203,6 +3349,10 @@ void HLRBRep_PolyAlgo::CheckFrBackTriangles(
           }
           else if (D3 > D1 && D3 > D2)
           {
+            if (iLoop == aMaxCorrectionPasses)
+            {
+              limitNodeMove(tdata->Node3, X3, Y3, myProj, *aTData, *aPISeg, *aPINod);
+            }
             aNod13RValues->Point.ChangeCoord(1) += X3;
             aNod13RValues->Point.ChangeCoord(2) += Y3;
             aNod13Indices->Flag |= NMsk_Move;

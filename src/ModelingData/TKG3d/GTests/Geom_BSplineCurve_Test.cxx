@@ -13,6 +13,11 @@
 
 #include <BSplCLib.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <Geom_BSplineSurface.hxx>
+#include <NCollection_Array2.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_Vec2d.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Trsf.hxx>
@@ -21,7 +26,6 @@
 #include <GeomAdaptor_Curve.hxx>
 
 #include <gtest/gtest.h>
-
 #include <array>
 #include <cmath>
 #include <initializer_list>
@@ -1125,4 +1129,121 @@ TEST(Geom_BSplineCurveTest, Segment_TwoUlpAndCoincidentBounds_ValidCurve)
       aLast = std::nextafter(aLast, std::numeric_limits<double>::infinity());
     }
   }
+}
+
+//==================================================================================================
+
+TEST_F(Geom_BSplineCurve_Test, PeriodicLocalEvaluationKeepsLastSpan)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles.ChangeAt(0) = gp_Pnt(1, 0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt(0, 1, 0);
+  aPoles.ChangeAt(2) = gp_Pnt(-1, 0, 0);
+  NCollection_Array1<gp_Pnt2d> aPoles2d(1, 3);
+  aPoles2d.ChangeAt(0) = gp_Pnt2d(1, 0);
+  aPoles2d.ChangeAt(1) = gp_Pnt2d(0, 1);
+  aPoles2d.ChangeAt(2) = gp_Pnt2d(-1, 0);
+  NCollection_Array1<double> aWeights(1, 3);
+  aWeights.ChangeAt(0) = 1;
+  aWeights.ChangeAt(1) = 2;
+  aWeights.ChangeAt(2) = 3;
+  NCollection_Array1<double> aKnots(1, 4);
+  NCollection_Array1<int>    aMults(1, 4);
+  aMults.Init(1);
+  for (size_t anIndex = 0; anIndex < aKnots.Size(); ++anIndex)
+  {
+    aKnots.ChangeAt(anIndex) = double(anIndex);
+  }
+  const occ::handle<Geom_BSplineCurve> aCurve =
+    new Geom_BSplineCurve(aPoles, aWeights, aKnots, aMults, 1, true);
+  const occ::handle<Geom2d_BSplineCurve> aCurve2d =
+    new Geom2d_BSplineCurve(aPoles2d, aWeights, aKnots, aMults, 1, true);
+  const double aFirst = aCurve->FirstParameter(), aLast = aCurve->LastParameter();
+  const double aBefore = std::nextafter(aFirst, aFirst - 1.0);
+  gp_Pnt       aReference;
+  gp_Vec       aD1Ref, aD2Ref, aD3Ref;
+  // On the last span, X(u) = (-3 + 4*u) / (3 - 2*u), with u in [0, 1].
+  aCurve->LocalD3(aLast, 3, 4, aReference, aD1Ref, aD2Ref, aD3Ref);
+  EXPECT_NEAR(aReference.X(), 1.0, 1.e-14);
+  EXPECT_NEAR(aReference.Y(), 0.0, 1.e-14);
+  EXPECT_NEAR(aD1Ref.X(), 6.0, 1.e-14);
+  EXPECT_NEAR(aD2Ref.X(), 24.0, 1.e-13);
+  EXPECT_NEAR(aD3Ref.X(), 144.0, 1.e-12);
+  gp_Pnt aPoint;
+  gp_Vec aD1, aD2, aD3;
+  aCurve->LocalD0(aBefore, 3, 4, aPoint);
+  EXPECT_LT(aPoint.Distance(aReference), 1.e-14);
+  aCurve->LocalD1(aBefore, 3, 4, aPoint, aD1);
+  EXPECT_LT(aPoint.Distance(aReference), 1.e-14);
+  EXPECT_LT((aD1 - aD1Ref).Magnitude(), 1.e-14);
+  aCurve->LocalD2(aBefore, 3, 4, aPoint, aD1, aD2);
+  EXPECT_LT((aD2 - aD2Ref).Magnitude(), 1.e-13);
+  aCurve->LocalD3(aBefore, 3, 4, aPoint, aD1, aD2, aD3);
+  EXPECT_LT((aD3 - aD3Ref).Magnitude(), 1.e-12);
+  EXPECT_NEAR(aCurve->LocalDN(aBefore, 3, 4, 4).X(), 1152.0, 1.e-11);
+  GeomAdaptor_Curve anAdaptor(aCurve, aFirst - (aLast - aFirst), aBefore);
+  EXPECT_LT(anAdaptor.EvalD0(aBefore).Distance(aReference), 1.e-14);
+  gp_Pnt2d aPoint2d;
+  gp_Vec2d aD12d, aD22d, aD32d;
+  aCurve2d->LocalD3(aBefore, 3, 4, aPoint2d, aD12d, aD22d, aD32d);
+  EXPECT_NEAR(aPoint2d.X(), 1.0, 1.e-14);
+  EXPECT_NEAR(aD12d.X(), 6.0, 1.e-14);
+  EXPECT_NEAR(aD22d.X(), 24.0, 1.e-13);
+  EXPECT_NEAR(aD32d.X(), 144.0, 1.e-12);
+  EXPECT_NEAR(aCurve2d->LocalDN(aBefore, 3, 4, 4).X(), 1152.0, 1.e-11);
+  aCurve->LocalD1(aFirst, 3, 4, aPoint, aD1);
+  EXPECT_NEAR(aPoint.X(), -11.0 / 7.0, 1.e-14);
+  EXPECT_NEAR(aD1.X(), 6.0 / 49.0, 1.e-14);
+
+  NCollection_Array2<gp_Pnt> aSurfacePoles(1, 3, 1, 2);
+  NCollection_Array2<double> aSurfaceWeights(1, 3, 1, 2);
+  for (size_t anIndex = 0; anIndex < 3; ++anIndex)
+  {
+    for (size_t aV = 0; aV < 2; ++aV)
+    {
+      const gp_Pnt& aPole                   = aPoles.At(anIndex);
+      aSurfacePoles.ChangeAt(anIndex, aV)   = gp_Pnt(aPole.X(), aPole.Y(), double(aV));
+      aSurfaceWeights.ChangeAt(anIndex, aV) = aWeights.At(anIndex);
+    }
+  }
+  NCollection_Array1<double> aVKnots(1, 2);
+  aVKnots.ChangeAt(0) = 0;
+  aVKnots.ChangeAt(1) = 1;
+  NCollection_Array1<int> aVMults(1, 2);
+  aVMults.Init(2);
+  const occ::handle<Geom_BSplineSurface> aSurface = new Geom_BSplineSurface(aSurfacePoles,
+                                                                            aSurfaceWeights,
+                                                                            aKnots,
+                                                                            aVKnots,
+                                                                            aMults,
+                                                                            aVMults,
+                                                                            1,
+                                                                            1,
+                                                                            true,
+                                                                            false);
+  gp_Vec                                 aDU, aDV, aDUU, aDVV, aDUV, aDUUU, aDVVV, aDUUV, aDUVV;
+  aSurface->LocalD3(aBefore,
+                    .5,
+                    3,
+                    4,
+                    1,
+                    2,
+                    aPoint,
+                    aDU,
+                    aDV,
+                    aDUU,
+                    aDVV,
+                    aDUV,
+                    aDUUU,
+                    aDVVV,
+                    aDUUV,
+                    aDUVV);
+  EXPECT_NEAR(aPoint.X(), 1.0, 1.e-14);
+  EXPECT_NEAR(aPoint.Z(), .5, 1.e-14);
+  EXPECT_NEAR(aDU.X(), 6.0, 1.e-14);
+  EXPECT_NEAR(aDUU.X(), 24.0, 1.e-13);
+  EXPECT_NEAR(aDUUU.X(), 144.0, 1.e-12);
+  EXPECT_NEAR(aDV.Z(), 1.0, 1.e-14);
+  EXPECT_NEAR(aDUV.Magnitude(), 0.0, 1.e-14);
+  EXPECT_NEAR(aSurface->LocalDN(aBefore, .5, 3, 4, 1, 2, 4, 0).X(), 1152.0, 1.e-11);
 }

@@ -20,9 +20,9 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
-
 #include <Standard_Real.hxx>
 #include <Standard_Boolean.hxx>
+
 class Geom2d_Curve;
 class Geom_Curve;
 class Geom_Surface;
@@ -135,6 +135,7 @@ public:
   //! parametrization of the initial curve <C>.
   //! It means: proj(C(u)) = PC(u) for each u.
   //! Otherwise, the parametrization may change.
+  //! Returns a null handle if projection is unsupported or approximation fails.
   Standard_EXPORT static occ::handle<Geom_Curve> ProjectOnPlane(
     const occ::handle<Geom_Curve>& Curve,
     const occ::handle<Geom_Plane>& Plane,
@@ -147,7 +148,7 @@ public:
   //! @param[in] theDirection projection direction, not parallel to the plane
   //! @param[in] theKeepParametrization whether to preserve source parameters
   //! @param[in] theTolerance positive approximation tolerance in model units
-  //! @return projected curve, or a null handle if projection is unsupported
+  //! @return projected curve, or a null handle if projection is unsupported or approximation fails
   Standard_EXPORT static occ::handle<Geom_Curve> ProjectOnPlane(
     const occ::handle<Geom_Curve>& theCurve,
     const occ::handle<Geom_Plane>& thePlane,

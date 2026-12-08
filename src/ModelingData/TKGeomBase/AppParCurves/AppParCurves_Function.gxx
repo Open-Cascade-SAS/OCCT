@@ -40,7 +40,8 @@ AppParCurves_Function::AppParCurves_Function(
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
   const math_Vector&                                                     Parameters,
   const int                                                              Deg)
-    : MyMultiLine(SSP),
+    : Done(false),
+      MyMultiLine(SSP),
       MyMultiCurve(Deg + 1),
       myParameters(Parameters.Lower(), Parameters.Upper()),
       ValGrad_F(FirstPoint, LastPoint),
@@ -188,6 +189,7 @@ AppParCurves_Constraint AppParCurves_Function::LastConstraint(
 
 bool AppParCurves_Function::Value(const math_Vector& X, double& F)
 {
+  Done = false;
 
   myParameters = X;
 
@@ -290,11 +292,13 @@ bool AppParCurves_Function::Value(const math_Vector& X, double& F)
     }
     F = FVal;
   }
+  Done = true;
   return true;
 }
 
 void AppParCurves_Function::Perform(const math_Vector& X)
 {
+  Done = false;
   int j;
 
   myParameters = X;
@@ -643,6 +647,7 @@ void AppParCurves_Function::Perform(const math_Vector& X)
       }
     }
   }
+  Done = true;
 }
 
 int AppParCurves_Function::NbVariables() const
@@ -654,6 +659,10 @@ bool AppParCurves_Function::Gradient(const math_Vector& X, math_Vector& G)
 {
 
   Perform(X);
+  if (!Done)
+  {
+    return false;
+  }
   G = ValGrad_F;
 
   return true;
@@ -663,6 +672,10 @@ bool AppParCurves_Function::Values(const math_Vector& X, double& F, math_Vector&
 {
 
   Perform(X);
+  if (!Done)
+  {
+    return false;
+  }
   F = FVal;
   G = ValGrad_F;
   return true;

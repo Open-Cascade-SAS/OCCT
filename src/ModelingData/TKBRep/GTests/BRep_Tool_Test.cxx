@@ -45,7 +45,7 @@
 #include <gp_Vec.hxx>
 
 #include <gtest/gtest.h>
-
+#include <cmath>
 #include <algorithm>
 
 TEST(BRep_Tool_Test, Pnt_FromVertex)
@@ -330,6 +330,19 @@ TEST(BRep_Tool_Test, CurveOnPlane_OffsetApproximationRespectsEdgeTolerance)
         aMaxError = std::max(aMaxError, aPlane->EvalD0(aUV.X(), aUV.Y()).Distance(aPoint));
       }
       EXPECT_LE(aMaxError, BRep_Tool::Tolerance(anEdgeMaker.Edge()));
+
+      const occ::handle<Geom_Plane> aTiltedPlane =
+        new Geom_Plane(gp::Origin(), gp_Dir(0.0, 0.2, 1.0));
+      BRep_Builder aBuilder;
+      TopoDS_Edge  aNarrowEdge;
+      aBuilder.MakeEdge(aNarrowEdge);
+      aBuilder.UpdateEdge(aNarrowEdge, aCurve, Precision::Confusion());
+      aBuilder.Range(aNarrowEdge, std::nextafter(0.5, 0.0), 0.5);
+      occ::handle<Geom2d_Curve> aFailedProjection;
+      ASSERT_NO_THROW(
+        aFailedProjection =
+          BRep_Tool::CurveOnPlane(aNarrowEdge, aTiltedPlane, TopLoc_Location(), aFirst, aLast));
+      EXPECT_TRUE(aFailedProjection.IsNull());
     }
   }
 }

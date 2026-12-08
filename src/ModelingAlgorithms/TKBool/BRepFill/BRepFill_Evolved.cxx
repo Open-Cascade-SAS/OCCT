@@ -23,6 +23,8 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <BRepFill_Evolved.hxx>
+
 #include <Bisector_Bisec.hxx>
 #include <Bisector_BisecAna.hxx>
 #include <Bnd_Box2d.hxx>
@@ -37,7 +39,6 @@
 #include <NCollection_DataMap.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Sequence.hxx>
-#include <BRepFill_Evolved.hxx>
 #include <BRepFill_OffsetAncestors.hxx>
 #include <BRepFill_OffsetWire.hxx>
 #include <BRepFill_Pipe.hxx>
@@ -159,7 +160,7 @@ static void CutEdge(const TopoDS_Edge&              E,
                     const TopoDS_Face&              F,
                     NCollection_List<TopoDS_Shape>& Cuts);
 
-static void CutEdgeProf(
+static bool CutEdgeProf(
   const TopoDS_Edge&                                                        E,
   const occ::handle<Geom_Plane>&                                            Plane,
   const occ::handle<Geom2d_Line>&                                           Line,
@@ -346,6 +347,8 @@ void BRepFill_Evolved::PrivatePerform(const TopoDS_Face&     Spine,
                                       const GeomAbs_JoinType Join,
                                       const bool             Solid)
 {
+  myIsDone = false;
+  myShape.Nullify();
   TopoDS_Shape aLocalShape = Spine.Oriented(TopAbs_FORWARD);
   mySpine                  = TopoDS::Face(aLocalShape);
   //  mySpine    = TopoDS::Face(Spine.Oriented(TopAbs_FORWARD));
@@ -381,6 +384,10 @@ void BRepFill_Evolved::PrivatePerform(const TopoDS_Face&     Spine,
   NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> MapProf, MapSpine;
 
   PrepareProfile(WorkProf, MapProf);
+  if (WorkProf.IsEmpty())
+  {
+    return;
+  }
   PrepareSpine(WorkSpine, MapSpine);
 
   double      Tol     = BRepFill_Confusion();
@@ -1592,7 +1599,12 @@ void BRepFill_Evolved::PrepareProfile(
     const TopoDS_Edge&             E       = TopoDS::Edge(Exp.Current());
 
     // Cut of the edge.
-    CutEdgeProf(E, Plane, Line, Cuts, MapVerRefMoved);
+    if (!CutEdgeProf(E, Plane, Line, Cuts, MapVerRefMoved))
+    {
+      WorkProf.Clear();
+      MapProf.Clear();
+      return;
+    }
 
     EdgeVertices(E, VRef1, VRef2);
 
@@ -3132,7 +3144,7 @@ void SimpleExpression(const Bisector_Bisec& B, occ::handle<Geom2d_Curve>& Bis)
 // purpose  : Projection and Cut of an edge at extrema of distance to axis OZ.
 //=======================================================================
 
-void CutEdgeProf(
+bool CutEdgeProf(
   const TopoDS_Edge&                                                        E,
   const occ::handle<Geom_Plane>&                                            Plane,
   const occ::handle<Geom2d_Line>&                                           Line,
@@ -3155,7 +3167,15 @@ void CutEdgeProf(
   // project it in the plane and return the associated PCurve
   gp_Dir Normal = Plane->Pln().Axis().Direction();
   C             = GeomProjLib::ProjectOnPlane(CT, Plane, Normal, false);
-  C2d           = GeomProjLib::Curve2d(C, Plane);
+  if (C.IsNull())
+  {
+    return false;
+  }
+  C2d = GeomProjLib::Curve2d(C, Plane);
+  if (C2d.IsNull())
+  {
+    return false;
+  }
 
   // Calculate the extrema with the straight line
   NCollection_Sequence<double> Seq;
@@ -3273,6 +3293,7 @@ void CutEdgeProf(
   {
     Cuts.Prepend(EE);
   }
+  return true;
 }
 
 //=======================================================================
