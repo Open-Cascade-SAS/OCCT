@@ -31,6 +31,8 @@
 //: s5 abv 22.04.99 Adding debug printouts in catch {} blocks
 //    abv 05.05.99 S4137: method CopyPCurves moved to ShapeBuild_Edge
 
+#include <ShapeFix_Edge.hxx>
+
 #include <BRep_Builder.hxx>
 #include <BRep_GCurve.hxx>
 #include <BRep_TEdge.hxx>
@@ -53,7 +55,6 @@
 #include <ShapeBuild_Edge.hxx>
 #include <ShapeConstruct_ProjectCurveOnSurface.hxx>
 #include <ShapeExtend.hxx>
-#include <ShapeFix_Edge.hxx>
 #include <ShapeFix_ShapeTolerance.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_Failure.hxx>
@@ -540,7 +541,11 @@ bool ShapeFix_Edge::FixAddPCurve(const TopoDS_Edge&                        edge,
       }
 
       myProjector->Init(sas, preci);
-      myProjector->Perform(c3d, First, Last, c2d, TolFirst, TolLast);
+      if (!myProjector->Perform(c3d, First, Last, c2d, TolFirst, TolLast) || c2d.IsNull())
+      {
+        myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL2);
+        return false;
+      }
       //  stat = 2 : reinterpoler la c3d ?
       if (myProjector->Status(ShapeExtend_DONE4))
       {
@@ -617,6 +622,7 @@ bool ShapeFix_Edge::FixAddPCurve(const TopoDS_Edge&                        edge,
 #endif
     (void)anException;
     myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL2);
+    return false;
   }
   myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_DONE1);
   return true;

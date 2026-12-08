@@ -21,6 +21,8 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <IntTools_EdgeEdge.hxx>
+
 #include <Bnd_Box.hxx>
 #include <BndLib_Add3dCurve.hxx>
 #include <Standard_Integer.hxx>
@@ -35,12 +37,13 @@
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Lin.hxx>
-#include <IntTools_EdgeEdge.hxx>
 #include <IntTools_Range.hxx>
 #include <IntTools_Tools.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+
+#include <algorithm>
 
 static void   BndBuildBox(const BRepAdaptor_Curve& theBAC,
                           const double             aT1,
@@ -747,6 +750,22 @@ void IntTools_EdgeEdge::MergeSolutions(const NCollection_Sequence<IntTools_Range
                       - ((aTi22 - aTi21) + (aTj22 - aTj21)))
                  < dTR2)
                 || (aTj21 > aTi21 && aTj21 < aTi22) || (aTi21 > aTj21 && aTi21 < aTj22);
+      }
+      if (bCond)
+      {
+        // Merge across a parameter gap only when the curves coincide there.
+        const double aGapFirst = std::min(aTi12, aTj12);
+        const double aGapLast  = std::max(aTi11, aTj11);
+        if (aGapFirst < aGapLast)
+        {
+          bCond = CheckCoincidence(aGapFirst,
+                                   aGapLast,
+                                   std::min(aTi21, aTj21),
+                                   std::max(aTi22, aTj22),
+                                   myTol,
+                                   myRes1)
+                  == 0;
+        }
       }
       //
       if (bCond)

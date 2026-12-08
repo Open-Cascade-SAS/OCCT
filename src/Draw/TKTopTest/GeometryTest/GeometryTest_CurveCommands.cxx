@@ -26,6 +26,7 @@
 // 09/06/97 : JPI : suppression des commandes redondantes suite a la creation de GeomliteTest
 
 #include <GeometryTest.hxx>
+
 #include <Draw_Appli.hxx>
 #include <DrawTrSurf.hxx>
 #include <DrawTrSurf_BSplineCurve.hxx>
@@ -35,7 +36,6 @@
 #include <Draw.hxx>
 #include <Draw_Interpretor.hxx>
 #include <Draw_Color.hxx>
-
 #include <GeomAPI.hxx>
 #include <GeomAPI_IntCS.hxx>
 #include <GeomAPI_IntSS.hxx>
@@ -547,6 +547,11 @@ int projonplane(Draw_Interpretor& di, int n, const char** a)
   }
 
   occ::handle<Geom_Curve> Res = GeomProjLib::ProjectOnPlane(C, Pl, D, Param);
+  if (Res.IsNull())
+  {
+    di << "Projection failed\n";
+    return 1;
+  }
 
   DrawTrSurf::Set(a[1], Res);
   return 0;

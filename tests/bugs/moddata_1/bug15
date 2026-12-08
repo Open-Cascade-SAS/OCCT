@@ -14,5 +14,5 @@ vdisplay result
 vsetdispmode result 1
 vfit
 
-checktrinfo result -tri 1317 -nod 756
+checktrinfo result -tri 1347 -nod 771
 checkview -display result -2d -path ${imagedir}/${test_image}.png

@@ -37,6 +37,7 @@
 #include <StdFail_NotDone.hxx>
 #include <Standard_NoSuchObject.hxx>
 #include <math_Recipes.hxx>
+#include <math_Status.hxx>
 
 static int FlatLength(const NCollection_Array1<int>& Mults)
 {
@@ -491,8 +492,12 @@ void AppParCurves_LeastSquare::Init(const MultiLine& SSP, const int FirstPoint, 
   }
 
   int Nincx = resfin - resinit + 1;
-  if (Nincx < 1)
-  { // Impossible d'aller plus loin
+  // Endpoint positions can determine every pole without a linear solve.
+  if (Nincx < 0
+      || (Nincx == 0
+          && (FirstConstraint >= AppParCurves_TangencyPoint
+              || LastConstraint >= AppParCurves_TangencyPoint)))
+  {
     isready = false;
     return;
   }
@@ -589,6 +594,11 @@ void AppParCurves_LeastSquare::Perform(const math_Vector& Parameters)
       done = true;
       return;
     }
+    // Each free pole needs an independent data equation.
+    if (LastP - FirstP + 1 < Nincx)
+    {
+      return;
+    }
     math_IntegerVector Index(1, Nincx);
     SearchIndex(Index);
     math_Matrix mytab(resinit, resfin, 1, B2.ColNumber(), 0.0);
@@ -596,7 +606,10 @@ void AppParCurves_LeastSquare::Perform(const math_Vector& Parameters)
     math_Vector myTABB(1, Nincx, 0.0);
 
     MakeTAA(TheAA, mytab);
-    DACTCL_Decompose(TheAA, Index);
+    if (DACTCL_Decompose(TheAA, Index) != math_Status_OK)
+    {
+      return;
+    }
 
     int kk2;
     for (j = 1; j <= B2.ColNumber(); j++)
@@ -607,7 +620,10 @@ void AppParCurves_LeastSquare::Perform(const math_Vector& Parameters)
         myTABB(kk2) = mytab(i, j);
         kk2++;
       }
-      DACTCL_Solve(TheAA, myTABB, Index);
+      if (DACTCL_Solve(TheAA, myTABB, Index) != math_Status_OK)
+      {
+        return;
+      }
 
       i2 = 1;
       for (k = resinit; k <= resfin; k++)
@@ -626,6 +642,11 @@ void AppParCurves_LeastSquare::Perform(const math_Vector& Parameters)
   int Nincx  = resfin - resinit + 1;
   int deport = 0, Nincx2 = 2 * Nincx;
 
+  if (Nlignes < Ninc)
+  {
+    done = false;
+    return;
+  }
   math_IntegerVector InternalIndex(1, Nincx);
   SearchIndex(InternalIndex);
   math_IntegerVector Index(1, Ninc);
@@ -660,11 +681,13 @@ void AppParCurves_LeastSquare::Perform(const math_Vector& Parameters)
 
   MakeTAA(TheA, myTAB);
 
-  int Error = DACTCL_Decompose(TheA, Index);
-  Error     = DACTCL_Solve(TheA, myTAB, Index);
-
-  if (!Error)
-    done = true;
+  if (DACTCL_Decompose(TheA, Index) != math_Status_OK
+      || DACTCL_Solve(TheA, myTAB, Index) != math_Status_OK)
+  {
+    done = false;
+    return;
+  }
+  done = true;
 
   if (FirstConstraint >= AppParCurves_TangencyPoint && LastConstraint >= AppParCurves_TangencyPoint)
   {
@@ -1020,6 +1043,10 @@ void AppParCurves_LeastSquare::Perform(const math_Vector& Parameters,
   }
 
   int Nincx = resfin - resinit + 1;
+  if (LastP - FirstP + 1 < Nincx)
+  {
+    return;
+  }
 
   math_Matrix        mytab(resinit, resfin, 1, B2.ColNumber(), 0.0);
   math_IntegerVector Index(1, Nincx);
@@ -1029,7 +1056,10 @@ void AppParCurves_LeastSquare::Perform(const math_Vector& Parameters,
 
   math_Vector myTABB(1, Nincx, 0.0);
 
-  DACTCL_Decompose(AA, Index);
+  if (DACTCL_Decompose(AA, Index) != math_Status_OK)
+  {
+    return;
+  }
 
   int kk2;
   for (j = 1; j <= B2.ColNumber(); j++)
@@ -1041,7 +1071,10 @@ void AppParCurves_LeastSquare::Perform(const math_Vector& Parameters,
       kk2++;
     }
 
-    DACTCL_Solve(AA, myTABB, Index);
+    if (DACTCL_Solve(AA, myTABB, Index) != math_Status_OK)
+    {
+      return;
+    }
 
     i2 = 1;
     for (k = resinit; k <= resfin; k++)

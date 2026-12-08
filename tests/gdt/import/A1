@@ -47,9 +47,9 @@ set ref_data {
  0:1:1:1:12 Shape.13
  	 0:1:4:18 Dimension.13.1 ( N "diameter" T 15, V 35, VL 0.20000000000000001, VU 0, P 0 )
  0:1:1:1:13 Shape.14
- 	 0:1:4:19 Dimension.14.1 ( N "diameter" T 15, V 35, VL 0, VU 0.20000000000000001, P 0 )
+ 	 0:1:4:19 Dimension.14.1 ( N "diameter" T 15, V 35, VL -0, VU 0.20000000000000001, P 0 )
  0:1:1:1:14 Shape.15
- 	 0:1:4:19 Dimension.15.1 ( N "diameter" T 15, V 35, VL 0, VU 0.20000000000000001, P 0 )
+ 	 0:1:4:19 Dimension.15.1 ( N "diameter" T 15, V 35, VL -0, VU 0.20000000000000001, P 0 )
  0:1:1:1:15 Shape.16
  	 0:1:4:10 GeomTolerance.16.1 ( N "Position.3" T 10 TV 0, V 0.75 )
  	 	 0:1:4:11 Datum.16.1.1 ( N "Position.3" )

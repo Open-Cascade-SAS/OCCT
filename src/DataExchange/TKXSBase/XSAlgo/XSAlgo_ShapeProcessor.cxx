@@ -461,15 +461,18 @@ bool XSAlgo_ShapeProcessor::CheckPCurve(const TopoDS_Edge& theEdge,
     // pdn trying to recompute pcurve
     TopoDS_Edge anEdgePr = MakeEdgeOnCurve(theEdge);
     anEdgeFixer->FixAddPCurve(anEdgePr, theFace, theIsSeam, thePrecision);
-    anEdgeFixer->FixSameParameter(anEdgePr);
-    const double aTolerancePr = BRep_Tool::Tolerance(anEdgePr);
-    // pdn choose the best pcurve
-    if (aTolerancePr < aTolerance || !aSameRangeFlag)
+    if (anEdgeAnalyzer.HasPCurve(anEdgePr, theFace))
     {
-      aSameRangeFlag     = BRep_Tool::SameRange(anEdgePr);
-      aSameParameterFlag = BRep_Tool::SameParameter(anEdgePr);
-      aTolerance         = aTolerancePr;
-      aTmpEdge           = anEdgePr;
+      anEdgeFixer->FixSameParameter(anEdgePr);
+      const double aTolerancePr = BRep_Tool::Tolerance(anEdgePr);
+      // pdn choose the best pcurve
+      if (aTolerancePr < aTolerance || !aSameRangeFlag)
+      {
+        aSameRangeFlag     = BRep_Tool::SameRange(anEdgePr);
+        aSameParameterFlag = BRep_Tool::SameParameter(anEdgePr);
+        aTolerance         = aTolerancePr;
+        aTmpEdge           = anEdgePr;
+      }
     }
   }
 

@@ -16,7 +16,12 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <gp_Vec.hxx>
 #include <BRepMesh_Delaun.hxx>
+#include <BRepMesh_MeshTool.hxx>
 #include <BRepMesh_CircleTool.hxx>
 #include <BRepMesh_DataStructureOfDelaun.hxx>
 #include <BRepMesh_Edge.hxx>
@@ -34,6 +39,7 @@
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Face.hxx>
+#include <TopoDS_Wire.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Vec2d.hxx>
 #include <gp_XY.hxx>
@@ -272,10 +278,16 @@ TEST(BRepMesh_DelaunTest, MeshPlanarFaceWithHole)
   // Create face with hole
   occ::handle<Geom_Plane> aPlane = new Geom_Plane(gp_Pln(gp::Origin(), gp::DZ()));
   BRepBuilderAPI_MakeFace aFaceMaker(aPlane, anOuterWireMaker.Wire());
-  aFaceMaker.Add(anInnerWireMaker.Wire());
+  TopoDS_Wire             anInnerWire = anInnerWireMaker.Wire();
+  anInnerWire.Reverse();
+  aFaceMaker.Add(anInnerWire);
   ASSERT_TRUE(aFaceMaker.IsDone());
 
   TopoDS_Face aFace = aFaceMaker.Face();
+  ASSERT_TRUE(BRepCheck_Analyzer(aFace).IsValid()) << "The hole fixture must be a valid face";
+  GProp_GProps aProperties;
+  BRepGProp::SurfaceProperties(aFace, aProperties);
+  EXPECT_DOUBLE_EQ(aProperties.Mass(), 96.0);
 
   // Mesh the face
   BRepMesh_IncrementalMesh aMesher(aFace, 0.1);
@@ -287,6 +299,16 @@ TEST(BRepMesh_DelaunTest, MeshPlanarFaceWithHole)
   ASSERT_FALSE(aTri.IsNull()) << "Triangulation should be created";
   EXPECT_GT(aTri->NbTriangles(), 0) << "Should have triangles";
   EXPECT_GT(aTri->NbNodes(), 0) << "Should have nodes";
+  double aMeshArea = 0.0;
+  for (int aTriangleIndex = 1; aTriangleIndex <= aTri->NbTriangles(); ++aTriangleIndex)
+  {
+    int aFirst, aSecond, aThird;
+    aTri->Triangle(aTriangleIndex).Get(aFirst, aSecond, aThird);
+    const gp_Vec aSide1(aTri->Node(aFirst), aTri->Node(aSecond));
+    const gp_Vec aSide2(aTri->Node(aFirst), aTri->Node(aThird));
+    aMeshArea += 0.5 * aSide1.Crossed(aSide2).Magnitude();
+  }
+  EXPECT_DOUBLE_EQ(aMeshArea, 96.0);
 }
 
 TEST(BRepMesh_DelaunTest, MeshBoxAllFaces)
@@ -445,6 +467,211 @@ TEST(BRepMesh_DelaunTest, SharedEdgeAndBoundaryInsertionKeepConstraints)
     if (aCase == 3)
     {
       EXPECT_EQ(aStructure->GetLink(aDiagonal).Movability(), BRepMesh_Fixed);
+    }
+  }
+}
+
+TEST(BRepMesh_DelaunTest, RefinementKeepsInteriorTrianglesConnected)
+{
+  // A thin boundary has two short links near a collapsed surface corner.
+  const gp_XY aBoundary[] = {
+    gp_XY(0.00011603945963910254, 7.4459281200360227e-10),
+    gp_XY(0.00011610092561745737, 0.0013107976537128578),
+    gp_XY(0.0001161009256176277, 0.0026215946304276976),
+    gp_XY(0.00011610092561779803, 0.0039323916071425311),
+    gp_XY(0.00011604404777249415, 0.0039323917981815377),
+    gp_XY(7.7346048423520389e-05, 0.003932391583443909),
+    gp_XY(3.8648049074546611e-05, 0.0039323913687062785),
+    gp_XY(-4.9950274427108742e-08, 0.003932391153968649),
+    gp_XY(7.093464773956141e-16, 0.0039323911649561168),
+    gp_XY(6.4681730111021397e-16, 0.0026215941096856166),
+    gp_XY(5.8428812482481373e-16, 0.0013107970544151163),
+    gp_XY(-8.3872698953028624e-09, 0),
+    gp_XY(7.7356844002769931e-05, 4.963952079929841e-10),
+    gp_XY(3.8674228366437349e-05, 2.4819760401061817e-10),
+  };
+  const int aLinks[][2] = {
+    {1, 2},
+    {2, 3},
+    {3, 4},
+    {4, 5},
+    {5, 6},
+    {6, 7},
+    {7, 8},
+    {8, 9},
+    {9, 10},
+    {10, 11},
+    {11, 12},
+    {13, 1},
+    {14, 13},
+    {12, 14},
+  };
+  const gp_XY aRefinement[] = {
+    gp_XY(1.935015426951919e-05, 0.00036942942439047318),
+    gp_XY(1.935015426951919e-05, 0.00036942942439047318),
+    gp_XY(3.8700308539038379e-05, 0.00036942942439047318),
+    gp_XY(3.8700308539038379e-05, 0.00036942942439047318),
+    gp_XY(5.8050462808557579e-05, 0.00036942942439047318),
+    gp_XY(5.8050462808557579e-05, 0.00036942942439047318),
+    gp_XY(7.7400617078076758e-05, 0.00036942942439047318),
+    gp_XY(7.7400617078076758e-05, 0.00036942942439047318),
+    gp_XY(9.6750771347595951e-05, 0.00036942942439047318),
+    gp_XY(9.6750771347595951e-05, 0.00036942942439047318),
+    gp_XY(5.805046280905209e-05, 0.0019661958816992371),
+    gp_XY(3.8673024212083605e-05, 0.0032769928465647626),
+    gp_XY(2.9025231404570934e-05, 0.00084011323940279465),
+    gp_XY(8.7075694213007476e-05, 0.00084011353905166547),
+    gp_XY(4.3537847106795883e-05, 0.001075455296733391),
+    gp_XY(2.9025231404849459e-05, 0.0022938949956924268),
+    gp_XY(2.9025231404818194e-05, 0.0016384964680571767),
+    gp_XY(8.7075694213339892e-05, 0.0022938952560634675),
+    gp_XY(8.7075694213254741e-05, 0.0016384967677060473),
+    gp_XY(7.7386974914855653e-05, 0.0029492937384962303),
+    gp_XY(7.7386974914940817e-05, 0.003604692226853647),
+    gp_XY(7.7358535992288883e-05, 0.0036046923223731504),
+  };
+  const int aBatchSizes[] = {10, 4, 8};
+  for (const int aRotation : {0, 3, 7, 13})
+  {
+    for (const bool isReverseOrder : {false, true})
+    {
+      for (const double aScale : {1.0, 1000.0})
+      {
+        SCOPED_TRACE(aRotation);
+        SCOPED_TRACE(isReverseOrder);
+        SCOPED_TRACE(aScale);
+        const occ::handle<BRepMesh_DataStructureOfDelaun> aStructure =
+          new BRepMesh_DataStructureOfDelaun(new NCollection_IncAllocator);
+        constexpr double aTolU = 1.1610092561711517e-09;
+        constexpr double aTolV = 2.9645388397966251e-08;
+        aStructure->Data()->SetCellSize(14.0 * aTolU * aScale, 14.0 * aTolV * aScale);
+        aStructure->Data()->SetTolerance(aTolU * aScale, aTolV * aScale);
+        IMeshData::VectorOfInteger aVertices;
+        for (const gp_XY& aPoint : aBoundary)
+        {
+          aVertices.Append(aStructure->AddNode(
+            BRepMesh_Vertex(aPoint * aScale, aVertices.Length(), BRepMesh_Frontier)));
+        }
+        for (int i = 0; i < 14; ++i)
+        {
+          const int aLinkIndex =
+            isReverseOrder ? 13 - ((i + aRotation) % 14) : (i + aRotation) % 14;
+          aStructure->AddLink(
+            BRepMesh_Edge(aLinks[aLinkIndex][0], aLinks[aLinkIndex][1], BRepMesh_Frontier));
+        }
+        BRepMesh_Delaun   aMesher(aStructure, aVertices, 2, 3);
+        BRepMesh_MeshTool aCleaner(aStructure);
+        aCleaner.EraseFreeLinks();
+        size_t                     anOffset          = 0;
+        int                        aSourcePointCount = aVertices.Length();
+        IMeshData::VectorOfInteger aBatch;
+        for (const int aBatchSize : aBatchSizes)
+        {
+          aBatch.Clear(false);
+          for (int i = 0; i < aBatchSize; ++i)
+          {
+            const int aNodeIndex = aStructure->AddNode(
+              BRepMesh_Vertex(aRefinement[anOffset++] * aScale, aSourcePointCount, BRepMesh_Free));
+            aBatch.Append(aNodeIndex);
+            if (aNodeIndex > aSourcePointCount)
+            {
+              ++aSourcePointCount;
+            }
+          }
+          ASSERT_NO_THROW(aMesher.AddVertices(aBatch));
+        }
+        EXPECT_FALSE(aStructure->ElementsOfDomain().IsEmpty());
+        for (IMeshData::MapOfInteger::Iterator anIt(aStructure->LinksOfDomain()); anIt.More();
+             anIt.Next())
+        {
+          const BRepMesh_Edge& aLink = aStructure->GetLink(anIt.Key());
+          const bool           isBoundaryReplacement =
+            aStructure->GetNode(aLink.FirstNode()).Movability() == BRepMesh_Frontier
+            && aStructure->GetNode(aLink.LastNode()).Movability() == BRepMesh_Frontier;
+          if (aLink.Movability() == BRepMesh_Free && !isBoundaryReplacement)
+          {
+            EXPECT_EQ(aStructure->ElementsConnectedTo(anIt.Key()).Extent(), 2)
+              << "Free edge " << anIt.Key();
+          }
+        }
+        for (IMeshData::MapOfInteger::Iterator anIt(aStructure->ElementsOfDomain()); anIt.More();
+             anIt.Next())
+        {
+          const BRepMesh_Triangle& aTriangle     = aStructure->GetElement(anIt.Key());
+          int                      aStartNode    = 0;
+          int                      aPreviousNode = 0;
+          for (int i = 0; i < 3; ++i)
+          {
+            const BRepMesh_Edge& aLink = aStructure->GetLink(aTriangle.myEdges[i]);
+            EXPECT_NE(aLink.Movability(), BRepMesh_Deleted);
+            const int aFirst = aTriangle.myOrientations[i] ? aLink.FirstNode() : aLink.LastNode();
+            const int aLast  = aTriangle.myOrientations[i] ? aLink.LastNode() : aLink.FirstNode();
+            if (i == 0)
+            {
+              aStartNode = aFirst;
+            }
+            else
+            {
+              EXPECT_EQ(aFirst, aPreviousNode);
+            }
+            aPreviousNode = aLast;
+            EXPECT_LE(aStructure->ElementsConnectedTo(aTriangle.myEdges[i]).Extent(), 2);
+          }
+          EXPECT_EQ(aPreviousNode, aStartNode);
+        }
+      }
+    }
+  }
+}
+
+TEST(BRepMesh_DelaunTest, AdjacentCollinearFrontiersKeepTheirVertices)
+{
+  for (const double anOffset : {-1.e-11, 0.0, 1.e-11})
+  {
+    for (const bool isReverseOrder : {false, true})
+    {
+      SCOPED_TRACE(anOffset);
+      SCOPED_TRACE(isReverseOrder);
+      const occ::handle<BRepMesh_DataStructureOfDelaun> aStructure =
+        new BRepMesh_DataStructureOfDelaun(new NCollection_IncAllocator);
+      aStructure->Data()->SetCellSize(14.0 * Precision::PConfusion());
+      aStructure->Data()->SetTolerance(Precision::PConfusion());
+      const gp_XY                aPoints[5] = {gp_XY(0, 0),
+                                               gp_XY(5.e-5, anOffset),
+                                               gp_XY(1.e-4, 0),
+                                               gp_XY(1.e-4, 1.e-4),
+                                               gp_XY(0, 1.e-4)};
+      IMeshData::VectorOfInteger aVertices;
+      for (const gp_XY& aPoint : aPoints)
+      {
+        aVertices.Append(
+          aStructure->AddNode(BRepMesh_Vertex(aPoint.X(), aPoint.Y(), BRepMesh_Frontier)));
+      }
+      for (int i = 0; i < 5; ++i)
+      {
+        const int anIndex = isReverseOrder ? 4 - i : i;
+        aStructure->AddLink(BRepMesh_Edge(anIndex + 1, (anIndex + 1) % 5 + 1, BRepMesh_Frontier));
+      }
+      BRepMesh_Delaun   aMesher(aStructure, aVertices, 2, 2);
+      BRepMesh_MeshTool aCleaner(aStructure);
+      aCleaner.EraseFreeLinks();
+      EXPECT_FALSE(aStructure->ElementsOfDomain().IsEmpty());
+      int aLiveNodes = 0;
+      for (int aNodeIndex = 1; aNodeIndex <= aStructure->NbNodes(); ++aNodeIndex)
+      {
+        if (aStructure->GetNode(aNodeIndex).Movability() != BRepMesh_Deleted)
+        {
+          ++aLiveNodes;
+        }
+      }
+      EXPECT_EQ(aLiveNodes, 5);
+      for (int i = 0; i < 5; ++i)
+      {
+        const int anIndex =
+          aStructure->IndexOf(BRepMesh_Edge(i + 1, (i + 1) % 5 + 1, BRepMesh_Frontier));
+        ASSERT_NE(anIndex, 0);
+        EXPECT_EQ(aStructure->ElementsConnectedTo(anIndex).Extent(), 1);
+      }
     }
   }
 }

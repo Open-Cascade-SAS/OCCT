@@ -28,9 +28,35 @@
 #include <TopoDS_Vertex.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
+#include <BRepMesh_BaseMeshAlgo.hxx>
+#include <BRepMesh_Edge.hxx>
+#include <BRepMesh_Triangle.hxx>
+#include <Standard_Failure.hxx>
+#include <TopoDS_Edge.hxx>
+#include <BRepMesh_ModelPostProcessor.hxx>
+#include <BRepMesh_DataStructureOfDelaun.hxx>
+#include <BRepMeshData_Model.hxx>
+#include <BRepMeshData_Curve.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <Geom_Plane.hxx>
+#include <Geom2d_BezierCurve.hxx>
+#include <IMeshData_Face.hxx>
+#include <IMeshData_Wire.hxx>
+#include <IMeshData_Edge.hxx>
+#include <IMeshData_PCurve.hxx>
+#include <IMeshData_Curve.hxx>
+#include <IMeshData_Status.hxx>
+#include <Message_ProgressRange.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp.hxx>
+#include <NCollection_Array1.hxx>
+#include <NCollection_IncAllocator.hxx>
+#include <Poly_Connect.hxx>
+#include <Poly_PolygonOnTriangulation.hxx>
+#include <TopoDS_Wire.hxx>
 
 #include <gtest/gtest.h>
-
 #include <cmath>
 
 namespace
@@ -274,4 +300,364 @@ TEST(BRepMesh_BaseMeshAlgoTest, InternalVerticesModeDisabled)
   // For a simple planar face, the mesh might have very few nodes
   // This test mainly ensures the mesh is still valid when mode is disabled
   EXPECT_TRUE(aClosestIdx > 0) << "Mesh should have nodes";
+}
+
+namespace
+{
+enum class BRepMesh_BoundaryOutputCase
+{
+  CollapsedFirstEndpoint,
+  CollapsedLastEndpoint,
+  BothEndpointsUsed,
+  AmbiguousRepresentatives,
+  MissingOrdinaryNode,
+  ThrowsFailure
+};
+
+struct BRepMesh_BoundaryOutputFixture
+{
+  occ::handle<NCollection_IncAllocator> Allocator;  //!< Outlives discrete curves allocated from it.
+  occ::handle<BRepMeshData_Model>       Model;      //!< Owns discrete faces and edges.
+  IMeshData::IFaceHandle                Face;       //!< Discrete test face.
+  IMeshData::IEdgeHandle                CornerEdge; //!< Declared degenerate boundary edge.
+};
+
+class BRepMesh_BoundaryOutputTestAlgo : public BRepMesh_BaseMeshAlgo
+{
+public:
+  explicit BRepMesh_BoundaryOutputTestAlgo(const BRepMesh_BoundaryOutputCase theCase);
+
+protected:
+  bool initDataStructure() override;
+  void generateMesh(const Message_ProgressRange& theRange) override;
+
+private:
+  BRepMesh_BoundaryOutputCase myCase; //!< Requested boundary configuration.
+};
+
+BRepMesh_BoundaryOutputFixture makeBoundaryFixture(const bool theSameVertex,
+                                                   const bool theAmbiguousChart = false);
+
+//==================================================================================================
+BRepMesh_BoundaryOutputTestAlgo::BRepMesh_BoundaryOutputTestAlgo(
+  const BRepMesh_BoundaryOutputCase theCase)
+    : myCase(theCase)
+{
+}
+
+//==================================================================================================
+bool BRepMesh_BoundaryOutputTestAlgo::initDataStructure()
+{
+  getStructure()->Data()->SetCellSize(14.0 * Precision::PConfusion());
+  getStructure()->Data()->SetTolerance(Precision::PConfusion());
+  return BRepMesh_BaseMeshAlgo::initDataStructure();
+}
+
+//==================================================================================================
+void BRepMesh_BoundaryOutputTestAlgo::generateMesh(const Message_ProgressRange&)
+{
+  if (myCase == BRepMesh_BoundaryOutputCase::ThrowsFailure)
+  {
+    throw Standard_Failure("Test mesh generation failure");
+  }
+  const auto addTriangle = [this](const int theFirst, const int theSecond, const int theThird) {
+    const int aNodes[3] = {theFirst, theSecond, theThird};
+    int       aLinks[3];
+    bool      anOrientations[3];
+    for (int aSideIndex = 0; aSideIndex < 3; ++aSideIndex)
+    {
+      const int anIndex = getStructure()->AddLink(
+        BRepMesh_Edge(aNodes[aSideIndex], aNodes[(aSideIndex + 1) % 3], BRepMesh_Free));
+      aLinks[aSideIndex]         = std::abs(anIndex);
+      anOrientations[aSideIndex] = anIndex > 0;
+    }
+    getStructure()->AddElement(BRepMesh_Triangle(aLinks, anOrientations, BRepMesh_Free));
+  };
+  if (myCase != BRepMesh_BoundaryOutputCase::MissingOrdinaryNode)
+  {
+    addTriangle(1, 2, 3);
+  }
+  addTriangle(1,
+              3,
+              myCase == BRepMesh_BoundaryOutputCase::CollapsedFirstEndpoint
+                  || myCase == BRepMesh_BoundaryOutputCase::AmbiguousRepresentatives
+                ? 5
+                : 4);
+  if (myCase == BRepMesh_BoundaryOutputCase::BothEndpointsUsed
+      || myCase == BRepMesh_BoundaryOutputCase::MissingOrdinaryNode)
+  {
+    addTriangle(1, 4, 5);
+  }
+  if (myCase == BRepMesh_BoundaryOutputCase::AmbiguousRepresentatives)
+  {
+    addTriangle(1, 5, 6);
+  }
+}
+
+//==================================================================================================
+BRepMesh_BoundaryOutputFixture makeBoundaryFixture(const bool theSameVertex,
+                                                   const bool theAmbiguousChart)
+{
+  BRepMesh_BoundaryOutputFixture aResult;
+  aResult.Allocator            = new NCollection_IncAllocator;
+  const gp_Pnt   aPoints[5]    = {gp_Pnt(0, 0, 0),
+                                  gp_Pnt(1, 0, 0),
+                                  gp_Pnt(1, 1, 0),
+                                  gp_Pnt(0, 1, 0),
+                                  gp_Pnt(0, 1, 0)};
+  const double   aCornerOffset = 0.5 * Precision::Confusion();
+  const gp_Pnt2d aUV[5]        = {gp_Pnt2d(0, 0),
+                                  gp_Pnt2d(1, 0),
+                                  gp_Pnt2d(1, 1),
+                                  gp_Pnt2d(0, 1),
+                                  gp_Pnt2d(-aCornerOffset, 1)};
+  BRep_Builder   aBuilder;
+  TopoDS_Vertex  aVertices[5];
+  for (int aVertexIndex = 0; aVertexIndex < 5; ++aVertexIndex)
+  {
+    aBuilder.MakeVertex(aVertices[aVertexIndex], aPoints[aVertexIndex], Precision::Confusion());
+  }
+  if (theSameVertex)
+  {
+    aVertices[4] = aVertices[3];
+  }
+  TopoDS_Face aFace;
+  aBuilder.MakeFace(aFace, new Geom_Plane(gp_Pln(gp::XOY())), Precision::Confusion());
+  TopoDS_Wire aWire;
+  aBuilder.MakeWire(aWire);
+  TopoDS_Edge                  anEdges[5];
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 2);
+  for (int anEdgeIndex = 0; anEdgeIndex < 5; ++anEdgeIndex)
+  {
+    const int aNext = (anEdgeIndex + 1) % 5;
+    if (anEdgeIndex == 3)
+    {
+      aBuilder.MakeEdge(anEdges[anEdgeIndex]);
+      aBuilder.Degenerated(anEdges[anEdgeIndex], true);
+      TopoDS_Vertex aStart = aVertices[anEdgeIndex];
+      TopoDS_Vertex anEnd  = aVertices[aNext];
+      aStart.Orientation(TopAbs_FORWARD);
+      anEnd.Orientation(TopAbs_REVERSED);
+      aBuilder.Add(anEdges[anEdgeIndex], aStart);
+      aBuilder.Add(anEdges[anEdgeIndex], anEnd);
+      aBuilder.Range(anEdges[anEdgeIndex], 0.0, 1.0);
+    }
+    else
+    {
+      BRepBuilderAPI_MakeEdge aMaker(aVertices[anEdgeIndex], aVertices[aNext]);
+      if (!aMaker.IsDone())
+      {
+        ADD_FAILURE() << "Cannot build test edge " << anEdgeIndex;
+        return aResult;
+      }
+      anEdges[anEdgeIndex] = aMaker.Edge();
+    }
+    aPoles(1) = aUV[anEdgeIndex];
+    aPoles(2) = aUV[aNext];
+    aBuilder.UpdateEdge(anEdges[anEdgeIndex],
+                        new Geom2d_BezierCurve(aPoles),
+                        aFace,
+                        Precision::Confusion());
+    aBuilder.Range(anEdges[anEdgeIndex], aFace, 0.0, 1.0);
+    aBuilder.Add(aWire, anEdges[anEdgeIndex]);
+  }
+  aWire.Closed(true);
+  aBuilder.Add(aFace, aWire);
+  aResult.Model = new BRepMeshData_Model(aFace);
+  aResult.Face  = aResult.Model->AddFace(aFace);
+  aResult.Face->SetDeflection(1.e-3);
+  const IMeshData::IWireHandle& aDWire = aResult.Face->AddWire(aWire, 5);
+  for (int anEdgeIndex = 0; anEdgeIndex < 5; ++anEdgeIndex)
+  {
+    const int                     aNext  = (anEdgeIndex + 1) % 5;
+    const IMeshData::IEdgeHandle& anEdge = aResult.Model->AddEdge(anEdges[anEdgeIndex]);
+    anEdge->SetCurve(new (aResult.Allocator) BRepMeshData_Curve(aResult.Allocator));
+    anEdge->GetCurve()->AddPoint(aPoints[anEdgeIndex], 0.0);
+    anEdge->GetCurve()->AddPoint(aPoints[aNext], 1.0);
+    anEdge->SetDeflection(1.e-3);
+    const IMeshData::IPCurveHandle& aPCurve = anEdge->AddPCurve(aResult.Face.get(), TopAbs_FORWARD);
+    aPCurve->AddPoint(aUV[anEdgeIndex], 0.0);
+    aPCurve->AddPoint(aUV[aNext], 1.0);
+    aDWire->AddEdge(anEdge.get(), TopAbs_FORWARD);
+    if (anEdgeIndex == 3)
+    {
+      aResult.CornerEdge = anEdge;
+      if (theAmbiguousChart)
+      {
+        const IMeshData::IPCurveHandle& anOtherPCurve =
+          anEdge->AddPCurve(aResult.Face.get(), TopAbs_REVERSED);
+        anOtherPCurve->AddPoint(aUV[anEdgeIndex], 0.0);
+        anOtherPCurve->AddPoint(gp_Pnt2d(aCornerOffset, 1.0), 1.0);
+      }
+    }
+  }
+  return aResult;
+}
+} // namespace
+
+TEST(BRepMesh_BaseMeshAlgoTest, CollapsedDegenerateEndpointRemapsEdgePolygons)
+{
+  for (const BRepMesh_BoundaryOutputCase aCase :
+       {BRepMesh_BoundaryOutputCase::CollapsedFirstEndpoint,
+        BRepMesh_BoundaryOutputCase::CollapsedLastEndpoint})
+  {
+    SCOPED_TRACE(static_cast<int>(aCase));
+    const BRepMesh_BoundaryOutputFixture aFixture = makeBoundaryFixture(true);
+    ASSERT_FALSE(aFixture.Face.IsNull());
+    EXPECT_TRUE(BRepCheck_Analyzer(aFixture.Face->GetFace()).IsValid());
+    BRepMesh_BoundaryOutputTestAlgo anAlgo(aCase);
+    IMeshTools_Parameters           aParameters;
+    aParameters.Deflection = 1.e-3;
+    anAlgo.Perform(aFixture.Face, aParameters);
+    ASSERT_FALSE(aFixture.Face->IsSet(IMeshData_Failure));
+    TopLoc_Location                        aLocation;
+    const occ::handle<Poly_Triangulation>& aMesh =
+      BRep_Tool::Triangulation(aFixture.Face->GetFace(), aLocation);
+    ASSERT_FALSE(aMesh.IsNull());
+    EXPECT_EQ(aMesh->NbNodes(), 4);
+    EXPECT_EQ(aMesh->NbTriangles(), 2);
+    for (int aTriangleIndex = 1; aTriangleIndex <= aMesh->NbTriangles(); ++aTriangleIndex)
+    {
+      int aFirst, aSecond, aThird;
+      aMesh->Triangle(aTriangleIndex).Get(aFirst, aSecond, aThird);
+      for (const int aNodeIndex : {aFirst, aSecond, aThird})
+      {
+        ASSERT_GE(aNodeIndex, 1);
+        ASSERT_LE(aNodeIndex, aMesh->NbNodes());
+      }
+    }
+    EXPECT_DOUBLE_EQ(aMesh->UVNode(4).X(),
+                     aCase == BRepMesh_BoundaryOutputCase::CollapsedFirstEndpoint
+                       ? -0.5 * Precision::Confusion()
+                       : 0.0);
+    EXPECT_DOUBLE_EQ(aMesh->UVNode(4).Y(), 1.0);
+    BRepMesh_ModelPostProcessor aPostProcessor;
+    ASSERT_TRUE(aPostProcessor.Perform(aFixture.Model, aParameters, Message_ProgressRange()));
+    const occ::handle<Poly_PolygonOnTriangulation> aPolygon =
+      BRep_Tool::PolygonOnTriangulation(aFixture.CornerEdge->GetEdge(), aMesh, aLocation);
+    ASSERT_FALSE(aPolygon.IsNull());
+    EXPECT_EQ(aPolygon->Node(1), aPolygon->Node(2));
+    EXPECT_EQ(aPolygon->Node(1), 4);
+    for (int i = 0; i < aFixture.Model->EdgesNb(); ++i)
+    {
+      const IMeshData::IEdgeHandle&                  anEdge = aFixture.Model->GetEdge(i);
+      const occ::handle<Poly_PolygonOnTriangulation> anEdgePolygon =
+        BRep_Tool::PolygonOnTriangulation(anEdge->GetEdge(), aMesh, aLocation);
+      ASSERT_FALSE(anEdgePolygon.IsNull());
+      for (int j = 1; j <= anEdgePolygon->NbNodes(); ++j)
+      {
+        EXPECT_GE(anEdgePolygon->Node(j), 1);
+        EXPECT_LE(anEdgePolygon->Node(j), aMesh->NbNodes());
+        EXPECT_EQ(anEdgePolygon->Node(j), anEdge->GetPCurve(0)->GetIndex(j - 1));
+      }
+    }
+  }
+}
+
+TEST(BRepMesh_BaseMeshAlgoTest, UsedDegenerateEndpointsKeepTheirIndices)
+{
+  const BRepMesh_BoundaryOutputFixture aFixture = makeBoundaryFixture(true);
+  ASSERT_FALSE(aFixture.Face.IsNull());
+  BRepMesh_BoundaryOutputTestAlgo anAlgo(BRepMesh_BoundaryOutputCase::BothEndpointsUsed);
+  anAlgo.Perform(aFixture.Face, IMeshTools_Parameters());
+  ASSERT_FALSE(aFixture.Face->IsSet(IMeshData_Failure));
+  TopLoc_Location                        aLocation;
+  const occ::handle<Poly_Triangulation>& aMesh =
+    BRep_Tool::Triangulation(aFixture.Face->GetFace(), aLocation);
+  ASSERT_FALSE(aMesh.IsNull());
+  EXPECT_EQ(aMesh->NbNodes(), 5);
+  EXPECT_EQ(aFixture.CornerEdge->GetPCurve(0)->GetIndex(0), 4);
+  EXPECT_EQ(aFixture.CornerEdge->GetPCurve(0)->GetIndex(1), 5);
+}
+
+TEST(BRepMesh_BaseMeshAlgoTest, SkippedWireKeepsUnregisteredPCurveIndices)
+{
+  const BRepMesh_BoundaryOutputFixture aFixture = makeBoundaryFixture(true);
+  ASSERT_FALSE(aFixture.Face.IsNull());
+  BRep_Builder aBuilder;
+  TopoDS_Wire  aWire;
+  aBuilder.MakeWire(aWire);
+  const IMeshData::IWireHandle& aSkippedWire = aFixture.Face->AddWire(aWire, 1);
+  aSkippedWire->SetStatus(IMeshData_SelfIntersectingWire);
+  TopoDS_Edge anEdge;
+  aBuilder.MakeEdge(anEdge);
+  aBuilder.Degenerated(anEdge, true);
+  TopoDS_Vertex aVertex;
+  aBuilder.MakeVertex(aVertex, gp_Pnt(0, 1, 0), Precision::Confusion());
+  aVertex.Orientation(TopAbs_FORWARD);
+  aBuilder.Add(anEdge, aVertex);
+  aVertex.Orientation(TopAbs_REVERSED);
+  aBuilder.Add(anEdge, aVertex);
+  const IMeshData::IEdgeHandle&   aSkippedEdge = aFixture.Model->AddEdge(anEdge);
+  const IMeshData::IPCurveHandle& aPCurve =
+    aSkippedEdge->AddPCurve(aFixture.Face.get(), TopAbs_FORWARD);
+  aPCurve->AddPoint(gp_Pnt2d(0, 1), 0.0);
+  aPCurve->AddPoint(gp_Pnt2d(0, 1), 1.0);
+  aPCurve->GetIndex(0) = -17;
+  aPCurve->GetIndex(1) = -23;
+  aSkippedWire->AddEdge(aSkippedEdge.get(), TopAbs_FORWARD);
+  BRepMesh_BoundaryOutputTestAlgo anAlgo(BRepMesh_BoundaryOutputCase::CollapsedLastEndpoint);
+  anAlgo.Perform(aFixture.Face, IMeshTools_Parameters());
+  ASSERT_FALSE(aFixture.Face->IsSet(IMeshData_Failure));
+  TopLoc_Location                        aLocation;
+  const occ::handle<Poly_Triangulation>& aMesh =
+    BRep_Tool::Triangulation(aFixture.Face->GetFace(), aLocation);
+  ASSERT_FALSE(aMesh.IsNull());
+  EXPECT_EQ(aMesh->NbNodes(), 4);
+  EXPECT_EQ(aFixture.CornerEdge->GetPCurve(0)->GetIndex(0), 4);
+  EXPECT_EQ(aFixture.CornerEdge->GetPCurve(0)->GetIndex(1), 4);
+  EXPECT_EQ(aPCurve->GetIndex(0), -17);
+  EXPECT_EQ(aPCurve->GetIndex(1), -23);
+}
+
+TEST(BRepMesh_BaseMeshAlgoTest, CoincidentDistinctVerticesDoNotAlias)
+{
+  const BRepMesh_BoundaryOutputFixture aFixture = makeBoundaryFixture(false);
+  ASSERT_FALSE(aFixture.Face.IsNull());
+  BRepMesh_BoundaryOutputTestAlgo anAlgo(BRepMesh_BoundaryOutputCase::CollapsedLastEndpoint);
+  anAlgo.Perform(aFixture.Face, IMeshTools_Parameters());
+  ASSERT_FALSE(aFixture.Face->IsSet(IMeshData_Failure));
+  TopLoc_Location                        aLocation;
+  const occ::handle<Poly_Triangulation>& aMesh =
+    BRep_Tool::Triangulation(aFixture.Face->GetFace(), aLocation);
+  ASSERT_FALSE(aMesh.IsNull());
+  EXPECT_EQ(aMesh->NbNodes(), 5);
+  Poly_Connect aConnectivity(aMesh);
+  EXPECT_EQ(aConnectivity.Triangle(5), 0);
+}
+
+TEST(BRepMesh_BaseMeshAlgoTest, MissingOrdinaryBoundaryNodeIsNotAliased)
+{
+  const BRepMesh_BoundaryOutputFixture aFixture = makeBoundaryFixture(true);
+  ASSERT_FALSE(aFixture.Face.IsNull());
+  BRepMesh_BoundaryOutputTestAlgo anAlgo(BRepMesh_BoundaryOutputCase::MissingOrdinaryNode);
+  anAlgo.Perform(aFixture.Face, IMeshTools_Parameters());
+  ASSERT_FALSE(aFixture.Face->IsSet(IMeshData_Failure));
+  TopLoc_Location                        aLocation;
+  const occ::handle<Poly_Triangulation>& aMesh =
+    BRep_Tool::Triangulation(aFixture.Face->GetFace(), aLocation);
+  ASSERT_FALSE(aMesh.IsNull());
+  EXPECT_EQ(aMesh->NbNodes(), 5);
+  Poly_Connect aConnectivity(aMesh);
+  EXPECT_EQ(aConnectivity.Triangle(2), 0);
+}
+
+TEST(BRepMesh_BaseMeshAlgoTest, GenerationExceptionIsFailure)
+{
+  const BRepMesh_BoundaryOutputFixture aFixture = makeBoundaryFixture(true);
+  ASSERT_FALSE(aFixture.Face.IsNull());
+  BRepMesh_BoundaryOutputTestAlgo anAlgo(BRepMesh_BoundaryOutputCase::ThrowsFailure);
+  anAlgo.Perform(aFixture.Face, IMeshTools_Parameters());
+  EXPECT_TRUE(aFixture.Face->IsSet(IMeshData_Failure));
+}
+
+TEST(BRepMesh_BaseMeshAlgoTest, ConflictingDegenerateAliasesAreFailure)
+{
+  const BRepMesh_BoundaryOutputFixture aFixture = makeBoundaryFixture(true, true);
+  ASSERT_FALSE(aFixture.Face.IsNull());
+  BRepMesh_BoundaryOutputTestAlgo anAlgo(BRepMesh_BoundaryOutputCase::AmbiguousRepresentatives);
+  anAlgo.Perform(aFixture.Face, IMeshTools_Parameters());
+  EXPECT_TRUE(aFixture.Face->IsSet(IMeshData_Failure));
+  TopLoc_Location aLocation;
+  EXPECT_TRUE(BRep_Tool::Triangulation(aFixture.Face->GetFace(), aLocation).IsNull());
 }

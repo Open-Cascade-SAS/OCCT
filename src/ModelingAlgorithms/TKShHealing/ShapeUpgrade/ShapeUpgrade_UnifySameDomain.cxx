@@ -97,6 +97,8 @@
 #include <ElSLib.hxx>
 #include <GeomProjLib.hxx>
 
+#include <cmath>
+
 IMPLEMENT_STANDARD_RTTIEXT(ShapeUpgrade_UnifySameDomain, Standard_Transient)
 
 static bool IsOnSingularity(const NCollection_List<TopoDS_Shape>& theEdgeList)
@@ -1121,6 +1123,49 @@ static void TransformPCurves(
     isUReversed               = aRefXYNormal.Dot(aCurXYNormal) < 0.0;
     isVReversed               = aRefAxes.Direction().Dot(aCurAxes.Direction()) < 0.0;
     aUOffset = aRefAxes.XDirection().AngleWithRef(aCurAxes.XDirection(), aRefXYNormal);
+
+    const double aUPeriod = RefSurf->IsUPeriodic() ? RefSurf->UPeriod() : 0.0;
+    const double aVPeriod = RefSurf->IsVPeriodic() ? RefSurf->VPeriod() : 0.0;
+    if (aUPeriod != 0.0 || aVPeriod != 0.0)
+    {
+      // Align the face UV chart using a shared non-seam edge.
+      // Each pcurve uses its own first endpoint; their parameter ranges may differ.
+      for (TopExp_Explorer anEdgeExp(theFace, TopAbs_EDGE); anEdgeExp.More(); anEdgeExp.Next())
+      {
+        TopoDS_Edge aCommonEdge = TopoDS::Edge(anEdgeExp.Current());
+        aCommonEdge.Orientation(TopAbs_FORWARD);
+        if (BRep_Tool::Degenerated(aCommonEdge) || BRep_Tool::IsClosed(aCommonEdge, theFace)
+            || BRep_Tool::IsClosed(aCommonEdge, theRefFace))
+        {
+          continue;
+        }
+        double                          aSourceFirst, aSourceLast, aRefFirst, aRefLast;
+        const occ::handle<Geom2d_Curve> aSourceCurve =
+          BRep_Tool::CurveOnSurface(aCommonEdge, theFace, aSourceFirst, aSourceLast);
+        const occ::handle<Geom2d_Curve> aRefCurve =
+          BRep_Tool::CurveOnSurface(aCommonEdge, theRefFace, aRefFirst, aRefLast);
+        if (aSourceCurve.IsNull() || aRefCurve.IsNull())
+        {
+          continue;
+        }
+        const gp_Pnt2d aSourcePoint = aSourceCurve->EvalD0(aSourceFirst);
+        const gp_Pnt2d aRefPoint    = aRefCurve->EvalD0(aRefFirst);
+        const double   aMappedU =
+          (isUReversed ? 2.0 * M_PI - aSourcePoint.X() : aSourcePoint.X()) + aUOffset;
+        const double aMappedV =
+          isVReversed ? -(aSourcePoint.Y() + aVOffset) : aSourcePoint.Y() + aVOffset;
+        if (aUPeriod != 0.0)
+        {
+          aUOffset += aUPeriod * std::round((aRefPoint.X() - aMappedU) / aUPeriod);
+        }
+        if (aVPeriod != 0.0)
+        {
+          const double aShift = aVPeriod * std::round((aRefPoint.Y() - aMappedV) / aVPeriod);
+          aVOffset += isVReversed ? -aShift : aShift;
+        }
+        break;
+      }
+    }
   }
   else
   {

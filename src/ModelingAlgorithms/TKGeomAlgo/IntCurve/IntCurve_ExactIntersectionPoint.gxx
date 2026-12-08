@@ -19,6 +19,8 @@
 #include <math_NewtonFunctionSetRoot.hxx>
 #include <gp_Vec2d.hxx>
 
+#include <algorithm>
+
 //======================================================================
 //===
 //======================================================================
@@ -98,6 +100,30 @@ void IntCurve_ExactIntersectionPoint::Perform(const IntCurve_ThePolygon2d& Poly1
   else
     BSupVector.Value(2) = Poly2.ApproxParamOnCurve(NumSegOn2 + 2, (double)0.0);
 
+  // Keep self-intersection searches on opposite sides of the seed midpoint.
+  const bool isSelf = &Poly1 == &Poly2;
+  const double aFirstSeed = StartingPoint(1), aSecondSeed = StartingPoint(2);
+  const bool isFirstBefore = aFirstSeed < aSecondSeed;
+  const bool haveOppositeSigns = (aFirstSeed < 0.0) != (aSecondSeed < 0.0);
+  const double aSeparate = haveOppositeSigns ? aFirstSeed * 0.5 + aSecondSeed * 0.5
+                                            : aFirstSeed + (aSecondSeed - aFirstSeed) * 0.5;
+  const auto   aSeparateRanges = [&]() {
+    if (!isSelf)
+    {
+      return;
+    }
+    if (isFirstBefore)
+    {
+      BSupVector(1) = std::min(BSupVector(1), aSeparate);
+      BInfVector(2) = std::max(BInfVector(2), aSeparate);
+    }
+    else
+    {
+      BInfVector(1) = std::max(BInfVector(1), aSeparate);
+      BSupVector(2) = std::min(BSupVector(2), aSeparate);
+    }
+  };
+  aSeparateRanges();
   IntCurve_ExactIntersectionPoint::MathPerform();
   if (nbroots == 0)
   {
@@ -122,6 +148,7 @@ void IntCurve_ExactIntersectionPoint::Perform(const IntCurve_ThePolygon2d& Poly1
         }
         else
           BInfVector.Value(1) = Poly1.ApproxParamOnCurve(NumSegOn1 - diff, (double)0.0);
+        aSeparateRanges();
         IntCurve_ExactIntersectionPoint::MathPerform();
         //-- le 18 nov 97
         if (diff > 3)
@@ -142,6 +169,7 @@ void IntCurve_ExactIntersectionPoint::Perform(const IntCurve_ThePolygon2d& Poly1
           }
           else
             BSupVector.Value(1) = Poly1.ApproxParamOnCurve(NumSegOn1 + 1 + diff, (double)0.0);
+          aSeparateRanges();
           IntCurve_ExactIntersectionPoint::MathPerform();
           //-- le 18 nov 97
           if (diff > 3)
@@ -168,6 +196,7 @@ void IntCurve_ExactIntersectionPoint::Perform(const IntCurve_ThePolygon2d& Poly1
         }
         else
           BInfVector.Value(2) = Poly2.ApproxParamOnCurve(NumSegOn2 - diff, (double)0.0);
+        aSeparateRanges();
         IntCurve_ExactIntersectionPoint::MathPerform();
         //-- le 18 nov 97
         if (diff > 3)
@@ -188,6 +217,7 @@ void IntCurve_ExactIntersectionPoint::Perform(const IntCurve_ThePolygon2d& Poly1
           }
           else
             BSupVector.Value(2) = Poly2.ApproxParamOnCurve(NumSegOn2 + 1 + diff, (double)0.0);
+          aSeparateRanges();
           IntCurve_ExactIntersectionPoint::MathPerform();
           //-- le 18 nov 97
           if (diff > 3)

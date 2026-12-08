@@ -26,6 +26,7 @@
 // 09-Aug-95 : xab : changed the ProjLib_ProjectOnPlane in the case
 //                   of the line and the parameteriation is kept
 #include <ProjLib_ProjectOnPlane.hxx>
+
 #include <Approx_FitAndDivide.hxx>
 #include <NCollection_Array1.hxx>
 #include <AppParCurves_MultiCurve.hxx>
@@ -304,7 +305,7 @@ private:
 
 //=================================================================================================
 
-static void PerformApprox(const occ::handle<Adaptor3d_Curve>& C,
+static bool PerformApprox(const occ::handle<Adaptor3d_Curve>& C,
                           const gp_Ax3&                       Pl,
                           const gp_Dir&                       D,
                           const double                        theTolerance,
@@ -332,18 +333,50 @@ static void PerformApprox(const occ::handle<Adaptor3d_Curve>& C,
   const int                  aNbIntervals = C->NbIntervals(GeomAbs_C1);
   NCollection_Array1<double> anIntervals(1, aNbIntervals + 1);
   C->Intervals(anIntervals, GeomAbs_C1);
+  if (anIntervals.Last() - anIntervals.First() <= Epsilon(std::abs(anIntervals.First())))
+  {
+    return false;
+  }
   // Approximate each smooth interval with its own endpoint derivatives.
   // Perform() appends the fitted segments to the existing result.
-  for (int anInterval = 1; anInterval <= aNbIntervals; ++anInterval)
+  for (int anInterval = 1; anInterval <= aNbIntervals;)
   {
+    int anEndInterval = anInterval + 1;
+    // Combine intervals whose boundaries cannot form distinct B-spline knots.
+    while (anEndInterval <= aNbIntervals
+           && (anIntervals(anEndInterval) - anIntervals(anInterval)
+                 <= Epsilon(std::abs(anIntervals(anInterval)))
+               || anIntervals(anEndInterval + 1) - anIntervals(anEndInterval)
+                    <= Epsilon(std::abs(anIntervals(anEndInterval)))))
+    {
+      ++anEndInterval;
+    }
     const occ::handle<Adaptor3d_Curve> aPart =
-      C->Trim(anIntervals(anInterval), anIntervals(anInterval + 1), Precision::PConfusion());
+      C->Trim(anIntervals(anInterval), anIntervals(anEndInterval), Precision::PConfusion());
     const ProjLib_OnPlane aFunction(aPart, Pl, D);
+    const int             aFirstCurve = Fit.NbMultiCurves() + 1;
     Fit.Perform(aFunction);
     if (!Fit.IsAllApproximated())
     {
-      return;
+      return false;
     }
+    if (anEndInterval > anInterval + 1)
+    {
+      if (!Fit.IsToleranceReached())
+      {
+        return false;
+      }
+      for (int aCurveIndex = aFirstCurve; aCurveIndex <= Fit.NbMultiCurves(); ++aCurveIndex)
+      {
+        double anError3d, anError2d;
+        Fit.Error(aCurveIndex, anError3d, anError2d);
+        if (!(anError3d <= theTolerance))
+        {
+          return false;
+        }
+      }
+    }
+    anInterval = anEndInterval;
   }
   int i;
   int NbCurves = Fit.NbMultiCurves();
@@ -426,6 +459,7 @@ static void PerformApprox(const occ::handle<Adaptor3d_Curve>& C,
       BSplineCurvePtr->RemoveKnot(i, m1, anErrMax);
     }
   }
+  return true;
 }
 
 //=================================================================================================
@@ -533,6 +567,7 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
 
 {
   myCurve     = C;
+  myResult.Nullify();
   myType      = GeomAbs_OtherCurve;
   myIsApprox  = false;
   myTolerance = Tolerance;
@@ -790,8 +825,11 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
       // No way to build the canonical curve, approximate as B-spline
       if (myIsApprox)
       {
+        if (!PerformApprox(myCurve, myPlane, myDirection, myTolerance, ApproxCurve))
+        {
+          return;
+        }
         myType = GeomAbs_BSplineCurve;
-        PerformApprox(myCurve, myPlane, myDirection, myTolerance, ApproxCurve);
         //  Modified by Sergey KHROMOV - Tue Jan 29 16:57:29 2002 Begin
         GeomAdaptor_Curve aGACurve(ApproxCurve);
         myResult = new GeomAdaptor_Curve(aGACurve);
@@ -978,8 +1016,11 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
     default: {
       myKeepParam = true;
       myIsApprox  = true;
+      if (!PerformApprox(myCurve, myPlane, myDirection, myTolerance, ApproxCurve))
+      {
+        return;
+      }
       myType      = GeomAbs_BSplineCurve;
-      PerformApprox(myCurve, myPlane, myDirection, myTolerance, ApproxCurve);
       //  Modified by Sergey KHROMOV - Tue Jan 29 16:57:29 2002 Begin
       GeomAdaptor_Curve aGACurve(ApproxCurve);
       myResult = new GeomAdaptor_Curve(aGACurve);
@@ -1567,7 +1608,8 @@ bool ProjLib_ProjectOnPlane::BuildHyperbolaByApex(occ::handle<Geom_Curve>& theGe
 
 void ProjLib_ProjectOnPlane::BuildByApprox(const double theLimitParameter)
 {
-  myType = GeomAbs_BSplineCurve;
+  myType = GeomAbs_OtherCurve;
+  myResult.Nullify();
   occ::handle<Geom_BSplineCurve> anApproxCurve;
   if (Precision::IsInfinite(myCurve->FirstParameter())
       || Precision::IsInfinite(myCurve->LastParameter()))
@@ -1576,12 +1618,19 @@ void ProjLib_ProjectOnPlane::BuildByApprox(const double theLimitParameter)
     double                       f = std::max(-theLimitParameter, myCurve->FirstParameter());
     double                       l = std::min(theLimitParameter, myCurve->LastParameter());
     occ::handle<Adaptor3d_Curve> aTrimCurve = myCurve->Trim(f, l, Precision::Confusion());
-    PerformApprox(aTrimCurve, myPlane, myDirection, myTolerance, anApproxCurve);
+    if (!PerformApprox(aTrimCurve, myPlane, myDirection, myTolerance, anApproxCurve))
+    {
+      return;
+    }
   }
   else
   {
-    PerformApprox(myCurve, myPlane, myDirection, myTolerance, anApproxCurve);
+    if (!PerformApprox(myCurve, myPlane, myDirection, myTolerance, anApproxCurve))
+    {
+      return;
+    }
   }
+  myType     = GeomAbs_BSplineCurve;
   myFirstPar = anApproxCurve->FirstParameter();
   myLastPar  = anApproxCurve->LastParameter();
   GeomAdaptor_Curve aGACurve(anApproxCurve);

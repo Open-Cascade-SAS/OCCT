@@ -14,5 +14,5 @@ isos result 0
 triangles result
 vfit
 
-checktrinfo result -tri 8130 -nod 8288
+checktrinfo result -tri 8186 -nod 8316
 vdump $imagedir/${casename}.png

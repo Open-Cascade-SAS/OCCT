@@ -12,6 +12,8 @@
 // commercial license or contractual agreement.
 
 #include <IFSelect_ReturnStatus.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <NCollection_Sequence.hxx>
 #include <Precision.hxx>
 #include <STEPCAFControl_Reader.hxx>
@@ -20,6 +22,7 @@
 #include <TCollection_HAsciiString.hxx>
 #include <TDF_Label.hxx>
 #include <TDocStd_Document.hxx>
+#include <TopoDS_Shape.hxx>
 #include <XCAFDimTolObjects_DimensionObject.hxx>
 #include <XCAFDimTolObjects_DimensionQualifier.hxx>
 #include <XCAFDoc_DimTolTool.hxx>
@@ -27,7 +30,6 @@
 #include <XCAFDoc_DocumentTool.hxx>
 
 #include <gtest/gtest.h>
-
 #include <initializer_list>
 #include <istream>
 #include <string_view>
@@ -41,9 +43,11 @@ void checkDimension(const char* const theItems,
                     const double      theLower,
                     const double      theUpper,
                     const bool        theHasNominal,
-                    const char*       theFormat    = "NR2 12.3",
-                    const char*       theTolerance = "",
-                    const char*       theUpperName = "upper limit")
+                    const char*       theFormat          = "NR2 12.3",
+                    const char*       theTolerance       = "",
+                    const char*       theUpperName       = "upper limit",
+                    const char*       theSingleQualifier = nullptr,
+                    const bool        theInches          = false)
 {
   // The polyline gives the dimensional size a transferred shape owner.
   TCollection_AsciiString aText(
@@ -67,7 +71,6 @@ void checkDimension(const char* const theItems,
     "#13=CARTESIAN_POINT('',(35.,0.,0.));\n"
     "#14=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#15,#16,#17))"
     "REPRESENTATION_CONTEXT('',''));\n"
-    "#15=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n"
     "#16=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n"
     "#17=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());\n"
     "#18=SHAPE_ASPECT('','',#7,.T.);\n"
@@ -97,11 +100,34 @@ void checkDimension(const char* const theItems,
            "#29=VALUE_FORMAT_TYPE_QUALIFIER('";
   aText += theFormat;
   aText += "');\n"
-           "#30=TYPE_QUALIFIER('maximum');\n"
+           "#30=TYPE_QUALIFIER('";
+  aText += theSingleQualifier != nullptr ? theSingleQualifier : "maximum";
+  aText += "');\n"
            "#31=VALUE_FORMAT_TYPE_QUALIFIER('NR2 0.3');\n"
            "#32=MEASURE_QUALIFICATION('','',#24,(#28,#30,#31));\n"
            "#33=DESCRIPTIVE_REPRESENTATION_ITEM('drawing note','authored description');\n";
   aText += theTolerance;
+  if (theInches)
+  {
+    aText += "#15=(CONVERSION_BASED_UNIT('INCH',#50)LENGTH_UNIT()NAMED_UNIT(#51));\n"
+             "#50=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#52);\n"
+             "#51=DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);\n"
+             "#52=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n";
+  }
+  else
+  {
+    aText += "#15=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n";
+  }
+  if (theSingleQualifier != nullptr)
+  {
+    aText += "#40=ANNOTATION_CURVE_OCCURRENCE('Qualified dimension',(#43),#10);\n"
+             "#41=DRAUGHTING_CALLOUT('Qualified dimension',(#40));\n"
+             "#42=DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',#20,#9,#41);\n"
+             "#43=PRESENTATION_STYLE_ASSIGNMENT((#44));\n"
+             "#44=CURVE_STYLE('',#45,POSITIVE_LENGTH_MEASURE(0.1),#46);\n"
+             "#45=DRAUGHTING_PRE_DEFINED_CURVE_FONT('continuous');\n"
+             "#46=COLOUR_RGB('',0.,0.,0.);\n";
+  }
   aText += "ENDSEC;\nEND-ISO-10303-21;\n";
   Standard_ArrayStreamBuffer aBuffer(aText.ToCString(), static_cast<size_t>(aText.Length()));
   std::istream               aStream(&aBuffer);
@@ -117,6 +143,23 @@ void checkDimension(const char* const theItems,
   ASSERT_TRUE(aLabels.First().FindAttribute(XCAFDoc_Dimension::GetID(), aDimension));
   const occ::handle<XCAFDimTolObjects_DimensionObject> anObject = aDimension->GetObject();
   ASSERT_FALSE(anObject.IsNull());
+  if (theSingleQualifier != nullptr)
+  {
+    const TopoDS_Shape aPresentation = anObject->GetPresentation();
+    ASSERT_FALSE(aPresentation.IsNull());
+    GProp_GProps aProperties;
+    BRepGProp::LinearProperties(aPresentation, aProperties);
+    const double aFactor = theInches ? 25.4 : 1.0;
+    EXPECT_NEAR(aProperties.Mass(), 35.0 * aFactor, Precision::Confusion());
+    EXPECT_NEAR(aProperties.CentreOfMass().X(), 17.5 * aFactor, Precision::Confusion());
+    EXPECT_FALSE(anObject->IsDimWithRange());
+    EXPECT_FALSE(anObject->IsDimWithPlusMinusTolerance());
+    EXPECT_DOUBLE_EQ(anObject->GetValue(), theUpper * aFactor);
+    EXPECT_EQ(anObject->GetQualifier(),
+              std::string_view(theSingleQualifier) == "minimum"
+                ? XCAFDimTolObjects_DimensionQualifier_Min
+                : XCAFDimTolObjects_DimensionQualifier_Max);
+  }
   ASSERT_EQ(anObject->NbDescriptions(), 1);
   EXPECT_STREQ(anObject->GetDescriptionName(0)->ToCString(), "drawing note");
   EXPECT_STREQ(anObject->GetDescription(0)->ToCString(), "authored description");
@@ -125,7 +168,11 @@ void checkDimension(const char* const theItems,
   const bool hasFormat = std::string_view(theItems).find("#23") != std::string_view::npos
                          && std::string_view(theFormat) == "NR2 12.3";
   EXPECT_EQ(aLeft, hasFormat ? 12 : 0);
-  EXPECT_EQ(aRight, hasFormat ? 3 : 0);
+  EXPECT_EQ(aRight, hasFormat || theSingleQualifier != nullptr ? 3 : 0);
+  if (theSingleQualifier != nullptr)
+  {
+    return;
+  }
   if (theHasNominal)
   {
     ASSERT_TRUE(anObject->IsDimWithPlusMinusTolerance());
@@ -175,6 +222,36 @@ TEST(STEPCAFControl_Dimension_Test, SingleLimitAndNominal)
 {
   checkDimension("#23,#24", 10., 8., 10., false);
   checkDimension("#25,#23", 10., 10., 12., false, "NR2 12.3", "", "");
+}
+
+//==================================================================================================
+
+TEST(STEPCAFControl_Dimension_Test, MinimumOnlyRetainsPresentationAndUnits)
+{
+  for (const bool isInches : {false, true})
+  {
+    SCOPED_TRACE(isInches);
+    for (const double aValue : {0.0, 0.26})
+    {
+      SCOPED_TRACE(aValue);
+      checkDimension("#25", 0., 0., aValue, false, "NR2 12.3", "", "", "minimum", isInches);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(STEPCAFControl_Dimension_Test, MaximumOnlyRetainsPresentationAndUnits)
+{
+  for (const bool isInches : {false, true})
+  {
+    SCOPED_TRACE(isInches);
+    for (const double aValue : {0.0, 0.26})
+    {
+      SCOPED_TRACE(aValue);
+      checkDimension("#25", 0., 0., aValue, false, "NR2 12.3", "", "", "maximum", isInches);
+    }
+  }
 }
 
 TEST(STEPCAFControl_Dimension_Test, InvalidDecimalFormat)

@@ -17,6 +17,7 @@
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GeomProjLib.hxx>
 #include <GeomAdaptor_Curve.hxx>
+#include <ProjLib_ProjectOnPlane.hxx>
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
@@ -36,6 +37,7 @@
 #include <GeomConvert.hxx>
 #include <ProjLib_ComputeApproxOnPolarSurface.hxx>
 #include <gp_Ax3.hxx>
+#include <gp.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Vec.hxx>
 #include <NCollection_Array1.hxx>
@@ -47,9 +49,10 @@
 #include <gp_Pnt2d.hxx>
 
 #include <gtest/gtest.h>
-
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <utility>
 
 namespace
 {
@@ -364,4 +367,84 @@ TEST(GeomProjLibTest, NarrowEllipseProjectionKeepsRepresentableIntervals)
                             aPoint.Z());
     EXPECT_LE(aProjected.Distance(anExpected), aTolerance) << anIndex;
   }
+}
+
+//==================================================================================================
+
+TEST(GeomProjLibTest, OffsetProjectionTrimNearContinuityKnot)
+{
+  NCollection_Array1<gp_Pnt> aPoles(size_t{6});
+  aPoles.ChangeAt(0) = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles.ChangeAt(1) = gp_Pnt(1.0, 0.0, 0.0);
+  aPoles.ChangeAt(2) = gp_Pnt(2.0, 1.0, 0.0);
+  aPoles.ChangeAt(3) = gp_Pnt(3.0, 1.0, 0.0);
+  aPoles.ChangeAt(4) = gp_Pnt(4.0, 0.0, 0.0);
+  aPoles.ChangeAt(5) = gp_Pnt(5.0, 0.0, 0.0);
+  NCollection_Array1<double> aKnots(size_t{3});
+  aKnots.ChangeAt(0) = 0.0;
+  aKnots.ChangeAt(1) = 0.5;
+  aKnots.ChangeAt(2) = 1.0;
+  NCollection_Array1<int> aMults(size_t{3});
+  aMults.ChangeAt(0)                            = 4;
+  aMults.ChangeAt(1)                            = 2;
+  aMults.ChangeAt(2)                            = 4;
+  const occ::handle<Geom_BSplineCurve> aBasis   = new Geom_BSplineCurve(aPoles, aKnots, aMults, 3);
+  const occ::handle<Geom_OffsetCurve>  anOffset = new Geom_OffsetCurve(aBasis, 0.1, gp::DZ());
+  const occ::handle<Geom_Plane>        aPlane =
+    new Geom_Plane(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.2, 1.0));
+  const double                                   aBefore  = std::nextafter(0.5, 0.0);
+  const double                                   anAfter  = std::nextafter(0.5, 1.0);
+  const std::array<std::pair<double, double>, 8> aDomains = {{{0.5 - 1.e-12, 1.0},
+                                                              {std::nextafter(aBefore, 0.0), 1.0},
+                                                              {aBefore, 1.0},
+                                                              {0.5, 1.0},
+                                                              {0.0, 0.5 + 1.e-12},
+                                                              {0.0, std::nextafter(anAfter, 1.0)},
+                                                              {0.0, anAfter},
+                                                              {0.0, 0.5}}};
+  for (const auto& [aFirst, aLast] : aDomains)
+  {
+    SCOPED_TRACE(aFirst);
+    SCOPED_TRACE(aLast);
+    const occ::handle<Geom_TrimmedCurve> aCurve = new Geom_TrimmedCurve(anOffset, aFirst, aLast);
+    occ::handle<Geom_Curve>              aProjected;
+    ASSERT_NO_THROW(aProjected = GeomProjLib::ProjectOnPlane(aCurve, aPlane, gp::DZ(), true));
+    ASSERT_FALSE(aProjected.IsNull());
+    EXPECT_DOUBLE_EQ(aProjected->FirstParameter(), aFirst);
+    EXPECT_DOUBLE_EQ(aProjected->LastParameter(), aLast);
+    const auto aCheckPoint = [&](const double aParameter) {
+      if (aParameter < aFirst || aParameter > aLast)
+      {
+        return;
+      }
+      const gp_Pnt aSource = aCurve->EvalD0(aParameter);
+      const gp_Pnt anExpected(aSource.X(), aSource.Y(), -0.2 * aSource.Y());
+      EXPECT_LE(aProjected->EvalD0(aParameter).Distance(anExpected), Precision::Approximation());
+    };
+    for (const double aParameter : {aBefore, 0.5, anAfter})
+    {
+      aCheckPoint(aParameter);
+    }
+    for (int anIndex = 0; anIndex <= 32; ++anIndex)
+    {
+      aCheckPoint(aFirst + (aLast - aFirst) * (anIndex / 32.0));
+    }
+  }
+  const occ::handle<Geom_TrimmedCurve> aShortCurve = new Geom_TrimmedCurve(anOffset, aBefore, 0.5);
+  occ::handle<Geom_Curve>              aFailedResult;
+  ASSERT_NO_THROW(aFailedResult = GeomProjLib::ProjectOnPlane(aShortCurve, aPlane, gp::DZ(), true));
+  EXPECT_TRUE(aFailedResult.IsNull());
+  ASSERT_NO_THROW(aFailedResult = GeomProjLib::Project(aShortCurve, aPlane));
+  EXPECT_TRUE(aFailedResult.IsNull());
+
+  ProjLib_ProjectOnPlane aProjector(aPlane->Position(), gp::DZ());
+  aProjector.Load(new GeomAdaptor_Curve(aBasis), Precision::Approximation());
+  ASSERT_FALSE(aProjector.GetResult().IsNull());
+  ASSERT_NO_THROW(aProjector.Load(new GeomAdaptor_Curve(aShortCurve), Precision::Approximation()));
+  EXPECT_TRUE(aProjector.GetResult().IsNull());
+  EXPECT_EQ(aProjector.GetType(), GeomAbs_OtherCurve);
+  ASSERT_NO_THROW(aProjector.Load(new GeomAdaptor_Curve(aBasis), Precision::Approximation()));
+  ASSERT_FALSE(aProjector.GetResult().IsNull());
+  EXPECT_EQ(aProjector.GetType(), GeomAbs_BSplineCurve);
+  EXPECT_LE(aProjector.EvalD0(0.5).Distance(gp_Pnt(2.5, 1.0, -0.2)), Precision::Approximation());
 }

@@ -21,8 +21,9 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <Adaptor3d_CurveOnSurface.hxx>
 #include <BOPTools_AlgoTools.hxx>
+
+#include <Adaptor3d_CurveOnSurface.hxx>
 #include <BOPTools_Parallel.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_GCurve.hxx>
@@ -984,6 +985,10 @@ void CorrectEdgeTolerance(
                                       P->Position().Direction(),
                                       true);
 
+        if (ProjOnPlane.IsNull())
+        {
+          return;
+        }
         occ::handle<GeomAdaptor_Curve> aHCurve = new GeomAdaptor_Curve(ProjOnPlane);
 
         ProjLib_ProjectedCurve           proj(GAHS, aHCurve);

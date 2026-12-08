@@ -659,29 +659,36 @@ void math_VectorBase<TheItemType>::Dump(Standard_OStream& theO) const
 template <typename TheItemType>
 void math_VectorBase<TheItemType>::Resize(const int theSize)
 {
-  const int  theLower      = Array.Lower();
-  const int  theUpper      = theLower + theSize - 1;
-  const bool aNewFitsStack = theSize <= THE_BUFFER_SIZE;
-  const bool aWasOnStack   = !Array.IsDeletable();
+  Resize(Array.Lower(), Array.Lower() + (theSize - 1), true);
+}
 
-  if (aWasOnStack && aNewFitsStack)
+//==================================================================================================
+
+template <typename TheItemType>
+void math_VectorBase<TheItemType>::Resize(const int  theLower,
+                                          const int  theUpper,
+                                          const bool theToCopyData)
+{
+  const size_t aNewSize = NCollection_Array1<TheItemType>::RangeSize(theLower, theUpper);
+  if (aNewSize == Array.Size())
   {
-    // Stack -> Stack: data is already in myBuffer, just update Array bounds
-    Array = NCollection_Array1<TheItemType>(*bufferData(), theLower, theUpper);
+    Array.UpdateLowerBound(theLower);
+    return;
   }
-  else if (aNewFitsStack)
+  if (aNewSize <= THE_BUFFER_SIZE)
   {
-    // Heap -> Stack: copy data to stack buffer
-    const int aCopyLen = std::min(Array.Length(), theSize);
-    for (int i = 0; i < aCopyLen; ++i)
+    if (theToCopyData && Array.Data() != bufferData())
     {
-      bufferData()[i] = Array.Value(theLower + i);
+      const size_t aCopySize = std::min(Array.Size(), aNewSize);
+      for (size_t anIndex = 0; anIndex < aCopySize; ++anIndex)
+      {
+        bufferData()[anIndex] = Array.At(anIndex);
+      }
     }
     Array = NCollection_Array1<TheItemType>(*bufferData(), theLower, theUpper);
   }
   else
   {
-    // Stack -> Heap or Heap -> Heap: Array.Resize handles data copy
-    Array.Resize(theLower, theUpper, true);
+    Array.Resize(theLower, theUpper, theToCopyData);
   }
 }

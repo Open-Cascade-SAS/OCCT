@@ -21,6 +21,8 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <IntWalk_PWalking.hxx>
+
 #include <Adaptor3d_Surface.hxx>
 #include <Adaptor3d_HSurfaceTool.hxx>
 #include <Extrema_GenLocateExtPS.hxx>
@@ -31,7 +33,6 @@
 #include <IntImp_ComputeTangence.hxx>
 #include <IntSurf_LineOn2S.hxx>
 #include <IntSurf_PntOn2S.hxx>
-#include <IntWalk_PWalking.hxx>
 #include <MathSys_Newton.hxx>
 #include <IntWalk_StatusDeflection.hxx>
 #include <math_FunctionSetRoot.hxx>
@@ -452,9 +453,25 @@ IntImp_ConstIsoparametric IntWalk_PWalking::RefineContactPoint(
                    aParameters.ChangeAt(1),
                    aParameters.ChangeAt(2),
                    aParameters.ChangeAt(3));
-  if (refineContact(aSurface1, aSurface2, anIso, aParameters)
-      || (!myIntersectionOn2S.IsEmpty() && myIntersectionOn2S.IsTangent()
-          && refineContact(aSurface1, aSurface2, anIso, aParameters, false)))
+  bool isRefined = refineContact(aSurface1, aSurface2, anIso, aParameters);
+  if (!isRefined && !myIntersectionOn2S.IsEmpty() && myIntersectionOn2S.IsTangent()
+      && refineContact(aSurface1, aSurface2, anIso, aParameters, false))
+  {
+    IntSurf_PntOn2S aContact;
+    aContact.SetValue(aSurface1->EvalD0(aParameters.At(0), aParameters.At(1)),
+                      aParameters.At(0),
+                      aParameters.At(1),
+                      aParameters.At(2),
+                      aParameters.At(3));
+    // Accept free refinement only for isolated contacts to preserve marching progress.
+    isRefined = !ComputeContactDirection(aSurface1,
+                                         aSurface2,
+                                         aContact,
+                                         aDirection,
+                                         aDirection1,
+                                         aDirection2);
+  }
+  if (isRefined)
   {
     theParameters = aParameters;
     return myIntersectionOn2S.Perform(theParameters, theSolver, anIso);

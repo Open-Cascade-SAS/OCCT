@@ -138,6 +138,8 @@ public:
 
   //! Compute the sample-points for the intersections algorithms
   //! by adaptive algorithm for BSpline surfaces - is used in SamplePnts
+  //! Parameters include the adaptor bounds and stay within them, also for translated periods.
+  //! A range with too few distinct floating-point values can contain repeated samples.
   //! @param[in] theDefl   required deflection
   //! @param[in] theNUmin  minimal nb points for U
   //! @param[in] theNVmin  minimal nb points for V

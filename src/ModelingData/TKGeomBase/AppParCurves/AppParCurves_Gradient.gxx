@@ -194,6 +194,16 @@ AppParCurves_Gradient::AppParCurves_Gradient(
     // =================================
     double                     Eps = 1.e-07;
     AppParCurves_Gradient_BFGS FResol(MyF, Parameters, Tol3d, Tol2d, Eps, NbIterations);
+    // A line search can leave the function at a rejected trial parameter.
+    const math_Vector& aResultParameters =
+      FResol.IsDone() ? FResol.Location() : MyF.NewParameters();
+    if (!MyF.Value(aResultParameters, Fval))
+    {
+      Done    = false;
+      SCU     = AppParCurves_MultiCurve();
+      AvError = MError3d = MError2d = 0.0;
+      return;
+    }
     Parameters = MyF.NewParameters();
     SCU        = MyF.CurveValue();
   }

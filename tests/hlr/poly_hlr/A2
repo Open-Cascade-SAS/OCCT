@@ -4,7 +4,7 @@ puts "====================================="
 puts ""
 
 set viewname "vtop"
-set length 7.98814
+set length 8.07385
 
 restore [locate_data_file bug27341_hlrsave.brep] a
 COMPUTE_HLR $viewname $algotype

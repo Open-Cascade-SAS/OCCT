@@ -1,0 +1,11 @@
+puts "STEP import accuracy for PRO7226.stp"
+puts {TODO PCURVE_ACCURACY ALL: Error: tolerance of "result" [(][^)]*[)] is greater than checking tolerance [(]0[.]0999999977648258[)]}
+
+pload OCAF
+ReadStep D [locate_data_file PRO7226.stp]
+XGetOneShape result D
+checkshape result
+checknbshapes result -solid 0 -shell 101 -face 101
+# Source length uncertainty converted from cm to mm.
+checkmaxtol result -min_tol 0.0999999977648258
+Close D

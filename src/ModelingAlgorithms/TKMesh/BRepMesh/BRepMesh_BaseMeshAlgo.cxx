@@ -23,6 +23,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <BRepMesh_BaseMeshAlgo.hxx>
+
 #include <IMeshData_Wire.hxx>
 #include <IMeshData_Edge.hxx>
 #include <IMeshData_PCurve.hxx>
@@ -30,6 +31,166 @@
 #include <BRepMesh_Delaun.hxx>
 #include <BRepMesh_ShapeTool.hxx>
 #include <Standard_ErrorHandler.hxx>
+#include <BRep_Tool.hxx>
+#include <TopExp.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <NCollection_FlatDataMap.hxx>
+#include <NCollection_FlatMap.hxx>
+#include <NCollection_Array1.hxx>
+#include <NCollection_DataMap.hxx>
+#include <NCollection_DynamicArray.hxx>
+#include <Poly_Triangle.hxx>
+
+namespace
+{
+//==================================================================================================
+
+bool remapDegeneratedBoundaryNodes(const IMeshData::IFaceHandle&                      theFace,
+                                   const occ::handle<BRepMesh_DataStructureOfDelaun>& theStructure,
+                                   const NCollection_DynamicArray<gp_Pnt>&            thePoints,
+                                   NCollection_DataMap<int, int>&                     theUsedNodes,
+                                   const occ::handle<Poly_Triangulation>& theTriangulation)
+{
+  const auto isReferenced = [&theStructure](const int theNode) {
+    for (const int aLink : theStructure->LinksConnectedTo(theNode))
+    {
+      if (!theStructure->ElementsConnectedTo(aLink).IsEmpty())
+      {
+        return true;
+      }
+    }
+    return false;
+  };
+  NCollection_FlatDataMap<int, int> anAliasMap;
+  size_t                            anEdgeCount = 0;
+  for (int aWireIndex = 0; aWireIndex < theFace->WiresNb(); ++aWireIndex)
+  {
+    const IMeshData::IWireHandle& aWire = theFace->GetWire(aWireIndex);
+    if (aWire->IsSet(IMeshData_SelfIntersectingWire))
+    {
+      continue;
+    }
+    anEdgeCount += static_cast<size_t>(aWire->EdgesNb());
+    for (int anEdgeIndex = 0; anEdgeIndex < aWire->EdgesNb(); ++anEdgeIndex)
+    {
+      const IMeshData::IEdgeHandle anEdge = aWire->GetEdge(anEdgeIndex);
+      if (!BRep_Tool::Degenerated(anEdge->GetEdge()))
+      {
+        continue;
+      }
+      TopoDS_Vertex aFirstVertex, aLastVertex;
+      TopExp::Vertices(anEdge->GetEdge(), aFirstVertex, aLastVertex);
+      if (aFirstVertex.IsNull() || aLastVertex.IsNull() || !aFirstVertex.IsSame(aLastVertex))
+      {
+        continue;
+      }
+      const IMeshData::ListOfInteger& aPCurveIndices = anEdge->GetPCurves(theFace.get());
+      for (const int aPCurveId : aPCurveIndices)
+      {
+        const IMeshData::IPCurveHandle& aPCurve = anEdge->GetPCurve(aPCurveId);
+        if (aPCurve->ParametersNb() < 2)
+        {
+          continue;
+        }
+        const int  aFirstNode  = aPCurve->GetIndex(0);
+        const int  aLastNode   = aPCurve->GetIndex(aPCurve->ParametersNb() - 1);
+        const bool isFirstUsed = isReferenced(aFirstNode);
+        const bool isLastUsed  = isReferenced(aLastNode);
+        if (isFirstUsed == isLastUsed)
+        {
+          continue;
+        }
+        const int     anUnusedNode = isFirstUsed ? aLastNode : aFirstNode;
+        const int     aUsedNode    = isFirstUsed ? aFirstNode : aLastNode;
+        const gp_Pnt& anUnusedPoint =
+          thePoints.Value(theStructure->GetNode(anUnusedNode).Location3d());
+        const gp_Pnt& aUsedPoint = thePoints.Value(theStructure->GetNode(aUsedNode).Location3d());
+        if (anUnusedPoint.X() != aUsedPoint.X() || anUnusedPoint.Y() != aUsedPoint.Y()
+            || anUnusedPoint.Z() != aUsedPoint.Z())
+        {
+          continue;
+        }
+        if (anAliasMap.IsEmpty())
+        {
+          anAliasMap.Reserve(aPCurveIndices.Size());
+        }
+        if (anAliasMap.TryBound(anUnusedNode, aUsedNode) != aUsedNode)
+        {
+          return false;
+        }
+      }
+    }
+  }
+  if (anAliasMap.IsEmpty())
+  {
+    return true;
+  }
+  // Alias an unused endpoint only within the same degenerated edge.
+  NCollection_Array1<int> aFinalIndices(1, theUsedNodes.Extent());
+  aFinalIndices.Init(-1);
+  for (NCollection_FlatDataMap<int, int>::Iterator anIt(anAliasMap); anIt.More(); anIt.Next())
+  {
+    aFinalIndices(theUsedNodes.Find(anIt.Key())) = 0;
+  }
+  int aNodeCount = 0;
+  for (int aNodeIndex = aFinalIndices.Lower(); aNodeIndex <= aFinalIndices.Upper(); ++aNodeIndex)
+  {
+    if (aFinalIndices(aNodeIndex) != 0)
+    {
+      aFinalIndices(aNodeIndex) = ++aNodeCount;
+    }
+  }
+  for (NCollection_FlatDataMap<int, int>::Iterator anIt(anAliasMap); anIt.More(); anIt.Next())
+  {
+    aFinalIndices(theUsedNodes.Find(anIt.Key())) = aFinalIndices(theUsedNodes.Find(anIt.Value()));
+  }
+  for (int& anIndex : theUsedNodes)
+  {
+    anIndex = aFinalIndices(anIndex);
+  }
+  for (int aTriangleIndex = 1; aTriangleIndex <= theTriangulation->NbTriangles(); ++aTriangleIndex)
+  {
+    int aFirstNode, aSecondNode, aThirdNode;
+    theTriangulation->Triangle(aTriangleIndex).Get(aFirstNode, aSecondNode, aThirdNode);
+    theTriangulation->SetTriangle(aTriangleIndex,
+                                  Poly_Triangle(aFinalIndices(aFirstNode),
+                                                aFinalIndices(aSecondNode),
+                                                aFinalIndices(aThirdNode)));
+  }
+  NCollection_FlatMap<const IMeshData_PCurve*> aVisitedPCurves;
+  aVisitedPCurves.Reserve(anEdgeCount);
+  for (int aWireIndex = 0; aWireIndex < theFace->WiresNb(); ++aWireIndex)
+  {
+    const IMeshData::IWireHandle& aWire = theFace->GetWire(aWireIndex);
+    if (aWire->IsSet(IMeshData_SelfIntersectingWire))
+    {
+      continue;
+    }
+    for (int anEdgeIndex = 0; anEdgeIndex < aWire->EdgesNb(); ++anEdgeIndex)
+    {
+      const IMeshData::IEdgeHandle anEdge = aWire->GetEdge(anEdgeIndex);
+      for (const int aPCurveId : anEdge->GetPCurves(theFace.get()))
+      {
+        const IMeshData::IPCurveHandle& aPCurve = anEdge->GetPCurve(aPCurveId);
+        if (!aVisitedPCurves.Add(aPCurve.get()))
+        {
+          continue;
+        }
+        for (int aPointIndex = 0; aPointIndex < aPCurve->ParametersNb(); ++aPointIndex)
+        {
+          int& aNodeIndex = aPCurve->GetIndex(aPointIndex);
+          aNodeIndex      = theUsedNodes.Find(aNodeIndex);
+        }
+      }
+    }
+  }
+  for (NCollection_FlatDataMap<int, int>::Iterator anIt(anAliasMap); anIt.More(); anIt.Next())
+  {
+    theUsedNodes.UnBind(anIt.Key());
+  }
+  return true;
+}
+} // namespace
 
 IMPLEMENT_STANDARD_RTTIEXT(BRepMesh_BaseMeshAlgo, IMeshTools_MeshAlgo)
 
@@ -70,6 +231,7 @@ void BRepMesh_BaseMeshAlgo::Perform(const IMeshData::IFaceHandle& theDFace,
   }
   catch (Standard_Failure const& /*theException*/)
   {
+    theDFace->SetStatus(IMeshData_Failure);
   }
 
   myDFace.Nullify(); // Do not hold link to face.
@@ -299,6 +461,10 @@ occ::handle<Poly_Triangulation> BRepMesh_BaseMeshAlgo::collectTriangles()
     }
 
     aRes->SetTriangle(aTriangeId, Poly_Triangle(aNode[0], aNode[1], aNode[2]));
+  }
+  if (!remapDegeneratedBoundaryNodes(myDFace, myStructure, *myNodesMap, *myUsedNodes, aRes))
+  {
+    return occ::handle<Poly_Triangulation>();
   }
   aRes->ResizeNodes(myUsedNodes->Extent(), false);
   aRes->AddUVNodes();

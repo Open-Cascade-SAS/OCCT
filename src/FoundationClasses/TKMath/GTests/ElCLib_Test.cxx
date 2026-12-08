@@ -12,6 +12,7 @@
 // commercial license or contractual agreement.
 
 #include <ElCLib.hxx>
+#include <Precision.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax22d.hxx>
 #include <gp_Pnt.hxx>
@@ -33,7 +34,8 @@
 #include <Standard_Integer.hxx>
 
 #include <gtest/gtest.h>
-
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace
@@ -445,4 +447,41 @@ TEST(ElCLibTest, FiniteParabolaAcrossExponentRange)
   EXPECT_NEAR(aD22d.X() / 5.0e-201, 1.0, 1.0e-14);
   EXPECT_EQ(ElCLib::ParabolaDN(aParameter, aPosition, aFocal, 1).X(), 0.5);
   EXPECT_EQ(ElCLib::ParabolaValue(2.0, aPosition, 0.0).X(), 2.0);
+}
+
+//==================================================================================================
+
+TEST(ElClibTests, InPeriodUnderflow)
+{
+  const double aTiny = std::nextafter(0.0, 1.0);
+  for (const double aPeriod : std::array<double, 3>{1.0, 2.0 * M_PI, 3.75})
+  {
+    for (const double aFirst : std::array<double, 5>{0.0, aTiny, -aTiny, 1.5, -3.25})
+    {
+      const double aLast  = aFirst + aPeriod;
+      double       aBelow = aFirst;
+      for (int aStep = 0; aStep < 4; ++aStep)
+      {
+        aBelow              = std::nextafter(aBelow, aFirst - aPeriod);
+        const double aValue = ElCLib::InPeriod(aBelow, aFirst, aLast);
+        EXPECT_EQ(aValue, std::max(aFirst, aBelow + (aLast - aFirst)))
+          << "first=" << aFirst << " period=" << aPeriod << " U=" << aBelow;
+        EXPECT_GE(aValue, aFirst);
+        EXPECT_LE(aValue, aLast);
+      }
+      const double anAbove      = std::nextafter(aLast, aLast + aPeriod);
+      const double anUpperValue = ElCLib::InPeriod(anAbove, aFirst, aLast);
+      EXPECT_GE(anUpperValue, aFirst);
+      EXPECT_LE(anUpperValue, aLast);
+      EXPECT_EQ(ElCLib::InPeriod(aFirst, aFirst, aLast), aFirst);
+    }
+    EXPECT_EQ(ElCLib::InPeriod(aTiny, -aPeriod, 0.0), -aPeriod);
+    EXPECT_EQ(ElCLib::InPeriod(-aPeriod, 0.0, aPeriod), 0.0);
+    EXPECT_EQ(ElCLib::InPeriod(-2.0 * aPeriod, 0.0, aPeriod), 0.0);
+    EXPECT_EQ(ElCLib::InPeriod(aPeriod, 0.0, aPeriod), 0.0);
+  }
+  const double anInfinity = Precision::Infinite();
+  EXPECT_EQ(ElCLib::InPeriod(anInfinity, 0.0, 1.0), anInfinity);
+  EXPECT_EQ(ElCLib::InPeriod(-anInfinity, 0.0, 1.0), -anInfinity);
+  EXPECT_EQ(ElCLib::InPeriod(0.5, 0.0, anInfinity), 0.5);
 }

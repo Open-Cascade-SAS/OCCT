@@ -385,6 +385,10 @@ bool PrsDim::ComputeGeometry(const TopoDS_Edge&             theFirstEdge,
                                                thePlane,
                                                thePlane->Pln().Axis().Direction(),
                                                false);
+  if (theFirstCurve.IsNull() || theSecondCurve.IsNull())
+  {
+    return false;
+  }
   if (theFirstCurve->IsInstance(STANDARD_TYPE(Geom_TrimmedCurve)))
   {
     theFirstCurve = occ::down_cast<Geom_TrimmedCurve>(theFirstCurve)->BasisCurve();
@@ -703,6 +707,10 @@ bool PrsDim::ComputeGeomCurve(occ::handle<Geom_Curve>&       aCurve,
     occ::handle<Geom_Curve> aGeomCurve =
       GeomProjLib::ProjectOnPlane(aCurve, aPlane, aPlane->Pln().Axis().Direction(), false);
     aCurve = aGeomCurve;
+    if (aCurve.IsNull())
+    {
+      return false;
+    }
     if (aCurve->IsInstance(STANDARD_TYPE(Geom_TrimmedCurve)))
     {
       aCurve = occ::down_cast<Geom_TrimmedCurve>(aCurve)->BasisCurve();

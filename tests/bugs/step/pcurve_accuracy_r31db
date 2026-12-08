@@ -1,0 +1,11 @@
+puts "STEP import accuracy for r31db.stp"
+puts {TODO PCURVE_ACCURACY ALL: Error: tolerance of "result" [(][^)]*[)] is greater than checking tolerance [(]0[.]05[)]}
+
+pload OCAF
+ReadStep D [locate_data_file r31db.stp]
+XGetOneShape result D
+checkshape result
+checknbshapes result -solid 3 -shell 3 -face 127
+# Source length uncertainty in mm.
+checkmaxtol result -min_tol 0.05
+Close D
