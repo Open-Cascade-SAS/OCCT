@@ -221,7 +221,7 @@ void IntPatch_Intersection::Perform(const occ::handle<Adaptor3d_Surface>&   S1,
       occ::handle<Adaptor3d_Curve> aBasisCurve = S1->BasisCurve();
       ProjLib_ProjectOnPlane       Projector(anAxis);
       Projector.Load(aBasisCurve, Precision::Confusion());
-      occ::handle<GeomAdaptor_Curve>   aProjCurve = Projector.GetResult();
+      occ::handle<GeomAdaptor_Curve> aProjCurve = Projector.GetResult();
       if (!aProjCurve.IsNull())
       {
         occ::handle<Geom_Plane>          aPlane   = new Geom_Plane(anAxis);

@@ -4654,11 +4654,11 @@ static void setDimObjectToXCAF(const occ::handle<Standard_Transient>&    theEnt,
     occ::down_cast<StepShape_DimensionalLocation>(theEnt);
 
   aDimObj = new XCAFDimTolObjects_DimensionObject();
-  std::optional<double>                           aNominal;
-  std::optional<double>                           aLower;
-  std::optional<double>                           anUpper;
-  bool                                            isPlusMinusTolerance = false;
-  occ::handle<StepShape_ValueFormatTypeQualifier> aVFTQ;
+  std::optional<double>                              aNominal;
+  std::optional<double>                              aLower;
+  std::optional<double>                              anUpper;
+  bool                                               isPlusMinusTolerance = false;
+  occ::handle<StepShape_ValueFormatTypeQualifier>    aVFTQ;
   occ::handle<StepShape_QualifiedRepresentationItem> aLowerItem;
   occ::handle<StepShape_QualifiedRepresentationItem> anUpperItem;
   // Qualifiers belong to the nominal value, or to the lone qualified limit.

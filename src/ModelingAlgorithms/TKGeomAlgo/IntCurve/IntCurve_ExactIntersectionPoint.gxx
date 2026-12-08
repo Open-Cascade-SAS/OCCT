@@ -101,13 +101,13 @@ void IntCurve_ExactIntersectionPoint::Perform(const IntCurve_ThePolygon2d& Poly1
     BSupVector.Value(2) = Poly2.ApproxParamOnCurve(NumSegOn2 + 2, (double)0.0);
 
   // Keep self-intersection searches on opposite sides of the seed midpoint.
-  const bool isSelf = &Poly1 == &Poly2;
+  const bool   isSelf     = &Poly1 == &Poly2;
   const double aFirstSeed = StartingPoint(1), aSecondSeed = StartingPoint(2);
-  const bool isFirstBefore = aFirstSeed < aSecondSeed;
-  const bool haveOppositeSigns = (aFirstSeed < 0.0) != (aSecondSeed < 0.0);
-  const double aSeparate = haveOppositeSigns ? aFirstSeed * 0.5 + aSecondSeed * 0.5
-                                            : aFirstSeed + (aSecondSeed - aFirstSeed) * 0.5;
-  const auto   aSeparateRanges = [&]() {
+  const bool   isFirstBefore     = aFirstSeed < aSecondSeed;
+  const bool   haveOppositeSigns = (aFirstSeed < 0.0) != (aSecondSeed < 0.0);
+  const double aSeparate         = haveOppositeSigns ? aFirstSeed * 0.5 + aSecondSeed * 0.5
+                                                     : aFirstSeed + (aSecondSeed - aFirstSeed) * 0.5;
+  const auto   aSeparateRanges   = [&]() {
     if (!isSelf)
     {
       return;

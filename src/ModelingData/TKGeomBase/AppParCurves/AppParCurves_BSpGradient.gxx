@@ -168,7 +168,7 @@ void AppParCurves_BSpGradient::Perform(
   gp_Vec V1, MyV;
   //  gp_Vec2d V12d, V22d, MyV2d;
   gp_Vec2d V12d, MyV2d;
-  Done = false;
+  Done    = false;
   SCU     = AppParCurves_MultiBSpCurve();
   AvError = MError3d = MError2d = 0.0;
   if (ParError.Lower() != FirstPoint || ParError.Upper() != LastPoint)

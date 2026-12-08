@@ -566,7 +566,7 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
                                   const bool                          KeepParametrization)
 
 {
-  myCurve     = C;
+  myCurve = C;
   myResult.Nullify();
   myType      = GeomAbs_OtherCurve;
   myIsApprox  = false;
@@ -1020,7 +1020,7 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
       {
         return;
       }
-      myType      = GeomAbs_BSplineCurve;
+      myType = GeomAbs_BSplineCurve;
       //  Modified by Sergey KHROMOV - Tue Jan 29 16:57:29 2002 Begin
       GeomAdaptor_Curve aGACurve(ApproxCurve);
       myResult = new GeomAdaptor_Curve(aGACurve);
