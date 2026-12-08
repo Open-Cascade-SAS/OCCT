@@ -16,6 +16,9 @@
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom_Curve.hxx>
 #include <GeomTools.hxx>
+#include <GeomTools_Curve2dSet.hxx>
+#include <GeomTools_CurveSet.hxx>
+#include <GeomTools_SurfaceSet.hxx>
 #include <Precision.hxx>
 #include <TCollection_AsciiString.hxx>
 #include <gp_Ax2d.hxx>
@@ -138,4 +141,31 @@ TEST(GeomToolsTest, OversizedCurveCoordinateStopsGeometryRead)
   EXPECT_NO_THROW(GeomTools::Read(aCurve, aStream));
   EXPECT_TRUE(aStream.fail());
   EXPECT_TRUE(aCurve.IsNull());
+}
+
+TEST(GeomToolsCurve2dSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  GeomTools_Curve2dSet          aSet;
+  EXPECT_NO_THROW(aSet.Read(aStream));
+  EXPECT_FALSE(aStream.eof());
+}
+
+TEST(GeomToolsCurveSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  GeomTools_CurveSet            aSet;
+  EXPECT_NO_THROW(aSet.Read(aStream));
+  EXPECT_FALSE(aStream.eof());
+}
+
+TEST(GeomToolsSurfaceSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  GeomTools_SurfaceSet          aSet;
+  EXPECT_NO_THROW(aSet.Read(aStream));
+  EXPECT_FALSE(aStream.eof());
 }

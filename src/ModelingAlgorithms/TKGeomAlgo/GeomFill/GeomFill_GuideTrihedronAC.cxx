@@ -253,7 +253,7 @@ bool GeomFill_GuideTrihedronAC::D2(const double Param,
   gp_Vec DTDN = DTo.Crossed(DNormal);
   (void)DTDN;
 #endif
-  double TN2 = TN.SquareMagnitude();
+  double TN2 = DTN.SquareMagnitude();
 
   D2Normal.SetLinearForm(-2 * ndn, dn, 3 * ndn * ndn - (dn.SquareMagnitude() + n.Dot(d2n)), n, d2n);
 

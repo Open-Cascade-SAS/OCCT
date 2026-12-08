@@ -24,7 +24,6 @@
 
 #include <STEPCAFControl_Reader.hxx>
 #include <DE_ValidationUtils.hxx>
-
 #include <BRep_Builder.hxx>
 #include <Geom_Axis2Placement.hxx>
 #include <Geom_CartesianPoint.hxx>
@@ -253,12 +252,17 @@
 #include <StepRepr_PropertyDefinitionRelationship.hxx>
 #include <StepRepr_RealRepresentationItem.hxx>
 #include <StepRepr_ValueRepresentationItem.hxx>
-
 #include <gp_XYZ.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <Transfer_ActorOfTransientProcess.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepBndLib.hxx>
+#include <Precision.hxx>
+#include <StepShape_ValueQualifier.hxx>
+
+#include <charconv>
+#include <optional>
+#include <string_view>
 
 namespace
 {
@@ -4591,6 +4595,40 @@ void convertAngleValue(const STEPConstruct_UnitContext& anUnitCtx, double& aVal)
 
 //=================================================================================================
 
+namespace
+{
+//==================================================================================================
+
+std::optional<double> readToleranceBound(const occ::handle<Standard_Transient>& theBound,
+                                         const StepData_Factors&                theLocalFactors)
+{
+  const occ::handle<StepBasic_MeasureWithUnit> aMeasure = GetMeasureWithUnit(theBound);
+  if (aMeasure.IsNull())
+  {
+    return std::nullopt;
+  }
+  const occ::handle<StepBasic_NamedUnit> aUnit = aMeasure->UnitComponent().NamedUnit();
+  if (aUnit.IsNull())
+  {
+    return std::nullopt;
+  }
+  STEPConstruct_UnitContext aContext;
+  aContext.ComputeFactors(aUnit, theLocalFactors);
+  double aValue = aMeasure->ValueComponent();
+  if (aContext.PlaneAngleDone())
+  {
+    convertAngleValue(aContext, aValue);
+  }
+  else if (aContext.LengthDone())
+  {
+    aValue *= aContext.LengthFactor();
+  }
+  return aValue;
+}
+} // namespace
+
+//==================================================================================================
+
 static void setDimObjectToXCAF(const occ::handle<Standard_Transient>&    theEnt,
                                const TDF_Label&                          aDimL,
                                const occ::handle<TDocStd_Document>&      theDoc,
@@ -4614,12 +4652,38 @@ static void setDimObjectToXCAF(const occ::handle<Standard_Transient>&    theEnt,
   occ::handle<StepShape_DimensionalLocation> aDimLocation =
     occ::down_cast<StepShape_DimensionalLocation>(theEnt);
 
-  aDimObj                                                = new XCAFDimTolObjects_DimensionObject();
-  double                                           aDim1 = -1., aDim2 = -1., aDim3 = -1.;
-  bool                                             isPlusMinusTolerance = false;
-  occ::handle<StepShape_TypeQualifier>             aTQ;
-  occ::handle<StepShape_ValueFormatTypeQualifier>  aVFTQ;
-  occ::handle<StepShape_ToleranceValue>            aTV;
+  aDimObj = new XCAFDimTolObjects_DimensionObject();
+  std::optional<double>                           aNominal;
+  std::optional<double>                           aLower;
+  std::optional<double>                           anUpper;
+  bool                                            isPlusMinusTolerance = false;
+  occ::handle<StepShape_ValueFormatTypeQualifier> aVFTQ;
+  // Only nominal qualifiers map to the dimension qualifier and decimal format.
+  const auto readQualifiers =
+    [&aDimObj, &aVFTQ](const occ::handle<StepShape_QualifiedRepresentationItem>& theItem) {
+      if (theItem.IsNull() || theItem->Qualifiers().IsNull())
+      {
+        return;
+      }
+      for (const StepShape_ValueQualifier& aQualifier : theItem->Qualifiers()->Array1())
+      {
+        if (const occ::handle<StepShape_TypeQualifier> aType = aQualifier.TypeQualifier();
+            !aType.IsNull() && !aType->Name().IsNull())
+        {
+          XCAFDimTolObjects_DimensionQualifier aQualifierType;
+          if (STEPCAFControl_GDTProperty::GetDimQualifierType(aType->Name(), aQualifierType))
+          {
+            aDimObj->SetQualifier(aQualifierType);
+          }
+        }
+        if (const occ::handle<StepShape_ValueFormatTypeQualifier> aFormat =
+              aQualifier.ValueFormatTypeQualifier();
+            !aFormat.IsNull())
+        {
+          aVFTQ = aFormat;
+        }
+      }
+    };
   occ::handle<StepShape_LimitsAndFits>             aLAF;
   occ::handle<StepRepr_CompoundRepresentationItem> aCRI;
   occ::handle<StepGeom_Axis2Placement3d>           anAP;
@@ -4642,280 +4706,193 @@ static void setDimObjectToXCAF(const occ::handle<Standard_Transient>&    theEnt,
     if (!aDCR.IsNull())
     {
       occ::handle<StepShape_ShapeDimensionRepresentation> aSDR = aDCR->Representation();
-      if (!aSDR.IsNull())
+      if (aSDR.IsNull() || aSDR->Items().IsNull())
       {
-        occ::handle<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>> aHARI =
-          aSDR->Items();
-
-        if (!aHARI.IsNull())
+        continue;
+      }
+      for (const occ::handle<StepRepr_RepresentationItem>& aDRI : aSDR->Items()->Array1())
+      {
+        if (aDRI.IsNull())
         {
-          for (int nr = aHARI->Lower(); nr <= aHARI->Upper(); nr++)
-          {
-            occ::handle<StepRepr_RepresentationItem> aDRI = aHARI->Value(nr);
-            if (aDRI.IsNull())
-            {
-              continue;
-            }
+          continue;
+        }
 
-            if (aDRI->IsKind(STANDARD_TYPE(StepRepr_ReprItemAndMeasureWithUnit)))
+        if (const occ::handle<StepRepr_ReprItemAndMeasureWithUnit> aMWU =
+              occ::down_cast<StepRepr_ReprItemAndMeasureWithUnit>(aDRI);
+            !aMWU.IsNull())
+        {
+          const occ::handle<StepBasic_MeasureWithUnit>& aMeasure = aMWU->GetMeasureWithUnit();
+          if (aMeasure.IsNull())
+          {
+            continue;
+          }
+          double                                 aVal = aMeasure->ValueComponent();
+          const occ::handle<StepBasic_NamedUnit> NU   = aMeasure->UnitComponent().NamedUnit();
+          if (NU.IsNull())
+          {
+            continue;
+          }
+          STEPConstruct_UnitContext anUnitCtx;
+          anUnitCtx.ComputeFactors(NU, theLocalFactors);
+          if (aMWU->IsKind(STANDARD_TYPE(StepRepr_ReprItemAndLengthMeasureWithUnit))
+              || aMWU->IsKind(STANDARD_TYPE(StepRepr_ReprItemAndLengthMeasureWithUnitAndQRI)))
+          {
+            aVal = aVal * anUnitCtx.LengthFactor();
+          }
+          else if (aMWU->IsKind(STANDARD_TYPE(StepRepr_ReprItemAndPlaneAngleMeasureWithUnitAndQRI))
+                   || aMWU->IsKind(STANDARD_TYPE(StepRepr_ReprItemAndPlaneAngleMeasureWithUnit)))
+          {
+            convertAngleValue(anUnitCtx, aVal);
+          }
+          const occ::handle<TCollection_HAsciiString> aName = aMWU->Name();
+          const std::string_view                      aLabel =
+            aName.IsNull() ? std::string_view{} : static_cast<std::string_view>(aName->String());
+
+          const occ::handle<StepRepr_ReprItemAndMeasureWithUnitAndQRI> aQualified =
+            occ::down_cast<StepRepr_ReprItemAndMeasureWithUnitAndQRI>(aMWU);
+          const occ::handle<StepShape_QualifiedRepresentationItem> anItem =
+            aQualified.IsNull() ? nullptr : aQualified->GetQualifiedRepresentationItem();
+          bool isLower = aLabel == "lower limit";
+          bool isUpper = aLabel == "upper limit";
+          if (!isLower && !isUpper && aLabel != "nominal value" && !anItem.IsNull()
+              && !anItem->Qualifiers().IsNull())
+          {
+            for (const StepShape_ValueQualifier& aQualifier : anItem->Qualifiers()->Array1())
             {
-              // simple value / range
-              occ::handle<StepRepr_ReprItemAndMeasureWithUnit> aMWU =
-                occ::down_cast<StepRepr_ReprItemAndMeasureWithUnit>(aDRI);
-              double         aVal   = aMWU->GetMeasureWithUnit()->ValueComponent();
-              StepBasic_Unit anUnit = aMWU->GetMeasureWithUnit()->UnitComponent();
-              if (anUnit.IsNull())
+              const occ::handle<StepShape_TypeQualifier> aType = aQualifier.TypeQualifier();
+              if (aType.IsNull() || aType->Name().IsNull())
               {
                 continue;
               }
-              if (!(anUnit.CaseNum(anUnit.Value()) == 1))
+              isLower = aType->Name()->String().IsEqual("minimum");
+              isUpper = aType->Name()->String().IsEqual("maximum");
+              if (isLower || isUpper)
               {
-                continue;
+                break;
               }
-              occ::handle<StepBasic_NamedUnit> NU = anUnit.NamedUnit();
-              STEPConstruct_UnitContext        anUnitCtx;
-              anUnitCtx.ComputeFactors(NU, theLocalFactors);
-              if (aMWU->IsKind(STANDARD_TYPE(StepRepr_ReprItemAndLengthMeasureWithUnit))
-                  || aMWU->IsKind(STANDARD_TYPE(StepRepr_ReprItemAndLengthMeasureWithUnitAndQRI)))
-              {
-                aVal = aVal * anUnitCtx.LengthFactor();
-              }
-              else if (aMWU->IsKind(
-                         STANDARD_TYPE(StepRepr_ReprItemAndPlaneAngleMeasureWithUnitAndQRI))
-                       || aMWU->IsKind(
-                         STANDARD_TYPE(StepRepr_ReprItemAndPlaneAngleMeasureWithUnit)))
-              {
-                convertAngleValue(anUnitCtx, aVal);
-              }
-              occ::handle<TCollection_HAsciiString> aName = aMWU->Name();
-              if (aName->Search("upper") > 0)
-              { // upper limit
-                aDim2 = aVal;
-              }
-              else
-              { // lower limit or simple nominal value
-                aDim1 = aVal;
-              }
-            }
-            else if (aDRI->IsKind(STANDARD_TYPE(StepRepr_ReprItemAndMeasureWithUnitAndQRI)))
-            {
-              // value with qualifier (minimum/maximum/average)
-              occ::handle<StepRepr_ReprItemAndMeasureWithUnitAndQRI> aMWU =
-                occ::down_cast<StepRepr_ReprItemAndMeasureWithUnitAndQRI>(aDRI);
-              double         aVal   = aMWU->GetMeasureWithUnit()->ValueComponent();
-              StepBasic_Unit anUnit = aMWU->GetMeasureWithUnit()->UnitComponent();
-              if (anUnit.IsNull())
-              {
-                continue;
-              }
-              if (!(anUnit.CaseNum(anUnit.Value()) == 1))
-              {
-                continue;
-              }
-              occ::handle<StepBasic_NamedUnit> NU = anUnit.NamedUnit();
-              STEPConstruct_UnitContext        anUnitCtx;
-              anUnitCtx.ComputeFactors(NU, theLocalFactors);
-              if (aMWU->IsKind(STANDARD_TYPE(StepRepr_ReprItemAndLengthMeasureWithUnitAndQRI)))
-              {
-                aVal = aVal * anUnitCtx.LengthFactor();
-              }
-              else if (aMWU->IsKind(
-                         STANDARD_TYPE(StepRepr_ReprItemAndPlaneAngleMeasureWithUnitAndQRI)))
-              {
-                convertAngleValue(anUnitCtx, aVal);
-              }
-              occ::handle<StepShape_QualifiedRepresentationItem> aQRI =
-                aMWU->GetQualifiedRepresentationItem();
-              if (aQRI->Qualifiers()->Length() == 0)
-              {
-                aDim1 = aVal;
-                continue;
-              }
-              occ::handle<StepShape_TypeQualifier> aValueType =
-                aQRI->Qualifiers()->Value(1).TypeQualifier();
-              if (aValueType->Name()->String().IsEqual("minimum"))
-              {
-                aDim2 = aVal;
-              }
-              else if (aValueType->Name()->String().IsEqual("maximum"))
-              {
-                aDim3 = aVal;
-              }
-              else
-              {
-                aDim1 = aVal;
-              }
-            }
-            else if (aDRI->IsKind(STANDARD_TYPE(StepShape_QualifiedRepresentationItem)))
-            {
-              // get qualifier
-              occ::handle<StepShape_QualifiedRepresentationItem> aQRI =
-                occ::down_cast<StepShape_QualifiedRepresentationItem>(aDRI);
-              for (int l = 1; l <= aQRI->NbQualifiers(); l++)
-              {
-                aTQ   = aQRI->Qualifiers()->Value(l).TypeQualifier();
-                aVFTQ = aQRI->Qualifiers()->Value(l).ValueFormatTypeQualifier();
-              }
-            }
-            else if (aDRI->IsKind(STANDARD_TYPE(StepRepr_DescriptiveRepresentationItem)))
-            {
-              occ::handle<StepRepr_DescriptiveRepresentationItem> aDescription =
-                occ::down_cast<StepRepr_DescriptiveRepresentationItem>(aDRI);
-              aDimObj->AddDescription(aDescription->Description(), aDescription->Name());
-            }
-            else if (aDRI->IsKind(STANDARD_TYPE(StepRepr_CompoundRepresentationItem)))
-            {
-              aCRI = occ::down_cast<StepRepr_CompoundRepresentationItem>(aDRI);
-            }
-            else if (aDRI->IsKind(STANDARD_TYPE(StepGeom_Axis2Placement3d)))
-            {
-              anAP = occ::down_cast<StepGeom_Axis2Placement3d>(aDRI);
             }
           }
+          if (isLower)
+          {
+            aLower               = aVal;
+            isPlusMinusTolerance = false;
+          }
+          else if (isUpper)
+          {
+            anUpper              = aVal;
+            isPlusMinusTolerance = false;
+          }
+          else
+          {
+            aNominal = aVal;
+            readQualifiers(anItem);
+          }
+        }
+        else if (const occ::handle<StepShape_QualifiedRepresentationItem> aQualified =
+                   occ::down_cast<StepShape_QualifiedRepresentationItem>(aDRI);
+                 !aQualified.IsNull())
+        {
+          readQualifiers(aQualified);
+        }
+        else if (aDRI->IsKind(STANDARD_TYPE(StepRepr_DescriptiveRepresentationItem)))
+        {
+          occ::handle<StepRepr_DescriptiveRepresentationItem> aDescription =
+            occ::down_cast<StepRepr_DescriptiveRepresentationItem>(aDRI);
+          aDimObj->AddDescription(aDescription->Description(), aDescription->Name());
+        }
+        else if (aDRI->IsKind(STANDARD_TYPE(StepRepr_CompoundRepresentationItem)))
+        {
+          aCRI = occ::down_cast<StepRepr_CompoundRepresentationItem>(aDRI);
+        }
+        else if (aDRI->IsKind(STANDARD_TYPE(StepGeom_Axis2Placement3d)))
+        {
+          anAP = occ::down_cast<StepGeom_Axis2Placement3d>(aDRI);
         }
       }
     }
     else if (!aPMT.IsNull())
     {
-      isPlusMinusTolerance                     = true;
-      StepShape_ToleranceMethodDefinition aTMD = aPMT->Range();
-      if (aPMT.IsNull())
+      const StepShape_ToleranceMethodDefinition aMethod = aPMT->Range();
+      if (aMethod.CaseNumber() != 1)
+      {
+        aLAF = aMethod.LimitsAndFits();
+        continue;
+      }
+      const occ::handle<StepShape_ToleranceValue> aTolerance = aMethod.ToleranceValue();
+      if (aTolerance.IsNull())
       {
         continue;
       }
-      if (aTMD.CaseNumber() == 1)
-      //! 1 -> ToleranceValue from StepShape
-      //! 2 -> LimitsAndFits from StepShape
+      const std::optional<double> anUpperDeviation =
+        readToleranceBound(aTolerance->UpperBound(), theLocalFactors);
+      if (!anUpperDeviation)
       {
-        // plus minus tolerance
-        aTV = aTMD.ToleranceValue();
-        if (aTV.IsNull())
-        {
-          continue;
-        }
-
-        occ::handle<Standard_Transient> aUpperBound = aTV->UpperBound();
-        if (aUpperBound.IsNull())
-        {
-          continue;
-        }
-        occ::handle<StepBasic_MeasureWithUnit> aMWU = GetMeasureWithUnit(aUpperBound);
-        if (aMWU.IsNull())
-        {
-          continue;
-        }
-        double         aVal   = aMWU->ValueComponent();
-        StepBasic_Unit anUnit = aMWU->UnitComponent();
-        if (anUnit.IsNull())
-        {
-          continue;
-        }
-        if (!(anUnit.CaseNum(anUnit.Value()) == 1))
-        {
-          continue;
-        }
-        occ::handle<StepBasic_NamedUnit> NU = anUnit.NamedUnit();
-        STEPConstruct_UnitContext        anUnitCtxUpperBound;
-        anUnitCtxUpperBound.ComputeFactors(NU, theLocalFactors);
-        if (anUnitCtxUpperBound.PlaneAngleDone())
-        {
-          convertAngleValue(anUnitCtxUpperBound, aVal);
-        }
-        else if (anUnitCtxUpperBound.LengthDone())
-        {
-          aVal = aVal * anUnitCtxUpperBound.LengthFactor();
-        }
-        aDim3 = aVal;
-
-        occ::handle<Standard_Transient> aLowerBound = aTV->LowerBound();
-        if (aLowerBound.IsNull())
-        {
-          continue;
-        }
-
-        aMWU = GetMeasureWithUnit(aLowerBound);
-        if (aMWU.IsNull())
-        {
-          continue;
-        }
-
-        aVal   = aMWU->ValueComponent();
-        anUnit = aMWU->UnitComponent();
-        if (anUnit.IsNull())
-        {
-          continue;
-        }
-        if (!(anUnit.CaseNum(anUnit.Value()) == 1))
-        {
-          continue;
-        }
-        NU = anUnit.NamedUnit();
-        STEPConstruct_UnitContext anUnitCtxLowerBound;
-        anUnitCtxLowerBound.ComputeFactors(NU, theLocalFactors);
-        if (anUnitCtxLowerBound.PlaneAngleDone())
-        {
-          convertAngleValue(anUnitCtxLowerBound, aVal);
-        }
-        else if (anUnitCtxLowerBound.LengthDone())
-        {
-          aVal = aVal * anUnitCtxLowerBound.LengthFactor();
-        }
-        aDim2 = std::abs(aVal);
+        continue;
       }
-      else
+      const std::optional<double> aLowerDeviation =
+        readToleranceBound(aTolerance->LowerBound(), theLocalFactors);
+      if (aLowerDeviation)
       {
-        // class of tolerance
-        aLAF = aTMD.LimitsAndFits();
+        // XCAF subtracts the lower tolerance from the nominal value.
+        aLower               = -*aLowerDeviation;
+        anUpper              = *anUpperDeviation;
+        isPlusMinusTolerance = true;
       }
     }
   }
 
-  if (aDim1 < 0)
+  // A nominal at the midpoint of both limits is a range (STEPCAFControl_Writer format).
+  const bool hasLimits = aLower && anUpper && !isPlusMinusTolerance;
+  if (hasLimits
+      && (!aNominal || std::abs(*aNominal - 0.5 * (*aLower + *anUpper)) <= Precision::Confusion()))
+  {
+    aDimObj->SetLowerBound(*aLower);
+    aDimObj->SetUpperBound(*anUpper);
+  }
+  else if (!aNominal)
   {
     return;
   }
-
-  if (aDim2 < 0)
+  else if (!aLower && !anUpper)
   {
-    aDimObj->SetValue(aDim1);
+    aDimObj->SetValue(*aNominal);
   }
-  else if (aDim3 < 0)
+  else if (!aLower || !anUpper)
   {
-    occ::handle<NCollection_HArray1<double>> anArr = new NCollection_HArray1<double>(1, 2);
-    anArr->SetValue(1, aDim1);
-    anArr->SetValue(2, aDim2);
-    aDimObj->SetValues(anArr);
+    aDimObj->SetLowerBound(aLower.value_or(*aNominal));
+    aDimObj->SetUpperBound(anUpper.value_or(*aNominal));
   }
   else
   {
     occ::handle<NCollection_HArray1<double>> anArr = new NCollection_HArray1<double>(1, 3);
     if (!isPlusMinusTolerance)
     {
-      aDim2 = aDim1 - aDim2;
-      aDim3 = aDim3 - aDim1;
+      *aLower  = *aNominal - *aLower;
+      *anUpper = *anUpper - *aNominal;
     }
-    anArr->SetValue(1, aDim1);
-    anArr->SetValue(2, aDim2);
-    anArr->SetValue(3, aDim3);
+    anArr->SetValue(1, *aNominal);
+    anArr->SetValue(2, *aLower);
+    anArr->SetValue(3, *anUpper);
     aDimObj->SetValues(anArr);
   }
-  if (!aTQ.IsNull())
+  if (!aVFTQ.IsNull() && !aVFTQ->FormatType().IsNull())
   {
-    XCAFDimTolObjects_DimensionQualifier aQ;
-    if (STEPCAFControl_GDTProperty::GetDimQualifierType(aTQ->Name(), aQ))
+    const std::string_view aFormat = static_cast<std::string_view>(aVFTQ->FormatType()->String());
+    if (aFormat.substr(0, 4) == "NR2 ")
     {
-      aDimObj->SetQualifier(aQ);
+      const char* aFirst = aFormat.data() + 4;
+      const char* anEnd  = aFormat.data() + aFormat.size();
+      int         aLeft = 0, aRight = 0;
+      const auto [aDot, aLeftError] = std::from_chars(aFirst, anEnd, aLeft);
+      if (aLeftError == std::errc{} && *aFirst != '-' && aDot != anEnd && *aDot == '.')
+      {
+        const auto [aLast, aRightError] = std::from_chars(aDot + 1, anEnd, aRight);
+        if (aRightError == std::errc{} && aLast == anEnd && aDot[1] != '-')
+        {
+          aDimObj->SetNbOfDecimalPlaces(aLeft, aRight);
+        }
+      }
     }
-  }
-
-  if (!aVFTQ.IsNull())
-  {
-    // A typical value would be 'NR2 2.2'
-    TCollection_HAsciiString aFormat = aVFTQ->FormatType();
-    int                      i       = aFormat.Location(1, ' ', 1, aFormat.Length());
-    aFormat.SubString(i + 1, i + 1)->IntegerValue();
-    aDimObj->SetNbOfDecimalPlaces(aFormat.SubString(i + 1, i + 1)->IntegerValue(),
-                                  aFormat.SubString(i + 3, i + 3)->IntegerValue());
   }
 
   if (!aLAF.IsNull())

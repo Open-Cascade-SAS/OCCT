@@ -21,8 +21,71 @@
 #include <gp_Dir2d.hxx>
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
+#include <Geom2dHatch_Classifier.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <NCollection_Array1.hxx>
+#include <TopAbs_State.hxx>
 
 #include <gtest/gtest.h>
+
+namespace
+{
+
+// For a side of length L and parameter span S, the tangent magnitude is L / S.
+constexpr double THE_SMALL_SPANS[] = {1.0, 1.0e3};
+constexpr double THE_LARGE_SPANS[] = {1.0e6, 1.0e9, 1.0e10, 1.0e12};
+
+// Classification tolerance, as used by Geom2dHatch_Hatcher.
+constexpr double THE_CLASSIFY_TOL = 1.0e-7;
+
+// Each span gives the same counterclockwise rectangle in UV.
+void bindRectangle(Geom2dHatch_Elements&    theElements,
+                   const double             theSpan,
+                   const TopAbs_Orientation theOr)
+{
+  const gp_Pnt2d             aCorners[] = {gp_Pnt2d(0.0, 0.0),
+                                           gp_Pnt2d(1.0, 0.0),
+                                           gp_Pnt2d(1.0, 0.75),
+                                           gp_Pnt2d(0.0, 0.75)};
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots.ChangeAt(0) = 0.0;
+  aKnots.ChangeAt(1) = theSpan;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(2);
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 2);
+  for (int i = 0; i < 4; ++i)
+  {
+    aPoles.ChangeAt(0)                     = aCorners[i];
+    aPoles.ChangeAt(1)                     = aCorners[(i + 1) % 4];
+    occ::handle<Geom2d_BSplineCurve> aSide = new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 1);
+    theElements.Bind(i + 1, Geom2dHatch_Element(Geom2dAdaptor_Curve(aSide), theOr));
+  }
+}
+
+// Reversing the orientation swaps IN and OUT.
+void checkRectangleStates(const double theSpan, const TopAbs_Orientation theOr)
+{
+  const bool         isReversed = (theOr == TopAbs_REVERSED);
+  const TopAbs_State anInside   = isReversed ? TopAbs_OUT : TopAbs_IN;
+  const TopAbs_State anOutside  = isReversed ? TopAbs_IN : TopAbs_OUT;
+
+  Geom2dHatch_Elements anElements;
+  bindRectangle(anElements, theSpan, theOr);
+  EXPECT_EQ(Geom2dHatch_Classifier(anElements, gp_Pnt2d(0.5, 0.375), THE_CLASSIFY_TOL).State(),
+            anInside);
+  EXPECT_EQ(Geom2dHatch_Classifier(anElements, gp_Pnt2d(0.25, 0.6), THE_CLASSIFY_TOL).State(),
+            anInside);
+  EXPECT_EQ(Geom2dHatch_Classifier(anElements, gp_Pnt2d(1.5, 0.375), THE_CLASSIFY_TOL).State(),
+            anOutside);
+  EXPECT_EQ(Geom2dHatch_Classifier(anElements, gp_Pnt2d(-0.2, 0.3), THE_CLASSIFY_TOL).State(),
+            anOutside);
+  EXPECT_EQ(Geom2dHatch_Classifier(anElements, gp_Pnt2d(1.0, 0.375), THE_CLASSIFY_TOL).State(),
+            TopAbs_ON);
+  EXPECT_EQ(Geom2dHatch_Classifier(anElements, gp_Pnt2d(0.5, 0.0), THE_CLASSIFY_TOL).State(),
+            TopAbs_ON);
+}
+
+} // namespace
 
 static Geom2dHatch_Element makeCircleElement()
 {
@@ -81,4 +144,53 @@ TEST(Geom2dHatch_Elements, Clear_RemovesAll)
   anElements.Clear();
   EXPECT_FALSE(anElements.IsBound(1));
   EXPECT_FALSE(anElements.IsBound(2));
+}
+
+// The probing ray of Segment() depends only on the UV geometry, not on the native
+// parameter span of the edges.
+TEST(Geom2dHatch_Elements, Segment_NativeParameterSpan_SameRayAsUnitSpan)
+{
+  const gp_Pnt2d aPoint(0.5, 0.375);
+
+  Geom2dHatch_Elements aReference;
+  bindRectangle(aReference, 1.0, TopAbs_FORWARD);
+  gp_Lin2d aRefLine;
+  double   aRefPar = 0.0;
+  ASSERT_TRUE(aReference.Segment(aPoint, aRefLine, aRefPar));
+
+  const double aSpans[] = {1.0e3, 1.0e6, 1.0e9, 1.0e10, 1.0e12};
+  for (const double aSpan : aSpans)
+  {
+    SCOPED_TRACE(aSpan);
+    Geom2dHatch_Elements anElements;
+    bindRectangle(anElements, aSpan, TopAbs_FORWARD);
+    gp_Lin2d aLine;
+    double   aPar = 0.0;
+    ASSERT_TRUE(anElements.Segment(aPoint, aLine, aPar));
+    EXPECT_NEAR(aPar, aRefPar, 1.0e-12);
+    EXPECT_NEAR(aLine.Direction().X(), aRefLine.Direction().X(), 1.0e-12);
+    EXPECT_NEAR(aLine.Direction().Y(), aRefLine.Direction().Y(), 1.0e-12);
+  }
+}
+
+// Classification of a rectangle with unit-scale edge parameters, both orientations.
+TEST(Geom2dHatch_Elements, Classifier_SmallParameterSpan_InOutOn)
+{
+  for (const double aSpan : THE_SMALL_SPANS)
+  {
+    SCOPED_TRACE(aSpan);
+    checkRectangleStates(aSpan, TopAbs_FORWARD);
+    checkRectangleStates(aSpan, TopAbs_REVERSED);
+  }
+}
+
+// At the largest span, one parameter ulp is about 1e-16 in UV.
+TEST(Geom2dHatch_Elements, Classifier_LargeParameterSpan_InOutOn)
+{
+  for (const double aSpan : THE_LARGE_SPANS)
+  {
+    SCOPED_TRACE(aSpan);
+    checkRectangleStates(aSpan, TopAbs_FORWARD);
+    checkRectangleStates(aSpan, TopAbs_REVERSED);
+  }
 }

@@ -35,9 +35,7 @@
 
 //! @brief Unified grid evaluator for any 2D curve.
 //!
-//! Uses std::variant for compile-time type safety and zero heap allocation
-//! for the evaluator itself. Automatically detects curve type from
-//! Adaptor2d_Curve2d and dispatches to the appropriate specialized evaluator.
+//! Preserves adaptor evaluation when curve bounds or an alternate representation affect the result.
 //!
 //! Supported curve types with optimized evaluation:
 //! - Line: Direct analytical formula
@@ -75,8 +73,6 @@ public:
                                         Geom2dGridEval_OtherCurve>;  // Fallback for other types
 
   //! Construct from 2D adaptor reference (auto-detects curve type).
-  //! For Geom2dAdaptor_Curve, extracts underlying Geom2d_Curve for optimized evaluation.
-  //! For other adaptors, stores reference for fallback evaluation.
   //! @note The curve adaptor reference must remain valid during the lifetime
   //!       of this evaluator when using fallback evaluation.
   //! @param[in] theCurve 2D curve adaptor reference to evaluate
@@ -137,8 +133,13 @@ protected:
   Standard_EXPORT void initialization(const occ::handle<Geom2d_Curve>& theCurve);
 
 private:
-  EvaluatorVariant  myEvaluator;
-  GeomAbs_CurveType myCurveType;
+  //! Selects a grid evaluator and preserves the supplied adaptor when its bounds affect evaluation.
+  void initializeGeometry(const occ::handle<Geom2d_Curve>& theCurve,
+                          const Adaptor2d_Curve2d*         theAdaptor);
+
+  occ::handle<Adaptor2d_Curve2d> myOwnedAdaptor; //!< Owns the fallback adaptor.
+  EvaluatorVariant               myEvaluator;    //!< Evaluator used for grid calls.
+  GeomAbs_CurveType myCurveType; //!< Geometry type, including when using the adaptor fallback.
 };
 
 #endif // _Geom2dGridEval_Curve_HeaderFile

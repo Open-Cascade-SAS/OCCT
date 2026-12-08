@@ -17,15 +17,18 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
 #include <ChFi3d_FilletShape.hxx>
+#include <ChFiDS_CircSection.hxx>
 #include <ChFiDS_ErrorStatus.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
@@ -40,11 +43,13 @@
 #include <TopExp.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <gp_Ax1.hxx>
+#include <Geom_Surface.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GC_MakeSegment.hxx>
 #include <GProp_GProps.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_HArray1.hxx>
 #include <NCollection_List.hxx>
 #include <NCollection_Sequence.hxx>
 #include <ShapeFix_Shape.hxx>
@@ -176,6 +181,27 @@ TopoDS_Shape occ1077CutBlend(const TopoDS_Shape& theShapeToCut,
 {
   BRepAlgoAPI_Cut aCut(theShapeToCut, theTool);
   return occ1077BoolBl(aCut, theRadius);
+}
+
+//==================================================================================================
+
+//! Find an edge of theShape that shares no vertex with theEdge.
+TopoDS_Edge findDisjointEdge(const TopoDS_Shape& theShape, const TopoDS_Edge& theEdge)
+{
+  const TopoDS_Vertex aFirst = TopExp::FirstVertex(theEdge);
+  const TopoDS_Vertex aLast  = TopExp::LastVertex(theEdge);
+  for (TopExp_Explorer anExp(theShape, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Edge&  anEdge   = TopoDS::Edge(anExp.Current());
+    const TopoDS_Vertex aVertex1 = TopExp::FirstVertex(anEdge);
+    const TopoDS_Vertex aVertex2 = TopExp::LastVertex(anEdge);
+    if (!aVertex1.IsSame(aFirst) && !aVertex1.IsSame(aLast) && !aVertex2.IsSame(aFirst)
+        && !aVertex2.IsSame(aLast))
+    {
+      return anEdge;
+    }
+  }
+  return TopoDS_Edge();
 }
 
 } // namespace
@@ -485,6 +511,193 @@ TEST(BRepFilletAPI_MakeFilletTest, FilletVariableRadius)
 
   BRepCheck_Analyzer anAnalyzer(aResult);
   EXPECT_TRUE(anAnalyzer.IsValid());
+}
+
+// A contour has no surface data until Build() or Simulate() reaches it, and Reset() clears it.
+TEST(BRepFilletAPI_MakeFilletTest, NbSurf_EdgeAddedNeverRun_ReturnsZero)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(10.0, 10.0, 10.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+
+  BRepFilletAPI_MakeFillet aFillet(aBox);
+  aFillet.Add(1.0, TopoDS::Edge(anExp.Current()));
+  ASSERT_EQ(aFillet.NbContours(), 1);
+
+  EXPECT_EQ(aFillet.NbComputedSurfaces(1), 0);
+  EXPECT_EQ(aFillet.NbSurf(1), 0);
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, NbSurf_AfterSimulateThenReset_ReturnsZero)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(10.0, 10.0, 10.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+
+  BRepFilletAPI_MakeFillet aFillet(aBox);
+  aFillet.Add(1.0, TopoDS::Edge(anExp.Current()));
+  aFillet.Simulate(1);
+  ASSERT_EQ(aFillet.NbSurf(1), 1);
+
+  aFillet.Reset();
+  EXPECT_EQ(aFillet.NbComputedSurfaces(1), 0);
+  EXPECT_EQ(aFillet.NbSurf(1), 0);
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, NbSurf_AfterBuildThenReset_ReturnsZero)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(10.0, 10.0, 10.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+
+  BRepFilletAPI_MakeFillet aFillet(aBox);
+  aFillet.Add(1.0, TopoDS::Edge(anExp.Current()));
+  aFillet.Build();
+  ASSERT_TRUE(aFillet.IsDone());
+  ASSERT_EQ(aFillet.NbSurf(1), 1);
+
+  aFillet.Reset();
+  EXPECT_EQ(aFillet.NbComputedSurfaces(1), 0);
+  EXPECT_EQ(aFillet.NbSurf(1), 0);
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, NbSurf_SecondContourNotSimulated_ReturnsZero)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(10.0, 10.0, 10.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+  const TopoDS_Edge anEdge1 = TopoDS::Edge(anExp.Current());
+  const TopoDS_Edge anEdge2 = findDisjointEdge(aBox, anEdge1);
+  ASSERT_FALSE(anEdge2.IsNull());
+
+  BRepFilletAPI_MakeFillet aFillet(aBox);
+  aFillet.Add(1.0, anEdge1);
+  aFillet.Add(1.0, anEdge2);
+  ASSERT_EQ(aFillet.NbContours(), 2);
+
+  aFillet.Simulate(1);
+  ASSERT_EQ(aFillet.NbSurf(1), 1);
+  EXPECT_EQ(aFillet.NbComputedSurfaces(2), 0);
+  EXPECT_EQ(aFillet.NbSurf(2), 0);
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, NbSurf_ContourIndexOutOfRange_ReturnsZero)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(10.0, 10.0, 10.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+
+  BRepFilletAPI_MakeFillet aFillet(aBox);
+  aFillet.Add(1.0, TopoDS::Edge(anExp.Current()));
+  ASSERT_EQ(aFillet.NbContours(), 1);
+
+  EXPECT_EQ(aFillet.NbSurf(0), 0);
+  EXPECT_EQ(aFillet.NbSurf(2), 0);
+  EXPECT_EQ(aFillet.NbSurf(99), 0);
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, NbSurf_AfterSimulate_ReturnsSurfaceCountAndSections)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(10.0, 10.0, 10.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+
+  BRepFilletAPI_MakeFillet aFillet(aBox);
+  aFillet.Add(1.0, TopoDS::Edge(anExp.Current()));
+  aFillet.Simulate(1);
+
+  EXPECT_EQ(aFillet.NbComputedSurfaces(1), 1);
+  EXPECT_EQ(aFillet.NbSurf(1), 1);
+  const occ::handle<NCollection_HArray1<ChFiDS_CircSection>> aSections = aFillet.Sect(1, 1);
+  ASSERT_FALSE(aSections.IsNull());
+  EXPECT_GT(aSections->Length(), 0);
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, NbSurf_AfterBuild_ReturnsSurfaceCountAndSurface)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(10.0, 10.0, 10.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+
+  BRepFilletAPI_MakeFillet aFillet(aBox);
+  aFillet.Add(1.0, TopoDS::Edge(anExp.Current()));
+  aFillet.Build();
+  ASSERT_TRUE(aFillet.IsDone());
+
+  EXPECT_EQ(aFillet.NbComputedSurfaces(1), 1);
+  EXPECT_EQ(aFillet.NbSurf(1), 1);
+  EXPECT_FALSE(aFillet.ComputedSurface(1, 1).IsNull());
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, Sect_EdgeAddedNeverRun_ReturnsNull)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(10.0, 10.0, 10.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+
+  BRepFilletAPI_MakeFillet aFillet(aBox);
+  aFillet.Add(1.0, TopoDS::Edge(anExp.Current()));
+  ASSERT_EQ(aFillet.NbContours(), 1);
+
+  EXPECT_TRUE(aFillet.Sect(1, 1).IsNull());
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, ComputedSurface_EdgeAddedNeverRun_ReturnsNull)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(10.0, 10.0, 10.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+
+  BRepFilletAPI_MakeFillet aFillet(aBox);
+  aFillet.Add(1.0, TopoDS::Edge(anExp.Current()));
+  ASSERT_EQ(aFillet.NbContours(), 1);
+
+  EXPECT_TRUE(aFillet.ComputedSurface(1, 1).IsNull());
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, ComputedSurface_ContourIndexOutOfRange_ReturnsNull)
+{
+  BRepPrimAPI_MakeBox aBoxMaker(10.0, 10.0, 10.0);
+  const TopoDS_Shape& aBox = aBoxMaker.Shape();
+  ASSERT_TRUE(aBoxMaker.IsDone());
+
+  TopExp_Explorer anExp(aBox, TopAbs_EDGE);
+  ASSERT_TRUE(anExp.More());
+
+  BRepFilletAPI_MakeFillet aFillet(aBox);
+  aFillet.Add(1.0, TopoDS::Edge(anExp.Current()));
+  ASSERT_EQ(aFillet.NbContours(), 1);
+
+  EXPECT_TRUE(aFillet.ComputedSurface(0, 1).IsNull());
+  EXPECT_TRUE(aFillet.ComputedSurface(2, 1).IsNull());
+  EXPECT_TRUE(aFillet.ComputedSurface(99, 1).IsNull());
 }
 
 // Test OCC570: BRepFilletAPI_MakeFillet with mixed constant and variable radius.
@@ -913,4 +1126,64 @@ TEST(BRepFilletAPI_MakeFilletTest, CollapsedFreeBoundarySectionSharesEndpoint)
     BRepGProp::SurfaceProperties(aFillet.Shape(), aProperties);
     EXPECT_NEAR(aProperties.Mass(), 803799.0, 803799.0 * 1.e-4) << aShift;
   }
+}
+
+//=================================================================================================
+
+// Two fillets whose stripes share no vertex and hold a different number of surface data.
+// Bug: PerformMoreSurfdata indexed the first stripe with the vertex stripe's index and crashed.
+TEST(BRepFilletAPI_MakeFilletTest, DisjointStripesWithDifferentSurfDataCounts)
+{
+  const gp_Pnt aP0(0.0, 0.0, 0.0), aP1(22.5, 0.0, 0.0), aP2(22.5, 22.5, 0.0), aP3(0.0, 22.5, 0.0);
+  BRepBuilderAPI_MakeWire aWire;
+  aWire.Add(BRepBuilderAPI_MakeEdge(aP0, aP1).Edge());
+  aWire.Add(BRepBuilderAPI_MakeEdge(aP1, aP2).Edge());
+  aWire.Add(BRepBuilderAPI_MakeEdge(aP2, aP3).Edge());
+  aWire.Add(
+    BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(aP3, gp_Pnt(-7.5, 11.25, 0.0), aP0).Value()).Edge());
+  const TopoDS_Face  aFace  = BRepBuilderAPI_MakeFace(aWire.Wire()).Face();
+  const TopoDS_Shape aPrism = BRepPrimAPI_MakePrism(aFace, gp_Vec(0.0, 0.0, 5.0)).Shape();
+
+  const auto aNearestEdge = [&aPrism](const gp_Pnt& thePoint) {
+    TopoDS_Edge        aBest;
+    double             aBestDist = 1.e100;
+    const TopoDS_Shape aVertex   = BRepBuilderAPI_MakeVertex(thePoint).Shape();
+    for (TopExp_Explorer anExp(aPrism, TopAbs_EDGE); anExp.More(); anExp.Next())
+    {
+      BRepExtrema_DistShapeShape aDist(aVertex, anExp.Current());
+      if (aDist.IsDone() && aDist.Value() < aBestDist)
+      {
+        aBestDist = aDist.Value();
+        aBest     = TopoDS::Edge(anExp.Current());
+      }
+    }
+    return aBest;
+  };
+  const auto aVolume = [](const TopoDS_Shape& theShape) {
+    GProp_GProps aProps;
+    BRepGProp::VolumeProperties(theShape, aProps);
+    return aProps.Mass();
+  };
+  const TopoDS_Edge aStraight = aNearestEdge(gp_Pnt(22.5, 11.25, 0.0));
+  const TopoDS_Edge anArc     = aNearestEdge(gp_Pnt(-7.5, 11.25, 5.0));
+
+  // Each edge alone fillets fine; remember what each removes.
+  BRepFilletAPI_MakeFillet aStraightOnly(aPrism);
+  aStraightOnly.Add(2.5, aStraight);
+  aStraightOnly.Build();
+  ASSERT_TRUE(aStraightOnly.IsDone());
+  BRepFilletAPI_MakeFillet anArcOnly(aPrism);
+  anArcOnly.Add(2.5, anArc);
+  anArcOnly.Build();
+  ASSERT_TRUE(anArcOnly.IsDone());
+  const double aRemoved =
+    2.0 * aVolume(aPrism) - aVolume(aStraightOnly.Shape()) - aVolume(anArcOnly.Shape());
+
+  BRepFilletAPI_MakeFillet aFillet(aPrism);
+  aFillet.Add(2.5, aStraight);
+  aFillet.Add(2.5, anArc);
+  ASSERT_NO_THROW(aFillet.Build());
+  ASSERT_TRUE(aFillet.IsDone());
+  EXPECT_TRUE(BRepCheck_Analyzer(aFillet.Shape()).IsValid());
+  EXPECT_NEAR(aVolume(aFillet.Shape()), aVolume(aPrism) - aRemoved, 1.e-3);
 }

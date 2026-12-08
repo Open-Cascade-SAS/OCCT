@@ -180,24 +180,18 @@ void IntImpParGen::DetermineTransition(const IntRes2d_Position Pos1,
       }
       else
       {
-        gp_Vec2d Norm;
-        Norm.SetCoord(-Tan1.Y(), Tan1.X());
-        double Val1, Val2;
-        if (!courbure1)
+        // Signed curvature uses derivatives divided by speed squared.
+        // Divide twice to avoid squaring a very small or large speed.
+        double Val1 = 0.0, Val2 = 0.0;
+        if (courbure1)
         {
-          Val1 = 0.0;
+          const double aSpeed = std::hypot(Tan1.X(), Tan1.Y());
+          Val1                = (aDirection1.Crossed(Norm1) / aSpeed) / aSpeed;
         }
-        else
+        if (courbure2)
         {
-          Val1 = Norm.Dot(Norm1);
-        }
-        if (!courbure2)
-        {
-          Val2 = 0.0;
-        }
-        else
-        {
-          Val2 = Norm.Dot(Norm2);
+          const double aSpeed = std::hypot(Tan2.X(), Tan2.Y());
+          Val2                = (aDirection1.Crossed(Norm2) / aSpeed) / aSpeed;
         }
 
         if (std::abs(Val1 - Val2) <= TOLERANCE_ANGULAIRE)

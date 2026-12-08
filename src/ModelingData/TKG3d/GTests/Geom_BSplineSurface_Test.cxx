@@ -21,10 +21,13 @@
 #include <NCollection_Array2.hxx>
 #include <NCollection_Array1.hxx>
 #include <Precision.hxx>
+#include <BSplSLib.hxx>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
+#include <utility>
 
 class Geom_BSplineSurface_Test : public ::testing::Test
 {
@@ -1158,6 +1161,488 @@ TEST_F(Geom_BSplineSurface_Test, PeriodicTrimUsesInteriorSeamDerivative)
           EXPECT_LE((aNearResult.D1U - aDirect.D1U).Magnitude(), 1.e-12);
           EXPECT_LE((aNearResult.D1V - aDirect.D1V).Magnitude(), 1.e-12);
         }
+      }
+    }
+  }
+}
+
+TEST_F(Geom_BSplineSurface_Test, EvaluationOutsideDomainContinuesNearestNonemptyEndSpan)
+{
+  // Both directions have repeated end knots. Fixing one parameter gives a cubic whose
+  // Taylor polynomial predicts the extrapolated point in the other direction.
+  NCollection_Array2<gp_Pnt> aPoles(1, 7, 1, 7);
+  for (int aRow = 1; aRow <= 7; ++aRow)
+  {
+    for (int aCol = 1; aCol <= 7; ++aCol)
+    {
+      const double aU    = static_cast<double>(aRow);
+      const double aV    = static_cast<double>(aCol);
+      aPoles(aRow, aCol) = gp_Pnt(aU, aV, std::sin(aU) + 0.5 * std::cos(aV) + 0.1 * aU * aV);
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 9);
+  NCollection_Array1<int>    aMults(1, 9);
+  for (int anIndex = 1; anIndex <= aKnots.Upper(); ++anIndex)
+  {
+    aKnots(anIndex) = static_cast<double>(anIndex - 1);
+    aMults(anIndex) = 1;
+  }
+  aMults(4) = 2;
+  aMults(6) = 2;
+  occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMults, aMults, 3, 3);
+  double aU1 = 0.0, aU2 = 0.0, aV1 = 0.0, aV2 = 0.0;
+  aSurface->Bounds(aU1, aU2, aV1, aV2);
+  ASSERT_EQ(aU1, 3.0);
+  ASSERT_EQ(aU2, 5.0);
+  ASSERT_EQ(aV1, 3.0);
+  ASSERT_EQ(aV2, 5.0);
+  GeomAdaptor_Surface anAdaptor(aSurface);
+
+  const std::pair<double, double> aCases[] = {{1.5, 3.5},
+                                              {std::nextafter(3.0, 0.0), 3.5},
+                                              {3.0, 3.5},
+                                              {5.0, 4.5},
+                                              {std::nextafter(5.0, 6.0), 4.5},
+                                              {6.5, 4.5}};
+  constexpr double                aFixed   = 3.75;
+  for (const auto& [aParameter, aCenter] : aCases)
+  {
+    const double aH = aParameter - aCenter;
+
+    const Geom_Surface::ResD3 aJetU = aSurface->EvalD3(aCenter, aFixed);
+    const gp_Pnt              anExpectedU(aJetU.Point.XYZ() + aJetU.D1U.XYZ() * aH
+                             + aJetU.D2U.XYZ() * (aH * aH / 2.0)
+                             + aJetU.D3U.XYZ() * (aH * aH * aH / 6.0));
+    const gp_Pnt              aPointU = aSurface->EvalD0(aParameter, aFixed);
+    ASSERT_TRUE(std::isfinite(aPointU.X()) && std::isfinite(aPointU.Y())
+                && std::isfinite(aPointU.Z()))
+      << "U=" << aParameter;
+    EXPECT_LT(aPointU.Distance(anExpectedU), 1.0e-9) << "U=" << aParameter;
+    EXPECT_LT(anAdaptor.EvalD0(aParameter, aFixed).Distance(anExpectedU), 1.0e-9)
+      << "U=" << aParameter;
+
+    const Geom_Surface::ResD3 aJetV = aSurface->EvalD3(aFixed, aCenter);
+    const gp_Pnt              anExpectedV(aJetV.Point.XYZ() + aJetV.D1V.XYZ() * aH
+                             + aJetV.D2V.XYZ() * (aH * aH / 2.0)
+                             + aJetV.D3V.XYZ() * (aH * aH * aH / 6.0));
+    const gp_Pnt              aPointV = aSurface->EvalD0(aFixed, aParameter);
+    ASSERT_TRUE(std::isfinite(aPointV.X()) && std::isfinite(aPointV.Y())
+                && std::isfinite(aPointV.Z()))
+      << "V=" << aParameter;
+    EXPECT_LT(aPointV.Distance(anExpectedV), 1.0e-9) << "V=" << aParameter;
+    EXPECT_LT(anAdaptor.EvalD0(aFixed, aParameter).Distance(anExpectedV), 1.0e-9)
+      << "V=" << aParameter;
+  }
+}
+
+TEST_F(Geom_BSplineSurface_Test, LocalValueUsesDistinctKnotBounds)
+{
+  // U: degree 2, knots 0 1 2 3 4 with multiplicities 3 2 1 1 3. Only the last pole row is
+  // nonzero in X, so X = 0 on U in [2, 3] and 0.25 at U = 3.5.
+  // V: degree 1, knots 0 1 2 with multiplicities 2 1 2, pole Y 0 1 0 by column: Y = V on
+  // [0, 1] and 2 - V on [1, 2]. LocalValue bounds are distinct knot indices and select the
+  // polynomial also outside its interval.
+  NCollection_Array2<gp_Pnt> aPoles(1, 7, 1, 3);
+  for (int aRow = 1; aRow <= 7; ++aRow)
+  {
+    for (int aCol = 1; aCol <= 3; ++aCol)
+    {
+      aPoles(aRow, aCol) = gp_Pnt(aRow == 7 ? 1.0 : 0.0, aCol == 2 ? 1.0 : 0.0, 0.0);
+    }
+  }
+  NCollection_Array1<double> aUKnots(1, 5);
+  NCollection_Array1<int>    aUMults(1, 5);
+  const int                  aMultValues[] = {3, 2, 1, 1, 3};
+  for (int anIndex = 1; anIndex <= aUKnots.Upper(); ++anIndex)
+  {
+    aUKnots(anIndex) = static_cast<double>(anIndex - 1);
+    aUMults(anIndex) = aMultValues[anIndex - 1];
+  }
+  NCollection_Array1<double> aVKnots(1, 3);
+  NCollection_Array1<int>    aVMults(1, 3);
+  aVKnots(1) = 0.0;
+  aVKnots(2) = 1.0;
+  aVKnots(3) = 2.0;
+  aVMults(1) = 2;
+  aVMults(2) = 1;
+  aVMults(3) = 2;
+  const Geom_BSplineSurface aSurface(aPoles, aUKnots, aVKnots, aUMults, aVMults, 2, 1);
+
+  for (const double aU : {2.5, 3.5})
+  {
+    const double anExpectedX = aU < 3.0 ? 0.0 : 0.25;
+    EXPECT_NEAR(aSurface.EvalD0(aU, 0.5).X(), anExpectedX, 1.0e-14) << "U=" << aU;
+    // V = 0.5 on the [0, 1] piece and on the continued [1, 2] piece.
+    const gp_Pnt aFirstPiece = aSurface.LocalValue(aU, 0.5, 3, 5, 1, 2);
+    EXPECT_NEAR(aFirstPiece.X(), anExpectedX, 1.0e-14) << "U=" << aU;
+    EXPECT_NEAR(aFirstPiece.Y(), 0.5, 1.0e-14) << "U=" << aU;
+    const gp_Pnt aSecondPiece = aSurface.LocalValue(aU, 0.5, 3, 5, 2, 3);
+    EXPECT_NEAR(aSecondPiece.X(), anExpectedX, 1.0e-14) << "U=" << aU;
+    EXPECT_NEAR(aSecondPiece.Y(), 1.5, 1.0e-14) << "U=" << aU;
+  }
+
+  // Beyond the last U and V knots the end spans give X = (U - 3)^2 and Y = 2 - V.
+  gp_Pnt aPastEnd;
+  ASSERT_NO_THROW(aPastEnd = aSurface.LocalValue(4.5, 2.5, 5, 6, 3, 4));
+  EXPECT_NEAR(aPastEnd.X(), 2.25, 1.0e-14);
+  EXPECT_NEAR(aPastEnd.Y(), -0.5, 1.0e-14);
+  EXPECT_LT(aPastEnd.Distance(aSurface.EvalD0(4.5, 2.5)), 1.0e-14);
+}
+
+TEST_F(Geom_BSplineSurface_Test, LocalDerivativesContinueSelectedSpansInBothOrientations)
+{
+  // Swap the quadratic and linear directions to exercise both evaluation orders.
+  // Weights vary only along B, so the end polynomial along A stays (t - 3)^2.
+  const int                  aAMultValues[] = {3, 2, 1, 1, 3};
+  const double               aBWeights[]    = {1.0, 2.0, 1.0};
+  NCollection_Array1<double> aAKnots(1, 5);
+  NCollection_Array1<int>    aAMults(1, 5);
+  for (int anIndex = 1; anIndex <= 5; ++anIndex)
+  {
+    aAKnots(anIndex) = static_cast<double>(anIndex - 1);
+    aAMults(anIndex) = aAMultValues[anIndex - 1];
+  }
+  NCollection_Array1<double> aBKnots(1, 3);
+  NCollection_Array1<int>    aBMults(1, 3);
+  for (int anIndex = 1; anIndex <= 3; ++anIndex)
+  {
+    aBKnots(anIndex) = static_cast<double>(anIndex - 1);
+    aBMults(anIndex) = anIndex == 2 ? 1 : 2;
+  }
+
+  for (const bool isTransposed : {false, true})
+  {
+    for (const bool isRational : {false, true})
+    {
+      const int                  aNbRows = isTransposed ? 3 : 7;
+      const int                  aNbCols = isTransposed ? 7 : 3;
+      NCollection_Array2<gp_Pnt> aPoles(1, aNbRows, 1, aNbCols);
+      NCollection_Array2<double> aWeights(1, aNbRows, 1, aNbCols);
+      for (int aRow = 1; aRow <= aNbRows; ++aRow)
+      {
+        for (int aCol = 1; aCol <= aNbCols; ++aCol)
+        {
+          const int anA        = isTransposed ? aCol : aRow;
+          const int aB         = isTransposed ? aRow : aCol;
+          aPoles(aRow, aCol)   = gp_Pnt(anA == 7 ? 1.0 : 0.0, aB == 2 ? 1.0 : 0.0, 0.0);
+          aWeights(aRow, aCol) = isRational ? aBWeights[aB - 1] : 1.0;
+        }
+      }
+      const Geom_BSplineSurface aSurface =
+        isTransposed
+          ? Geom_BSplineSurface(aPoles, aWeights, aBKnots, aAKnots, aBMults, aAMults, 1, 2)
+          : Geom_BSplineSurface(aPoles, aWeights, aAKnots, aBKnots, aAMults, aBMults, 2, 1);
+
+      const double aA = 4.5, aB = 2.5;
+      const double aU = isTransposed ? aB : aA;
+      const double aV = isTransposed ? aA : aB;
+      gp_Pnt       aPoint;
+      gp_Vec       aDU, aDV;
+      if (isTransposed)
+      {
+        ASSERT_NO_THROW(aSurface.LocalD1(aU, aV, 3, 4, 5, 6, aPoint, aDU, aDV));
+      }
+      else
+      {
+        ASSERT_NO_THROW(aSurface.LocalD1(aU, aV, 5, 6, 3, 4, aPoint, aDU, aDV));
+      }
+      const gp_Vec& aDA = isTransposed ? aDV : aDU;
+      const gp_Vec& aDB = isTransposed ? aDU : aDV;
+      EXPECT_NEAR(aPoint.X(), 2.25, 1.0e-13) << isTransposed << isRational;
+      EXPECT_NEAR(aDA.X(), 3.0, 1.0e-13) << isTransposed << isRational;
+      // On the last span, Y is 2 - s for unit weights and (4 - 2s) / (3 - s) otherwise.
+      EXPECT_NEAR(aPoint.Y(), isRational ? -2.0 : -0.5, 1.0e-13) << isTransposed << isRational;
+      EXPECT_NEAR(aDB.Y(), isRational ? -8.0 : -1.0, 1.0e-12) << isTransposed << isRational;
+      const Geom_Surface::ResD1 aGlobal = aSurface.EvalD1(aU, aV);
+      EXPECT_LT(aPoint.Distance(aGlobal.Point), 1.0e-13) << isTransposed << isRational;
+      EXPECT_LT((aDU - aGlobal.D1U).Magnitude(), 1.0e-12) << isTransposed << isRational;
+      EXPECT_LT((aDV - aGlobal.D1V).Magnitude(), 1.0e-12) << isTransposed << isRational;
+    }
+  }
+}
+
+TEST_F(Geom_BSplineSurface_Test, LocalEvaluationKeepsPeriodicSeamSides)
+{
+  // V periodic, degree 1, knots 0 1 2 with multiplicities 1 1 1 (period 2), pole Y 0 1:
+  // Y = V on [0, 1] and 2 - V on [1, 2]. U: degree 1 on [0, 1].
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  for (int aRow = 1; aRow <= 2; ++aRow)
+  {
+    for (int aCol = 1; aCol <= 2; ++aCol)
+    {
+      aPoles(aRow, aCol) = gp_Pnt(static_cast<double>(aRow - 1), aCol == 2 ? 1.0 : 0.0, 0.0);
+    }
+  }
+  NCollection_Array1<double> aUKnots(1, 2);
+  NCollection_Array1<int>    aUMults(1, 2);
+  aUKnots(1) = 0.0;
+  aUKnots(2) = 1.0;
+  aUMults.Init(2);
+  NCollection_Array1<double> aVKnots(1, 3);
+  NCollection_Array1<int>    aVMults(1, 3);
+  for (int anIndex = 1; anIndex <= 3; ++anIndex)
+  {
+    aVKnots(anIndex) = static_cast<double>(anIndex - 1);
+  }
+  aVMults.Init(1);
+  const Geom_BSplineSurface aSurface(aPoles, aUKnots, aVKnots, aUMults, aVMults, 1, 1, false, true);
+  ASSERT_TRUE(aSurface.IsVPeriodic());
+
+  // The C0 knot V = 1 on each side, and a parameter one period later.
+  struct Case
+  {
+    double V;
+    int    FromVK1;
+    int    ToVK2;
+    double Y;
+    double DVY;
+  };
+
+  // Also the seam V = 0 = 2: bounds 1 2 give the right side (+1), bounds 2 3 the left (-1).
+  for (const Case& aCase : {Case{1.0, 1, 2, 1.0, 1.0},
+                            Case{1.0, 2, 3, 1.0, -1.0},
+                            Case{2.5, 1, 2, 0.5, 1.0},
+                            Case{0.0, 1, 2, 0.0, 1.0},
+                            Case{2.0, 2, 3, 0.0, -1.0}})
+  {
+    gp_Pnt aPoint;
+    gp_Vec aDU, aDV;
+    aSurface.LocalD1(0.5, aCase.V, 1, 2, aCase.FromVK1, aCase.ToVK2, aPoint, aDU, aDV);
+    EXPECT_NEAR(aPoint.X(), 0.5, 1.0e-14) << "V=" << aCase.V << " K=" << aCase.FromVK1;
+    EXPECT_NEAR(aPoint.Y(), aCase.Y, 1.0e-14) << "V=" << aCase.V << " K=" << aCase.FromVK1;
+    EXPECT_NEAR(aDV.Y(), aCase.DVY, 1.0e-14) << "V=" << aCase.V << " K=" << aCase.FromVK1;
+  }
+
+  // Hint 1 selects the span [0, 1]. Hint 3 is the last knot and requires a span search.
+  struct HintCase
+  {
+    int    VIndex;
+    double Y;
+    double DVY;
+  };
+
+  for (const HintCase& aCase :
+       {HintCase{3, 0.5, -1.0}, HintCase{2, 0.5, -1.0}, HintCase{1, 1.5, 1.0}})
+  {
+    gp_Pnt aPoint;
+    gp_Vec aDU, aDV;
+    ASSERT_NO_THROW(BSplSLib::D1(0.5,
+                                 1.5,
+                                 1,
+                                 aCase.VIndex,
+                                 aSurface.Poles(),
+                                 nullptr,
+                                 aSurface.UKnots(),
+                                 aSurface.VKnots(),
+                                 &aSurface.UMultiplicities(),
+                                 &aSurface.VMultiplicities(),
+                                 1,
+                                 1,
+                                 false,
+                                 false,
+                                 false,
+                                 true,
+                                 aPoint,
+                                 aDU,
+                                 aDV));
+    EXPECT_NEAR(aPoint.Y(), aCase.Y, 1.0e-14) << "hint=" << aCase.VIndex;
+    EXPECT_NEAR(aDV.Y(), aCase.DVY, 1.0e-14) << "hint=" << aCase.VIndex;
+  }
+}
+
+TEST_F(Geom_BSplineSurface_Test, DirectSpanHintsOutsideLocatorRangeAreLocated)
+{
+  // V: degree 1 on [0, 1] in both cases.
+  NCollection_Array1<double> aVKnots(1, 2);
+  NCollection_Array1<int>    aVMults(1, 2);
+  aVKnots(1) = 0.0;
+  aVKnots(2) = 1.0;
+  aVMults.Init(2);
+
+  // Unclamped U: degree 2, knots 0 .. 6 with multiplicities 1, pole X 0 1 2 3: X = U - 1.5
+  // on the domain [2, 4] and its continuation. Usable distinct-knot hints are 3 and 4.
+  {
+    NCollection_Array2<gp_Pnt> aPoles(1, 4, 1, 2);
+    for (int aRow = 1; aRow <= 4; ++aRow)
+    {
+      for (int aCol = 1; aCol <= 2; ++aCol)
+      {
+        aPoles(aRow, aCol) = gp_Pnt(static_cast<double>(aRow - 1), aCol - 1.0, 0.0);
+      }
+    }
+    NCollection_Array1<double> aUKnots(1, 7);
+    NCollection_Array1<int>    aUMults(1, 7);
+    for (int anIndex = 1; anIndex <= 7; ++anIndex)
+    {
+      aUKnots(anIndex) = anIndex - 1.0;
+    }
+    aUMults.Init(1);
+    const Geom_BSplineSurface aSurface(aPoles, aUKnots, aVKnots, aUMults, aVMults, 2, 1);
+    for (const auto& [anIndex, aU] : {std::pair<int, double>{5, 4.5},
+                                      std::pair<int, double>{4, 4.5},
+                                      std::pair<int, double>{1, 2.5},
+                                      std::pair<int, double>{3, 2.5},
+                                      std::pair<int, double>{7, 1.5}})
+    {
+      gp_Pnt aPoint;
+      ASSERT_NO_THROW(BSplSLib::D0(aU,
+                                   0.5,
+                                   anIndex,
+                                   1,
+                                   aSurface.Poles(),
+                                   nullptr,
+                                   aSurface.UKnots(),
+                                   aSurface.VKnots(),
+                                   &aSurface.UMultiplicities(),
+                                   &aSurface.VMultiplicities(),
+                                   2,
+                                   1,
+                                   false,
+                                   false,
+                                   false,
+                                   false,
+                                   aPoint))
+        << "hint=" << anIndex;
+      EXPECT_NEAR(aPoint.X(), aU - 1.5, 1.0e-13) << "hint=" << anIndex;
+      EXPECT_NEAR(aPoint.Y(), 0.5, 1.0e-14) << "hint=" << anIndex;
+    }
+  }
+
+  // In periodic U, valid flat span indices run from Lower + 2 to Upper - 3.
+  {
+    NCollection_Array2<gp_Pnt> aPoles(1, 5, 1, 2);
+    for (int aRow = 1; aRow <= 5; ++aRow)
+    {
+      for (int aCol = 1; aCol <= 2; ++aCol)
+      {
+        aPoles(aRow, aCol) = gp_Pnt(std::sin(static_cast<double>(aRow)), aCol - 1.0, 0.0);
+      }
+    }
+    NCollection_Array1<double> aUKnots(1, 6);
+    NCollection_Array1<int>    aUMults(1, 6);
+    for (int anIndex = 1; anIndex <= 6; ++anIndex)
+    {
+      aUKnots(anIndex) = anIndex - 1.0;
+    }
+    aUMults.Init(1);
+    const Geom_BSplineSurface aSurface(aPoles, aUKnots, aVKnots, aUMults, aVMults, 2, 1, true);
+    ASSERT_TRUE(aSurface.IsUPeriodic());
+    const NCollection_Array1<double>& aUFlat = aSurface.UKnotSequence();
+    for (const double aU : {0.0, 2.5, 4.75, 5.0})
+    {
+      const gp_Pnt anExpected = aSurface.EvalD0(aU, 0.5);
+      for (const int anIndex : {aUFlat.Lower() - 1,
+                                aUFlat.Lower(),
+                                aUFlat.Lower() + 1,
+                                aUFlat.Upper() - 2,
+                                aUFlat.Upper() - 1,
+                                aUFlat.Upper()})
+      {
+        gp_Pnt aPoint;
+        ASSERT_NO_THROW(BSplSLib::D0(aU,
+                                     0.5,
+                                     anIndex,
+                                     0,
+                                     aSurface.Poles(),
+                                     nullptr,
+                                     aUFlat,
+                                     aSurface.VKnotSequence(),
+                                     nullptr,
+                                     nullptr,
+                                     2,
+                                     1,
+                                     false,
+                                     false,
+                                     true,
+                                     false,
+                                     aPoint))
+          << "U=" << aU << " hint=" << anIndex;
+        EXPECT_LT(aPoint.Distance(anExpected), 1.0e-13) << "U=" << aU << " hint=" << anIndex;
+      }
+    }
+  }
+}
+
+TEST(Geom_BSplineSurfaceTest, Segment_TwoUlpAndCoincidentBounds_ValidSurface)
+{
+  // Knots of the matching curve test in one direction, linear in the other.
+  constexpr double           aPi = 0x1.921fb54442d18p+1;
+  NCollection_Array1<double> aKnots(1, 23);
+  NCollection_Array1<int>    aMults(1, 23);
+  for (int anIndex = 1; anIndex <= 23; ++anIndex)
+  {
+    aKnots(anIndex) = 2.0 * aPi * (anIndex - 1) / 22;
+    aMults(anIndex) = anIndex == 1 || anIndex == 23 ? 4 : 1;
+  }
+  aKnots(12) = std::nextafter(aPi, 0.0);
+  aKnots(23) = 2.0 * aPi;
+  NCollection_Array1<double> aLinKnots(1, 2);
+  NCollection_Array1<int>    aLinMults(1, 2);
+  aLinKnots(1) = 0.0;
+  aLinKnots(2) = 1.0;
+  aLinMults(1) = aLinMults(2) = 2;
+
+  const double aNextUlp =
+    std::nextafter(aKnots(13), std::numeric_limits<double>::infinity()) - aKnots(13);
+  for (const bool isInU : {true, false})
+  {
+    NCollection_Array2<gp_Pnt> aPoles(1, isInU ? 25 : 2, 1, isInU ? 2 : 25);
+    for (int anIndex = 1; anIndex <= 25; ++anIndex)
+    {
+      for (int aLin = 1; aLin <= 2; ++aLin)
+      {
+        const gp_Pnt aPole(2 * anIndex - 1, 2 * anIndex, anIndex % 3 + aLin);
+        aPoles(isInU ? anIndex : aLin, isInU ? aLin : anIndex) = aPole;
+      }
+    }
+    const occ::handle<Geom_BSplineSurface> anOriginal =
+      isInU ? new Geom_BSplineSurface(aPoles, aKnots, aLinKnots, aMults, aLinMults, 3, 1)
+            : new Geom_BSplineSurface(aPoles, aLinKnots, aKnots, aLinMults, aMults, 1, 3);
+    for (const double aFirst : {aPi, aPi + 0.1, aKnots(13) - 3.0 * aNextUlp})
+    {
+      double aLast = aFirst;
+      for (int anOffset = 0; anOffset <= 3; ++anOffset)
+      {
+        SCOPED_TRACE(isInU);
+        SCOPED_TRACE(aFirst);
+        SCOPED_TRACE(anOffset);
+        const occ::handle<Geom_BSplineSurface> aSurface =
+          occ::down_cast<Geom_BSplineSurface>(anOriginal->Copy());
+        if (isInU)
+        {
+          aSurface->Segment(aFirst, aLast, 0.0, 1.0, 0.0, 0.0);
+        }
+        else
+        {
+          aSurface->Segment(0.0, 1.0, aFirst, aLast, 0.0, 0.0);
+        }
+
+        double aU1 = 0.0, aU2 = 0.0, aV1 = 0.0, aV2 = 0.0;
+        aSurface->Bounds(aU1, aU2, aV1, aV2);
+        const double aMin = isInU ? aU1 : aV1;
+        const double aMax = isInU ? aU2 : aV2;
+        ASSERT_GT(aMax, aMin);
+        EXPECT_LE(aMin, aFirst);
+        EXPECT_GE(aMax, aLast);
+        const int aNbKnots = isInU ? aSurface->NbUKnots() : aSurface->NbVKnots();
+        const int aDeg     = isInU ? aSurface->UDegree() : aSurface->VDegree();
+        EXPECT_EQ(isInU ? aSurface->UMultiplicity(1) : aSurface->VMultiplicity(1), aDeg + 1);
+        EXPECT_EQ(isInU ? aSurface->UMultiplicity(aNbKnots) : aSurface->VMultiplicity(aNbKnots),
+                  aDeg + 1);
+        for (int aSample = 0; aSample <= 8; ++aSample)
+        {
+          const double aParameter = aMin + (aMax - aMin) * aSample / 8;
+          for (const double aLin : {0.0, 1.0})
+          {
+            const double aU = isInU ? aParameter : aLin;
+            const double aV = isInU ? aLin : aParameter;
+            EXPECT_NEAR(aSurface->EvalD0(aU, aV).Distance(anOriginal->EvalD0(aU, aV)),
+                        0.0,
+                        1.0e-11);
+          }
+        }
+        aLast = std::nextafter(aLast, std::numeric_limits<double>::infinity());
       }
     }
   }

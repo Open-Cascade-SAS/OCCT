@@ -472,7 +472,7 @@ public:
     {
       if (myData1)
       {
-        for (size_t aBucketIter = 0; aBucketIter <= NbBuckets(); ++aBucketIter)
+        for (size_t aBucketIter = 0; aBucketIter < NbBuckets(); ++aBucketIter)
         {
           if (myData1[aBucketIter])
           {
@@ -1050,7 +1050,7 @@ protected:
 
   size_t hashCode(const TheKeyType& theKey, const size_t theUpperBound) const
   {
-    return myHasher(theKey) % theUpperBound + 1;
+    return bucketIndex(myHasher(theKey), theUpperBound);
   }
 
   //! Implementation helper for Add (returns index).

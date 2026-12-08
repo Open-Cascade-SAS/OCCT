@@ -838,14 +838,19 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
         aLine       = gp_Lin(P, gp_Dir(Yc));
         GeomLinePtr = new Geom_Line(aLine);
       }
-      else if (Xc.IsNormal(Yc, Precision::Angular()))
+      else if (Xc.Magnitude() < Precision::Confusion() || Yc.Magnitude() < Precision::Confusion())
+      {
+        myIsApprox = true;
+      }
+      else if (Xc.IsNormal(Yc, Precision::Angular())
+               && (!myKeepParam || std::abs(Yc.Magnitude() - 1.) < Precision::Confusion()))
       {
         myType              = GeomAbs_Parabola;
-        double   F          = Parab.Focal() / Xc.Magnitude();
+        double   F          = Parab.Focal() * Yc.SquareMagnitude() / Xc.Magnitude();
         gp_Parab aProjParab = gp_Parab(gp_Ax2(P, Xc ^ Yc, Xc), F);
         GeomParabolaPtr     = new Geom_Parabola(aProjParab);
       }
-      else if (Yc.Magnitude() < Precision::Confusion() || Yc.IsParallel(Xc, Precision::Angular()))
+      else if (Yc.IsParallel(Xc, Precision::Angular()))
       {
         myIsApprox = true;
       }
