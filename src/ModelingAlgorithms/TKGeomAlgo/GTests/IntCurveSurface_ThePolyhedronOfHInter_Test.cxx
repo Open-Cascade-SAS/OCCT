@@ -152,19 +152,23 @@ namespace
 {
 //==================================================================================================
 
-occ::handle<Geom_BSplineSurface> makeSamplingPatch(const double theXScale)
+occ::handle<Geom_BSplineSurface> makeSamplingPatch(const double theWidth,
+                                                   const double theULast = 1.0)
 {
   NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
   aPoles(1, 1) = gp_Pnt(0.0, 0.0, 0.0);
-  aPoles(2, 1) = gp_Pnt(theXScale, 0.0, 0.0);
+  aPoles(2, 1) = gp_Pnt(theWidth, 0.0, 0.0);
   aPoles(1, 2) = gp_Pnt(0.0, 1.0, 0.0);
-  aPoles(2, 2) = gp_Pnt(theXScale, 1.0, 0.0);
+  aPoles(2, 2) = gp_Pnt(theWidth, 1.0, 0.0);
   NCollection_Array1<double> aKnots(1, 2);
   aKnots(1) = 0.0;
   aKnots(2) = 1.0;
+  NCollection_Array1<double> aUKnots(1, 2);
+  aUKnots(1) = 0.0;
+  aUKnots(2) = theULast;
   NCollection_Array1<int> aMults(1, 2);
   aMults.Init(2);
-  return new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMults, aMults, 1, 1);
+  return new Geom_BSplineSurface(aPoles, aUKnots, aKnots, aMults, aMults, 1, 1);
 }
 } // namespace
 
@@ -231,7 +235,7 @@ TEST(Adaptor3d_TopolToolTest, BSplineSampling_NarrowParameterWithLargeGeometry_R
 {
   const double                           aLast = 1.e-14;
   const occ::handle<GeomAdaptor_Surface> aSurface =
-    new GeomAdaptor_Surface(makeSamplingPatch(1.e16), 0.0, aLast, 0.0, 1.0);
+    new GeomAdaptor_Surface(makeSamplingPatch(100.0, aLast), 0.0, aLast, 0.0, 1.0);
   ASSERT_GT(aLast, aSurface->UResolution(Precision::Confusion()));
   EXPECT_NEAR(aSurface->EvalD0(aLast, 0.0).X(), 100.0, Precision::Confusion());
 
@@ -243,6 +247,10 @@ TEST(Adaptor3d_TopolToolTest, BSplineSampling_NarrowParameterWithLargeGeometry_R
   EXPECT_EQ(aParameters.First(), 0.0);
   EXPECT_EQ(aParameters.Last(), aLast);
   EXPECT_NEAR(aSurface->EvalD0(aParameters.Last(), 0.0).X(), 100.0, Precision::Confusion());
+  for (const double aU : aParameters)
+  {
+    EXPECT_NEAR(aSurface->EvalD0(aU, 0.0).X(), 100.0 * (aU / aLast), Precision::Confusion());
+  }
 }
 
 //==================================================================================================
@@ -252,9 +260,8 @@ TEST(IntCurveSurface_ThePolyhedronOfHInter,
 {
   const double                           aFirst = 0.0;
   const double                           aLast  = 1.e-12;
-  const double                           aScale = 1.e12;
   const occ::handle<GeomAdaptor_Surface> aSurface =
-    new GeomAdaptor_Surface(makeSamplingPatch(aScale), aFirst, aLast, 0.0, 1.0);
+    new GeomAdaptor_Surface(makeSamplingPatch(1.0, aLast), aFirst, aLast, 0.0, 1.0);
   const std::array<double, 3> anXValues = {0.0, 0.5, 1.0};
   for (const double aX : anXValues)
   {
@@ -267,9 +274,8 @@ TEST(IntCurveSurface_ThePolyhedronOfHInter,
     ASSERT_GT(anIntersection.NbPoints(), 0);
     EXPECT_LE(anIntersection.Point(1).Pnt().Distance(gp_Pnt(aX, 0.5, 0.0)), Precision::Confusion());
   }
-  const occ::handle<Geom_Line> anOutsideLine =
-    new Geom_Line(gp_Ax1(gp_Pnt(aScale * aLast + 10.0 * Precision::Confusion(), 0.5, 0.0),
-                         gp_Dir(0.0, 0.0, 1.0)));
+  const occ::handle<Geom_Line> anOutsideLine = new Geom_Line(
+    gp_Ax1(gp_Pnt(1.0 + 10.0 * Precision::Confusion(), 0.5, 0.0), gp_Dir(0.0, 0.0, 1.0)));
   const occ::handle<GeomAdaptor_Curve> anOutsideCurve =
     new GeomAdaptor_Curve(anOutsideLine, -1.0, 1.0);
   IntCurveSurface_HInter anOutsideIntersection;
