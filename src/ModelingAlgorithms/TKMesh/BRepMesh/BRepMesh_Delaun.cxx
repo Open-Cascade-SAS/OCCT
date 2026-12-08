@@ -41,8 +41,10 @@
 
 #include <NCollection_DynamicArray.hxx>
 #include <NCollection_LinearVector.hxx>
+#include <MathUtils_Random.hxx>
 
 #include <algorithm>
+#include <cstdint>
 #include <stack>
 
 const double AngDeviation1Deg  = M_PI / 180.;
@@ -54,34 +56,20 @@ const double Precision2 = Precision * Precision;
 
 namespace
 {
-//! Sort two points in projection on vector (1,1)
-struct ComparatorOfVertexOfDelaun
+//! Deterministic Fisher-Yates shuffle
+void orderVerticesDeterministic(IMeshData::VectorOfInteger& theIndices)
 {
-  bool operator()(const BRepMesh_Vertex& theLeft, const BRepMesh_Vertex& theRight)
+  const int                  aLower = theIndices.Lower();
+  const int                  aUpper = theIndices.Upper();
+  MathUtils::RandomGenerator aRandom(0x9E3779B97F4A7C15ULL);
+  for (int i = aUpper; i > aLower; --i)
   {
-    return theLeft.Coord().X() + theLeft.Coord().Y() < theRight.Coord().X() + theRight.Coord().Y();
+    const int aSpan = i - aLower + 1;
+    const int aSwap =
+      aLower + static_cast<int>(aRandom.NextInt() % static_cast<std::uint64_t>(aSpan));
+    std::swap(theIndices(i), theIndices(aSwap));
   }
-};
-
-//! Sort two points in projection on vector (1,1)
-struct ComparatorOfIndexedVertexOfDelaun
-{
-public:
-  ComparatorOfIndexedVertexOfDelaun(const occ::handle<BRepMesh_DataStructureOfDelaun>& theDS)
-      : myStructure(theDS)
-  {
-  }
-
-  bool operator()(int theLeft, int theRight)
-  {
-    const BRepMesh_Vertex& aLeft  = myStructure->GetNode(theLeft);
-    const BRepMesh_Vertex& aRight = myStructure->GetNode(theRight);
-    return ComparatorOfVertexOfDelaun()(aLeft, aRight);
-  }
-
-private:
-  occ::handle<BRepMesh_DataStructureOfDelaun> myStructure;
-};
+}
 
 void UpdateBndBox(const gp_XY& thePnt1, const gp_XY& thePnt2, Bnd_B2d& theBox)
 {
@@ -342,9 +330,7 @@ void BRepMesh_Delaun::perform(IMeshData::VectorOfInteger& theVertexIndices,
   initCirclesTool(aBox, theCellsCountU, theCellsCountV);
   superMesh(aBox);
 
-  ComparatorOfIndexedVertexOfDelaun aCmp(myMeshData);
-  std::make_heap(theVertexIndices.begin(), theVertexIndices.end(), aCmp);
-  std::sort_heap(theVertexIndices.begin(), theVertexIndices.end(), aCmp);
+  orderVerticesDeterministic(theVertexIndices);
 
   compute(theVertexIndices);
 }
@@ -2426,9 +2412,7 @@ void BRepMesh_Delaun::RemoveVertex(const BRepMesh_Vertex& theVertex)
 void BRepMesh_Delaun::AddVertices(IMeshData::VectorOfInteger&  theVertices,
                                   const Message_ProgressRange& theRange)
 {
-  ComparatorOfIndexedVertexOfDelaun aCmp(myMeshData);
-  std::make_heap(theVertices.begin(), theVertices.end(), aCmp);
-  std::sort_heap(theVertices.begin(), theVertices.end(), aCmp);
+  orderVerticesDeterministic(theVertices);
 
   createTrianglesOnNewVertices(theVertices, theRange);
 }

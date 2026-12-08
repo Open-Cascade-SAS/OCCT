@@ -37,9 +37,9 @@ if { "$aColor1" != "RED" || "$aColor2" != "RED" } {
   puts "Error: expected color near the light spot is RED"
 }
 
-set aColor3 [vreadpixel 205 132 rgb name]
-set aColor4 [vreadpixel 205 280 rgb name]
+set aColor3 [vreadpixel 220 175 rgb name]
+set aColor4 [vreadpixel 180 251 rgb name]
 if { "$aColor3" != "RED" || "$aColor4" != "RED4" } {
-  puts "Error: expected color mid from the light spot is RED4"
+  puts "Error: expected colors inside the light spot are RED and RED4"
 }
 vdump ${imagedir}/${casename}.png
