@@ -45,9 +45,9 @@ if { $dump_file == 1 } {
     }
     
     if {$check_metadata == 1} {
-      # Compare metadata in files.
-      set aMetaDataLines [split ${aMetaData} "\n"]
-      set aRefMetaDataLines [split ${ref_metadata} "\n"]
+      # Compare metadata in files (unordered map entries are sorted per label block).
+      set aMetaDataLines [normalize_metadata_lines [split ${aMetaData} "\n"]]
+      set aRefMetaDataLines [normalize_metadata_lines [split ${ref_metadata} "\n"]]
       set aMetaDataLinesCount [llength $aMetaDataLines]
       set aRefMetaDataLinesCount [llength $aRefMetaDataLines]
       set aMinLineCount [expr min($aMetaDataLinesCount, $aRefMetaDataLinesCount)]

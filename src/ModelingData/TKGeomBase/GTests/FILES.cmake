@@ -83,4 +83,9 @@ set(OCCT_TKGeomBase_GTests_FILES
   GeomLProp_CLProps2d_Test.cxx
   GeomLProp_CurAndInf2d_Test.cxx
   LProp_CurAndInf_Test.cxx
+  GeomConvert_NarrowSpans_Test.cxx
+  Approx_MCurvesToBSpCurve_Test.cxx
+  ProjLib_ParabolaProjection_Test.cxx
+  AppDef_TwoPointFitting_Test.cxx
+  AppDef_Variational_Test.cxx
 )

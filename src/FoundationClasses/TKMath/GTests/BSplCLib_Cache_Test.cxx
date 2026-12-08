@@ -614,3 +614,45 @@ TEST_F(BSplCLib_CacheTest, NearRepeatedKnotUsesActualSpan)
     EXPECT_TRUE(aD3.IsEqual(aRefD3, THE_TOLERANCE, THE_TOLERANCE));
   }
 }
+
+//=================================================================================================
+
+TEST(BSplCLib_CacheParamsTest, PeriodicNormalizationMatchesLocatedSpan)
+{
+  constexpr int THE_DEGREE       = 1;
+  constexpr int THE_IMAGE_EXTENT = 12;
+  const double  aPeriod          = 2.0 * M_PI;
+  const double  aKnotValues[]    = {-.5 * aPeriod, 0., .5 * aPeriod, aPeriod, 1.5 * aPeriod};
+  const NCollection_Array1<double> aKnots(aKnotValues[0], size_t{5}, true);
+  BSplCLib_CacheParams             aPeriodic(THE_DEGREE, true, aKnots);
+  BSplCLib_CacheParams             aNonperiodic(THE_DEGREE, false, aKnots);
+  ASSERT_NE(aPeriodic.SpanIndexMin, aPeriodic.SpanIndexMax);
+  for (int anImage = -THE_IMAGE_EXTENT; anImage <= THE_IMAGE_EXTENT; ++anImage)
+  {
+    const double anEndpoint = double(anImage) * aPeriod;
+    for (const double aParameter : {std::nextafter(anEndpoint, anEndpoint - aPeriod),
+                                    anEndpoint,
+                                    std::nextafter(anEndpoint, anEndpoint + aPeriod)})
+    {
+      SCOPED_TRACE(aParameter);
+      const double aNormalized = aPeriodic.PeriodicNormalization(aParameter);
+      EXPECT_GE(aNormalized, aPeriodic.FirstParameter);
+      EXPECT_LE(aNormalized, aPeriodic.LastParameter);
+      EXPECT_DOUBLE_EQ(aPeriodic.PeriodicNormalization(aNormalized), aNormalized);
+      if (aParameter >= aPeriodic.FirstParameter && aParameter <= aPeriodic.LastParameter)
+      {
+        EXPECT_DOUBLE_EQ(aNormalized, aParameter);
+      }
+      double aLocated = aParameter;
+      aPeriodic.LocateParameter(aLocated, aKnots);
+      EXPECT_DOUBLE_EQ(aNormalized, aLocated);
+      EXPECT_DOUBLE_EQ(aNonperiodic.PeriodicNormalization(aParameter), aParameter);
+    }
+  }
+  double aFirst = aPeriodic.FirstParameter;
+  aPeriodic.LocateParameter(aFirst, aKnots);
+  EXPECT_EQ(aPeriodic.SpanIndex, aPeriodic.SpanIndexMin);
+  double aLast = aPeriodic.LastParameter;
+  aPeriodic.LocateParameter(aLast, aKnots);
+  EXPECT_EQ(aPeriodic.SpanIndex, aPeriodic.SpanIndexMax);
+}

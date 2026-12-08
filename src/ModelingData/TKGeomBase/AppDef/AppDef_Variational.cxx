@@ -74,6 +74,17 @@
   #include <stdio.h>
 #endif /* _MSC_VER */
 
+namespace
+{
+//=================================================================================================
+
+// The Hermite-Jacobi element base for continuity C(theNivCont) needs this degree.
+bool isBaseDegree(const int theDegree, const int theNivCont)
+{
+  return theDegree >= 2 * theNivCont + 2;
+}
+} // namespace
+
 //
 //=================================================================================================
 //
@@ -478,9 +489,10 @@ void AppDef_Variational::Init()
   {
     MaxSeg = 1;
   }
-  if (((myMaxDegree - myNivCont) * MaxSeg - myNbPassPoints - 2 * myNbTangPoints
-       - 3 * myNbCurvPoints)
-      < 0)
+  if (!isBaseDegree(myMaxDegree, myNivCont)
+      || ((myMaxDegree - myNivCont) * MaxSeg - myNbPassPoints - 2 * myNbTangPoints
+          - 3 * myNbCurvPoints)
+           < 0)
   {
     myIsOverConstr = true;
     myIsCreated    = false;
@@ -988,9 +1000,10 @@ bool AppDef_Variational::SetKnots(const occ::handle<NCollection_HArray1<double>>
 //
 bool AppDef_Variational::SetMaxDegree(const int Degree)
 {
-  if (((Degree - myNivCont) * myMaxSegment - myNbPassPoints - 2 * myNbTangPoints
-       - 3 * myNbCurvPoints)
-      < 0)
+  if (Degree > 30 || !isBaseDegree(Degree, myNivCont)
+      || ((Degree - myNivCont) * myMaxSegment - myNbPassPoints - 2 * myNbTangPoints
+          - 3 * myNbCurvPoints)
+           < 0)
   {
     return false;
   }
@@ -1043,9 +1056,10 @@ bool AppDef_Variational::SetContinuity(const GeomAbs_Shape C)
     default:
       throw Standard_ConstructionError();
   }
-  if (((myMaxDegree - NivCont) * myMaxSegment - myNbPassPoints - 2 * myNbTangPoints
-       - 3 * myNbCurvPoints)
-      < 0)
+  if (!isBaseDegree(myMaxDegree, NivCont)
+      || ((myMaxDegree - NivCont) * myMaxSegment - myNbPassPoints - 2 * myNbTangPoints
+          - 3 * myNbCurvPoints)
+           < 0)
   {
     return false;
   }

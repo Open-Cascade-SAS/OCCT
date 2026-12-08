@@ -35,6 +35,7 @@
 #include <Geom2dAPI_PointsToBSpline.hxx>
 #include <gp.hxx>
 #include <math_Vector.hxx>
+#include <Standard_ErrorHandler.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
 #include <gp_Pnt2d.hxx>
@@ -446,8 +447,11 @@ void Geom2dAPI_PointsToBSpline::Init(const NCollection_Array1<gp_Pnt2d>& Points,
   bool theWithMinMax  = false;
   //===================================
 
-  Variation.SetMaxDegree(DegMax);
-  Variation.SetContinuity(Continuity);
+  // Continuity first: the degree check depends on it.
+  if (!Variation.SetContinuity(Continuity) || !Variation.SetMaxDegree(DegMax))
+  {
+    return;
+  }
   Variation.SetMaxSegment(theMaxSegments);
 
   Variation.SetTolerance(Tol2D);
@@ -468,6 +472,7 @@ void Geom2dAPI_PointsToBSpline::Init(const NCollection_Array1<gp_Pnt2d>& Points,
 
   try
   {
+    OCC_CATCH_SIGNALS
     Variation.Approximate();
   }
   catch (Standard_Failure const&)

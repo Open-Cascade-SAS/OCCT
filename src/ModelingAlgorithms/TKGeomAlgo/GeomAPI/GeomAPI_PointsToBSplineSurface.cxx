@@ -39,6 +39,7 @@
 #include <gp.hxx>
 #include <gp_Pnt.hxx>
 #include <math_Vector.hxx>
+#include <Standard_ErrorHandler.hxx>
 #include <StdFail_NotDone.hxx>
 #include <AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute.hxx>
 
@@ -580,8 +581,11 @@ void GeomAPI_PointsToBSplineSurface::Init(const NCollection_Array2<gp_Pnt>& Poin
   bool theWithMinMax  = false;
   //===================================
 
-  Variation.SetMaxDegree(DegMax);
-  Variation.SetContinuity(Continuity);
+  // Continuity first: the degree check depends on it.
+  if (!Variation.SetContinuity(Continuity) || !Variation.SetMaxDegree(DegMax))
+  {
+    return;
+  }
   Variation.SetMaxSegment(theMaxSegments);
 
   Variation.SetTolerance(Tol3D);
@@ -602,6 +606,7 @@ void GeomAPI_PointsToBSplineSurface::Init(const NCollection_Array2<gp_Pnt>& Poin
 
   try
   {
+    OCC_CATCH_SIGNALS
     Variation.Approximate();
   }
   catch (Standard_Failure const&)
@@ -645,8 +650,11 @@ void GeomAPI_PointsToBSplineSurface::Init(const NCollection_Array2<gp_Pnt>& Poin
 
   AppDef_Variational Variation2(Line2, 1, NbPointI, TABofCC2);
 
-  Variation2.SetMaxDegree(DegMax);
-  Variation2.SetContinuity(Continuity);
+  // Continuity first: the degree check depends on it.
+  if (!Variation2.SetContinuity(Continuity) || !Variation2.SetMaxDegree(DegMax))
+  {
+    return;
+  }
   Variation2.SetMaxSegment(theMaxSegments);
 
   Variation2.SetTolerance(Tol3D);
@@ -667,6 +675,7 @@ void GeomAPI_PointsToBSplineSurface::Init(const NCollection_Array2<gp_Pnt>& Poin
 
   try
   {
+    OCC_CATCH_SIGNALS
     Variation2.Approximate();
   }
   catch (Standard_Failure const&)

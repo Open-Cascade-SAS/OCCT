@@ -252,10 +252,10 @@ public:
       : NCollection_BaseMap(theOther.NbBuckets(), theOther.myAllocator),
         myHasher(theOther.myHasher)
   {
-    const int anExt = theOther.Extent();
-    if (anExt <= 0)
+    const size_t aSize = theOther.Size();
+    if (aSize == 0)
       return;
-    ReSize(anExt - 1);
+    ReSize(aSize - 1);
     for (Iterator anIter(theOther); anIter.More(); anIter.Next())
       Add(anIter.Key());
   }
@@ -289,10 +289,10 @@ public:
       return *this;
 
     Clear();
-    int anExt = theOther.Extent();
-    if (anExt)
+    const size_t aSize = theOther.Size();
+    if (aSize > 0)
     {
-      ReSize(anExt - 1);
+      ReSize(aSize - 1);
       Iterator anIter(theOther);
       for (; anIter.More(); anIter.Next())
         Add(anIter.Key());
@@ -325,7 +325,7 @@ public:
       {
         MapNode** olddata = (MapNode**)myData1;
         MapNode * p, *q;
-        for (size_t i = 0; i <= NbBuckets(); ++i)
+        for (size_t i = 0; i < NbBuckets(); ++i)
         {
           if (olddata[i])
           {
@@ -626,7 +626,7 @@ protected:
 
   size_t hashCode(const TheKeyType& theKey, const size_t theUpperBound) const
   {
-    return myHasher(theKey) % theUpperBound + 1;
+    return bucketIndex(myHasher(theKey), theUpperBound);
   }
 
   //! Implementation helper for Add/Added.

@@ -56,4 +56,6 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   Law_Linear_Test.cxx
   Law_BSpFunc_Test.cxx
   GeomAPI_Test.cxx
+  IntCurve_IntConicConic_Test.cxx
+  GeomFill_ProfilerPeriodicity_Test.cxx
 )

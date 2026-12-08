@@ -456,7 +456,7 @@ struct hash<Handle(TheTransientType)>
 {
   size_t operator()(const Handle(TheTransientType)& theHandle) const noexcept
   {
-    return static_cast<size_t>(reinterpret_cast<std::uintptr_t>(theHandle.get()));
+    return opencascade::hashInteger(reinterpret_cast<std::uintptr_t>(theHandle.get()));
   }
 };
 } // namespace std
