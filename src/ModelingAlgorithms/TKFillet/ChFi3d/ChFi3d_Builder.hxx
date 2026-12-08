@@ -763,8 +763,8 @@ protected:
   bool                                                                              hasresult;
 
 private:
-  //! Rebuilds an invalid equal-distance chamfer with disconnected wall intersections.
-  bool rebuildDisconnectedChamfer();
+  //! Rebuilds an invalid blend at a wall using its native periodic surface.
+  bool rebuildWallBlend();
 
   Standard_EXPORT bool FaceTangency(const TopoDS_Edge&   E0,
                                     const TopoDS_Edge&   E1,

@@ -526,7 +526,7 @@ void ChFi3d_Builder::Compute()
   }
   if (done)
   {
-    rebuildDisconnectedChamfer();
+    rebuildWallBlend();
   }
 }
 

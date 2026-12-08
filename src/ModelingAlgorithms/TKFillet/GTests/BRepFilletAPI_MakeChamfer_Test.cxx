@@ -11,6 +11,10 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <BOPAlgo_ArgumentAnalyzer.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -381,6 +385,100 @@ TEST(BRepFilletAPI_MakeChamferTest, PenetrationChamferOnClosedSplineEdge)
     for (TopExp_Explorer aVertexIt(aResult, TopAbs_VERTEX); aVertexIt.More(); aVertexIt.Next())
     {
       EXPECT_LE(BRep_Tool::Tolerance(TopoDS::Vertex(aVertexIt.Current())), 1.e-4);
+    }
+  }
+}
+
+// The pocket wall meets the end of the circular contour. The wider blend
+// reaches the interior of that wall edge before it reaches the contour end.
+TEST(BRepFilletAPI_MakeChamferTest, CircularBlendTrimsAtPocketWall)
+{
+  const gp_Ax2       aWallAxis(gp_Pnt(0.8, -1.8, 0.0), gp::DZ());
+  const TopoDS_Shape aLid = BRepPrimAPI_MakeBox(gp_Pnt(-14.0, -11.0, 0.0), 22.0, 16.0, 3.0).Shape();
+  const TopoDS_Shape aPocketEnd = BRepPrimAPI_MakeCylinder(aWallAxis, 4.8, 2.0).Shape();
+  const TopoDS_Shape aPocketSide =
+    BRepPrimAPI_MakeBox(gp_Pnt(-12.0, -9.0, 0.0), 12.8, 12.0, 2.0).Shape();
+  BRepAlgoAPI_Fuse aCavity(aPocketSide, aPocketEnd);
+  ASSERT_TRUE(aCavity.IsDone());
+  aCavity.SimplifyResult();
+  BRepAlgoAPI_Cut aPocketCut(aLid, aCavity.Shape());
+  ASSERT_TRUE(aPocketCut.IsDone());
+  const TopoDS_Shape aBoss = BRepPrimAPI_MakeCylinder(4.8, 2.0).Shape();
+  BRepAlgoAPI_Fuse   aFuse(aPocketCut.Shape(), aBoss);
+  ASSERT_TRUE(aFuse.IsDone());
+  // Keep the circular edges on each side of the cylinder seam.
+  aFuse.SimplifyResult(false, true);
+  const TopoDS_Shape& aBase = aFuse.Shape();
+  ASSERT_TRUE(BRepCheck_Analyzer(aBase).IsValid());
+
+  TopoDS_Edge aGuide;
+  double      aLongest = 0.0;
+  for (TopExp_Explorer anExp(aBase, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Edge&      anEdge = TopoDS::Edge(anExp.Current());
+    const BRepAdaptor_Curve aCurve(anEdge);
+    if (aCurve.GetType() != GeomAbs_Circle
+        || aCurve.Circle().Location().Distance(gp_Pnt(0.0, 0.0, 2.0)) > Precision::Confusion()
+        || std::abs(aCurve.Circle().Radius() - 4.8) > Precision::Confusion())
+    {
+      continue;
+    }
+    const double aLength = aCurve.LastParameter() - aCurve.FirstParameter();
+    if (aLength > aLongest)
+    {
+      aLongest = aLength;
+      aGuide   = anEdge;
+    }
+  }
+  ASSERT_FALSE(aGuide.IsNull());
+
+  auto check = [&](auto& theBlend, const double theSize) {
+    theBlend.Add(theSize, aGuide);
+    ASSERT_EQ(theBlend.NbContours(), 1);
+    ASSERT_EQ(theBlend.NbEdges(1), 2);
+    theBlend.Build();
+    ASSERT_TRUE(theBlend.IsDone());
+    const TopoDS_Shape& aResult = theBlend.Shape();
+    ASSERT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aFaces, aSolids;
+    TopExp::MapShapes(aResult, TopAbs_FACE, aFaces);
+    TopExp::MapShapes(aResult, TopAbs_SOLID, aSolids);
+    EXPECT_EQ(aSolids.Extent(), 1);
+    BOPAlgo_ArgumentAnalyzer anAnalyzer;
+    anAnalyzer.SetShape1(aResult);
+    anAnalyzer.SelfInterMode()      = true;
+    anAnalyzer.CurveOnSurfaceMode() = true;
+    anAnalyzer.Perform();
+    EXPECT_FALSE(anAnalyzer.HasFaulty());
+    for (int i = 1; i <= theBlend.NbEdges(1); ++i)
+    {
+      const auto& aGenerated = theBlend.Generated(theBlend.Edge(1, i));
+      ASSERT_FALSE(aGenerated.IsEmpty());
+      for (const auto& aFace : aGenerated)
+      {
+        EXPECT_TRUE(aFaces.Contains(aFace));
+      }
+    }
+    EXPECT_EQ(
+      BRepClass3d_SolidClassifier(aResult, gp_Pnt(0.0, -4.83, 1.8), Precision::Confusion()).State(),
+      TopAbs_IN);
+    EXPECT_EQ(
+      BRepClass3d_SolidClassifier(aResult, gp_Pnt(0.0, -5.35, 1.8), Precision::Confusion()).State(),
+      TopAbs_OUT);
+  };
+
+  for (const double aSize : {0.4, 0.6})
+  {
+    SCOPED_TRACE(aSize);
+    {
+      SCOPED_TRACE("chamfer");
+      BRepFilletAPI_MakeChamfer aChamfer(aBase);
+      check(aChamfer, aSize);
+    }
+    {
+      SCOPED_TRACE("fillet");
+      BRepFilletAPI_MakeFillet aFillet(aBase);
+      check(aFillet, aSize);
     }
   }
 }
