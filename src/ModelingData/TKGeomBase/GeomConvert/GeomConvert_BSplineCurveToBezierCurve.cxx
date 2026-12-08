@@ -39,7 +39,7 @@ GeomConvert_BSplineCurveToBezierCurve::GeomConvert_BSplineCurveToBezierCurve(
   myCurve   = occ::down_cast<Geom_BSplineCurve>(BasisCurve->Copy());
   double Uf = myCurve->FirstParameter();
   double Ul = myCurve->LastParameter();
-  myCurve->Segment(Uf, Ul);
+  myCurve->Segment(Uf, Ul, 0.0);
   myCurve->IncreaseMultiplicity(myCurve->FirstUKnotIndex(),
                                 myCurve->LastUKnotIndex(),
                                 myCurve->Degree());
@@ -82,7 +82,7 @@ GeomConvert_BSplineCurveToBezierCurve::GeomConvert_BSplineCurveToBezierCurve(
     }
   }
 
-  myCurve->Segment(Uf, Ul);
+  myCurve->Segment(Uf, Ul, 0.0);
   myCurve->IncreaseMultiplicity(myCurve->FirstUKnotIndex(),
                                 myCurve->LastUKnotIndex(),
                                 myCurve->Degree());

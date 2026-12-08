@@ -21,26 +21,41 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <NCollection_IncAllocator.hxx>
-
 #include <Standard_OutOfMemory.hxx>
 
-#include <cmath>
+#include <algorithm>
+#include <cstddef>
 #include <mutex>
 
 IMPLEMENT_STANDARD_RTTIEXT(NCollection_IncAllocator, NCollection_BaseAllocator)
 
 namespace
 {
+constexpr size_t       THE_ALIGNMENT         = alignof(std::max_align_t);
+constexpr unsigned int THE_BLOCKS_PER_GROWTH = 5;
+
 // Bounds for checking block size level
 // clang-format off
-  static constexpr unsigned THE_SMALL_BOUND_BLOCK_SIZE = NCollection_IncAllocator::THE_DEFAULT_BLOCK_SIZE * 16;   // 196 KB
-  static constexpr unsigned THE_MEDIUM_BOUND_BLOCK_SIZE = NCollection_IncAllocator::THE_DEFAULT_BLOCK_SIZE * 64;  // 786 KB
-  static constexpr unsigned THE_LARGE_BOUND_BLOCK_SIZE = NCollection_IncAllocator::THE_DEFAULT_BLOCK_SIZE * 1024; // 12 MB
+static constexpr unsigned THE_SMALL_BOUND_BLOCK_SIZE = NCollection_IncAllocator::THE_DEFAULT_BLOCK_SIZE * 16;   // 196 KB
+static constexpr unsigned THE_MEDIUM_BOUND_BLOCK_SIZE = NCollection_IncAllocator::THE_DEFAULT_BLOCK_SIZE * 64;  // 786 KB
+static constexpr unsigned THE_LARGE_BOUND_BLOCK_SIZE = NCollection_IncAllocator::THE_DEFAULT_BLOCK_SIZE * 1024; // 12 MB
 // clang-format on
 
 //=================================================================================================
 
-NCollection_IncAllocator::IBlockSizeLevel computeLevel(const unsigned int theSize)
+size_t alignedSize(const size_t theSize, const size_t theHeaderSize)
+{
+  const size_t aSize = (theSize + theHeaderSize + THE_ALIGNMENT - 1) & ~(THE_ALIGNMENT - 1);
+  if (aSize < theSize)
+  {
+    throw Standard_OutOfMemory("NCollection_IncAllocator: allocation size overflow");
+  }
+  return aSize;
+}
+
+//==================================================================================================
+
+NCollection_IncAllocator::IBlockSizeLevel computeLevel(const size_t theSize)
 {
   if (theSize < NCollection_IncAllocator::THE_DEFAULT_BLOCK_SIZE)
   {
@@ -63,13 +78,33 @@ NCollection_IncAllocator::IBlockSizeLevel computeLevel(const unsigned int theSiz
     return NCollection_IncAllocator::IBlockSizeLevel::Max;
   }
 }
+
+//==================================================================================================
+
+size_t increasedBlockSize(const size_t theSize)
+{
+  using Level = NCollection_IncAllocator::IBlockSizeLevel;
+  switch (computeLevel(theSize))
+  {
+    case Level::Min:
+      return theSize * 8;
+    case Level::Small:
+      return theSize * 4;
+    case Level::Medium:
+      return theSize * 2;
+    case Level::Large:
+      return theSize + (theSize + 1) / 2;
+    case Level::Max:
+      break;
+  }
+  return theSize;
+}
 } // namespace
 
 //=================================================================================================
 
 NCollection_IncAllocator::NCollection_IncAllocator(const size_t theDefaultSize)
-    : myBlockSize(static_cast<unsigned>(
-        theDefaultSize < THE_MINIMUM_BLOCK_SIZE ? THE_DEFAULT_BLOCK_SIZE : theDefaultSize))
+    : myBlockSize(theDefaultSize < THE_MINIMUM_BLOCK_SIZE ? THE_DEFAULT_BLOCK_SIZE : theDefaultSize)
 {
 }
 
@@ -101,6 +136,7 @@ NCollection_IncAllocator::~NCollection_IncAllocator()
 
 void* NCollection_IncAllocator::AllocateOptimal(const size_t theSize)
 {
+  const size_t aSize = alignedSize(theSize, 0);
   if (myMutex)
   {
     // Fast path: shared lock allows multiple threads to bump-allocate
@@ -111,15 +147,15 @@ void* NCollection_IncAllocator::AllocateOptimal(const size_t theSize)
       if (aBlock)
       {
         size_t anAvail = aBlock->AvailableSize.load(std::memory_order_relaxed);
-        while (anAvail >= theSize)
+        while (anAvail >= aSize)
         {
           if (aBlock->AvailableSize.compare_exchange_weak(anAvail,
-                                                          anAvail - theSize,
+                                                          anAvail - aSize,
                                                           std::memory_order_acquire,
                                                           std::memory_order_relaxed))
           {
             // Won the CAS - claim our disjoint portion of the block.
-            char* aRes = aBlock->CurPointer.fetch_add(theSize, std::memory_order_relaxed);
+            char* aRes = aBlock->CurPointer.fetch_add(aSize, std::memory_order_relaxed);
             return aRes;
           }
           // CAS failed (another thread allocated), anAvail updated - retry.
@@ -129,11 +165,11 @@ void* NCollection_IncAllocator::AllocateOptimal(const size_t theSize)
 
     // Slow path: exclusive lock for new block allocation and list reordering.
     std::lock_guard<std::shared_mutex> aExclLock(*myMutex);
-    return allocateSlow(theSize);
+    return allocateSlow(aSize);
   }
 
   // Non-thread-safe path: no synchronization overhead at all.
-  return allocateSlow(theSize);
+  return allocateSlow(aSize);
 }
 
 //=================================================================================================
@@ -149,16 +185,18 @@ void* NCollection_IncAllocator::allocateSlow(const size_t theSize)
   }
   else // Allocate new block from OS.
   {
-    if (++myBlockCount % 5 == 0)
+    const bool   toGrow       = (myBlockCount + 1) % THE_BLOCKS_PER_GROWTH == 0;
+    const size_t aNextSize    = toGrow ? increasedBlockSize(myBlockSize) : myBlockSize;
+    const size_t aBlockSize   = std::max(aNextSize, theSize);
+    const size_t aBufferSize  = alignedSize(aBlockSize, sizeof(IBlock));
+    void*        aBufferBlock = Standard::AllocateAligned(aBufferSize, THE_ALIGNMENT);
+    if (aBufferBlock == nullptr)
     {
-      increaseBlockSize();
+      throw Standard_OutOfMemory("NCollection_IncAllocator: block allocation failed");
     }
-    if (myBlockSize < theSize)
-    {
-      myBlockSize = static_cast<unsigned>(theSize);
-    }
-    void* aBufferBlock       = Standard::AllocateOptimal(myBlockSize + sizeof(IBlock));
-    aBlock                   = new (aBufferBlock) IBlock(aBufferBlock, myBlockSize);
+    ++myBlockCount;
+    myBlockSize              = aBlockSize;
+    aBlock                   = new (aBufferBlock) IBlock(aBufferBlock, aBlockSize);
     aBlock->NextBlock        = myAllocationHeap;
     aBlock->NextOrderedBlock = myOrderedBlocks;
     myOrderedBlocks          = aBlock;
@@ -169,7 +207,7 @@ void* NCollection_IncAllocator::allocateSlow(const size_t theSize)
   void*        aRes    = aBlock->CurPointer.load(std::memory_order_relaxed);
   aBlock->CurPointer.store(static_cast<char*>(aRes) + theSize, std::memory_order_relaxed);
   aBlock->AvailableSize.store(anAvail - theSize, std::memory_order_relaxed);
-  if (anAvail - theSize < 16)
+  if (anAvail - theSize < THE_ALIGNMENT)
   {
     myAllocationHeap  = aBlock->NextBlock;
     aBlock->NextBlock = myUsedHeap;
@@ -222,7 +260,7 @@ void NCollection_IncAllocator::clean()
   {
     IBlock* aCur = aHeapIter;
     aHeapIter    = aHeapIter->NextOrderedBlock;
-    Standard::Free(aCur);
+    Standard::FreeAligned(aCur);
   }
   myOrderedBlocks  = nullptr;
   myAllocationHeap = nullptr;
@@ -239,26 +277,10 @@ void NCollection_IncAllocator::clean()
 
 void NCollection_IncAllocator::increaseBlockSize()
 {
-  switch (computeLevel(myBlockSize))
-  {
-    case NCollection_IncAllocator::IBlockSizeLevel::Min:
-      myBlockSize *= 8;
-      break;
-    case NCollection_IncAllocator::IBlockSizeLevel::Small:
-      myBlockSize *= 4;
-      break;
-    case NCollection_IncAllocator::IBlockSizeLevel::Medium:
-      myBlockSize *= 2;
-      break;
-    case NCollection_IncAllocator::IBlockSizeLevel::Large:
-      myBlockSize = static_cast<unsigned>(std::lround(myBlockSize * 1.5));
-      break;
-    case NCollection_IncAllocator::IBlockSizeLevel::Max:
-      break;
-  }
+  myBlockSize = increasedBlockSize(myBlockSize);
 }
 
-//=================================================================================================
+//==================================================================================================
 
 void NCollection_IncAllocator::resetBlock(IBlock* theBlock) const
 {

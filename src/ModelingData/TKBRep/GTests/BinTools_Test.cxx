@@ -13,7 +13,10 @@
 
 #include <BinTools_Curve2dSet.hxx>
 #include <BinTools_CurveSet.hxx>
+#include <BinTools_LocationSet.hxx>
 #include <BinTools_OStream.hxx>
+#include <BinTools_ShapeSet.hxx>
+#include <BinTools_SurfaceSet.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_Ellipse.hxx>
 #include <Geom2d_Line.hxx>
@@ -29,6 +32,8 @@
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
+#include <Standard_Failure.hxx>
+#include <TCollection_AsciiString.hxx>
 
 #include <gtest/gtest.h>
 
@@ -146,4 +151,81 @@ TEST(BinToolsCurveSetTest, BoundedLine_PreservesInterval)
 {
   const occ::handle<Geom_Curve> aLine = new Geom_Line(gp_Pnt(2, -3, 1), gp_Dir(1, 2, 3));
   checkCurveRoundTrip(occ::handle<Geom_Curve>(new Geom_TrimmedCurve(aLine, -5, 7)));
+}
+
+//==================================================================================================
+
+TEST(BinToolsCurve2dSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_Curve2dSet           aSet;
+  EXPECT_THROW(aSet.Read(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsCurveSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_CurveSet             aSet;
+  EXPECT_THROW(aSet.Read(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsSurfaceSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_SurfaceSet           aSet;
+  EXPECT_THROW(aSet.Read(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsLocationSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_LocationSet          aSet;
+  EXPECT_THROW(aSet.Read(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsShapeSetTest, ReadPolygon3D_OverlongSectionName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_ShapeSet             aSet;
+  EXPECT_THROW(aSet.ReadPolygon3D(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsShapeSetTest, ReadTriangulation_OverlongSectionName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_ShapeSet             aSet;
+  EXPECT_THROW(aSet.ReadTriangulation(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsShapeSetTest, ReadPolygonOnTriangulation_OverlongSectionName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_ShapeSet             aSet;
+  EXPECT_THROW(aSet.ReadPolygonOnTriangulation(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
 }

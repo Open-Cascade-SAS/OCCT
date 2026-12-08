@@ -106,23 +106,22 @@ int evalBsplineBasis(const int                         theDerivativeRequest,
     }
   }
 
-  const int aNumPoles = theFlatKnots.Upper() - theFlatKnots.Lower() + 1 - theOrder;
-  int       ii        = 0;
-  double    aNewParam = 0.0;
+  int    ii         = 0;
+  double aParameter = theParameter;
   if constexpr (TheLocalSpan)
   {
     ii = theFlatKnots.Lower() + theOrder - 1;
   }
   else
   {
+    ii = theFlatKnots.Lower() + theOrder - 2;
     BSplCLib::LocateParameter(theOrder - 1,
                               theFlatKnots,
+                              BSplCLib::NoMults(),
                               theParameter,
                               thePeriodic,
-                              theOrder,
-                              aNumPoles + 1,
                               ii,
-                              aNewParam);
+                              aParameter);
   }
 
   theFirstIndex = ii - theOrder + 1;
@@ -158,9 +157,9 @@ int evalBsplineBasis(const int                         theDerivativeRequest,
         }
       }
 
-      const double aFactor = (theParameter - aKnotsData[ii - qq + pp + 1]) / aScale;
+      const double aFactor = (aParameter - aKnotsData[ii - qq + pp + 1]) / aScale;
       const double aLeftFactor =
-        TheLocalSpan ? (aKnotsData[ii + pp] - theParameter) / aScale : (1.0 - aFactor);
+        TheLocalSpan ? (aKnotsData[ii + pp] - aParameter) / aScale : (1.0 - aFactor);
       const double aValue = aBasisData[pp - 1];
       const double aSaved = aFactor * aValue;
       const double aLeft  = aLeftFactor * aValue;
@@ -211,12 +210,11 @@ int evalBsplineBasis(const int                         theDerivativeRequest,
       }
 
       const double anInverse = 1.0 / aScale;
-      const double aFactor   = TheLocalSpan
-                                 ? (theParameter - aKnotsData[ii - qq + pp + 1]) / aScale
-                                 : (theParameter - aKnotsData[ii - qq + pp + 1]) * anInverse;
+      const double aFactor   = TheLocalSpan ? (aParameter - aKnotsData[ii - qq + pp + 1]) / aScale
+                                            : (aParameter - aKnotsData[ii - qq + pp + 1]) * anInverse;
       double       aSaved    = aFactor * aBasisData[pp - 1];
       aBasisData[pp - 1] *=
-        TheLocalSpan ? (aKnotsData[ii + pp] - theParameter) / aScale : (1.0 - aFactor);
+        TheLocalSpan ? (aKnotsData[ii + pp] - aParameter) / aScale : (1.0 - aFactor);
       aBasisData[pp - 1] += aBasisData[qq - 1];
       aBasisData[qq - 1]         = aSaved;
       const double aLocalInverse = static_cast<double>(qq - 1) * anInverse;

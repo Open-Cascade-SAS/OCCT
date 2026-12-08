@@ -127,6 +127,43 @@ void evaluateCache(const double            theU,
     }
   }
 }
+
+//==================================================================================================
+
+// An explicit domain span selects its polynomial even when theU lies outside that span.
+void locateSpan(const int                         theDegree,
+                const NCollection_Array1<double>& theKnots,
+                const NCollection_Array1<int>*    theMults,
+                const bool                        thePeriodic,
+                const double                      theU,
+                int&                              theIndex,
+                double&                           theNewU)
+{
+  bool isUsable = false;
+  if (theMults != nullptr)
+  {
+    const int aFirst =
+      thePeriodic ? theKnots.Lower() : BSplCLib::FirstUKnotIndex(theDegree, *theMults);
+    const int aLast =
+      thePeriodic ? theKnots.Upper() : BSplCLib::LastUKnotIndex(theDegree, *theMults);
+    isUsable = theIndex >= aFirst && theIndex < aLast;
+  }
+  else
+  {
+    isUsable = theIndex >= theKnots.Lower() + theDegree && theIndex < theKnots.Upper() - theDegree
+               && theKnots.Value(theIndex) < theKnots.Value(theIndex + 1);
+  }
+  if (isUsable)
+  {
+    theNewU = theU;
+    return;
+  }
+  theIndex = theKnots.Lower() - 1;
+  BSplCLib::LocateParameter(theDegree, theKnots, theMults, theU, thePeriodic, theIndex, theNewU);
+}
+
+//==================================================================================================
+
 } // namespace
 
 //**************************************************************************
@@ -393,30 +430,14 @@ static bool PrepareEval(const double                      U,
   int uindex  = Uindex;
   int vindex  = Vindex;
   int UKLower = UKnots.Lower();
-  int UKUpper = UKnots.Upper();
   int VKLower = VKnots.Lower();
-  int VKUpper = VKnots.Upper();
 
   if (UDegree <= VDegree)
   {
     // compute the indices
-    if (uindex < UKLower || uindex > UKUpper)
-    {
-      BSplCLib::LocateParameter(UDegree, UKnots, UMults, U, UPer, uindex, u1);
-    }
-    else
-    {
-      u1 = U;
-    }
+    locateSpan(UDegree, UKnots, UMults, UPer, U, uindex, u1);
 
-    if (vindex < VKLower || vindex > VKUpper)
-    {
-      BSplCLib::LocateParameter(VDegree, VKnots, VMults, V, VPer, vindex, u2);
-    }
-    else
-    {
-      u2 = V;
-    }
+    locateSpan(VDegree, VKnots, VMults, VPer, V, vindex, u2);
 
     // get the knots
     d1 = UDegree;
@@ -591,23 +612,9 @@ static bool PrepareEval(const double                      U,
   else
   {
     // compute the indices
-    if (uindex < UKLower || uindex > UKUpper)
-    {
-      BSplCLib::LocateParameter(UDegree, UKnots, UMults, U, UPer, uindex, u2);
-    }
-    else
-    {
-      u2 = U;
-    }
+    locateSpan(UDegree, UKnots, UMults, UPer, U, uindex, u2);
 
-    if (vindex < VKLower || vindex > VKUpper)
-    {
-      BSplCLib::LocateParameter(VDegree, VKnots, VMults, V, VPer, vindex, u1);
-    }
-    else
-    {
-      u1 = V;
-    }
+    locateSpan(VDegree, VKnots, VMults, VPer, V, vindex, u1);
 
     // get the knots
 

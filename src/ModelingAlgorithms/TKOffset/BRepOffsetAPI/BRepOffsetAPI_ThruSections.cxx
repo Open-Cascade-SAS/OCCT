@@ -82,6 +82,7 @@
 #include <gp_Pnt2d.hxx>
 #include <Precision.hxx>
 #include <Standard_DomainError.hxx>
+#include <Standard_ErrorHandler.hxx>
 #include <Standard_NullObject.hxx>
 #include <NCollection_Array1.hxx>
 #include <TopExp.hxx>
@@ -547,6 +548,7 @@ void BRepOffsetAPI_ThruSections::Build(const Message_ProgressRange& /*theRange*/
 
   try
   {
+    OCC_CATCH_SIGNALS
     // Calculate the resulting shape
     if (myWires.Length() == 2 || myIsRuled)
     {

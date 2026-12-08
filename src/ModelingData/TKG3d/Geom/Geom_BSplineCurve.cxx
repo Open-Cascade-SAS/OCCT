@@ -642,6 +642,14 @@ void Geom_BSplineCurve::Segment(const double U1, const double U2, const double t
   {
     index2++;
   }
+  if (myMults.Value(index1) < myDeg)
+  {
+    IncreaseMultiplicity(index1, myDeg);
+  }
+  if (myMults.Value(index2) < myDeg)
+  {
+    IncreaseMultiplicity(index2, myDeg);
+  }
 
   int nbknots = index2 - index1 + 1;
 

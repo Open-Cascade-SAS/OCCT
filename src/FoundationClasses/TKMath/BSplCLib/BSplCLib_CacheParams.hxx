@@ -15,8 +15,7 @@
 #define _BSplCLib_CacheParams_Headerfile
 
 #include <BSplCLib.hxx>
-
-#include <cmath>
+#include <ElCLib.hxx>
 
 //! Simple structure containing parameters describing parameterization
 //! of a B-spline curve or a surface in one direction (U or V),
@@ -47,8 +46,8 @@ struct BSplCLib_CacheParams
         IsPeriodic(thePeriodic),
         FirstParameter(theFlatKnots.Value(theFlatKnots.Lower() + theDegree)),
         LastParameter(theFlatKnots.Value(theFlatKnots.Upper() - theDegree)),
-        SpanIndexMin(theFlatKnots.Lower() + theDegree),
-        SpanIndexMax(theFlatKnots.Upper() - theDegree - 1),
+        SpanIndexMin(endSpan(theFlatKnots, theDegree, thePeriodic, true)),
+        SpanIndexMax(endSpan(theFlatKnots, theDegree, thePeriodic, false)),
         SpanStart(0.0),
         SpanEnd(0.0),
         SpanLength(0.0),
@@ -60,19 +59,9 @@ struct BSplCLib_CacheParams
   //! \param theParameter the value to be normalized into the knots array
   double PeriodicNormalization(double theParameter) const noexcept
   {
-    if (IsPeriodic)
+    if (IsPeriodic && (theParameter < FirstParameter || theParameter > LastParameter))
     {
-      const double aPeriod = LastParameter - FirstParameter;
-      if (theParameter < FirstParameter)
-      {
-        const double aScale = std::trunc((FirstParameter - theParameter) / aPeriod);
-        return theParameter + aPeriod * (aScale + 1.0);
-      }
-      if (theParameter > LastParameter)
-      {
-        const double aScale = std::trunc((theParameter - LastParameter) / aPeriod);
-        return theParameter - aPeriod * (aScale + 1.0);
-      }
+      return ElCLib::InPeriod(theParameter, FirstParameter, LastParameter);
     }
     return theParameter;
   }
@@ -112,6 +101,40 @@ struct BSplCLib_CacheParams
   // copying is prohibited
   BSplCLib_CacheParams(const BSplCLib_CacheParams&)            = delete;
   BSplCLib_CacheParams& operator=(const BSplCLib_CacheParams&) = delete;
+
+private:
+  //! Returns the end span, skipping repeated end knots in a nonperiodic domain.
+  static int endSpan(const NCollection_Array1<double>& theFlatKnots,
+                     const int                         theDegree,
+                     const bool                        thePeriodic,
+                     const bool                        theIsFirst) noexcept
+  {
+    const int aFirst = theFlatKnots.Lower() + theDegree;
+    const int aLast  = theFlatKnots.Upper() - theDegree - 1;
+    if (thePeriodic || aFirst > aLast)
+    {
+      return theIsFirst ? aFirst : aLast;
+    }
+    if (theIsFirst)
+    {
+      for (int anIndex = aFirst; anIndex <= aLast; ++anIndex)
+      {
+        if (theFlatKnots.Value(anIndex) < theFlatKnots.Value(anIndex + 1))
+        {
+          return anIndex;
+        }
+      }
+      return aFirst;
+    }
+    for (int anIndex = aLast; anIndex >= aFirst; --anIndex)
+    {
+      if (theFlatKnots.Value(anIndex) < theFlatKnots.Value(anIndex + 1))
+      {
+        return anIndex;
+      }
+    }
+    return aLast;
+  }
 };
 
 #endif

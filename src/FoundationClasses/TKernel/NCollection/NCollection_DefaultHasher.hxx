@@ -15,140 +15,77 @@
 #ifndef NCollection_DefaultHasher_HeaderFile
 #define NCollection_DefaultHasher_HeaderFile
 
-#include <functional>
-
 #include <Standard_HashUtils.hxx>
 
-/**
- * Purpose:     The  DefaultHasher  is a  Hasher  that is used by
- *              default in NCollection maps.
- *              To compute the  hash code of the key  is used the
- *              global function HashCode.
- *              To compare two keys is used  the  global function
- *              IsEqual.
- */
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <type_traits>
+
+//! Default hash and equality for NCollection maps.
+//! Integers, enums, pointers, floats and doubles use built-in hash functions.
+//! Other keys use std::hash. Positive and negative floating-point zero hash equally.
+//! Hash codes depend on size_t width and are not persistent identifiers.
 template <class TheKeyType>
 struct NCollection_DefaultHasher
 {
-  size_t operator()(const TheKeyType& theKey) const noexcept
+  //! @param[in] theKey key to hash
+  //! @return hash code for the key
+  constexpr size_t operator()(const TheKeyType& theKey) const noexcept
   {
-    return HashCode<TheKeyType>(theKey);
+    if constexpr (std::is_integral_v<TheKeyType>)
+    {
+      return opencascade::hashInteger(theKey);
+    }
+    else if constexpr (std::is_enum_v<TheKeyType>)
+    {
+      return opencascade::hashInteger(static_cast<std::underlying_type_t<TheKeyType>>(theKey));
+    }
+    else if constexpr (std::is_same_v<TheKeyType, float> || std::is_same_v<TheKeyType, double>)
+    {
+      if (theKey == 0)
+      {
+        return 0;
+      }
+      using Bits = std::conditional_t<std::is_same_v<TheKeyType, float>, uint32_t, uint64_t>;
+      Bits aBits;
+      std::memcpy(&aBits, &theKey, sizeof(aBits));
+      return opencascade::hashInteger(aBits);
+    }
+    else
+    {
+      return std::hash<TheKeyType>{}(theKey);
+    }
   }
 
-  bool operator()(const TheKeyType& theK1, const TheKeyType& theK2) const noexcept
+  //! @param[in] theLeft first key
+  //! @param[in] theRight second key
+  //! @return equality defined by std::equal_to for the key type
+  constexpr bool operator()(const TheKeyType& theLeft, const TheKeyType& theRight) const noexcept
   {
-    return IsEqual<TheKeyType>(theK1, theK2);
-  }
-
-private:
-  // For non-enums
-  template <class T = TheKeyType>
-  typename std::enable_if<!std::is_enum<T>::value, size_t>::type HashCode(
-    const TheKeyType& theKey) const noexcept
-  {
-    return std::hash<TheKeyType>{}(theKey);
-  }
-
-  // For non-enums
-  template <class T = TheKeyType>
-  typename std::enable_if<!std::is_enum<T>::value, bool>::type IsEqual(
-    const TheKeyType& theK1,
-    const TheKeyType& theK2) const noexcept
-  {
-    return std::equal_to<TheKeyType>{}(theK1, theK2);
-  }
-
-  // For enums
-  template <class T = TheKeyType>
-  typename std::enable_if<std::is_enum<T>::value, size_t>::type HashCode(
-    const TheKeyType& theKey) const noexcept
-  {
-    return static_cast<size_t>(theKey);
-  }
-
-  // For enums
-  template <class T = TheKeyType>
-  typename std::enable_if<std::is_enum<T>::value, bool>::type IsEqual(
-    const TheKeyType& theK1,
-    const TheKeyType& theK2) const noexcept
-  {
-    return theK1 == theK2;
+    return std::equal_to<TheKeyType>{}(theLeft, theRight);
   }
 };
 
-#define DEFINE_DEFAULT_HASHER_PURE(TheKeyType)                                                     \
-  template <>                                                                                      \
-  struct NCollection_DefaultHasher<TheKeyType>                                                     \
-  {                                                                                                \
-    size_t operator()(const TheKeyType theKey) const noexcept                                      \
-    {                                                                                              \
-      return static_cast<size_t>(theKey);                                                          \
-    }                                                                                              \
-                                                                                                   \
-    bool operator()(const TheKeyType theK1, const TheKeyType theK2) const noexcept                 \
-    {                                                                                              \
-      return theK1 == theK2;                                                                       \
-    }                                                                                              \
-  };
-
-/// Explicit specialization for bool.
-DEFINE_DEFAULT_HASHER_PURE(bool)
-
-/// Explicit specialization for char.
-DEFINE_DEFAULT_HASHER_PURE(char)
-
-/// Explicit specialization for signed char.
-DEFINE_DEFAULT_HASHER_PURE(signed char)
-
-/// Explicit specialization for unsigned char.
-DEFINE_DEFAULT_HASHER_PURE(unsigned char)
-
-/// Explicit specialization for wchar_t.
-DEFINE_DEFAULT_HASHER_PURE(wchar_t)
-
-/// Explicit specialization for char16_t.
-DEFINE_DEFAULT_HASHER_PURE(char16_t)
-
-/// Explicit specialization for char32_t.
-DEFINE_DEFAULT_HASHER_PURE(char32_t)
-
-/// Explicit specialization for short.
-DEFINE_DEFAULT_HASHER_PURE(short)
-
-/// Explicit specialization for int.
-DEFINE_DEFAULT_HASHER_PURE(int)
-
-/// Explicit specialization for long.
-DEFINE_DEFAULT_HASHER_PURE(long)
-
-/// Explicit specialization for long long.
-DEFINE_DEFAULT_HASHER_PURE(long long)
-
-/// Explicit specialization for unsigned short.
-DEFINE_DEFAULT_HASHER_PURE(unsigned short)
-
-/// Explicit specialization for unsigned int.
-DEFINE_DEFAULT_HASHER_PURE(unsigned int)
-
-/// Explicit specialization for unsigned long.
-DEFINE_DEFAULT_HASHER_PURE(unsigned long)
-
-/// Explicit specialization for unsigned long long.
-DEFINE_DEFAULT_HASHER_PURE(unsigned long long)
-
-/// Explicit specialization for pointer.
+//! Default hash and address equality for raw pointers.
 template <class TheKeyType>
 struct NCollection_DefaultHasher<TheKeyType*>
 {
+  //! @param[in] theKey pointer to hash, including nullptr
+  //! @return mixed pointer address
   size_t operator()(const TheKeyType* theKey) const noexcept
   {
-    return static_cast<size_t>(reinterpret_cast<std::uintptr_t>(theKey));
+    return opencascade::hashInteger(reinterpret_cast<std::uintptr_t>(theKey));
   }
 
-  bool operator()(const TheKeyType* theK1, const TheKeyType* theK2) const noexcept
+  //! @param[in] theLeft first pointer
+  //! @param[in] theRight second pointer
+  //! @return true when both pointers refer to the same address
+  bool operator()(const TheKeyType* theLeft, const TheKeyType* theRight) const noexcept
   {
-    return theK1 == theK2;
+    return theLeft == theRight;
   }
 };
 
-#endif
+#endif // NCollection_DefaultHasher_HeaderFile

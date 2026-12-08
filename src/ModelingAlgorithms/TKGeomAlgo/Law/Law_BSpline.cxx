@@ -1423,16 +1423,10 @@ void Law_BSpline::LocalD0(const double U, const int FromK1, const int ToK2, doub
   Standard_DomainError_Raise_if(FromK1 == ToK2, "Law_BSpline::LocalValue");
   double u     = U;
   int    index = 0;
-  BSplCLib::LocateParameter(deg, FKNOTS, U, periodic, FromK1, ToK2, index, u);
-  index = BSplCLib::FlatIndex(deg, index, mults->Array1(), periodic);
-  if (rational)
-  {
-    BSplCLib::D0(u, index, deg, periodic, POLES, &weights->Array1(), FKNOTS, FMULTS, P);
-  }
-  else
-  {
-    BSplCLib::D0(u, index, deg, periodic, POLES, BSplCLib::NoWeights(), FKNOTS, FMULTS, P);
-  }
+  BSplCLib::LocateParameter(deg, KNOTS, mults->Array1(), U, periodic, FromK1, ToK2, index, u);
+  const NCollection_Array1<double>* aWeights =
+    rational ? &weights->Array1() : BSplCLib::NoWeights();
+  BSplCLib::D0(u, index, deg, periodic, POLES, aWeights, KNOTS, &mults->Array1(), P);
 }
 
 //=================================================================================================
@@ -1446,16 +1440,10 @@ void Law_BSpline::LocalD1(const double U,
   Standard_DomainError_Raise_if(FromK1 == ToK2, "Law_BSpline::LocalD1");
   double u     = U;
   int    index = 0;
-  BSplCLib::LocateParameter(deg, FKNOTS, U, periodic, FromK1, ToK2, index, u);
-  index = BSplCLib::FlatIndex(deg, index, mults->Array1(), periodic);
-  if (rational)
-  {
-    BSplCLib::D1(u, index, deg, periodic, POLES, &weights->Array1(), FKNOTS, FMULTS, P, V1);
-  }
-  else
-  {
-    BSplCLib::D1(u, index, deg, periodic, POLES, BSplCLib::NoWeights(), FKNOTS, FMULTS, P, V1);
-  }
+  BSplCLib::LocateParameter(deg, KNOTS, mults->Array1(), U, periodic, FromK1, ToK2, index, u);
+  const NCollection_Array1<double>* aWeights =
+    rational ? &weights->Array1() : BSplCLib::NoWeights();
+  BSplCLib::D1(u, index, deg, periodic, POLES, aWeights, KNOTS, &mults->Array1(), P, V1);
 }
 
 //=================================================================================================
@@ -1470,16 +1458,10 @@ void Law_BSpline::LocalD2(const double U,
   Standard_DomainError_Raise_if(FromK1 == ToK2, "Law_BSpline::LocalD2");
   double u     = U;
   int    index = 0;
-  BSplCLib::LocateParameter(deg, FKNOTS, U, periodic, FromK1, ToK2, index, u);
-  index = BSplCLib::FlatIndex(deg, index, mults->Array1(), periodic);
-  if (rational)
-  {
-    BSplCLib::D2(u, index, deg, periodic, POLES, &weights->Array1(), FKNOTS, FMULTS, P, V1, V2);
-  }
-  else
-  {
-    BSplCLib::D2(u, index, deg, periodic, POLES, BSplCLib::NoWeights(), FKNOTS, FMULTS, P, V1, V2);
-  }
+  BSplCLib::LocateParameter(deg, KNOTS, mults->Array1(), U, periodic, FromK1, ToK2, index, u);
+  const NCollection_Array1<double>* aWeights =
+    rational ? &weights->Array1() : BSplCLib::NoWeights();
+  BSplCLib::D2(u, index, deg, periodic, POLES, aWeights, KNOTS, &mults->Array1(), P, V1, V2);
 }
 
 //=================================================================================================
@@ -1495,48 +1477,24 @@ void Law_BSpline::LocalD3(const double U,
   Standard_DomainError_Raise_if(FromK1 == ToK2, "Law_BSpline::LocalD3");
   double u     = U;
   int    index = 0;
-  BSplCLib::LocateParameter(deg, FKNOTS, U, periodic, FromK1, ToK2, index, u);
-  index = BSplCLib::FlatIndex(deg, index, mults->Array1(), periodic);
-  if (rational)
-  {
-    BSplCLib::D3(u, index, deg, periodic, POLES, &weights->Array1(), FKNOTS, FMULTS, P, V1, V2, V3);
-  }
-  else
-  {
-    BSplCLib::D3(u,
-                 index,
-                 deg,
-                 periodic,
-                 POLES,
-                 BSplCLib::NoWeights(),
-                 FKNOTS,
-                 FMULTS,
-                 P,
-                 V1,
-                 V2,
-                 V3);
-  }
+  BSplCLib::LocateParameter(deg, KNOTS, mults->Array1(), U, periodic, FromK1, ToK2, index, u);
+  const NCollection_Array1<double>* aWeights =
+    rational ? &weights->Array1() : BSplCLib::NoWeights();
+  BSplCLib::D3(u, index, deg, periodic, POLES, aWeights, KNOTS, &mults->Array1(), P, V1, V2, V3);
 }
 
 //=================================================================================================
 
 double Law_BSpline::LocalDN(const double U, const int FromK1, const int ToK2, const int N) const
 {
-  Standard_DomainError_Raise_if(FromK1 == ToK2, "Law_BSpline::LocalD3");
+  Standard_DomainError_Raise_if(FromK1 == ToK2, "Law_BSpline::LocalDN");
   double u     = U;
   int    index = 0;
-  BSplCLib::LocateParameter(deg, FKNOTS, U, periodic, FromK1, ToK2, index, u);
-  index = BSplCLib::FlatIndex(deg, index, mults->Array1(), periodic);
-
-  double V;
-  if (rational)
-  {
-    BSplCLib::DN(u, N, index, deg, periodic, POLES, &weights->Array1(), FKNOTS, FMULTS, V);
-  }
-  else
-  {
-    BSplCLib::DN(u, N, index, deg, periodic, POLES, BSplCLib::NoWeights(), FKNOTS, FMULTS, V);
-  }
+  BSplCLib::LocateParameter(deg, KNOTS, mults->Array1(), U, periodic, FromK1, ToK2, index, u);
+  const NCollection_Array1<double>* aWeights =
+    rational ? &weights->Array1() : BSplCLib::NoWeights();
+  double V = 0.0;
+  BSplCLib::DN(u, N, index, deg, periodic, POLES, aWeights, KNOTS, &mults->Array1(), V);
   return V;
 }
 

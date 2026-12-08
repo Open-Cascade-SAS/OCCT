@@ -21,6 +21,7 @@
 #include <BRep_Builder.hxx>
 #include <BOPDS_DS.hxx>
 #include <BOPAlgo_PaveFiller.hxx>
+#include <BOPAlgo_CheckerSI.hxx>
 #include <BOPDS_Curve.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_TrimmedCurve.hxx>
@@ -33,6 +34,7 @@
 #include <gp_Dir.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <BOPDS_FaceInfo.hxx>
+#include <BOPDS_Interf.hxx>
 #include <BOPDS_ShapeInfo.hxx>
 #include <BOPDS_PaveBlock.hxx>
 #include <BRep_Tool.hxx>
@@ -56,6 +58,7 @@
 #include <gp_Circ.hxx>
 #include <gp_Pnt.hxx>
 #include <GProp_GProps.hxx>
+#include <Message_ProgressRange.hxx>
 #include <Precision.hxx>
 #include <ShapeFix_Shape.hxx>
 #include <TopExp_Explorer.hxx>
@@ -597,4 +600,110 @@ TEST_F(BOPAlgo_PaveFillerTest, SectionSplitsRequireCommonSourceVertices)
       EXPECT_EQ(aFiller.SplitCount(isCommon, isGenerated), isCommon || isGenerated ? 1u : 0u);
     }
   }
+}
+
+namespace
+{
+// Runs BOPAlgo_CheckerSI steps up to UpdateBlocksWithSharedVertices().
+class BOPAlgo_TestSharedVertices : public BOPAlgo_CheckerSI
+{
+public:
+  void PerformUpToSharedVertices();
+
+  // Number of source vertices with an SD vertex.
+  int NbReplacedSourceVertices() const;
+
+  // Number of face info vertices with an SD vertex, for faces with section curves.
+  int NbReplacedFaceInfoVertices() const;
+};
+
+//==================================================================================================
+
+void BOPAlgo_TestSharedVertices::PerformUpToSharedVertices()
+{
+  const Message_ProgressRange aRange;
+  Init(aRange);
+  Prepare(aRange);
+  PerformVV(aRange);
+  PerformVE(aRange);
+  UpdatePaveBlocksWithSDVertices();
+  PerformEE(aRange);
+  UpdatePaveBlocksWithSDVertices();
+  PerformVF(aRange);
+  UpdatePaveBlocksWithSDVertices();
+  PerformEF(aRange);
+  UpdatePaveBlocksWithSDVertices();
+  UpdateInterfsWithSDVertices();
+  RepeatIntersection(aRange);
+  ForceInterfEE(aRange);
+  ForceInterfEF(aRange);
+  PerformFF(aRange);
+  UpdateBlocksWithSharedVertices();
+}
+
+//==================================================================================================
+
+int BOPAlgo_TestSharedVertices::NbReplacedSourceVertices() const
+{
+  int aNbReplaced = 0;
+  for (int anIndex = 0; anIndex < myDS->NbSourceShapes(); ++anIndex)
+  {
+    int aSDIndex = -1;
+    if (myDS->ShapeInfo(anIndex).ShapeType() == TopAbs_VERTEX
+        && myDS->HasShapeSD(anIndex, aSDIndex))
+    {
+      ++aNbReplaced;
+    }
+  }
+  return aNbReplaced;
+}
+
+//==================================================================================================
+
+int BOPAlgo_TestSharedVertices::NbReplacedFaceInfoVertices() const
+{
+  NCollection_Map<int> aFaces;
+  for (const BOPDS_InterfFF& aFF : myDS->InterfFF())
+  {
+    if (aFF.Curves().Length() > 0)
+    {
+      aFaces.Add(aFF.Index1());
+      aFaces.Add(aFF.Index2());
+    }
+  }
+  int aNbReplaced = 0;
+  for (const int aFaceIndex : aFaces)
+  {
+    const BOPDS_FaceInfo& aFaceInfo = myDS->FaceInfo(aFaceIndex);
+    for (const NCollection_Map<int>* aVertices : {&aFaceInfo.VerticesOn(), &aFaceInfo.VerticesIn()})
+    {
+      for (const int aVertexIndex : *aVertices)
+      {
+        int aSDIndex = -1;
+        if (myDS->HasShapeSD(aVertexIndex, aSDIndex))
+        {
+          ++aNbReplaced;
+        }
+      }
+    }
+  }
+  return aNbReplaced;
+}
+} // namespace
+
+//==================================================================================================
+
+TEST_F(BOPAlgo_PaveFillerTest, NonDestructiveSharedVertices_FaceInfoUsesSameDomainVertices)
+{
+  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(10., 20., 30.).Shape();
+
+  NCollection_List<TopoDS_Shape> anArguments;
+  anArguments.Append(aBox);
+  BOPAlgo_TestSharedVertices aChecker;
+  aChecker.SetArguments(anArguments);
+  aChecker.PerformUpToSharedVertices();
+  ASSERT_FALSE(aChecker.HasErrors());
+
+  ASSERT_GT(aChecker.NbReplacedSourceVertices(), 0);
+  EXPECT_EQ(aChecker.NbReplacedFaceInfoVertices(), 0);
 }

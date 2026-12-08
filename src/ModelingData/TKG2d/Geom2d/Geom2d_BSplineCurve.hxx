@@ -375,6 +375,7 @@ public:
   //!
   //! Parameter theTolerance defines the possible proximity of the segment
   //! boundaries and B-spline knots to treat them as equal.
+  //! With zero tolerance, knots within machine precision can still merge.
   //!
   //! Warnings:
   //! Even if <me> is not closed it can become closed after the

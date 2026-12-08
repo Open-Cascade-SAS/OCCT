@@ -39,8 +39,6 @@ struct CurveData
   const NCollection_Array1<double>*   FlatKnots;
   const NCollection_Array1<gp_Pnt2d>* Poles;
   const NCollection_Array1<double>*   Weights;
-  const NCollection_Array1<double>*   Knots;
-  const NCollection_Array1<int>*      Mults;
   int                                 Degree;
   bool                                IsPeriodic;
 };
@@ -56,8 +54,6 @@ bool extractCurveData(const occ::handle<Geom2d_BSplineCurve>& theGeom, CurveData
   theData.FlatKnots  = &theGeom->KnotSequence();
   theData.Poles      = &theGeom->Poles();
   theData.Weights    = theGeom->Weights();
-  theData.Knots      = &theGeom->Knots();
-  theData.Mults      = &theGeom->Multiplicities();
   theData.Degree     = theGeom->Degree();
   theData.IsPeriodic = theGeom->IsPeriodic();
   return true;
@@ -351,7 +347,7 @@ NCollection_Array1<gp_Vec2d> Geom2dGridEval_BSplineCurve::EvaluateGridDN(
   const int aLow      = theParams.Lower();
 
   // Derivatives beyond degree are zero
-  if (theN > aData.Degree)
+  if (aData.Weights == nullptr && theN > aData.Degree)
   {
     NCollection_Array1<gp_Vec2d> aResult(1, aNbParams);
     const gp_Vec2d               aZero(0.0, 0.0);
@@ -380,8 +376,8 @@ NCollection_Array1<gp_Vec2d> Geom2dGridEval_BSplineCurve::EvaluateGridDN(
                  aData.IsPeriodic,
                  *aData.Poles,
                  aData.Weights,
-                 *aData.Knots,
-                 aData.Mults,
+                 *aData.FlatKnots,
+                 BSplCLib::NoMults(),
                  aDN);
     aResult.SetValue(i + 1, aDN);
   }

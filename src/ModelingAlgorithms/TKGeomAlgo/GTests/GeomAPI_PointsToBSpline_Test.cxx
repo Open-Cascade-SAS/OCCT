@@ -12,6 +12,7 @@
 // commercial license or contractual agreement.
 
 #include <GeomAPI_PointsToBSpline.hxx>
+#include <Geom_BSplineCurve.hxx>
 
 #include <GeomAbs_Shape.hxx>
 #include <NCollection_Array1.hxx>
@@ -37,4 +38,23 @@ TEST(GeomAPI_PointsToBSpline_Test, DegenerateExplicitParametersResetDoneState)
 
   EXPECT_NO_THROW(anApprox.Init(aPoints, aParameters, 3, 5, GeomAbs_C2, Precision::Confusion()));
   EXPECT_FALSE(anApprox.IsDone());
+}
+
+TEST(GeomAPI_PointsToBSpline_Test, Smoothing_LowMaxDegree_RespectsDegreeOrFails)
+{
+  NCollection_Array1<gp_Pnt> aPoints(1, 9);
+  for (int anIndex = 1; anIndex <= 9; ++anIndex)
+  {
+    const double aT = (anIndex - 1) / 8.0;
+    aPoints(anIndex).SetCoord(aT, aT * aT, aT * aT * aT);
+  }
+
+  // C1 needs degree 4 in the variational base: the result is built.
+  const GeomAPI_PointsToBSpline aC1(aPoints, 1.0, 0.0, 0.0, 4, GeomAbs_C1, 1.0e-3);
+  ASSERT_TRUE(aC1.IsDone());
+  EXPECT_LE(aC1.Curve()->Degree(), 4);
+
+  // C2 needs degree 6: degree 5 is rejected without an exception.
+  const GeomAPI_PointsToBSpline aC2(aPoints, 1.0, 0.0, 0.0, 5, GeomAbs_C2, 1.0e-3);
+  EXPECT_FALSE(aC2.IsDone());
 }

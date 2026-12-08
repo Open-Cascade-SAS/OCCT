@@ -311,6 +311,10 @@ private:
   //! from the current position in myData
   bool noMoreData(const int theSize) const;
 
+  //! Checks if there is no more data for theNbItems items of theItemSize bytes each,
+  //! starting from the current position in myData. Does not overflow int.
+  bool noMoreItems(const int theNbItems, const int theItemSize) const;
+
   //! Puts theLength bytes from theArray
   Standard_EXPORT void putArray(void* const theArray, const int theSize);
 
