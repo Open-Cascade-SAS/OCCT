@@ -25,6 +25,7 @@
 #include <BRepLib.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRep_Builder.hxx>
 #include <GC_MakeArcOfCircle.hxx>
@@ -43,6 +44,7 @@
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
+#include <gp_Vec.hxx>
 #include <GProp_GProps.hxx>
 #include <GProp_PrincipalProps.hxx>
 #include <math.hxx>
@@ -56,6 +58,7 @@
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Wire.hxx>
 
 #include <gtest/gtest.h>
 
@@ -64,6 +67,48 @@
 
 namespace
 {
+//! Closed star polygon in the XY plane (alternating radii 10 and 6, theNbCorners is even).
+//! The outline is ONE degree-1 B-spline edge with a knot at every corner, so the face boundary
+//! is a multi-span 2D curve. Its area is given by the shoelace formula.
+struct StarPolygon
+{
+  TopoDS_Face Face;
+  double      Area = 0.0;
+};
+
+StarPolygon makeStarPolygon(const int theNbCorners)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, theNbCorners + 1);
+  NCollection_Array1<double> aKnots(1, theNbCorners + 1);
+  NCollection_Array1<int>    aMults(1, theNbCorners + 1);
+  for (int anIndex = 0; anIndex < theNbCorners; ++anIndex)
+  {
+    const double anAngle = 2.0 * M_PI * anIndex / theNbCorners;
+    const double aRadius = anIndex % 2 == 0 ? 10.0 : 6.0;
+    aPoles(anIndex + 1)  = gp_Pnt(aRadius * std::cos(anAngle), aRadius * std::sin(anAngle), 0.0);
+    aKnots(anIndex + 1)  = static_cast<double>(anIndex);
+    aMults(anIndex + 1)  = 1;
+  }
+  aPoles(theNbCorners + 1) = aPoles(1);
+  aKnots(theNbCorners + 1) = static_cast<double>(theNbCorners);
+  aMults(1)                = 2;
+  aMults(theNbCorners + 1) = 2;
+
+  StarPolygon aResult;
+  for (int anIndex = 1; anIndex <= theNbCorners; ++anIndex)
+  {
+    const gp_Pnt& aCurrent = aPoles(anIndex);
+    const gp_Pnt& aNext    = aPoles(anIndex + 1);
+    aResult.Area += 0.5 * (aCurrent.X() * aNext.Y() - aNext.X() * aCurrent.Y());
+  }
+
+  const occ::handle<Geom_BSplineCurve> aCurve = new Geom_BSplineCurve(aPoles, aKnots, aMults, 1);
+  const TopoDS_Edge                    aEdge  = BRepBuilderAPI_MakeEdge(aCurve).Edge();
+  const TopoDS_Wire                    aWire  = BRepBuilderAPI_MakeWire(aEdge).Wire();
+  aResult.Face                                = BRepBuilderAPI_MakeFace(gp_Pln(), aWire).Face();
+  return aResult;
+}
+
 void expectGPropsNear(const GProp_GProps& theActual,
                       const GProp_GProps& theExpected,
                       const double        theTolerance)
@@ -682,4 +727,42 @@ TEST(BRepGPropTest, AdaptiveTrimmedBSplineSurface_DenseKnots)
   EXPECT_NEAR(aProperties.CentreOfMass().X(), aNbIntervals / 3.0, 1.0e-10);
   EXPECT_NEAR(aProperties.CentreOfMass().Y(), 2.0 / 3.0, 1.0e-12);
   EXPECT_NEAR(aProperties.CentreOfMass().Z(), 0.0, 1.0e-12);
+}
+
+TEST(BRepGPropTest, SurfaceProperties_MultiSpanBSplineBoundary_MatchesShoelaceArea)
+{
+  // The integrand of the boundary integral is only piecewise smooth at the knots of the edge.
+  // One Gauss rule across all knots was off by tens of percent for many spans.
+  for (const int aNbCorners : {4, 16, 64})
+  {
+    const StarPolygon aStar = makeStarPolygon(aNbCorners);
+    ASSERT_TRUE(BRepCheck_Analyzer(aStar.Face).IsValid());
+
+    GProp_GProps aProps;
+    BRepGProp::SurfaceProperties(aStar.Face, aProps);
+    EXPECT_NEAR(aProps.Mass(), aStar.Area, 1.0e-9 * aStar.Area) << "corners: " << aNbCorners;
+    EXPECT_NEAR(aProps.CentreOfMass().X(), 0.0, 1.0e-9) << "corners: " << aNbCorners;
+    EXPECT_NEAR(aProps.CentreOfMass().Y(), 0.0, 1.0e-9) << "corners: " << aNbCorners;
+  }
+}
+
+TEST(BRepGPropTest, VolumeProperties_MultiSpanBSplineBoundary_MatchesShoelaceCone)
+{
+  // The volume of the cone between a point and a planar face is (distance * area / 3), and its
+  // centre of mass lies 3/4 of the way from the apex to the centroid of the face.
+  constexpr double aDistance = 3.0;
+  const gp_Pnt     anApex(0.0, 0.0, -aDistance);
+  for (const int aNbCorners : {4, 16, 64})
+  {
+    const StarPolygon aStar = makeStarPolygon(aNbCorners);
+
+    BRepGProp_Face   aFace(aStar.Face);
+    BRepGProp_Domain aDomain(aStar.Face);
+    BRepGProp_Vinert aProps(aFace, aDomain, anApex);
+    const double     aVolume = aStar.Area * aDistance / 3.0;
+    EXPECT_NEAR(aProps.Mass(), aVolume, 1.0e-9 * aVolume) << "corners: " << aNbCorners;
+    EXPECT_NEAR(aProps.CentreOfMass().X(), 0.0, 1.0e-9) << "corners: " << aNbCorners;
+    EXPECT_NEAR(aProps.CentreOfMass().Y(), 0.0, 1.0e-9) << "corners: " << aNbCorners;
+    EXPECT_NEAR(aProps.CentreOfMass().Z(), -0.25 * aDistance, 1.0e-9) << "corners: " << aNbCorners;
+  }
 }

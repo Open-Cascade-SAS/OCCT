@@ -28,6 +28,7 @@
 #include <BRepGProp_Domain.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_LocalArray.hxx>
+#include <NCollection_Sequence.hxx>
 #include <math_Vector.hxx>
 
 #include <algorithm>
@@ -57,6 +58,45 @@ static NCollection_Array1<double> prepareArray(
     theStorage.Reallocate(theSize);
   }
   return NCollection_Array1<double>(theStorage.begin(), theSize);
+}
+
+//! Splits [theL1, theL2] at the knots of the edge 2D curve that lie inside it.
+//! A single Gauss rule across a knot loses accuracy (the integrand is only piecewise smooth
+//! there), so the non-adaptive paths integrate each knot span separately.
+static void fillKnotSpans(const BRepGProp_Face&         theSurface,
+                          const double                  theL1,
+                          const double                  theL2,
+                          NCollection_Sequence<double>& theBounds)
+{
+  theBounds.Clear();
+  theBounds.Append(theL1);
+  const int aNbSubs = theSurface.LIntSubs();
+  if (aNbSubs > 1)
+  {
+    NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE> aKnotStorage;
+    NCollection_Array1<double>                            aKnots =
+      prepareArray(aKnotStorage, static_cast<size_t>(aNbSubs + 1));
+    aKnots.UpdateLowerBound(1);
+    theSurface.LKnots(aKnots);
+    for (int aKnotIter = aKnots.Lower(); aKnotIter <= aKnots.Upper(); ++aKnotIter)
+    {
+      const double aKnot = aKnots.Value(aKnotIter);
+      if (aKnot > theBounds.Last() + Precision::PConfusion()
+          && aKnot < theL2 - Precision::PConfusion())
+      {
+        theBounds.Append(aKnot);
+      }
+    }
+  }
+  theBounds.Append(theL2);
+}
+
+//! Number of Gauss points per knot span: the edge integration order spread over its spans.
+static int spanIntegrationOrder(const BRepGProp_Face& theSurface, const int theMinOrder)
+{
+  const int aNbSubs = std::max(theSurface.LIntSubs(), 1);
+  return std::min(std::max(theSurface.IntegrationOrder() / aNbSubs + 1, theMinOrder),
+                  math::GaussPointsMax());
 }
 
 static void initGaussPoints(const int                                              theNbPoints,
@@ -1095,9 +1135,7 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
       return;
     }
 
-    int NbCGaussgp_Pnts = std::min(theSurface.IntegrationOrder(), math::GaussPointsMax());
-
-    NbCGaussgp_Pnts = std::max(NbCGaussgp_Pnts, NbGaussgp_Pnts);
+    const int NbCGaussgp_Pnts = spanIntegrationOrder(theSurface, NbGaussgp_Pnts);
 
     initGaussPoints(NbCGaussgp_Pnts, aGaussCPStorage);
     initGaussWeights(NbCGaussgp_Pnts, aGaussCWStorage);
@@ -1106,46 +1144,51 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
     NCollection_Array1<double> GaussCW =
       prepareArray(aGaussCWStorage, static_cast<size_t>(NbCGaussgp_Pnts));
 
-    const double l1 = theSurface.FirstParameter();
-    const double l2 = theSurface.LastParameter();
-    const double lm = 0.5 * (l2 + l1);
-    const double lr = 0.5 * (l2 - l1);
-
-    BRepGProp_Gauss::Inertia aCInertia;
-    for (size_t i = 0; i < static_cast<size_t>(NbCGaussgp_Pnts); ++i)
+    NCollection_Sequence<double> aSpans;
+    fillKnotSpans(theSurface, theSurface.FirstParameter(), theSurface.LastParameter(), aSpans);
+    for (int iSpan = 1; iSpan < aSpans.Length(); ++iSpan)
     {
-      const double l = lm + lr * GaussCP.At(i);
+      const double l1 = aSpans.Value(iSpan);
+      const double l2 = aSpans.Value(iSpan + 1);
+      const double lm = 0.5 * (l2 + l1);
+      const double lr = 0.5 * (l2 - l1);
 
-      gp_Pnt2d Puv;
-      gp_Vec2d Vuv;
-      theSurface.D12d(l, Puv, Vuv);
-
-      const double v = Puv.Y();
-      u2             = Puv.X();
-
-      const double Dul = Vuv.Y() * GaussCW.At(i);
-      const double um  = 0.5 * (u2 + u1);
-      const double ur  = 0.5 * (u2 - u1);
-
-      BRepGProp_Gauss::Inertia aLocalInertia;
-      for (size_t j = 0; j < static_cast<size_t>(NbGaussgp_Pnts); ++j)
+      BRepGProp_Gauss::Inertia aCInertia;
+      for (size_t i = 0; i < static_cast<size_t>(NbCGaussgp_Pnts); ++i)
       {
-        const double u       = add(um, mult(ur, GaussSPV.At(j)));
-        const double aWeight = Dul * GaussSWV.At(j);
+        const double l = lm + lr * GaussCP.At(i);
 
-        gp_Pnt aPoint;
-        gp_Vec aNormal;
-        theSurface.Normal(u, v, aPoint, aNormal);
+        gp_Pnt2d Puv;
+        gp_Vec2d Vuv;
+        theSurface.D12d(l, Puv, Vuv);
 
-        computeSInertiaOfElementaryPart(aPoint, aNormal, theLocation, aWeight, aLocalInertia);
+        const double v = Puv.Y();
+        u2             = Puv.X();
+
+        const double Dul = Vuv.Y() * GaussCW.At(i);
+        const double um  = 0.5 * (u2 + u1);
+        const double ur  = 0.5 * (u2 - u1);
+
+        BRepGProp_Gauss::Inertia aLocalInertia;
+        for (size_t j = 0; j < static_cast<size_t>(NbGaussgp_Pnts); ++j)
+        {
+          const double u       = add(um, mult(ur, GaussSPV.At(j)));
+          const double aWeight = Dul * GaussSWV.At(j);
+
+          gp_Pnt aPoint;
+          gp_Vec aNormal;
+          theSurface.Normal(u, v, aPoint, aNormal);
+
+          computeSInertiaOfElementaryPart(aPoint, aNormal, theLocation, aWeight, aLocalInertia);
+        }
+
+        multAndRestoreInertia(ur, aLocalInertia);
+        addAndRestoreInertia(aLocalInertia, aCInertia);
       }
 
-      multAndRestoreInertia(ur, aLocalInertia);
-      addAndRestoreInertia(aLocalInertia, aCInertia);
+      multAndRestoreInertia(lr, aCInertia);
+      addAndRestoreInertia(aCInertia, anInertia);
     }
-
-    multAndRestoreInertia(lr, aCInertia);
-    addAndRestoreInertia(aCInertia, anInertia);
   }
 
   convert(anInertia, theOutGravityCenter, theOutInertia, theOutMass);
@@ -1173,6 +1216,8 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
   BRepGProp_Gauss::Inertia                              anInertia;
   NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE> aGaussPStorage;
   NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE> aGaussWStorage;
+  NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE> aGaussLPStorage;
+  NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE> aGaussLWStorage;
   for (; theDomain.More(); theDomain.Next())
   {
     if (!theSurface.Load(theDomain.Value()))
@@ -1182,8 +1227,10 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
 
     const int aVNbCGaussgp_Pnts = theSurface.VIntegrationOrder();
 
+    // U keeps its former order; L is integrated per knot span of the edge.
     const int aNbGaussgp_Pnts =
       std::min(std::max(theSurface.IntegrationOrder(), aVNbCGaussgp_Pnts), math::GaussPointsMax());
+    const int aNbLGaussgp_Pnts = spanIntegrationOrder(theSurface, aVNbCGaussgp_Pnts);
 
     initGaussPoints(aNbGaussgp_Pnts, aGaussPStorage);
     initGaussWeights(aNbGaussgp_Pnts, aGaussWStorage);
@@ -1192,55 +1239,67 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
     NCollection_Array1<double> GaussW =
       prepareArray(aGaussWStorage, static_cast<size_t>(aNbGaussgp_Pnts));
 
-    const double l1 = theSurface.FirstParameter();
-    const double l2 = theSurface.LastParameter();
-    const double lm = 0.5 * (l2 + l1);
-    const double lr = 0.5 * (l2 - l1);
+    initGaussPoints(aNbLGaussgp_Pnts, aGaussLPStorage);
+    initGaussWeights(aNbLGaussgp_Pnts, aGaussLWStorage);
+    NCollection_Array1<double> GaussLP =
+      prepareArray(aGaussLPStorage, static_cast<size_t>(aNbLGaussgp_Pnts));
+    NCollection_Array1<double> GaussLW =
+      prepareArray(aGaussLWStorage, static_cast<size_t>(aNbLGaussgp_Pnts));
 
-    BRepGProp_Gauss::Inertia aCInertia;
-    for (size_t i = 0; i < static_cast<size_t>(aNbGaussgp_Pnts); ++i)
+    NCollection_Sequence<double> aSpans;
+    fillKnotSpans(theSurface, theSurface.FirstParameter(), theSurface.LastParameter(), aSpans);
+    for (int iSpan = 1; iSpan < aSpans.Length(); ++iSpan)
     {
-      const double l = lm + lr * GaussP.At(i);
+      const double l1 = aSpans.Value(iSpan);
+      const double l2 = aSpans.Value(iSpan + 1);
+      const double lm = 0.5 * (l2 + l1);
+      const double lr = 0.5 * (l2 - l1);
 
-      gp_Pnt2d Puv;
-      gp_Vec2d Vuv;
-
-      theSurface.D12d(l, Puv, Vuv);
-
-      u2             = Puv.X();
-      u2             = std::min(std::max(u1, u2), _u2); // OCC104
-      const double v = std::min(std::max(Puv.Y(), v1), v2);
-
-      const double Dul = Vuv.Y() * GaussW.At(i);
-      const double um  = 0.5 * (u2 + u1);
-      const double ur  = 0.5 * (u2 - u1);
-
-      BRepGProp_Gauss::Inertia aLocalInertia;
-      for (size_t j = 0; j < static_cast<size_t>(aNbGaussgp_Pnts); ++j)
+      BRepGProp_Gauss::Inertia aCInertia;
+      for (size_t i = 0; i < static_cast<size_t>(aNbLGaussgp_Pnts); ++i)
       {
-        const double u       = um + ur * GaussP.At(j);
-        const double aWeight = Dul * GaussW.At(j);
+        const double l = lm + lr * GaussLP.At(i);
 
-        gp_Pnt aPoint;
-        gp_Vec aNormal;
+        gp_Pnt2d Puv;
+        gp_Vec2d Vuv;
 
-        theSurface.Normal(u, v, aPoint, aNormal);
+        theSurface.D12d(l, Puv, Vuv);
 
-        computeVInertiaOfElementaryPart(aPoint,
-                                        aNormal,
-                                        theLocation,
-                                        aWeight,
-                                        theCoeff,
-                                        theIsByPoint,
-                                        aLocalInertia);
+        u2             = Puv.X();
+        u2             = std::min(std::max(u1, u2), _u2); // OCC104
+        const double v = std::min(std::max(Puv.Y(), v1), v2);
+
+        const double Dul = Vuv.Y() * GaussLW.At(i);
+        const double um  = 0.5 * (u2 + u1);
+        const double ur  = 0.5 * (u2 - u1);
+
+        BRepGProp_Gauss::Inertia aLocalInertia;
+        for (size_t j = 0; j < static_cast<size_t>(aNbGaussgp_Pnts); ++j)
+        {
+          const double u       = um + ur * GaussP.At(j);
+          const double aWeight = Dul * GaussW.At(j);
+
+          gp_Pnt aPoint;
+          gp_Vec aNormal;
+
+          theSurface.Normal(u, v, aPoint, aNormal);
+
+          computeVInertiaOfElementaryPart(aPoint,
+                                          aNormal,
+                                          theLocation,
+                                          aWeight,
+                                          theCoeff,
+                                          theIsByPoint,
+                                          aLocalInertia);
+        }
+
+        multAndRestoreInertia(ur, aLocalInertia);
+        addAndRestoreInertia(aLocalInertia, aCInertia);
       }
 
-      multAndRestoreInertia(ur, aLocalInertia);
-      addAndRestoreInertia(aLocalInertia, aCInertia);
+      multAndRestoreInertia(lr, aCInertia);
+      addAndRestoreInertia(aCInertia, anInertia);
     }
-
-    multAndRestoreInertia(lr, aCInertia);
-    addAndRestoreInertia(aCInertia, anInertia);
   }
 
   convert(anInertia, theCoeff, theIsByPoint, theOutGravityCenter, theOutInertia, theOutMass);
