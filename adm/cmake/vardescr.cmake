@@ -45,6 +45,10 @@ set (BUILD_USE_PCH_DESCR
 "Use precompiled headers to accelerate the build.
 Precompiled headers are generated automatically by Cotire tool.")
 
+set (BUILD_USE_CCACHE_DESCR
+"Use ccache compiler cache to accelerate rebuilds.
+Requires ccache to be installed and available in PATH.")
+
 set (BUILD_INCLUDE_SYMLINK_DESCR
 "Include symbolic links to the source files in the build directory.
 OFF - using a reference file with direct include to the origin,

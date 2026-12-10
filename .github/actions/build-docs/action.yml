@@ -52,14 +52,14 @@ runs:
       shell: cmd
 
     - name: Upload refman documentation
-      uses: actions/upload-artifact@v4.6.2
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: refman-doc
         path: build/doc/refman
         retention-days: 90
 
     - name: Upload overview documentation
-      uses: actions/upload-artifact@v4.6.2
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: overview-doc
         path: build/doc/overview

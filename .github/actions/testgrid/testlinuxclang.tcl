@@ -41,5 +41,8 @@ set exclude_list [list \
     "vtk ivtk selection_mode"
 ]
 
+source [file join [file dirname [info script]] slow_ci_exclude.tcl]
+lappend exclude_list {*}$slow_ci_exclude_list
+
 set exclude_str [join $exclude_list ,]
 testgrid -exclude {*}$exclude_str -outdir results/linux-clang-x64

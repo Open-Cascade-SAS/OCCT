@@ -13,8 +13,9 @@ inputs:
     required: false
     default: 'x64'
   artifact-name:
-    description: 'Name of the artifact to store build results'
-    required: true
+    description: 'Artifact name for build results (empty to skip upload)'
+    required: false
+    default: ''
   additional-cmake-flags:
     description: 'Additional CMake flags'
     required: false
@@ -25,6 +26,10 @@ inputs:
     default: 'false'
   build-use-pch:
     description: 'Enable precompiled headers'
+    required: false
+    default: 'false'
+  build-use-ccache:
+    description: 'Enable ccache compiler cache'
     required: false
     default: 'true'
   build-opt-profile:
@@ -39,6 +44,10 @@ inputs:
     description: 'Number of parallel build jobs (empty for auto)'
     required: false
     default: ''
+  ccache-save:
+    description: 'Save updated ccache to GitHub cache'
+    required: false
+    default: 'false'
   github-token:
     description: 'GitHub token for vcpkg NuGet package access'
     required: true
@@ -46,6 +55,20 @@ inputs:
 runs:
   using: "composite"
   steps:
+    - name: Setup ccache
+      if: ${{ inputs.build-use-ccache == 'true' }}
+      uses: hendrikmuhs/ccache-action@v1.2.27
+      with:
+        key: ${{ inputs.platform }}-${{ inputs.compiler }}-${{ inputs.target-arch }}-${{ inputs.cmake-build-type }}-${{ inputs.build-opt-profile }}
+        max-size: '0'
+        evict-old-files: job
+        save: ${{ inputs.ccache-save }}
+
+    - name: Configure ccache compiler check (Linux)
+      if: ${{ inputs.build-use-ccache == 'true' && inputs.platform == 'linux' }}
+      shell: bash
+      run: ccache --set-config=compiler_check=content
+
     - name: Configure OCCT
       uses: ./.github/actions/configure-occt
       with:
@@ -55,43 +78,25 @@ runs:
         additional-cmake-flags: ${{ inputs.additional-cmake-flags }}
         use-vtk: ${{ inputs.use-vtk }}
         build-use-pch: ${{ inputs.build-use-pch }}
+        build-use-ccache: ${{ inputs.build-use-ccache }}
         build-opt-profile: ${{ inputs.build-opt-profile }}
         cmake-build-type: ${{ inputs.cmake-build-type }}
         github-token: ${{ inputs.github-token }}
 
     - name: Upload vcpkg cache
+      if: ${{ inputs.artifact-name != '' }}
       uses: ./.github/actions/upload-vcpkg-cache
       with:
         artifact-name: ${{ inputs.artifact-name }}-cache
         build-directory: build
         include-debug: ${{ inputs.cmake-build-type == 'Debug' && 'true' || 'false' }}
 
-    - name: Build OCCT (Windows)
-      if: ${{ inputs.platform == 'windows' }}
-      run: |
-          cd build
-          cmake --build . --target install --config Release
-      shell: pwsh
-
-    - name: Build OCCT (macOS)
-      if: ${{ inputs.platform == 'macos' }}
-      run: |
-        cd build
-        make install -j$(sysctl -n hw.logicalcpu)
+    - name: Build OCCT
       shell: bash
-
-    - name: Build OCCT (Linux)
-      if: ${{ inputs.platform == 'linux' }}
-      run: |
-        cd build
-        if [ -n "${{ inputs.build-parallel-jobs }}" ]; then
-          cmake --build . --target install --config Release -- -j${{ inputs.build-parallel-jobs }}
-        else
-          cmake --build . --target install --config Release -- -j
-        fi
-      shell: bash
+      run: cmake --build build --target install --config ${{ inputs.cmake-build-type }} --parallel ${{ inputs.build-parallel-jobs }}
 
     - name: Upload install directory
+      if: ${{ inputs.artifact-name != '' }}
       uses: ./.github/actions/upload-artifacts
       with:
         name: ${{ inputs.artifact-name }}
