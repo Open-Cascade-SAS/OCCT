@@ -30,6 +30,7 @@
 #include <BRepTopAdaptor_TopolTool.hxx>
 #include <ChFi3d_Builder.hxx>
 #include <ChFi3d_Builder_0.hxx>
+#include <ChFiDS_ChamfSpine.hxx>
 #include <ChFiDS_CommonPoint.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_SurfData.hxx>
@@ -183,6 +184,21 @@ bool ChFi3d_Builder::PerformTwoCornerbyInter(const int Index)
                                true);
   if (!Okvisavis)
   {
+    const auto& aSpine1 = Corner1->Spine();
+    const auto& aSpine2 = Corner2->Spine();
+    if (Corner1 != Corner2 && aSpine1->IsKind(STANDARD_TYPE(ChFiDS_ChamfSpine))
+        && aSpine2->IsKind(STANDARD_TYPE(ChFiDS_ChamfSpine)))
+    {
+      const TopoDS_Edge& anEdge1 = aSpine1->Edges(isfirst1 ? 1 : aSpine1->NbEdges());
+      const TopoDS_Edge& anEdge2 = aSpine2->Edges(isfirst2 ? 1 : aSpine2->NbEdges());
+      // Use the same tangent limit as the two-corner fillet.
+      if (ChFi3d_AngleEdge(Vtx, anEdge1, anEdge2) < M_PI / 180.0)
+      {
+        done = true;
+        PerformMoreThreeCorner(Index, 2);
+        return done;
+      }
+    }
 #ifdef OCCT_DEBUG
     std::cout << "TwoCorner : pas de face commune" << std::endl;
 #endif
