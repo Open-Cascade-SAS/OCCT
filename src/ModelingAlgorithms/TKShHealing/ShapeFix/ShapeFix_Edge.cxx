@@ -544,6 +544,10 @@ bool ShapeFix_Edge::FixAddPCurve(const TopoDS_Edge&                        edge,
       if (!myProjector->Perform(c3d, First, Last, c2d, TolFirst, TolLast) || c2d.IsNull())
       {
         myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL2);
+        if (myProjector->Status(ShapeExtend_DONE4))
+        {
+          myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL3);
+        }
         return false;
       }
       //  stat = 2 : reinterpoler la c3d ?
@@ -612,15 +616,8 @@ bool ShapeFix_Edge::FixAddPCurve(const TopoDS_Edge&                        edge,
       B.Range(edge, G3dCFirst, G3dCLast, true);
     }
   } // end try
-  catch (Standard_Failure const& anException)
+  catch (const Standard_Failure&)
   {
-#ifdef OCCT_DEBUG
-    //: s5
-    std::cout << "Warning: ShapeFix_Edge::FixAddPCurve(): Exception: ";
-    anException.Print(std::cout);
-    std::cout << std::endl;
-#endif
-    (void)anException;
     myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL2);
     return false;
   }

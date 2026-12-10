@@ -27,7 +27,6 @@
 
 #include <StdFail_UndefinedDerivative.hxx>
 #include <BRepAdaptor_Surface.hxx>
-#include <BRepApprox_SurfaceTool.hxx>
 #include <IntSurf_Quadric.hxx>
 #include <IntSurf_QuadricTool.hxx>
 #include <math_Matrix.hxx>
@@ -37,8 +36,7 @@
 
 #define ThePSurface BRepAdaptor_Surface
 #define ThePSurface_hxx <BRepAdaptor_Surface.hxx>
-#define ThePSurfaceTool BRepApprox_SurfaceTool
-#define ThePSurfaceTool_hxx <BRepApprox_SurfaceTool.hxx>
+#define SURF PSurface()
 #define TheISurface IntSurf_Quadric
 #define TheISurface_hxx <IntSurf_Quadric.hxx>
 #define TheISurfaceTool IntSurf_QuadricTool

@@ -928,3 +928,134 @@ TEST(Geom2dGridEval_CurveTest, TrimmedGeometryKeepsEndpointDerivatives)
     EXPECT_NEAR((aDerivatives.At(anIndex) - anExpected.D1).Magnitude(), 0, 1.e-12);
   }
 }
+
+//==================================================================================================
+
+TEST(Geom2dGridEval_BSplineCurveTest, ClampedEndpointsMatchPolesWithCachedSpan)
+{
+  const gp_Pnt2d                     aPoleValues[]   = {gp_Pnt2d(9.0e15, 2.5e16),
+                                                        gp_Pnt2d(-1.0e16, 3.5e16),
+                                                        gp_Pnt2d(2.0e16, 1.5e16),
+                                                        gp_Pnt2d(0.75, -1.1)};
+  const double                       aKnotValues[]   = {0.0, 1.0};
+  const int                          aMultValues[]   = {4, 4};
+  const double                       aWeightValues[] = {0.5, 1.0, 1.5, 0.75};
+  const NCollection_Array1<gp_Pnt2d> aPoles(aPoleValues[0], 1, 4);
+  const NCollection_Array1<double>   aKnots(aKnotValues[0], 1, 2);
+  const NCollection_Array1<int>      aMults(aMultValues[0], 1, 2);
+  const NCollection_Array1<double>   aWeights(aWeightValues[0], 1, 4);
+  const NCollection_Array1<double>   aParams = CreateUniformParams(0.0, 1.0, 9);
+  for (const bool isRational : {false, true})
+  {
+    const occ::handle<Geom2d_BSplineCurve> aCurve =
+      isRational ? new Geom2d_BSplineCurve(aPoles, aWeights, aKnots, aMults, 3)
+                 : new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 3);
+    const Geom2dGridEval_BSplineCurve                 anEvaluator(aCurve);
+    const NCollection_Array1<gp_Pnt2d>                aPoints = anEvaluator.EvaluateGrid(aParams);
+    const NCollection_Array1<Geom2dGridEval::CurveD1> aD1     = anEvaluator.EvaluateGridD1(aParams);
+    const NCollection_Array1<Geom2dGridEval::CurveD2> aD2     = anEvaluator.EvaluateGridD2(aParams);
+    const NCollection_Array1<Geom2dGridEval::CurveD3> aD3     = anEvaluator.EvaluateGridD3(aParams);
+    EXPECT_EQ(aPoints.First().Distance(aPoles.First()), 0.0);
+    EXPECT_EQ(aPoints.Last().Distance(aPoles.Last()), 0.0);
+    EXPECT_EQ(aD1.Last().Point.Distance(aPoles.Last()), 0.0);
+    EXPECT_EQ(aD2.Last().Point.Distance(aPoles.Last()), 0.0);
+    EXPECT_EQ(aD3.Last().Point.Distance(aPoles.Last()), 0.0);
+    EXPECT_EQ((aD1.Last().D1 - aCurve->EvalD1(1.0).D1).SquareMagnitude(), 0.0);
+    EXPECT_EQ((aD2.Last().D2 - aCurve->EvalD2(1.0).D2).SquareMagnitude(), 0.0);
+    EXPECT_EQ((aD3.Last().D3 - aCurve->EvalD3(1.0).D3).SquareMagnitude(), 0.0);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2dGridEval_BSplineCurveTest, PeriodicSeamMatchesScalarEvaluation)
+{
+  const gp_Pnt2d                         aPoleValues[]   = {gp_Pnt2d(-1.1, 1.3),
+                                                            gp_Pnt2d(0.5, 0.875),
+                                                            gp_Pnt2d(1.5, 2.375),
+                                                            gp_Pnt2d(3.75, 4.25),
+                                                            gp_Pnt2d(2.125, -1.375),
+                                                            gp_Pnt2d(-1.25, -2.25)};
+  const double                           aKnotValues[]   = {0.0, 0.25, 0.75, 1.0};
+  const int                              aMultValues[]   = {2, 2, 2, 2};
+  const double                           aWeightValues[] = {1.0, 0.5, 1.0, 0.5, 1.0, 0.5};
+  const occ::handle<Geom2d_BSplineCurve> aCurve =
+    new Geom2d_BSplineCurve(NCollection_Array1<gp_Pnt2d>(aPoleValues[0], 1, 6),
+                            NCollection_Array1<double>(aWeightValues[0], 1, 6),
+                            NCollection_Array1<double>(aKnotValues[0], 1, 4),
+                            NCollection_Array1<int>(aMultValues[0], 1, 4),
+                            2,
+                            true);
+  const Geom2dGridEval_BSplineCurve                 anEvaluator(aCurve);
+  const NCollection_Array1<double>                  aParams = CreateUniformParams(-1.0, 2.0, 49);
+  const NCollection_Array1<gp_Pnt2d>                aPoints = anEvaluator.EvaluateGrid(aParams);
+  const NCollection_Array1<Geom2dGridEval::CurveD3> aD3     = anEvaluator.EvaluateGridD3(aParams);
+  const NCollection_Array1<gp_Vec2d>                aDN = anEvaluator.EvaluateGridDN(aParams, 5);
+  for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+  {
+    const double aParam = aParams.At(anIndex);
+    EXPECT_NEAR((aDN.At(anIndex) - aCurve->EvalDN(aParam, 5)).Magnitude(), 0.0, 1.e-6);
+    if (anIndex % 16 == 0)
+    {
+      const Geom2d_Curve::ResD3 anExpected = aCurve->EvalD3(aParam);
+      EXPECT_EQ(aPoints.At(anIndex).Distance(anExpected.Point), 0.0);
+      EXPECT_EQ((aD3.At(anIndex).D1 - anExpected.D1).SquareMagnitude(), 0.0);
+      EXPECT_EQ((aD3.At(anIndex).D2 - anExpected.D2).SquareMagnitude(), 0.0);
+      EXPECT_EQ((aD3.At(anIndex).D3 - anExpected.D3).SquareMagnitude(), 0.0);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2dGridEval_BSplineCurveTest, ActiveAlternateRepresentationMatchesScalarEvaluation)
+{
+  const occ::handle<Geom2d_BSplineCurve>           aCurve = makeCorner();
+  const Geom2dGridEval_BSplineCurve                anEvaluator(aCurve);
+  const Geom2dGridEval_Curve                       aFacade(aCurve);
+  const gp_Pnt2d                                   aPoleValues[]   = {gp_Pnt2d(1.0, 1.0),
+                                                                      gp_Pnt2d(2.0, -4.0),
+                                                                      gp_Pnt2d(3.0, 5.0),
+                                                                      gp_Pnt2d(4.0, -2.0),
+                                                                      gp_Pnt2d(5.0, 4.0)};
+  const double                                     aWeightValues[] = {1.0, 1.5, 0.5, 0.75, 1.0};
+  const NCollection_Array1<gp_Pnt2d>               aPoles(aPoleValues[0], 1, 5);
+  const NCollection_Array1<double>                 aWeights(aWeightValues[0], 1, 5);
+  const occ::handle<Geom2dEval_RepCurveDesc::Full> aDescriptor = new Geom2dEval_RepCurveDesc::Full;
+  aDescriptor->Representation = new Geom2d_BezierCurve(aPoles, aWeights);
+  aCurve->SetEvalRepresentation(aDescriptor);
+
+  const double                       aParamValues[] = {0.75, 0.0, 0.2, 0.5, 1.0, 0.2};
+  const NCollection_Array1<double>   aParams(aParamValues[0], -2, 3);
+  const NCollection_Array1<gp_Pnt2d> aPoints            = anEvaluator.EvaluateGrid(aParams);
+  const NCollection_Array1<Geom2dGridEval::CurveD1> aD1 = anEvaluator.EvaluateGridD1(aParams);
+  const NCollection_Array1<Geom2dGridEval::CurveD2> aD2 = anEvaluator.EvaluateGridD2(aParams);
+  const NCollection_Array1<Geom2dGridEval::CurveD3> aD3 = anEvaluator.EvaluateGridD3(aParams);
+  const NCollection_Array1<gp_Vec2d>                aDN = anEvaluator.EvaluateGridDN(aParams, 5);
+  const NCollection_Array1<gp_Vec2d>                aFacadeDN = aFacade.EvaluateGridDN(aParams, 5);
+  for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+  {
+    const double aParam = aParams.At(anIndex);
+    EXPECT_EQ(aPoints.At(anIndex).Distance(aCurve->EvalD0(aParam)), 0.0);
+    EXPECT_EQ((aD1.At(anIndex).D1 - aCurve->EvalD1(aParam).D1).SquareMagnitude(), 0.0);
+    EXPECT_EQ((aD2.At(anIndex).D2 - aCurve->EvalD2(aParam).D2).SquareMagnitude(), 0.0);
+    EXPECT_EQ((aD3.At(anIndex).D3 - aCurve->EvalD3(aParam).D3).SquareMagnitude(), 0.0);
+    const gp_Vec2d anExpected = aCurve->EvalDN(aParam, 5);
+    EXPECT_EQ((aDN.At(anIndex) - anExpected).SquareMagnitude(), 0.0);
+    EXPECT_EQ((aFacadeDN.At(anIndex) - anExpected).SquareMagnitude(), 0.0);
+  }
+  const occ::handle<Geom2dEval_RepCurveDesc::DerivBounded> aBounded =
+    new Geom2dEval_RepCurveDesc::DerivBounded;
+  aBounded->Representation = aDescriptor->Representation;
+  aBounded->MaxDerivOrder  = 1;
+  aCurve->SetEvalRepresentation(aBounded);
+  EXPECT_EQ(anEvaluator.EvaluateGrid(aParams).At(0).Distance(aCurve->EvalD0(aParams.At(0))), 0.0);
+  EXPECT_EQ(
+    anEvaluator.EvaluateGridD2(aParams).At(0).Point.Distance(aCurve->EvalD2(aParams.At(0)).Point),
+    0.0);
+  EXPECT_EQ((anEvaluator.EvaluateGridDN(aParams, 5).At(0) - aCurve->EvalDN(aParams.At(0), 5))
+              .SquareMagnitude(),
+            0.0);
+  aCurve->ClearEvalRepresentation();
+  EXPECT_EQ(anEvaluator.EvaluateGrid(aParams).At(0).Distance(aCurve->EvalD0(aParams.At(0))), 0.0);
+}

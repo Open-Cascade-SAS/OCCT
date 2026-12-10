@@ -12,6 +12,7 @@
 // commercial license or contractual agreement.
 
 #include <BSplSLib.hxx>
+#include <BSplSLib_Cache.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <gp_Pnt.hxx>
@@ -280,4 +281,324 @@ TEST(BSplSLibTest, FlatSpanHintKeepsSelectedPolynomial)
     EXPECT_NEAR(aDU.X(), aCase.DUX, 1.0e-14) << "hint=" << aCase.UIndex;
     EXPECT_NEAR(aDV.Y(), 1.0, 1.0e-14) << "hint=" << aCase.UIndex;
   }
+}
+
+//==================================================================================================
+
+TEST(BSplSLibTest, AffineValueFromActivePoles)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 2);
+  aPoles.Init(gp_Pnt(15000.0, 0.0, 0.0));
+  aPoles(3, 2).SetY(1.0);
+  const double                     aUKnotsValues[] = {0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+  const NCollection_Array1<double> aUKnots(aUKnotsValues[0], 1, 6);
+  const double                     aVKnotsValues[] = {0.0, 0.0, 1.0, 1.0};
+  const NCollection_Array1<double> aVKnots(aVKnotsValues[0], 1, 4);
+  const gp_Pnt                     anOrigin(15000.0, 0.0, 0.0);
+  const gp_Vec                     aDirection(1.0, 1.0, 0.0);
+  EXPECT_DOUBLE_EQ(
+    BSplSLib::EvalAffine(0.5, 0.5, aPoles, nullptr, aUKnots, aVKnots, 2, 1, anOrigin, aDirection),
+    0.125);
+  NCollection_Array2<double> aWeights(1, 3, 1, 2);
+  aWeights.Init(1.0);
+  aWeights(3, 2) = 2.0;
+  EXPECT_DOUBLE_EQ(
+    BSplSLib::EvalAffine(0.5, 0.5, aPoles, &aWeights, aUKnots, aVKnots, 2, 1, anOrigin, aDirection),
+    2.0 / 9.0);
+}
+
+//==================================================================================================
+
+TEST(BSplSLibTest, CommonWeightScalePreservesRationalEvaluation)
+{
+  const double                     aFlat[] = {0.0, 0.0, 1.0, 1.0};
+  const NCollection_Array1<double> aKnots(aFlat[0], 1, 4);
+  NCollection_Array2<gp_Pnt>       aPoles(1, 2, 1, 2);
+  NCollection_Array2<double>       aWeights(1, 2, 1, 2);
+  for (const double aScale : {0x1p1000, 1.0, 0x1p-1000})
+  {
+    // At the midpoint the two rows have normalized weights 2/3 and 1/3.
+    for (const double aSecondX : {0x1p41, -0x1p41})
+    {
+      for (size_t aCol = 0; aCol < 2; ++aCol)
+      {
+        aPoles.ChangeAt(0, aCol)   = gp_Pnt(0x1p40, 0.0, double(aCol));
+        aPoles.ChangeAt(1, aCol)   = gp_Pnt(aSecondX, 1.0, double(aCol));
+        aWeights.ChangeAt(0, aCol) = aScale;
+        aWeights.ChangeAt(1, aCol) = 0.5 * aScale;
+      }
+      const double anExpectedX = (0x1p40 + 0.5 * aSecondX) / 1.5;
+      EXPECT_DOUBLE_EQ(BSplSLib::EvalAffine(0.5,
+                                            0.5,
+                                            aPoles,
+                                            &aWeights,
+                                            aKnots,
+                                            aKnots,
+                                            1,
+                                            1,
+                                            gp_Pnt(),
+                                            gp_Vec(1.0, 0.0, 0.0)),
+                       anExpectedX);
+      gp_Pnt aPoint;
+      BSplSLib::D0(0.5,
+                   0.5,
+                   0,
+                   0,
+                   aPoles,
+                   &aWeights,
+                   aKnots,
+                   aKnots,
+                   nullptr,
+                   nullptr,
+                   1,
+                   1,
+                   true,
+                   false,
+                   false,
+                   false,
+                   aPoint);
+      EXPECT_DOUBLE_EQ(aPoint.X(), anExpectedX);
+      double aDenominator;
+      BSplSLib::HomogeneousD0(0.5,
+                              0.5,
+                              0,
+                              0,
+                              aPoles,
+                              &aWeights,
+                              aKnots,
+                              aKnots,
+                              nullptr,
+                              nullptr,
+                              1,
+                              1,
+                              true,
+                              false,
+                              false,
+                              false,
+                              aDenominator,
+                              aPoint);
+      EXPECT_DOUBLE_EQ(aDenominator, 0.75 * aScale);
+      if (aSecondX < 0.0)
+      {
+        EXPECT_EQ(aPoint.X(), 0.0);
+      }
+      gp_Vec aDU, aDV;
+      double aDUWeight, aDVWeight;
+      BSplSLib::HomogeneousD1(0.5,
+                              0.5,
+                              0,
+                              0,
+                              aPoles,
+                              &aWeights,
+                              aKnots,
+                              aKnots,
+                              nullptr,
+                              nullptr,
+                              1,
+                              1,
+                              true,
+                              false,
+                              false,
+                              false,
+                              aPoint,
+                              aDU,
+                              aDV,
+                              aDenominator,
+                              aDUWeight,
+                              aDVWeight);
+      EXPECT_DOUBLE_EQ(aPoint.Y(), 0.25 * aScale);
+      EXPECT_DOUBLE_EQ(aDU.Y(), 0.5 * aScale);
+      EXPECT_DOUBLE_EQ(aDenominator, 0.75 * aScale);
+      EXPECT_DOUBLE_EQ(aDUWeight, -0.5 * aScale);
+      EXPECT_EQ(aDVWeight, 0.0);
+
+      gp_Vec aDUU, aDVV, aDUV, aDUUU, aDVVV, aDUUV, aDUVV;
+      BSplSLib::D3(0.5,
+                   0.5,
+                   0,
+                   0,
+                   aPoles,
+                   &aWeights,
+                   aKnots,
+                   aKnots,
+                   nullptr,
+                   nullptr,
+                   1,
+                   1,
+                   true,
+                   false,
+                   false,
+                   false,
+                   aPoint,
+                   aDU,
+                   aDV,
+                   aDUU,
+                   aDVV,
+                   aDUV,
+                   aDUUU,
+                   aDVVV,
+                   aDUUV,
+                   aDUVV);
+      EXPECT_DOUBLE_EQ(aPoint.X(), anExpectedX);
+      const double aDelta = aSecondX - 0x1p40;
+      EXPECT_DOUBLE_EQ(aDU.X(), (8.0 / 9.0) * aDelta);
+      EXPECT_DOUBLE_EQ(aDUU.X(), (32.0 / 27.0) * aDelta);
+      EXPECT_DOUBLE_EQ(aDUUU.X(), (64.0 / 27.0) * aDelta);
+      EXPECT_DOUBLE_EQ(aDV.Z(), 1.0);
+      NCollection_Array2<gp_Pnt> aCoefficients(1, 2, 1, 2);
+      NCollection_Array2<double> aWeightCoefficients(1, 2, 1, 2);
+      BSplSLib::BuildCache(0.5,
+                           0.5,
+                           0.5,
+                           0.5,
+                           false,
+                           false,
+                           1,
+                           1,
+                           0,
+                           0,
+                           aKnots,
+                           aKnots,
+                           aPoles,
+                           &aWeights,
+                           aCoefficients,
+                           &aWeightCoefficients);
+      EXPECT_DOUBLE_EQ(aWeightCoefficients.At(0, 0), 0.75 * aScale);
+      EXPECT_DOUBLE_EQ(aCoefficients.At(0, 0).Y(), 0.25 * aScale);
+      if (aSecondX < 0.0)
+      {
+        EXPECT_EQ(aCoefficients.At(0, 0).X(), 0.0);
+      }
+
+      BSplSLib_Cache aCache(1, false, aKnots, 1, false, aKnots, &aWeights);
+      aCache.BuildCache(0.5, 0.5, aKnots, aKnots, aPoles, &aWeights);
+      aCache.D1(0.5, 0.5, aPoint, aDU, aDV);
+      EXPECT_DOUBLE_EQ(aPoint.X(), anExpectedX);
+      EXPECT_DOUBLE_EQ(aDU.X(), (8.0 / 9.0) * aDelta);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(BSplSLibTest, HomogeneousEvaluationRetainsConstantWeight)
+{
+  const double                     aFlat[] = {0.0, 0.0, 1.0, 1.0};
+  const NCollection_Array1<double> aKnots(aFlat[0], 1, 4);
+  NCollection_Array2<gp_Pnt>       aPoles(1, 2, 1, 2);
+  NCollection_Array2<double>       aWeights(1, 2, 1, 2);
+  aWeights.Init(3.0);
+  for (size_t i = 0; i < 2; ++i)
+  {
+    for (size_t j = 0; j < 2; ++j)
+    {
+      aPoles.ChangeAt(i, j) = gp_Pnt(double(i), double(j), 1.0);
+    }
+  }
+  gp_Pnt aNumerator;
+  gp_Vec aDU, aDV;
+  double aWeight, aDUWeight, aDVWeight;
+  BSplSLib::HomogeneousD0(0.5,
+                          0.25,
+                          0,
+                          0,
+                          aPoles,
+                          &aWeights,
+                          aKnots,
+                          aKnots,
+                          nullptr,
+                          nullptr,
+                          1,
+                          1,
+                          true,
+                          true,
+                          false,
+                          false,
+                          aWeight,
+                          aNumerator);
+  EXPECT_EQ(aWeight, 3.0);
+  EXPECT_EQ(aNumerator.X(), 1.5);
+  BSplSLib::HomogeneousD1(0.5,
+                          0.25,
+                          0,
+                          0,
+                          aPoles,
+                          &aWeights,
+                          aKnots,
+                          aKnots,
+                          nullptr,
+                          nullptr,
+                          1,
+                          1,
+                          true,
+                          true,
+                          false,
+                          false,
+                          aNumerator,
+                          aDU,
+                          aDV,
+                          aWeight,
+                          aDUWeight,
+                          aDVWeight);
+  EXPECT_EQ(aWeight, 3.0);
+  EXPECT_EQ(aDUWeight, 0.0);
+  EXPECT_EQ(aDVWeight, 0.0);
+  EXPECT_EQ(aNumerator.Y(), 0.75);
+  EXPECT_EQ(aDU.X(), 3.0);
+  EXPECT_EQ(aDV.Y(), 3.0);
+}
+
+//==================================================================================================
+
+TEST(BSplSLibTest, AdjacentWeightsProduceDifferentContributions)
+{
+  const double                     aFlat[] = {0.0, 0.0, 1.0, 1.0};
+  const NCollection_Array1<double> aKnots(aFlat[0], 1, 4);
+  NCollection_Array2<gp_Pnt>       aPoles(1, 2, 1, 2);
+  NCollection_Array2<double>       aWeights(1, 2, 1, 2);
+  for (int i = 0; i < 2; ++i)
+  {
+    aPoles.ChangeAt(0, i)   = gp_Pnt(0x1p52, 0.0, double(i));
+    aPoles.ChangeAt(1, i)   = gp_Pnt(-0x1p52, 1.0, double(i));
+    aWeights.ChangeAt(0, i) = 1.0;
+    aWeights.ChangeAt(1, i) = 0x1.0000000000001p0;
+  }
+  // The unweighted midpoint is zero. The second row contributes one extra unit before averaging.
+  const double anExpectedX = -1.0 / (1.0 + aWeights.At(1, 1));
+  EXPECT_DOUBLE_EQ(BSplSLib::EvalAffine(0.5,
+                                        0.5,
+                                        aPoles,
+                                        &aWeights,
+                                        aKnots,
+                                        aKnots,
+                                        1,
+                                        1,
+                                        gp_Pnt(),
+                                        gp_Vec(1.0, 0.0, 0.0)),
+                   anExpectedX);
+}
+
+//==================================================================================================
+
+TEST(BSplSLibTest, AffineValueLocatesSpanWithNegativeKnotBounds)
+{
+  const double                     aUValues[] = {0., 0., 1., 2., 2.};
+  const double                     aVValues[] = {0., 0., 1., 1.};
+  const NCollection_Array1<double> aUKnots(aUValues[0], -2, 2);
+  const NCollection_Array1<double> aVKnots(aVValues[0], 4, 7);
+  NCollection_Array2<gp_Pnt>       aPoles(2, 4, -1, 0);
+  aPoles.Init(gp_Pnt(0., 0., 0.));
+  aPoles(3, -1).SetX(1.);
+  aPoles(3, 0).SetX(1.);
+  EXPECT_DOUBLE_EQ(BSplSLib::EvalAffine(0.25,
+                                        0.5,
+                                        aPoles,
+                                        nullptr,
+                                        aUKnots,
+                                        aVKnots,
+                                        1,
+                                        1,
+                                        gp_Pnt(0., 0., 0.),
+                                        gp_Vec(1., 0., 0.)),
+                   0.25);
 }

@@ -1146,12 +1146,10 @@ void evalDeBoor(const double U, const int Degree, double& Knots, const int Dimen
       aPoles += Dimension;
     }
   }
-  for (size_t aPole = 0; aPole <= static_cast<size_t>(Degree); ++aPole)
+  // The first coordinate block holds the evaluated point.
+  for (size_t aCoordinate = 0; aCoordinate < aDimension; ++aCoordinate)
   {
-    for (size_t aCoordinate = 0; aCoordinate < aDimension; ++aCoordinate)
-    {
-      (&Poles)[aPole * aDimension + aCoordinate] += anOrigin[aCoordinate];
-    }
+    (&Poles)[aCoordinate] += anOrigin[aCoordinate];
   }
 }
 
@@ -1421,13 +1419,15 @@ void BSplCLib::Bohm(const double U,
   aKnotData[0] = aKnots[0];
   std::copy_n(aKnots, 2 * Degree, aKnotData + 1);
   aKnotData[2 * Degree + 1] = aKnots[2 * Degree - 1];
+  const int aFirstBasisRow  = Degree + 1 - aDerivativeOrder;
   NCollection_LocalArray<double, 4 * (MaxDegree() + 1)> aBasisData(
-    toUseBasis && !isFirstClamped && !isLastClamped ? static_cast<size_t>(Degree + 1) * (Degree + 1)
-                                                    : 0);
+    toUseBasis && !isFirstClamped && !isLastClamped
+      ? static_cast<size_t>(aDerivativeOrder + 1) * (Degree + 1)
+      : 0);
   std::optional<math_Matrix> aBasis;
   if (aBasisData.Size() != 0)
   {
-    aBasis.emplace(aBasisData, 1, Degree + 1, 1, Degree + 1);
+    aBasis.emplace(aBasisData, aFirstBasisRow, Degree + 1, 1, Degree + 1);
     // Derivative control polygons share the basis for every lower degree.
     const NCollection_Array1<double> aFlatKnots(aKnotData[0], 1, 2 * (Degree + 1));
     int                              aFirstBasis = 0;
@@ -1450,19 +1450,19 @@ void BSplCLib::Bohm(const double U,
       // Reserve room for every weighted pole and the restored origin.
       const double aLimit = RealLast() / static_cast<double>(aNbPoles + 1);
       hasValue            = true;
-      for (size_t anIndex = 0; anIndex < aNbPoles * aDimension; ++anIndex)
+      for (size_t anIndex = 0; hasValue && anIndex < aNbPoles * aDimension; ++anIndex)
       {
-        hasValue &= std::abs((&Poles)[anIndex]) <= aLimit;
+        hasValue = std::abs((&Poles)[anIndex]) <= aLimit;
       }
-      controlPolygonOrigin(
-        aNbPoles,
-        aDimension,
-        [&](size_t thePole, size_t theCoordinate) -> double& {
-          return (&Poles)[thePole * aDimension + theCoordinate];
-        },
-        &anOrigin[0]);
       if (hasValue)
       {
+        controlPolygonOrigin(
+          aNbPoles,
+          aDimension,
+          [&](size_t thePole, size_t theCoordinate) -> double& {
+            return (&Poles)[thePole * aDimension + theCoordinate];
+          },
+          &anOrigin[0]);
         evalControlPolygon(static_cast<size_t>(aDegree),
                            aDimension,
                            &Poles,
@@ -1478,6 +1478,11 @@ void BSplCLib::Bohm(const double U,
       hasValue = true;
     }
     double* aResultData = &aResult[0];
+    if (!hasValue && aDerivativeOrder == 0)
+    {
+      evalDeBoor(U, Degree, Knots, Dimension, Poles);
+      return;
+    }
     if (!hasValue)
     {
       if (aWorkPoles.Size() == 0)
@@ -1487,6 +1492,11 @@ void BSplCLib::Bohm(const double U,
       std::copy_n(&Poles, static_cast<size_t>(aDegree + 1) * aDimension, &aWorkPoles[0]);
       evalDeBoor(U, aDegree, aKnotData[aDerivative + 1], Dimension, aWorkPoles[0]);
       aResultData = &aWorkPoles[0];
+    }
+    if (aDerivativeOrder == 0)
+    {
+      std::copy_n(aResultData, aDimension, &Poles);
+      return;
     }
     if (aDerivative < aDerivativeOrder)
     {
@@ -1501,7 +1511,8 @@ void BSplCLib::Bohm(const double U,
     std::copy_n(aResultData, aDimension, &Poles + static_cast<size_t>(aDegree) * aDimension);
   }
   // Results were stored from the last pole to the first pole.
-  for (size_t aPole = 0; aPole < static_cast<size_t>(Degree + 1) / 2; ++aPole)
+  const size_t aNbPairs = static_cast<size_t>(std::min(aDerivativeOrder + 1, (Degree + 1) / 2));
+  for (size_t aPole = 0; aPole < aNbPairs; ++aPole)
   {
     std::swap_ranges(&Poles + aPole * aDimension,
                      &Poles + (aPole + 1) * aDimension,
@@ -1518,195 +1529,75 @@ void BSplCLib::BuildKnots(const int                         Degree,
                           const NCollection_Array1<int>*    Mults,
                           double&                           LK)
 {
-  int           KLower = Knots.Lower();
-  const double* pkn    = &Knots(KLower);
-  pkn -= KLower;
-  double* knot = &LK;
   if (Mults == nullptr)
   {
-    switch (Degree)
+    if (Degree > 0)
     {
-      case 1: {
-        int j   = Index;
-        knot[0] = pkn[j];
-        j++;
-        knot[1] = pkn[j];
-        break;
-      }
-      case 2: {
-        int j   = Index - 1;
-        knot[0] = pkn[j];
-        j++;
-        knot[1] = pkn[j];
-        j++;
-        knot[2] = pkn[j];
-        j++;
-        knot[3] = pkn[j];
-        break;
-      }
-      case 3: {
-        int j   = Index - 2;
-        knot[0] = pkn[j];
-        j++;
-        knot[1] = pkn[j];
-        j++;
-        knot[2] = pkn[j];
-        j++;
-        knot[3] = pkn[j];
-        j++;
-        knot[4] = pkn[j];
-        j++;
-        knot[5] = pkn[j];
-        break;
-      }
-      case 4: {
-        int j   = Index - 3;
-        knot[0] = pkn[j];
-        j++;
-        knot[1] = pkn[j];
-        j++;
-        knot[2] = pkn[j];
-        j++;
-        knot[3] = pkn[j];
-        j++;
-        knot[4] = pkn[j];
-        j++;
-        knot[5] = pkn[j];
-        j++;
-        knot[6] = pkn[j];
-        j++;
-        knot[7] = pkn[j];
-        break;
-      }
-      case 5: {
-        int j   = Index - 4;
-        knot[0] = pkn[j];
-        j++;
-        knot[1] = pkn[j];
-        j++;
-        knot[2] = pkn[j];
-        j++;
-        knot[3] = pkn[j];
-        j++;
-        knot[4] = pkn[j];
-        j++;
-        knot[5] = pkn[j];
-        j++;
-        knot[6] = pkn[j];
-        j++;
-        knot[7] = pkn[j];
-        j++;
-        knot[8] = pkn[j];
-        j++;
-        knot[9] = pkn[j];
-        break;
-      }
-      case 6: {
-        int j   = Index - 5;
-        knot[0] = pkn[j];
-        j++;
-        knot[1] = pkn[j];
-        j++;
-        knot[2] = pkn[j];
-        j++;
-        knot[3] = pkn[j];
-        j++;
-        knot[4] = pkn[j];
-        j++;
-        knot[5] = pkn[j];
-        j++;
-        knot[6] = pkn[j];
-        j++;
-        knot[7] = pkn[j];
-        j++;
-        knot[8] = pkn[j];
-        j++;
-        knot[9] = pkn[j];
-        j++;
-        knot[10] = pkn[j];
-        j++;
-        knot[11] = pkn[j];
-        break;
-      }
-      default: {
-        int i, j;
-        int Deg2 = Degree << 1;
-        j        = Index - Degree;
+      std::copy_n(&Knots.Value(Index - Degree + 1), 2 * Degree, &LK);
+    }
+    return;
+  }
 
-        for (i = 0; i < Deg2; i++)
-        {
-          j++;
-          knot[i] = pkn[j];
-        }
-      }
+  double* const knot   = &LK;
+  const int     Deg1   = Degree - 1;
+  const int     MLower = Mults->Lower();
+  const int     MUpper = Mults->Upper();
+  double        dknot  = 0;
+  int           ilow = Index, mlow = 0;
+  int           iupp = Index + 1, mupp = 0;
+  double        loffset = 0., uoffset = 0.;
+  bool          getlow = true, getupp = true;
+  if (Periodic)
+  {
+    dknot = Knots.Last() - Knots.First();
+    if (iupp > MUpper)
+    {
+      iupp    = MLower + 1;
+      uoffset = dknot;
     }
   }
-  else
-  {
-    int        i;
-    int        Deg1   = Degree - 1;
-    int        KUpper = Knots.Upper();
-    int        MLower = Mults->Lower();
-    int        MUpper = Mults->Upper();
-    const int* pmu    = &(*Mults)(MLower);
-    pmu -= MLower;
-    double dknot = 0;
-    int    ilow = Index, mlow = 0;
-    int    iupp = Index + 1, mupp = 0;
-    double loffset = 0., uoffset = 0.;
-    bool   getlow = true, getupp = true;
-    if (Periodic)
-    {
-      dknot = pkn[KUpper] - pkn[KLower];
-      if (iupp > MUpper)
-      {
-        iupp    = MLower + 1;
-        uoffset = dknot;
-      }
-    }
-    // Find the knots around Index
+  // Find the knots around Index
 
-    for (i = 0; i < Degree; i++)
+  for (int i = 0; i < Degree; i++)
+  {
+    if (getlow)
     {
+      mlow++;
+      if (mlow > Mults->Value(ilow))
+      {
+        mlow = 1;
+        ilow--;
+        getlow = (ilow >= MLower);
+        if (Periodic && !getlow)
+        {
+          ilow    = MUpper - 1;
+          loffset = dknot;
+          getlow  = true;
+        }
+      }
       if (getlow)
       {
-        mlow++;
-        if (mlow > pmu[ilow])
+        knot[Deg1 - i] = Knots.Value(ilow) - loffset;
+      }
+    }
+    if (getupp)
+    {
+      mupp++;
+      if (mupp > Mults->Value(iupp))
+      {
+        mupp = 1;
+        iupp++;
+        getupp = (iupp <= MUpper);
+        if (Periodic && !getupp)
         {
-          mlow = 1;
-          ilow--;
-          getlow = (ilow >= MLower);
-          if (Periodic && !getlow)
-          {
-            ilow    = MUpper - 1;
-            loffset = dknot;
-            getlow  = true;
-          }
-        }
-        if (getlow)
-        {
-          knot[Deg1 - i] = pkn[ilow] - loffset;
+          iupp    = MLower + 1;
+          uoffset = dknot;
+          getupp  = true;
         }
       }
       if (getupp)
       {
-        mupp++;
-        if (mupp > pmu[iupp])
-        {
-          mupp = 1;
-          iupp++;
-          getupp = (iupp <= MUpper);
-          if (Periodic && !getupp)
-          {
-            iupp    = MLower + 1;
-            uoffset = dknot;
-            getupp  = true;
-          }
-        }
-        if (getupp)
-        {
-          knot[Degree + i] = pkn[iupp] + uoffset;
-        }
+        knot[Degree + i] = Knots.Value(iupp) + uoffset;
       }
     }
   }

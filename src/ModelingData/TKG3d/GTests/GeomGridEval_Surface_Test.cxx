@@ -32,11 +32,14 @@
 #include <GeomGridEval_Sphere.hxx>
 #include <GeomGridEval_Surface.hxx>
 #include <GeomGridEval_Torus.hxx>
+#include <gp_Ax1.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Sphere.hxx>
+#include <gp_Trsf.hxx>
 #include <NCollection_Array2.hxx>
+#include <Precision.hxx>
 #include <Standard_Integer.hxx>
 #include <NCollection_Array1.hxx>
 
@@ -994,6 +997,74 @@ TEST(GeomGridEval_SurfaceTest, AlternateSplineEvaluationMatchesNativeEvaluation)
         EXPECT_LE(aPlacedValues.At(u, v).Point.Distance(aExpected.Point), 1.e-12);
         EXPECT_LE((aPlacedValues.At(u, v).D1U - aExpected.D1U).Magnitude(), 1.e-12);
         EXPECT_LE((aPlacedValues.At(u, v).D1V - aExpected.D1V).Magnitude(), 1.e-12);
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(GeomGridEval_SurfaceTest, TransformedTrimmedSplineKeepsScalarGridValues)
+{
+  const occ::handle<Geom_BSplineSurface> aSpline = CreateSimpleBSplineSurface();
+  aSpline->InsertVKnot(0.25, 1, Precision::PConfusion());
+  aSpline->InsertVKnot(0.75, 1, Precision::PConfusion());
+  aSpline->SetPole(1, 2, gp_Pnt(0.5, 0.25, -0.5));
+  aSpline->SetPole(2, 3, gp_Pnt(1.0, 0.75, 2.0));
+
+  const occ::handle<Geom_BSplineSurface> anAlternate = CreateSimpleBSplineSurface();
+  anAlternate->InsertVKnot(0.625, 1, Precision::PConfusion());
+  anAlternate->SetPole(1, 2, gp_Pnt(-1.0, 2.0, 3.0));
+  const occ::handle<GeomEval_RepSurfaceDesc::Full> aDescriptor =
+    new GeomEval_RepSurfaceDesc::Full();
+  aDescriptor->Representation = anAlternate;
+
+  gp_Trsf aPlacement;
+  aPlacement.SetRotation(gp_Ax1(gp_Pnt(3.0, -2.0, 7.0), gp_Dir(1.0, 2.0, 3.0)), 0.4);
+  const double aUValues[] = {0.1, 0.4, 0.9};
+  const double aVValues[] = {0.125,
+                             std::nextafter(0.25, 0.0),
+                             0.25,
+                             0.25,
+                             std::nextafter(0.25, 1.0),
+                             0.625,
+                             0.75,
+                             0.875};
+  const NCollection_Array1<double> aU(aUValues[0], -2, 0);
+  NCollection_Array1<double>       aV(3, 10);
+
+  for (const bool hasAlternate : {false, true})
+  {
+    SCOPED_TRACE(hasAlternate);
+    if (hasAlternate)
+    {
+      aSpline->SetEvalRepresentation(aDescriptor);
+    }
+    for (const bool isDecreasing : {false, true})
+    {
+      SCOPED_TRACE(isDecreasing);
+      for (size_t i = 0; i < aV.Size(); ++i)
+      {
+        aV.ChangeAt(i) = aVValues[isDecreasing ? aV.Size() - 1 - i : i];
+      }
+      const GeomAdaptor_TransformedSurface aGridAdaptor(
+        aSpline, 0.1, 0.9, 0.125, 0.875, aPlacement, 1.e-8, 2.e-8);
+      const GeomAdaptor_TransformedSurface aScalarAdaptor(
+        aSpline, 0.1, 0.9, 0.125, 0.875, aPlacement, 1.e-8, 2.e-8);
+      GeomGridEval_Surface              anEvaluator(aGridAdaptor);
+      const NCollection_Array2<gp_Pnt> aPoints = anEvaluator.EvaluateGrid(aU, aV);
+      ASSERT_EQ(aPoints.NbRows(), aU.Size());
+      ASSERT_EQ(aPoints.NbColumns(), aV.Size());
+      for (size_t u = 0; u < aU.Size(); ++u)
+      {
+        for (size_t v = 0; v < aV.Size(); ++v)
+        {
+          const gp_Pnt  anExpected = aScalarAdaptor.EvalD0(aU.At(u), aV.At(v));
+          const gp_Pnt& aPoint     = aPoints.At(u, v);
+          EXPECT_EQ(aPoint.X(), anExpected.X());
+          EXPECT_EQ(aPoint.Y(), anExpected.Y());
+          EXPECT_EQ(aPoint.Z(), anExpected.Z());
+        }
       }
     }
   }

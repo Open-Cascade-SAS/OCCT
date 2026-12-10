@@ -656,3 +656,36 @@ TEST(BSplCLib_CacheParamsTest, PeriodicNormalizationMatchesLocatedSpan)
   aPeriodic.LocateParameter(aLast, aKnots);
   EXPECT_EQ(aPeriodic.SpanIndex, aPeriodic.SpanIndexMax);
 }
+
+//==================================================================================================
+
+TEST(BSplCLib_CacheLocalTest, BezierSpanMatchesGeneralEvaluationOutsideSpan)
+{
+  const double aKnotValues[]   = {0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0};
+  const double aWeightValues[] = {1.0, 0.8, 1.2, 1.0};
+  const gp_Pnt aPoleValues[]   = {gp_Pnt(0, 0, 1),
+                                  gp_Pnt(1, 2, 0),
+                                  gp_Pnt(3, 2, -1),
+                                  gp_Pnt(4, 0, 1)};
+  const NCollection_Array1<double> aKnots(aKnotValues[0], 1, 8);
+  const NCollection_Array1<double> aWeights(aWeightValues[0], 1, 4);
+  const NCollection_Array1<gp_Pnt> aPoles(aPoleValues[0], 1, 4);
+  for (const bool isRational : {false, true})
+  {
+    const NCollection_Array1<double>* aWeightsPtr = isRational ? &aWeights : nullptr;
+    BSplCLib_Cache aCache(3, false, aKnots, aPoles, aWeightsPtr);
+    aCache.BuildCache(0.5, aKnots, aPoles, aWeightsPtr);
+    for (const double aU : {-0.5, -0.01, 0.0, 0.25, 0.75, 1.0, 1.01, 1.5})
+    {
+      SCOPED_TRACE(::testing::Message() << "rational=" << isRational << " U=" << aU);
+      gp_Pnt aLocal, aGeneral;
+      gp_Vec aLocalD1, aLocalD2, aLocalD3, aGeneralD1, aGeneralD2, aGeneralD3;
+      aCache.D3Local(aU, aLocal, aLocalD1, aLocalD2, aLocalD3);
+      aCache.D3(aU, aGeneral, aGeneralD1, aGeneralD2, aGeneralD3);
+      EXPECT_EQ(aLocal.Distance(aGeneral), 0.0);
+      EXPECT_EQ((aLocalD1 - aGeneralD1).SquareMagnitude(), 0.0);
+      EXPECT_EQ((aLocalD2 - aGeneralD2).SquareMagnitude(), 0.0);
+      EXPECT_EQ((aLocalD3 - aGeneralD3).SquareMagnitude(), 0.0);
+    }
+  }
+}

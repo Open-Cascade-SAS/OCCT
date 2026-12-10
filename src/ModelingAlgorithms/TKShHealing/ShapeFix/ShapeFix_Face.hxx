@@ -171,6 +171,8 @@ public:
   //! If face lying on sphere or torus has single wire and
   //! AddNaturalBoundMode is True, that wire is not reversed in
   //! any case (supposing that natural bound will be added).
+  //! In multi-wire faces, wires with missing pcurves retain their orientation.
+  //! Other wires are processed and ShapeExtend_FAIL2 is set.
   //! Returns True if wires were reversed
   Standard_EXPORT bool FixOrientation();
 
@@ -181,8 +183,9 @@ public:
   //! AddNaturalBoundMode is True, that wire is not reversed in
   //! any case (supposing that natural bound will be added).
   //! Returns True if wires were reversed
-  //! OutWires return information about out wires + list of
-  //! internal wires for each (for performing split face).
+  //! In multi-wire faces, wires with missing pcurves retain their orientation.
+  //! Other wires are processed and ShapeExtend_FAIL2 is set.
+  //! @param[in,out] MapWires receives the classified outer wires and their inner wires.
   Standard_EXPORT bool FixOrientation(
     NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>&
       MapWires);

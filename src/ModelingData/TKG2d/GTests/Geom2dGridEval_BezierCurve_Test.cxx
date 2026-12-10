@@ -14,11 +14,15 @@
 #include <gtest/gtest.h>
 
 #include <Geom2d_BezierCurve.hxx>
+#include <Geom2d_Circle.hxx>
+#include <Geom2dEval_RepCurveDesc.hxx>
+#include <gp_Ax2d.hxx>
 #include <Geom2dGridEval_BezierCurve.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
 #include <NCollection_Array1.hxx>
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -186,5 +190,222 @@ TEST(Geom2dGridEval_BezierCurveTest, RationalBezier)
   {
     gp_Pnt2d aExpected = aBezier->Value(aParams.Value(i));
     EXPECT_NEAR(aGrid.Value(i).Distance(aExpected), 0.0, THE_TOLERANCE);
+  }
+}
+
+TEST(Geom2dGridEval_BezierCurveTest, RationalDerivativeAboveDegree)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 2);
+  aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(1, 0);
+  NCollection_Array1<double> aWeights(1, 2);
+  aWeights.ChangeAt(0)                         = 2.0;
+  aWeights.ChangeAt(1)                         = 1.0;
+  const occ::handle<Geom2d_BezierCurve> aCurve = new Geom2d_BezierCurve(aPoles, aWeights);
+  const Geom2dGridEval_BezierCurve      anEval(aCurve);
+  NCollection_Array1<double>            aParams(-1, 1);
+  aParams.ChangeAt(0)                                   = 0.0;
+  aParams.ChangeAt(1)                                   = 0.25;
+  aParams.ChangeAt(2)                                   = 1.0;
+  const NCollection_Array1<Geom2dGridEval::CurveD1> aD1 = anEval.EvaluateGridD1(aParams);
+  const NCollection_Array1<Geom2dGridEval::CurveD2> aD2 = anEval.EvaluateGridD2(aParams);
+  const NCollection_Array1<Geom2dGridEval::CurveD3> aD3 = anEval.EvaluateGridD3(aParams);
+  for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+  {
+    const Geom2d_Curve::ResD3 anExpected = aCurve->EvalD3(aParams.At(anIndex));
+    EXPECT_NEAR(aD1.At(anIndex).Point.Distance(anExpected.Point), 0.0, THE_TOLERANCE);
+    EXPECT_NEAR((aD1.At(anIndex).D1 - anExpected.D1).Magnitude(), 0.0, THE_TOLERANCE);
+    EXPECT_NEAR((aD2.At(anIndex).D2 - anExpected.D2).Magnitude(), 0.0, THE_TOLERANCE);
+    EXPECT_NEAR((aD3.At(anIndex).D3 - anExpected.D3).Magnitude(), 0.0, THE_TOLERANCE);
+  }
+  for (int anOrder = 2; anOrder <= 4; ++anOrder)
+  {
+    const NCollection_Array1<gp_Vec2d> aValues = anEval.EvaluateGridDN(aParams, anOrder);
+    ASSERT_EQ(aValues.Size(), aParams.Size());
+    for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+    {
+      const gp_Vec2d anExpected = aCurve->EvalDN(aParams.At(anIndex), anOrder);
+      const double   aFactorial = anOrder == 2 ? 2.0 : (anOrder == 3 ? 6.0 : 24.0);
+      const double anAnalytic = 2.0 * aFactorial / std::pow(2.0 - aParams.At(anIndex), anOrder + 1);
+      EXPECT_NEAR(anExpected.X(), anAnalytic, THE_TOLERANCE);
+      EXPECT_NEAR((aValues.At(anIndex) - anExpected).Magnitude(), 0.0, THE_TOLERANCE);
+    }
+  }
+}
+
+TEST(Geom2dGridEval_BezierCurveTest, AlternateEvaluation)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 2);
+  aPoles.ChangeAt(0)                           = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1)                           = gp_Pnt2d(1, 0);
+  const occ::handle<Geom2d_BezierCurve> aCurve = new Geom2d_BezierCurve(aPoles);
+  NCollection_Array1<double>            aParams(-1, 1);
+  aParams.ChangeAt(0) = 0.0;
+  aParams.ChangeAt(1) = 0.25;
+  aParams.ChangeAt(2) = 1.0;
+  for (int aKind = 0; aKind < 3; ++aKind)
+  {
+    occ::handle<Geom2dEval_RepCurveDesc::Base> aDescriptor;
+    if (aKind == 0)
+    {
+      aDescriptor = new Geom2dEval_RepCurveDesc::Full;
+    }
+    else if (aKind == 1)
+    {
+      const occ::handle<Geom2dEval_RepCurveDesc::DerivBounded> aBounded =
+        new Geom2dEval_RepCurveDesc::DerivBounded;
+      aBounded->MaxDerivOrder = 1;
+      aDescriptor             = aBounded;
+    }
+    else
+    {
+      const occ::handle<Geom2dEval_RepCurveDesc::Mapped> aMapped =
+        new Geom2dEval_RepCurveDesc::Mapped;
+      aMapped->MaxDerivOrder   = 2;
+      aMapped->Domain          = Geom2dEval_RepCurveDesc::Domain1d{0.1, 0.9};
+      aMapped->ParamMap.Scale  = 2.0;
+      aMapped->ParamMap.Offset = 0.5;
+      aDescriptor              = aMapped;
+    }
+    aDescriptor->Representation =
+      new Geom2d_Circle(gp_Ax2d(gp_Pnt2d(100, 20), gp_Dir2d(1, 0)), 2.0);
+    aCurve->SetEvalRepresentation(aDescriptor);
+    const Geom2dGridEval_BezierCurve                  anEval(aCurve);
+    const NCollection_Array1<gp_Pnt2d>                aD0 = anEval.EvaluateGrid(aParams);
+    const NCollection_Array1<Geom2dGridEval::CurveD1> aD1 = anEval.EvaluateGridD1(aParams);
+    const NCollection_Array1<Geom2dGridEval::CurveD2> aD2 = anEval.EvaluateGridD2(aParams);
+    const NCollection_Array1<Geom2dGridEval::CurveD3> aD3 = anEval.EvaluateGridD3(aParams);
+    for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+    {
+      const double              aU           = aParams.At(anIndex);
+      const Geom2d_Curve::ResD1 anExpectedD1 = aCurve->EvalD1(aU);
+      const Geom2d_Curve::ResD2 anExpectedD2 = aCurve->EvalD2(aU);
+      const Geom2d_Curve::ResD3 anExpectedD3 = aCurve->EvalD3(aU);
+      SCOPED_TRACE(::testing::Message() << "kind=" << aKind << " U=" << aU);
+      EXPECT_NEAR(aD0.At(anIndex).Distance(aCurve->EvalD0(aU)), 0.0, THE_TOLERANCE);
+      EXPECT_NEAR(aD1.At(anIndex).Point.Distance(anExpectedD1.Point), 0.0, THE_TOLERANCE);
+      EXPECT_NEAR((aD1.At(anIndex).D1 - anExpectedD1.D1).Magnitude(), 0.0, THE_TOLERANCE);
+      EXPECT_NEAR(aD2.At(anIndex).Point.Distance(anExpectedD2.Point), 0.0, THE_TOLERANCE);
+      EXPECT_NEAR((aD2.At(anIndex).D1 - anExpectedD2.D1).Magnitude(), 0.0, THE_TOLERANCE);
+      EXPECT_NEAR((aD2.At(anIndex).D2 - anExpectedD2.D2).Magnitude(), 0.0, THE_TOLERANCE);
+      EXPECT_NEAR(aD3.At(anIndex).Point.Distance(anExpectedD3.Point), 0.0, THE_TOLERANCE);
+      EXPECT_NEAR((aD3.At(anIndex).D1 - anExpectedD3.D1).Magnitude(), 0.0, THE_TOLERANCE);
+      EXPECT_NEAR((aD3.At(anIndex).D2 - anExpectedD3.D2).Magnitude(), 0.0, THE_TOLERANCE);
+      EXPECT_NEAR((aD3.At(anIndex).D3 - anExpectedD3.D3).Magnitude(), 0.0, THE_TOLERANCE);
+    }
+    for (int anOrder = 1; anOrder <= 4; ++anOrder)
+    {
+      const NCollection_Array1<gp_Vec2d> aDN = anEval.EvaluateGridDN(aParams, anOrder);
+      for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+      {
+        EXPECT_NEAR((aDN.At(anIndex) - aCurve->EvalDN(aParams.At(anIndex), anOrder)).Magnitude(),
+                    0.0,
+                    THE_TOLERANCE);
+      }
+    }
+  }
+}
+
+TEST(Geom2dGridEval_BezierCurveTest, ClampedEndpointsMatchPoles)
+{
+  const gp_Pnt2d aPoleValues[]   = {gp_Pnt2d(9.0e15, 2.5e16),
+                                    gp_Pnt2d(-1.0e16, 3.5e16),
+                                    gp_Pnt2d(2.0e16, 1.5e16),
+                                    gp_Pnt2d(0.75, -1.1)};
+  const double   aWeightValues[] = {0.5, 1.0, 1.5, 0.75};
+  for (const bool isRational : {false, true})
+  {
+    for (const bool isReversed : {false, true})
+    {
+      NCollection_Array1<gp_Pnt2d> aPoles(1, 4);
+      NCollection_Array1<double>   aWeights(1, 4);
+      for (size_t anIndex = 0; anIndex < aPoles.Size(); ++anIndex)
+      {
+        const size_t aSource       = isReversed ? 3 - anIndex : anIndex;
+        aPoles.ChangeAt(anIndex)   = aPoleValues[aSource];
+        aWeights.ChangeAt(anIndex) = aWeightValues[aSource];
+      }
+      const occ::handle<Geom2d_BezierCurve> aCurve =
+        isRational ? new Geom2d_BezierCurve(aPoles, aWeights) : new Geom2d_BezierCurve(aPoles);
+      const Geom2dGridEval_BezierCurve anEval(aCurve);
+      for (const bool isDescending : {false, true})
+      {
+        NCollection_Array1<double> aParams(-4, 4);
+        for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+        {
+          aParams.ChangeAt(anIndex) = double(isDescending ? 8 - anIndex : anIndex) / 8.0;
+        }
+        const NCollection_Array1<gp_Pnt2d>                aD0 = anEval.EvaluateGrid(aParams);
+        const NCollection_Array1<Geom2dGridEval::CurveD1> aD1 = anEval.EvaluateGridD1(aParams);
+        const NCollection_Array1<Geom2dGridEval::CurveD2> aD2 = anEval.EvaluateGridD2(aParams);
+        const NCollection_Array1<Geom2dGridEval::CurveD3> aD3 = anEval.EvaluateGridD3(aParams);
+        for (const size_t anIndex : {size_t(0), size_t(8)})
+        {
+          const double    aU         = aParams.At(anIndex);
+          const gp_Pnt2d& anExpected = aU == 0.0 ? aPoles.First() : aPoles.Last();
+          SCOPED_TRACE(::testing::Message()
+                       << "rational=" << isRational << " reversed=" << isReversed
+                       << " descending=" << isDescending << " U=" << aU);
+          EXPECT_EQ(aD0.At(anIndex).Distance(anExpected), 0.0);
+          EXPECT_EQ(aD1.At(anIndex).Point.Distance(anExpected), 0.0);
+          EXPECT_EQ(aD2.At(anIndex).Point.Distance(anExpected), 0.0);
+          EXPECT_EQ(aD3.At(anIndex).Point.Distance(anExpected), 0.0);
+          const Geom2d_Curve::ResD1 aScalarD1 = aCurve->EvalD1(aU);
+          const Geom2d_Curve::ResD2 aScalarD2 = aCurve->EvalD2(aU);
+          const Geom2d_Curve::ResD3 aScalarD3 = aCurve->EvalD3(aU);
+          EXPECT_EQ((aD1.At(anIndex).D1 - aScalarD1.D1).SquareMagnitude(), 0.0);
+          EXPECT_EQ((aD2.At(anIndex).D1 - aScalarD2.D1).SquareMagnitude(), 0.0);
+          EXPECT_EQ((aD2.At(anIndex).D2 - aScalarD2.D2).SquareMagnitude(), 0.0);
+          EXPECT_EQ((aD3.At(anIndex).D1 - aScalarD3.D1).SquareMagnitude(), 0.0);
+          EXPECT_EQ((aD3.At(anIndex).D2 - aScalarD3.D2).SquareMagnitude(), 0.0);
+          EXPECT_EQ((aD3.At(anIndex).D3 - aScalarD3.D3).SquareMagnitude(), 0.0);
+        }
+      }
+    }
+  }
+}
+
+TEST(Geom2dGridEval_BezierCurveTest, ExtrapolationAndEndpointOnlyGrids)
+{
+  const gp_Pnt2d aPoleValues[]   = {gp_Pnt2d(0, 0), gp_Pnt2d(1, 2), gp_Pnt2d(3, 2), gp_Pnt2d(4, 0)};
+  const double   aWeightValues[] = {1.0, 0.8, 1.2, 1.0};
+  const NCollection_Array1<gp_Pnt2d> aPoles(aPoleValues[0], 1, 4);
+  const NCollection_Array1<double>   aWeights(aWeightValues[0], 1, 4);
+  for (const bool isRational : {false, true})
+  {
+    const occ::handle<Geom2d_BezierCurve> aCurve =
+      isRational ? new Geom2d_BezierCurve(aPoles, aWeights) : new Geom2d_BezierCurve(aPoles);
+    const Geom2dGridEval_BezierCurve anEval(aCurve);
+    for (const bool isEndpointOnly : {false, true})
+    {
+      NCollection_Array1<double> aParams(-3, 2);
+      const double               aValues[] = {-0.5, -0.01, 0.0, 1.0, 1.01, 1.5};
+      for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+      {
+        aParams.ChangeAt(anIndex) = isEndpointOnly ? double(anIndex % 2) : aValues[anIndex];
+      }
+      const NCollection_Array1<gp_Pnt2d>                aD0 = anEval.EvaluateGrid(aParams);
+      const NCollection_Array1<Geom2dGridEval::CurveD1> aD1 = anEval.EvaluateGridD1(aParams);
+      const NCollection_Array1<Geom2dGridEval::CurveD2> aD2 = anEval.EvaluateGridD2(aParams);
+      const NCollection_Array1<Geom2dGridEval::CurveD3> aD3 = anEval.EvaluateGridD3(aParams);
+      for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+      {
+        const double              aU         = aParams.At(anIndex);
+        const Geom2d_Curve::ResD3 anExpected = aCurve->EvalD3(aU);
+        SCOPED_TRACE(::testing::Message() << "rational=" << isRational << " U=" << aU);
+        // Cache and scalar evaluation round differently; the rational derivatives
+        // outside [0, 1] grow large, so compare them relative to their magnitude.
+        const double aTolD2 = THE_TOLERANCE * std::max(1.0, anExpected.D2.Magnitude());
+        const double aTolD3 = THE_TOLERANCE * std::max(1.0, anExpected.D3.Magnitude());
+        EXPECT_NEAR(aD0.At(anIndex).Distance(anExpected.Point), 0.0, THE_TOLERANCE);
+        EXPECT_NEAR(aD1.At(anIndex).Point.Distance(anExpected.Point), 0.0, THE_TOLERANCE);
+        EXPECT_NEAR((aD1.At(anIndex).D1 - anExpected.D1).Magnitude(), 0.0, THE_TOLERANCE);
+        EXPECT_NEAR((aD2.At(anIndex).D1 - anExpected.D1).Magnitude(), 0.0, THE_TOLERANCE);
+        EXPECT_NEAR((aD2.At(anIndex).D2 - anExpected.D2).Magnitude(), 0.0, aTolD2);
+        EXPECT_NEAR((aD3.At(anIndex).D1 - anExpected.D1).Magnitude(), 0.0, THE_TOLERANCE);
+        EXPECT_NEAR((aD3.At(anIndex).D2 - anExpected.D2).Magnitude(), 0.0, aTolD2);
+        EXPECT_NEAR((aD3.At(anIndex).D3 - anExpected.D3).Magnitude(), 0.0, aTolD3);
+      }
+    }
   }
 }

@@ -28,6 +28,8 @@
 //    abv 06.05.99: S4137: adding methods GetTangent2d()
 
 #include <Adaptor3d_Curve.hxx>
+#include <Adaptor3d_CurveOnSurface.hxx>
+#include <Adaptor3d_Surface.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_GCurve.hxx>
 #include <BRepLib_ValidateEdge.hxx>
@@ -45,6 +47,9 @@
 #include <Geom_Surface.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomAdaptor_Surface.hxx>
+#include <GeomAdaptor_TransformedCurve.hxx>
+#include <GeomAdaptor_TransformedSurface.hxx>
+#include <gp_GTrsf2d.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
@@ -749,25 +754,76 @@ bool ShapeAnalysis_Edge::CheckSameParameter(const TopoDS_Edge& edge,
   bool                     SameParameter = TE->SameParameter();
 
   // Get 3D curve of the edge
-  double                  aFirst, aLast;
-  TopLoc_Location         aCurveLoc;
-  occ::handle<Geom_Curve> aC3D = BRep_Tool::Curve(edge, aCurveLoc, aFirst, aLast);
+  double                         aFirst, aLast;
+  TopLoc_Location                aCurveLoc;
+  const occ::handle<Geom_Curve>& aC3D = BRep_Tool::Curve(edge, aCurveLoc, aFirst, aLast);
   if (aC3D.IsNull())
   {
     myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL1);
     return false;
   }
 
-  if (!aCurveLoc.IsIdentity())
+  occ::handle<Adaptor3d_Curve> aReference;
+  if (aCurveLoc.IsIdentity())
+  {
+    aReference = new GeomAdaptor_Curve(aC3D, aFirst, aLast);
+  }
+  else
   {
     const gp_Trsf& aTrsf = aCurveLoc.Transformation();
-    aC3D                 = occ::down_cast<Geom_Curve>(aC3D->Transformed(aTrsf));
-    aFirst               = aC3D->TransformedParameter(aFirst, aTrsf);
-    aLast                = aC3D->TransformedParameter(aLast, aTrsf);
+    if (aC3D->ParametricTransformation(aTrsf) == 1.0)
+    {
+      aReference = new GeomAdaptor_TransformedCurve(aC3D, aFirst, aLast, aTrsf);
+    }
+    else
+    {
+      // Some transformations change the curve parameter as well as the point.
+      const occ::handle<Geom_Curve> aPlaced = occ::down_cast<Geom_Curve>(aC3D->Transformed(aTrsf));
+      aFirst                                = aPlaced->TransformedParameter(aFirst, aTrsf);
+      aLast                                 = aPlaced->TransformedParameter(aLast, aTrsf);
+      aReference                            = new GeomAdaptor_Curve(aPlaced, aFirst, aLast);
+    }
   }
 
-  // Create adaptor for the curve
-  occ::handle<GeomAdaptor_Curve> aGAC = new GeomAdaptor_Curve(aC3D, aFirst, aLast);
+  const auto validatePCurve = [&](const occ::handle<Geom2d_Curve>& thePCurve,
+                                  const occ::handle<Geom_Surface>& theSurface,
+                                  const TopLoc_Location&           theLocation,
+                                  double                           theFirst,
+                                  double                           theLast) {
+    occ::handle<Adaptor3d_Surface> aSurfaceAdaptor;
+    if (theLocation.IsIdentity())
+    {
+      aSurfaceAdaptor = new GeomAdaptor_Surface(theSurface);
+    }
+    else
+    {
+      const gp_Trsf& aTrsf = theLocation.Transformation();
+      if (aTrsf.ScaleFactor() == 1.0
+          || theSurface->ParametricTransformation(aTrsf).Form() == gp_Identity)
+      {
+        aSurfaceAdaptor = new GeomAdaptor_TransformedSurface(theSurface, aTrsf);
+      }
+      else
+      {
+        const occ::handle<Geom_Surface> aPlaced =
+          occ::down_cast<Geom_Surface>(theSurface->Transformed(aTrsf));
+        aSurfaceAdaptor = new GeomAdaptor_Surface(aPlaced);
+      }
+    }
+    const occ::handle<Adaptor3d_CurveOnSurface> aCurveOnSurface =
+      new Adaptor3d_CurveOnSurface(new Geom2dAdaptor_Curve(thePCurve, theFirst, theLast),
+                                   aSurfaceAdaptor);
+    BRepLib_ValidateEdge aCheck(aReference, aCurveOnSurface, SameParameter);
+    aCheck.SetExactMethod(theExact);
+    aCheck.SetControlPointsNumber(NbControl - 1);
+    aCheck.Process();
+    if (!aCheck.IsDone())
+    {
+      myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL2);
+      return;
+    }
+    aCheck.UpdateTolerance(maxdev);
+  };
 
   occ::handle<Geom_Surface> aFaceSurf;
   TopLoc_Location           aFaceLoc;
@@ -807,26 +863,7 @@ bool ShapeAnalysis_Edge::CheckSameParameter(const TopoDS_Edge& edge,
     }
 
     IsPCurveFound = true;
-
-    // Apply transformations for the surface
-    occ::handle<Geom_Surface> aST =
-      occ::down_cast<Geom_Surface>(aS->Transformed(aLoc.Transformation()));
-
-    // Compute deviation between curves
-    occ::handle<Geom2dAdaptor_Curve> GHPC = new Geom2dAdaptor_Curve(aPC, f, l);
-    occ::handle<GeomAdaptor_Surface> GAHS = new GeomAdaptor_Surface(aST);
-
-    occ::handle<Adaptor3d_CurveOnSurface> ACS = new Adaptor3d_CurveOnSurface(GHPC, GAHS);
-
-    BRepLib_ValidateEdge aValidateEdge(aGAC, ACS, SameParameter);
-    aValidateEdge.SetExactMethod(theExact && SameParameter);
-    aValidateEdge.SetControlPointsNumber(NbControl - 1);
-    aValidateEdge.Process();
-    aValidateEdge.UpdateTolerance(maxdev);
-    if (!aValidateEdge.IsDone())
-    {
-      myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL2);
-    }
+    validatePCurve(aPC, aS, aLoc, f, l);
   }
 
   // For the planar face and non-existing  2d curve
@@ -837,23 +874,7 @@ bool ShapeAnalysis_Edge::CheckSameParameter(const TopoDS_Edge& edge,
     occ::handle<Geom2d_Curve> aPC = BRep_Tool::CurveOnPlane(edge, aFaceSurf, aFaceLoc, f, l);
     if (!aPC.IsNull())
     {
-      occ::handle<Geom2dAdaptor_Curve> GHPC = new Geom2dAdaptor_Curve(aPC, aFirst, aLast);
-
-      occ::handle<Geom_Surface> aST =
-        occ::down_cast<Geom_Surface>(aFaceSurf->Transformed(aFaceLoc.Transformation()));
-      occ::handle<GeomAdaptor_Surface> GAHS = new GeomAdaptor_Surface(aST);
-
-      occ::handle<Adaptor3d_CurveOnSurface> ACS = new Adaptor3d_CurveOnSurface(GHPC, GAHS);
-
-      BRepLib_ValidateEdge aValidateEdgeOnPlane(aGAC, ACS, SameParameter);
-      aValidateEdgeOnPlane.SetExactMethod(theExact && SameParameter);
-      aValidateEdgeOnPlane.SetControlPointsNumber(NbControl - 1);
-      aValidateEdgeOnPlane.Process();
-      aValidateEdgeOnPlane.UpdateTolerance(maxdev);
-      if (!aValidateEdgeOnPlane.IsDone())
-      {
-        myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL2);
-      }
+      validatePCurve(aPC, aFaceSurf, aFaceLoc, aFirst, aLast);
     }
   }
 

@@ -4,7 +4,7 @@ puts "==========================="
 puts ""
 
 set viewname "vtop"
-set length 611.18
+set length 612.305
 
 # load shape
 restore [locate_data_file OCC7691-bottle.brep] a

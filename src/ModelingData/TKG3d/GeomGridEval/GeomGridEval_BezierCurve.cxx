@@ -22,24 +22,69 @@
 
 #include <GeomGridEval_BezierCurve.hxx>
 
+#include <GeomAdaptor_Curve.hxx>
+#include <GeomGridEval_OtherCurve.hxx>
+
+#include <BSplCLib.hxx>
 #include <BSplCLib_Cache.hxx>
 #include <gp_Pnt.hxx>
 
+#include <optional>
+#include <type_traits>
+
 namespace
 {
-//! Creates a BSplCLib_Cache for a Bezier curve.
-//! @param theCurve the Bezier curve geometry
-//! @return initialized cache ready for evaluation
-occ::handle<BSplCLib_Cache> CreateBezierCache(const occ::handle<Geom_BezierCurve>& theCurve)
-{
-  const NCollection_Array1<double>& aKnotSequence = theCurve->KnotSequence();
-  const NCollection_Array1<gp_Pnt>& aPoles        = theCurve->Poles();
-  const NCollection_Array1<double>* aWeights      = theCurve->Weights();
+//==================================================================================================
 
-  occ::handle<BSplCLib_Cache> aCache =
-    new BSplCLib_Cache(theCurve->Degree(), false, aKnotSequence, aPoles, aWeights);
-  aCache->BuildCache(0.5, aKnotSequence, aPoles, aWeights);
-  return aCache;
+void initializeBezierCache(std::optional<BSplCLib_Cache>& theCache,
+                           const Geom_BezierCurve&        theCurve)
+{
+  const NCollection_Array1<double>& aKnots   = theCurve.KnotSequence();
+  const NCollection_Array1<gp_Pnt>& aPoles   = theCurve.Poles();
+  const NCollection_Array1<double>* aWeights = theCurve.Weights();
+  theCache.emplace(theCurve.Degree(), false, aKnots, aPoles, aWeights);
+  theCache->BuildCache(0.5, aKnots, aPoles, aWeights);
+}
+
+//==================================================================================================
+
+// Evaluate a grid with one cache for the [0, 1] span. Endpoints use scalar evaluation
+// for derivatives; an endpoint point is the pole.
+template <typename ResultT, typename ScalarEvalF, typename CacheEvalF>
+NCollection_Array1<ResultT> evaluateBezierGrid(const Geom_BezierCurve&           theCurve,
+                                               const NCollection_Array1<double>& theParams,
+                                               ScalarEvalF                       theScalarEval,
+                                               CacheEvalF                        theCacheEval)
+{
+  NCollection_Array1<ResultT>   aResult(1, theParams.Length());
+  std::optional<BSplCLib_Cache> aCache;
+  for (size_t i = 0; i < theParams.Size(); ++i)
+  {
+    const double aU         = theParams.At(i);
+    const bool   isEndpoint = aU == 0.0 || aU == 1.0;
+    ResultT&     aValue     = aResult.ChangeAt(i);
+    if (isEndpoint)
+    {
+      theScalarEval(aU, aValue);
+      const gp_Pnt& aPole = aU == 0.0 ? theCurve.Poles().First() : theCurve.Poles().Last();
+      if constexpr (std::is_same_v<ResultT, gp_Pnt>)
+      {
+        aValue = aPole;
+      }
+      else
+      {
+        aValue.Point = aPole;
+      }
+      continue;
+    }
+    if (!aCache)
+    {
+      initializeBezierCache(aCache, theCurve);
+    }
+    // The Bezier span is [0, 1], so its local parameter is aU.
+    theCacheEval(*aCache, aU, aValue);
+  }
+  return aResult;
 }
 } // namespace
 
@@ -53,18 +98,19 @@ NCollection_Array1<gp_Pnt> GeomGridEval_BezierCurve::EvaluateGrid(
     return NCollection_Array1<gp_Pnt>();
   }
 
-  const int                  aNb = theParams.Length();
-  NCollection_Array1<gp_Pnt> aResult(1, aNb);
-
-  occ::handle<BSplCLib_Cache> aCache = CreateBezierCache(myGeom);
-
-  for (int i = theParams.Lower(); i <= theParams.Upper(); ++i)
+  if (myGeom->HasEvalRepresentation())
   {
-    gp_Pnt aP;
-    aCache->D0(theParams.Value(i), aP);
-    aResult.SetValue(i - theParams.Lower() + 1, aP);
+    const GeomAdaptor_Curve anAdaptor(myGeom);
+    return GeomGridEval_OtherCurve(anAdaptor).EvaluateGrid(theParams);
   }
-  return aResult;
+
+  return evaluateBezierGrid<gp_Pnt>(
+    *myGeom,
+    theParams,
+    [](double, gp_Pnt&) {},
+    [](const BSplCLib_Cache& theCache, double theU, gp_Pnt& theValue) {
+      theCache.D0Local(theU, theValue);
+    });
 }
 
 //=================================================================================================
@@ -77,19 +123,22 @@ NCollection_Array1<GeomGridEval::CurveD1> GeomGridEval_BezierCurve::EvaluateGrid
     return NCollection_Array1<GeomGridEval::CurveD1>();
   }
 
-  const int                                 aNb = theParams.Length();
-  NCollection_Array1<GeomGridEval::CurveD1> aResult(1, aNb);
-
-  occ::handle<BSplCLib_Cache> aCache = CreateBezierCache(myGeom);
-
-  for (int i = theParams.Lower(); i <= theParams.Upper(); ++i)
+  if (myGeom->HasEvalRepresentation())
   {
-    gp_Pnt aP;
-    gp_Vec aD1;
-    aCache->D1(theParams.Value(i), aP, aD1);
-    aResult.ChangeValue(i - theParams.Lower() + 1) = {aP, aD1};
+    const GeomAdaptor_Curve anAdaptor(myGeom);
+    return GeomGridEval_OtherCurve(anAdaptor).EvaluateGridD1(theParams);
   }
-  return aResult;
+
+  const Geom_BezierCurve& aCurve = *myGeom;
+  return evaluateBezierGrid<GeomGridEval::CurveD1>(
+    aCurve,
+    theParams,
+    [&aCurve](double theU, GeomGridEval::CurveD1& theValue) {
+      theValue.D1 = aCurve.EvalD1(theU).D1;
+    },
+    [](const BSplCLib_Cache& theCache, double theU, GeomGridEval::CurveD1& theValue) {
+      theCache.D1Local(theU, theValue.Point, theValue.D1);
+    });
 }
 
 //=================================================================================================
@@ -102,19 +151,23 @@ NCollection_Array1<GeomGridEval::CurveD2> GeomGridEval_BezierCurve::EvaluateGrid
     return NCollection_Array1<GeomGridEval::CurveD2>();
   }
 
-  const int                                 aNb = theParams.Length();
-  NCollection_Array1<GeomGridEval::CurveD2> aResult(1, aNb);
-
-  occ::handle<BSplCLib_Cache> aCache = CreateBezierCache(myGeom);
-
-  for (int i = theParams.Lower(); i <= theParams.Upper(); ++i)
+  if (myGeom->HasEvalRepresentation())
   {
-    gp_Pnt aP;
-    gp_Vec aD1, aD2;
-    aCache->D2(theParams.Value(i), aP, aD1, aD2);
-    aResult.ChangeValue(i - theParams.Lower() + 1) = {aP, aD1, aD2};
+    const GeomAdaptor_Curve anAdaptor(myGeom);
+    return GeomGridEval_OtherCurve(anAdaptor).EvaluateGridD2(theParams);
   }
-  return aResult;
+
+  const Geom_BezierCurve& aCurve = *myGeom;
+  return evaluateBezierGrid<GeomGridEval::CurveD2>(
+    aCurve,
+    theParams,
+    [&aCurve](double theU, GeomGridEval::CurveD2& theValue) {
+      const Geom_Curve::ResD2 anEval = aCurve.EvalD2(theU);
+      theValue                       = {anEval.Point, anEval.D1, anEval.D2};
+    },
+    [](const BSplCLib_Cache& theCache, double theU, GeomGridEval::CurveD2& theValue) {
+      theCache.D2Local(theU, theValue.Point, theValue.D1, theValue.D2);
+    });
 }
 
 //=================================================================================================
@@ -127,19 +180,23 @@ NCollection_Array1<GeomGridEval::CurveD3> GeomGridEval_BezierCurve::EvaluateGrid
     return NCollection_Array1<GeomGridEval::CurveD3>();
   }
 
-  const int                                 aNb = theParams.Length();
-  NCollection_Array1<GeomGridEval::CurveD3> aResult(1, aNb);
-
-  occ::handle<BSplCLib_Cache> aCache = CreateBezierCache(myGeom);
-
-  for (int i = theParams.Lower(); i <= theParams.Upper(); ++i)
+  if (myGeom->HasEvalRepresentation())
   {
-    gp_Pnt aP;
-    gp_Vec aD1, aD2, aD3;
-    aCache->D3(theParams.Value(i), aP, aD1, aD2, aD3);
-    aResult.ChangeValue(i - theParams.Lower() + 1) = {aP, aD1, aD2, aD3};
+    const GeomAdaptor_Curve anAdaptor(myGeom);
+    return GeomGridEval_OtherCurve(anAdaptor).EvaluateGridD3(theParams);
   }
-  return aResult;
+
+  const Geom_BezierCurve& aCurve = *myGeom;
+  return evaluateBezierGrid<GeomGridEval::CurveD3>(
+    aCurve,
+    theParams,
+    [&aCurve](double theU, GeomGridEval::CurveD3& theValue) {
+      const Geom_Curve::ResD3 anEval = aCurve.EvalD3(theU);
+      theValue                       = {anEval.Point, anEval.D1, anEval.D2, anEval.D3};
+    },
+    [](const BSplCLib_Cache& theCache, double theU, GeomGridEval::CurveD3& theValue) {
+      theCache.D3Local(theU, theValue.Point, theValue.D1, theValue.D2, theValue.D3);
+    });
 }
 
 //=================================================================================================
@@ -156,15 +213,19 @@ NCollection_Array1<gp_Vec> GeomGridEval_BezierCurve::EvaluateGridDN(
   const int                  aNb = theParams.Length();
   NCollection_Array1<gp_Vec> aResult(1, aNb);
 
-  // For Bezier curves, derivatives become zero when order exceeds degree
-  const int aDegree = myGeom->Degree();
-  if (theN > aDegree)
+  if (myGeom->HasEvalRepresentation())
   {
-    const gp_Vec aZeroVec(0.0, 0.0, 0.0);
-    for (int i = 1; i <= aNb; ++i)
+    for (size_t i = 0; i < theParams.Size(); ++i)
     {
-      aResult.SetValue(i, aZeroVec);
+      aResult.ChangeAt(i) = myGeom->EvalDN(theParams.At(i), theN);
     }
+    return aResult;
+  }
+
+  // The result already contains zero vectors for polynomial derivatives above the degree.
+  const int aDegree = myGeom->Degree();
+  if (theN > aDegree && !myGeom->IsRational())
+  {
     return aResult;
   }
 
@@ -174,10 +235,9 @@ NCollection_Array1<gp_Vec> GeomGridEval_BezierCurve::EvaluateGridDN(
   const NCollection_Array1<double>& aKnotSequence = myGeom->KnotSequence();
 
   // Bezier has a single span (index 0 with flat knots), non-periodic
-  for (int i = theParams.Lower(); i <= theParams.Upper(); ++i)
+  for (size_t i = 0; i < theParams.Size(); ++i)
   {
-    gp_Vec aDN;
-    BSplCLib::DN(theParams.Value(i),
+    BSplCLib::DN(theParams.At(i),
                  theN,
                  0, // span index (single span for Bezier with flat knots)
                  aDegree,
@@ -186,8 +246,7 @@ NCollection_Array1<gp_Vec> GeomGridEval_BezierCurve::EvaluateGridDN(
                  aWeights,
                  aKnotSequence,
                  nullptr, // no multiplicities with flat knots
-                 aDN);
-    aResult.SetValue(i - theParams.Lower() + 1, aDN);
+                 aResult.ChangeAt(i));
   }
   return aResult;
 }

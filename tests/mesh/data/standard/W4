@@ -12,7 +12,6 @@ if { [string compare $command "shading"] == 0 } {
 ##set bug_freelinks "OCC22687"
 ##set nbfree(ALL) 2
 } else {
-  set bug_withouttri "OCC22687"
   set nbfreenodes(ALL) 2
 ##set nbwithouttri(ALL) 5
 }

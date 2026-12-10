@@ -11,6 +11,15 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <IntPatch_TheSurfFunction.hxx>
+#include <IntPatch_ArcFunction.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
+#include <Geom2d_Line.hxx>
+#include <GeomAdaptor_TransformedSurface.hxx>
+#include <GeomEval_RepSurfaceDesc.hxx>
+#include <IntSurf_Quadric.hxx>
+#include <math_Matrix.hxx>
+#include <math_Vector.hxx>
 #include <gtest/gtest.h>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
@@ -1884,4 +1893,83 @@ TEST(IntPatch_WalkingTest, TrimmedConeCylinderIntersectionPreservesCoverage)
       EXPECT_GE(aMaximumU, aSurface2->LastUParameter() - aResolutionU2);
     }
   }
+}
+
+//==================================================================================================
+
+TEST(IntPatch_WalkingTest, PlaneResidualOnLocatedRationalSpline)
+{
+  const double               aBase   = 15000.0;
+  const double               aRaised = std::nextafter(aBase, aBase + 1.0);
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  NCollection_Array2<double> aWeights(1, 2, 1, 2);
+  for (int i = 1; i <= 2; ++i)
+  {
+    for (int j = 1; j <= 2; ++j)
+    {
+      aPoles(i, j)   = gp_Pnt(i, i == 2 && j == 2 ? aRaised : aBase, j);
+      aWeights(i, j) = i == 2 && j == 2 ? 2.0 : 1.0;
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(2);
+  const occ::handle<Geom_Surface> aSpline =
+    new Geom_BSplineSurface(aPoles, aWeights, aKnots, aKnots, aMults, aMults, 1, 1);
+  gp_Trsf aScale;
+  aScale.SetScale(gp_Pnt(0.0, 0.0, 0.0), 2.0);
+  const occ::handle<Adaptor3d_Surface> aSurface =
+    new GeomAdaptor_TransformedSurface(aSpline, aScale);
+  const IntSurf_Quadric    aPlane(gp_Pln(gp_Pnt(0.0, 2.0 * aBase, 0.0), gp::DY()));
+  IntPatch_TheSurfFunction aFunction(aSurface, aPlane);
+  math_Vector              aUV(1, 2, 0.5);
+  math_Vector              aValue(1, 1);
+  math_Matrix              aDerivatives(1, 1, 1, 2);
+  // One pole contributes two fifths of a coordinate increment at the midpoint.
+  const double anExpected = 2.0 * (aRaised - aBase) * 2.0 / 5.0;
+  ASSERT_TRUE(aFunction.Value(aUV, aValue));
+  EXPECT_DOUBLE_EQ(aValue(1), anExpected);
+  ASSERT_TRUE(aFunction.Values(aUV, aValue, aDerivatives));
+  EXPECT_DOUBLE_EQ(aValue(1), anExpected);
+
+  // On the boundary V = 1, U = 1/4 gives the same rational pole contribution.
+  IntPatch_ArcFunction anArc;
+  anArc.Set(aSurface);
+  anArc.SetQuadric(aPlane);
+  anArc.Set(new Geom2dAdaptor_Curve(new Geom2d_Line(gp_Pnt2d(0., 1.), gp::DX2d()), 0., 1.));
+  double aDistance, aDerivative, aCombinedDerivative;
+  ASSERT_TRUE(anArc.Value(0.25, aDistance));
+  EXPECT_DOUBLE_EQ(aDistance, anExpected);
+  ASSERT_TRUE(anArc.Values(0.25, aDistance, aCombinedDerivative));
+  EXPECT_DOUBLE_EQ(aDistance, anExpected);
+  ASSERT_TRUE(anArc.Derivative(0.25, aDerivative));
+  EXPECT_DOUBLE_EQ(aCombinedDerivative, aDerivative);
+  ASSERT_TRUE(anArc.Value(0.0, aDistance));
+  EXPECT_DOUBLE_EQ(aDistance, 0.0);
+}
+
+//==================================================================================================
+
+TEST(IntPatch_WalkingTest, PlaneResidualUsesActiveSurfaceRepresentation)
+{
+  const occ::handle<Geom_Plane> aPlane = new Geom_Plane(gp_Pln(gp::Origin(), gp::DZ()));
+  const occ::handle<Geom_BSplineSurface> aSpline = GeomConvert::SurfaceToBSplineSurface(
+    new Geom_RectangularTrimmedSurface(aPlane, 0.0, 1.0, 0.0, 1.0));
+  const occ::handle<GeomEval_RepSurfaceDesc::Full> aRep = new GeomEval_RepSurfaceDesc::Full;
+  aRep->Representation = new Geom_Plane(gp_Pln(gp_Pnt(0.0, 0.0, 5.0), gp::DZ()));
+  aSpline->SetEvalRepresentation(aRep);
+
+  const occ::handle<Adaptor3d_Surface> aSurface = new GeomAdaptor_Surface(aSpline);
+  const IntSurf_Quadric aQuadric(aPlane->Pln());
+  IntPatch_TheSurfFunction aFunction(aSurface, aQuadric);
+  math_Vector aUV(1, 2, 0.5), aValue(1, 1);
+  math_Matrix aDerivatives(1, 1, 1, 2);
+  ASSERT_TRUE(aFunction.Value(aUV, aValue));
+  EXPECT_DOUBLE_EQ(aValue(1), 5.0);
+  ASSERT_TRUE(aFunction.Values(aUV, aValue, aDerivatives));
+  EXPECT_DOUBLE_EQ(aValue(1), 5.0);
+  EXPECT_DOUBLE_EQ(aDerivatives(1, 1), 0.0);
+  EXPECT_DOUBLE_EQ(aDerivatives(1, 2), 0.0);
 }

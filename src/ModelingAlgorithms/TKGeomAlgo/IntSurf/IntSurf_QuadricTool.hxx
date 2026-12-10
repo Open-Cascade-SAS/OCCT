@@ -22,7 +22,9 @@
 #include <Standard_Handle.hxx>
 
 #include <Standard_Real.hxx>
+class Adaptor3d_Surface;
 class IntSurf_Quadric;
+class gp_Pnt;
 class gp_Vec;
 
 //! This class provides a tool on a quadric that can be
@@ -51,6 +53,23 @@ public:
                                const double           Z,
                                double&                Val,
                                gp_Vec&                Grad);
+
+  //! Evaluates the implicit function at a point on a parametric surface. For a plane
+  //! and an in-domain nonperiodic B-spline evaluated from its poles, applies the plane equation
+  //! before interpolation to preserve small signed distances.
+  //! @param[in] theQuadric implicit surface
+  //! @param[in] theSurface parametric surface
+  //! @param[in] theU U parameter of the point
+  //! @param[in] theV V parameter of the point
+  //! @param[in] thePoint evaluated 3D point at (theU, theV)
+  //! @param[out] theGradient optional gradient in the coordinate system of thePoint
+  //! @return The signed implicit function value.
+  Standard_EXPORT static double ValueOnSurface(const IntSurf_Quadric&   theQuadric,
+                                               const Adaptor3d_Surface& theSurface,
+                                               double                   theU,
+                                               double                   theV,
+                                               const gp_Pnt&            thePoint,
+                                               gp_Vec*                  theGradient = nullptr);
 
   //! returns the tolerance of the zero of the implicit function
   Standard_EXPORT static double Tolerance(const IntSurf_Quadric& Quad);

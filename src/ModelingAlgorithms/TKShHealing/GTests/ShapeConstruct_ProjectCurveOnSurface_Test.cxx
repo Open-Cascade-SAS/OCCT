@@ -27,6 +27,7 @@
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_BezierCurve.hxx>
+#include <Geom_BezierSurface.hxx>
 #include <GeomConvert.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_ConicalSurface.hxx>
@@ -49,6 +50,7 @@
 #include <gp_Pnt.hxx>
 #include <Precision.hxx>
 #include <ShapeExtend.hxx>
+#include <Standard_DimensionMismatch.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <Standard_Integer.hxx>
@@ -59,6 +61,38 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+
+//==================================================================================================
+
+TEST(ShapeConstruct_GlobalProjectionTest, NearbyEdgesOnOppositeFolds)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 4);
+  for (int i = 1; i <= 2; ++i)
+  {
+    const double aX = i - 1;
+    aPoles(i, 1)    = gp_Pnt(aX, 0.0, 0.0);
+    aPoles(i, 2)    = gp_Pnt(aX, 0.8, 1.0);
+    aPoles(i, 3)    = gp_Pnt(aX, -0.8, 1.0);
+    aPoles(i, 4)    = gp_Pnt(aX, 0.005, 0.0);
+  }
+  const occ::handle<Geom_Surface>      aSurface = new Geom_BezierSurface(aPoles);
+  ShapeConstruct_ProjectCurveOnSurface aProjector;
+  aProjector.Init(aSurface, 0.01);
+  // Both boundaries lie within the projection tolerance and have distinct UV branches.
+  for (const double aV : {0.0, 1.0})
+  {
+    const occ::handle<Geom_Curve> aCurve = new Geom_TrimmedCurve(aSurface->VIso(aV), 0.25, 0.75);
+    occ::handle<Geom2d_Curve>     aPCurve;
+    ASSERT_TRUE(aProjector.Perform(aCurve, 0.25, 0.75, aPCurve));
+    ASSERT_FALSE(aPCurve.IsNull());
+    for (const double aU : {0.25, 0.5, 0.75})
+    {
+      const gp_Pnt2d aUV = aPCurve->EvalD0(aU);
+      EXPECT_NEAR(aUV.X(), aU, Precision::PConfusion());
+      EXPECT_NEAR(aUV.Y(), aV, Precision::PConfusion());
+    }
+  }
+}
 
 TEST(ShapeAnalysis_SurfaceTest, ConvergedHintAtSingularityKeepsParameters)
 {
@@ -95,6 +129,81 @@ TEST(ShapeAnalysis_SurfaceTest, ConvergedHintAtSingularityKeepsParameters)
   const gp_Pnt2d aDistantResult = anAnalysis.NextValueOfUV(aHint, aDistantPoint, aTolerance);
   EXPECT_LE(aDistantPoint.Distance(aSurface->EvalD0(aDistantResult.X(), aDistantResult.Y())),
             aTolerance);
+}
+
+//==================================================================================================
+
+TEST(ShapeAnalysis_SurfaceTest, ProjectSamplesAtSingularEnds)
+{
+  const occ::handle<Geom_Surface> aSphere = new Geom_SphericalSurface(gp_Ax3(), 1.0);
+  ShapeAnalysis_Surface           anAnalysis(aSphere);
+  const double                    aPoleV = M_PI / 2.0;
+  NCollection_Array1<gp_Pnt>      aPoints(-2, 1);
+  NCollection_Array1<gp_Pnt2d>    aUV(5, 8);
+  for (size_t i = 0; i < aUV.Size(); ++i)
+  {
+    const double aV = (i == 0 || i == 3) ? aPoleV : 0.0;
+    aUV.ChangeAt(i).SetCoord(static_cast<double>(i), aV);
+    aPoints.ChangeAt(i) = aSphere->EvalD0(aUV.At(i).X(), aV);
+  }
+  ASSERT_TRUE(anAnalysis.ProjectDegenerated(aPoints, aUV, Precision::Confusion(), true));
+  EXPECT_DOUBLE_EQ(aUV.First().X(), 1.0);
+  EXPECT_DOUBLE_EQ(aUV.Last().X(), 3.0);
+  ASSERT_TRUE(anAnalysis.ProjectDegenerated(aPoints, aUV, Precision::Confusion(), false));
+  EXPECT_DOUBLE_EQ(aUV.Last().X(), 2.0);
+  EXPECT_DOUBLE_EQ(aUV.Last().Y(), aPoleV);
+
+  aPoints.Init(aPoints.First());
+  aUV.Init(gp_Pnt2d(0.0, aPoleV));
+  aUV.ChangeLast().SetX(3.0);
+  ASSERT_TRUE(anAnalysis.ProjectDegenerated(aPoints, aUV, Precision::Confusion(), false));
+  EXPECT_DOUBLE_EQ(aUV.At(1).X(), 1.0);
+  EXPECT_DOUBLE_EQ(aUV.At(2).X(), 2.0);
+
+  NCollection_Array1<gp_Pnt>   anEmpty;
+  NCollection_Array1<gp_Pnt2d> anEmptyUV;
+  EXPECT_FALSE(anAnalysis.ProjectDegenerated(anEmpty, anEmptyUV, Precision::Confusion(), true));
+  EXPECT_THROW(anAnalysis.ProjectDegenerated(aPoints, anEmptyUV, Precision::Confusion(), true),
+               Standard_DimensionMismatch);
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_ProjectCurveOnSurfaceBoundaryTest, InterpolationKeepsEndParameters)
+{
+  class Projector : public ShapeConstruct_ProjectCurveOnSurface
+  {
+  public:
+    using ShapeConstruct_ProjectCurveOnSurface::interpolatePCurve;
+  };
+  Projector aProjector;
+  aProjector.Init(new Geom_Plane(gp_Ax3()), Precision::Confusion());
+  NCollection_Array1<gp_Pnt2d> aPoints(5, 9);
+  NCollection_Array1<double>   aParams(-3, 1);
+  for (size_t i = 0; i < aParams.Size(); ++i)
+  {
+    aParams.ChangeAt(i) = static_cast<double>(i);
+  }
+  aPoints.ChangeAt(0) = gp_Pnt2d(0.0, 0.0);
+  aPoints.ChangeAt(1) = aPoints.At(0);
+  aPoints.ChangeAt(2) = gp_Pnt2d(1.0, 0.0);
+  aPoints.ChangeAt(3) = gp_Pnt2d(2.0, 1.0);
+  aPoints.ChangeAt(4) = aPoints.At(3);
+  const occ::handle<Geom2d_BSplineCurve> aCurve = aProjector.interpolatePCurve(aPoints, aParams, 0.0);
+  ASSERT_FALSE(aCurve.IsNull());
+  EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), aParams.First());
+  EXPECT_DOUBLE_EQ(aCurve->LastParameter(), aParams.Last());
+  EXPECT_LE(aCurve->EvalD0(2.0).Distance(aPoints.At(2)), Precision::PConfusion());
+  EXPECT_LE(aCurve->EndPoint().Distance(aPoints.Last()), Precision::PConfusion());
+
+  aPoints.Init(gp_Pnt2d(1.0, 2.0));
+  const occ::handle<Geom2d_BSplineCurve> aCollapsed =
+    aProjector.interpolatePCurve(aPoints, aParams, 0.0);
+  ASSERT_FALSE(aCollapsed.IsNull());
+  EXPECT_DOUBLE_EQ(aCollapsed->FirstParameter(), aParams.First());
+  EXPECT_DOUBLE_EQ(aCollapsed->LastParameter(), aParams.Last());
+  EXPECT_GT(aCollapsed->EndPoint().Distance(aCollapsed->StartPoint()), 0.0);
+  EXPECT_DOUBLE_EQ(aPoints.Last().Y(), 2.0);
 }
 
 //=================================================================================================
@@ -2292,5 +2401,76 @@ TEST(ShapeConstruct_GlobalProjectionTest, ClosedSamplingBoundaryKeepsWinding)
                   isReversed ? -aPeriod : aPeriod,
                   Precision::PConfusion());
     }
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_GlobalProjectionTest, ReversedPeriodicBoundaryWithDifferentKnotRanges)
+{
+  // The three rational arcs share their control points with the end of the ruled surface.
+  const double aSourceKnots[]    = {0.0, 0.33333333333, 0.66666666667, 1.0};
+  const double aSurfaceKnots[]   = {0.0, 43.30127019, 86.60254038, 129.90381057};
+  const double aVKnots[]         = {0.0, 1.0};
+  const int    aMultiplicities[] = {2, 2, 2, 2};
+  const double aX[] =
+    {-511.685841, -490.03520591, -500.86052345, -511.685841, -522.51115855, -533.33647609};
+  const double               aZ[] = {64.0, 64.0, 82.75, 101.5, 82.75, 64.0};
+  NCollection_Array1<gp_Pnt> aCurvePoles(1, 6);
+  NCollection_Array1<double> aCurveWeights(1, 6);
+  NCollection_Array2<gp_Pnt> aSurfacePoles(1, 6, 1, 2);
+  NCollection_Array2<double> aSurfaceWeights(1, 6, 1, 2);
+  for (size_t i = 0; i < aCurvePoles.Size(); ++i)
+  {
+    aCurvePoles.ChangeAt(i)   = gp_Pnt(aX[i], 1024.0, aZ[i]);
+    aCurveWeights.ChangeAt(i) = i % 2 == 0 ? 1.0 : 0.5;
+    const size_t j            = (aCurvePoles.Size() - i) % aCurvePoles.Size();
+    for (size_t v = 0; v < 2; ++v)
+    {
+      aSurfacePoles.ChangeAt(j, v)   = aCurvePoles.At(i).Translated(gp_Vec(0, 1.0 - v, 0));
+      aSurfaceWeights.ChangeAt(j, v) = aCurveWeights.At(i);
+    }
+  }
+  const NCollection_Array1<int>        aMults(aMultiplicities[0], 1, 4);
+  const occ::handle<Geom_BSplineCurve> aCurve =
+    new Geom_BSplineCurve(aCurvePoles,
+                          aCurveWeights,
+                          NCollection_Array1<double>(aSourceKnots[0], 1, 4),
+                          aMults,
+                          2,
+                          true);
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aSurfacePoles,
+                            aSurfaceWeights,
+                            NCollection_Array1<double>(aSurfaceKnots[0], 1, 4),
+                            NCollection_Array1<double>(aVKnots[0], 1, 2),
+                            aMults,
+                            NCollection_Array1<int>(aMultiplicities[0], 1, 2),
+                            2,
+                            1,
+                            true,
+                            false);
+  constexpr double                     aTolerance = 2.e-12;
+  ShapeConstruct_ProjectCurveOnSurface aProjector;
+  for (const double aFirst : {0.0, std::nextafter(aSourceKnots[1], 0.0)})
+  {
+    SCOPED_TRACE(aFirst);
+    aProjector.Init(aSurface, aTolerance);
+    occ::handle<Geom2d_Curve> aPCurve;
+    ASSERT_TRUE(aProjector.Perform(aCurve, aFirst, 1.0, aPCurve));
+    ASSERT_FALSE(aPCurve.IsNull());
+    EXPECT_DOUBLE_EQ(aPCurve->FirstParameter(), aFirst);
+    EXPECT_DOUBLE_EQ(aPCurve->LastParameter(), 1.0);
+    const double aWinding = aFirst == 0.0 ? aSurface->UPeriod() : aSurfaceKnots[2];
+    EXPECT_NEAR(aPCurve->EvalD0(aFirst).X() - aPCurve->EvalD0(1.0).X(), aWinding, aTolerance);
+    double aMaxDistance = 0.0;
+    for (int i = 0; i <= 256; ++i)
+    {
+      const double   t   = aFirst + (1.0 - aFirst) * (i / 256.0);
+      const gp_Pnt2d aUV = aPCurve->EvalD0(t);
+      aMaxDistance =
+        std::max(aMaxDistance, aSurface->EvalD0(aUV.X(), aUV.Y()).Distance(aCurve->EvalD0(t)));
+    }
+    EXPECT_LE(aMaxDistance, aTolerance);
   }
 }

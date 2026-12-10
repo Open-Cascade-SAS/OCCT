@@ -47,11 +47,10 @@ public:
   //! Sets the tangency tolerance of the intersector.
   void SetTangencyTolerance(const double Tangency);
 
-  //! Intersects the curves C1 and C2.
-  //! The results are retrieved by the usual methods
-  //! described in IntRes2d_Intersection.
-  //! Creates an intersector.
-  void Intersect(const Geom2dAdaptor_Curve& C1, const Geom2dAdaptor_Curve& C2);
+  //! Intersects the two curves over their adaptor ranges.
+  //! Check IsDone() before reading the points or segments.
+  Standard_EXPORT void Intersect(const Geom2dAdaptor_Curve& theFirst,
+                                 const Geom2dAdaptor_Curve& theSecond);
 
   Standard_EXPORT Geom2dHatch_Intersector();
 

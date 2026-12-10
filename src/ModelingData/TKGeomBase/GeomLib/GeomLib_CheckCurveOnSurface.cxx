@@ -26,6 +26,7 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <Adaptor3d_Curve.hxx>
 #include <Adaptor3d_CurveOnSurface.hxx>
+#include <Adaptor3d_Surface.hxx>
 #include <ElCLib.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BezierCurve.hxx>
@@ -34,6 +35,8 @@
 #include <Geom2d_BezierCurve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <GeomAdaptor_Curve.hxx>
+#include <GeomAdaptor_TransformedCurve.hxx>
+#include <GeomAdaptor_TransformedSurface.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Elips.hxx>
 #include <gp_Dir2d.hxx>
@@ -85,6 +88,46 @@ bool isConstantCoordinate(const NCollection_Array1<gp_Pnt2d>& thePoles, int theC
   return std::all_of(thePoles.cbegin(), thePoles.cend(), [&](const gp_Pnt2d& thePole) {
     return thePole.Coord(theCoordinate) == aValue;
   });
+}
+
+//==================================================================================================
+
+template <class Adaptor>
+bool hasAlternateSplineEvaluation(const Adaptor& theCurve)
+{
+  switch (theCurve.GetType())
+  {
+    case GeomAbs_BezierCurve:
+      return theCurve.Bezier()->HasEvalRepresentation();
+    case GeomAbs_BSplineCurve:
+      return theCurve.BSpline()->HasEvalRepresentation();
+    default:
+      return false;
+  }
+}
+
+//==================================================================================================
+
+bool hasAlternateCurveEvaluation(const Adaptor3d_Curve& theCurve)
+{
+  const Adaptor3d_Curve* aSource = &theCurve;
+  if (const auto* aPlaced = dynamic_cast<const GeomAdaptor_TransformedCurve*>(aSource))
+  {
+    // The placed spline and a spline built on a plane can omit the descriptor.
+    if (aPlaced->Is3DCurve())
+    {
+      aSource = &aPlaced->Curve();
+    }
+    else
+    {
+      aSource = &aPlaced->CurveOnSurface();
+    }
+  }
+  if (const auto* aCoS = dynamic_cast<const Adaptor3d_CurveOnSurface*>(aSource))
+  {
+    return hasAlternateSplineEvaluation(*aCoS->GetCurve());
+  }
+  return hasAlternateSplineEvaluation(*aSource);
 }
 
 // A two-component expansion keeps rounding errors through a spline composition.
@@ -189,14 +232,10 @@ inline CompensatedReal multiplyAdd(const CompensatedReal& theA,
 CompensatedReal operator/(const CompensatedReal& theA, const CompensatedReal& theB)
 {
   const double aQuotient = theA.myHigh / theB.myHigh;
-  // A scalar divisor needs only the exact product remainder.
-  if (theB.myLow == 0.0)
-  {
-    const double aRemainder = std::fma(-aQuotient, theB.myHigh, theA.myHigh) + theA.myLow;
-    return CompensatedReal(aQuotient, aRemainder / theB.myHigh);
-  }
-  const CompensatedReal aRemainder = theA - theB * aQuotient;
-  return CompensatedReal(aQuotient, (aRemainder.myHigh + aRemainder.myLow) / theB.myHigh);
+  // Correct the quotient with the remainder from both components of the divisor.
+  const double aRemainder = std::fma(-aQuotient, theB.myHigh, theA.myHigh)
+                            + std::fma(-aQuotient, theB.myLow, theA.myLow);
+  return CompensatedReal(aQuotient, aRemainder / theB.myHigh);
 }
 
 //=================================================================================================
@@ -221,6 +260,9 @@ public:
                   const Adaptor3d_Curve& theCurveOnSurface,
                   double                 theFirst,
                   double                 theLast);
+  BSplineResidual(const BSplineResidual&) = delete;
+  BSplineResidual& operator=(const BSplineResidual&) = delete;
+
   // Return false for unsupported geometry or a non-finite residual.
   bool Value(double theParameter, gp_Vec& theResidual) const;
 
@@ -241,13 +283,19 @@ private:
     std::array<CompensatedReal, 2>       Length; // Exact knot differences.
   };
 
+  struct CurveCache
+  {
+    PolynomialCache Initial; // Polynomial for the full check range, when available.
+    NCollection_DataMap<size_t, PolynomialCache> Spans; // Coefficients of visited spans.
+    const PolynomialCache* Active = nullptr;           // Last usable entry in Spans.
+  };
+
   // Evaluate polynomial and rational curves without rounding intermediate coordinates.
   template <class Adaptor>
-  static CompensatedPoint planeCurveValue(const Adaptor&                                theCurve,
-                                          const PolynomialCache&                        theCache,
-                                          NCollection_DataMap<size_t, PolynomialCache>& theSpans,
-                                          double theParameter,
-                                          size_t theDimension);
+  static CompensatedPoint planeCurveValue(const Adaptor& theCurve,
+                                          CurveCache&    theCache,
+                                          double         theParameter,
+                                          size_t         theDimension);
 
   // Extract a polynomial interval from one spline span.
   // Pole buffers contain degree + 1 points.
@@ -301,12 +349,11 @@ private:
 
   // Evaluate either a 2D or a 3D curve through the shared span cache.
   template <class Curve>
-  static CompensatedPoint curveValue(const Curve&                                  theCurve,
-                                     const NCollection_Array1<double>*             theWeights,
-                                     const PolynomialCache&                        theCache,
-                                     NCollection_DataMap<size_t, PolynomialCache>& theSpans,
-                                     double                                        theParameter,
-                                     size_t                                        theDimension);
+  static CompensatedPoint curveValue(const Curve&                      theCurve,
+                                     const NCollection_Array1<double>* theWeights,
+                                     CurveCache&                       theCache,
+                                     double                            theParameter,
+                                     size_t                            theDimension);
 
   // Shift and weight Bernstein poles; retain de Boor for non-finite coefficients.
   static void initPolynomialCache(PolynomialCache&                      theCache,
@@ -329,15 +376,13 @@ private:
 
   struct Caches
   {
-    PolynomialCache Curve;  // Spatial curve span.
-    PolynomialCache PCurve; // Parameter curve span.
-
-    mutable NCollection_DataMap<size_t, PolynomialCache> CurveSpans; // Visited spatial curve spans.
-    mutable NCollection_DataMap<size_t, PolynomialCache>
-      PCurveSpans; // Visited parameter curve spans.
+    mutable CurveCache Curve;  // Spatial curve coefficients.
+    mutable CurveCache PCurve; // Parameter curve coefficients.
     mutable NCollection_DataMap<size_t, PolynomialCache> SurfaceSpans; // Visited surface patches.
+    mutable const PolynomialCache* ActiveSurface = nullptr; // Last usable entry in SurfaceSpans.
   };
 
+  // Each worker owns its caches. Node addresses stay valid when the maps grow.
   std::optional<Caches> myCaches; // Owned coefficients for the non-affine evaluation path.
 
   // Build the difference spline when the surface is affine and the curve bases match.
@@ -371,33 +416,50 @@ BSplineResidual::BSplineResidual(const Adaptor3d_Curve& theCurve,
 {
   const Adaptor3d_CurveOnSurface* aCoS =
     dynamic_cast<const Adaptor3d_CurveOnSurface*>(&theCurveOnSurface);
+  if (aCoS == nullptr)
+  {
+    return;
+  }
+  const Adaptor2d_Curve2d& aPCurve  = *aCoS->GetCurve();
+  const Adaptor3d_Surface& aSurface = *aCoS->GetSurface();
   const auto isPolynomialCurve = [](GeomAbs_CurveType theType) {
     return theType == GeomAbs_Line || theType == GeomAbs_BezierCurve
            || theType == GeomAbs_BSplineCurve;
   };
-  if (aCoS != nullptr && aCoS->GetSurface()->GetType() == GeomAbs_Plane
-      && isPolynomialCurve(theCurve.GetType()) && isPolynomialCurve(aCoS->GetCurve()->GetType()))
+  const bool isPlanar = aSurface.GetType() == GeomAbs_Plane && isPolynomialCurve(theCurve.GetType())
+                        && isPolynomialCurve(aPCurve.GetType());
+  const bool isSpline = theCurve.GetType() == GeomAbs_BSplineCurve
+                        && aPCurve.GetType() == GeomAbs_BSplineCurve
+                        && aSurface.GetType() == GeomAbs_BSplineSurface;
+  if ((!isPlanar && !isSpline) || hasAlternateCurveEvaluation(theCurve)
+      || hasAlternateSplineEvaluation(aPCurve))
+  {
+    return;
+  }
+  if (isPlanar)
   {
     myPlaneCurve = &theCurve;
     myPlaneCoS   = aCoS;
     myCaches.emplace();
     return;
   }
-  if (theCurve.GetType() != GeomAbs_BSplineCurve || aCoS == nullptr
-      || aCoS->GetCurve()->GetType() != GeomAbs_BSplineCurve
-      || aCoS->GetSurface()->GetType() != GeomAbs_BSplineSurface)
+  const auto* aPlacedSurface = dynamic_cast<const GeomAdaptor_TransformedSurface*>(&aSurface);
+  const occ::handle<Geom_BSplineSurface> aSurfaceGeometry =
+    aPlacedSurface == nullptr ? aSurface.BSpline()
+                              : aPlacedSurface->AdaptorSurfaceOriginal().BSpline();
+  if (aSurfaceGeometry->HasEvalRepresentation() || aSurfaceGeometry->IsUPeriodic()
+      || aSurfaceGeometry->IsVPeriodic())
   {
     return;
   }
-  myCurve   = theCurve.BSpline();
-  myPCurve  = aCoS->GetCurve()->BSpline();
-  mySurface = aCoS->GetSurface()->BSpline();
-  if (myCurve->IsPeriodic() || myPCurve->IsPeriodic() || mySurface->IsUPeriodic()
-      || mySurface->IsVPeriodic())
+  myCurve  = theCurve.BSpline();
+  myPCurve = aPCurve.BSpline();
+  if (myCurve->IsPeriodic() || myPCurve->IsPeriodic())
   {
     myCurve.Nullify();
     return;
   }
+  mySurface = aPlacedSurface == nullptr ? aSurfaceGeometry : aSurface.BSpline();
   initAffineResidual();
   if (!myAffineResidual.IsEmpty())
   {
@@ -421,7 +483,7 @@ BSplineResidual::BSplineResidual(const Adaptor3d_Curve& theCurve,
   }
   const NCollection_Array1<double>* aCurveWeights  = myCurve->Weights();
   const NCollection_Array1<double>* aPCurveWeights = myPCurve->Weights();
-  initCache(myCaches->Curve,
+  initCache(myCaches->Curve.Initial,
             myCurve->Degree(),
             myCurve->KnotSequence(),
             myCurve->NbPoles(),
@@ -429,7 +491,7 @@ BSplineResidual::BSplineResidual(const Adaptor3d_Curve& theCurve,
             theLast,
             aCurveWeights == nullptr ? 3 : 4,
             [&](size_t theIndex) { return pole(myCurve->Poles(), aCurveWeights, 3, theIndex); });
-  initCache(myCaches->PCurve,
+  initCache(myCaches->PCurve.Initial,
             myPCurve->Degree(),
             myPCurve->KnotSequence(),
             myPCurve->NbPoles(),
@@ -833,22 +895,29 @@ void BSplineResidual::initSurfaceCache(PolynomialCache& theCache,
 
 template <class Curve>
 BSplineResidual::CompensatedPoint BSplineResidual::curveValue(
-  const Curve&                                  theCurve,
-  const NCollection_Array1<double>*             theWeights,
-  const PolynomialCache&                        theCache,
-  NCollection_DataMap<size_t, PolynomialCache>& theSpans,
-  double                                        theParameter,
-  size_t                                        theDimension)
+  const Curve&                      theCurve,
+  const NCollection_Array1<double>* theWeights,
+  CurveCache&                       theCache,
+  double                            theParameter,
+  size_t                            theDimension)
 {
   const size_t aDimension = theWeights == nullptr ? theDimension : 4;
-  if (!theCache.Coefficients.IsEmpty())
+  if (!theCache.Initial.Coefficients.IsEmpty())
   {
-    return cacheValue(theCache, theParameter, 0.0, aDimension);
+    return cacheValue(theCache.Initial, theParameter, 0.0, aDimension);
   }
+  // An interior upper knot selects the following span.
+  const PolynomialCache* anActive = theCache.Active;
+  if (anActive != nullptr && theParameter >= double(anActive->First[0])
+      && theParameter < double(anActive->Last[0]))
+  {
+    return cacheValue(*anActive, theParameter, 0.0, aDimension);
+  }
+
   const auto&      aKnots     = theCurve.KnotSequence();
   const size_t     aDegree    = theCurve.Degree();
   const size_t     aSpan      = findSpan(aDegree, aKnots, theCurve.NbPoles(), theParameter);
-  PolynomialCache* aSpanCache = theSpans.ChangeSeek(aSpan);
+  PolynomialCache* aSpanCache = theCache.Spans.ChangeSeek(aSpan);
   if (aSpanCache == nullptr
       || (!aSpanCache->Coefficients.IsEmpty()
           && (theParameter < double(aSpanCache->First[0])
@@ -868,7 +937,7 @@ BSplineResidual::CompensatedPoint BSplineResidual::curveValue(
       [&](size_t theIndex) { return pole(theCurve.Poles(), theWeights, theDimension, theIndex); });
     if (aSpanCache == nullptr)
     {
-      aSpanCache = &theSpans.TryBound(aSpan, std::move(aNewCache));
+      aSpanCache = &theCache.Spans.TryBound(aSpan, std::move(aNewCache));
     }
     else
     {
@@ -877,8 +946,10 @@ BSplineResidual::CompensatedPoint BSplineResidual::curveValue(
   }
   if (!aSpanCache->Coefficients.IsEmpty())
   {
+    theCache.Active = aSpanCache;
     return cacheValue(*aSpanCache, theParameter, 0.0, aDimension);
   }
+  theCache.Active = nullptr;
   return evaluate<CompensatedReal>(
     theCurve.Degree(),
     theCurve.KnotSequence(),
@@ -1016,11 +1087,10 @@ BSplineResidual::Point<Real> BSplineResidual::evaluate(size_t                   
 
 template <class Adaptor>
 BSplineResidual::CompensatedPoint BSplineResidual::planeCurveValue(
-  const Adaptor&                                theCurve,
-  const PolynomialCache&                        theCache,
-  NCollection_DataMap<size_t, PolynomialCache>& theSpans,
-  double                                        theParameter,
-  size_t                                        theDimension)
+  const Adaptor& theCurve,
+  CurveCache&    theCache,
+  double         theParameter,
+  size_t         theDimension)
 {
   CompensatedPoint aPoint{};
   if (theCurve.GetType() == GeomAbs_Line)
@@ -1044,7 +1114,7 @@ BSplineResidual::CompensatedPoint BSplineResidual::planeCurveValue(
         ElCLib::InPeriod(theParameter, aCurve->FirstParameter(), aCurve->LastParameter());
     }
     const NCollection_Array1<double>* aWeights = aCurve->Weights();
-    aPoint = curveValue(*aCurve, aWeights, theCache, theSpans, theParameter, theDimension);
+    aPoint = curveValue(*aCurve, aWeights, theCache, theParameter, theDimension);
   }
   else
   {
@@ -1089,12 +1159,9 @@ bool BSplineResidual::Value(double theParameter, gp_Vec& theResidual) const
   if (myPlaneCoS != nullptr)
   {
     const CompensatedPoint aCurve =
-      planeCurveValue(*myPlaneCurve, myCaches->Curve, myCaches->CurveSpans, theParameter, 3);
-    const CompensatedPoint aUV       = planeCurveValue(*myPlaneCoS->GetCurve(),
-                                                 myCaches->PCurve,
-                                                 myCaches->PCurveSpans,
-                                                 theParameter,
-                                                 2);
+      planeCurveValue(*myPlaneCurve, myCaches->Curve, theParameter, 3);
+    const CompensatedPoint aUV =
+      planeCurveValue(*myPlaneCoS->GetCurve(), myCaches->PCurve, theParameter, 2);
     const gp_Pln           aPlane    = myPlaneCoS->GetSurface()->Plane();
     const gp_Ax3&          aPosition = aPlane.Position();
     for (int anAxis = 1; anAxis <= 3; ++anAxis)
@@ -1128,13 +1195,9 @@ bool BSplineResidual::Value(double theParameter, gp_Vec& theResidual) const
     const NCollection_Array1<double>* aCurveWeights  = myCurve->Weights();
     const NCollection_Array1<double>* aPCurveWeights = myPCurve->Weights();
     const CompensatedPoint            aCurvePoint =
-      curveValue(*myCurve, aCurveWeights, myCaches->Curve, myCaches->CurveSpans, theParameter, 3);
-    const CompensatedPoint            aUV = curveValue(*myPCurve,
-                                            aPCurveWeights,
-                                            myCaches->PCurve,
-                                            myCaches->PCurveSpans,
-                                            theParameter,
-                                            2);
+      curveValue(*myCurve, aCurveWeights, myCaches->Curve, theParameter, 3);
+    const CompensatedPoint aUV =
+      curveValue(*myPCurve, aPCurveWeights, myCaches->PCurve, theParameter, 2);
     const CompensatedReal             aU  = aPCurveWeights == nullptr ? aUV[0] : aUV[0] / aUV[3];
     const CompensatedReal             aV  = aPCurveWeights == nullptr ? aUV[1] : aUV[1] / aUV[3];
     const NCollection_Array2<double>* aSurfaceWeights   = mySurface->Weights();
@@ -1150,16 +1213,22 @@ bool BSplineResidual::Value(double theParameter, gp_Vec& theResidual) const
         && aRoundedU >= mySurfaceBounds[0].first && aRoundedU <= mySurfaceBounds[0].second
         && aRoundedV >= mySurfaceBounds[1].first && aRoundedV <= mySurfaceBounds[1].second)
     {
-      const size_t aUSpan = findSpan(aUDegree, aUKnots, mySurface->NbUPoles(), aU);
-      const size_t aVSpan = findSpan(aVDegree, aVKnots, mySurface->NbVPoles(), aV);
-      const size_t aPatch =
-        (aUSpan - aUDegree) * mySurface->Poles().NbColumns() + aVSpan - aVDegree;
-      aSurfaceCache = myCaches->SurfaceSpans.Seek(aPatch);
-      if (aSurfaceCache == nullptr)
+      aSurfaceCache = myCaches->ActiveSurface;
+      if (aSurfaceCache == nullptr || aU < aSurfaceCache->First[0] || !(aU < aSurfaceCache->Last[0])
+          || aV < aSurfaceCache->First[1] || !(aV < aSurfaceCache->Last[1]))
       {
-        PolynomialCache aNewCache;
-        initSurfaceCache(aNewCache, aUSpan, aVSpan);
-        aSurfaceCache = &myCaches->SurfaceSpans.TryBound(aPatch, std::move(aNewCache));
+        const size_t aUSpan = findSpan(aUDegree, aUKnots, mySurface->NbUPoles(), aU);
+        const size_t aVSpan = findSpan(aVDegree, aVKnots, mySurface->NbVPoles(), aV);
+        const size_t aPatch =
+          (aUSpan - aUDegree) * mySurface->Poles().NbColumns() + aVSpan - aVDegree;
+        aSurfaceCache = myCaches->SurfaceSpans.Seek(aPatch);
+        if (aSurfaceCache == nullptr)
+        {
+          PolynomialCache aNewCache;
+          initSurfaceCache(aNewCache, aUSpan, aVSpan);
+          aSurfaceCache = &myCaches->SurfaceSpans.TryBound(aPatch, std::move(aNewCache));
+        }
+        myCaches->ActiveSurface = aSurfaceCache->Coefficients.IsEmpty() ? nullptr : aSurfaceCache;
       }
     }
     if (aSurfaceCache != nullptr && !aSurfaceCache->Coefficients.IsEmpty())
@@ -1805,6 +1874,10 @@ void FillSubIntervals(const occ::handle<Adaptor3d_Curve>&          theCurve3d,
     const int  aUDegree = aSurface.UDegree(), aVDegree = aSurface.VDegree();
     int        aDegree         = aUDegree + aVDegree;
     const auto aComposedDegree = [&](const auto& thePCurve) {
+      if (thePCurve->HasEvalRepresentation())
+      {
+        return thePCurve->Degree() * (aUDegree + aVDegree);
+      }
       const NCollection_Array1<gp_Pnt2d>& aPoles = thePCurve->Poles();
       return thePCurve->Degree()
              * ((isConstantCoordinate(aPoles, 1) ? 0 : aUDegree)

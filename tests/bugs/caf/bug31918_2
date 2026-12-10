@@ -49,23 +49,27 @@ puts "Save time $save_time mcs"
 
 Close D0
 
-set whole_time [lindex [time {
-  Open ${docname} D1
-  Close D1
-} 20] 0]
+# Compare the four reads of the same file under the same cache and system load.
+# Rotate the first read so each mode occupies each position equally often.
+set readModes {{} {-read0:1 -read0:3} {-read0:2} {-skipTNaming_NamedShape}}
+set readTimes {0 0 0 0}
+set repetitions 20
+for {set run 0} {$run < $repetitions} {incr run} {
+  for {set pos 0} {$pos < 4} {incr pos} {
+    set mode [expr {($run + $pos) % 4}]
+    set options [lindex $readModes $mode]
+    set elapsed [lindex [time {
+      Open ${docname} D1 {*}$options
+      Close D1
+    }] 0]
+    lset readTimes $mode [expr {[lindex $readTimes $mode] + double($elapsed) / $repetitions}]
+  }
+}
+lassign $readTimes whole_time half_time1 half_time2 no_shapes_time
 puts "Whole document open time $whole_time mcs"
-
-set half_time1 [lindex [time {
-  Open ${docname} D2 -read0:1 -read0:3
-  Close D2
-} 20] 0]
 puts "First half of document open time $half_time1 mcs"
-
-set half_time2 [lindex [time {
-  Open ${docname} D3 -read0:2
-  Close D3
-} 20] 0]
 puts "Second half of document open time $half_time2 mcs"
+puts "Document without shapes open time $no_shapes_time mcs"
 
 # Check that opening of two halves of the document separately is not too much slower than opening of the whole
 if { [expr ($half_time1 + $half_time2) * 0.9] > $whole_time } {
@@ -88,12 +92,6 @@ for {set n 1} {$n < 16} {incr n} {
   checkshape s
 }
 Close D4
-
-set no_shapes_time [lindex [time {
-  Open ${docname} D5 -skipTNaming_NamedShape
-  Close D5
-} 20] 0]
-puts "Document without shapes open time $no_shapes_time mcs"
 
 # Check that open of the document without shapes is much faster than open of the whole
 if { [expr $no_shapes_time * 20] > $whole_time } {

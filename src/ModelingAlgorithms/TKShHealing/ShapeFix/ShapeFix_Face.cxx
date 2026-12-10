@@ -731,7 +731,8 @@ bool ShapeFix_Face::Perform(const Message_ProgressRange& theProgress)
     }
 
     // split face
-    if (NeedFix(myFixSplitFaceMode) && NeedSplit && MapWires.Extent() > 1)
+    if (NeedFix(myFixSplitFaceMode) && NeedSplit && !Status(ShapeExtend_FAIL2)
+        && MapWires.Extent() > 1)
     {
       if (FixSplitFace(MapWires))
       {
@@ -1337,7 +1338,7 @@ bool ShapeFix_Face::FixOrientation(
     {
       TopoDS_Shape    aShape = ws.Value(i);
       TopoDS_Wire     aWire  = TopoDS::Wire(aShape);
-      Bnd_Box2d       aBox;
+      Bnd_Box2d&      aBox = aWireBoxes.ChangeValue(i);
       double          cf, cl;
       TopoDS_Iterator ew(aWire);
       for (; ew.More(); ew.Next())
@@ -1346,7 +1347,10 @@ bool ShapeFix_Face::FixOrientation(
         occ::handle<Geom2d_Curve> cw = BRep_Tool::CurveOnSurface(ed, myFace, cf, cl);
         if (cw.IsNull())
         {
-          continue;
+          // A void box keeps this wire out of the UV classification.
+          myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL2);
+          aBox.SetVoid();
+          break;
         }
         Geom2dAdaptor_Curve gac;
         double              aFirst = cw->FirstParameter();
@@ -1361,6 +1365,11 @@ bool ShapeFix_Face::FixOrientation(
           gac.Load(cw, cf, cl);
         }
         BndLib_Add2dCurve::Add(gac, ::Precision::Confusion(), aBox);
+      }
+
+      if (aBox.IsVoid())
+      {
+        continue;
       }
 
       double aXMin, aXMax, aYMin, aYMax;
@@ -1384,14 +1393,17 @@ bool ShapeFix_Face::FixOrientation(
         }
         aBox.Update(aXMin + xShift, aYMin + yShift, aXMax + xShift, aYMax + yShift);
       }
-      aWireBoxes.ChangeValue(i) = aBox;
     }
 
     for (i = 1; i <= nb; i++)
     {
+      const Bnd_Box2d& aBox1 = aWireBoxes.Value(i);
+      if (aBox1.IsVoid())
+      {
+        continue;
+      }
       TopoDS_Shape asw   = ws.Value(i);
       TopoDS_Wire  aw    = TopoDS::Wire(asw);
-      Bnd_Box2d    aBox1 = aWireBoxes.Value(i);
       TopoDS_Shape dummy = myFace.EmptyCopied();
       TopoDS_Face  af    = TopoDS::Face(dummy);
       af.Orientation(TopAbs_FORWARD);
@@ -1400,7 +1412,6 @@ bool ShapeFix_Face::FixOrientation(
       // tolerance is too big. It is seems that to identify placement of 2d point
       // it is enough Precision::PConfusion(), cause wea re know that 2d point in TopAbs_ON
       // BRepTopAdaptor_FClass2d clas (af,toluv);
-      bool                           CheckShift = true;
       BRepTopAdaptor_FClass2d        clas(af, ::Precision::PConfusion());
       TopAbs_State                   sta    = TopAbs_OUT;
       TopAbs_State                   staout = clas.PerformInfinitePoint();
@@ -1408,17 +1419,10 @@ bool ShapeFix_Face::FixOrientation(
       int                            aWireIt = 0;
       for (int j = 1; j <= nbAll; j++)
       {
-        aWireIt++;
-        // if(i==j) continue;
-        TopoDS_Shape aSh2 = allSubShapes.Value(j);
-        if (aw == aSh2)
-        {
-          continue;
-        }
-        TopAbs_State stb = TopAbs_UNKNOWN;
+        const TopoDS_Shape& aSh2 = allSubShapes.Value(j);
+        TopAbs_State        stb  = TopAbs_UNKNOWN;
         if (aSh2.ShapeType() == TopAbs_VERTEX)
         {
-          aWireIt--;
           gp_Pnt   aP  = BRep_Tool::Pnt(TopoDS::Vertex(aSh2));
           gp_Pnt2d p2d = mySurf->ValueOfUV(aP, Precision::Confusion());
           stb          = clas.Perform(p2d, false);
@@ -1439,15 +1443,15 @@ bool ShapeFix_Face::FixOrientation(
         }
         else if (aSh2.ShapeType() == TopAbs_WIRE)
         {
-          CheckShift     = true;
-          TopoDS_Wire bw = TopoDS::Wire(aSh2);
-          // int numin =0;
-          Bnd_Box2d aBox2 = aWireBoxes.Value(aWireIt);
-          if (aBox2.IsOut(aBox1))
+          // Only bounding wires have boxes; INTERNAL and EXTERNAL wires are always classified.
+          if ((aSh2.Orientation() == TopAbs_FORWARD || aSh2.Orientation() == TopAbs_REVERSED)
+              && (aWireBoxes.Value(++aWireIt).IsOut(aBox1) || aw == aSh2))
           {
             continue;
           }
 
+          bool            toCheckShift = true;
+          TopoDS_Wire     bw           = TopoDS::Wire(aSh2);
           TopoDS_Iterator ew(bw);
           for (; ew.More(); ew.Next())
           {
@@ -1480,9 +1484,9 @@ bool ShapeFix_Face::FixOrientation(
 
             bool     found = false;
             gp_Pnt2d unp1;
-            if (stb == staout && CheckShift)
+            if (stb == staout && toCheckShift)
             {
-              CheckShift = false;
+              toCheckShift = false;
               if (uclosed)
               {
                 unp1.SetCoord(unp.X() + uRange, unp.Y());
@@ -1588,6 +1592,10 @@ bool ShapeFix_Face::FixOrientation(
 
     for (i = 1; i <= nb; i++)
     {
+      if (aWireBoxes.Value(i).IsVoid())
+      {
+        continue;
+      }
       TopoDS_Wire aw   = TopoDS::Wire(ws.Value(i));
       int         tmpi = SI.Find(aw);
       if (tmpi > 1)
@@ -2947,13 +2955,13 @@ bool ShapeFix_Face::FixSplitFace(
   for (TopoDS_Iterator iter(S, false); iter.More(); iter.Next())
   {
     const TopoDS_Shape& aShape = iter.Value();
-    if (aShape.ShapeType() != TopAbs_WIRE
-        || (aShape.Orientation() != TopAbs_FORWARD && aShape.Orientation() != TopAbs_REVERSED))
+    if (aShape.ShapeType() != TopAbs_WIRE)
     {
       continue;
     }
-    TopoDS_Wire wire = TopoDS::Wire(aShape);
+    // INTERNAL and EXTERNAL wires are counted too; they are kept only through MapWires lists.
     NbWires++;
+    TopoDS_Wire wire = TopoDS::Wire(aShape);
     if (MapWires.IsBound(wire))
     {
       // if wire not closed --> stop split and return false

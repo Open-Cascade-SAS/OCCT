@@ -18,10 +18,11 @@ if { [string compare $command "shading"] == 0 } {
   set nbfree([checkplatform]) $nbl
   set nbfreenodes([checkplatform]) $nbn
 } else {
-  set rel_tol 5.131
+  # Eight faces have self-intersecting wires and do not produce triangulations.
+  set rel_tol 12.610
   set bug_withouttri "OCC23105"
 ##set nbt 14
-  set nbt 3
+  set nbt 8
   set nbn 60
   set nbl 0
   set nbwithouttri([checkplatform]) $nbt

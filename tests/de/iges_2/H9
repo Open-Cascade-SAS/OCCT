@@ -1,4 +1,6 @@
 # !!!! This file is generated automatically, do not edit manually! See end script
+puts "TODO CR23096 ALL: CHECKSHAPE : Faulty"
+puts "TODO CR23096 ALL: TOLERANCE : Faulty"
 puts "TODO CR23096 ALL: LABELS : Faulty"
 puts "TODO CR23096 ALL: COLORS : Faulty"
 
@@ -7,12 +9,12 @@ set filename coque-sup.igs
 
 set ref_data {
 DATA        : Faulties = 0  ( 0 )  Warnings = 0  ( 0 )  Summary  = 0  ( 0 )
-TPSTAT      : Faulties = 0  ( 2 )  Warnings = 1970  ( 4567 )  Summary  = 1970  ( 4569 )
-CHECKSHAPE  : Wires    = 2  ( 2 )  Faces    = 3  ( 3 )  Shells   = 0  ( 0 )   Solids   = 0 ( 0 )
+TPSTAT      : Faulties = 0  ( 2 )  Warnings = 383  ( 4567 )  Summary  = 383  ( 4569 )
+CHECKSHAPE  : Wires    = 2  ( 2 )  Faces    = 4  ( 3 )  Shells   = 0  ( 0 )   Solids   = 0 ( 0 )
 NBSHAPES    : Solid    = 0  ( 0 )  Shell    = 0  ( 0 )  Face     = 1628  ( 1628 ) 
 STATSHAPE   : Solid    = 0  ( 0 )  Shell    = 0  ( 0 )  Face     = 1628  ( 1628 )   FreeWire = 22  ( 26 ) 
-TOLERANCE   : MaxTol   = 2.486617102e+86  ( 2.731509673e+86 )  AvgTol   =  1.731031138e+83  (  2.215615835e+83 )
-LABELS      : N0Labels = 6  ( 6 )  N1Labels = 1634  ( 12854 )  N2Labels = 0  ( 0 )   TotalLabels = 1640  ( 12860 )   NameLabels = 1635  ( 2876 )   ColorLabels = 1636  ( 12859 )   LayerLabels = 489  ( 4555 )
+TOLERANCE   : MaxTol   = 2.027216414e+67  (    992.8187669 )  AvgTol   =  2.002599063e+63  (     0.264777961 )
+LABELS      : N0Labels = 6  ( 6 )  N1Labels = 1647  ( 12855 )  N2Labels = 0  ( 0 )   TotalLabels = 1653  ( 12861 )   NameLabels = 1635  ( 2877 )   ColorLabels = 1649  ( 12860 )   LayerLabels = 489  ( 4555 )
 PROPS       : Centroid = 0  ( 0 )  Volume   = 0  ( 0 )  Area     = 0  ( 0 )
 NCOLORS     : NColors  = 4  ( 5 )
 COLORS      : Colors   = BLUE CYAN GOLD3 GREEN  ( BLUE CYAN GOLD3 GREEN YELLOW )

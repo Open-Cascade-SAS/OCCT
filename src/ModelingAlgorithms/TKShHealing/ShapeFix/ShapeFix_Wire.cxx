@@ -54,12 +54,16 @@
 //  PTV 26.06.2002  Remove regressions after fix OCC450
 
 #include <ShapeFix_Wire.hxx>
+#include <algorithm>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRep_CurveRepresentation.hxx>
 
 #include <BRep_Builder.hxx>
 #include <BRep_GCurve.hxx>
 #include <BRep_TEdge.hxx>
 #include <BRep_Tool.hxx>
-#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepLib_ValidateEdge.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepTools.hxx>
 #include <Geom2d_Curve.hxx>
@@ -76,6 +80,9 @@
 #include <Geom_SurfaceOfRevolution.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <GeomAdaptor_Curve.hxx>
+#include <GeomAdaptor_Surface.hxx>
+#include <Adaptor3d_CurveOnSurface.hxx>
+#include <GeomLib.hxx>
 #include <GeomAPI.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <GeomConvert_CompCurveToBSplineCurve.hxx>
@@ -672,14 +679,8 @@ bool ShapeFix_Wire::FixEdgeCurves()
       {
         myStatusEdgeCurves |= ShapeExtend::EncodeStatus(ShapeExtend_DONE3);
       }
-      if (myFixEdge->Status(ShapeExtend_FAIL))
-      {
-        myStatusEdgeCurves |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL3);
-      }
-
-      // if ( !sbwd->IsSeam(i) && myFixEdge->Status ( ShapeExtend_DONE2 )
-      //      && BRep_Tool::SameParameter(sbwd->Edge(i)) ) {
-      if (!sbwd->IsSeam(i) && myFixEdge->Status(ShapeExtend_DONE2))
+      if (!sbwd->IsSeam(i)
+          && (myFixEdge->Status(ShapeExtend_DONE2) || myFixEdge->Status(ShapeExtend_FAIL3)))
       {
         // abv 24 Feb 00: trj3_s1-ac-214.stp #1631 etc.: try to split the edge in singularity
         if (!Context().IsNull())
@@ -728,9 +729,6 @@ bool ShapeFix_Wire::FixEdgeCurves()
           }
           if (seq.Length() > 0)
           { // supposed that edge is SP
-#ifdef OCCT_DEBUG
-            std::cout << "Edge going over singularity detected; split" << std::endl;
-#endif
             bool isFwd = (E.Orientation() == TopAbs_FORWARD);
             E.Orientation(TopAbs_FORWARD);
 
@@ -831,7 +829,14 @@ bool ShapeFix_Wire::FixEdgeCurves()
           }
         }
 
-        overdegen = i;
+        if (myFixEdge->Status(ShapeExtend_DONE2))
+        {
+          overdegen = i;
+        }
+      }
+      if (myFixEdge->Status(ShapeExtend_FAIL))
+      {
+        myStatusEdgeCurves |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL3);
       }
     }
 
@@ -865,9 +870,6 @@ bool ShapeFix_Wire::FixEdgeCurves()
                                 myAnalyzer->Surface(),
                                 Precision());
       }
-#ifdef OCCT_DEBUG
-      std::cout << "Edge going over singularity detected; pcurve adjusted" << std::endl;
-#endif
     }
   }
 
@@ -1709,10 +1711,6 @@ bool ShapeFix_Wire::FixShifted()
       vclosed      = true;
       VRange       = aBaseCrv->Period();
       IsVCrvClosed = true;
-#ifdef OCCT_DEBUG
-      std::cout << "Warning: ShapeFix_Wire::FixShifted set vclosed True for Surface of Revolution"
-                << std::endl;
-#endif
     }
   }
   // PTV 26.06.2002 end
@@ -1968,9 +1966,6 @@ bool ShapeFix_Wire::FixShifted()
               UpdateEdgeUVPoints(edge, Face());
             }
             myLastFixStatus |= ShapeExtend::EncodeStatus(ShapeExtend_DONE1);
-#ifdef OCCT_DEBUG
-            std::cout << "Info: ShapeFix_Wire::FixShifted(): bi - meridian case fixed" << std::endl;
-#endif
             continue;
           }
           // degn2 = n2; pdeg = p; // ie_exhaust-A.stp #37520
@@ -2069,7 +2064,38 @@ bool ShapeFix_Wire::FixShifted()
 
   double umin, vmin, umax, vmax;
   box.Get(umin, vmin, umax, vmax);
-  if (std::abs(umin + umax - SUF - SUL) < URange && std::abs(vmin + vmax - SVF - SVL) < VRange
+  // Use the outer boundary to place all wires in the same surface period.
+  if (surf->Surface()->IsUPeriodic() || surf->Surface()->IsVPeriodic())
+  {
+    TopExp_Explorer aWireExp(Face(), TopAbs_WIRE);
+    if (aWireExp.More())
+    {
+      aWireExp.Next();
+    }
+    const TopoDS_Wire anOuterWire =
+      aWireExp.More() ? ShapeAnalysis::OuterWire(Face()) : TopoDS_Wire();
+    Bnd_Box2d anOuterBox;
+    if (!anOuterWire.IsNull())
+    {
+      BRepTools::AddUVBounds(Face(), anOuterWire, anOuterBox);
+    }
+    if (!anOuterBox.IsVoid())
+    {
+      const auto [aUMin, aUMax, aVMin, aVMax] = anOuterBox.Get();
+      // A boundary spanning a full period does not locate a hole along that axis.
+      if (surf->Surface()->IsUPeriodic() && aUMax - aUMin < URange - Precision::PConfusion())
+      {
+        const double aMid = 0.5 * (aUMin + aUMax);
+        SUMid             = aMid + ShapeAnalysis::AdjustByPeriod(aMid, SUMid, URange);
+      }
+      if (surf->Surface()->IsVPeriodic() && aVMax - aVMin < VRange - Precision::PConfusion())
+      {
+        const double aMid = 0.5 * (aVMin + aVMax);
+        SVMid             = aMid + ShapeAnalysis::AdjustByPeriod(aMid, SVMid, VRange);
+      }
+    }
+  }
+  if (std::abs(umin + umax - 2.0 * SUMid) < URange && std::abs(vmin + vmax - 2.0 * SVMid) < VRange
       && !LastFixStatus(ShapeExtend_DONE))
   {
     return false;
@@ -2212,80 +2238,60 @@ bool ShapeFix_Wire::FixDegenerated(const int num)
   return true;
 }
 
-//=======================================================================
-// function : FixSelfIntersectingEdge
-// purpose  : Tests edge for self-intersection and updates tolerance of vertex
-//           if intersection is found
-//           Returns True if tolerance was increased
-//=======================================================================
-
-// Create edge on basis of E with new pcurve and call FixSP
-// Return resulting tolerance and modified pcurve
-static bool TryNewPCurve(const TopoDS_Edge&         E,
-                         const TopoDS_Face&         face,
-                         occ::handle<Geom2d_Curve>& c2d,
-                         double&                    first,
-                         double&                    last,
-                         double&                    tol)
+namespace
 {
-  double                  f, l;
-  occ::handle<Geom_Curve> crv = BRep_Tool::Curve(E, f, l);
-  if (crv.IsNull())
+//==================================================================================================
+
+bool TryNewPCurve(const occ::handle<Adaptor3d_Curve>& theReference,
+                  const TopoDS_Face&                  theFace,
+                  occ::handle<Geom2d_Curve>&          thePCurve,
+                  double&                             theFirst,
+                  double&                             theLast,
+                  double&                             theTolerance)
+{
+  // Compare the candidate and the 3D curve at the same parameter.
+  const double aFirst = theReference->FirstParameter();
+  const double aLast  = theReference->LastParameter();
+  if (!(aFirst < aLast))
   {
     return false;
   }
-
-  // make temp edge and compute tolerance
-  BRepBuilderAPI_MakeEdge mkedge(crv, f, l);
-
-  ShapeBuild_Edge SBE;          // skl 17.07.2001
-  SBE.SetRange3d(mkedge, f, l); // skl 17.07.2001
-
-  if (!mkedge.IsDone())
+  occ::handle<Geom2d_Curve> aPCurve;
+  GeomLib::SameRange(Precision::PConfusion(), thePCurve, theFirst, theLast, aFirst, aLast, aPCurve);
+  if (aPCurve.IsNull())
   {
     return false;
   }
-
-  TopoDS_Edge  edge = mkedge;
-  BRep_Builder B;
-  B.UpdateEdge(edge, c2d, face, 0.);
-  B.Range(edge, face, first, last);
-  B.SameRange(edge, false);
-  // no call to BRepLib:  B.SameParameter ( edge, false );
-
-  occ::handle<ShapeFix_Edge> sfe = new ShapeFix_Edge;
-  sfe->FixSameParameter(edge, face);
-  c2d = BRep_Tool::CurveOnSurface(edge, face, first, last);
-  tol = BRep_Tool::Tolerance(edge);
+  const occ::handle<Adaptor3d_CurveOnSurface> aCurveOnSurface =
+    new Adaptor3d_CurveOnSurface(new Geom2dAdaptor_Curve(aPCurve, aFirst, aLast),
+                                 new BRepAdaptor_Surface(theFace, false));
+  BRepLib_ValidateEdge aCheck(theReference, aCurveOnSurface, true);
+  aCheck.SetExactMethod(true);
+  aCheck.Process();
+  if (!aCheck.IsDone())
+  {
+    return false;
+  }
+  theTolerance = std::max(Precision::Confusion(), aCheck.GetMaxDistance());
+  thePCurve    = aPCurve;
+  theFirst     = aFirst;
+  theLast      = aLast;
   return true;
 }
 
-//: k3 abv 24 Dec 98: BUC50070 #26682 and #30087:
-// Try to cut out the loop on the pcurve and make new pcurve by concatenating
-// the parts.
-// If result is not SameParameter with prec, does nothing and returns False
-// Warning: resulting pcurve will be C0
+//==================================================================================================
 
-//=================================================================================================
-
-static int howMuchPCurves(const TopoDS_Edge& E)
+bool hasPCurveOnOtherSurface(const TopoDS_Edge& theEdge, const TopoDS_Face& theFace)
 {
-  int                                                               count = 0;
-  NCollection_List<occ::handle<BRep_CurveRepresentation>>::Iterator itcr(
-    (*((occ::handle<BRep_TEdge>*)&E.TShape()))->ChangeCurves());
-
-  while (itcr.More())
-  {
-    const occ::handle<BRep_CurveRepresentation>& cr = itcr.Value();
-    if (cr->IsCurveOnSurface())
-    {
-      count++;
-    }
-    itcr.Next();
-  }
-
-  return count;
+  TopLoc_Location                  aLocation;
+  const occ::handle<Geom_Surface>& aSurface = BRep_Tool::Surface(theFace, aLocation);
+  aLocation                                 = aLocation.Predivided(theEdge.Location());
+  const BRep_TEdge& anEdge                  = static_cast<const BRep_TEdge&>(*theEdge.TShape());
+  return std::any_of(anEdge.Curves().begin(), anEdge.Curves().end(), [&](const auto& theRep) {
+    return theRep->IsCurveOnSurface() && !theRep->IsCurveOnSurface(aSurface, aLocation);
+  });
 }
+} // namespace
 
 //=================================================================================================
 
@@ -2322,16 +2328,10 @@ static bool RemoveLoop(TopoDS_Edge&                      E,
     return false;
   }
 
-#ifdef OCCT_DEBUG
-  std::cout << "Cut Loop: params (" << t1 << ", " << t2;
-#endif
   GeomAdaptor_Curve GAC(crv, f, l);
   double            dt = tolfact * GAC.Resolution(prec);
   t1 -= dt; // 1e-3;//::Precision::PConfusion();
   t2 += dt; // 1e-3;//::Precision::PConfusion();
-#ifdef OCCT_DEBUG
-  std::cout << ") -> (" << t1 << ", " << t2 << ")" << std::endl;
-#endif
 
   if (t1 <= a || t2 >= b)
   { // should not be so, but to be sure ..
@@ -2396,47 +2396,35 @@ static bool RemoveLoop(TopoDS_Edge&                      E,
     return false;
   }
 
-  // make temp edge and compute tolerance
   BRep_Builder B;
 
   if (!RemoveLoop3d)
   { // old variant (not remove loop 3d)
     double newtol = 0;
-    // OCC901
-    int nbC2d = howMuchPCurves(E);
-    if (nbC2d <= 1 && !aPlaneSurf.IsNull())
-    {
-      B.UpdateEdge(E, bs, face, 0);
-    }
-    else if (!TryNewPCurve(E, face, bs, a, b, newtol))
+    // Other pcurves still refer to the current 3D curve.
+    if ((aPlaneSurf.IsNull() || hasPCurveOnOtherSurface(E, face))
+        && !TryNewPCurve(new BRepAdaptor_Curve(E), face, bs, a, b, newtol))
     {
       return false;
     }
 
-    double tol = BRep_Tool::Tolerance(E);
-#ifdef OCCT_DEBUG
-    std::cout << "Cut Loop: tol orig " << tol << ", prec " << prec << ", new tol " << newtol
-              << std::endl;
-#endif
+    const double tol = BRep_Tool::Tolerance(E);
     if (newtol > std::max(prec, tol))
     {
       return false;
     }
-    //: s2  bs = BRep_Tool::CurveOnSurface ( edge, face, a, b );
-    if (std::abs(a - f) > ::Precision::PConfusion() || // smth strange, cancel
-        std::abs(b - l) > ::Precision::PConfusion())
+    if (std::abs(a - f) > Precision::PConfusion() || std::abs(b - l) > Precision::PConfusion())
     {
       return false;
     }
-    // PTV OCC884
     if (!aPlaneSurf.IsNull())
     {
-      B.UpdateEdge(E, aNew3dCrv, std::max(newtol, tol));
-      // OCC901
-      if (!TryNewPCurve(E, face, bs, a, b, newtol))
+      const double aCurveTolerance = std::max(newtol, tol);
+      if (!TryNewPCurve(new GeomAdaptor_Curve(aNew3dCrv, f, l), face, bs, a, b, newtol))
       {
         return false;
       }
+      B.UpdateEdge(E, aNew3dCrv, aCurveTolerance);
     }
     B.UpdateEdge(E, bs, face, newtol);
     B.UpdateVertex(sae.FirstVertex(E), newtol);
@@ -3553,72 +3541,65 @@ static bool TryBendingPCurve(const TopoDS_Edge&         E,
     return false;
   }
 
+  try
   {
-    try
+    OCC_CATCH_SIGNALS
+    const occ::handle<BRepAdaptor_Curve> aReference = new BRepAdaptor_Curve(E);
+    if (!aReference->Is3DCurve())
     {
-      OCC_CATCH_SIGNALS
-      occ::handle<Geom2d_BSplineCurve> bs;
-      if (c2d->IsKind(STANDARD_TYPE(Geom2d_BSplineCurve)))
-      {
-        bs = occ::down_cast<Geom2d_BSplineCurve>(c2d->Copy());
-      }
-      else // if ( c2d->IsKind(STANDARD_TYPE(Geom2d_Line)) )
-      {
-        occ::handle<Geom2d_TrimmedCurve> trim = new Geom2d_TrimmedCurve(c2d, first, last);
-        bs                                    = Geom2dConvert::CurveToBSplineCurve(trim);
-      }
-      if (bs.IsNull())
-      {
-        return false;
-      }
-
-      double par = (end ? last : first);
-      if (fabs(bs->FirstParameter() - par) < ::Precision::PConfusion()
-          && bs->Multiplicity(1) > bs->Degree())
-      {
-        bs->SetPole(1, p2d);
-      }
-      else if (fabs(bs->LastParameter() - par) < ::Precision::PConfusion()
-               && bs->Multiplicity(bs->NbKnots()) > bs->Degree())
-      {
-        bs->SetPole(bs->NbPoles(), p2d);
-      }
-      else
-      {
-        bs->Segment(first, last);
-        if (fabs(bs->FirstParameter() - par) < ::Precision::PConfusion()
-            && bs->Multiplicity(1) > bs->Degree())
-        {
-          bs->SetPole(1, p2d);
-        }
-        else if (fabs(bs->LastParameter() - par) < ::Precision::PConfusion()
-                 && bs->Multiplicity(bs->NbKnots()) > bs->Degree())
-        {
-          bs->SetPole(bs->NbPoles(), p2d);
-        }
-        else
-        {
-          return false;
-        }
-      }
-      c2d = bs;
-
-      if (!TryNewPCurve(E, face, c2d, first, last, tol))
-      {
-        return false;
-      }
-    }
-    catch (Standard_Failure const&)
-    {
-#ifdef OCCT_DEBUG
-      std::cout << "Warning: ShapeFix_Wire::FixLacking: Exception in Geom2d_BSplineCurve::Segment()"
-                << std::endl;
-#endif
       return false;
     }
+    occ::handle<Geom2d_BSplineCurve> aSpline;
+    if (c2d->IsKind(STANDARD_TYPE(Geom2d_BSplineCurve)))
+    {
+      aSpline = occ::down_cast<Geom2d_BSplineCurve>(c2d->Copy());
+    }
+    else
+    {
+      aSpline = Geom2dConvert::CurveToBSplineCurve(new Geom2d_TrimmedCurve(c2d, first, last));
+    }
+    if (aSpline.IsNull())
+    {
+      return false;
+    }
+    // Only a clamped end pole controls the position at the joining parameter.
+    const double aParameter = end ? last : first;
+    const auto   endPole    = [&]() {
+      if (std::abs(aSpline->FirstParameter() - aParameter) < Precision::PConfusion()
+          && aSpline->Multiplicity(1) > aSpline->Degree())
+      {
+        return 1;
+      }
+      if (std::abs(aSpline->LastParameter() - aParameter) < Precision::PConfusion()
+          && aSpline->Multiplicity(aSpline->NbKnots()) > aSpline->Degree())
+      {
+        return aSpline->NbPoles();
+      }
+      return 0;
+    };
+    int aPole = endPole();
+    if (aPole == 0)
+    {
+      aSpline->Segment(first, last);
+      aPole = endPole();
+      if (aPole == 0)
+      {
+        return false;
+      }
+    }
+    aSpline->SetPole(aPole, p2d);
+    occ::handle<Geom2d_Curve> aCandidate = aSpline;
+    if (!TryNewPCurve(aReference, face, aCandidate, first, last, tol))
+    {
+      return false;
+    }
+    c2d = aCandidate;
+    return true;
   }
-
-  return true;
+  catch (const Standard_Failure&)
+  {
+    return false;
+  }
 }
 
 //=================================================================================================
@@ -3675,46 +3656,20 @@ bool ShapeFix_Wire::FixLacking(const int num, const bool force)
   double                    bendf1 = 0., bendl1 = 0., bendf2 = 0., bendl2 = 0.;
   if (myGeomMode && !BRep_Tool::IsClosed(E1, face) && !BRep_Tool::IsClosed(E2, face))
   {
-    gp_Pnt2d p2d = 0.5 * (p2d1.XY() + p2d2.XY());
-    bool     ok1 = TryBendingPCurve(E1,
-                                face,
-                                p2d,
-                                E1.Orientation() == TopAbs_FORWARD,
-                                bendc1,
-                                bendf1,
-                                bendl1,
-                                bendtol1);
-    bool     ok2 = TryBendingPCurve(E2,
-                                face,
-                                p2d,
-                                E2.Orientation() == TopAbs_REVERSED,
-                                bendc2,
-                                bendf2,
-                                bendl2,
-                                bendtol2);
+    const bool     toBendEnd1 = E1.Orientation() == TopAbs_FORWARD;
+    const bool     toBendEnd2 = E2.Orientation() == TopAbs_REVERSED;
+    const gp_Pnt2d p2d        = 0.5 * (p2d1.XY() + p2d2.XY());
+    bool ok1 = TryBendingPCurve(E1, face, p2d, toBendEnd1, bendc1, bendf1, bendl1, bendtol1);
+    bool ok2 = TryBendingPCurve(E2, face, p2d, toBendEnd2, bendc2, bendf2, bendl2, bendtol2);
     if (ok1 && !ok2)
     {
       bendtol2 = BRep_Tool::Tolerance(E2);
-      ok1      = TryBendingPCurve(E1,
-                             face,
-                             p2d2,
-                             E1.Orientation() == TopAbs_FORWARD,
-                             bendc1,
-                             bendf1,
-                             bendl1,
-                             bendtol1);
+      ok1      = TryBendingPCurve(E1, face, p2d2, toBendEnd1, bendc1, bendf1, bendl1, bendtol1);
     }
     else if (!ok1 && ok2)
     {
       bendtol1 = BRep_Tool::Tolerance(E1);
-      ok2      = TryBendingPCurve(E2,
-                             face,
-                             p2d1,
-                             E2.Orientation() == TopAbs_FORWARD,
-                             bendc2,
-                             bendf2,
-                             bendl2,
-                             bendtol2);
+      ok2      = TryBendingPCurve(E2, face, p2d1, toBendEnd2, bendc2, bendf2, bendl2, bendtol2);
     }
     if (!ok1 && !ok2)
     {

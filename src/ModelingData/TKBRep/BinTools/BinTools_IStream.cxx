@@ -55,8 +55,8 @@ bool BinTools_IStream::IsReference()
 
 uint64_t BinTools_IStream::ReadReference()
 {
-  uint64_t aDelta      = 0;
-  uint64_t aCurrentPos = uint64_t(myStream->tellg());
+  const uint64_t aTypePosition = myPosition - 1;
+  uint64_t       aDelta        = 0;
   switch (myLastType)
   {
     case BinTools_ObjectType_Reference8:
@@ -100,7 +100,7 @@ uint64_t BinTools_IStream::ReadReference()
     aMsg << "BinTools_IStream::ReadReference: invalid reference " << (char)myLastType << '\n';
     throw Standard_Failure(aMsg.str().c_str());
   }
-  return aCurrentPos - aDelta - 1; // add a type-byte
+  return aTypePosition - aDelta;
 }
 
 //=================================================================================================
