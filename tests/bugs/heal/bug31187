@@ -9,7 +9,7 @@ unifysamedom result a -t 1.e-4 -a 1.e-6
 
 checkshape result
 
-checknbshapes result -solid 1 -shell 1 -face 13 -wire 13 -edge 36 -vertex 25
+checknbshapes result -solid 1 -shell 1 -face 12 -wire 12 -edge 35 -vertex 25
 
 set tolres [checkmaxtol result]
 

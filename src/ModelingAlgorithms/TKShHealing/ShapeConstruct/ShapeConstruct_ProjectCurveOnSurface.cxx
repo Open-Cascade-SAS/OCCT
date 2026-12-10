@@ -23,6 +23,10 @@
 #include <ShapeConstruct_ProjectCurveOnSurface.hxx>
 
 #include <Approx_CurveOnSurface.hxx>
+#include <AdvApprox_ApproxAFunction.hxx>
+#include <Adaptor3d_HSurfaceTool.hxx>
+#include <AdvApprox_EvaluatorFunction.hxx>
+#include <GeomLib_MakeCurvefromApprox.hxx>
 #include <Adaptor3d_Curve.hxx>
 #include <Adaptor3d_CurveOnSurface.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
@@ -64,8 +68,6 @@
 #include <gp_Vec.hxx>
 #include <IntCurve_IntConicConic.hxx>
 #include <IntRes2d_Domain.hxx>
-#include <NCollection_IncAllocator.hxx>
-#include <NCollection_Sequence.hxx>
 #include <NCollection_DynamicArray.hxx>
 #include <NCollection_LinearVector.hxx>
 #include <Precision.hxx>
@@ -585,53 +587,41 @@ bool surfaceBreaks(const GeomAdaptor_Curve&            theCurve,
         }
         else if ((aC1 < aKnot && aKnot < aC2) || (aC2 < aKnot && aKnot < aC1))
         {
-          const double                  aFirst = theParameters.At(anIndex);
-          const double                  aLast  = theParameters.At(anIndex + 1);
-          const occ::handle<Geom_Curve> aJoin =
-            isU ? theAnalysis.UIso(aKnot) : theAnalysis.VIso(aKnot);
-          if (aJoin.IsNull())
-          {
-            return false;
-          }
-          const GeomAdaptor_Curve   aJoinAdaptor(aJoin);
-          const ShapeAnalysis_Curve aJoinAnalysis;
-          const int                 anOtherCoordinate = isU ? 2 : 1;
-          const double              aJoinTolerance =
-            std::min(Precision::PConfusion(), aJoinAdaptor.Resolution(thePrecision));
-          // Follow the projection along the continuity join.
-          auto aFunction = MathUtils::MakeScalar([&](double theParameter, double& theValue) {
+          const double aFirst = theParameters.At(anIndex);
+          const double aLast  = theParameters.At(anIndex + 1);
+          // Locate the crossing on the sampled projection branch. The tangent at
+          // a C0 join can differ on its two sides and can vanish at a surface pole.
+          const auto projectedUV = [&](double theParameter) {
+            if (theParameter == aFirst || theParameter == aLast)
+            {
+              return theParameter == aFirst ? aP1 : aP2;
+            }
             const double   aFraction = (theParameter - aFirst) / (aLast - aFirst);
             const gp_Pnt2d aGuess((1.0 - aFraction) * aP1.X() + aFraction * aP2.X(),
                                   (1.0 - aFraction) * aP1.Y() + aFraction * aP2.Y());
-            const gp_Pnt   aPoint = theCurve.EvalD0(theParameter);
-            gp_Pnt         aProjected;
-            double         aParameterOnJoin;
-            const double   aGap = aJoinAnalysis.NextProject(aGuess.Coord(anOtherCoordinate),
-                                                          aJoinAdaptor,
-                                                          aPoint,
-                                                          aJoinTolerance,
-                                                          aProjected,
-                                                          aParameterOnJoin);
-            if (!Precision::IsFinite(aGap))
-            {
-              return false;
-            }
-            gp_Pnt2d aUV =
-              isU ? gp_Pnt2d(aKnot, aParameterOnJoin) : gp_Pnt2d(aParameterOnJoin, aKnot);
+            gp_Pnt2d       aUV =
+              theAnalysis.NextValueOfUV(aGuess,
+                                        theCurve.EvalD0(theParameter),
+                                        std::min(thePrecision, Precision::Confusion()));
             adjustSecondToFirstPoint(aGuess, aUV, theAnalysis.Surface());
-            // The other coordinate may be constrained by a surface boundary.
-            const auto    aD1              = aSurface.EvalD1(aUV.X(), aUV.Y());
-            const gp_Vec& aTangent         = isU ? aD1.D1U : aD1.D1V;
-            const double  aSquareMagnitude = aTangent.SquareMagnitude();
-            if (aSquareMagnitude == 0.0)
-            {
-              return false;
-            }
-            theValue = gp_Vec(aD1.Point, aPoint).Dot(aTangent) / aSquareMagnitude;
+            return aUV;
+          };
+          auto aFunction = MathUtils::MakeScalar([&](double theParameter, double& theValue) {
+            theValue = projectedUV(theParameter).Coord(aCoordinate) - aKnot;
             return Precision::IsFinite(theValue);
           });
           const MathUtils::ScalarResult aRoot = MathRoot::Brent(aFunction, aFirst, aLast, aConfig);
           if (!aRoot.IsDone())
+          {
+            return false;
+          }
+          // A change of sign can also mark a jump between projections on a folded surface.
+          const gp_Pnt2d aProjected = projectedUV(*aRoot.Root);
+          gp_Pnt2d       aJoinUV    = aProjected;
+          aJoinUV.SetCoord(aCoordinate, aKnot);
+          if (aSurface.EvalD0(aProjected.X(), aProjected.Y())
+                .Distance(aSurface.EvalD0(aJoinUV.X(), aJoinUV.Y()))
+              > thePrecision)
           {
             return false;
           }
@@ -718,52 +708,172 @@ bool isProjectionCovered(const occ::handle<ProjLib_CompProjectedCurve>& theProje
 
 //==================================================================================================
 
-bool checkProjectionFit(const occ::handle<GeomAdaptor_Surface>&        theSurface,
-                        const occ::handle<Geom2d_Curve>&               thePCurve,
-                        const occ::handle<ProjLib_CompProjectedCurve>& theProjection,
-                        const NCollection_Array1<double>&              theIntervals,
-                        const double                                   thePrecision,
-                        bool&                                          theIsNearSource)
+bool checkProjectionDistance(const occ::handle<Adaptor3d_Curve>&     theReference,
+                             const occ::handle<GeomAdaptor_Surface>& theSurface,
+                             const occ::handle<Geom2d_Curve>&        thePCurve,
+                             const NCollection_Array1<double>&       theIntervals,
+                             const double                            theTolerance)
 {
-  const double                                aFirst = theProjection->GetCurve()->FirstParameter();
-  const double                                aLast  = theProjection->GetCurve()->LastParameter();
+  const double                                aFirst = theReference->FirstParameter();
+  const double                                aLast  = theReference->LastParameter();
   const occ::handle<Adaptor3d_CurveOnSurface> aResult =
     new Adaptor3d_CurveOnSurface(new Geom2dAdaptor_Curve(thePCurve, aFirst, aLast), theSurface);
-  const auto checkReference = [&](const occ::handle<Adaptor3d_Curve>& theReference,
-                                  const double                        theTolerance) {
-    GeomLib_CheckCurveOnSurface aCheck(theReference, 0.0);
-    aCheck.SetParallel(false);
-    aCheck.Perform(aResult, theTolerance);
-    if (!aCheck.IsDone() || !std::isfinite(aCheck.MaxDistance())
-        || aCheck.MaxDistance() > theTolerance)
+  // A single boundary violation rules out the fit before the interval search.
+  for (const double aBoundary : theIntervals)
+  {
+    for (const double aParameter : std::array<double, 3>{aBoundary,
+                                                         std::nextafter(aBoundary, aFirst),
+                                                         std::nextafter(aBoundary, aLast)})
     {
-      return false;
-    }
-    for (const double aBoundary : theIntervals)
-    {
-      for (const double aParameter : std::array<double, 3>{aBoundary,
-                                                           std::nextafter(aBoundary, aFirst),
-                                                           std::nextafter(aBoundary, aLast)})
+      const double aDistance =
+        theReference->EvalD0(aParameter).Distance(aResult->EvalD0(aParameter));
+      if (!std::isfinite(aDistance) || aDistance > theTolerance)
       {
-        const double aDistance =
-          theReference->EvalD0(aParameter).Distance(aResult->EvalD0(aParameter));
-        if (!std::isfinite(aDistance) || aDistance > theTolerance)
-        {
-          return false;
-        }
+        return false;
       }
     }
-    return true;
-  };
-  // For a closest projection Q of C and a surface point P, |P-Q| <= 2*|P-C|.
-  theIsNearSource = checkReference(theProjection->GetCurve(), 0.5 * thePrecision);
-  if (theIsNearSource)
-  {
-    return true;
   }
-  const occ::handle<Adaptor3d_Curve> aReference =
-    new Adaptor3d_CurveOnSurface(theProjection, theSurface);
-  return checkReference(aReference, thePrecision);
+  GeomLib_CheckCurveOnSurface aCheck(theReference, 0.0);
+  aCheck.SetParallel(false);
+  aCheck.Perform(aResult, theTolerance);
+  return aCheck.IsDone() && std::isfinite(aCheck.MaxDistance())
+         && aCheck.MaxDistance() <= theTolerance;
+}
+
+//==================================================================================================
+
+occ::handle<Geom2d_BSplineCurve> joinPCurvePieces(
+  const NCollection_LinearVector<occ::handle<Geom2d_BSplineCurve>>& thePieces)
+{
+  if (thePieces.Size() == 1)
+  {
+    return thePieces.First();
+  }
+  int aDegree = 1;
+  for (const occ::handle<Geom2d_BSplineCurve>& aPiece : thePieces)
+  {
+    aDegree = std::max(aDegree, aPiece->Degree());
+  }
+  size_t aNbPoles = 1, aNbKnots = 1;
+  for (const occ::handle<Geom2d_BSplineCurve>& aPiece : thePieces)
+  {
+    aPiece->IncreaseDegree(aDegree);
+    aNbPoles += static_cast<size_t>(aPiece->NbPoles() - 1);
+    aNbKnots += static_cast<size_t>(aPiece->NbKnots() - 1);
+  }
+  if (aNbPoles > static_cast<size_t>(std::numeric_limits<int>::max())
+      || aNbKnots > static_cast<size_t>(std::numeric_limits<int>::max()))
+  {
+    throw Standard_OutOfRange("ShapeConstruct_ProjectCurveOnSurface: too many poles");
+  }
+  NCollection_Array1<gp_Pnt2d> aPoles(1, static_cast<int>(aNbPoles));
+  NCollection_Array1<double>   aKnots(1, static_cast<int>(aNbKnots));
+  NCollection_Array1<int>      aMults(1, static_cast<int>(aNbKnots));
+  size_t                       aPoleIndex = 0, aKnotIndex = 0;
+  for (const occ::handle<Geom2d_BSplineCurve>& aPiece : thePieces)
+  {
+    const bool isFirst = aPoleIndex == 0;
+    for (int i = isFirst ? 1 : 2; i <= aPiece->NbPoles(); ++i)
+    {
+      aPoles.ChangeAt(aPoleIndex++) = aPiece->Pole(i);
+    }
+    if (!isFirst)
+    {
+      aMults.ChangeAt(aKnotIndex - 1) = aDegree;
+    }
+    for (int i = isFirst ? 1 : 2; i <= aPiece->NbKnots(); ++i)
+    {
+      aKnots.ChangeAt(aKnotIndex)   = aPiece->Knot(i);
+      aMults.ChangeAt(aKnotIndex++) = aPiece->Multiplicity(i);
+    }
+  }
+  return new Geom2d_BSplineCurve(aPoles, aKnots, aMults, aDegree);
+}
+
+//==================================================================================================
+
+gp_Vec2d periodicShift(const gp_Pnt2d&          thePoint,
+                       const gp_Pnt2d&          theGuide,
+                       const Adaptor3d_Surface& theSurface)
+{
+  return gp_Vec2d(
+    theSurface.IsUPeriodic()
+      ? ShapeAnalysis::AdjustByPeriod(thePoint.X(), theGuide.X(), theSurface.UPeriod())
+      : 0.0,
+    theSurface.IsVPeriodic()
+      ? ShapeAnalysis::AdjustByPeriod(thePoint.Y(), theGuide.Y(), theSurface.VPeriod())
+      : 0.0);
+}
+
+//==================================================================================================
+
+// Evaluate the projected coordinates in the same periodic chart as the sampled pcurve.
+class ProjectionEvaluator : public AdvApprox_EvaluatorFunction
+{
+public:
+  ProjectionEvaluator(const ProjLib_CompProjectedCurve& theProjection,
+                      const Geom2d_Curve&               theGuide);
+  // Project a point in the UV chart of the sampled curve.
+  gp_Pnt2d Value(double theParameter) const;
+  void     Evaluate(int*    theDimension,
+                    double  theBounds[2],
+                    double* theParameter,
+                    int*    theOrder,
+                    double* theResult,
+                    int*    theError) override;
+
+private:
+  const ProjLib_CompProjectedCurve& myProjection;
+  const Geom2d_Curve&               myGuide;
+};
+
+//==================================================================================================
+
+ProjectionEvaluator::ProjectionEvaluator(const ProjLib_CompProjectedCurve& theProjection,
+                                         const Geom2d_Curve&               theGuide)
+    : myProjection(theProjection),
+      myGuide(theGuide)
+{
+}
+
+//==================================================================================================
+
+gp_Pnt2d ProjectionEvaluator::Value(const double theParameter) const
+{
+  const gp_Pnt2d           aPoint   = myProjection.EvalD0(theParameter);
+  const Adaptor3d_Surface& aSurface = *myProjection.GetSurface();
+  if (!aSurface.IsUPeriodic() && !aSurface.IsVPeriodic())
+  {
+    return aPoint;
+  }
+  return aPoint.Translated(periodicShift(aPoint, myGuide.EvalD0(theParameter), aSurface));
+}
+
+//==================================================================================================
+
+void ProjectionEvaluator::Evaluate(int* theDimension,
+                                   double[2],
+                                   double* theParameter,
+                                   int*    theOrder,
+                                   double* theResult,
+                                   int*    theError)
+{
+  *theError = 0;
+  if (*theDimension != 2 || *theOrder < 0 || *theOrder > 2)
+  {
+    *theError = 1;
+    return;
+  }
+  if (*theOrder != 0)
+  {
+    const gp_Vec2d aDerivative = myProjection.EvalDN(*theParameter, *theOrder);
+    theResult[0]               = aDerivative.X();
+    theResult[1]               = aDerivative.Y();
+    return;
+  }
+  const gp_Pnt2d aPoint = Value(*theParameter);
+  theResult[0]          = aPoint.X();
+  theResult[1]          = aPoint.Y();
 }
 
 //==================================================================================================
@@ -771,31 +881,35 @@ bool checkProjectionFit(const occ::handle<GeomAdaptor_Surface>&        theSurfac
 bool selectProjectionFit(
   const occ::handle<ShapeAnalysis_Surface>&                 theSurface,
   occ::handle<Geom2d_Curve>&                                thePCurve,
-  const occ::handle<ProjLib_CompProjectedCurve>&            theProjection,
+  const occ::handle<Adaptor3d_Curve>&                       theSource,
+  const bool                                                theRequireCoverage,
   const NCollection_Array1<double>&                         theIntervals,
   const double                                              thePrecision,
   ShapeConstruct_ProjectCurveOnSurface::CacheArray&         theCache,
   const ShapeConstruct_ProjectCurveOnSurface::ArrayOfPnt2d& theSampledPoints,
   const ShapeConstruct_ProjectCurveOnSurface::ArrayOfReal&  theSampledParameters)
 {
-  if (theIntervals.IsEmpty())
+  const occ::handle<GeomAdaptor_Surface>& aSurface = theSurface->Adaptor3d();
+  // For a closest projection Q of C and a surface point P, |P-Q| <= 2*|P-C|.
+  if (checkProjectionDistance(theSource, aSurface, thePCurve, theIntervals, 0.5 * thePrecision))
   {
     return true;
   }
-  const occ::handle<GeomAdaptor_Surface>& aSurface = theSurface->Adaptor3d();
-  const double                            aFirst   = theProjection->GetCurve()->FirstParameter();
-  const double                            aLast    = theProjection->GetCurve()->LastParameter();
-  if (!isProjectionCovered(theProjection, aFirst, aLast))
+  const occ::handle<ProjLib_CompProjectedCurve> aProjection = new ProjLib_CompProjectedCurve(
+    aSurface,
+    theSource,
+    std::min(Precision::PConfusion(), aSurface->UResolution(thePrecision)),
+    std::min(Precision::PConfusion(), aSurface->VResolution(thePrecision)));
+  const double aFirst = theSource->FirstParameter();
+  const double aLast  = theSource->LastParameter();
+  if (!isProjectionCovered(aProjection, aFirst, aLast))
   {
-    return false;
+    // When close samples alone prompted the check, keep the sampled UV branch.
+    return !theRequireCoverage;
   }
-  bool isNearSource = false;
-  if (checkProjectionFit(aSurface,
-                         thePCurve,
-                         theProjection,
-                         theIntervals,
-                         thePrecision,
-                         isNearSource))
+  const occ::handle<Adaptor3d_Curve> aReference =
+    new Adaptor3d_CurveOnSurface(aProjection, aSurface);
+  if (checkProjectionDistance(aReference, aSurface, thePCurve, theIntervals, thePrecision))
   {
     return true;
   }
@@ -803,102 +917,229 @@ bool selectProjectionFit(
   {
     return false;
   }
-  Approx_CurveOnSurface anApproximation(theProjection, aSurface, aFirst, aLast, thePrecision);
-  // Use the projection approximation limits of ProjLib_ProjectedCurve.
-  anApproximation.Perform(16, 14, GeomAbs_C1, false, true);
-  const occ::handle<Geom2d_Curve> aCandidate = anApproximation.Curve2d();
-  if (!anApproximation.HasResult() || aCandidate.IsNull() || aCandidate->FirstParameter() != aFirst
-      || aCandidate->LastParameter() != aLast)
-  {
-    return false;
-  }
-  const gp_Pnt2d aCurrentStart   = thePCurve->EvalD0(aFirst);
-  const gp_Pnt2d aCandidateStart = aCandidate->EvalD0(aFirst);
-  const gp_Vec2d aShift(
-    aSurface->IsUPeriodic()
-      ? ShapeAnalysis::AdjustByPeriod(aCandidateStart.X(), aCurrentStart.X(), aSurface->UPeriod())
-      : 0.0,
-    aSurface->IsVPeriodic()
-      ? ShapeAnalysis::AdjustByPeriod(aCandidateStart.Y(), aCurrentStart.Y(), aSurface->VPeriod())
-      : 0.0);
-  // Keep the candidate in the sampled curve's periodic chart.
-  if (aShift.X() != 0.0 || aShift.Y() != 0.0)
-  {
-    aCandidate->Translate(aShift);
-  }
-  if (!checkProjectionFit(aSurface,
-                          aCandidate,
-                          theProjection,
-                          theIntervals,
-                          thePrecision,
-                          isNearSource))
-  {
-    return false;
-  }
-  const bool isUClosed = theSurface->IsUClosed(thePrecision);
-  const bool isVClosed = theSurface->IsVClosed(thePrecision);
-  for (const double aParameter : std::array<double, 2>{aFirst, aLast})
-  {
-    const gp_Pnt2d aCurrentUV   = thePCurve->EvalD0(aParameter);
-    const gp_Pnt2d aCandidateUV = aCandidate->EvalD0(aParameter);
+  const auto acceptFit = [&](const occ::handle<Geom2d_Curve>& aCandidate) {
+    if (aCandidate.IsNull() || aCandidate->FirstParameter() != aFirst
+        || aCandidate->LastParameter() != aLast)
+    {
+      return false;
+    }
+    const gp_Pnt2d aCurrentStart   = thePCurve->EvalD0(aFirst);
+    const gp_Pnt2d aCandidateStart = aCandidate->EvalD0(aFirst);
+    const gp_Vec2d aShift          = periodicShift(aCandidateStart, aCurrentStart, *aSurface);
+    // Keep the candidate in the sampled curve's periodic chart.
+    if (aShift.X() != 0.0 || aShift.Y() != 0.0)
+    {
+      aCandidate->Translate(aShift);
+    }
+    const bool isNearSource =
+      checkProjectionDistance(theSource, aSurface, aCandidate, theIntervals, 0.5 * thePrecision);
+    if (!isNearSource
+        && !checkProjectionDistance(aReference, aSurface, aCandidate, theIntervals, thePrecision))
+    {
+      return false;
+    }
+    const bool   isUClosed = theSurface->IsUClosed(thePrecision);
+    const bool   isVClosed = theSurface->IsVClosed(thePrecision);
+    const double aHalfU    = 0.5 * (aSurface->LastUParameter() - aSurface->FirstUParameter());
+    const double aHalfV    = 0.5 * (aSurface->LastVParameter() - aSurface->FirstVParameter());
     // Equivalent periodic points can still belong to different UV charts.
-    if ((isUClosed
-         && std::abs(aCurrentUV.X() - aCandidateUV.X())
-              >= 0.5 * (aSurface->LastUParameter() - aSurface->FirstUParameter()))
-        || (isVClosed
-            && std::abs(aCurrentUV.Y() - aCandidateUV.Y())
-                 >= 0.5 * (aSurface->LastVParameter() - aSurface->FirstVParameter())))
+    const auto changesChart = [&](const gp_Pnt2d& theFrom, const gp_Pnt2d& theTo) {
+      return (isUClosed && std::abs(theFrom.X() - theTo.X()) >= aHalfU)
+             || (isVClosed && std::abs(theFrom.Y() - theTo.Y()) >= aHalfV);
+    };
+    if (changesChart(aCurrentStart, aCandidateStart.Translated(aShift))
+        || changesChart(thePCurve->EvalD0(aLast), aCandidate->EvalD0(aLast)))
     {
       return false;
     }
-  }
-  for (size_t anIndex = 0; anIndex < theSampledParameters.Size(); ++anIndex)
-  {
-    const gp_Pnt2d& aSampleUV    = theSampledPoints.At(anIndex);
-    const gp_Pnt2d  aCandidateUV = aCandidate->EvalD0(theSampledParameters.At(anIndex));
-    if ((isUClosed
-         && std::abs(aSampleUV.X() - aCandidateUV.X())
-              >= 0.5 * (aSurface->LastUParameter() - aSurface->FirstUParameter()))
-        || (isVClosed
-            && std::abs(aSampleUV.Y() - aCandidateUV.Y())
-                 >= 0.5 * (aSurface->LastVParameter() - aSurface->FirstVParameter())))
+    for (size_t anIndex = 0; anIndex < theSampledParameters.Size(); ++anIndex)
     {
-      return false;
-    }
-    // Without a source-distance bound, preserve the sampled projection branch.
-    const double aBranchDistance =
-      aSurface->EvalD0(aSampleUV.X(), aSampleUV.Y())
-        .Distance(aSurface->EvalD0(aCandidateUV.X(), aCandidateUV.Y()));
-    if (!std::isfinite(aBranchDistance) || (!isNearSource && aBranchDistance > thePrecision))
-    {
-      return false;
-    }
-  }
-  for (auto& aCached : theCache)
-  {
-    for (size_t anEnd = 0; anEnd < 2; ++anEnd)
-    {
-      const double    aParameter = anEnd == 0 ? aFirst : aLast;
-      const gp_Pnt2d& aSampleUV  = anEnd == 0 ? theSampledPoints.First() : theSampledPoints.Last();
-      // Coincident spatial endpoints can belong to distinct UV charts.
-      if (aCached.second.X() == aSampleUV.X() && aCached.second.Y() == aSampleUV.Y()
-          && aCached.first.Distance(theProjection->GetCurve()->EvalD0(aParameter))
-               < Precision::Confusion())
+      const gp_Pnt2d& aSampleUV    = theSampledPoints.At(anIndex);
+      const gp_Pnt2d  aCandidateUV = aCandidate->EvalD0(theSampledParameters.At(anIndex));
+      if (changesChart(aSampleUV, aCandidateUV))
       {
-        const gp_Pnt2d aCandidateUV = aCandidate->EvalD0(aParameter);
-        // Keep accurate projection seeds in their original UV chart.
-        if (aSurface->EvalD0(aSampleUV.X(), aSampleUV.Y())
-              .Distance(aSurface->EvalD0(aCandidateUV.X(), aCandidateUV.Y()))
-            > thePrecision)
-        {
-          aCached.second = aCandidateUV;
-        }
-        break;
+        return false;
+      }
+      // Without a source-distance bound, preserve the sampled projection branch.
+      const double aBranchDistance =
+        aSurface->EvalD0(aSampleUV.X(), aSampleUV.Y())
+          .Distance(aSurface->EvalD0(aCandidateUV.X(), aCandidateUV.Y()));
+      if (!std::isfinite(aBranchDistance) || (!isNearSource && aBranchDistance > thePrecision))
+      {
+        return false;
       }
     }
+    for (auto& aCached : theCache)
+    {
+      for (size_t anEnd = 0; anEnd < 2; ++anEnd)
+      {
+        const double    aParameter = anEnd == 0 ? aFirst : aLast;
+        const gp_Pnt2d& aSampleUV = anEnd == 0 ? theSampledPoints.First() : theSampledPoints.Last();
+        // Coincident spatial endpoints can belong to distinct UV charts.
+        if (aCached.second.X() == aSampleUV.X() && aCached.second.Y() == aSampleUV.Y()
+            && aCached.first.Distance(theSource->EvalD0(aParameter)) < Precision::Confusion())
+        {
+          const gp_Pnt2d aCandidateUV = aCandidate->EvalD0(aParameter);
+          // Keep accurate projection seeds in their original UV chart.
+          if (aSurface->EvalD0(aSampleUV.X(), aSampleUV.Y())
+                .Distance(aSurface->EvalD0(aCandidateUV.X(), aCandidateUV.Y()))
+              > thePrecision)
+          {
+            aCached.second = aCandidateUV;
+          }
+          break;
+        }
+      }
+    }
+    thePCurve = aCandidate;
+    return true;
+  };
+  occ::handle<Geom2d_Curve> aCandidate;
+  // Surface normals can jump at a C0 join. Keep the requested UV accuracy
+  // on each source span, including curves with a single span.
+  const bool toFitSpans =
+    (aSurface->UContinuity() == GeomAbs_C0
+     && !Adaptor3d_HSurfaceTool::IsSurfG1(aSurface, true, Precision::Angular()))
+    || (aSurface->VContinuity() == GeomAbs_C0
+        && !Adaptor3d_HSurfaceTool::IsSurfG1(aSurface, false, Precision::Angular()));
+  const bool toUnwrap =
+    aProjection->NbCurves() > 1 && (aSurface->IsUPeriodic() || aSurface->IsVPeriodic());
+  if (toFitSpans || toUnwrap)
+  {
+    // A continuous 3D projection can cross the parameter seam inside a fitting interval.
+    ProjectionEvaluator anEvaluator(*aProjection, *thePCurve);
+    // A short spline span can fall between all error samples of a fit over the full range.
+    NCollection_LinearVector<double> aBounds;
+    if (toFitSpans)
+    {
+      NCollection_Array1<double> aSourceIntervals(1, theSource->NbIntervals(GeomAbs_CN) + 1);
+      theSource->Intervals(aSourceIntervals, GeomAbs_CN);
+      GeomLib::FuseIntervals(theIntervals, aSourceIntervals, aBounds, 0.0, true);
+      NCollection_LinearVector<double> aFittingBounds;
+      if (interpolationIntervals(aBounds.ToArray1(), aFittingBounds))
+      {
+        aBounds = std::move(aFittingBounds);
+      }
+      if (aLast - aFirst <= Epsilon(std::abs(aFirst)))
+      {
+        return false;
+      }
+      // A boundary curve can have an affine UV parameter on each source span.
+      const NCollection_Array1<double> aKnots = aBounds.ToArray1();
+      NCollection_Array1<gp_Pnt2d>     aPoles(aKnots.Size());
+      NCollection_Array1<int>          aMults(aKnots.Size());
+      aMults.Init(1);
+      aMults.ChangeFirst() = aMults.ChangeLast() = 2;
+      for (size_t i = 0; i < aKnots.Size(); ++i)
+      {
+        aPoles.ChangeAt(i) = anEvaluator.Value(aKnots.At(i));
+      }
+      if (acceptFit(new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 1)))
+      {
+        return true;
+      }
+    }
+    else
+    {
+      aBounds.Append(aFirst);
+      aBounds.Append(aLast);
+    }
+    occ::handle<NCollection_HArray1<double>> aTolerances = new NCollection_HArray1<double>(1, 2);
+    aTolerances->ChangeAt(0) = 0.5 * aSurface->UResolution(thePrecision);
+    aTolerances->ChangeAt(1) = 0.5 * aSurface->VResolution(thePrecision);
+    NCollection_LinearVector<occ::handle<Geom2d_BSplineCurve>> aPieces(aBounds.Size() - 1);
+    const GeomAbs_Shape aContinuity = toFitSpans ? GeomAbs_C0 : GeomAbs_C1;
+    for (size_t anIndex = 1; anIndex < aBounds.Size(); ++anIndex)
+    {
+      AdvApprox_ApproxAFunction aFit(2,
+                                     0,
+                                     0,
+                                     aTolerances,
+                                     {},
+                                     {},
+                                     aBounds.Value(anIndex - 1),
+                                     aBounds.Value(anIndex),
+                                     aContinuity,
+                                     14,
+                                     16,
+                                     anEvaluator);
+      if (!aFit.HasResult())
+      {
+        return false;
+      }
+      aPieces.Append(GeomLib_MakeCurvefromApprox(aFit).Curve2dFromTwo1d(1, 2));
+    }
+    aCandidate = joinPCurvePieces(aPieces);
   }
-  thePCurve = aCandidate;
-  return true;
+  else
+  {
+    Approx_CurveOnSurface anApproximation(aProjection, aSurface, aFirst, aLast, thePrecision);
+    anApproximation.Perform(16, 14, GeomAbs_C1, false, true);
+    if (anApproximation.HasResult())
+    {
+      aCandidate = anApproximation.Curve2d();
+    }
+  }
+  return acceptFit(aCandidate);
+}
+
+//==================================================================================================
+
+void checkPoints2d(NCollection_Array1<gp_Pnt2d>& thePoints,
+                   NCollection_Array1<double>&   theParams,
+                   double&                       thePrecision,
+                   double                        theResolution)
+{
+  const size_t aSize = thePoints.Size();
+  if (aSize < 2)
+  {
+    return;
+  }
+  // Compact the two owned interpolation arrays together. Keep the final parameter
+  // when its point coincides with the preceding sample.
+  size_t aKept         = 1;
+  double aMinDistance2 = RealLast();
+  for (size_t i = 1; i < aSize; ++i)
+  {
+    const double aDistance2 = thePoints.At(aKept - 1).SquareDistance(thePoints.At(i));
+    if (aDistance2 < gp::Resolution()
+        || (theParams.At(i) - theParams.At(aKept - 1) < theResolution
+            && aDistance2 <= thePrecision * thePrecision))
+    {
+      if (i + 1 < aSize)
+      {
+        continue;
+      }
+      if (aKept > 1)
+      {
+        --aKept;
+      }
+      else
+      {
+        // Two distinct points are required when the entire interval collapses in UV.
+        thePoints.ChangeAt(i).SetXY(thePoints.At(i).XY() + gp_XY(thePrecision, thePrecision));
+      }
+    }
+    else
+    {
+      aMinDistance2 = std::min(aMinDistance2, aDistance2);
+    }
+    if (aKept != i)
+    {
+      thePoints.ChangeAt(aKept) = thePoints.At(i);
+      theParams.ChangeAt(aKept) = theParams.At(i);
+    }
+    ++aKept;
+  }
+  if (aMinDistance2 < RealLast())
+  {
+    thePrecision = 0.9 * std::sqrt(aMinDistance2);
+  }
+  if (aKept < aSize)
+  {
+    thePoints.Resize(aKept, true);
+    theParams.Resize(aKept, true);
+  }
 }
 
 //==================================================================================================
@@ -982,55 +1223,6 @@ int generateCurvePoints(const GeomAdaptor_Curve&                           theCu
     theParams.Resize(1, aNbGenerated, true);
   }
   return aNbGenerated;
-}
-
-//=================================================================================================
-
-//! Wrapper for ShapeAnalysis_Surface::ProjectDegenerated.
-//! Converts NCollection_Array1 containers to sequences, performs projection,
-//! then copies results back. Required because ShapeAnalysis_Surface uses
-//! sequence containers.
-//! @param[in] theSurf the analysis surface
-//! @param[in] theNbPnt the number of points
-//! @param[in] thePoints the 3D points array
-//! @param[in,out] thePoints2d the 2D points array (adjusted for degenerate regions)
-//! @param[in] thePreci the precision
-//! @param[in] theDirect true to check from start, false to check from end
-void projectDegeneratedPoints(const occ::handle<ShapeAnalysis_Surface>& theSurf,
-                              const int                                 theNbPnt,
-                              const NCollection_Array1<gp_Pnt>&         thePoints,
-                              NCollection_Array1<gp_Pnt2d>&             thePoints2d,
-                              const double                              thePreci,
-                              const bool                                theDirect)
-{
-  // Use incremental allocator for sequences when there are enough elements
-  // to benefit from pooled memory allocation.
-  constexpr int THE_ALLOC_THRESHOLD = 100;
-
-  occ::handle<NCollection_BaseAllocator> anAlloc;
-  if (theNbPnt > THE_ALLOC_THRESHOLD)
-  {
-    anAlloc = new NCollection_IncAllocator(NCollection_IncAllocator::THE_MINIMUM_BLOCK_SIZE);
-  }
-
-  // Convert arrays to sequences for ShapeAnalysis_Surface::ProjectDegenerated
-  NCollection_Sequence<gp_Pnt>   aPoints3d(anAlloc);
-  NCollection_Sequence<gp_Pnt2d> aPoints2d(anAlloc);
-
-  for (int i = 1; i <= theNbPnt; ++i)
-  {
-    aPoints3d.Append(thePoints(i));
-    aPoints2d.Append(thePoints2d(i));
-  }
-
-  // Call the method that expects sequences
-  theSurf->ProjectDegenerated(theNbPnt, aPoints3d, aPoints2d, thePreci, theDirect);
-
-  // Copy results back to array
-  for (int i = 1; i <= theNbPnt; ++i)
-  {
-    thePoints2d.SetValue(i, aPoints2d.Value(i));
-  }
 }
 
 } // namespace
@@ -1177,30 +1369,22 @@ bool ShapeConstruct_ProjectCurveOnSurface::Perform(const occ::handle<Geom_Curve>
   }
 
   const auto finishProjection = [&]() {
+    const bool toCheckIntervals = !aFittingIntervals.IsEmpty();
     if (!theC2D.IsNull()
-        && (!aFittingIntervals.IsEmpty()
+        && (toCheckIntervals
             || (hasCloseSamples && !mySurf->IsDegenerated(aPoints.First(), myPreci)
-                && !mySurf->IsDegenerated(aPoints.Last(), myPreci))))
+                && !mySurf->IsDegenerated(aPoints.Last(), myPreci)))
+        && !selectProjectionFit(mySurf,
+                                theC2D,
+                                aCurve,
+                                toCheckIntervals,
+                                anIntervals,
+                                myPreci,
+                                myCache,
+                                aPoints2d,
+                                aParams))
     {
-      const occ::handle<GeomAdaptor_Surface>&       aSurface    = mySurf->Adaptor3d();
-      const occ::handle<ProjLib_CompProjectedCurve> aProjection = new ProjLib_CompProjectedCurve(
-        aSurface,
-        aCurve,
-        std::min(Precision::PConfusion(), aSurface->UResolution(myPreci)),
-        std::min(Precision::PConfusion(), aSurface->VResolution(myPreci)));
-      // Bounded and singular surface projections retain the sampled UV branch.
-      if ((isProjectionCovered(aProjection, theFirst, theLast) || !aFittingIntervals.IsEmpty())
-          && !selectProjectionFit(mySurf,
-                                  theC2D,
-                                  aProjection,
-                                  anIntervals,
-                                  myPreci,
-                                  myCache,
-                                  aPoints2d,
-                                  aParams))
-      {
-        theC2D.Nullify();
-      }
+      theC2D.Nullify();
     }
     myStatus |= ShapeExtend::EncodeStatus(theC2D.IsNull() ? ShapeExtend_FAIL1 : ShapeExtend_DONE2);
     return !theC2D.IsNull();
@@ -1257,7 +1441,6 @@ bool ShapeConstruct_ProjectCurveOnSurface::Perform(const occ::handle<Geom_Curve>
   if (aNbIntervals == 1)
   {
     theC2D = interpolatePCurve(
-      aNbPini,
       aPoints2d,
       aParams,
       std::min(Precision::PConfusion(), aCurve->Resolution(myPreci / (100.0 * aNbPini))));
@@ -1267,7 +1450,6 @@ bool ShapeConstruct_ProjectCurveOnSurface::Perform(const occ::handle<Geom_Curve>
     // Preserve parameter ranges at continuity boundaries.
     NCollection_LinearVector<occ::handle<Geom2d_BSplineCurve>> aPieces(aNbIntervals);
     size_t                                                     aFirstIndex = 0;
-    int                                                        aDegree     = 1;
     for (size_t anInterval = 0; anInterval < static_cast<size_t>(aNbIntervals); ++anInterval)
     {
       size_t aLastIndex = aFirstIndex + 1;
@@ -1278,58 +1460,20 @@ bool ShapeConstruct_ProjectCurveOnSurface::Perform(const occ::handle<Geom_Curve>
       const int          aNbPoints = static_cast<int>(aLastIndex - aFirstIndex + 1);
       const ArrayOfPnt2d aPiecePoints(aPoints2d.At(aFirstIndex), 1, aNbPoints);
       const ArrayOfReal  aPieceParams(aParams.At(aFirstIndex), 1, aNbPoints);
-      const occ::handle<Geom2d_BSplineCurve> aPiece =
-        occ::down_cast<Geom2d_BSplineCurve>(interpolatePCurve(
-          aNbPoints,
-          aPiecePoints,
-          aPieceParams,
-          std::min(Precision::PConfusion(), aCurve->Resolution(myPreci / (100.0 * aNbPoints)))));
+      const occ::handle<Geom2d_BSplineCurve> aPiece = interpolatePCurve(
+        aPiecePoints,
+        aPieceParams,
+        std::min(Precision::PConfusion(), aCurve->Resolution(myPreci / (100.0 * aNbPoints))));
       if (aPiece.IsNull())
       {
         myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL1);
         return false;
       }
-      aDegree = std::max(aDegree, aPiece->Degree());
       aPieces.Append(aPiece);
       aFirstIndex = aLastIndex;
     }
 
-    size_t aNbPoles = 1;
-    size_t aNbKnots = 1;
-    for (const occ::handle<Geom2d_BSplineCurve>& aPiece : aPieces)
-    {
-      aPiece->IncreaseDegree(aDegree);
-      aNbPoles += static_cast<size_t>(aPiece->NbPoles() - 1);
-      aNbKnots += static_cast<size_t>(aPiece->NbKnots() - 1);
-    }
-    if (aNbPoles > static_cast<size_t>(std::numeric_limits<int>::max())
-        || aNbKnots > static_cast<size_t>(std::numeric_limits<int>::max()))
-    {
-      throw Standard_OutOfRange("ShapeConstruct_ProjectCurveOnSurface: too many poles");
-    }
-    NCollection_Array1<gp_Pnt2d> aPoles(1, static_cast<int>(aNbPoles));
-    ArrayOfReal                  aKnots(1, static_cast<int>(aNbKnots));
-    NCollection_Array1<int>      aMults(1, static_cast<int>(aNbKnots));
-    size_t                       aPoleIndex = 0;
-    size_t                       aKnotIndex = 0;
-    for (const occ::handle<Geom2d_BSplineCurve>& aPiece : aPieces)
-    {
-      const bool isFirst = aPoleIndex == 0;
-      for (int i = isFirst ? 1 : 2; i <= aPiece->NbPoles(); ++i)
-      {
-        aPoles.ChangeAt(aPoleIndex++) = aPiece->Pole(i);
-      }
-      if (!isFirst)
-      {
-        aMults.ChangeAt(aKnotIndex - 1) = aDegree;
-      }
-      for (int i = isFirst ? 1 : 2; i <= aPiece->NbKnots(); ++i)
-      {
-        aKnots.ChangeAt(aKnotIndex)   = aPiece->Knot(i);
-        aMults.ChangeAt(aKnotIndex++) = aPiece->Multiplicity(i);
-      }
-    }
-    theC2D = new Geom2d_BSplineCurve(aPoles, aKnots, aMults, aDegree);
+    theC2D = joinPCurvePieces(aPieces);
   }
 
   return finishProjection();
@@ -1507,12 +1651,12 @@ occ::handle<Geom2d_Curve> ShapeConstruct_ProjectCurveOnSurface::getLine(
 
   // Helper lambda to project a point with cache lookup
   auto projectPoint = [&](const gp_Pnt& thePoint, gp_Pnt2d& theResult, const int theIndex) -> void {
-    // Try existing endpoint cache first
+    // Reuse a UV branch only for a coincident endpoint. Nearby edges may lie on another fold.
     const int aNbCache = myCache.Length();
     for (int j = 0; j < aNbCache; ++j)
     {
       const CachePoint& aCachePnt = myCache(j);
-      if (aCachePnt.first.SquareDistance(thePoint) < aTol2)
+      if (aCachePnt.first.SquareDistance(thePoint) < Precision::SquareConfusion())
       {
         theResult =
           aProjector.NextValueOfUV(aCachePnt.second, thePoint, aTolWorking, aTol2, aTolWorking);
@@ -2025,7 +2169,7 @@ bool ShapeConstruct_ProjectCurveOnSurface::approxPCurve(const int               
             for (; j < aNbCache; ++j)
             {
               const CachePoint& aCachePnt = myCache(j);
-              if (aCachePnt.first.SquareDistance(p3d) < myPreci * myPreci)
+              if (aCachePnt.first.SquareDistance(p3d) < Precision::SquareConfusion())
               {
                 p2d = mySurf->NextValueOfUV(aCachePnt.second,
                                             p3d,
@@ -2086,8 +2230,8 @@ bool ShapeConstruct_ProjectCurveOnSurface::approxPCurve(const int               
 
   if (!isoPar2d3d)
   {
-    projectDegeneratedPoints(mySurf, theNbPnt, thePoints, thePoints2d, myPreci, true);
-    projectDegeneratedPoints(mySurf, theNbPnt, thePoints, thePoints2d, myPreci, false);
+    mySurf->ProjectDegenerated(thePoints, thePoints2d, myPreci, true);
+    mySurf->ProjectDegenerated(thePoints, thePoints2d, myPreci, false);
   }
 
   // Check extremities for singularities
@@ -2770,94 +2914,49 @@ void ShapeConstruct_ProjectCurveOnSurface::insertAdditionalPointOrAdjust(
 
 //=================================================================================================
 
-occ::handle<Geom2d_Curve> ShapeConstruct_ProjectCurveOnSurface::interpolatePCurve(
-  const int           theNbPnt,
-  const ArrayOfPnt2d& thePoints2d,
-  const ArrayOfReal&  theParams) const
-{
-  return interpolatePCurve(theNbPnt, thePoints2d, theParams, 0.0);
-}
-
-//==================================================================================================
-
-occ::handle<Geom2d_Curve> ShapeConstruct_ProjectCurveOnSurface::interpolatePCurve(
-  const int           theNbPnt,
+occ::handle<Geom2d_BSplineCurve> ShapeConstruct_ProjectCurveOnSurface::interpolatePCurve(
   const ArrayOfPnt2d& thePoints2d,
   const ArrayOfReal&  theParams,
   const double        theResolution) const
 {
-  occ::handle<Geom2d_Curve> aC2D;
   if (theParams.Last() - theParams.First() <= Epsilon(std::abs(theParams.First()))
       || theParams.Last() - theParams.First() < RealSmall())
   {
-    return aC2D;
+    return {};
   }
-  if (theNbPnt == 2)
+  if (thePoints2d.Size() == 2)
   {
     NCollection_Array1<int> aMultiplicities(1, 2);
     aMultiplicities.Init(2);
     return new Geom2d_BSplineCurve(thePoints2d, theParams, aMultiplicities, 1);
   }
   const GeomAdaptor_Surface& aSurface = *mySurf->Adaptor3d();
-  const double               theTolerance2d =
-    std::min(aSurface.UResolution(myPreci), aSurface.VResolution(myPreci)) / (100 * theNbPnt);
+  double aPreci = std::min(aSurface.UResolution(myPreci), aSurface.VResolution(myPreci))
+                  / (100.0 * static_cast<double>(thePoints2d.Size()));
 
   try
   {
     OCC_CATCH_SIGNALS
 
-    // Convert to HArrays for Geom2dAPI_Interpolate
     occ::handle<NCollection_HArray1<gp_Pnt2d>> aPnts2d =
-      new NCollection_HArray1<gp_Pnt2d>(1, theNbPnt);
-    occ::handle<NCollection_HArray1<double>> aParams = new NCollection_HArray1<double>(1, theNbPnt);
-
-    for (int i = 1; i <= theNbPnt; i++)
-    {
-      aPnts2d->SetValue(i, thePoints2d(i));
-      aParams->SetValue(i, theParams(i));
-    }
-
-    // Check for coincident points
-    ArrayOfPnt2d aTmpPnts2d = thePoints2d;
-    ArrayOfReal  aTmpParams = theParams;
-    double       aPreci     = theTolerance2d;
-    checkPoints2d(aTmpPnts2d, aTmpParams, aPreci, theResolution);
-
-    if (aTmpPnts2d.Length() < 2)
-    {
-      return aC2D;
-    }
-
-    // Rebuild HArrays if points were removed
-    if (aTmpPnts2d.Length() != theNbPnt)
-    {
-      aPnts2d = new NCollection_HArray1<gp_Pnt2d>(1, aTmpPnts2d.Length());
-      aParams = new NCollection_HArray1<double>(1, aTmpParams.Length());
-      for (int i = 1; i <= aTmpPnts2d.Length(); i++)
-      {
-        aPnts2d->SetValue(i, aTmpPnts2d(i));
-        aParams->SetValue(i, aTmpParams(i));
-      }
-    }
+      new NCollection_HArray1<gp_Pnt2d>(thePoints2d);
+    occ::handle<NCollection_HArray1<double>> aParams = new NCollection_HArray1<double>(theParams);
+    aPnts2d->UpdateLowerBound(1);
+    aParams->UpdateLowerBound(1);
+    checkPoints2d(aPnts2d->ChangeArray1(), aParams->ChangeArray1(), aPreci, theResolution);
 
     Geom2dAPI_Interpolate myInterPol2d(aPnts2d, aParams, false, aPreci);
     myInterPol2d.Perform();
     if (myInterPol2d.IsDone())
     {
-      aC2D = myInterPol2d.Curve();
+      return myInterPol2d.Curve();
     }
   }
-  catch (Standard_Failure const& anException)
+  catch (const Standard_Failure&)
   {
-#ifdef OCCT_DEBUG
-    std::cout << "Warning: ShapeConstruct_ProjectCurveOnSurface::interpolatePCurve(): Exception: ";
-    anException.Print(std::cout);
-    std::cout << std::endl;
-#endif
-    (void)anException;
-    aC2D.Nullify();
+    return {};
   }
-  return aC2D;
+  return {};
 }
 
 //=================================================================================================
@@ -3011,105 +3110,6 @@ void ShapeConstruct_ProjectCurveOnSurface::checkPoints(ArrayOfPnt&  thePoints,
 
   thePoints = newPnts;
   theParams = newParams;
-}
-
-//=================================================================================================
-
-void ShapeConstruct_ProjectCurveOnSurface::checkPoints2d(ArrayOfPnt2d& thePoints2d,
-                                                         ArrayOfReal&  theParams,
-                                                         double&       thePreci) const
-{
-  checkPoints2d(thePoints2d, theParams, thePreci, 0.0);
-}
-
-//==================================================================================================
-
-void ShapeConstruct_ProjectCurveOnSurface::checkPoints2d(ArrayOfPnt2d& thePoints2d,
-                                                         ArrayOfReal&  theParams,
-                                                         double&       thePreci,
-                                                         const double  theResolution) const
-{
-  const int firstElem = thePoints2d.Lower();
-  const int lastElem  = thePoints2d.Upper();
-
-  int nbPntDropped = 0;
-  int lastValid    = firstElem;
-
-  NCollection_Array1<int> tmpParam(firstElem, lastElem);
-  for (int i = firstElem; i <= lastElem; i++)
-  {
-    tmpParam.SetValue(i, 1);
-  }
-
-  double   DistMin2 = RealLast();
-  gp_Pnt2d Prev     = thePoints2d.Value(lastValid);
-
-  for (int i = firstElem + 1; i <= lastElem; i++)
-  {
-    const gp_Pnt2d& Curr             = thePoints2d.Value(i);
-    const double    CurDist2         = Prev.SquareDistance(Curr);
-    const bool      isCloseParameter = theParams(i) - theParams(lastValid) < theResolution;
-    if (CurDist2 < gp::Resolution() || (isCloseParameter && CurDist2 <= thePreci * thePreci))
-    {
-      nbPntDropped++;
-      if (i == lastElem)
-      {
-        tmpParam.SetValue(lastValid, 0);
-      }
-      else
-      {
-        tmpParam.SetValue(i, 0);
-      }
-    }
-    else
-    {
-      if (CurDist2 < DistMin2)
-      {
-        DistMin2 = CurDist2;
-      }
-      lastValid = i;
-      Prev      = Curr;
-    }
-  }
-
-  if (DistMin2 < RealLast())
-  {
-    thePreci = 0.9 * std::sqrt(DistMin2);
-  }
-
-  if (nbPntDropped == 0)
-  {
-    return;
-  }
-
-  int newLast = lastElem - nbPntDropped;
-  if ((newLast - firstElem + 1) < 2)
-  {
-    // Create minimal length pcurve
-    tmpParam.SetValue(firstElem, 1);
-    tmpParam.SetValue(lastElem, 1);
-    gp_XY lastPnt = thePoints2d.Value(lastElem).XY();
-    lastPnt.Add(gp_XY(thePreci, thePreci));
-    thePoints2d.ChangeValue(lastElem).SetXY(lastPnt);
-    newLast = firstElem + 1;
-  }
-
-  ArrayOfPnt2d newPnts(firstElem, newLast);
-  ArrayOfReal  newParams(firstElem, newLast);
-  int          newCurr = firstElem;
-
-  for (int i = firstElem; i <= lastElem; i++)
-  {
-    if (tmpParam.Value(i) == 1)
-    {
-      newPnts.SetValue(newCurr, thePoints2d.Value(i));
-      newParams.SetValue(newCurr, theParams.Value(i));
-      newCurr++;
-    }
-  }
-
-  thePoints2d = std::move(newPnts);
-  theParams   = std::move(newParams);
 }
 
 //=================================================================================================

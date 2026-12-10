@@ -33,6 +33,7 @@
 #include <STEPConstruct_UnitContext.hxx>
 
 #include <BRep_Builder.hxx>
+#include <DESTEP_Parameters.hxx>
 #include <GeomToStep_MakeAxis2Placement3d.hxx>
 #include <GeomToStep_MakeCartesianPoint.hxx>
 #include <HeaderSection_FileSchema.hxx>
@@ -120,6 +121,8 @@
 #include <StepGeom_Plane.hxx>
 #include <StepRepr_CompGroupShAspAndCompShAspAndDatumFeatAndShAsp.hxx>
 #include <StepRepr_CompositeShapeAspect.hxx>
+#include <StepRepr_MappedItem.hxx>
+#include <StepRepr_RepresentationMap.hxx>
 #include <StepRepr_ConstructiveGeometryRepresentation.hxx>
 #include <StepRepr_ConstructiveGeometryRepresentationRelationship.hxx>
 #include <StepRepr_DerivedShapeAspect.hxx>
@@ -198,6 +201,7 @@
 #include <TopoDS_Iterator.hxx>
 #include <Transfer_Binder.hxx>
 #include <Transfer_FinderProcess.hxx>
+#include <Transfer_SimpleBinderOfTransient.hxx>
 #include <Transfer_TransientListBinder.hxx>
 #include <TransferBRep.hxx>
 #include <TransferBRep_ShapeMapper.hxx>
@@ -224,6 +228,7 @@
 #include <XCAFDoc_MaterialTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XCAFDoc_Volume.hxx>
+#include <XCAFDoc_VisMaterial.hxx>
 #include <XCAFDoc_VisMaterialTool.hxx>
 #include <XCAFPrs_Style.hxx>
 #include <NCollection_IndexedDataMap.hxx>
@@ -779,6 +784,137 @@ bool STEPCAFControl_Writer::transfer(STEPControl_Writer&                    theW
     return false;
   }
 
+  NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> aMappedCompounds;
+  if (!theIsMulti
+      && aModel->InternalParameters.WriteSchema == DESTEP_Parameters::WriteMode_StepSchema_AP214IS)
+  {
+    const occ::handle<Transfer_FinderProcess>& aFinder =
+      theWriter.WS()->TransferWriter()->FinderProcess();
+    NCollection_DataMap<occ::handle<StepShape_ShapeRepresentation>,
+                        occ::handle<StepRepr_MappedItem>>
+                                                              aCreated;
+    NCollection_Sequence<TDF_Label>                           aLayers;
+    NCollection_Map<occ::handle<StepRepr_RepresentationItem>> anItems;
+    for (const TDF_Label& aLabel : aSubLabels)
+    {
+      if (XCAFDoc_ShapeTool::IsAssembly(aLabel) || XCAFDoc_ShapeTool::IsReference(aLabel))
+      {
+        continue;
+      }
+      const TopoDS_Shape aShape = XCAFDoc_ShapeTool::GetShape(aLabel);
+      if (aShape.IsNull() || aShape.ShapeType() != TopAbs_COMPOUND)
+      {
+        continue;
+      }
+      Quantity_ColorRGBA                     aColor;
+      const occ::handle<XCAFDoc_VisMaterial> aVisMat =
+        GetColorMode() ? XCAFDoc_VisMaterialTool::GetShapeMaterial(aLabel)
+                       : occ::handle<XCAFDoc_VisMaterial>();
+      // Same attributes as writeColors() and writeLayers() use for a label.
+      const bool hasAttributes =
+        (GetLayerMode() && XCAFDoc_DocumentTool::LayerTool(aLabel)->GetLayers(aLabel, aLayers))
+        || (GetColorMode()
+            && (XCAFDoc_ColorTool::GetColor(aLabel, XCAFDoc_ColorGen, aColor)
+                || XCAFDoc_ColorTool::GetColor(aLabel, XCAFDoc_ColorSurf, aColor)
+                || XCAFDoc_ColorTool::GetColor(aLabel, XCAFDoc_ColorCurv, aColor)
+                || (!aVisMat.IsNull() && !aVisMat->IsEmpty())
+                || !XCAFDoc_ColorTool::IsVisible(aLabel)));
+      if (!hasAttributes || !STEPConstruct::FindEntity(aFinder, aShape).IsNull())
+      {
+        continue;
+      }
+      const occ::handle<TransferBRep_ShapeMapper> aMapper =
+        TransferBRep::ShapeMapper(aFinder, aShape);
+      const occ::handle<Transfer_Binder> aBinder = aFinder->Find(aMapper);
+      if (aBinder.IsNull())
+      {
+        continue;
+      }
+      occ::handle<StepShape_ShapeDefinitionRepresentation> aDefinition;
+      if (!aFinder->FindTypedTransient(aMapper,
+                                       STANDARD_TYPE(StepShape_ShapeDefinitionRepresentation),
+                                       aDefinition))
+      {
+        continue;
+      }
+      const occ::handle<StepShape_ShapeRepresentation> aRep =
+        occ::down_cast<StepShape_ShapeRepresentation>(aDefinition->UsedRepresentation());
+      if (aRep.IsNull() || aRep->DynamicType() != STANDARD_TYPE(StepShape_ShapeRepresentation))
+      {
+        continue;
+      }
+      occ::handle<StepRepr_MappedItem>        aMapped;
+      const occ::handle<StepRepr_MappedItem>* anExisting = aCreated.Seek(aRep);
+      if (anExisting != nullptr)
+      {
+        aMapped = *anExisting;
+      }
+      else
+      {
+        if (aRep->NbItems() < 3
+            || occ::down_cast<StepGeom_Axis2Placement3d>(aRep->ItemsValue(1)).IsNull())
+        {
+          continue;
+        }
+        // The representation must contain exactly the direct solid and shell items.
+        anItems.Clear(false);
+        for (int anIndex = 2; anIndex <= aRep->NbItems(); ++anIndex)
+        {
+          if (!anItems.Add(aRep->ItemsValue(anIndex)))
+          {
+            anItems.Clear(false);
+            break;
+          }
+        }
+        if (anItems.IsEmpty())
+        {
+          continue;
+        }
+        bool matches = true;
+        for (TopoDS_Iterator anIter(aShape); anIter.More(); anIter.Next())
+        {
+          const TopoDS_Shape& aChild = anIter.Value();
+          if (aChild.ShapeType() != TopAbs_SOLID && aChild.ShapeType() != TopAbs_SHELL)
+          {
+            matches = false;
+            break;
+          }
+          const occ::handle<StepRepr_RepresentationItem> anItem =
+            STEPConstruct::FindEntity(aFinder, aChild);
+          if (anItem.IsNull() || !anItems.Remove(anItem))
+          {
+            matches = false;
+            break;
+          }
+        }
+        if (!matches || !anItems.IsEmpty())
+        {
+          continue;
+        }
+        const occ::handle<StepRepr_RepresentationItem> anAxis = aRep->ItemsValue(1);
+        // The mapped item gives the compound one target for its color and layer.
+        const occ::handle<StepShape_ShapeRepresentation> anInner =
+          new StepShape_ShapeRepresentation;
+        anInner->Init(aRep->Name(), aRep->Items(), aRep->ContextOfItems());
+        const occ::handle<StepRepr_RepresentationMap> aMap = new StepRepr_RepresentationMap;
+        aMap->Init(anAxis, anInner);
+        aMapped = new StepRepr_MappedItem;
+        aMapped->Init(new TCollection_HAsciiString(), aMap, anAxis);
+        const occ::handle<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>>
+          anOuterItems = new NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>(1, 2);
+        anOuterItems->SetValue(1, anAxis);
+        anOuterItems->SetValue(2, aMapped);
+        aRep->SetItems(anOuterItems);
+        aModel->AddWithRefs(aMapped);
+        aCreated.Bind(aRep, aMapped);
+      }
+      const occ::handle<Transfer_SimpleBinderOfTransient> aResult =
+        new Transfer_SimpleBinderOfTransient;
+      aResult->SetResult(aMapped);
+      aBinder->AddResult(aResult);
+      aMappedCompounds.Add(aShape);
+    }
+  }
   theWriter.WS()->ComputeGraph(true); // Setting to clear and regenerate graph
 
   // write names
@@ -792,7 +928,7 @@ bool STEPCAFControl_Writer::transfer(STEPControl_Writer&                    theW
     // write colors
     if (GetColorMode())
     {
-      writeColors(theWriter.WS(), aSubLabels);
+      writeColors(theWriter.WS(), aSubLabels, aMappedCompounds);
     }
 
     // write layers
@@ -1314,6 +1450,7 @@ static void MakeSTEPStyles(
   NCollection_DataMap<TCollection_AsciiString, occ::handle<Standard_Transient>>& theDPDCs,
   NCollection_DataMap<gp_Pnt, occ::handle<Standard_Transient>>&                  theColRGBs,
   const occ::handle<XCAFDoc_ShapeTool>&                                          theShTool,
+  const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>&                  theMappedCompounds,
   const XCAFPrs_Style*                                                           theInherit,
   const bool                                                                     theIsComponent,
   const bool                                                                     theVisMaterialMode)
@@ -1371,8 +1508,9 @@ static void MakeSTEPStyles(
   occ::handle<StepVisual_StyledItem> aSTEPstyle = theOverride;
   if (aHasOwn)
   {
-    if (theShape.ShapeType() != TopAbs_COMPOUND || theIsComponent)
-    { // skip compounds, let subshapes inherit its colors
+    if (theShape.ShapeType() != TopAbs_COMPOUND || theIsComponent
+        || theMappedCompounds.Contains(theShape))
+    {
       TopLoc_Location                                       aLocation;
       NCollection_Sequence<occ::handle<Standard_Transient>> aSeqRI;
       int aNbEntities = FindEntities(theStyles.FinderProcess(), theShape, aLocation, aSeqRI);
@@ -1453,6 +1591,7 @@ static void MakeSTEPStyles(
                    theDPDCs,
                    theColRGBs,
                    theShTool,
+                   theMappedCompounds,
                    (aHasOwn ? &aStyle : nullptr),
                    false,
                    theVisMaterialMode);
@@ -1461,8 +1600,10 @@ static void MakeSTEPStyles(
 
 //=================================================================================================
 
-bool STEPCAFControl_Writer::writeColors(const occ::handle<XSControl_WorkSession>& theWS,
-                                        const NCollection_Sequence<TDF_Label>&    theLabels)
+bool STEPCAFControl_Writer::writeColors(
+  const occ::handle<XSControl_WorkSession>&                     theWS,
+  const NCollection_Sequence<TDF_Label>&                        theLabels,
+  const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>& theMappedCompounds)
 {
   if (theLabels.IsEmpty())
   {
@@ -1491,7 +1632,7 @@ bool STEPCAFControl_Writer::writeColors(const occ::handle<XSControl_WorkSession>
       {
         continue;
       }
-      writeColors(theWS, compLabels);
+      writeColors(theWS, compLabels, theMappedCompounds);
       continue;
     }
     Styles.ClearStyles();
@@ -1599,6 +1740,7 @@ bool STEPCAFControl_Writer::writeColors(const occ::handle<XSControl_WorkSession>
                    DPDCs,
                    ColRGBs,
                    aSTool,
+                   theMappedCompounds,
                    nullptr,
                    anIsComponent,
                    GetVisualMaterialMode());

@@ -1483,6 +1483,10 @@ static void SetStyle(
     {
       TDF_Label aL;
       bool      isFound = theSTool->SearchUsingMap(aS, aL, false, true);
+      if (!isFound && anItems.Value(itemIt).Value()->IsKind(STANDARD_TYPE(StepRepr_MappedItem)))
+      {
+        isFound = theSTool->Search(aS, aL, true, true, true);
+      }
       if (!aSurfCol.IsNull() || !aBoundCol.IsNull() || !aCurveCol.IsNull()
           || aRenderProps.IsDefined())
       {

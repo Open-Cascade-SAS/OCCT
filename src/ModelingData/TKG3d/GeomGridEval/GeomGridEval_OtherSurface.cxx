@@ -22,13 +22,10 @@
 
 #include <GeomGridEval_OtherSurface.hxx>
 
-//=================================================================================================
+#include <GeomAdaptor_TransformedSurface.hxx>
+#include <Geom_BSplineSurface.hxx>
 
-void GeomGridEval_OtherSurface::evaluateD0(double theU, double theV, gp_Pnt& thePoint) const
-{
-  std::visit([theU, theV, &thePoint](const auto& theSurf) { theSurf->D0(theU, theV, thePoint); },
-             mySurface);
-}
+#include <algorithm>
 
 //=================================================================================================
 
@@ -131,16 +128,54 @@ NCollection_Array2<gp_Pnt> GeomGridEval_OtherSurface::EvaluateGrid(
 
   NCollection_Array2<gp_Pnt> aResult(1, aNbU, 1, aNbV);
 
-  for (int iU = 1; iU <= aNbU; ++iU)
+  const auto evaluateColumns = [&](size_t theFirst, size_t theEnd) {
+    std::visit(
+      [&](const auto& theSurface) {
+        for (size_t aUIndex = 0; aUIndex < theUParams.Size(); ++aUIndex)
+        {
+          const double aU = theUParams.At(aUIndex);
+          for (size_t aVIndex = theFirst; aVIndex < theEnd; ++aVIndex)
+          {
+            theSurface->D0(aU, theVParams.At(aVIndex), aResult.ChangeAt(aUIndex, aVIndex));
+          }
+        }
+      },
+      mySurface);
+  };
+
+  const Adaptor3d_Surface* const* anAdaptor = std::get_if<const Adaptor3d_Surface*>(&mySurface);
+  const GeomAdaptor_TransformedSurface* aTransformed =
+    anAdaptor == nullptr ? nullptr
+                         : dynamic_cast<const GeomAdaptor_TransformedSurface*>(*anAdaptor);
+  const occ::handle<Geom_BSplineSurface> aSpline =
+    aTransformed == nullptr
+      ? nullptr
+      : occ::down_cast<Geom_BSplineSurface>(aTransformed->GeomSurfaceOriginal());
+  // V blocks are searched by binary search; NaN or descending V values use one block.
+  const bool isVOrdered =
+    std::adjacent_find(theVParams.cbegin(),
+                       theVParams.cend(),
+                       [](double theLeft, double theRight) { return !(theLeft <= theRight); })
+    == theVParams.cend();
+  if (!aSpline.IsNull() && !aSpline->HasEvalRepresentation() && !aSpline->IsUPeriodic()
+      && !aSpline->IsVPeriodic() && aNbU > 1 && aNbV > 1 && aSpline->NbVKnots() > 2 && isVOrdered)
   {
-    const double u = theUParams.Value(theUParams.Lower() + iU - 1);
-    for (int iV = 1; iV <= aNbV; ++iV)
+    // Keep a V knot span active while visiting successive grid rows.
+    const NCollection_Array1<double>& aKnots  = aSpline->VKnots();
+    const double*                     aParams = &theVParams.First();
+    const double*                     anEnd   = aParams + theVParams.Size();
+    for (const double* aBegin = aParams; aBegin != anEnd;)
     {
-      const double v = theVParams.Value(theVParams.Lower() + iV - 1);
-      gp_Pnt       aPoint;
-      evaluateD0(u, v, aPoint);
-      aResult.SetValue(iU, iV, aPoint);
+      const auto    aKnot = std::upper_bound(aKnots.cbegin(), aKnots.cend(), *aBegin);
+      const double* aNext =
+        aKnot == aKnots.cend() ? anEnd : std::lower_bound(aBegin + 1, anEnd, *aKnot);
+      evaluateColumns(static_cast<size_t>(aBegin - aParams), static_cast<size_t>(aNext - aParams));
+      aBegin = aNext;
     }
+  }
+  else
+  {
+    evaluateColumns(0, theVParams.Size());
   }
 
   return aResult;

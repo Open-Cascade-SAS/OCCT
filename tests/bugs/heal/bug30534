@@ -11,7 +11,7 @@ unifysamedom result a
 
 checkshape result
 
-checknbshapes result -solid 1 -shell 1 -face 423 -wire 431 -edge 1162 -vertex 736
+checknbshapes result -solid 1 -shell 1 -face 421 -wire 429 -edge 1158 -vertex 734
 
 set tolres [checkmaxtol result]
 

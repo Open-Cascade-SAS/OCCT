@@ -1443,3 +1443,28 @@ TEST(BSplCLibTest, ZeroTolerancePeriodicIntervalsEndAtUpperBound)
   EXPECT_EQ(anIntervals.At(0), aValues[0]);
   EXPECT_EQ(anIntervals.At(1), aValues[2]);
 }
+
+//==================================================================================================
+
+TEST(BSplCLibTest, RequestedBohmDerivativesOfElevatedCubic)
+{
+  constexpr int                   aDegree = 12;
+  std::array<double, 2 * aDegree> aKnots  = {};
+  std::fill(aKnots.begin() + aDegree, aKnots.end(), 1.0);
+  // These Bernstein coefficients represent n(n-1)(n-2) * u^3.
+  constexpr double aScale = aDegree * (aDegree - 1) * (aDegree - 2);
+  for (int anOrder : {0, 1, 2, 3, 7, aDegree})
+  {
+    std::array<double, aDegree + 1> aPoles;
+    for (int i = 0; i <= aDegree; ++i)
+    {
+      aPoles[i] = i * (i - 1) * (i - 2);
+    }
+    BSplCLib::Bohm(0.25, aDegree, anOrder, aKnots[0], 1, aPoles[0]);
+    const double anExpected[] = {aScale / 64.0, 3.0 * aScale / 16.0, 1.5 * aScale, 6.0 * aScale};
+    for (int i = 0; i <= anOrder; ++i)
+    {
+      EXPECT_DOUBLE_EQ(aPoles[i], i < 4 ? anExpected[i] : 0.0) << "order=" << anOrder << " i=" << i;
+    }
+  }
+}

@@ -107,6 +107,7 @@ public:
   //! OK   : Pcurve exists
   //! FAIL1: No 3d curve
   //! FAIL2: fail during projecting
+  //! FAIL3: the failed projection crosses a surface singularity
   //! DONE1: Pcurve was added
   //! DONE2: specific case of pcurve going through degenerated point on
   //! sphere encountered during projection (see class

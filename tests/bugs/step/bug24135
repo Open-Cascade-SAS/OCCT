@@ -10,6 +10,8 @@ set BugNumber OCC24135
 
 stepread [locate_data_file bug24135_Drum.stp] a *
 
+checkshape a_1
+
 set exception_status 0
 set msg [ tpstat c ]
 set index [ lsearch $msg Exception ]

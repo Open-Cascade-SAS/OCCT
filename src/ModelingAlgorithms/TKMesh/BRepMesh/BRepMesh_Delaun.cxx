@@ -2162,6 +2162,14 @@ void BRepMesh_Delaun::decomposeSimplePolygon(IMeshData::SequenceOfInteger& thePo
 
   aRefEdgeDir /= aRefEdgeLen;
 
+  // A diagonal needs both triangle slots. A frontier link bounds only one side.
+  const auto isPolygonDiagonal = [&](const int theFirst, const int theLast) {
+    const int aLink = myMeshData->IndexOf(BRepMesh_Edge(theFirst, theLast, BRepMesh_Free));
+    return aLink == 0
+           || (GetEdge(aLink).Movability() != BRepMesh_Frontier
+               && myMeshData->ElementsConnectedTo(aLink).IsEmpty());
+  };
+
   // Find a point with minimum distance respect
   // the end of reference link
   int    aUsedLinkId = 0;
@@ -2194,6 +2202,12 @@ void BRepMesh_Delaun::decomposeSimplePolygon(IMeshData::SequenceOfInteger& thePo
     }
 
     if ((anAbsDist >= aMinDist) && (aAngle <= aOptAngle || aAngle > AngDeviation90Deg))
+    {
+      continue;
+    }
+
+    if ((aLinkIt != 3 && !isPolygonDiagonal(aNodes[1], aPivotNode))
+        || (aLinkIt != aPolyLen && !isPolygonDiagonal(aPivotNode, aNodes[0])))
     {
       continue;
     }

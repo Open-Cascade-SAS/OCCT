@@ -12,9 +12,15 @@
 // commercial license or contractual agreement.
 
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRep_Builder.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <DESTEP_Parameters.hxx>
+#include <IFSelect_ReturnStatus.hxx>
+#include <NCollection_Sequence.hxx>
+#include <Quantity_Color.hxx>
 #include <Precision.hxx>
 #include <STEPCAFControl_Controller.hxx>
+#include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <STEPConstruct_UnitContext.hxx>
 #include <StepBasic_MeasureWithUnit.hxx>
@@ -28,13 +34,21 @@
 #include <StepRepr_ReprItemAndMeasureWithUnit.hxx>
 #include <StepShape_ToleranceValue.hxx>
 #include <TCollection_HAsciiString.hxx>
+#include <TCollection_ExtendedString.hxx>
 #include <TDocStd_Document.hxx>
 #include <TDF_Label.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Shape.hxx>
+#include <gp_Pnt.hxx>
 #include <XCAFDimTolObjects_DimensionObject.hxx>
 #include <XCAFDimTolObjects_GeomToleranceObject.hxx>
 #include <XCAFDoc_DimTolTool.hxx>
 #include <XCAFDoc_Dimension.hxx>
+#include <XCAFDoc_ColorTool.hxx>
+#include <XCAFDoc_LayerTool.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_GeomTolerance.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
@@ -42,6 +56,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <sstream>
 
 //==================================================================================================
 
@@ -213,5 +228,94 @@ TEST(STEPCAFControl_WriterTest, RunoutOnlyCreatedForRunoutModifier)
       }
     }
     EXPECT_EQ(aRunouts, isRunout ? 1 : 0);
+  }
+}
+
+//==================================================================================================
+
+TEST(STEPCAFControl_WriterTest, CompoundAttributesKeepTheirOwner)
+{
+  STEPCAFControl_Controller::Init();
+  for (int aMode = 0; aMode < 4; ++aMode)
+  {
+    SCOPED_TRACE(aMode);
+    const bool                           toWriteColor = (aMode & 1) != 0;
+    const bool                           toWriteLayer = (aMode & 2) != 0;
+    const occ::handle<TDocStd_Document>  aDocument    = new TDocStd_Document("BinXCAF");
+    const occ::handle<XCAFDoc_ShapeTool> aShapes =
+      XCAFDoc_DocumentTool::ShapeTool(aDocument->Main());
+    const occ::handle<XCAFDoc_ColorTool> aColors =
+      XCAFDoc_DocumentTool::ColorTool(aDocument->Main());
+    const occ::handle<XCAFDoc_LayerTool> aLayers =
+      XCAFDoc_DocumentTool::LayerTool(aDocument->Main());
+
+    const TopoDS_Shape aSolid = BRepPrimAPI_MakeBox(1.0, 2.0, 3.0).Shape();
+    const TopoDS_Shape anotherSolid =
+      BRepPrimAPI_MakeBox(gp_Pnt(5.0, 0.0, 0.0), 2.0, 3.0, 4.0).Shape();
+    TopExp_Explorer aShell(anotherSolid, TopAbs_SHELL);
+    ASSERT_TRUE(aShell.More());
+    BRep_Builder    aBuilder;
+    TopoDS_Compound aCompound;
+    aBuilder.MakeCompound(aCompound);
+    aBuilder.Add(aCompound, aSolid);
+    aBuilder.Add(aCompound, aShell.Current());
+    const TDF_Label aParent = aShapes->AddShape(aCompound, false);
+    ASSERT_FALSE(aParent.IsNull());
+    aColors->SetColor(aParent, Quantity_Color(Quantity_NOC_WHITE), XCAFDoc_ColorSurf);
+    aLayers->SetLayer(aParent, TCollection_ExtendedString("0"));
+    const TDF_Label aChild = aShapes->AddSubShape(aParent, aSolid);
+    ASSERT_FALSE(aChild.IsNull());
+    aColors->SetColor(aChild, Quantity_Color(Quantity_NOC_RED), XCAFDoc_ColorSurf);
+
+    DESTEP_Parameters aParameters;
+    aParameters.WriteSchema = DESTEP_Parameters::WriteMode_StepSchema_AP214IS;
+    STEPCAFControl_Writer aWriter;
+    aWriter.SetColorMode(toWriteColor);
+    aWriter.SetLayerMode(toWriteLayer);
+    ASSERT_TRUE(aWriter.Transfer(aDocument, aParameters));
+    std::stringstream aStream;
+    ASSERT_EQ(aWriter.WriteStream(aStream), IFSelect_RetDone);
+    aStream.seekg(0);
+    STEPCAFControl_Reader aReader;
+    ASSERT_EQ(aReader.ReadStream("compound.step", aStream), IFSelect_RetDone);
+    const occ::handle<TDocStd_Document> aRestored = new TDocStd_Document("BinXCAF");
+    ASSERT_TRUE(aReader.Transfer(aRestored));
+    const occ::handle<XCAFDoc_ShapeTool> aRestoredShapes =
+      XCAFDoc_DocumentTool::ShapeTool(aRestored->Main());
+    const occ::handle<XCAFDoc_ColorTool> aRestoredColors =
+      XCAFDoc_DocumentTool::ColorTool(aRestored->Main());
+    const occ::handle<XCAFDoc_LayerTool> aRestoredLayers =
+      XCAFDoc_DocumentTool::LayerTool(aRestored->Main());
+    NCollection_Sequence<TDF_Label> aFreeShapes;
+    aRestoredShapes->GetFreeShapes(aFreeShapes);
+    ASSERT_EQ(aFreeShapes.Length(), 1);
+    const TDF_Label aRestoredParent = aFreeShapes.First();
+    Quantity_Color  aColor;
+    EXPECT_EQ(aRestoredColors->GetColor(aRestoredParent, XCAFDoc_ColorSurf, aColor), toWriteColor);
+    if (toWriteColor)
+    {
+      EXPECT_EQ(aColor, Quantity_Color(Quantity_NOC_WHITE));
+    }
+    EXPECT_EQ(aRestoredLayers->IsSet(aRestoredParent, TCollection_ExtendedString("0")),
+              toWriteLayer);
+    const TopoDS_Shape aRestoredShape = aRestoredShapes->GetShape(aRestoredParent);
+    ASSERT_FALSE(aRestoredShape.IsNull());
+    EXPECT_TRUE(BRepCheck_Analyzer(aRestoredShape).IsValid());
+    TopExp_Explorer aSolidExplorer(aRestoredShape, TopAbs_SOLID);
+    ASSERT_TRUE(aSolidExplorer.More());
+    if (toWriteColor)
+    {
+      TDF_Label aRestoredChild;
+      ASSERT_TRUE(
+        aRestoredShapes->FindSubShape(aRestoredParent, aSolidExplorer.Current(), aRestoredChild));
+      ASSERT_TRUE(aRestoredColors->GetColor(aRestoredChild, XCAFDoc_ColorSurf, aColor));
+      EXPECT_EQ(aColor, Quantity_Color(Quantity_NOC_RED));
+    }
+    aSolidExplorer.Next();
+    EXPECT_FALSE(aSolidExplorer.More());
+    TopExp_Explorer aFreeShell(aRestoredShape, TopAbs_SHELL, TopAbs_SOLID);
+    ASSERT_TRUE(aFreeShell.More());
+    aFreeShell.Next();
+    EXPECT_FALSE(aFreeShell.More());
   }
 }

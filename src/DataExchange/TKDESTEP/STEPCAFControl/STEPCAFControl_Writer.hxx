@@ -310,9 +310,11 @@ protected:
   bool writeExternRefs(const occ::handle<XSControl_WorkSession>& theWS,
                        const NCollection_Sequence<TDF_Label>&    theLabels) const;
 
-  //! Write colors assigned to specified labels, to STEP model
-  bool writeColors(const occ::handle<XSControl_WorkSession>& theWS,
-                   const NCollection_Sequence<TDF_Label>&    theLabels);
+  //! Write colors using compound mappings created during this transfer.
+  bool writeColors(
+    const occ::handle<XSControl_WorkSession>&                     theWS,
+    const NCollection_Sequence<TDF_Label>&                        theLabels,
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>& theMappedCompounds);
 
   //! Write names assigned to specified labels, to STEP model
   bool writeNames(const occ::handle<XSControl_WorkSession>& theWS,

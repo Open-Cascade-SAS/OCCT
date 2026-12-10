@@ -103,6 +103,8 @@ void ShapeFix_Shell::Init(const TopoDS_Shell& shell)
   myShape    = shell;
   myShell    = shell;
   myNbShells = 0;
+  myStatus   = ShapeExtend::EncodeStatus(ShapeExtend_OK);
+  myErrFaces.Nullify();
 }
 
 //=================================================================================================
@@ -1441,10 +1443,9 @@ bool ShapeFix_Shell::FixFaceOrientation(const TopoDS_Shell& shell,
   NCollection_Sequence<TopoDS_Shape> aErrFaces; // Compound of faces like to Mebiuce leaf.
   NCollection_Sequence<TopoDS_Shape> Lface;
   NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> aMapFaceShells;
-  myShell                                                              = shell;
-  myShape                                                              = shell;
-  int                                                    aNumMultShell = 0;
-  int                                                    nbF           = 0;
+  myShell                                                    = shell;
+  myShape                                                    = shell;
+  int                                                    nbF = 0;
   NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> aMapAdded;
   for (TopoDS_Iterator iter(shell); iter.More(); iter.Next(), nbF++)
   {
@@ -1527,58 +1528,42 @@ bool ShapeFix_Shell::FixFaceOrientation(const TopoDS_Shell& shell,
                                     aErrFaces,
                                     NonManifold);
   }
-  aNumMultShell = aSeqShells.Length();
+  BRep_Builder aBuilder;
   if (!aErrFaces.IsEmpty())
   {
-
-    // if Shell contains of Mebius faces one shell will be created from each those face.
-    BRep_Builder B;
-    B.MakeCompound(myErrFaces);
-    TopoDS_Compound aCompShells;
-    B.MakeCompound(aCompShells);
-    for (int n = 1; n <= aErrFaces.Length(); n++)
+    aBuilder.MakeCompound(myErrFaces);
+    aMapAdded.Clear(false);
+    for (const TopoDS_Shape& aFace : aErrFaces)
     {
-      B.Add(myErrFaces, aErrFaces.Value(n));
-    }
-    if (aNumMultShell)
-    {
-      if (aNumMultShell == 1)
+      if (aMapAdded.Add(aFace))
       {
-        B.Add(aCompShells, aSeqShells.Value(1));
-        for (int n1 = 1; n1 <= aErrFaces.Length(); n1++)
-        {
-          TopoDS_Shell aSh;
-          B.MakeShell(aSh);
-          B.Add(aSh, aErrFaces.Value(n1));
-          B.Add(aCompShells, aSh);
-        }
-        myShape = aCompShells;
-      }
-      else
-      {
-        for (int i = 1; i <= aSeqShells.Length(); i++)
-        {
-          B.Add(aCompShells, aSeqShells.Value(i));
-        }
-        for (int n1 = 1; n1 <= aErrFaces.Length(); n1++)
-        {
-          TopoDS_Shell aSh;
-          B.MakeShell(aSh);
-          B.Add(aSh, aErrFaces.Value(n1));
-          B.Add(aCompShells, aSh);
-        }
-        myShape = aCompShells;
+        aBuilder.Add(myErrFaces, aFace);
       }
     }
 
-    done     = true;
-    myStatus = ShapeExtend::EncodeStatus(ShapeExtend_FAIL);
-    // clang-format off
-    SendWarning ( Message_Msg ( "FixAdvShell.FixOrientation.MSG20" ) );// Impossible to orient faces in shell, several shells created
-    // clang-format on
-    return true;
+    // Keep every face outside the oriented shells in its own shell.
+    // A conflicting face can also occur among the unprocessed faces.
+    aMapAdded.Clear(false);
+    for (const TopoDS_Shape& anOrientedShell : aSeqShells)
+    {
+      for (TopoDS_Iterator aFace(anOrientedShell); aFace.More(); aFace.Next())
+      {
+        aMapAdded.Add(aFace.Value());
+      }
+    }
+    Lface.Clear();
+    for (TopoDS_Iterator aFace(shell); aFace.More(); aFace.Next())
+    {
+      if (aMapAdded.Add(aFace.Value()))
+      {
+        Lface.Append(aFace.Value());
+      }
+    }
+    done = true;
+    myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_FAIL);
+    SendWarning(Message_Msg("FixAdvShell.FixOrientation.MSG20"));
   }
-  if (aNumMultShell > 1)
+  else if (aSeqShells.Length() > 1)
   {
     NCollection_Sequence<TopoDS_Shape> OpenShells;
     for (int i1 = 1; i1 <= aSeqShells.Length(); i1++)
@@ -1600,19 +1585,14 @@ bool ShapeFix_Shell::FixFaceOrientation(const TopoDS_Shell& shell,
 
   // In the case if NonManifold is equal to true one non-manifold shell will be created.
   // Else compound from shells will be created if length of sequence of shape >1.
-  if (Lface.Length())
+  for (const TopoDS_Shape& aFace : Lface)
   {
-
-    for (int i = 1; i <= Lface.Length(); i++)
-    {
-      BRep_Builder aB;
-      TopoDS_Shell OneShell;
-      aB.MakeShell(OneShell);
-      aB.Add(OneShell, Lface.Value(i));
-      aSeqShells.Append(OneShell);
-    }
+    TopoDS_Shell aShell;
+    aBuilder.MakeShell(aShell);
+    aBuilder.Add(aShell, aFace);
+    aSeqShells.Append(aShell);
   }
-  if (NonManifold && aSeqShells.Length() > 1)
+  if (NonManifold && aErrFaces.IsEmpty() && aSeqShells.Length() > 1)
   {
     CreateNonManifoldShells(aSeqShells, aMapMultiConnectEdges);
   }
@@ -1620,39 +1600,37 @@ bool ShapeFix_Shell::FixFaceOrientation(const TopoDS_Shell& shell,
   {
     done = (aSeqShells.Length() > 1 || aIsDone);
   }
-  if (aSeqShells.Length() == 1)
+  myNbShells = aSeqShells.Length();
+  if (myNbShells == 1)
   {
-    myShell    = TopoDS::Shell(aSeqShells.Value(1));
-    myShape    = myShell;
-    myNbShells = 1;
+    myShell = TopoDS::Shell(aSeqShells.First());
+    myShape = myShell;
   }
   else
   {
-    BRep_Builder    B;
     TopoDS_Compound aCompShells;
-    B.MakeCompound(aCompShells);
-    for (int i = 1; i <= aSeqShells.Length(); i++)
+    aBuilder.MakeCompound(aCompShells);
+    for (const TopoDS_Shape& aShell : aSeqShells)
     {
-      B.Add(aCompShells, aSeqShells.Value(i));
+      aBuilder.Add(aCompShells, aShell);
     }
-    myShape    = aCompShells;
-    myNbShells = aSeqShells.Length();
+    myShape = aCompShells;
   }
   if (done)
   {
-    myStatus = ShapeExtend::EncodeStatus(ShapeExtend_DONE2);
+    myStatus |= ShapeExtend::EncodeStatus(ShapeExtend_DONE2);
     if (!Context().IsNull())
     {
       Context()->Replace(shell, myShape);
     }
-    if (myNbShells == 1)
+    // A shell with conflicting faces is already reported by MSG20.
+    if (aErrFaces.IsEmpty())
     {
-      // clang-format off
-      SendWarning ( Message_Msg ( "FixAdvShell.FixOrientation.MSG0" ) );// Faces were incorrectly oriented in the shell, corrected
-    } else {
-      SendWarning ( Message_Msg ( "FixAdvShell.FixOrientation.MSG30" ) );// Improperly connected shell split into parts
-}
-    // clang-format on
+      // MSG0: faces were incorrectly oriented in the shell, corrected.
+      // MSG30: improperly connected shell split into parts.
+      SendWarning(Message_Msg(myNbShells == 1 ? "FixAdvShell.FixOrientation.MSG0"
+                                              : "FixAdvShell.FixOrientation.MSG30"));
+    }
     return true;
   }
   else

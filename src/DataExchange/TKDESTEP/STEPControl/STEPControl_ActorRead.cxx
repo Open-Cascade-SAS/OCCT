@@ -2508,6 +2508,13 @@ bool STEPControl_ActorRead::ComputeTransformation(
     }
   }
 
+  // The same placement in the same context defines an exact identity.
+  if (org == trg && !OrigContext->ContextOfItems().IsNull()
+      && OrigContext->ContextOfItems() == TargContext->ContextOfItems())
+  {
+    return false;
+  }
+
   // translate axis_placements taking units into account
   occ::handle<StepRepr_Representation> oldSRContext  = mySRContext;
   StepData_Factors                     aLocalFactors = theLocalFactors;

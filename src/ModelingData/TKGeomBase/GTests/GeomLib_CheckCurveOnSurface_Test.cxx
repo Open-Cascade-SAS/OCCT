@@ -19,7 +19,16 @@
 #include <limits>
 #include <utility>
 
+#include <Adaptor2d_Curve2d.hxx>
+#include <Adaptor3d_Curve.hxx>
 #include <Adaptor3d_CurveOnSurface.hxx>
+#include <Adaptor3d_Surface.hxx>
+#include <Geom2dEval_RepCurveDesc.hxx>
+#include <GeomAdaptor_TransformedCurve.hxx>
+#include <GeomAdaptor_TransformedSurface.hxx>
+#include <GeomEval_RepCurveDesc.hxx>
+#include <GeomEval_RepSurfaceDesc.hxx>
+#include <gp_Trsf.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2d_Ellipse.hxx>
 #include <Geom2d_Line.hxx>
@@ -1037,6 +1046,58 @@ TEST(GeomLib_CheckCurveOnSurfaceTest, SplineResidualAcrossSurfacePatches)
   }
 }
 
+//==================================================================================================
+
+TEST(GeomLib_CheckCurveOnSurfaceTest, SplineResidualRevisitsSurfacePatches)
+{
+  const double                     aCurveKnotsData[] = {0.0, 1.0, 2.0, 3.0};
+  const int                        aCurveMultsData[] = {2, 1, 1, 2};
+  const double                     aUValues[]        = {0.25, 1.25, 0.0, 1.5};
+  const NCollection_Array1<double> aCurveKnots(aCurveKnotsData[0], 1, 4);
+  const NCollection_Array1<int>    aCurveMults(aCurveMultsData[0], 1, 4);
+  NCollection_Array1<gp_Pnt>       aPoles(size_t{4});
+  NCollection_Array1<gp_Pnt2d>     aUVPoles(size_t{4});
+  for (size_t anIndex = 0; anIndex < aPoles.Size(); ++anIndex)
+  {
+    aPoles.ChangeAt(anIndex)   = gp_Pnt(aUValues[anIndex], 0.5, 0.0);
+    aUVPoles.ChangeAt(anIndex) = gp_Pnt2d(aUValues[anIndex], 0.5);
+  }
+
+  const double                     aUKnotsData[] = {0.0, 1.0, 2.0};
+  const double                     aVKnotsData[] = {0.0, 1.0};
+  const int                        aUMultsData[] = {2, 1, 2};
+  const int                        aVMultsData[] = {2, 2};
+  const double                     aHeights[]    = {0.0, 1.0, 9.0};
+  const NCollection_Array1<double> aUKnots(aUKnotsData[0], 1, 3), aVKnots(aVKnotsData[0], 1, 2);
+  const NCollection_Array1<int>    aUMults(aUMultsData[0], 1, 3), aVMults(aVMultsData[0], 1, 2);
+  NCollection_Array2<gp_Pnt>       aSurfacePoles(size_t{3}, size_t{2});
+  for (size_t aU = 0; aU < 3; ++aU)
+  {
+    for (size_t aV = 0; aV < 2; ++aV)
+    {
+      aSurfacePoles.ChangeAt(aU, aV) = gp_Pnt(double(aU), double(aV), aHeights[aU]);
+    }
+  }
+
+  const occ::handle<GeomAdaptor_Curve> aCurve =
+    new GeomAdaptor_Curve(new Geom_BSplineCurve(aPoles, aCurveKnots, aCurveMults, 1));
+  const occ::handle<Adaptor3d_CurveOnSurface> aCoS = new Adaptor3d_CurveOnSurface(
+    new Geom2dAdaptor_Curve(new Geom2d_BSplineCurve(aUVPoles, aCurveKnots, aCurveMults, 1)),
+    new GeomAdaptor_Surface(
+      new Geom_BSplineSurface(aSurfacePoles, aUKnots, aVKnots, aUMults, aVMults, 1, 1)));
+  // The pcurve crosses U = 1 three times. Its highest U is in the second patch.
+  for (const bool isParallel : {false, true})
+  {
+    SCOPED_TRACE(isParallel);
+    GeomLib_CheckCurveOnSurface aCheck(aCurve);
+    aCheck.SetParallel(isParallel);
+    aCheck.Perform(aCoS);
+    ASSERT_TRUE(aCheck.IsDone());
+    EXPECT_DOUBLE_EQ(aCheck.MaxDistance(), 5.0);
+    EXPECT_DOUBLE_EQ(aCheck.MaxParameter(), 3.0);
+  }
+}
+
 TEST(GeomLib_CheckCurveOnSurfaceTest, RationalSurfaceResidualAcrossKnotSpans)
 {
   for (const bool hasInnerKnots : {false, true})
@@ -1849,4 +1910,175 @@ TEST(GeomLib_CheckCurveOnSurfaceTest, SeparateSurfaceMaximaAreRefined)
     const double aKnownDistance = aSurface->EvalD0(1.0 / aDegree, 0.0).Z();
     EXPECT_NEAR(aCheck.MaxDistance(), aKnownDistance, Precision::Confusion());
   }
+}
+
+//==================================================================================================
+
+namespace
+{
+class GeomLib_CheckCurveOnSurface_AlternateEvaluationTest : public testing::Test
+{
+protected:
+  void SetUp() override;
+
+  void checkMaximum(const occ::handle<Adaptor3d_Curve>&   theReference,
+                    const occ::handle<Adaptor2d_Curve2d>& thePCurve,
+                    const occ::handle<Adaptor3d_Surface>& theSurface) const;
+
+  NCollection_Array1<gp_Pnt>                 myCurvePoles{1, 2};
+  NCollection_Array1<gp_Pnt2d>               myPCurvePoles{1, 2};
+  NCollection_Array1<double>                 myKnots{1, 2};
+  NCollection_Array1<int>                    myMults{1, 2};
+  occ::handle<Geom_BSplineCurve>             myCurve;
+  occ::handle<Geom2d_BSplineCurve>           myPCurve;
+  occ::handle<Geom_BSplineSurface>           mySurface;
+  occ::handle<Geom_Plane>                    myPlane;
+  occ::handle<GeomEval_RepCurveDesc::Full>   myCurveRep;
+  occ::handle<Geom2dEval_RepCurveDesc::Full> myPCurveRep;
+};
+
+//==================================================================================================
+
+void GeomLib_CheckCurveOnSurface_AlternateEvaluationTest::SetUp()
+{
+  myCurvePoles.ChangeAt(0)  = gp_Pnt(0.0, 0.0, 0.0);
+  myCurvePoles.ChangeAt(1)  = gp_Pnt(1.0, 0.0, 0.0);
+  myPCurvePoles.ChangeAt(0) = gp_Pnt2d(0.0, 0.0);
+  myPCurvePoles.ChangeAt(1) = gp_Pnt2d(1.0, 0.0);
+  myKnots.ChangeAt(0)       = 0.0;
+  myKnots.ChangeAt(1)       = 1.0;
+  myMults.Init(2);
+  myCurve  = new Geom_BSplineCurve(myCurvePoles, myKnots, myMults, 1);
+  myPCurve = new Geom2d_BSplineCurve(myPCurvePoles, myKnots, myMults, 1);
+
+  NCollection_Array2<gp_Pnt> aSurfacePoles(1, 2, 1, 2);
+  for (size_t aU = 0; aU < 2; ++aU)
+  {
+    for (size_t aV = 0; aV < 2; ++aV)
+    {
+      aSurfacePoles.ChangeAt(aU, aV) = gp_Pnt(double(aU), double(aV), 0.0);
+    }
+  }
+  mySurface = new Geom_BSplineSurface(aSurfacePoles, myKnots, myKnots, myMults, myMults, 1, 1);
+  myPlane   = new Geom_Plane(gp_Ax3());
+
+  NCollection_Array1<gp_Pnt> aCurvePoles(1, 3);
+  aCurvePoles.ChangeAt(0)    = myCurvePoles.At(0);
+  aCurvePoles.ChangeAt(1)    = gp_Pnt(0.5, 0.0, 1.0);
+  aCurvePoles.ChangeAt(2)    = myCurvePoles.At(1);
+  myCurveRep                 = new GeomEval_RepCurveDesc::Full;
+  myCurveRep->Representation = new Geom_BezierCurve(aCurvePoles);
+
+  NCollection_Array1<gp_Pnt2d> aPCurvePoles(1, 3);
+  aPCurvePoles.ChangeAt(0)    = myPCurvePoles.At(0);
+  aPCurvePoles.ChangeAt(1)    = gp_Pnt2d(0.5, 1.0);
+  aPCurvePoles.ChangeAt(2)    = myPCurvePoles.At(1);
+  myPCurveRep                 = new Geom2dEval_RepCurveDesc::Full;
+  myPCurveRep->Representation = new Geom2d_BezierCurve(aPCurvePoles);
+}
+
+//==================================================================================================
+
+void GeomLib_CheckCurveOnSurface_AlternateEvaluationTest::checkMaximum(
+  const occ::handle<Adaptor3d_Curve>&   theReference,
+  const occ::handle<Adaptor2d_Curve2d>& thePCurve,
+  const occ::handle<Adaptor3d_Surface>& theSurface) const
+{
+  const occ::handle<Adaptor3d_CurveOnSurface> anOther =
+    new Adaptor3d_CurveOnSurface(thePCurve, theSurface);
+  ASSERT_DOUBLE_EQ(theReference->EvalD0(0.5).Distance(anOther->EvalD0(0.5)), 0.5);
+
+  GeomLib_CheckCurveOnSurface aCheck(theReference);
+  aCheck.Perform(anOther);
+  ASSERT_TRUE(aCheck.IsDone());
+  EXPECT_NEAR(aCheck.MaxDistance(), 0.5, 1.e-12);
+  EXPECT_NEAR(aCheck.MaxParameter(), 0.5, 1.e-6);
+}
+} // namespace
+
+//==================================================================================================
+
+TEST_F(GeomLib_CheckCurveOnSurface_AlternateEvaluationTest, SplineSpatialCurve)
+{
+  myCurve->SetEvalRepresentation(myCurveRep);
+  checkMaximum(new GeomAdaptor_Curve(myCurve),
+               new Geom2dAdaptor_Curve(myPCurve),
+               new GeomAdaptor_Surface(mySurface));
+
+  gp_Trsf aPlacement;
+  aPlacement.SetTranslation(gp_Vec(2.0, 3.0, 4.0));
+  checkMaximum(new GeomAdaptor_TransformedCurve(myCurve, aPlacement),
+               new Geom2dAdaptor_Curve(myPCurve),
+               new GeomAdaptor_TransformedSurface(mySurface, aPlacement));
+
+  checkMaximum(new GeomAdaptor_Curve(myCurve),
+               new Geom2dAdaptor_Curve(myPCurve),
+               new GeomAdaptor_Surface(myPlane));
+}
+
+//==================================================================================================
+
+TEST_F(GeomLib_CheckCurveOnSurface_AlternateEvaluationTest, SplineSurface)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 2);
+  for (size_t aU = 0; aU < 3; ++aU)
+  {
+    for (size_t aV = 0; aV < 2; ++aV)
+    {
+      aPoles.ChangeAt(aU, aV) = gp_Pnt(0.5 * double(aU), double(aV), aU == 1 ? 1.0 : 0.0);
+    }
+  }
+  const occ::handle<GeomEval_RepSurfaceDesc::Full> aRep = new GeomEval_RepSurfaceDesc::Full;
+  aRep->Representation                                  = new Geom_BezierSurface(aPoles);
+  mySurface->SetEvalRepresentation(aRep);
+  checkMaximum(new GeomAdaptor_Curve(myCurve),
+               new Geom2dAdaptor_Curve(myPCurve),
+               new GeomAdaptor_Surface(mySurface));
+
+  gp_Trsf aPlacement;
+  aPlacement.SetTranslation(gp_Vec(2.0, 3.0, 4.0));
+  checkMaximum(new GeomAdaptor_TransformedCurve(myCurve, aPlacement),
+               new Geom2dAdaptor_Curve(myPCurve),
+               new GeomAdaptor_TransformedSurface(mySurface, aPlacement));
+}
+
+//==================================================================================================
+
+TEST_F(GeomLib_CheckCurveOnSurface_AlternateEvaluationTest, SplinePCurve)
+{
+  myPCurve->SetEvalRepresentation(myPCurveRep);
+  checkMaximum(new GeomAdaptor_Curve(myCurve),
+               new Geom2dAdaptor_Curve(myPCurve),
+               new GeomAdaptor_Surface(mySurface));
+  checkMaximum(new GeomAdaptor_Curve(myCurve),
+               new Geom2dAdaptor_Curve(myPCurve),
+               new GeomAdaptor_Surface(myPlane));
+}
+
+//==================================================================================================
+
+TEST_F(GeomLib_CheckCurveOnSurface_AlternateEvaluationTest, BezierCurvesOnPlane)
+{
+  const occ::handle<Geom_BezierCurve>   aCurve  = new Geom_BezierCurve(myCurvePoles);
+  const occ::handle<Geom2d_BezierCurve> aPCurve = new Geom2d_BezierCurve(myPCurvePoles);
+  aCurve->SetEvalRepresentation(myCurveRep);
+  aPCurve->SetEvalRepresentation(myPCurveRep);
+  checkMaximum(new GeomAdaptor_Curve(aCurve),
+               new Geom2dAdaptor_Curve(myPCurve),
+               new GeomAdaptor_Surface(myPlane));
+  checkMaximum(new GeomAdaptor_Curve(myCurve),
+               new Geom2dAdaptor_Curve(aPCurve),
+               new GeomAdaptor_Surface(myPlane));
+}
+
+//==================================================================================================
+
+TEST_F(GeomLib_CheckCurveOnSurface_AlternateEvaluationTest, ReferenceCurveOnPlane)
+{
+  myPCurve->SetEvalRepresentation(myPCurveRep);
+  const occ::handle<Adaptor3d_Surface>        aPlane = new GeomAdaptor_Surface(myPlane);
+  const occ::handle<Adaptor3d_CurveOnSurface> aReference =
+    new Adaptor3d_CurveOnSurface(new Geom2dAdaptor_Curve(myPCurve), aPlane);
+  const occ::handle<Geom2d_Curve> aLine = new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(1.0, 0.0));
+  checkMaximum(aReference, new Geom2dAdaptor_Curve(aLine, 0.0, 1.0), aPlane);
 }

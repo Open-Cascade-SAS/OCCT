@@ -20,6 +20,16 @@
 #include <Geom2d_Line.hxx>
 #include <gp_Dir2d.hxx>
 #include <Geom_Plane.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <Geom_BSplineSurface.hxx>
+#include <Geom_Line.hxx>
+#include <GeomEval_RepCurveDesc.hxx>
+#include <GeomEval_RepSurfaceDesc.hxx>
+#include <NCollection_Array2.hxx>
+#include <gp.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_Vec.hxx>
 #include <NCollection_Array1.hxx>
 #include <ShapeFix_Edge.hxx>
 #include <Precision.hxx>
@@ -216,4 +226,187 @@ TEST(ShapeAnalysis_EdgeTest, DegeneratedEdgeResetsSameParameterDeviation)
     EXPECT_DOUBLE_EQ(aMaxDeviation, 0.0);
   }
   EXPECT_GT(aNbDegenerated, 0);
+}
+
+//==================================================================================================
+
+TEST(ShapeAnalysis_EdgeTest, SameParameterUsesSurfaceEvalRepresentation)
+{
+  NCollection_Array2<gp_Pnt> aSurfacePoles(1, 2, 1, 2);
+  for (size_t aU = 0; aU < 2; ++aU)
+  {
+    for (size_t aV = 0; aV < 2; ++aV)
+    {
+      aSurfacePoles.ChangeAt(aU, aV) = gp_Pnt(double(aU), double(aV), 0.0);
+    }
+  }
+  const double                           aKnotData[] = {0.0, 1.0};
+  const int                              aMultData[] = {2, 2};
+  const NCollection_Array1<double>       aKnots(aKnotData[0], 1, 2);
+  const NCollection_Array1<int>          aMults(aMultData[0], 1, 2);
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aSurfacePoles, aKnots, aKnots, aMults, aMults, 1, 1);
+  const occ::handle<GeomEval_RepSurfaceDesc::Full> aRep = new GeomEval_RepSurfaceDesc::Full;
+  aRep->Representation = new Geom_Plane(gp_Pln(gp_Pnt(0.0, 0.0, 0.5), gp::DZ()));
+  aSurface->SetEvalRepresentation(aRep);
+
+  BRep_Builder                   aBuilder;
+  TopoDS_Edge                    anEdge;
+  TopoDS_Face                    aFace;
+  const occ::handle<Geom_Line>   aCurve  = new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp::DX());
+  const occ::handle<Geom2d_Line> aPCurve = new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp::DX2d());
+  aBuilder.MakeEdge(anEdge, aCurve, Precision::Confusion());
+  aBuilder.MakeFace(aFace, aSurface, Precision::Confusion());
+  aBuilder.UpdateEdge(anEdge, aPCurve, aFace, Precision::Confusion());
+  aBuilder.Range(anEdge, 0.25, 0.75);
+  aBuilder.SameRange(anEdge, true);
+  aBuilder.SameParameter(anEdge, true);
+
+  for (const bool isPlaced : {false, true})
+  {
+    SCOPED_TRACE(isPlaced);
+    if (isPlaced)
+    {
+      gp_Trsf aPlacement;
+      aPlacement.SetTranslation(gp_Vec(2.0, 3.0, 4.0));
+      const TopLoc_Location aLocation(aPlacement);
+      anEdge.Location(aLocation);
+      aFace.Location(aLocation);
+    }
+    for (const bool isExact : {false, true})
+    {
+      SCOPED_TRACE(isExact);
+      ShapeAnalysis_Edge anAnalyzer;
+      double             aMaxDeviation = 0.0;
+      EXPECT_TRUE(anAnalyzer.CheckSameParameter(anEdge, aFace, aMaxDeviation, 23, isExact));
+      EXPECT_TRUE(anAnalyzer.Status(ShapeExtend_DONE1));
+      EXPECT_FALSE(anAnalyzer.Status(ShapeExtend_FAIL2));
+      EXPECT_NEAR(aMaxDeviation, 0.5, 1.e-5);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeAnalysis_EdgeTest, SameParameterUsesPlacedCurveEvalRepresentation)
+{
+  const gp_Pnt                     aCurveData[] = {gp_Pnt(0.0, 0.0, 0.0), gp_Pnt(1.0, 0.0, 0.0)};
+  const double                     aKnotData[]  = {0.0, 1.0};
+  const int                        aMultData[]  = {2, 2};
+  const NCollection_Array1<gp_Pnt> aPoles(aCurveData[0], 1, 2);
+  const NCollection_Array1<double> aKnots(aKnotData[0], 1, 2);
+  const NCollection_Array1<int>    aMults(aMultData[0], 1, 2);
+  const occ::handle<Geom_BSplineCurve> aCurve = new Geom_BSplineCurve(aPoles, aKnots, aMults, 1);
+  const gp_Pnt aBezierData[] = {aCurveData[0], gp_Pnt(0.5, 0.0, 1.0), aCurveData[1]};
+  const NCollection_Array1<gp_Pnt>               aBezierPoles(aBezierData[0], 1, 3);
+  const occ::handle<GeomEval_RepCurveDesc::Full> aRep = new GeomEval_RepCurveDesc::Full;
+  aRep->Representation                                = new Geom_BezierCurve(aBezierPoles);
+  aCurve->SetEvalRepresentation(aRep);
+
+  BRep_Builder                   aBuilder;
+  TopoDS_Edge                    anEdge;
+  TopoDS_Face                    aFace;
+  const occ::handle<Geom_Plane>  aPlane  = new Geom_Plane(gp_Pln(gp_Pnt(0.0, 0.0, 0.0), gp::DZ()));
+  const occ::handle<Geom2d_Line> aPCurve = new Geom2d_Line(gp_Pnt2d(1.0, 2.0), gp::DX2d());
+  aBuilder.MakeEdge(anEdge, aCurve, Precision::Confusion());
+  aBuilder.MakeFace(aFace, aPlane, Precision::Confusion());
+
+  gp_Trsf anEdgePlacement, aFacePlacement;
+  anEdgePlacement.SetTranslation(gp_Vec(2.0, 3.0, 4.0));
+  aFacePlacement.SetTranslation(gp_Vec(1.0, 1.0, 4.0));
+  anEdge.Location(TopLoc_Location(anEdgePlacement));
+  aFace.Location(TopLoc_Location(aFacePlacement));
+  aBuilder.UpdateEdge(anEdge, aPCurve, aFace, Precision::Confusion());
+  aBuilder.Range(anEdge, 0.25, 0.75);
+  aBuilder.SameRange(anEdge, true);
+  aBuilder.SameParameter(anEdge, true);
+
+  for (const bool isExact : {false, true})
+  {
+    SCOPED_TRACE(isExact);
+    ShapeAnalysis_Edge anAnalyzer;
+    double             aMaxDeviation = 0.0;
+    EXPECT_TRUE(anAnalyzer.CheckSameParameter(anEdge, aFace, aMaxDeviation, 23, isExact));
+    EXPECT_TRUE(anAnalyzer.Status(ShapeExtend_DONE1));
+    EXPECT_FALSE(anAnalyzer.Status(ShapeExtend_FAIL2));
+    EXPECT_NEAR(aMaxDeviation, 0.5, 1.e-5);
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeAnalysis_EdgeTest, SameParameterPreservesScaledLineParameterRange)
+{
+  for (const double aFactor : {2.0, -2.0})
+  {
+    SCOPED_TRACE(aFactor);
+    BRep_Builder                   aBuilder;
+    TopoDS_Edge                    anEdge;
+    TopoDS_Face                    aFace;
+    const occ::handle<Geom_Line>   aCurve = new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp::DX());
+    const occ::handle<Geom_Plane>  aPlane = new Geom_Plane(gp_Pln(gp_Pnt(0.0, 0.0, 0.0), gp::DZ()));
+    const occ::handle<Geom2d_Line> aPCurve =
+      new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(aFactor > 0.0 ? 1.0 : -1.0, 0.0));
+    aBuilder.MakeEdge(anEdge, aCurve, Precision::Confusion());
+    aBuilder.MakeFace(aFace, aPlane, Precision::Confusion());
+
+    gp_Trsf aScale;
+    aScale.SetScale(gp_Pnt(0.0, 0.0, 0.0), aFactor);
+    anEdge.Location(TopLoc_Location(aScale));
+    aBuilder.UpdateEdge(anEdge, aPCurve, aFace, Precision::Confusion());
+    aBuilder.Range(anEdge, 0.25, 0.75, true);
+    aBuilder.Range(anEdge, aFace, 0.5, 1.5);
+    aBuilder.SameRange(anEdge, true);
+    aBuilder.SameParameter(anEdge, true);
+
+    ShapeAnalysis_Edge anAnalyzer;
+    double             aMaxDeviation = 1.0;
+    EXPECT_FALSE(anAnalyzer.CheckSameParameter(anEdge, aFace, aMaxDeviation, 23, true));
+    EXPECT_TRUE(anAnalyzer.Status(ShapeExtend_OK));
+    EXPECT_DOUBLE_EQ(aMaxDeviation, 0.0);
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeAnalysis_EdgeTest, SameParameterChecksNextPCurveAfterFailure)
+{
+  BRep_Builder                  aBuilder;
+  TopoDS_Edge                   anEdge;
+  TopoDS_Face                   aBadFace, aGoodFace;
+  const occ::handle<Geom_Line>  aCurve    = new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp::DX());
+  const occ::handle<Geom_Plane> aBadPlane = new Geom_Plane(gp_Pln(gp_Pnt(0.0, 0.0, 0.0), gp::DZ()));
+  const occ::handle<Geom_Plane> aGoodPlane =
+    new Geom_Plane(gp_Pln(gp_Pnt(0.0, 0.0, 0.5), gp::DZ()));
+  const occ::handle<Geom2d_Line> aPCurve = new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp::DX2d());
+  aBuilder.MakeEdge(anEdge, aCurve, Precision::Confusion());
+  aBuilder.MakeFace(aBadFace, aBadPlane, Precision::Confusion());
+  aBuilder.MakeFace(aGoodFace, aGoodPlane, Precision::Confusion());
+  aBuilder.UpdateEdge(anEdge, aPCurve, aBadFace, Precision::Confusion());
+  aBuilder.UpdateEdge(anEdge, aPCurve, aGoodFace, Precision::Confusion());
+  aBuilder.Range(anEdge, 0.0, 1.0, true);
+  aBuilder.Range(anEdge, aBadFace, 0.0, 2.0);
+  aBuilder.Range(anEdge, aGoodFace, 0.0, 1.0);
+  aBuilder.SameParameter(anEdge, true);
+
+  occ::handle<Geom2d_Curve> aStoredPCurve;
+  occ::handle<Geom_Surface> aStoredSurface;
+  TopLoc_Location           aStoredLocation;
+  double                    aFirst, aLast;
+  BRep_Tool::CurveOnSurface(anEdge,
+                            aStoredPCurve,
+                            aStoredSurface,
+                            aStoredLocation,
+                            aFirst,
+                            aLast,
+                            1);
+  ASSERT_TRUE(aStoredSurface == aBadPlane);
+  ASSERT_DOUBLE_EQ(aLast, 2.0);
+
+  ShapeAnalysis_Edge anAnalyzer;
+  double             aMaxDeviation = 0.0;
+  EXPECT_TRUE(anAnalyzer.CheckSameParameter(anEdge, aMaxDeviation, 23, true));
+  EXPECT_TRUE(anAnalyzer.Status(ShapeExtend_FAIL2));
+  EXPECT_TRUE(anAnalyzer.Status(ShapeExtend_DONE1));
+  EXPECT_NEAR(aMaxDeviation, 0.5, 1.e-5);
 }

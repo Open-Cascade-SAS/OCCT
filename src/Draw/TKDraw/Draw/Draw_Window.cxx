@@ -42,6 +42,8 @@
 #include <TCollection_AsciiString.hxx>
 #include <TCollection_ExtendedString.hxx>
 
+#include <algorithm>
+
 #include <tcl.h>
 
 #if !defined(_WIN32)
@@ -831,11 +833,35 @@ void Draw_Window::DrawSegments(const Draw_XSegment* theSegments, int theNbElems)
   #ifdef _WIN32
   HDC hDC     = GetDC(myWindow);
   HDC aWorkDC = myUseBuffer ? getMemDC(hDC) : hDC;
-  for (int aSegIter = 0; aSegIter < theNbElems; ++aSegIter)
+  if (theNbElems > 0 && GetCurrentObject(aWorkDC, OBJ_PEN) == Draw_colorPenTab[myCurrPen])
   {
-    const Draw_XSegment& aSeg = theSegments[aSegIter];
-    MoveToEx(aWorkDC, aSeg[0].x(), aSeg[0].y(), NULL);
-    LineTo(aWorkDC, aSeg[1].x(), aSeg[1].y());
+    constexpr int THE_BATCH_SIZE = 1000;
+    POINT         aPoints[2 * THE_BATCH_SIZE];
+    DWORD         aCounts[THE_BATCH_SIZE];
+    std::fill_n(aCounts, (std::min)(THE_BATCH_SIZE, theNbElems), DWORD(2));
+    for (int aStart = 0; aStart < theNbElems;)
+    {
+      const int aCount = (std::min)(THE_BATCH_SIZE, theNbElems - aStart);
+      for (int anIndex = 0; anIndex < aCount; ++anIndex)
+      {
+        const Draw_XSegment& aSeg = theSegments[aStart + anIndex];
+        aPoints[2 * anIndex]      = {aSeg[0].x(), aSeg[0].y()};
+        aPoints[2 * anIndex + 1]  = {aSeg[1].x(), aSeg[1].y()};
+      }
+      PolyPolyline(aWorkDC, aPoints, aCounts, aCount);
+      aStart += aCount;
+    }
+    const Draw_XSegment& aLast = theSegments[theNbElems - 1];
+    MoveToEx(aWorkDC, aLast[1].x(), aLast[1].y(), NULL);
+  }
+  else
+  {
+    for (int aSegIter = 0; aSegIter < theNbElems; ++aSegIter)
+    {
+      const Draw_XSegment& aSeg = theSegments[aSegIter];
+      MoveToEx(aWorkDC, aSeg[0].x(), aSeg[0].y(), NULL);
+      LineTo(aWorkDC, aSeg[1].x(), aSeg[1].y());
+    }
   }
   if (myUseBuffer)
   {

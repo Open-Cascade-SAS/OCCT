@@ -19,5 +19,10 @@ isos result 0
 triangles result
 fit
 
-checktrinfo result -tri 10765 -nod 7793
+checktrinfo result -tri 14138 -nod 9456
+# A fixed interior link on face 29 needs triangles on both sides.
+set face29 [lindex [explode result f] 28]
+if {[string match "*Not connected mesh inside face*" [tricheck $face29]]} {
+  puts "Error: Disconnected triangulation on face 29"
+}
 checkview -screenshot -2d -path ${imagedir}/${test_image}_axo.png

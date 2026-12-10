@@ -100,6 +100,8 @@ private:
 private:
   IMeshData::IFaceHandle       myDFace;
   const IMeshTools_Parameters& myParameters;
+  //! UV loop area below which a crossing is ignored.
+  double myMaxLoopArea = 0.0;
 
   occ::handle<ArrayOfSegments>      myWiresSegments;
   occ::handle<ArrayOfBndBoxTree>    myWiresBndBoxTree;

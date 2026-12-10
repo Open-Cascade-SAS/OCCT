@@ -29,6 +29,7 @@
 #include <gp_Trsf2d.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Standard_Macro.hxx>
+#include <algorithm>
 #include <iostream>
 
 namespace
@@ -41,6 +42,18 @@ constexpr gp_Dir2d THE_DIR_XMIN{gp_Dir2d::D::NX};
 constexpr gp_Dir2d THE_DIR_XMAX{gp_Dir2d::D::X};
 constexpr gp_Dir2d THE_DIR_YMIN{gp_Dir2d::D::NY};
 constexpr gp_Dir2d THE_DIR_YMAX{gp_Dir2d::D::Y};
+
+//==================================================================================================
+
+bool isLineOutside(const Bnd_Box2d::Limits& theBox, const gp_XY& thePoint, const gp_XY& theDir)
+{
+  // The signed distances to the line reach their extrema at opposite corners.
+  const bool  isXMin = theDir.Y() <= 0.0;
+  const bool  isYMin = theDir.X() >= 0.0;
+  const gp_XY aMinCorner(isXMin ? theBox.Xmin : theBox.Xmax, isYMin ? theBox.Ymin : theBox.Ymax);
+  const gp_XY aMaxCorner(isXMin ? theBox.Xmax : theBox.Xmin, isYMin ? theBox.Ymax : theBox.Ymin);
+  return (theDir ^ (aMinCorner - thePoint)) > 0.0 || (theDir ^ (aMaxCorner - thePoint)) < 0.0;
+}
 } // anonymous namespace
 
 //=================================================================================================
@@ -409,17 +422,7 @@ bool Bnd_Box2d::IsOut(const gp_Lin2d& theL) const
   {
     return true;
   }
-  double aXMin, aXMax, aYMin, aYMax;
-  Get(aXMin, aYMin, aXMax, aYMax);
-
-  gp_XY aCenter((aXMin + aXMax) / 2, (aYMin + aYMax) / 2);
-  gp_XY aHeigh(std::abs(aXMax - aCenter.X()), std::abs(aYMax - aCenter.Y()));
-
-  const double aProd[3] = {theL.Direction().XY() ^ (aCenter - theL.Location().XY()),
-                           theL.Direction().X() * aHeigh.Y(),
-                           theL.Direction().Y() * aHeigh.X()};
-  bool         aStatus  = (std::abs(aProd[0]) > (std::abs(aProd[1]) + std::abs(aProd[2])));
-  return aStatus;
+  return isLineOutside(Get(), theL.Location().XY(), theL.Direction().XY());
 }
 
 //=================================================================================================
@@ -435,29 +438,10 @@ bool Bnd_Box2d::IsOut(const gp_Pnt2d& theP0, const gp_Pnt2d& theP1) const
     return true;
   }
 
-  bool   aStatus = true;
-  double aLocXMin, aLocXMax, aLocYMin, aLocYMax;
-  Get(aLocXMin, aLocYMin, aLocXMax, aLocYMax);
-
-  //// Intersect the line containing the segment.
-  const gp_XY aSegDelta(theP1.XY() - theP0.XY());
-
-  gp_XY aCenter((aLocXMin + aLocXMax) / 2, (aLocYMin + aLocYMax) / 2);
-  gp_XY aHeigh(std::abs(aLocXMax - aCenter.X()), std::abs(aLocYMax - aCenter.Y()));
-
-  const double aProd[3] = {aSegDelta ^ (aCenter - theP0.XY()),
-                           aSegDelta.X() * aHeigh.Y(),
-                           aSegDelta.Y() * aHeigh.X()};
-
-  if ((std::abs(aProd[0]) <= (std::abs(aProd[1]) + std::abs(aProd[2]))))
-  {
-    // Intersection with line detected; check the segment as bounding box
-    const gp_XY aHSeg(0.5 * aSegDelta.X(), 0.5 * aSegDelta.Y());
-    const gp_XY aHSegAbs(std::abs(aHSeg.X()), std::abs(aHSeg.Y()));
-    aStatus = ((std::abs((theP0.XY() + aHSeg - aCenter).X()) > (aHeigh + aHSegAbs).X())
-               || (std::abs((theP0.XY() + aHSeg - aCenter).Y()) > (aHeigh + aHSegAbs).Y()));
-  }
-  return aStatus;
+  const Limits aBox = Get();
+  return std::max(theP0.X(), theP1.X()) < aBox.Xmin || std::min(theP0.X(), theP1.X()) > aBox.Xmax
+         || std::max(theP0.Y(), theP1.Y()) < aBox.Ymin || std::min(theP0.Y(), theP1.Y()) > aBox.Ymax
+         || isLineOutside(aBox, theP0.XY(), theP1.XY() - theP0.XY());
 }
 
 //=================================================================================================

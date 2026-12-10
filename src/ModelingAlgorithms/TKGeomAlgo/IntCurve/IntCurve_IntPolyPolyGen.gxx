@@ -38,6 +38,9 @@
 
 #include <gp_Vec2d.hxx>
 
+#include <MathOpt_Brent.hxx>
+#include <MathUtils_FunctorScalar.hxx>
+
 #include <math_Vector.hxx>
 #include <math_FunctionSetRoot.hxx>
 #include <math_NewtonFunctionSetRoot.hxx>
@@ -50,6 +53,69 @@
 #define NBITER_MAX_POLYGON 10
 #define TOL_CONF_MINI 0.0000000001
 #define TOL_MINI 0.0000000001
+
+namespace
+{
+
+// Returns true if theC1 stays on one side of theC2, farther than theTolConf,
+// along [theUFirst, theULast]. The distance is minimized between the vertices of thePoly1.
+bool isZoneSeparated(const TheCurve&              theC1,
+                     const TheCurve&              theC2,
+                     const IntRes2d_Domain&       theD2,
+                     const IntCurve_ThePolygon2d& thePoly1,
+                     const double                 theUFirst,
+                     const double                 theULast,
+                     const double                 theTolConf)
+{
+  // Distance from theC1(U) to theC2, positive on the side of theC2 where the zone starts.
+  const double anEpsX2   = TheCurveTool::EpsX(theC2);
+  double       aSide     = 1.0;
+  auto         aDistance = MathUtils::MakeScalar([&](const double theU, double& theValue) {
+    gp_Pnt2d aP1, aP2;
+    gp_Vec2d aTan2;
+    TheCurveTool::D0(theC1, theU, aP1);
+    const double aV = TheProjPCur::FindParameter(theC2,
+                                                 aP1,
+                                                 theD2.FirstParameter(),
+                                                 theD2.LastParameter(),
+                                                 anEpsX2);
+    TheCurveTool::D1(theC2, aV, aP2, aTan2);
+    const gp_Vec2d aDelta(aP2, aP1);
+    const double   aCross = aTan2.Crossed(aDelta);
+    theValue = aSide * (aCross < 0.0 ? -aDelta.Magnitude() : aDelta.Magnitude());
+    return true;
+  });
+
+  double aValue = 0.0;
+  aDistance.Value(theUFirst, aValue);
+  if (std::abs(aValue) <= theTolConf)
+  {
+    return false;
+  }
+  aSide = aValue < 0.0 ? -1.0 : 1.0;
+
+  double     aPrevU          = theUFirst;
+  const auto isSeparatedUpTo = [&](const double theU) {
+    if (!aDistance.Value(theU, aValue) || aValue <= theTolConf)
+    {
+      return false;
+    }
+    const MathUtils::ScalarResult aMin = MathOpt::Brent(aDistance, aPrevU, theU);
+    aPrevU                             = theU;
+    return aMin.IsDone() && *aMin.Value > theTolConf;
+  };
+  for (int i = 1; i <= thePoly1.NbSegments(); ++i)
+  {
+    const double aU = thePoly1.ApproxParamOnCurve(i, 1.0);
+    if (aU > theUFirst && aU < theULast && !isSeparatedUpTo(aU))
+    {
+      return false;
+    }
+  }
+  return isSeparatedUpTo(theULast);
+}
+
+} // namespace
 
 //=================================================================================================
 
@@ -1399,6 +1465,13 @@ bool IntCurve_IntPolyPolyGen::findIntersect(const TheCurve&              C1,
     }
     else
     {
+      // Polygons that stop refining above TolConf only bound a candidate zone.
+      if ((thePoly1.DeflectionOverEstimation() > TolConf
+           || thePoly2.DeflectionOverEstimation() > TolConf)
+          && isZoneSeparated(C1, C2, D2, thePoly1, PolyUInf, PolyUSup, TolConf))
+      {
+        continue;
+      }
       //-----------------------------------------------------------------
       //-- Calculate Positions of Points on the curve and
       //-- Transitions on each limit of the segment

@@ -64,6 +64,7 @@
 #include <ShapeAnalysis_Surface.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_Failure.hxx>
+#include <Standard_DimensionMismatch.hxx>
 #include <Standard_Type.hxx>
 
 #include <cassert>
@@ -467,88 +468,75 @@ bool ShapeAnalysis_Surface::ProjectDegenerated(const gp_Pnt&   P3d,
   return true;
 }
 
-// pdn %12 11.02.99 PRO9234 entity 15402
-//=================================================================================================
+//==================================================================================================
 
-bool ShapeAnalysis_Surface::ProjectDegenerated(const int                           nbrPnt,
-                                               const NCollection_Sequence<gp_Pnt>& points,
-                                               NCollection_Sequence<gp_Pnt2d>&     pnt2d,
-                                               const double                        preci,
-                                               const bool                          direct)
+bool ShapeAnalysis_Surface::ProjectDegenerated(const NCollection_Array1<gp_Pnt>& thePoints,
+                                               NCollection_Array1<gp_Pnt2d>&     theUV,
+                                               const double                      thePrecision,
+                                               const bool                        theDirect)
 {
+  if (thePoints.Size() != theUV.Size())
+  {
+    throw Standard_DimensionMismatch(
+      "ShapeAnalysis_Surface::ProjectDegenerated: sample counts differ");
+  }
+  if (thePoints.Size() < 2)
+  {
+    return false;
+  }
   if (myNbDeg < 0)
   {
     ComputeSingularities();
   }
 
-  int step = (direct ? 1 : -1);
-  // #77 rln S4135
-  int    indMin = -1;
-  double gapMin = RealLast(), prec2 = preci * preci;
-  int    j = (direct ? 1 : nbrPnt);
-  for (int i = 0; i < myNbDeg && myPreci[i] <= preci; i++)
+  const size_t aLast = thePoints.Size() - 1;
+  const auto anIndex = [&](size_t theOffset) { return theDirect ? theOffset : aLast - theOffset; };
+  const double aTolerance2  = thePrecision * thePrecision;
+  double       aMinGap2     = RealLast();
+  int          aSingularity = -1;
+  for (int i = 0; i < myNbDeg && myPreci[i] <= thePrecision; ++i)
   {
-    double gap2 = myP3d[i].SquareDistance(points(j));
-    if (gap2 > prec2)
+    double aGap2 = myP3d[i].SquareDistance(thePoints.At(anIndex(0)));
+    if (aGap2 > aTolerance2)
     {
-      gap2 = std::min(gap2, myP3d[i].SquareDistance(Value(pnt2d(j))));
+      aGap2 = std::min(aGap2, myP3d[i].SquareDistance(Value(theUV.At(anIndex(0)))));
     }
-    if (gap2 <= prec2 && gapMin > gap2)
+    if (aGap2 <= aTolerance2 && aGap2 < aMinGap2)
     {
-      gapMin = gap2;
-      indMin = i;
+      aMinGap2     = aGap2;
+      aSingularity = i;
     }
   }
-  if (indMin < 0)
+  if (aSingularity < 0)
   {
     return false;
   }
 
-  myGap = std::sqrt(gapMin);
-  gp_Pnt2d pk;
-
-  int k; // svv Jan11 2000 : porting on DEC
-  for (k = j + step; k <= nbrPnt && k >= 1; k += step)
+  myGap            = std::sqrt(aMinGap2);
+  const int aCoord = myUIsoDeg[aSingularity] ? 2 : 1;
+  for (size_t anOffset = 1; anOffset <= aLast; ++anOffset)
   {
-    pk        = pnt2d(k);
-    gp_Pnt P1 = points(k);
-    if (myP3d[indMin].SquareDistance(P1) > prec2 && myP3d[indMin].SquareDistance(Value(pk)) > prec2)
+    const size_t i = anIndex(anOffset);
+    if (myP3d[aSingularity].SquareDistance(thePoints.At(i)) > aTolerance2
+        && myP3d[aSingularity].SquareDistance(Value(theUV.At(i))) > aTolerance2)
     {
-      break;
+      const double aRegularCoord = theUV.At(i).Coord(aCoord);
+      for (size_t j = 0; j < anOffset; ++j)
+      {
+        theUV.ChangeAt(anIndex(j)).SetCoord(aCoord, aRegularCoord);
+      }
+      return true;
     }
   }
 
-  //: p8 abv 11 Mar 99: PRO7226 #489490: if whole pcurve is degenerate, distribute evenly
-  if (k < 1 || k > nbrPnt)
+  const double aFirstCoord = theUV.First().Coord(aCoord);
+  const double aLastCoord  = theUV.Last().Coord(aCoord);
+  for (size_t i = 0; i <= aLast; ++i)
   {
-    double x1 = (myUIsoDeg[indMin] ? pnt2d(1).Y() : pnt2d(1).X());
-    double x2 = (myUIsoDeg[indMin] ? pnt2d(nbrPnt).Y() : pnt2d(nbrPnt).X());
-    for (j = 1; j <= nbrPnt; j++)
-    {
-      // szv#4:S4163:12Mar99 warning - possible div by zero
-      double x = (x1 * (nbrPnt - j) + x2 * (j - 1)) / (nbrPnt - 1);
-      if (!myUIsoDeg[indMin])
-      {
-        pnt2d(j).SetX(x);
-      }
-      else
-      {
-        pnt2d(j).SetY(x);
-      }
-    }
-    return true;
-  }
-
-  for (j = k - step; j <= nbrPnt && j >= 1; j -= step)
-  {
-    if (!myUIsoDeg[indMin])
-    {
-      pnt2d(j).SetX(pk.X());
-    }
-    else
-    {
-      pnt2d(j).SetY(pk.Y());
-    }
+    const double aCoordValue =
+      (aFirstCoord * static_cast<double>(aLast - i) + aLastCoord * static_cast<double>(i))
+      / static_cast<double>(aLast);
+    theUV.ChangeAt(i).SetCoord(aCoord, aCoordValue);
   }
   return true;
 }
@@ -1400,8 +1388,10 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
 
             // test added by rln on 08/12/97
             //	DistMinOnIso = UVFromIso (P3D, preci, UU, VV);
-            bool possLockal = false; //: study S4030 (optimizing)
-            if (disSurf > preci)
+            bool       possLockal = false; //: study S4030 (optimizing)
+            const bool isFar      = disSurf > preci;
+            // Extrema may stop early on a nearly singular parametrization; refine its result.
+            if (disSurf > Precision::Confusion())
             {
               gp_Pnt2d pp(UU, VV);
               if (SurfaceNewton(pp, P3D, preci, pp) != 0)
@@ -1414,6 +1404,9 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
                   T = VV = pp.Y();
                 }
               }
+            }
+            if (isFar)
+            {
               if (disSurf < 10 * preci)
               {
                 if (mySurf->Continuity() != GeomAbs_C0)

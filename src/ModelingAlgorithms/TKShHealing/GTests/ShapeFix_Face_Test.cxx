@@ -13,6 +13,8 @@
 
 #include <BRep_Builder.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <gp.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
@@ -23,18 +25,26 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepLib_MakeWire.hxx>
 #include <Geom_ConicalSurface.hxx>
+#include <Geom_Plane.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <Geom_CylindricalSurface.hxx>
+#include <ShapeFix_Wire.hxx>
 #include <GeomAPI_Interpolate.hxx>
+#include <GeomAPI.hxx>
 #include <gp_Ax3.hxx>
 #include <NCollection_HArray1.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopoDS_Wire.hxx>
 
 #include <BRep_Tool.hxx>
+#include <BRepTools.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <Geom2d_BSplineCurve.hxx>
+#include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom_ToroidalSurface.hxx>
 #include <Geom_Curve.hxx>
@@ -47,8 +57,63 @@
 #include <TopLoc_Location.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <gp_Dir2d.hxx>
+#include <gp_Vec2d.hxx>
 
 #include <gtest/gtest.h>
+
+//==================================================================================================
+
+TEST(ShapeFix_WireTest, RejectedLoopRemovalPreservesPCurve)
+{
+  const gp_Pnt2d aPoints[] = {{0.0, 0.0}, {2.0, 2.0}, {-1.0, 2.0}, {1.0, 0.0}};
+  const double   aKnots[]  = {0.0, 1.0};
+  const int      aMults[]  = {4, 4};
+  const occ::handle<Geom2d_BSplineCurve> aPCurve =
+    new Geom2d_BSplineCurve(NCollection_Array1<gp_Pnt2d>(aPoints[0], 1, 4),
+                            NCollection_Array1<double>(aKnots[0], 1, 2),
+                            NCollection_Array1<int>(aMults[0], 1, 2),
+                            3);
+  const gp_Pln      aPlane(gp::XOY());
+  const TopoDS_Face aFace  = BRepBuilderAPI_MakeFace(aPlane);
+  const TopoDS_Edge anEdge = BRepBuilderAPI_MakeEdge(GeomAPI::To3d(aPCurve, aPlane));
+  BRep_Builder      aBuilder;
+  aBuilder.UpdateEdge(anEdge, aPCurve, aFace, Precision::Confusion());
+  aBuilder.Range(anEdge, aFace, 0.0, 0.98);
+  aBuilder.SameRange(anEdge, false);
+  aBuilder.SameParameter(anEdge, false);
+  ShapeFix_Wire aFix(BRepBuilderAPI_MakeWire(anEdge).Wire(), aFace, Precision::Confusion());
+  aFix.ModifyRemoveLoopMode() = -1;
+  aFix.SetMaxTolerance(0.01);
+  EXPECT_FALSE(aFix.FixSelfIntersection());
+  EXPECT_TRUE(aFix.StatusSelfIntersection(ShapeExtend_FAIL2));
+  double aFirst, aLast;
+  EXPECT_EQ(BRep_Tool::CurveOnSurface(anEdge, aFace, aFirst, aLast), aPCurve);
+  EXPECT_EQ(aFirst, 0.0);
+  EXPECT_EQ(aLast, 0.98);
+
+  aBuilder.Range(anEdge, aFace, 0.0, 1.0);
+  aBuilder.SameRange(anEdge, true);
+  ASSERT_TRUE(aFix.FixSelfIntersection());
+  EXPECT_TRUE(aFix.StatusSelfIntersection(ShapeExtend_DONE4));
+  EXPECT_NE(BRep_Tool::CurveOnSurface(anEdge, aFace, aFirst, aLast), aPCurve);
+
+  // The working plane can supply an implicit projection while another face owns a pcurve.
+  const occ::handle<Geom_Curve> aSpaceCurve  = GeomAPI::To3d(aPCurve, aPlane);
+  const TopoDS_Edge             aSharedEdge  = BRepBuilderAPI_MakeEdge(aSpaceCurve);
+  const occ::handle<Geom_Plane> anOtherPlane = new Geom_Plane(aPlane);
+  aBuilder.UpdateEdge(aSharedEdge,
+                      aPCurve,
+                      anOtherPlane,
+                      TopLoc_Location(),
+                      Precision::Confusion());
+  ShapeFix_Wire aSharedFix(BRepBuilderAPI_MakeWire(aSharedEdge).Wire(),
+                           aFace,
+                           Precision::Confusion());
+  aSharedFix.SetMaxTolerance(0.01);
+  EXPECT_FALSE(aSharedFix.FixSelfIntersection());
+  EXPECT_TRUE(aSharedFix.StatusSelfIntersection(ShapeExtend_FAIL2));
+  EXPECT_EQ(BRep_Tool::Curve(aSharedEdge, aFirst, aLast), aSpaceCurve);
+}
 
 namespace
 {
@@ -278,4 +343,228 @@ TEST(ShapeFix_FaceTest, NaturalBoundsPreserveNullAreaTrimming)
     EXPECT_TRUE(aFixer.FixAddNaturalBound());
     EXPECT_FALSE(aFixer.Face().IsSame(aFace));
   }
+}
+
+//==================================================================================================
+
+TEST(ShapeFix_FaceTest, PeriodicWireShiftPreservesNestedHole)
+{
+  const occ::handle<Geom_CylindricalSurface> aSurface = new Geom_CylindricalSurface(gp_Ax3(), 2.0);
+  const double                               aPeriod  = aSurface->UPeriod();
+  BRepBuilderAPI_MakeFace                    anOuter(aSurface,
+                                  aPeriod - 0.5,
+                                  aPeriod + 0.3,
+                                  0.0,
+                                  4.0,
+                                  Precision::Confusion());
+  BRepBuilderAPI_MakeFace                    anInner(aSurface,
+                                  aPeriod - 0.1,
+                                  aPeriod + 0.2,
+                                  1.0,
+                                  2.0,
+                                  Precision::Confusion());
+  ASSERT_TRUE(anOuter.IsDone());
+  ASSERT_TRUE(anInner.IsDone());
+  TopExp_Explorer anExp(anInner.Face(), TopAbs_WIRE);
+  ASSERT_TRUE(anExp.More());
+  const TopoDS_Wire aHole       = TopoDS::Wire(anExp.Current().Reversed());
+  const TopoDS_Wire anOuterWire = BRepTools::OuterWire(anOuter.Face());
+  TopoDS_Face       aFace       = anOuter.Face();
+  BRep_Builder      aBuilder;
+  aBuilder.Add(aFace, aHole);
+  ASSERT_TRUE(BRepCheck_Analyzer(aFace).IsValid());
+
+  ShapeFix_Wire aFixer(aHole, aFace, Precision::Confusion());
+  aFixer.FixShifted();
+
+  EXPECT_TRUE(BRepCheck_Analyzer(aFace).IsValid());
+
+  // Both wires start two periods away. Process the hole before the outer boundary.
+  aBuilder.MakeFace(aFace, aSurface, Precision::Confusion());
+  aBuilder.Add(aFace, aHole);
+  aBuilder.Add(aFace, anOuterWire);
+  for (TopExp_Explorer anEdgeExp(aFace, TopAbs_EDGE); anEdgeExp.More(); anEdgeExp.Next())
+  {
+    const TopoDS_Edge&              anEdge = TopoDS::Edge(anEdgeExp.Current());
+    double                          aFirst, aLast;
+    const occ::handle<Geom2d_Curve> aPCurve =
+      BRep_Tool::CurveOnSurface(anEdge, aFace, aFirst, aLast);
+    ASSERT_FALSE(aPCurve.IsNull());
+    aBuilder.UpdateEdge(
+      anEdge,
+      occ::down_cast<Geom2d_Curve>(aPCurve->Translated(gp_Vec2d(2.0 * aPeriod, 0.0))),
+      aFace,
+      BRep_Tool::Tolerance(anEdge));
+  }
+  ASSERT_TRUE(BRepCheck_Analyzer(aFace).IsValid());
+  ShapeFix_Wire(aHole, aFace, Precision::Confusion()).FixShifted();
+  ShapeFix_Wire(anOuterWire, aFace, Precision::Confusion()).FixShifted();
+  EXPECT_TRUE(BRepCheck_Analyzer(aFace).IsValid());
+  double aUMin, aUMax, aVMin, aVMax;
+  BRepTools::UVBounds(aFace, aUMin, aUMax, aVMin, aVMax);
+  EXPECT_NEAR(aUMin, aPeriod - 0.5, Precision::Confusion());
+  EXPECT_NEAR(aUMax, aPeriod + 0.3, Precision::Confusion());
+}
+
+//==================================================================================================
+
+TEST(ShapeFix_FaceTest, OrientationReportsWireWithoutPCurves)
+{
+  const occ::handle<Geom_CylindricalSurface> aSurface = new Geom_CylindricalSurface(gp_Ax3(), 2.0);
+  BRepBuilderAPI_MakeFace aMakeFace(aSurface, 0.0, 1.0, 0.0, 4.0, Precision::Confusion());
+  ASSERT_TRUE(aMakeFace.IsDone());
+  TopoDS_Face             aFace = aMakeFace.Face();
+  BRepBuilderAPI_MakeEdge anEdge(gp_Pnt(2.0, 0.0, 1.0), gp_Pnt(2.0, 0.0, 2.0));
+  ASSERT_TRUE(anEdge.IsDone());
+  BRepBuilderAPI_MakeWire aWire(anEdge.Edge());
+  ASSERT_TRUE(aWire.IsDone());
+  BRep_Builder aBuilder;
+  aBuilder.Add(aFace, aWire.Wire());
+
+  ShapeFix_Face aFixer(aFace);
+  EXPECT_FALSE(aFixer.FixOrientation());
+  EXPECT_TRUE(aFixer.Status(ShapeExtend_FAIL2));
+}
+
+//==================================================================================================
+
+TEST(ShapeFix_FaceTest, OrientationRepairsCompleteWiresOnFaceWithMissingPCurve)
+{
+  const occ::handle<Geom_CylindricalSurface> aSurface = new Geom_CylindricalSurface(gp_Ax3(), 2.0);
+  BRepBuilderAPI_MakeFace anOuter(aSurface, 0.0, 1.0, 0.0, 4.0, Precision::Confusion());
+  BRepBuilderAPI_MakeFace anInner(aSurface, 0.2, 0.8, 1.0, 2.0, Precision::Confusion());
+  ASSERT_TRUE(anOuter.IsDone());
+  ASSERT_TRUE(anInner.IsDone());
+  const TopoDS_Wire       aWrongHole = BRepTools::OuterWire(anInner.Face());
+  BRepBuilderAPI_MakeEdge anEdge(gp_Pnt(2.0, 0.0, 5.0), gp_Pnt(2.0, 0.0, 6.0));
+  ASSERT_TRUE(anEdge.IsDone());
+  BRepBuilderAPI_MakeWire anIncomplete(anEdge.Edge());
+  ASSERT_TRUE(anIncomplete.IsDone());
+  const TopoDS_Wire anIncompleteWire = anIncomplete.Wire();
+  BRep_Builder      aBuilder;
+  TopoDS_Face       aFace = TopoDS::Face(anOuter.Face().EmptyCopied());
+  aBuilder.Add(aFace, anIncompleteWire);
+  aBuilder.Add(aFace, BRepTools::OuterWire(anOuter.Face()));
+  aBuilder.Add(aFace, aWrongHole);
+
+  ShapeFix_Face aFixer(aFace);
+  ASSERT_TRUE(aFixer.FixOrientation());
+  EXPECT_TRUE(aFixer.Status(ShapeExtend_FAIL2));
+
+  TopoDS_Face aCompleteFace     = TopoDS::Face(aFixer.Face().EmptyCopied());
+  bool        hasIncompleteWire = false;
+  for (TopExp_Explorer anExp(aFixer.Face(), TopAbs_WIRE); anExp.More(); anExp.Next())
+  {
+    if (anExp.Current().IsSame(anIncompleteWire))
+    {
+      hasIncompleteWire = true;
+      EXPECT_TRUE(anExp.Current().IsEqual(anIncompleteWire));
+    }
+    else
+    {
+      aBuilder.Add(aCompleteFace, anExp.Current());
+    }
+  }
+  EXPECT_TRUE(hasIncompleteWire);
+  EXPECT_EQ(aCompleteFace.NbChildren(), 2);
+  EXPECT_TRUE(BRepCheck_Analyzer(aCompleteFace).IsValid());
+}
+
+//==================================================================================================
+
+TEST(ShapeFix_WireTest, FixLackingBendsJoiningEndWhenOnlySecondEdgeHas3dCurve)
+{
+  const occ::handle<Geom_Plane>  aPlane = new Geom_Plane(gp_Pln(gp::XOY()));
+  const TopoDS_Vertex            aStart = BRepBuilderAPI_MakeVertex(gp_Pnt(0, 0, 0));
+  const TopoDS_Vertex            aJoin  = BRepBuilderAPI_MakeVertex(gp_Pnt(1, 0, 0));
+  const TopoDS_Vertex            anEnd  = BRepBuilderAPI_MakeVertex(gp_Pnt(2, 0, 0));
+  const occ::handle<Geom2d_Line> aLine  = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(1, 0));
+  BRepBuilderAPI_MakeEdge        aFirst(aLine, aPlane, aStart, aJoin, 0.0, 1.0);
+  ASSERT_TRUE(aFirst.IsDone());
+  BRep_Builder aBuilder;
+  TopoDS_Face  aFace;
+  aBuilder.MakeFace(aFace, aPlane, Precision::Confusion());
+  for (const bool isReversed : {false, true})
+  {
+    SCOPED_TRACE(isReversed);
+    BRepBuilderAPI_MakeEdge aSecond(isReversed ? anEnd : aJoin, isReversed ? aJoin : anEnd);
+    ASSERT_TRUE(aSecond.IsDone());
+    TopoDS_Edge                  anEdge = aSecond.Edge();
+    NCollection_Array1<gp_Pnt2d> aPoles(1, 2);
+    aPoles.SetValue(isReversed ? 2 : 1, gp_Pnt2d(1.1, 0));
+    aPoles.SetValue(isReversed ? 1 : 2, gp_Pnt2d(2, 0));
+    const double aKnots[] = {0.0, 1.0};
+    const int    aMults[] = {2, 2};
+    aBuilder.UpdateEdge(anEdge,
+                        new Geom2d_BSplineCurve(aPoles,
+                                                NCollection_Array1<double>(aKnots[0], 1, 2),
+                                                NCollection_Array1<int>(aMults[0], 1, 2),
+                                                1),
+                        aFace,
+                        Precision::Confusion());
+    aBuilder.Range(anEdge, aFace, 0.0, 1.0);
+    if (isReversed)
+    {
+      anEdge.Reverse();
+    }
+    BRepBuilderAPI_MakeWire aWire(aFirst.Edge(), anEdge);
+    ASSERT_TRUE(aWire.IsDone());
+    ShapeFix_Wire aFix(aWire.Wire(), aFace, 0.1);
+    aFix.ModifyGeometryMode() = true;
+    ASSERT_TRUE(aFix.FixLacking(2, true));
+    ASSERT_TRUE(aFix.LastFixStatus(ShapeExtend_DONE5));
+    double                          aFirstParam, aLastParam;
+    const occ::handle<Geom2d_Curve> aPCurve =
+      BRep_Tool::CurveOnSurface(anEdge, aFace, aFirstParam, aLastParam);
+    ASSERT_FALSE(aPCurve.IsNull());
+    EXPECT_NEAR(aPCurve->EvalD0(isReversed ? aLastParam : aFirstParam).X(),
+                1.0,
+                Precision::PConfusion());
+    EXPECT_NEAR(aPCurve->EvalD0(isReversed ? aFirstParam : aLastParam).X(),
+                2.0,
+                Precision::PConfusion());
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeFix_FaceTest, SplitFaceKeepsInternalWire)
+{
+  const occ::handle<Geom_Plane> aPlane     = new Geom_Plane(gp_Pln());
+  const auto                    makeSquare = [](double theX) {
+    BRepBuilderAPI_MakePolygon aPolygon(gp_Pnt(theX, 0.0, 0.0),
+                                        gp_Pnt(theX + 10.0, 0.0, 0.0),
+                                        gp_Pnt(theX + 10.0, 10.0, 0.0),
+                                        gp_Pnt(theX, 10.0, 0.0),
+                                        true);
+    return aPolygon.Wire();
+  };
+  BRepBuilderAPI_MakeEdge anInternalEdge(gp_Pnt(2.0, 2.0, 0.0), gp_Pnt(4.0, 4.0, 0.0));
+  ASSERT_TRUE(anInternalEdge.IsDone());
+  BRepBuilderAPI_MakeWire anInternalWire(anInternalEdge.Edge());
+  ASSERT_TRUE(anInternalWire.IsDone());
+
+  BRepBuilderAPI_MakeFace aMakeFace(aPlane, makeSquare(0.0), true);
+  ASSERT_TRUE(aMakeFace.IsDone());
+  TopoDS_Face  aFace = aMakeFace.Face();
+  BRep_Builder aBuilder;
+  aBuilder.Add(aFace, makeSquare(20.0));
+  aBuilder.Add(aFace, anInternalWire.Wire().Oriented(TopAbs_INTERNAL));
+
+  ShapeFix_Face aFixer(aFace);
+  aFixer.Perform();
+  const TopoDS_Shape aResult = aFixer.Result();
+
+  int  aNbFaces        = 0;
+  bool hasInternalWire = false;
+  for (TopExp_Explorer aFaceExp(aResult, TopAbs_FACE); aFaceExp.More(); aFaceExp.Next())
+  {
+    ++aNbFaces;
+    for (TopoDS_Iterator aWireIt(aFaceExp.Current()); aWireIt.More(); aWireIt.Next())
+    {
+      hasInternalWire |= aWireIt.Value().Orientation() == TopAbs_INTERNAL;
+    }
+  }
+  EXPECT_EQ(aNbFaces, 2);
+  EXPECT_TRUE(hasInternalWire);
 }

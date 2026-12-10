@@ -25,6 +25,7 @@
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepLib.hxx>
 #include <BRepTools.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
@@ -36,9 +37,12 @@
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom_Line.hxx>
 #include <Geom2d_Line.hxx>
+#include <Geom2d_TrimmedCurve.hxx>
+#include <GC_MakeSegment2d.hxx>
 #include <IMeshData_Status.hxx>
 #include <IMeshTools_Parameters.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Precision.hxx>
@@ -66,6 +70,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 
 // Test OCC26407: BRepMesh_Delaun must not fail on a planar polygon with frontier edges.
@@ -676,5 +681,52 @@ TEST(BRepMesh_IncrementalMeshTest, ConeWithTiltedSeamPCurves_IsTriangulated)
       // Both orientations share the face and edge mesh data.
       BRepTools::Clean(aFace);
     }
+  }
+}
+
+//==================================================================================================
+
+TEST(BRepMesh_IncrementalMeshTest, CrossingWireUsesSurfaceParameterResolution)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  aPoles(1, 1) = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles(2, 1) = gp_Pnt(100.0, 0.0, 0.0);
+  aPoles(1, 2) = gp_Pnt(0.0, 100.0, 0.0);
+  aPoles(2, 2) = gp_Pnt(100.0, 100.0, 0.0);
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(2);
+  for (const double aLastParam : std::array<double, 2>{1.0, 100.0})
+  {
+    NCollection_Array1<double> aKnots(1, 2);
+    aKnots(1) = 0.0;
+    aKnots(2) = aLastParam;
+    const occ::handle<Geom_Surface> aSurface =
+      new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMults, aMults, 1, 1);
+
+    const double                  aLow = 0.25 * aLastParam, aHigh = 0.75 * aLastParam;
+    const std::array<gp_Pnt2d, 4> aUV = {gp_Pnt2d(aLow, aLow),
+                                         gp_Pnt2d(aHigh, aHigh),
+                                         gp_Pnt2d(aLow, aHigh),
+                                         gp_Pnt2d(aHigh, aLow)};
+    BRepBuilderAPI_MakeWire       aWire;
+    for (size_t i = 0; i < aUV.size(); ++i)
+    {
+      const occ::handle<Geom2d_TrimmedCurve> aPCurve =
+        GC_MakeSegment2d(aUV[i], aUV[(i + 1) % aUV.size()]).Value();
+      BRepBuilderAPI_MakeEdge anEdge(aPCurve, aSurface);
+      ASSERT_TRUE(anEdge.IsDone());
+      aWire.Add(anEdge.Edge());
+      ASSERT_TRUE(aWire.IsDone());
+    }
+    BRep_Builder aBuilder;
+    TopoDS_Face  aFace;
+    aBuilder.MakeFace(aFace, aSurface, Precision::Confusion());
+    aBuilder.Add(aFace, aWire.Wire());
+    ASSERT_TRUE(BRepLib::BuildCurves3d(aFace));
+
+    const BRepMesh_IncrementalMesh aMesh(aFace, 0.1);
+    EXPECT_NE(aMesh.GetStatusFlags() & IMeshData_SelfIntersectingWire, 0);
+    TopLoc_Location aLocation;
+    EXPECT_TRUE(BRep_Tool::Triangulation(aFace, aLocation).IsNull());
   }
 }
