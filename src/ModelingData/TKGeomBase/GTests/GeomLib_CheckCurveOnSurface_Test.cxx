@@ -1050,9 +1050,9 @@ TEST(GeomLib_CheckCurveOnSurfaceTest, SplineResidualAcrossSurfacePatches)
 
 TEST(GeomLib_CheckCurveOnSurfaceTest, SplineResidualRevisitsSurfacePatches)
 {
-  const double aCurveKnotsData[] = {0.0, 1.0, 2.0, 3.0};
-  const int    aCurveMultsData[] = {2, 1, 1, 2};
-  const double aUValues[]       = {0.25, 1.25, 0.0, 1.5};
+  const double                     aCurveKnotsData[] = {0.0, 1.0, 2.0, 3.0};
+  const int                        aCurveMultsData[] = {2, 1, 1, 2};
+  const double                     aUValues[]        = {0.25, 1.25, 0.0, 1.5};
   const NCollection_Array1<double> aCurveKnots(aCurveKnotsData[0], 1, 4);
   const NCollection_Array1<int>    aCurveMults(aCurveMultsData[0], 1, 4);
   NCollection_Array1<gp_Pnt>       aPoles(size_t{4});
@@ -1063,11 +1063,11 @@ TEST(GeomLib_CheckCurveOnSurfaceTest, SplineResidualRevisitsSurfacePatches)
     aUVPoles.ChangeAt(anIndex) = gp_Pnt2d(aUValues[anIndex], 0.5);
   }
 
-  const double aUKnotsData[] = {0.0, 1.0, 2.0};
-  const double aVKnotsData[] = {0.0, 1.0};
-  const int    aUMultsData[] = {2, 1, 2};
-  const int    aVMultsData[] = {2, 2};
-  const double aHeights[]   = {0.0, 1.0, 9.0};
+  const double                     aUKnotsData[] = {0.0, 1.0, 2.0};
+  const double                     aVKnotsData[] = {0.0, 1.0};
+  const int                        aUMultsData[] = {2, 1, 2};
+  const int                        aVMultsData[] = {2, 2};
+  const double                     aHeights[]    = {0.0, 1.0, 9.0};
   const NCollection_Array1<double> aUKnots(aUKnotsData[0], 1, 3), aVKnots(aVKnotsData[0], 1, 2);
   const NCollection_Array1<int>    aUMults(aUMultsData[0], 1, 3), aVMults(aVMultsData[0], 1, 2);
   NCollection_Array2<gp_Pnt>       aSurfacePoles(size_t{3}, size_t{2});

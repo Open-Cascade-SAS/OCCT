@@ -228,9 +228,10 @@ protected:
   //! @param[in] theParams one curve parameter for each point
   //! @param[in] theResolution maximum parameter spacing for filtering near-coincident points
   //! @return the interpolated 2D curve or null on failure
-  Standard_EXPORT occ::handle<Geom2d_BSplineCurve> interpolatePCurve(const ArrayOfPnt2d& thePoints2d,
-                                                                     const ArrayOfReal&  theParams,
-                                                                     double theResolution) const;
+  Standard_EXPORT occ::handle<Geom2d_BSplineCurve> interpolatePCurve(
+    const ArrayOfPnt2d& thePoints2d,
+    const ArrayOfReal&  theParams,
+    double              theResolution) const;
 
   //! Approximates 2D curve from points
   //! @param[in] thePoints2d array of 2D points

@@ -1338,7 +1338,7 @@ bool ShapeFix_Face::FixOrientation(
     {
       TopoDS_Shape    aShape = ws.Value(i);
       TopoDS_Wire     aWire  = TopoDS::Wire(aShape);
-      Bnd_Box2d&      aBox = aWireBoxes.ChangeValue(i);
+      Bnd_Box2d&      aBox   = aWireBoxes.ChangeValue(i);
       double          cf, cl;
       TopoDS_Iterator ew(aWire);
       for (; ew.More(); ew.Next())

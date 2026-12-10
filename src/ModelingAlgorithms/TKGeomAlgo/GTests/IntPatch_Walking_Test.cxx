@@ -81,9 +81,7 @@
 #include <algorithm>
 #include <cmath>
 #include <Standard_Real.hxx>
-#include <IntPatch_TheSurfFunction.hxx>
 #include <IntSurf_PathPoint.hxx>
-#include <IntSurf_Quadric.hxx>
 #include <IntImp_ComputeTangence.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <Adaptor3d_Surface.hxx>
@@ -96,7 +94,6 @@
 #include <gp_Lin.hxx>
 #include <gp_Torus.hxx>
 #include <Precision.hxx>
-#include <math_Vector.hxx>
 #include <math_FunctionSetRoot.hxx>
 #include <IntWalk_TheInt2S.hxx>
 #include <NCollection_LinearVector.hxx>
@@ -1954,7 +1951,7 @@ TEST(IntPatch_WalkingTest, PlaneResidualOnLocatedRationalSpline)
 
 TEST(IntPatch_WalkingTest, PlaneResidualUsesActiveSurfaceRepresentation)
 {
-  const occ::handle<Geom_Plane> aPlane = new Geom_Plane(gp_Pln(gp::Origin(), gp::DZ()));
+  const occ::handle<Geom_Plane>          aPlane  = new Geom_Plane(gp_Pln(gp::Origin(), gp::DZ()));
   const occ::handle<Geom_BSplineSurface> aSpline = GeomConvert::SurfaceToBSplineSurface(
     new Geom_RectangularTrimmedSurface(aPlane, 0.0, 1.0, 0.0, 1.0));
   const occ::handle<GeomEval_RepSurfaceDesc::Full> aRep = new GeomEval_RepSurfaceDesc::Full;
@@ -1962,10 +1959,10 @@ TEST(IntPatch_WalkingTest, PlaneResidualUsesActiveSurfaceRepresentation)
   aSpline->SetEvalRepresentation(aRep);
 
   const occ::handle<Adaptor3d_Surface> aSurface = new GeomAdaptor_Surface(aSpline);
-  const IntSurf_Quadric aQuadric(aPlane->Pln());
-  IntPatch_TheSurfFunction aFunction(aSurface, aQuadric);
-  math_Vector aUV(1, 2, 0.5), aValue(1, 1);
-  math_Matrix aDerivatives(1, 1, 1, 2);
+  const IntSurf_Quadric                aQuadric(aPlane->Pln());
+  IntPatch_TheSurfFunction             aFunction(aSurface, aQuadric);
+  math_Vector                          aUV(1, 2, 0.5), aValue(1, 1);
+  math_Matrix                          aDerivatives(1, 1, 1, 2);
   ASSERT_TRUE(aFunction.Value(aUV, aValue));
   EXPECT_DOUBLE_EQ(aValue(1), 5.0);
   ASSERT_TRUE(aFunction.Values(aUV, aValue, aDerivatives));

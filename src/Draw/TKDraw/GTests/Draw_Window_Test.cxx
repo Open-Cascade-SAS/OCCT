@@ -29,7 +29,10 @@ public:
 
 //==================================================================================================
 
-WindowGuard::WindowGuard(HWND theWindow) : Window(theWindow) {}
+WindowGuard::WindowGuard(HWND theWindow)
+    : Window(theWindow)
+{
+}
 
 //==================================================================================================
 
@@ -47,13 +50,15 @@ public:
   TempFile(const char* theFolder, const char* thePrefix);
   ~TempFile();
   TCollection_AsciiString Path;
+
 private:
   char myName[MAX_PATH];
 };
 
 //==================================================================================================
 
-TempFile::TempFile(const char* theFolder, const char* thePrefix) : myName{}
+TempFile::TempFile(const char* theFolder, const char* thePrefix)
+    : myName{}
 {
   if (GetTempFileNameA(theFolder, thePrefix, 0, myName) != 0)
   {
@@ -79,13 +84,18 @@ public:
   explicit WindowDC(HWND theWindow);
   ~WindowDC();
   HDC DC;
+
 private:
   HWND myWindow;
 };
 
 //==================================================================================================
 
-WindowDC::WindowDC(HWND theWindow) : DC(GetDC(theWindow)), myWindow(theWindow) {}
+WindowDC::WindowDC(HWND theWindow)
+    : DC(GetDC(theWindow)),
+      myWindow(theWindow)
+{
+}
 
 //==================================================================================================
 
@@ -103,15 +113,18 @@ public:
   explicit SelectedPen(HDC theDC);
   ~SelectedPen();
   HPEN Pen;
+
 private:
-  HDC myDC;
+  HDC     myDC;
   HGDIOBJ myPrevious;
 };
 
 //==================================================================================================
 
 SelectedPen::SelectedPen(HDC theDC)
-    : Pen(CreatePen(PS_DASH, 1, RGB(90, 150, 210))), myDC(theDC), myPrevious(nullptr)
+    : Pen(CreatePen(PS_DASH, 1, RGB(90, 150, 210))),
+      myDC(theDC),
+      myPrevious(nullptr)
 {
   if (Pen != nullptr)
   {
@@ -143,8 +156,11 @@ public:
 //==================================================================================================
 
 TestWindow::TestWindow(HWND theWindow)
-    : Draw_Window("test", NCollection_Vec2<int>(0, 0), NCollection_Vec2<int>(128, 128),
-                  nullptr, theWindow)
+    : Draw_Window("test",
+                  NCollection_Vec2<int>(0, 0),
+                  NCollection_Vec2<int>(128, 128),
+                  nullptr,
+                  theWindow)
 {
 }
 
@@ -157,20 +173,29 @@ void TestWindow::WExpose() {}
 HWND createWindow()
 {
   const wchar_t* aClassName = L"OCCTDrawSegmentTest";
-  WNDCLASSW aClass = {};
-  aClass.style = CS_OWNDC;
-  aClass.lpfnWndProc = DefWindowProcW;
-  aClass.cbWndExtra = sizeof(LONG_PTR);
-  aClass.hInstance = GetModuleHandleW(nullptr);
-  aClass.lpszClassName = aClassName;
+  WNDCLASSW      aClass     = {};
+  aClass.style              = CS_OWNDC;
+  aClass.lpfnWndProc        = DefWindowProcW;
+  aClass.cbWndExtra         = sizeof(LONG_PTR);
+  aClass.hInstance          = GetModuleHandleW(nullptr);
+  aClass.lpszClassName      = aClassName;
   if (!RegisterClassW(&aClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
   {
     return nullptr;
   }
-  return CreateWindowW(aClassName, L"test", WS_OVERLAPPED, 0, 0, 128, 128,
-                       nullptr, nullptr, aClass.hInstance, nullptr);
+  return CreateWindowW(aClassName,
+                       L"test",
+                       WS_OVERLAPPED,
+                       0,
+                       0,
+                       128,
+                       128,
+                       nullptr,
+                       nullptr,
+                       aClass.hInstance,
+                       nullptr);
 }
-}
+} // namespace
 
 //==================================================================================================
 
@@ -189,12 +214,14 @@ TEST(Draw_WindowTest, SegmentBatchMatchesIndividualSegments)
     for (int anIndex = 0; anIndex < aSegments.Length(); ++anIndex)
     {
       const int anX = (anIndex * 17) % 160 - 16;
-      const int aY = (anIndex * 31) % 160 - 16;
-      aSegments.ChangeAt(anIndex).Init(anX, aY, (anX + anIndex * 7) % 140,
-                                      (aY + anIndex * 11) % 140);
+      const int aY  = (anIndex * 31) % 160 - 16;
+      aSegments.ChangeAt(anIndex).Init(anX,
+                                       aY,
+                                       (anX + anIndex * 7) % 140,
+                                       (aY + anIndex * 11) % 140);
     }
-    char aTempPath[MAX_PATH] = {};
-    const DWORD aLength = GetTempPathA(MAX_PATH, aTempPath);
+    char        aTempPath[MAX_PATH] = {};
+    const DWORD aLength             = GetTempPathA(MAX_PATH, aTempPath);
     ASSERT_GT(aLength, 0u);
     ASSERT_LT(aLength, DWORD(MAX_PATH));
     const TempFile aFile1(aTempPath, "dw1");
@@ -226,8 +253,8 @@ TEST(Draw_WindowTest, SegmentBatchMatchesIndividualSegments)
       {
         for (size_t anX = 0; anX < anImage1.SizeX(); ++anX)
         {
-          ASSERT_EQ(anImage1.PixelColor(int(anX), int(aY)),
-                    anImage2.PixelColor(int(anX), int(aY))) << anX << "," << aY;
+          ASSERT_EQ(anImage1.PixelColor(int(anX), int(aY)), anImage2.PixelColor(int(anX), int(aY)))
+            << anX << "," << aY;
         }
       }
     }
@@ -242,8 +269,8 @@ TEST(Draw_WindowTest, PreservesCurrentPositionWithExternalPen)
   ASSERT_NE(aWindow.Window, nullptr);
   {
     TestWindow aDraw(aWindow.Window);
-    WindowDC aWindowDC(aWindow.Window);
-    HDC aDC = aWindowDC.DC;
+    WindowDC   aWindowDC(aWindow.Window);
+    HDC        aDC = aWindowDC.DC;
     ASSERT_NE(aDC, nullptr);
     aDraw.SetColor(1);
     Draw_XSegment aKnownSegment;

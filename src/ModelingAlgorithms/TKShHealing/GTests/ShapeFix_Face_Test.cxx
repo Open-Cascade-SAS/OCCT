@@ -530,8 +530,8 @@ TEST(ShapeFix_WireTest, FixLackingBendsJoiningEndWhenOnlySecondEdgeHas3dCurve)
 
 TEST(ShapeFix_FaceTest, SplitFaceKeepsInternalWire)
 {
-  const occ::handle<Geom_Plane> aPlane = new Geom_Plane(gp_Pln());
-  const auto makeSquare = [](double theX) {
+  const occ::handle<Geom_Plane> aPlane     = new Geom_Plane(gp_Pln());
+  const auto                    makeSquare = [](double theX) {
     BRepBuilderAPI_MakePolygon aPolygon(gp_Pnt(theX, 0.0, 0.0),
                                         gp_Pnt(theX + 10.0, 0.0, 0.0),
                                         gp_Pnt(theX + 10.0, 10.0, 0.0),

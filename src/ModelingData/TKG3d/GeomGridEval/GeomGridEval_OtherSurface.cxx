@@ -145,10 +145,12 @@ NCollection_Array2<gp_Pnt> GeomGridEval_OtherSurface::EvaluateGrid(
 
   const Adaptor3d_Surface* const* anAdaptor = std::get_if<const Adaptor3d_Surface*>(&mySurface);
   const GeomAdaptor_TransformedSurface* aTransformed =
-    anAdaptor == nullptr ? nullptr : dynamic_cast<const GeomAdaptor_TransformedSurface*>(*anAdaptor);
+    anAdaptor == nullptr ? nullptr
+                         : dynamic_cast<const GeomAdaptor_TransformedSurface*>(*anAdaptor);
   const occ::handle<Geom_BSplineSurface> aSpline =
-    aTransformed == nullptr ? nullptr
-                            : occ::down_cast<Geom_BSplineSurface>(aTransformed->GeomSurfaceOriginal());
+    aTransformed == nullptr
+      ? nullptr
+      : occ::down_cast<Geom_BSplineSurface>(aTransformed->GeomSurfaceOriginal());
   // V blocks are searched by binary search; NaN or descending V values use one block.
   const bool isVOrdered =
     std::adjacent_find(theVParams.cbegin(),
@@ -159,14 +161,14 @@ NCollection_Array2<gp_Pnt> GeomGridEval_OtherSurface::EvaluateGrid(
       && !aSpline->IsVPeriodic() && aNbU > 1 && aNbV > 1 && aSpline->NbVKnots() > 2 && isVOrdered)
   {
     // Keep a V knot span active while visiting successive grid rows.
-    const NCollection_Array1<double>& aKnots = aSpline->VKnots();
-    const double* aParams = &theVParams.First();
-    const double* anEnd   = aParams + theVParams.Size();
+    const NCollection_Array1<double>& aKnots  = aSpline->VKnots();
+    const double*                     aParams = &theVParams.First();
+    const double*                     anEnd   = aParams + theVParams.Size();
     for (const double* aBegin = aParams; aBegin != anEnd;)
     {
-      const auto aKnot = std::upper_bound(aKnots.cbegin(), aKnots.cend(), *aBegin);
-      const double* aNext = aKnot == aKnots.cend() ? anEnd
-                                                  : std::lower_bound(aBegin + 1, anEnd, *aKnot);
+      const auto    aKnot = std::upper_bound(aKnots.cbegin(), aKnots.cend(), *aBegin);
+      const double* aNext =
+        aKnot == aKnots.cend() ? anEnd : std::lower_bound(aBegin + 1, anEnd, *aKnot);
       evaluateColumns(static_cast<size_t>(aBegin - aParams), static_cast<size_t>(aNext - aParams));
       aBegin = aNext;
     }

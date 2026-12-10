@@ -239,9 +239,9 @@ TEST(STEPCAFControl_WriterTest, CompoundAttributesKeepTheirOwner)
   for (int aMode = 0; aMode < 4; ++aMode)
   {
     SCOPED_TRACE(aMode);
-    const bool toWriteColor = (aMode & 1) != 0;
-    const bool toWriteLayer = (aMode & 2) != 0;
-    const occ::handle<TDocStd_Document> aDocument = new TDocStd_Document("BinXCAF");
+    const bool                           toWriteColor = (aMode & 1) != 0;
+    const bool                           toWriteLayer = (aMode & 2) != 0;
+    const occ::handle<TDocStd_Document>  aDocument    = new TDocStd_Document("BinXCAF");
     const occ::handle<XCAFDoc_ShapeTool> aShapes =
       XCAFDoc_DocumentTool::ShapeTool(aDocument->Main());
     const occ::handle<XCAFDoc_ColorTool> aColors =
@@ -254,7 +254,7 @@ TEST(STEPCAFControl_WriterTest, CompoundAttributesKeepTheirOwner)
       BRepPrimAPI_MakeBox(gp_Pnt(5.0, 0.0, 0.0), 2.0, 3.0, 4.0).Shape();
     TopExp_Explorer aShell(anotherSolid, TopAbs_SHELL);
     ASSERT_TRUE(aShell.More());
-    BRep_Builder aBuilder;
+    BRep_Builder    aBuilder;
     TopoDS_Compound aCompound;
     aBuilder.MakeCompound(aCompound);
     aBuilder.Add(aCompound, aSolid);
@@ -290,7 +290,7 @@ TEST(STEPCAFControl_WriterTest, CompoundAttributesKeepTheirOwner)
     aRestoredShapes->GetFreeShapes(aFreeShapes);
     ASSERT_EQ(aFreeShapes.Length(), 1);
     const TDF_Label aRestoredParent = aFreeShapes.First();
-    Quantity_Color aColor;
+    Quantity_Color  aColor;
     EXPECT_EQ(aRestoredColors->GetColor(aRestoredParent, XCAFDoc_ColorSurf, aColor), toWriteColor);
     if (toWriteColor)
     {

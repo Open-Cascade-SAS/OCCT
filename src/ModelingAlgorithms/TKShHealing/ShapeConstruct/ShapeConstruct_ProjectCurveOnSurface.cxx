@@ -796,12 +796,13 @@ gp_Vec2d periodicShift(const gp_Pnt2d&          thePoint,
                        const gp_Pnt2d&          theGuide,
                        const Adaptor3d_Surface& theSurface)
 {
-  return gp_Vec2d(theSurface.IsUPeriodic()
-                    ? ShapeAnalysis::AdjustByPeriod(thePoint.X(), theGuide.X(), theSurface.UPeriod())
-                    : 0.0,
-                  theSurface.IsVPeriodic()
-                    ? ShapeAnalysis::AdjustByPeriod(thePoint.Y(), theGuide.Y(), theSurface.VPeriod())
-                    : 0.0);
+  return gp_Vec2d(
+    theSurface.IsUPeriodic()
+      ? ShapeAnalysis::AdjustByPeriod(thePoint.X(), theGuide.X(), theSurface.UPeriod())
+      : 0.0,
+    theSurface.IsVPeriodic()
+      ? ShapeAnalysis::AdjustByPeriod(thePoint.Y(), theGuide.Y(), theSurface.VPeriod())
+      : 0.0);
 }
 
 //==================================================================================================
@@ -839,7 +840,7 @@ ProjectionEvaluator::ProjectionEvaluator(const ProjLib_CompProjectedCurve& thePr
 
 gp_Pnt2d ProjectionEvaluator::Value(const double theParameter) const
 {
-  const gp_Pnt2d            aPoint   = myProjection.EvalD0(theParameter);
+  const gp_Pnt2d           aPoint   = myProjection.EvalD0(theParameter);
   const Adaptor3d_Surface& aSurface = *myProjection.GetSurface();
   if (!aSurface.IsUPeriodic() && !aSurface.IsVPeriodic())
   {
@@ -973,7 +974,7 @@ bool selectProjectionFit(
       for (size_t anEnd = 0; anEnd < 2; ++anEnd)
       {
         const double    aParameter = anEnd == 0 ? aFirst : aLast;
-        const gp_Pnt2d& aSampleUV  = anEnd == 0 ? theSampledPoints.First() : theSampledPoints.Last();
+        const gp_Pnt2d& aSampleUV = anEnd == 0 ? theSampledPoints.First() : theSampledPoints.Last();
         // Coincident spatial endpoints can belong to distinct UV charts.
         if (aCached.second.X() == aSampleUV.X() && aCached.second.Y() == aSampleUV.Y()
             && aCached.first.Distance(theSource->EvalD0(aParameter)) < Precision::Confusion())
@@ -1096,7 +1097,7 @@ void checkPoints2d(NCollection_Array1<gp_Pnt2d>& thePoints,
   }
   // Compact the two owned interpolation arrays together. Keep the final parameter
   // when its point coincides with the preceding sample.
-  size_t aKept = 1;
+  size_t aKept         = 1;
   double aMinDistance2 = RealLast();
   for (size_t i = 1; i < aSize; ++i)
   {

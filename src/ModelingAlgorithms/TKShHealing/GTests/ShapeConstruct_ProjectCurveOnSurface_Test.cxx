@@ -176,6 +176,7 @@ TEST(ShapeConstruct_ProjectCurveOnSurfaceBoundaryTest, InterpolationKeepsEndPara
   public:
     using ShapeConstruct_ProjectCurveOnSurface::interpolatePCurve;
   };
+
   Projector aProjector;
   aProjector.Init(new Geom_Plane(gp_Ax3()), Precision::Confusion());
   NCollection_Array1<gp_Pnt2d> aPoints(5, 9);
@@ -189,7 +190,8 @@ TEST(ShapeConstruct_ProjectCurveOnSurfaceBoundaryTest, InterpolationKeepsEndPara
   aPoints.ChangeAt(2) = gp_Pnt2d(1.0, 0.0);
   aPoints.ChangeAt(3) = gp_Pnt2d(2.0, 1.0);
   aPoints.ChangeAt(4) = aPoints.At(3);
-  const occ::handle<Geom2d_BSplineCurve> aCurve = aProjector.interpolatePCurve(aPoints, aParams, 0.0);
+  const occ::handle<Geom2d_BSplineCurve> aCurve =
+    aProjector.interpolatePCurve(aPoints, aParams, 0.0);
   ASSERT_FALSE(aCurve.IsNull());
   EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), aParams.First());
   EXPECT_DOUBLE_EQ(aCurve->LastParameter(), aParams.Last());

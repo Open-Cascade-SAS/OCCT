@@ -615,8 +615,8 @@ void ProjLib_CompProjectedCurve::Init()
   NCollection_DynamicArray<double> aSplits;
   aSplits.Clear();
 
-  int    i, Nend = 0, aSplitIdx = 0;
-  bool   FromLastU = false, isSplitsComputed = false;
+  int  i, Nend = 0, aSplitIdx = 0;
+  bool FromLastU = false, isSplitsComputed = false;
 
   Extrema_ExtCS CExt;
   // Extrema seed the walk only for a distance-limited projection.

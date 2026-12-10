@@ -1443,9 +1443,9 @@ bool ShapeFix_Shell::FixFaceOrientation(const TopoDS_Shell& shell,
   NCollection_Sequence<TopoDS_Shape> aErrFaces; // Compound of faces like to Mebiuce leaf.
   NCollection_Sequence<TopoDS_Shape> Lface;
   NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> aMapFaceShells;
-  myShell                                                              = shell;
-  myShape                                                              = shell;
-  int                                                    nbF           = 0;
+  myShell                                                    = shell;
+  myShape                                                    = shell;
+  int                                                    nbF = 0;
   NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> aMapAdded;
   for (TopoDS_Iterator iter(shell); iter.More(); iter.Next(), nbF++)
   {

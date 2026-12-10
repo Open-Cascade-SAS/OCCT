@@ -790,9 +790,10 @@ bool STEPCAFControl_Writer::transfer(STEPControl_Writer&                    theW
   {
     const occ::handle<Transfer_FinderProcess>& aFinder =
       theWriter.WS()->TransferWriter()->FinderProcess();
-    NCollection_DataMap<occ::handle<StepShape_ShapeRepresentation>, occ::handle<StepRepr_MappedItem>>
-      aCreated;
-    NCollection_Sequence<TDF_Label> aLayers;
+    NCollection_DataMap<occ::handle<StepShape_ShapeRepresentation>,
+                        occ::handle<StepRepr_MappedItem>>
+                                                              aCreated;
+    NCollection_Sequence<TDF_Label>                           aLayers;
     NCollection_Map<occ::handle<StepRepr_RepresentationItem>> anItems;
     for (const TDF_Label& aLabel : aSubLabels)
     {
@@ -805,7 +806,7 @@ bool STEPCAFControl_Writer::transfer(STEPControl_Writer&                    theW
       {
         continue;
       }
-      Quantity_ColorRGBA aColor;
+      Quantity_ColorRGBA                     aColor;
       const occ::handle<XCAFDoc_VisMaterial> aVisMat =
         GetColorMode() ? XCAFDoc_VisMaterialTool::GetShapeMaterial(aLabel)
                        : occ::handle<XCAFDoc_VisMaterial>();
@@ -842,7 +843,7 @@ bool STEPCAFControl_Writer::transfer(STEPControl_Writer&                    theW
       {
         continue;
       }
-      occ::handle<StepRepr_MappedItem> aMapped;
+      occ::handle<StepRepr_MappedItem>        aMapped;
       const occ::handle<StepRepr_MappedItem>* anExisting = aCreated.Seek(aRep);
       if (anExisting != nullptr)
       {

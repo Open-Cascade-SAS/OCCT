@@ -471,13 +471,14 @@ bool ShapeAnalysis_Surface::ProjectDegenerated(const gp_Pnt&   P3d,
 //==================================================================================================
 
 bool ShapeAnalysis_Surface::ProjectDegenerated(const NCollection_Array1<gp_Pnt>& thePoints,
-                                              NCollection_Array1<gp_Pnt2d>&     theUV,
-                                              const double                      thePrecision,
-                                              const bool                        theDirect)
+                                               NCollection_Array1<gp_Pnt2d>&     theUV,
+                                               const double                      thePrecision,
+                                               const bool                        theDirect)
 {
   if (thePoints.Size() != theUV.Size())
   {
-    throw Standard_DimensionMismatch("ShapeAnalysis_Surface::ProjectDegenerated: sample counts differ");
+    throw Standard_DimensionMismatch(
+      "ShapeAnalysis_Surface::ProjectDegenerated: sample counts differ");
   }
   if (thePoints.Size() < 2)
   {
@@ -488,10 +489,10 @@ bool ShapeAnalysis_Surface::ProjectDegenerated(const NCollection_Array1<gp_Pnt>&
     ComputeSingularities();
   }
 
-  const size_t aLast       = thePoints.Size() - 1;
-  const auto   anIndex     = [&](size_t theOffset) { return theDirect ? theOffset : aLast - theOffset; };
-  const double aTolerance2 = thePrecision * thePrecision;
-  double       aMinGap2    = RealLast();
+  const size_t aLast = thePoints.Size() - 1;
+  const auto anIndex = [&](size_t theOffset) { return theDirect ? theOffset : aLast - theOffset; };
+  const double aTolerance2  = thePrecision * thePrecision;
+  double       aMinGap2     = RealLast();
   int          aSingularity = -1;
   for (int i = 0; i < myNbDeg && myPreci[i] <= thePrecision; ++i)
   {
@@ -511,7 +512,7 @@ bool ShapeAnalysis_Surface::ProjectDegenerated(const NCollection_Array1<gp_Pnt>&
     return false;
   }
 
-  myGap = std::sqrt(aMinGap2);
+  myGap            = std::sqrt(aMinGap2);
   const int aCoord = myUIsoDeg[aSingularity] ? 2 : 1;
   for (size_t anOffset = 1; anOffset <= aLast; ++anOffset)
   {

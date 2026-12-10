@@ -1022,14 +1022,8 @@ TEST(GeomGridEval_SurfaceTest, TransformedTrimmedSplineKeepsScalarGridValues)
   gp_Trsf aPlacement;
   aPlacement.SetRotation(gp_Ax1(gp_Pnt(3.0, -2.0, 7.0), gp_Dir(1.0, 2.0, 3.0)), 0.4);
   const double aUValues[] = {0.1, 0.4, 0.9};
-  const double aVValues[] = {0.125,
-                             std::nextafter(0.25, 0.0),
-                             0.25,
-                             0.25,
-                             std::nextafter(0.25, 1.0),
-                             0.625,
-                             0.75,
-                             0.875};
+  const double aVValues[] =
+    {0.125, std::nextafter(0.25, 0.0), 0.25, 0.25, std::nextafter(0.25, 1.0), 0.625, 0.75, 0.875};
   const NCollection_Array1<double> aU(aUValues[0], -2, 0);
   NCollection_Array1<double>       aV(3, 10);
 
@@ -1047,11 +1041,11 @@ TEST(GeomGridEval_SurfaceTest, TransformedTrimmedSplineKeepsScalarGridValues)
       {
         aV.ChangeAt(i) = aVValues[isDecreasing ? aV.Size() - 1 - i : i];
       }
-      const GeomAdaptor_TransformedSurface aGridAdaptor(
-        aSpline, 0.1, 0.9, 0.125, 0.875, aPlacement, 1.e-8, 2.e-8);
-      const GeomAdaptor_TransformedSurface aScalarAdaptor(
-        aSpline, 0.1, 0.9, 0.125, 0.875, aPlacement, 1.e-8, 2.e-8);
-      GeomGridEval_Surface              anEvaluator(aGridAdaptor);
+      const GeomAdaptor_TransformedSurface
+        aGridAdaptor(aSpline, 0.1, 0.9, 0.125, 0.875, aPlacement, 1.e-8, 2.e-8);
+      const GeomAdaptor_TransformedSurface
+        aScalarAdaptor(aSpline, 0.1, 0.9, 0.125, 0.875, aPlacement, 1.e-8, 2.e-8);
+      GeomGridEval_Surface             anEvaluator(aGridAdaptor);
       const NCollection_Array2<gp_Pnt> aPoints = anEvaluator.EvaluateGrid(aU, aV);
       ASSERT_EQ(aPoints.NbRows(), aU.Size());
       ASSERT_EQ(aPoints.NbColumns(), aV.Size());

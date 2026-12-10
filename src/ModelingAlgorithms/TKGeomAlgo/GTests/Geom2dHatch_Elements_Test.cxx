@@ -99,16 +99,20 @@ TEST(Geom2dHatch_Elements, LineHatchingAtSplineBounds)
   aKnots.ChangeAt(0) = 0.0;
   aKnots.ChangeAt(1) = 1.0;
   aMults.Init(2);
-  const occ::handle<Geom2d_BSplineCurve> aSpline = new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 1);
+  const occ::handle<Geom2d_BSplineCurve> aSpline =
+    new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 1);
   for (const double aLast : {1.0, 2.0})
   {
     Geom2dHatch_Hatcher aHatcher(Geom2dHatch_Intersector(THE_CLASSIFY_TOL, THE_CLASSIFY_TOL),
-                                 THE_CLASSIFY_TOL, THE_CLASSIFY_TOL, true, false);
+                                 THE_CLASSIFY_TOL,
+                                 THE_CLASSIFY_TOL,
+                                 true,
+                                 false);
     aHatcher.AddElement(Geom2dAdaptor_Curve(aSpline, 0.0, aLast));
     for (const double anX : {0.5, 1.0, 1.5, 3.0})
     {
-      const int anIndex = aHatcher.Trim(
-        Geom2dAdaptor_Curve(new Geom2d_Line(gp_Pnt2d(anX, 0.0), gp_Dir2d(0.0, 1.0))));
+      const int anIndex =
+        aHatcher.Trim(Geom2dAdaptor_Curve(new Geom2d_Line(gp_Pnt2d(anX, 0.0), gp_Dir2d(0.0, 1.0))));
       ASSERT_TRUE(aHatcher.TrimDone(anIndex));
       EXPECT_EQ(aHatcher.NbPoints(anIndex), anX <= aLast ? 1 : 0);
       ASSERT_TRUE(aHatcher.Intersector().IsDone());

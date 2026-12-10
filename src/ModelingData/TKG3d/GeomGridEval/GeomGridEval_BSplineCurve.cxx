@@ -102,13 +102,13 @@ NCollection_Array1<ResultT> evaluateGridCached(const CurveData&                 
     theData.FlatKnots->Value(theData.FlatKnots->Lower() + theData.Degree);
   const double aLastParameter =
     theData.FlatKnots->Value(theData.FlatKnots->Upper() - theData.Degree);
-  const int       aClampedMultiplicity = theData.Degree + 1;
+  const int     aClampedMultiplicity = theData.Degree + 1;
   const gp_Pnt* aFirstPole = !theData.IsPeriodic && theData.Mults->First() == aClampedMultiplicity
-                                 ? &theData.Poles->First()
-                                 : nullptr;
+                               ? &theData.Poles->First()
+                               : nullptr;
   const gp_Pnt* aLastPole  = !theData.IsPeriodic && theData.Mults->Last() == aClampedMultiplicity
-                                 ? &theData.Poles->Last()
-                                 : nullptr;
+                               ? &theData.Poles->Last()
+                               : nullptr;
 
   NCollection_Array1<ResultT> aResults(1, theParams.Length());
   BSplCLib_Cache              aCache(theData.Degree,
@@ -125,10 +125,10 @@ NCollection_Array1<ResultT> evaluateGridCached(const CurveData&                 
 
   for (size_t anIndex = 0; anIndex < aNbParams; ++anIndex)
   {
-    const double    aParam         = theParams.At(anIndex);
-    double          aAdjusted      = aParam;
-    int             aSpan          = aPrevSpan;
-    bool            isBoundary     = false;
+    const double  aParam         = theParams.At(anIndex);
+    double        aAdjusted      = aParam;
+    int           aSpan          = aPrevSpan;
+    bool          isBoundary     = false;
     const gp_Pnt* anEndpointPole = nullptr;
     // A parameter strictly inside the located span needs no periodic adjustment.
     if (!(aParam > aSpanStart && aParam < aSpanEnd))
@@ -267,9 +267,7 @@ NCollection_Array1<GeomGridEval::CurveD1> GeomGridEval_BSplineCurve::EvaluateGri
   return evaluateGridCached<GeomGridEval::CurveD1>(
     aData,
     theParams,
-    [](const BSplCLib_Cache& theCache,
-       double                             theLocalParam,
-       GeomGridEval::CurveD1&             theResult) {
+    [](const BSplCLib_Cache& theCache, double theLocalParam, GeomGridEval::CurveD1& theResult) {
       theCache.D1Local(theLocalParam, theResult.Point, theResult.D1);
     },
     [](const CurveData&       theData,
@@ -309,9 +307,7 @@ NCollection_Array1<GeomGridEval::CurveD2> GeomGridEval_BSplineCurve::EvaluateGri
   return evaluateGridCached<GeomGridEval::CurveD2>(
     aData,
     theParams,
-    [](const BSplCLib_Cache& theCache,
-       double                             theLocalParam,
-       GeomGridEval::CurveD2&             theResult) {
+    [](const BSplCLib_Cache& theCache, double theLocalParam, GeomGridEval::CurveD2& theResult) {
       theCache.D2Local(theLocalParam, theResult.Point, theResult.D1, theResult.D2);
     },
     [](const CurveData&       theData,
@@ -352,9 +348,7 @@ NCollection_Array1<GeomGridEval::CurveD3> GeomGridEval_BSplineCurve::EvaluateGri
   return evaluateGridCached<GeomGridEval::CurveD3>(
     aData,
     theParams,
-    [](const BSplCLib_Cache& theCache,
-       double                             theLocalParam,
-       GeomGridEval::CurveD3&             theResult) {
+    [](const BSplCLib_Cache& theCache, double theLocalParam, GeomGridEval::CurveD3& theResult) {
       theCache.D3Local(theLocalParam, theResult.Point, theResult.D1, theResult.D2, theResult.D3);
     },
     [](const CurveData&       theData,

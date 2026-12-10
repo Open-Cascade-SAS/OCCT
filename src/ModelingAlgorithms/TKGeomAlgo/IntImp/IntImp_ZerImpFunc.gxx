@@ -101,7 +101,7 @@ bool IntImp_ZerImpFunc::Values(const math_Vector& X, math_Vector& F, math_Matrix
   u = X(1);
   v = X(2);
   SURF.D1(u, v, pntsol, d1u, d1v);
-  valf = TheISurfaceTool::ValueOnSurface(ISurface(), SURF, u, v, pntsol, &gradient);
+  valf     = TheISurfaceTool::ValueOnSurface(ISurface(), SURF, u, v, pntsol, &gradient);
   F(1)     = valf;
   D(1, 1)  = d1u.Dot(gradient);
   D(1, 2)  = d1v.Dot(gradient);

@@ -233,8 +233,8 @@ CompensatedReal operator/(const CompensatedReal& theA, const CompensatedReal& th
 {
   const double aQuotient = theA.myHigh / theB.myHigh;
   // Correct the quotient with the remainder from both components of the divisor.
-  const double aRemainder = std::fma(-aQuotient, theB.myHigh, theA.myHigh)
-                            + std::fma(-aQuotient, theB.myLow, theA.myLow);
+  const double aRemainder =
+    std::fma(-aQuotient, theB.myHigh, theA.myHigh) + std::fma(-aQuotient, theB.myLow, theA.myLow);
   return CompensatedReal(aQuotient, aRemainder / theB.myHigh);
 }
 
@@ -260,7 +260,7 @@ public:
                   const Adaptor3d_Curve& theCurveOnSurface,
                   double                 theFirst,
                   double                 theLast);
-  BSplineResidual(const BSplineResidual&) = delete;
+  BSplineResidual(const BSplineResidual&)            = delete;
   BSplineResidual& operator=(const BSplineResidual&) = delete;
 
   // Return false for unsupported geometry or a non-finite residual.
@@ -286,8 +286,8 @@ private:
   struct CurveCache
   {
     PolynomialCache Initial; // Polynomial for the full check range, when available.
-    NCollection_DataMap<size_t, PolynomialCache> Spans; // Coefficients of visited spans.
-    const PolynomialCache* Active = nullptr;           // Last usable entry in Spans.
+    NCollection_DataMap<size_t, PolynomialCache> Spans;            // Coefficients of visited spans.
+    const PolynomialCache*                       Active = nullptr; // Last usable entry in Spans.
   };
 
   // Evaluate polynomial and rational curves without rounding intermediate coordinates.
@@ -376,8 +376,8 @@ private:
 
   struct Caches
   {
-    mutable CurveCache Curve;  // Spatial curve coefficients.
-    mutable CurveCache PCurve; // Parameter curve coefficients.
+    mutable CurveCache                                   Curve;  // Spatial curve coefficients.
+    mutable CurveCache                                   PCurve; // Parameter curve coefficients.
     mutable NCollection_DataMap<size_t, PolynomialCache> SurfaceSpans; // Visited surface patches.
     mutable const PolynomialCache* ActiveSurface = nullptr; // Last usable entry in SurfaceSpans.
   };
@@ -420,9 +420,9 @@ BSplineResidual::BSplineResidual(const Adaptor3d_Curve& theCurve,
   {
     return;
   }
-  const Adaptor2d_Curve2d& aPCurve  = *aCoS->GetCurve();
-  const Adaptor3d_Surface& aSurface = *aCoS->GetSurface();
-  const auto isPolynomialCurve = [](GeomAbs_CurveType theType) {
+  const Adaptor2d_Curve2d& aPCurve           = *aCoS->GetCurve();
+  const Adaptor3d_Surface& aSurface          = *aCoS->GetSurface();
+  const auto               isPolynomialCurve = [](GeomAbs_CurveType theType) {
     return theType == GeomAbs_Line || theType == GeomAbs_BezierCurve
            || theType == GeomAbs_BSplineCurve;
   };
@@ -1086,11 +1086,10 @@ BSplineResidual::Point<Real> BSplineResidual::evaluate(size_t                   
 //=================================================================================================
 
 template <class Adaptor>
-BSplineResidual::CompensatedPoint BSplineResidual::planeCurveValue(
-  const Adaptor& theCurve,
-  CurveCache&    theCache,
-  double         theParameter,
-  size_t         theDimension)
+BSplineResidual::CompensatedPoint BSplineResidual::planeCurveValue(const Adaptor& theCurve,
+                                                                   CurveCache&    theCache,
+                                                                   double         theParameter,
+                                                                   size_t         theDimension)
 {
   CompensatedPoint aPoint{};
   if (theCurve.GetType() == GeomAbs_Line)
@@ -1162,8 +1161,8 @@ bool BSplineResidual::Value(double theParameter, gp_Vec& theResidual) const
       planeCurveValue(*myPlaneCurve, myCaches->Curve, theParameter, 3);
     const CompensatedPoint aUV =
       planeCurveValue(*myPlaneCoS->GetCurve(), myCaches->PCurve, theParameter, 2);
-    const gp_Pln           aPlane    = myPlaneCoS->GetSurface()->Plane();
-    const gp_Ax3&          aPosition = aPlane.Position();
+    const gp_Pln  aPlane    = myPlaneCoS->GetSurface()->Plane();
+    const gp_Ax3& aPosition = aPlane.Position();
     for (int anAxis = 1; anAxis <= 3; ++anAxis)
     {
       const CompensatedReal aSurface = CompensatedReal(aPosition.Location().Coord(anAxis))
@@ -1198,8 +1197,8 @@ bool BSplineResidual::Value(double theParameter, gp_Vec& theResidual) const
       curveValue(*myCurve, aCurveWeights, myCaches->Curve, theParameter, 3);
     const CompensatedPoint aUV =
       curveValue(*myPCurve, aPCurveWeights, myCaches->PCurve, theParameter, 2);
-    const CompensatedReal             aU  = aPCurveWeights == nullptr ? aUV[0] : aUV[0] / aUV[3];
-    const CompensatedReal             aV  = aPCurveWeights == nullptr ? aUV[1] : aUV[1] / aUV[3];
+    const CompensatedReal             aU = aPCurveWeights == nullptr ? aUV[0] : aUV[0] / aUV[3];
+    const CompensatedReal             aV = aPCurveWeights == nullptr ? aUV[1] : aUV[1] / aUV[3];
     const NCollection_Array2<double>* aSurfaceWeights   = mySurface->Weights();
     const bool                        isSurfaceRational = aSurfaceWeights != nullptr;
     CompensatedPoint                  aSurfacePoint;
