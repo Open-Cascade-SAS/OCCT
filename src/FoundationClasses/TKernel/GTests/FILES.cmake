@@ -57,6 +57,7 @@ set(OCCT_TKernel_GTests_FILES
   Standard_HashUtils_Test.cxx
   Standard_SHA256_Test.cxx
   Standard_Strtod_Test.cxx
+  Storage_Schema_Test.cxx
   TCollection_AsciiString_Test.cxx
   TCollection_ExtendedString_Test.cxx
   TopLoc_Location_Test.cxx
