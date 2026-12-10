@@ -11,6 +11,7 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -18,6 +19,7 @@
 #include <BRepGProp.hxx>
 #include <ChFiDS_ChamfMode.hxx>
 #include <ChFiDS_CircSection.hxx>
+#include <GeomAbs_CurveType.hxx>
 #include <gp_Pnt.hxx>
 #include <GProp_GProps.hxx>
 #include <Precision.hxx>
@@ -29,8 +31,10 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRep_Tool.hxx>
+#include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
 #include <NCollection_HArray1.hxx>
+#include <gp_Dir.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
@@ -555,5 +559,89 @@ TEST(BRepFilletAPI_MakeChamferTest, PenetrationChamferOnClosedSplineEdge)
     {
       EXPECT_LE(BRep_Tool::Tolerance(TopoDS::Vertex(aVertexIt.Current())), 1.e-4);
     }
+  }
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, Issue1854_FaceConsumingChamferOnLocatedShape)
+{
+  // A groove leaves a band face of height aBand on the rim. The chamfer distance on the band
+  // equals its height, so the band face is consumed. The location must not change the result.
+  const double aRadius = 10.0;
+  const double aHeight = 5.0;
+  const double aBand   = 0.25;
+  const double aDist   = aBand * std::tan(50.0 * M_PI / 180.0);
+  const gp_Ax2 aGrooveAxes(gp_Pnt(0.0, 0.0, aHeight - aBand - 1.0), gp::DZ());
+
+  const TopoDS_Shape aGroove =
+    BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(aGrooveAxes, aRadius, 1.0).Shape(),
+                    BRepPrimAPI_MakeCylinder(aGrooveAxes, aRadius - 1.0, 1.0).Shape())
+      .Shape();
+  BRepAlgoAPI_Cut aCut(BRepPrimAPI_MakeCylinder(aRadius, aHeight).Shape(), aGroove);
+  ASSERT_TRUE(aCut.IsDone());
+  const TopoDS_Shape aBase = aCut.Shape();
+
+  gp_Trsf aTranslation;
+  aTranslation.SetTranslation(gp_Vec(3.0, -2.0, 1.0));
+  gp_Trsf aRotation;
+  aRotation.SetRotation(gp_Ax1(gp_Pnt(1.0, 2.0, 3.0), gp_Dir(1.0, 1.0, 1.0)), 0.7);
+  const TopLoc_Location aLocations[] = {TopLoc_Location(),
+                                        TopLoc_Location(gp_Trsf()),
+                                        TopLoc_Location(aTranslation),
+                                        TopLoc_Location(aRotation)};
+
+  const double aExpectedVolume = 2.0 * M_PI * (aRadius - aDist / 3.0) * aBand * aDist / 2.0;
+  for (const TopLoc_Location& aLocation : aLocations)
+  {
+    const TopoDS_Shape aShape = aBase.Located(aLocation);
+    ASSERT_TRUE(BRepCheck_Analyzer(aShape).IsValid());
+
+    // The rim is the circle of radius aRadius at the lower boundary of the band face.
+    TopoDS_Edge aRim;
+    for (TopExp_Explorer anEdgeIt(aShape, TopAbs_EDGE); anEdgeIt.More(); anEdgeIt.Next())
+    {
+      const TopoDS_Edge& anEdge = TopoDS::Edge(anEdgeIt.Current());
+      BRepAdaptor_Curve  aCurve(anEdge);
+      if (aCurve.GetType() == GeomAbs_Circle
+          && std::abs(aCurve.Circle().Radius() - aRadius) <= Precision::Confusion()
+          && std::abs(aCurve.Value(aCurve.FirstParameter())
+                        .Transformed(aLocation.Transformation().Inverted())
+                        .Z()
+                      - (aHeight - aBand))
+               <= Precision::Confusion())
+      {
+        aRim = anEdge;
+      }
+    }
+    ASSERT_FALSE(aRim.IsNull());
+
+    TopoDS_Face aBandFace;
+    for (TopExp_Explorer aFaceIt(aShape, TopAbs_FACE); aFaceIt.More(); aFaceIt.Next())
+    {
+      const TopoDS_Face& aFace = TopoDS::Face(aFaceIt.Current());
+      if (BRepAdaptor_Surface(aFace).GetType() != GeomAbs_Cylinder)
+      {
+        continue;
+      }
+      for (TopExp_Explorer anEdgeIt(aFace, TopAbs_EDGE); anEdgeIt.More(); anEdgeIt.Next())
+      {
+        if (anEdgeIt.Current().IsSame(aRim))
+        {
+          aBandFace = aFace;
+        }
+      }
+    }
+    ASSERT_FALSE(aBandFace.IsNull());
+
+    BRepFilletAPI_MakeChamfer aChamfer(aShape);
+    aChamfer.Add(aBand, aDist, aRim, aBandFace);
+    aChamfer.Build();
+    ASSERT_TRUE(aChamfer.IsDone());
+    const TopoDS_Shape& aResult = aChamfer.Shape();
+    EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+
+    GProp_GProps aBaseProps, aResultProps;
+    BRepGProp::VolumeProperties(aShape, aBaseProps);
+    BRepGProp::VolumeProperties(aResult, aResultProps);
+    EXPECT_NEAR(aBaseProps.Mass() - aResultProps.Mass(), aExpectedVolume, 1.e-6);
   }
 }
