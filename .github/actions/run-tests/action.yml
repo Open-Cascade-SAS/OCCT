@@ -40,16 +40,14 @@ runs:
     - name: Run tests
       id: run_tests
       shell: bash
-      env:
-        DISPLAY: ${{ inputs.platform == 'linux' && ':99' || '' }}
-        LIBGL_ALWAYS_SOFTWARE: 1
-        CSF_TestScriptsPath: ${{ github.workspace }}/tests
-        CSF_TestDataPath: ${{ github.workspace }}/data
       run: |
         DIR="${{ inputs.test-directory-name }}"
         if [ "${{ inputs.platform }}" = "windows" ]; then
           cd install
-          draw() { cmd //c "call env.bat vc14 win64 release >nul && DRAWEXE.exe -v $1 \"$2\""; }
+          draw() {
+            OCCT_DRAW_ARGS="-v $1 \"$2\"" \
+              cmd //d //c 'call env.bat vc14 win64 release >nul && DRAWEXE.exe %OCCT_DRAW_ARGS%'
+          }
         else
           cd install/bin
           source env.sh
@@ -57,7 +55,9 @@ runs:
         fi
 
         count_failed() {
-          local line=$(grep "Total cases:" "$1" 2>/dev/null | tail -n 1 || true)
+          local line
+          line=$(grep "^Total cases:" "$1" | tail -n 1) || return 1
+          [[ "$line" =~ ^Total\ cases:\ [1-9][0-9]*[[:space:]] ]] || return 1
           [[ "$line" =~ ([0-9]+)[[:space:]]FAILED ]] && echo "${BASH_REMATCH[1]}" || echo 0
         }
 
@@ -67,7 +67,8 @@ runs:
         if [ "$failed" -gt 0 ] && [ "$failed" -lt 20 ]; then
           draw -c "testgrid -regress results/$DIR -outdir results/$DIR-retest -parallel 0"
           for i in {1..10}; do
-            [ "$(count_failed "results/$DIR-retest/tests.log")" -eq 0 ] && break
+            failed=$(count_failed "results/$DIR-retest/tests.log")
+            [ "$failed" -eq 0 ] && break
             draw -c "testgrid -regress results/$DIR-retest -outdir results/$DIR-retest -parallel 0 -overwrite"
             draw -c "testsummarize results/$DIR-retest"
           done

@@ -78,10 +78,13 @@ runs:
         Copy-Item -Path "NotoSansCJK\Variable\OTF\*" -Destination "$env:windir\Fonts" -Force
         Remove-Item -Recurse -Force NotoSansCJK, NotoSansCJK.zip
 
-    - name: Set LIBGL_ALWAYS_SOFTWARE (macOS)
-      if: ${{ inputs.platform == 'macos' }}
+    - name: Set DRAW test environment
       shell: bash
-      run: echo "LIBGL_ALWAYS_SOFTWARE=1" >> $GITHUB_ENV
+      run: |
+        echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
+        echo "DISPLAY=${{ inputs.platform == 'linux' && ':99' || '' }}" >> "$GITHUB_ENV"
+        echo "CSF_TestScriptsPath=${{ github.workspace }}/tests" >> "$GITHUB_ENV"
+        echo "CSF_TestDataPath=${{ github.workspace }}/data" >> "$GITHUB_ENV"
 
     - name: Set execute permissions on DRAWEXE (macOS/Linux)
       if: ${{ inputs.platform != 'windows' }}
