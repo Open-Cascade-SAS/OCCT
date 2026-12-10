@@ -144,11 +144,7 @@ bool ChFiKPart_MakeFillet(TopOpeBRepDS_DataStructure&         DStr,
 
   double UOnCyl, VOnCyl, UOnPln, VOnPln;
   ElSLib::Parameters(Cyl, OrFillet, UOnCyl, VOnCyl);
-  constexpr double tesp = Precision::Confusion();
-  if (UOnCyl < fu - tesp || UOnCyl > lu + tesp)
-  {
-    UOnCyl = ElCLib::InPeriod(UOnCyl, fu, fu + 2 * M_PI);
-  }
+  UOnCyl = ChFiKPart_InPeriod(UOnCyl, fu, lu, 2 * M_PI, Precision::Confusion());
   ElSLib::Parameters(Pln, OrFillet, UOnPln, VOnPln);
 
   gp_Vec XDir, OtherDir;
@@ -548,18 +544,7 @@ bool ChFiKPart_MakeFillet(TopOpeBRepDS_DataStructure&         DStr,
   {
     careaboutsens = true;
   }
-  if (u >= fu - tol && u < fu)
-  {
-    u = fu;
-  }
-  if (u <= lu + tol && u > lu)
-  {
-    u = lu;
-  }
-  if (u < fu || u > lu)
-  {
-    u = ChFiKPart_InPeriod(u, fu, fu + 2 * M_PI, tol);
-  }
+  u = ChFiKPart_InPeriod(u, fu, lu, 2 * M_PI, tol, true);
   ElSLib::D1(u, v, Cyl, PP, deru, derv);
   gp_Dir   norcyl = deru.Crossed(derv);
   gp_Dir2d d2dCyl = gp::DX2d();

@@ -40,24 +40,36 @@
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomAdaptor_Surface.hxx>
 
+#include <algorithm>
+#include <cmath>
+
 //=================================================================================================
 
-double ChFiKPart_InPeriod(const double U, const double UFirst, const double ULast, const double Eps)
+double ChFiKPart_InPeriod(double theU,
+                          double theFirst,
+                          double theLast,
+                          double thePeriod,
+                          double theTolerance,
+                          bool   theSnapToFace)
 {
-  double u = U, period = ULast - UFirst;
-  while (Eps < (UFirst - u))
+  // Corner fillets can pass their endpoints in decreasing parameter order.
+  if (theSnapToFace)
   {
-    u += period;
+    if (theU >= theFirst - theTolerance)
+    {
+      theU = std::max(theU, theFirst);
+    }
+    if (theU <= theLast + theTolerance)
+    {
+      theU = std::min(theU, theLast);
+    }
   }
-  while (Eps > (ULast - u))
+  if (theU >= theFirst - theTolerance && theU <= theLast + theTolerance)
   {
-    u -= period;
+    return theU;
   }
-  if (u < UFirst)
-  {
-    u = UFirst;
-  }
-  return u;
+  const double aTurns = std::ceil((theFirst - theU) / thePeriod);
+  return std::fma(aTurns, thePeriod, theU);
 }
 
 //=======================================================================
