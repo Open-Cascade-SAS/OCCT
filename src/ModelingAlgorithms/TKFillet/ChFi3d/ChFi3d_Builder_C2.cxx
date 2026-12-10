@@ -30,6 +30,7 @@
 #include <BRepTopAdaptor_TopolTool.hxx>
 #include <ChFi3d_Builder.hxx>
 #include <ChFi3d_Builder_0.hxx>
+#include <ChFiDS_ChamfSpine.hxx>
 #include <ChFiDS_CommonPoint.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_SurfData.hxx>
@@ -238,6 +239,14 @@ bool ChFi3d_Builder::PerformTwoCornerbyInter(const int Index)
 
   if (!CP1.IsOnArc() || !CP2.IsOnArc())
   {
+    // A bevel endpoint can lie past the end of the pivot edge.
+    if (Corner1 != Corner2 && (CP1.IsOnArc() || CP2.IsOnArc())
+        && Corner1->Spine()->IsKind(STANDARD_TYPE(ChFiDS_ChamfSpine)))
+    {
+      done = true;
+      PerformMoreThreeCorner(Index, 2);
+      return done;
+    }
 #ifdef OCCT_DEBUG
     std::cout << "fail 1 of 2 fillets are not on arc" << std::endl;
 #endif

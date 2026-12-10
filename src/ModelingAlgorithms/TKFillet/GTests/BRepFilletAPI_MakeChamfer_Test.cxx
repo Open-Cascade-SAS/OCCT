@@ -11,9 +11,12 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_NurbsConvert.hxx>
 #include <BRepGProp.hxx>
 #include <ChFiDS_ChamfMode.hxx>
@@ -26,8 +29,10 @@
 #include <gp_Vec.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
+#include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Tool.hxx>
 #include <gp_Ax2.hxx>
 #include <NCollection_HArray1.hxx>
@@ -556,4 +561,75 @@ TEST(BRepFilletAPI_MakeChamferTest, PenetrationChamferOnClosedSplineEdge)
       EXPECT_LE(BRep_Tool::Tolerance(TopoDS::Vertex(aVertexIt.Current())), 1.e-4);
     }
   }
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, TwoChamfersWithStaggeredCornerEnds)
+{
+  BRepBuilderAPI_MakePolygon aProfile;
+  for (const gp_Pnt& aPoint : {gp_Pnt(-16.8, -12, -6),
+                               gp_Pnt(-16.8, 8, -6),
+                               gp_Pnt(-16.8, 8, 0),
+                               gp_Pnt(-16.8, 0, 0),
+                               gp_Pnt(-16.8, 0, 20),
+                               gp_Pnt(-16.8, -12, 20)})
+  {
+    aProfile.Add(aPoint);
+  }
+  aProfile.Close();
+  const TopoDS_Shape aBracket =
+    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aProfile.Wire()), gp_Vec(33.6, 0, 0)).Shape();
+
+  BRepFilletAPI_MakeFillet aFillet(aBracket);
+  for (TopExp_Explorer anIt(aBracket, TopAbs_EDGE); anIt.More(); anIt.Next())
+  {
+    const auto&             anEdge = TopoDS::Edge(anIt.Current());
+    const BRepAdaptor_Curve aCurve(anEdge);
+    const gp_Pnt aMid = aCurve.Value((aCurve.FirstParameter() + aCurve.LastParameter()) / 2);
+    if (std::abs(aMid.Y() + 12) < Precision::Confusion()
+        && std::abs(aMid.Z() - 7) < Precision::Confusion())
+    {
+      aFillet.Add(2.0, anEdge);
+    }
+  }
+  ASSERT_EQ(aFillet.NbContours(), 2);
+  aFillet.Build();
+  ASSERT_TRUE(aFillet.IsDone());
+
+  const TopoDS_Shape& aShape = aFillet.Shape();
+  TopoDS_Edge         anInside, anOutside;
+  for (TopExp_Explorer anIt(aShape, TopAbs_EDGE); anIt.More(); anIt.Next())
+  {
+    const auto&             anEdge = TopoDS::Edge(anIt.Current());
+    const BRepAdaptor_Curve aCurve(anEdge);
+    const gp_Pnt aMid = aCurve.Value((aCurve.FirstParameter() + aCurve.LastParameter()) / 2);
+    if (aMid.IsEqual(gp_Pnt(0, 0, 0), Precision::Confusion()))
+    {
+      anInside = anEdge;
+    }
+    else if (aMid.IsEqual(gp_Pnt(-16.8, 4, 0), Precision::Confusion()))
+    {
+      anOutside = anEdge;
+    }
+  }
+  ASSERT_FALSE(anInside.IsNull());
+  ASSERT_FALSE(anOutside.IsNull());
+  ASSERT_TRUE(BRepCheck_Analyzer(aShape).IsValid());
+
+  BRepFilletAPI_MakeChamfer aChamfer(aShape);
+  aChamfer.Add(0.4, anOutside);
+  aChamfer.Add(0.4, anInside);
+  aChamfer.Build();
+  ASSERT_TRUE(aChamfer.IsDone());
+  const TopoDS_Shape&                                           aResult = aChamfer.Shape();
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aSolids;
+  TopExp::MapShapes(aResult, TopAbs_SOLID, aSolids);
+  EXPECT_EQ(aSolids.Extent(), 1);
+  EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+  BOPAlgo_ArgumentAnalyzer aCheck;
+  aCheck.SetShape1(aResult);
+  aCheck.SelfInterMode()      = true;
+  aCheck.CurveOnSurfaceMode() = true;
+  aCheck.Perform();
+  EXPECT_FALSE(aCheck.HasErrors());
+  EXPECT_FALSE(aCheck.HasFaulty());
 }
