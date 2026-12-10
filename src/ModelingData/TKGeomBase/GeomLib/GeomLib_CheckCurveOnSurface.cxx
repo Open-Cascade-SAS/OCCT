@@ -376,6 +376,8 @@ private:
 
   struct Caches
   {
+    Caches();
+
     mutable CurveCache                                   Curve;  // Spatial curve coefficients.
     mutable CurveCache                                   PCurve; // Parameter curve coefficients.
     mutable NCollection_DataMap<size_t, PolynomialCache> SurfaceSpans; // Visited surface patches.
@@ -406,6 +408,10 @@ private:
   const Adaptor3d_Curve* myPlaneCurve = nullptr; // Borrowed spatial curve for planar residuals.
   const Adaptor3d_CurveOnSurface* myPlaneCoS = nullptr; // Borrowed planar composition.
 };
+
+//==================================================================================================
+
+BSplineResidual::Caches::Caches() = default;
 
 //=================================================================================================
 

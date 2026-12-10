@@ -349,3 +349,81 @@ TEST(Geom2dInt_GInterTest, SemiInfiniteCoincidentDomains)
     }
   }
 }
+
+//==================================================================================================
+
+TEST(Geom2dInt_GInterTest, NearlyParallelCurvesAboveTolerance_NoSegments)
+{
+  // Polygons of these curves stay coarser than the tolerance. The curves are separated by
+  // much more than the tolerance and must not be reported as coincident.
+  constexpr double                 aTolerance = 1.0e-10;
+  constexpr double                 anOffset   = 5.0e-7;
+  NCollection_Array1<gp_Pnt2d>     aPoles(1, 3);
+  const double                     aKnotValues[] = {0.0, 1.0};
+  const int                        aMultValues[] = {3, 3};
+  const NCollection_Array1<double> aKnots(aKnotValues[0], 1, 2);
+  const NCollection_Array1<int>    aMults(aMultValues[0], 1, 2);
+  aPoles.ChangeAt(0) = gp_Pnt2d(-1.0, 1.0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(0.0, -1.0);
+  aPoles.ChangeAt(2) = gp_Pnt2d(1.0, 1.0);
+  const occ::handle<Geom2d_BSplineCurve> aCurve1 =
+    new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 2);
+  const occ::handle<Geom2d_BSplineCurve> aCurve2 =
+    occ::down_cast<Geom2d_BSplineCurve>(aCurve1->Translated(gp_Vec2d(0.0, anOffset)));
+  ASSERT_FALSE(aCurve2.IsNull());
+
+  Geom2dAdaptor_Curve   anAdaptor1(aCurve1), anAdaptor2(aCurve2);
+  Geom2dInt_GInter      aTool;
+  const IntRes2d_Domain aDomain1 = aTool.ComputeDomain(anAdaptor1, aTolerance);
+  const IntRes2d_Domain aDomain2 = aTool.ComputeDomain(anAdaptor2, aTolerance);
+
+  Geom2dInt_GInter anIntersection(anAdaptor1,
+                                  aDomain1,
+                                  anAdaptor2,
+                                  aDomain2,
+                                  aTolerance,
+                                  aTolerance);
+  ASSERT_TRUE(anIntersection.IsDone());
+  EXPECT_EQ(anIntersection.NbSegments(), 0);
+  EXPECT_EQ(anIntersection.NbPoints(), 0);
+}
+
+//==================================================================================================
+
+TEST(Geom2dInt_GInterTest, NearlyParallelTouchingCurves_ContactIsKept)
+{
+  // The curves are y = x^2 and y = x^2 + E * (x - A)^2. They touch only at x = A and
+  // are separated by more than the tolerance on one side elsewhere.
+  constexpr double                 aTolerance = 1.0e-10;
+  constexpr double                 anE        = 1.0e-6;
+  constexpr double                 anA        = 0.1234567;
+  NCollection_Array1<gp_Pnt2d>     aPoles1(1, 3), aPoles2(1, 3);
+  const double                     aKnotValues[] = {0.0, 1.0};
+  const int                        aMultValues[] = {3, 3};
+  const NCollection_Array1<double> aKnots(aKnotValues[0], 1, 2);
+  const NCollection_Array1<int>    aMults(aMultValues[0], 1, 2);
+  aPoles1.ChangeAt(0) = gp_Pnt2d(-1.0, 1.0);
+  aPoles1.ChangeAt(1) = gp_Pnt2d(0.0, -1.0);
+  aPoles1.ChangeAt(2) = gp_Pnt2d(1.0, 1.0);
+  aPoles2.ChangeAt(0) = gp_Pnt2d(-1.0, 1.0 + anE * (1.0 + anA) * (1.0 + anA));
+  aPoles2.ChangeAt(1) = gp_Pnt2d(0.0, -1.0 + anE * (anA * anA - 1.0));
+  aPoles2.ChangeAt(2) = gp_Pnt2d(1.0, 1.0 + anE * (1.0 - anA) * (1.0 - anA));
+  const occ::handle<Geom2d_BSplineCurve> aCurve1 =
+    new Geom2d_BSplineCurve(aPoles1, aKnots, aMults, 2);
+  const occ::handle<Geom2d_BSplineCurve> aCurve2 =
+    new Geom2d_BSplineCurve(aPoles2, aKnots, aMults, 2);
+
+  Geom2dAdaptor_Curve   anAdaptor1(aCurve1), anAdaptor2(aCurve2);
+  Geom2dInt_GInter      aTool;
+  const IntRes2d_Domain aDomain1 = aTool.ComputeDomain(anAdaptor1, aTolerance);
+  const IntRes2d_Domain aDomain2 = aTool.ComputeDomain(anAdaptor2, aTolerance);
+
+  Geom2dInt_GInter anIntersection(anAdaptor1,
+                                  aDomain1,
+                                  anAdaptor2,
+                                  aDomain2,
+                                  aTolerance,
+                                  aTolerance);
+  ASSERT_TRUE(anIntersection.IsDone());
+  EXPECT_GE(anIntersection.NbPoints() + anIntersection.NbSegments(), 1);
+}

@@ -1388,8 +1388,10 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
 
             // test added by rln on 08/12/97
             //	DistMinOnIso = UVFromIso (P3D, preci, UU, VV);
-            bool possLockal = false; //: study S4030 (optimizing)
-            if (disSurf > preci)
+            bool       possLockal = false; //: study S4030 (optimizing)
+            const bool isFar      = disSurf > preci;
+            // Extrema may stop early on a nearly singular parametrization; refine its result.
+            if (disSurf > Precision::Confusion())
             {
               gp_Pnt2d pp(UU, VV);
               if (SurfaceNewton(pp, P3D, preci, pp) != 0)
@@ -1402,6 +1404,9 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
                   T = VV = pp.Y();
                 }
               }
+            }
+            if (isFar)
+            {
               if (disSurf < 10 * preci)
               {
                 if (mySurf->Continuity() != GeomAbs_C0)
