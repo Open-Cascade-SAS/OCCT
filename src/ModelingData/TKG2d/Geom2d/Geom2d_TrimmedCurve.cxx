@@ -40,6 +40,8 @@
 #include <Standard_RangeError.hxx>
 #include <Standard_Type.hxx>
 
+#include <cmath>
+
 IMPLEMENT_STANDARD_RTTIEXT(Geom2d_TrimmedCurve, Geom2d_BoundedCurve)
 
 typedef Geom2d_TrimmedCurve TrimmedCurve;
@@ -109,6 +111,12 @@ void Geom2d_TrimmedCurve::SetTrim(const double U1,
                                   const bool   Sense,
                                   const bool   theAdjustPeriodic)
 {
+  // The trim parameters must be finite.
+  if (!std::isfinite(U1) || !std::isfinite(U2))
+  {
+    throw Standard_ConstructionError("Geom2d_TrimmedCurve::parameters are not finite");
+  }
+
   bool sameSense = true;
   if (U1 == U2)
   {

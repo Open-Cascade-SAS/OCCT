@@ -12,7 +12,11 @@
 // commercial license or contractual agreement.
 
 #include <Geom_Circle.hxx>
+#include <Geom_Line.hxx>
 #include <Geom_TrimmedCurve.hxx>
+#include <Precision.hxx>
+#include <Standard_ConstructionError.hxx>
+#include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
@@ -20,7 +24,25 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <limits>
 #include <utility>
+
+namespace
+{
+constexpr double THE_NaN = std::numeric_limits<double>::quiet_NaN();
+constexpr double THE_Inf = std::numeric_limits<double>::infinity();
+
+//! Builds theCurve trimmed by (theParam1, theParam2).
+void trimCurve(const occ::handle<Geom_Curve>& theCurve,
+               const double                   theParam1,
+               const double                   theParam2,
+               const bool                     theSense          = true,
+               const bool                     theAdjustPeriodic = true)
+{
+  const occ::handle<Geom_TrimmedCurve> aTrim =
+    new Geom_TrimmedCurve(theCurve, theParam1, theParam2, theSense, theAdjustPeriodic);
+}
+} // namespace
 
 TEST(Geom_TrimmedCurveTest, CopyPreservesAuthoredPeriodicRangesAndOwnership)
 {
@@ -96,4 +118,88 @@ TEST(Geom_TrimmedCurveTest, ReversedPreservesAuthoredPeriodicChart)
   EXPECT_NEAR(aReversed->EvalD0(aReversed->LastParameter()).Distance(aCurve->StartPoint()),
               0,
               1e-12);
+}
+
+//==================================================================================================
+
+TEST(Geom_TrimmedCurveTest, Constructor_NonFiniteParameter_PeriodicBasis_Throws)
+{
+  const occ::handle<Geom_Circle> aCircle = new Geom_Circle(gp_Ax2(), 5.0);
+  for (const double aBad : {THE_NaN, THE_Inf, -THE_Inf})
+  {
+    for (const bool isAdjusted : {true, false})
+    {
+      SCOPED_TRACE(aBad);
+      SCOPED_TRACE(isAdjusted);
+      EXPECT_THROW(trimCurve(aCircle, aBad, 1.5, true, isAdjusted), Standard_ConstructionError);
+      EXPECT_THROW(trimCurve(aCircle, 0.5, aBad, true, isAdjusted), Standard_ConstructionError);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_TrimmedCurveTest, Constructor_NonFiniteParameter_NonPeriodicBasis_Throws)
+{
+  const occ::handle<Geom_Line> aLine = new Geom_Line(gp_Ax1());
+  for (const double aBad : {THE_NaN, THE_Inf, -THE_Inf})
+  {
+    SCOPED_TRACE(aBad);
+    EXPECT_THROW(trimCurve(aLine, aBad, 1.5), Standard_ConstructionError);
+    EXPECT_THROW(trimCurve(aLine, 0.5, aBad), Standard_ConstructionError);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_TrimmedCurveTest, Constructor_NonFiniteParameter_ReversedSense_Throws)
+{
+  const occ::handle<Geom_Line> aLine = new Geom_Line(gp_Ax1());
+  EXPECT_THROW(trimCurve(aLine, THE_NaN, 1.5, false), Standard_ConstructionError);
+  EXPECT_THROW(trimCurve(aLine, 0.5, THE_NaN, false), Standard_ConstructionError);
+}
+
+//==================================================================================================
+
+TEST(Geom_TrimmedCurveTest, SetTrim_NonFiniteParameter_PeriodicBasis_ThrowsAndKeepsTrim)
+{
+  const occ::handle<Geom_TrimmedCurve> aCurve =
+    new Geom_TrimmedCurve(new Geom_Circle(gp_Ax2(), 5.0), 0.5, 1.5);
+  EXPECT_THROW(aCurve->SetTrim(0.0, THE_NaN), Standard_ConstructionError);
+  EXPECT_THROW(aCurve->SetTrim(THE_Inf, 1.0), Standard_ConstructionError);
+  EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), 0.5);
+  EXPECT_DOUBLE_EQ(aCurve->LastParameter(), 1.5);
+}
+
+//==================================================================================================
+
+TEST(Geom_TrimmedCurveTest, SetTrim_NonFiniteParameter_NonPeriodicBasis_ThrowsAndKeepsTrim)
+{
+  const occ::handle<Geom_TrimmedCurve> aCurve =
+    new Geom_TrimmedCurve(new Geom_Line(gp_Ax1()), 0.5, 1.5);
+  EXPECT_THROW(aCurve->SetTrim(0.0, THE_NaN), Standard_ConstructionError);
+  EXPECT_THROW(aCurve->SetTrim(THE_NaN, 1.0), Standard_ConstructionError);
+  EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), 0.5);
+  EXPECT_DOUBLE_EQ(aCurve->LastParameter(), 1.5);
+}
+
+//==================================================================================================
+
+TEST(Geom_TrimmedCurveTest, Constructor_ReversedFiniteParameters_ReversesCurve)
+{
+  const occ::handle<Geom_TrimmedCurve> aCurve =
+    new Geom_TrimmedCurve(new Geom_Line(gp_Ax1()), 1.5, 0.5);
+  EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), -1.5);
+  EXPECT_DOUBLE_EQ(aCurve->LastParameter(), -0.5);
+}
+
+//==================================================================================================
+
+TEST(Geom_TrimmedCurveTest, Constructor_UnboundedParameters_KeepsUnboundedTrim)
+{
+  // Precision::Infinite() is the finite number that stands for an unbounded end.
+  const occ::handle<Geom_TrimmedCurve> aCurve =
+    new Geom_TrimmedCurve(new Geom_Line(gp_Ax1()), -Precision::Infinite(), Precision::Infinite());
+  EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), -Precision::Infinite());
+  EXPECT_DOUBLE_EQ(aCurve->LastParameter(), Precision::Infinite());
 }
