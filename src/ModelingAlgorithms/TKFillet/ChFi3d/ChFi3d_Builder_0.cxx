@@ -4228,46 +4228,46 @@ bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
   // At this stage :
   // classic intersections have failed, the path is approached in vain.
 
-  double Step = 0.1;
+  double aStep = 0.1;
   for (;;)
   {
-    // Attention the parameters of arrow for the path and
-    // the tolerance for the approximation can't be taken as those of the
-    // Builder, so they are reestimated as much as possible.
-    double           fleche = 1.e-3 * pdeb.Distance(pfin);
-    double           tolap  = 1.e-7;
-    IntWalk_PWalking IntKK(S1, S2, tol3d, tol3d, fleche, Step);
+    // The deflection for the walking and the tolerance for the approximation
+    // can't be taken as those of the Builder, so they are reestimated as much
+    // as possible.
+    double           aDeflection = 1.e-3 * pdeb.Distance(pfin);
+    double           anApproxTol = 1.e-7;
+    IntWalk_PWalking aWalking(S1, S2, tol3d, tol3d, aDeflection, aStep);
 
     // The extremities of the intersection (Pardeb,Parfin) are known,
     // one tries to find the start point at the
     // middle to avoid obstacles on the path.
-    bool                       depok = false;
-    IntSurf_PntOn2S            pintdep;
-    NCollection_Array1<double> depart(1, 4);
-    for (int ipdep = 2; ipdep <= 7 && !depok; ipdep++)
+    bool                       isStartFound = false;
+    IntSurf_PntOn2S            aStartPoint;
+    NCollection_Array1<double> aStartParams(1, 4);
+    for (int aStartIndex = 2; aStartIndex <= 7 && !isStartFound; aStartIndex++)
     {
-      double alpha        = 0.1 * ipdep;
-      double unmoinsalpha = 1. - alpha;
-      depart(1)           = alpha * Pardeb(1) + unmoinsalpha * Parfin(1);
-      depart(2)           = alpha * Pardeb(2) + unmoinsalpha * Parfin(2);
-      depart(3)           = alpha * Pardeb(3) + unmoinsalpha * Parfin(3);
-      depart(4)           = alpha * Pardeb(4) + unmoinsalpha * Parfin(4);
-      depok               = IntKK.PerformFirstPoint(depart, pintdep);
+      double aWeight     = 0.1 * aStartIndex;
+      double aRestWeight = 1. - aWeight;
+      aStartParams(1)    = aWeight * Pardeb(1) + aRestWeight * Parfin(1);
+      aStartParams(2)    = aWeight * Pardeb(2) + aRestWeight * Parfin(2);
+      aStartParams(3)    = aWeight * Pardeb(3) + aRestWeight * Parfin(3);
+      aStartParams(4)    = aWeight * Pardeb(4) + aRestWeight * Parfin(4);
+      isStartFound       = aWalking.PerformFirstPoint(aStartParams, aStartPoint);
     }
-    if (!depok)
+    if (!isStartFound)
     {
       return false;
     }
-    pintdep.Parameters(depart(1), depart(2), depart(3), depart(4));
-    IntKK.Perform(depart);
-    if (!IntKK.IsDone())
+    aStartPoint.Parameters(aStartParams(1), aStartParams(2), aStartParams(3), aStartParams(4));
+    aWalking.Perform(aStartParams);
+    if (!aWalking.IsDone())
     {
       return false;
     }
-    if (IntKK.NbPoints() <= 30)
+    if (aWalking.NbPoints() <= 30)
     {
-      Step *= 0.5;
-      if (Step <= 0.0001)
+      aStep *= 0.5;
+      if (aStep <= 0.0001)
       {
         return false;
       }
@@ -4278,7 +4278,7 @@ bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
       // between the points closest to known  extremites
       // in fact there is a WLine and the approximation is launched.
       // Then the result is corrected to get proper start and end points.
-      const occ::handle<IntSurf_LineOn2S>& L2S = IntKK.Line();
+      const occ::handle<IntSurf_LineOn2S>& L2S = aWalking.Line();
 
       gp_Pnt codeb1 = S1->Value(Pardeb(1), Pardeb(2));
       gp_Pnt codeb2 = S2->Value(Pardeb(3), Pardeb(4));
@@ -4400,7 +4400,7 @@ bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
 #endif
 
       GeomInt_WLApprox approx;
-      approx.SetParameters(tolap, tol2d, 4, 8, 0, 30, true);
+      approx.SetParameters(anApproxTol, tol2d, 4, 8, 0, 30, true);
       // manage here the approximations that are not useful on planes!
       approx.Perform(S1, S2, WL, true, true, true, 1, nbp);
       if (!approx.IsDone())
