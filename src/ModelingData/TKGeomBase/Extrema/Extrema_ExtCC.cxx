@@ -40,6 +40,8 @@
 #include <Geom_Circle.hxx>
 #include <Geom_Line.hxx>
 #include <GeomAbs_CurveType.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
@@ -306,13 +308,25 @@ void Extrema_ExtCC::Perform()
   {
     // analytical case - two circles
     bool           bIsDone;
-    Extrema_ExtElC CCXtrem(myC[0]->Circle(), myC[1]->Circle());
+    const gp_Circ  aC1 = myC[0]->Circle();
+    const gp_Circ  aC2 = myC[1]->Circle();
+    Extrema_ExtElC CCXtrem(aC1, aC2);
     bIsDone = CCXtrem.IsDone();
     if (bIsDone)
     {
       PrepareResults(CCXtrem, false, U11, U12, U21, U22);
+      // Coaxial circles in two planes have a closed form only along a common
+      // angular range; arcs without one keep the general search's answer.
+      if (CCXtrem.IsParallel() && !myIsParallel
+          && gp_Pln(aC1.Location(), aC1.Axis().Direction()).SquareDistance(aC2.Location())
+               >= Precision::SquareConfusion())
+      {
+        bIsDone = false;
+        myDone  = false;
+        ClearSolutions();
+      }
     }
-    else
+    if (!bIsDone)
     {
       myECC.Perform();
       PrepareResults(myECC, U11, U12, U21, U22);
