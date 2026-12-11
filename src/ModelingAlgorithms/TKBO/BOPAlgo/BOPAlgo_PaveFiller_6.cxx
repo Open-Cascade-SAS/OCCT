@@ -61,6 +61,11 @@
 #include <Geom_OffsetSurface.hxx>
 #include <Geom2d_Curve.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <ElCLib.hxx>
+#include <Geom_Conic.hxx>
+#include <Geom_TrimmedCurve.hxx>
+#include <GeomInt_IntSS.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <gp_Pnt.hxx>
 #include <IntSurf_PntOn2S.hxx>
@@ -85,6 +90,13 @@
 #include <TopoDS_Shape.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 class BOPDS_PaveBlock;
+
+static void getBoundPaves(const BOPDS_DS* theDS, const BOPDS_Curve& theNC, int theNV[2]);
+static void extendConicToStickVertex(const BOPDS_DS*    theDS,
+                                     const TopoDS_Face& theF1,
+                                     const TopoDS_Face& theF2,
+                                     BOPDS_Curve&       theNC,
+                                     const int          theBndNVBefore[2]);
 
 static double ToleranceFF(const BRepAdaptor_Surface& aBAS1, const BRepAdaptor_Surface& aBAS2);
 
@@ -843,7 +855,10 @@ void BOPAlgo_PaveFiller::MakeBlocks(const Message_ProgressRange& theRange)
       BOPDS_Curve&          aNC = aVC.ChangeValue(j);
       const IntTools_Curve& aIC = aNC.Curve();
       //
+      int aBndNVBefore[2];
+      getBoundPaves(myDS, aNC, aBndNVBefore);
       PutStickPavesOnCurve(aF1, aF2, aMI, aVC, j, aMVStick, aMVTol, aDMVLV);
+      extendConicToStickVertex(myDS, aF1, aF2, aNC, aBndNVBefore);
       // 904/F7
       if (aNbC == 1)
       {
@@ -2330,6 +2345,103 @@ static void getBoundPaves(const BOPDS_DS* theDS, const BOPDS_Curve& theNC, int t
 
 //=================================================================================================
 
+// A conic bounded where the faces are tangent stops short of the vertex the stick test gave it by
+// the square root of the residual. The conic is exact, so its end is moved onto the vertex instead
+// of leaving the gap for the vertex tolerance to bridge.
+static void extendConicToStickVertex(const BOPDS_DS*    theDS,
+                                     const TopoDS_Face& theF1,
+                                     const TopoDS_Face& theF2,
+                                     BOPDS_Curve&       theNC,
+                                     const int          theBndNVBefore[2])
+{
+  int aBndNV[2];
+  getBoundPaves(theDS, theNC, aBndNV);
+  for (int m = 0; m < 2; ++m)
+  {
+    if (theBndNVBefore[m] >= 0 || aBndNV[m] < 0)
+    {
+      continue;
+    }
+    const IntTools_Curve&          aIC = theNC.Curve();
+    occ::handle<Geom_TrimmedCurve> aTC = occ::down_cast<Geom_TrimmedCurve>(aIC.Curve());
+    occ::handle<Geom_Conic>        aCon =
+      aTC.IsNull() ? occ::handle<Geom_Conic>() : occ::down_cast<Geom_Conic>(aTC->BasisCurve());
+    if (aCon.IsNull())
+    {
+      continue;
+    }
+    double aT[2];
+    gp_Pnt aP[2];
+    aIC.Bounds(aT[0], aT[1], aP[0], aP[1]);
+    const gp_Pnt aPV  = BRep_Tool::Pnt(TopoDS::Vertex(theDS->Shape(aBndNV[m])));
+    const double aGap = aPV.Distance(aP[m]);
+    if (aGap <= std::max(theNC.Tolerance(), theNC.TangentialTolerance()))
+    {
+      continue;
+    }
+    GeomAPI_ProjectPointOnCurve aProj(aPV, aCon);
+    if (aProj.NbPoints() == 0)
+    {
+      continue;
+    }
+    double aTNew = aProj.LowerDistanceParameter();
+    if (aCon->IsPeriodic())
+    {
+      aTNew = ElCLib::InPeriod(aTNew, aT[m] - M_PI, aT[m] + M_PI);
+    }
+    if (aProj.LowerDistance() >= aGap || (m == 0 ? aTNew >= aT[1] : aTNew <= aT[0]))
+    {
+      continue;
+    }
+    const double   aFirst = m == 0 ? aTNew : aT[0];
+    const double   aLast  = m == 1 ? aTNew : aT[1];
+    IntTools_Curve aICNew = aIC;
+    aICNew.SetCurve(new Geom_TrimmedCurve(aCon, aFirst, aLast));
+    for (int n = 0; n < 2; ++n)
+    {
+      if ((n == 0 ? aIC.FirstCurve2d() : aIC.SecondCurve2d()).IsNull())
+      {
+        continue;
+      }
+      BRepAdaptor_Surface       aBAS(n == 0 ? theF1 : theF2, true);
+      occ::handle<Geom2d_Curve> aC2D;
+      double                    aTolPC = Precision::Confusion();
+      GeomInt_IntSS::BuildPCurves(aFirst,
+                                  aLast,
+                                  aBAS.FirstUParameter(),
+                                  aBAS.LastUParameter(),
+                                  aBAS.FirstVParameter(),
+                                  aBAS.LastVParameter(),
+                                  aTolPC,
+                                  BRep_Tool::Surface(n == 0 ? theF1 : theF2),
+                                  aCon,
+                                  aC2D);
+      if (aC2D.IsNull())
+      {
+        return;
+      }
+      if (n == 0)
+      {
+        aICNew.SetFirstCurve2d(aC2D);
+      }
+      else
+      {
+        aICNew.SetSecondCurve2d(aC2D);
+      }
+    }
+    theNC.SetCurve(aICNew);
+    const occ::handle<BOPDS_PaveBlock>& aPB = theNC.PaveBlocks().First();
+    aPB->RemoveExtPave(aBndNV[m]);
+    BOPDS_Pave aPave;
+    aPave.SetIndex(aBndNV[m]);
+    aPave.SetParameter(aTNew);
+    aPB->AppendExtPave(aPave);
+    theNC.ChangeBox().Add(aPV);
+  }
+}
+
+//=================================================================================================
+
 void BOPAlgo_PaveFiller::PutBoundPaveOnCurve(const TopoDS_Face&     aF1,
                                              const TopoDS_Face&     aF2,
                                              BOPDS_Curve&           aNC,
@@ -2793,6 +2905,41 @@ void BOPAlgo_PaveFiller::PutStickPavesOnCurve(
   NCollection_Map<int> aMV;
   aMV.Assign(aMVStick);
   RemoveUsedVertices(theVC, aMV);
+  // At a tangent point the curves of the pair meet at one vertex, which may be a vertex of either
+  // face or a bound of another curve, and an end bounded there can miss it by the square root of
+  // the residual. Such a vertex is used or original, so it is offered to the stick test too.
+  for (NCollection_Map<int>::Iterator aItS(aMI); aItS.More(); aItS.Next())
+  {
+    int nS = aItS.Value();
+    if (myDS->ShapeInfo(nS).ShapeType() == TopAbs_VERTEX)
+    {
+      myDS->HasShapeSD(nS, nS);
+      aMV.Add(nS);
+    }
+  }
+  for (int k = 0; k < theVC.Length(); ++k)
+  {
+    if (k == theIndex)
+    {
+      continue;
+    }
+    int aBndNVk[2];
+    getBoundPaves(myDS, theVC.Value(k), aBndNVk);
+    for (int m = 0; m < 2; ++m)
+    {
+      if (aBndNVk[m] >= 0)
+      {
+        aMV.Add(aBndNVk[m]);
+      }
+    }
+  }
+  {
+    const occ::handle<BOPDS_PaveBlock>& aPB1 = aNC.PaveBlocks().First();
+    for (NCollection_List<BOPDS_Pave>::Iterator aItP(aPB1->ExtPaves()); aItP.More(); aItP.Next())
+    {
+      aMV.Remove(aItP.Value().Index());
+    }
+  }
   //
   if (!aMV.Extent())
   {
