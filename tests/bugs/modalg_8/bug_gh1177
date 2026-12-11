@@ -1,0 +1,60 @@
+puts "GitHub #1177: Fillets and chamfers meeting opposite edges"
+
+puts {TODO #1177 All: ^Error: fillet-single: default: This shape has faulty shapes; exact: This shape has faulty shapes$}
+puts {TODO #1177 All: ^Error: chamfer-single: default: This shape has faulty shapes; exact: This shape has faulty shapes$}
+puts {TODO #1177 All: ^Error: chamfer-double: build refused: compute of chamfer failed$}
+puts {TODO #1177 All: ^compute of chamfer failed$}
+
+proc checkOppositeEdges {label op sides d} {
+    box b 10 10 10
+    explode b e
+    if {$op eq "blend"} {
+        set params [list $d b_10]
+        if {$sides == 2} {lappend params $d b_9}
+        set removed [expr {$sides * 10 * $d * $d * (1 - acos(-1)/4)}]
+    } else {
+        set params [list b_10 $d]
+        if {$sides == 2} {lappend params b_9 $d}
+        set removed [expr {$sides * 5 * $d * $d}]
+    }
+
+    set result result_$label
+    if {[catch {$op $result b {*}$params} why]} {
+        puts "Error: $label: build refused: [string trim $why]"
+        return
+    }
+
+    set basic [checkshape $result -short]
+    set exact [checkshape $result -short -exact]
+    if {$basic ne "This shape seems to be valid" || $exact ne $basic} {
+        puts "Error: $label: default: $basic; exact: $exact"
+        return
+    }
+
+    set counts [nbshapes $result]
+    if {![regexp -line {^\s*SOLID\s*:\s*1\s*$} $counts]} {
+        puts "Error: $label: expected a single solid: $counts"
+        return
+    }
+
+    set expected [expr {1000 - $removed}]
+    set props [vprops $result c -full]
+    if {![regexp {Mass\s*:\s*([-+0-9.eE]+)} $props -> volume] || abs($volume - $expected) > 0.002} {
+        puts "Error: $label: expected volume $expected: $props"
+        return
+    }
+    puts "$label: valid solid, volume $volume (expected [format %.6f $expected])"
+}
+
+foreach {label op sides d} {
+    fillet-single-control blend 1 9.999
+    fillet-double-control blend 2 4.99
+    chamfer-single-control chamf 1 9.999
+    chamfer-double-control chamf 2 4.99
+    fillet-single blend 1 10
+    fillet-double blend 2 5
+    chamfer-single chamf 1 10
+    chamfer-double chamf 2 5
+} {
+    checkOppositeEdges $label $op $sides $d
+}
