@@ -29,7 +29,8 @@
 #include <Geom_Surface.hxx>
 #include <Law_Linear.hxx>
 #include <Precision.hxx>
-#include <TopExp_Explorer.hxx>
+#include <TopAbs_State.hxx>
+#include <TopExp.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Vertex.hxx>
@@ -385,12 +386,9 @@ void BRepFilletAPI_MakeFillet::Build(const Message_ProgressRange& /*theRange*/)
     Done();
     myShape = myBuilder.Shape();
 
-    // creation of the Map.
-    TopExp_Explorer ex;
-    for (ex.Init(myShape, TopAbs_FACE); ex.More(); ex.Next())
-    {
-      myMap.Add(ex.Current());
-    }
+    // creation of the Map of all the sub-shapes of the result
+    myMap.Clear();
+    TopExp::MapShapes(myShape, myMap);
   }
 }
 
@@ -482,11 +480,23 @@ const NCollection_List<TopoDS_Shape>& BRepFilletAPI_MakeFillet::Modified(const T
 
 //=================================================================================================
 
-bool BRepFilletAPI_MakeFillet::IsDeleted(const TopoDS_Shape& F)
+bool BRepFilletAPI_MakeFillet::IsDeleted(const TopoDS_Shape& theShape)
 {
-  return !(myMap.Contains(F) || myBuilder.Builder()->IsSplit(F, TopAbs_OUT)
-           || myBuilder.Builder()->IsSplit(F, TopAbs_IN)
-           || myBuilder.Builder()->IsSplit(F, TopAbs_ON));
+  if (myMap.Contains(theShape))
+  {
+    return false;
+  }
+  // not in the result: deleted unless some shape replaces it
+  const TopAbs_State aStates[] = {TopAbs_OUT, TopAbs_IN, TopAbs_ON};
+  for (const TopAbs_State aState : aStates)
+  {
+    if (myBuilder.Builder()->IsSplit(theShape, aState)
+        && !myBuilder.Builder()->Splits(theShape, aState).IsEmpty())
+    {
+      return false;
+    }
+  }
+  return true;
 }
 
 //=================================================================================================
