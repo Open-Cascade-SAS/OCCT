@@ -1078,53 +1078,154 @@ TEST(BRepFilletAPI_MakeFilletTest, ConeCornerIsInvariantUnderRotation)
 
 //==================================================================================================
 
-TEST(BRepFilletAPI_MakeFilletTest, CollapsedFreeBoundarySectionSharesEndpoint)
+// The upper face rises by (theShift, theRise, 200) from the arc, so theRise / 200 is its tilt
+static void makeCollapsedFreeBoundaryFillet(const double  theShift,
+                                            const double  theRise,
+                                            TopoDS_Shape& theResult,
+                                            const double  theRadius = 75)
 {
-  for (const double aShift : {0.0, -0.0005, 0.0005})
+  const TopoDS_Edge anArc =
+    BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 500), 0, M_PI);
+  const TopoDS_Edge aChord =
+    BRepBuilderAPI_MakeEdge(TopExp::LastVertex(anArc), TopExp::FirstVertex(anArc));
+  const TopoDS_Wire     aWire = BRepBuilderAPI_MakeWire(anArc, aChord);
+  const TopoDS_Face     aBase = BRepBuilderAPI_MakeFace(aWire);
+  BRepPrimAPI_MakePrism anUpper(aBase, gp_Vec(theShift, theRise, 200));
+  BRepPrimAPI_MakePrism aLower(aBase, gp_Vec(0, 0, -300));
+  ASSERT_TRUE(anUpper.IsDone());
+  ASSERT_TRUE(aLower.IsDone());
+  ASSERT_EQ(anUpper.Generated(anArc).Size(), 1u);
+  ASSERT_EQ(aLower.Generated(anArc).Size(), 1u);
+  BRepBuilderAPI_Sewing aSewing;
+  aSewing.Add(anUpper.Generated(anArc).First());
+  aSewing.Add(aLower.Generated(anArc).First());
+  aSewing.Perform();
+  const TopoDS_Shape aShell = aSewing.SewedShape();
+  ASSERT_FALSE(aShell.IsNull());
+  ASSERT_TRUE(BRepCheck_Analyzer(aShell).IsValid());
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
+    anEdgeFaces;
+  TopExp::MapShapesAndAncestors(aShell, TopAbs_EDGE, TopAbs_FACE, anEdgeFaces);
+  TopoDS_Edge aSharedEdge;
+  for (int anEdgeIndex = 1; anEdgeIndex <= anEdgeFaces.Extent(); ++anEdgeIndex)
   {
-    const TopoDS_Edge anArc =
-      BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 500), 0, M_PI);
-    const TopoDS_Edge aChord =
-      BRepBuilderAPI_MakeEdge(TopExp::LastVertex(anArc), TopExp::FirstVertex(anArc));
-    const TopoDS_Wire     aWire = BRepBuilderAPI_MakeWire(anArc, aChord);
-    const TopoDS_Face     aBase = BRepBuilderAPI_MakeFace(aWire);
-    BRepPrimAPI_MakePrism anUpper(aBase, gp_Vec(aShift, 100, 200));
-    BRepPrimAPI_MakePrism aLower(aBase, gp_Vec(0, 0, -300));
-    ASSERT_TRUE(anUpper.IsDone());
-    ASSERT_TRUE(aLower.IsDone());
-    ASSERT_EQ(anUpper.Generated(anArc).Size(), 1u);
-    ASSERT_EQ(aLower.Generated(anArc).Size(), 1u);
-    BRepBuilderAPI_Sewing aSewing;
-    aSewing.Add(anUpper.Generated(anArc).First());
-    aSewing.Add(aLower.Generated(anArc).First());
-    aSewing.Perform();
-    const TopoDS_Shape aShell = aSewing.SewedShape();
-    ASSERT_FALSE(aShell.IsNull());
-    ASSERT_TRUE(BRepCheck_Analyzer(aShell).IsValid());
-    NCollection_IndexedDataMap<TopoDS_Shape,
-                               NCollection_List<TopoDS_Shape>,
-                               TopTools_ShapeMapHasher>
-      anEdgeFaces;
-    TopExp::MapShapesAndAncestors(aShell, TopAbs_EDGE, TopAbs_FACE, anEdgeFaces);
-    TopoDS_Edge aSharedEdge;
-    for (int anEdgeIndex = 1; anEdgeIndex <= anEdgeFaces.Extent(); ++anEdgeIndex)
+    if (anEdgeFaces(anEdgeIndex).Size() == 2)
     {
-      if (anEdgeFaces(anEdgeIndex).Size() == 2)
+      aSharedEdge = TopoDS::Edge(anEdgeFaces.FindKey(anEdgeIndex));
+      break;
+    }
+  }
+  ASSERT_FALSE(aSharedEdge.IsNull());
+  BRepFilletAPI_MakeFillet aFillet(aShell);
+  aFillet.SetParams(0.01, 1.e-4, 1.e-5, 1.e-4, 1.e-5, 1.e-3);
+  aFillet.Add(theRadius, aSharedEdge);
+  aFillet.Build();
+  ASSERT_TRUE(aFillet.IsDone());
+  theResult = aFillet.Shape();
+}
+
+static double surfaceArea(const TopoDS_Shape& theShape)
+{
+  GProp_GProps aProperties;
+  BRepGProp::SurfaceProperties(theShape, aProperties);
+  return aProperties.Mass();
+}
+
+static void checkCollapsedFreeBoundaryFillet(const double theShift,
+                                             const double theRise,
+                                             const double theArea,
+                                             const double theRadius = 75)
+{
+  TopoDS_Shape aResult;
+  makeCollapsedFreeBoundaryFillet(theShift, theRise, aResult, theRadius);
+  ASSERT_FALSE(aResult.IsNull());
+  EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+  EXPECT_NEAR(surfaceArea(aResult), theArea, theArea * 1.e-4);
+  // The fillet narrows to nothing where its degenerated edge meets the rest of the arc, an edge
+  // still shared by the two faces. Shifts where the fillet runs the whole arc have no such vertex
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
+    aVertexEdges, aResultEdgeFaces;
+  TopExp::MapShapesAndAncestors(aResult, TopAbs_VERTEX, TopAbs_EDGE, aVertexEdges);
+  TopExp::MapShapesAndAncestors(aResult, TopAbs_EDGE, TopAbs_FACE, aResultEdgeFaces);
+  for (int aVertexIndex = 1; aVertexIndex <= aVertexEdges.Extent(); ++aVertexIndex)
+  {
+    TopoDS_Shape aFilletFace;
+    for (const TopoDS_Shape& anEdge : aVertexEdges(aVertexIndex))
+    {
+      if (BRep_Tool::Degenerated(TopoDS::Edge(anEdge)))
       {
-        aSharedEdge = TopoDS::Edge(anEdgeFaces.FindKey(anEdgeIndex));
-        break;
+        aFilletFace = aResultEdgeFaces.FindFromKey(anEdge).First();
       }
     }
-    ASSERT_FALSE(aSharedEdge.IsNull());
-    BRepFilletAPI_MakeFillet aFillet(aShell);
-    aFillet.SetParams(0.01, 1.e-4, 1.e-5, 1.e-4, 1.e-5, 1.e-3);
-    aFillet.Add(75, aSharedEdge);
-    aFillet.Build();
-    ASSERT_TRUE(aFillet.IsDone()) << aShift;
-    EXPECT_TRUE(BRepCheck_Analyzer(aFillet.Shape()).IsValid()) << aShift;
-    GProp_GProps aProperties;
-    BRepGProp::SurfaceProperties(aFillet.Shape(), aProperties);
-    EXPECT_NEAR(aProperties.Mass(), 803799.0, 803799.0 * 1.e-4) << aShift;
+    if (aFilletFace.IsNull())
+    {
+      continue;
+    }
+    bool isOnArc = false;
+    for (const TopoDS_Shape& anEdge : aVertexEdges(aVertexIndex))
+    {
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aFaces;
+      for (const TopoDS_Shape& aFace : aResultEdgeFaces.FindFromKey(anEdge))
+      {
+        aFaces.Add(aFace);
+      }
+      isOnArc = isOnArc || (aFaces.Extent() == 2 && !aFaces.Contains(aFilletFace));
+    }
+    if (isOnArc)
+    {
+      EXPECT_LE(BRep_Tool::Tolerance(TopoDS::Vertex(aVertexEdges.FindKey(aVertexIndex))), 1.e-3);
+    }
+  }
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, CollapsedFreeBoundarySectionSharesEndpoint)
+{
+  // Failures came in narrow bands of shift, so step through the range instead of picking values.
+  // The area of each result is compared with the one at shift 0
+  TopoDS_Shape aReference;
+  makeCollapsedFreeBoundaryFillet(0., 100, aReference);
+  ASSERT_FALSE(aReference.IsNull());
+  const double anArea = surfaceArea(aReference);
+  for (int aStep = -70; aStep <= 70; ++aStep)
+  {
+    const double aShift = aStep * 5.e-5;
+    SCOPED_TRACE(aShift);
+    checkCollapsedFreeBoundaryFillet(aShift, 100, anArea);
+  }
+  // Rises of 40 and 30 tilt the upper face by 0.2 and 0.15. The fillet pcurves then cross the arc
+  // at a sine of 0.015 or less, so the ends of a collapsed section lie 2e-3 apart along it. Most
+  // failures at these tilts came at shifts between 0.0042 and 0.0057 either way
+  for (const double aRise : {40., 30.})
+  {
+    SCOPED_TRACE(aRise);
+    makeCollapsedFreeBoundaryFillet(0., aRise, aReference);
+    ASSERT_FALSE(aReference.IsNull());
+    const double aTiltArea = surfaceArea(aReference);
+    for (int aStep = 0; aStep <= 50; ++aStep)
+    {
+      for (const double aSign : {-1., 1.})
+      {
+        const double aShift = aSign * (0.0042 + aStep * 3.e-5);
+        SCOPED_TRACE(aShift);
+        checkCollapsedFreeBoundaryFillet(aShift, aRise, aTiltArea);
+      }
+    }
+  }
+  // With a fillet radius of 40 the section that cuts the fillet at the arc is about 9e-4 long.
+  // Walking along it from its middle point can head the wrong way and stop short, depending on
+  // the last bits of the input. In a GCC x86-64 build it did so at this shift, where the plane
+  // cut left a gap the approximation spanned with poles far off the fillet surface. The shifts
+  // around it check the same section without that walk
+  const double aRadius         = 40;
+  const double aShortWalkShift = 0.004525702508529005;
+  makeCollapsedFreeBoundaryFillet(0., 100, aReference, aRadius);
+  ASSERT_FALSE(aReference.IsNull());
+  const double aSmallRoundArea = surfaceArea(aReference);
+  for (int aStep = -5; aStep <= 5; ++aStep)
+  {
+    const double aShift = aShortWalkShift + aStep * 1.e-7;
+    SCOPED_TRACE(aShift);
+    checkCollapsedFreeBoundaryFillet(aShift, 100, aSmallRoundArea, aRadius);
   }
 }
 

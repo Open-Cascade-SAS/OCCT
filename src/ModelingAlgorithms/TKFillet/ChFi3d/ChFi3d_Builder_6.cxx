@@ -236,6 +236,9 @@ static void CompParam(const Geom2dAdaptor_Curve&       Carc,
                          Precision::PIntersection());
 
     double dist = Precision::Infinite(), p1, p2;
+    // The extremity is at preftg, an end of Ctg. A crossing in the far half of Ctg belongs to
+    // its other end, where a pcurve running along the arc can meet it again
+    const double aHalfRange = 0.5 * std::abs(Ctg->LastParameter() - Ctg->FirstParameter());
     if (Intersection.IsDone())
     {
       if (!Intersection.IsEmpty())
@@ -253,7 +256,7 @@ static void CompParam(const Geom2dAdaptor_Curve&       Carc,
           int2d = Intersection.Point(i);
           p1    = int2d.ParamOnFirst();
           p2    = int2d.ParamOnSecond();
-          if (std::abs(prefarc - p2) < dist)
+          if (std::abs(prefarc - p2) < dist && std::abs(preftg - p1) <= aHalfRange)
           {
             ptg   = p1;
             parc  = p2;
@@ -2014,8 +2017,11 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
 
   bool unseulsuffitdeb = (intf >= 2);
   bool unseulsuffitfin = (intl >= 2);
-  bool noproldeb       = (intf >= 3);
-  bool noprolfin       = (intl >= 3);
+  // A tangency extremity (4) still lets the walking go on to the end of the guide when only
+  // one contact left its face: a section that does not collapse at the vertex ends on both
+  // free boundaries
+  bool noproldeb = (intf >= 3 && intf != 4);
+  bool noprolfin = (intl >= 3 && intl != 4);
 
   double Rab = 0.03 * (SpLast - SpFirst);
 
