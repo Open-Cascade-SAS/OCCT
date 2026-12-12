@@ -1680,8 +1680,8 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                  const bool                              Appro,
                                  const bool                              Forward,
                                  const math_Vector&                      Soldep,
-                                 int&                                    intf,
-                                 int&                                    intl,
+                                 ChFi3d_ExtremityKind&                   theFirstEndKind,
+                                 ChFi3d_ExtremityKind&                   theLastEndKind,
                                  bool&                                   Gd1,
                                  bool&                                   Gd2,
                                  bool&                                   Gf1,
@@ -1747,7 +1747,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   if (reverse)
   {
     Target = SpFirst;
-    if (!intf)
+    if (theFirstEndKind == ChFi3d_ExtremityKind::NotAnEnd)
     {
       Target = Last;
     }
@@ -1755,7 +1755,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   else
   {
     Target = SpLast + std::abs(SpLast);
-    if (!intl)
+    if (theLastEndKind == ChFi3d_ExtremityKind::NotAnEnd)
     {
       Target = Last;
     }
@@ -2012,10 +2012,10 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
 
   Gd1 = Gd2 = Gf1 = Gf2 = false;
 
-  bool unseulsuffitdeb = (intf >= 2);
-  bool unseulsuffitfin = (intl >= 2);
-  bool noproldeb       = (intf >= 3);
-  bool noprolfin       = (intl >= 3);
+  bool unseulsuffitdeb = (theFirstEndKind >= ChFi3d_ExtremityKind::OnSame);
+  bool unseulsuffitfin = (theLastEndKind >= ChFi3d_ExtremityKind::OnSame);
+  bool noproldeb       = (theFirstEndKind >= ChFi3d_ExtremityKind::Corner);
+  bool noprolfin       = (theLastEndKind >= ChFi3d_ExtremityKind::Corner);
 
   double Rab = 0.03 * (SpLast - SpFirst);
 
@@ -2030,7 +2030,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   int narc1, narc2;
 
   bool backwContinueFailed = false; // eap
-  if (reverse && intf)
+  if (reverse && theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd)
   {
     narc1 = Lin->StartPointOnFirst().NbPointOnRst();
     narc2 = Lin->StartPointOnSecond().NbPointOnRst();
@@ -2185,7 +2185,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   }
   bool forwContinueFailed = false;
   //  modified by eap Fri Feb  8 11:44:11 2002 ___END___
-  if (Forward && intl)
+  if (Forward && theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd)
   {
     Target = SpLast;
     narc1  = Lin->EndPointOnFirst().NbPointOnRst();
@@ -2322,7 +2322,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
 
   // ============= INVALIDATION EVENTUELLE =============
   // ------ Preparation des prolongement par plan tangent -----
-  if (reverse && intf)
+  if (reverse && theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd)
   {
     Gd1 = debcas1 /* && !debobst1*/; // skv(occ67)
     Gd2 = debcas2 /* && !debobst2*/; // skv(occ67)
@@ -2356,7 +2356,8 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
         First = Lin->Point(1).Parameter();
       }
     }
-    else if ((intf >= 5) && !debarc1 && !debarc2 && (First != SpFirst))
+    else if ((theFirstEndKind >= ChFi3d_ExtremityKind::TangentPlane) && !debarc1 && !debarc2
+             && (First != SpFirst))
     {
       double sortie = (2 * First + Last) / 3;
       int    ind;
@@ -2386,27 +2387,31 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
       Target = std::max(Target, SpFirst);
       Data->FirstExtensionValue(std::abs(Lin->Point(1).Parameter() - Target));
     }
-    if (intf && !unseulsuffitdeb)
+    if (theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd && !unseulsuffitdeb)
     {
-      intf = (Gd1 && Gd2)            //;
-             || backwContinueFailed; // eap
+      theFirstEndKind = ((Gd1 && Gd2) || backwContinueFailed) // eap
+                          ? ChFi3d_ExtremityKind::SpineEnd
+                          : ChFi3d_ExtremityKind::NotAnEnd;
     }
-    else if (intf && unseulsuffitdeb && (intf < 5))
+    else if (theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd && unseulsuffitdeb
+             && (theFirstEndKind < ChFi3d_ExtremityKind::TangentPlane))
     {
-      intf = (Gd1 || Gd2);
+      theFirstEndKind =
+        (Gd1 || Gd2) ? ChFi3d_ExtremityKind::SpineEnd : ChFi3d_ExtremityKind::NotAnEnd;
       // It is checked if there is no new face.
-      if (intf && ((!debcas1 && debarc1) || (!debcas2 && debarc2)))
+      if (theFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd
+          && ((!debcas1 && debarc1) || (!debcas2 && debarc2)))
       {
-        intf = 0;
+        theFirstEndKind = ChFi3d_ExtremityKind::NotAnEnd;
       }
     }
-    else if (intf < 5)
+    else if (theFirstEndKind < ChFi3d_ExtremityKind::TangentPlane)
     {
-      intf = 0;
+      theFirstEndKind = ChFi3d_ExtremityKind::NotAnEnd;
     }
   }
 
-  if (Forward && intl)
+  if (Forward && theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd)
   {
     Gf1 = fincas1 /* && !finobst1*/; // skv(occ67)
     Gf2 = fincas2 /* && !finobst2*/; // skv(occ67)
@@ -2440,7 +2445,8 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
         Last  = Lin->Point(Nbpnt).Parameter();
       }
     }
-    else if ((intl >= 5) && !finarc1 && !finarc2 && (Last != SpLast))
+    else if ((theLastEndKind >= ChFi3d_ExtremityKind::TangentPlane) && !finarc1 && !finarc2
+             && (Last != SpLast))
     {
       // The same in case when the entire "Lin" is an extension
       double sortie = (First + 2 * Last) / 3;
@@ -2472,22 +2478,27 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
       Data->LastExtensionValue(std::abs(Target - Lin->Point(Nbpnt).Parameter()));
     }
 
-    if (intl && !unseulsuffitfin)
+    if (theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd && !unseulsuffitfin)
     {
-      intl = (Gf1 && Gf2)           //;
-             || forwContinueFailed; // eap
+      theLastEndKind = ((Gf1 && Gf2) || forwContinueFailed) // eap
+                         ? ChFi3d_ExtremityKind::SpineEnd
+                         : ChFi3d_ExtremityKind::NotAnEnd;
     }
-    else if (intl && unseulsuffitfin && (intl < 5))
+    else if (theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd && unseulsuffitfin
+             && (theLastEndKind < ChFi3d_ExtremityKind::TangentPlane))
     {
-      intl = (Gf1 || Gf2); // It is checked if there is no new face.
-      if (intl && ((!fincas1 && finarc1) || (!fincas2 && finarc2)))
+      theLastEndKind =
+        (Gf1 || Gf2) ? ChFi3d_ExtremityKind::SpineEnd : ChFi3d_ExtremityKind::NotAnEnd;
+      // It is checked if there is no new face.
+      if (theLastEndKind != ChFi3d_ExtremityKind::NotAnEnd
+          && ((!fincas1 && finarc1) || (!fincas2 && finarc2)))
       {
-        intl = 0;
+        theLastEndKind = ChFi3d_ExtremityKind::NotAnEnd;
       }
     }
-    else if (intl < 5)
+    else if (theLastEndKind < ChFi3d_ExtremityKind::TangentPlane)
     {
-      intl = 0;
+      theLastEndKind = ChFi3d_ExtremityKind::NotAnEnd;
     }
   }
   return true;
