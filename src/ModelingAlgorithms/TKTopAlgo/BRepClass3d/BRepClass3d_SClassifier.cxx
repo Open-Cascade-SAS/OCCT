@@ -238,10 +238,6 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
     return;
   }
 
-  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
-    mapEF;
-  TopExp::MapShapesAndAncestors(SolidExplorer.GetShape(), TopAbs_EDGE, TopAbs_FACE, mapEF);
-
   BRepClass3d_BndBoxTreeSelectorLine aSelectorLine(aMapEV);
 
   myFace.Nullify();
@@ -341,7 +337,8 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
       {
         // Line and edge.
         aSelectorLine.GetEdgeParam(i, EE, param, Lpar);
-        const NCollection_List<TopoDS_Shape>& ffs = mapEF.FindFromKey(EE); // ffs size == 2
+        const NCollection_List<TopoDS_Shape>& ffs =
+          SolidExplorer.EdgeFaceMap().FindFromKey(EE); // ffs size == 2
         if (ffs.Extent() != 2)
         {
           continue;

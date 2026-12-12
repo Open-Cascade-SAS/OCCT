@@ -25,6 +25,8 @@
 #include <TopAbs_State.hxx>
 #include <TopExp_Explorer.hxx>
 #include <NCollection_IndexedMap.hxx>
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_List.hxx>
 
 class gp_Pnt;
 class TopoDS_Face;
@@ -183,6 +185,12 @@ public:
 
   Standard_EXPORT void Destroy();
 
+  //! Returns the map from the edges of the shape to their faces, built on first call
+  Standard_EXPORT const NCollection_IndexedDataMap<TopoDS_Shape,
+                                                   NCollection_List<TopoDS_Shape>,
+                                                   TopTools_ShapeMapHasher>&
+                        EdgeFaceMap();
+
 private:
   BRepClass3d_SolidExplorer(const BRepClass3d_SolidExplorer& Oth) = delete;
 
@@ -201,6 +209,9 @@ private:
   NCollection_DataMap<TopoDS_Shape, void*, TopTools_ShapeMapHasher> myMapOfInter;
   NCollection_UBTree<int, Bnd_Box>                                  myTree;
   NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>     myMapEV;
+  //! Edge to faces map of myShape, empty until EdgeFaceMap() is called
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
+    myMapEF;
 };
 
 #endif // _BRepClass3d_SolidExplorer_HeaderFile
