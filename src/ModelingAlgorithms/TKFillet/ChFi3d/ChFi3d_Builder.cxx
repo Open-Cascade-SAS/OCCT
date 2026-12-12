@@ -333,6 +333,7 @@ void ChFi3d_Builder::Compute()
 
     if (done)
     {
+      ChFi3d_MergeCollapsedFaceCurves(DStr);
       BRep_Builder B1;
       CompleteDS(DStr, myShape);
       // Update tolerances on vertex to max adjacent edges or
