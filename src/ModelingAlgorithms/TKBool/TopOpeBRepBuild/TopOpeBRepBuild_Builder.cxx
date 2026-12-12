@@ -100,9 +100,12 @@ static TopoDS_Shape SubstituteCoincidentEdges(
     return theShape;
   }
 
-  TopoDS_Shape aCopy      = theShape.EmptyCopied();
-  bool         isModified = false;
-  for (TopoDS_Iterator anIt(theShape, false, false); anIt.More(); anIt.Next())
+  // TopoDS_Builder::Add reverses children of a REVERSED parent, so fill the copy as FORWARD
+  // and restore the orientation afterwards to keep the children's orientation unchanged.
+  TopoDS_Shape aCopy = theShape.EmptyCopied();
+  aCopy.Orientation(TopAbs_FORWARD);
+  bool isModified = false;
+  for (TopoDS_Iterator anIt(theShape, false, true); anIt.More(); anIt.Next())
   {
     TopoDS_Shape aSubShape = anIt.Value();
     if (aSubShape.ShapeType() == TopAbs_EDGE && theEdges.IsBound(aSubShape))
@@ -128,6 +131,7 @@ static TopoDS_Shape SubstituteCoincidentEdges(
       theBuildTool.AddWireEdge(aCopy, aSubShape);
     }
   }
+  aCopy.Orientation(theShape.Orientation());
   return isModified ? aCopy : theShape;
 }
 
