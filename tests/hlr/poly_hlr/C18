@@ -1,4 +1,4 @@
-puts "TODO OCC30286 ALL: Error : The length of result shape is 2517, expected 2418.08"
+puts "TODO OCC30286 ALL: Error : The length of result shape is 2517.02, expected 2418.08"
 
 set viewname "vright"
 set length 2418.08

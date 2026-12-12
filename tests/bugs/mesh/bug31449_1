@@ -15,6 +15,6 @@ vfit
 vsetdispmode 1
 
 XGetOneShape result Q
-checktrinfo result -tri 9097 -nod 6634
+checktrinfo result -tri 9197 -nod 6684
 
 checkview -screenshot -3d -path ${imagedir}/${test_image}.png

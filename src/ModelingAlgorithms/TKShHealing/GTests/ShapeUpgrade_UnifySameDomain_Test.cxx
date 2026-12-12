@@ -11,8 +11,6 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-#include <gtest/gtest.h>
-
 #include <BOPAlgo_Splitter.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -25,16 +23,25 @@
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <ElCLib.hxx>
 #include <Geom_BezierCurve.hxx>
+#include <Geom_ConicalSurface.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom_Line.hxx>
 #include <Geom2d_Line.hxx>
+#include <gp_Ax2.hxx>
+#include <gp.hxx>
 #include <gp_Dir2d.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Dir.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
+#include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 #include <GProp_GProps.hxx>
@@ -53,6 +60,7 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Wire.hxx>
 
+#include <gtest/gtest.h>
 #include <cmath>
 #include <algorithm>
 
@@ -540,6 +548,57 @@ TEST(ShapeUpgrade_UnifySameDomainTest, ClosedInternalWire)
   EXPECT_FALSE(aResult.IsNull()) << "UnifySameDomain result should not be null";
 }
 
+TEST(ShapeUpgrade_UnifySameDomainTest, MirroredConicalFacesAreUnified)
+{
+  const gp_Ax3 aRefAxes(gp::XOY());
+  gp_Ax3       aMirroredAxes(gp::Origin(), gp::DZ(), gp_Dir(std::cos(0.5), -std::sin(0.5), 0.0));
+  aMirroredAxes.YReverse();
+
+  const occ::handle<Geom_ConicalSurface> aRefSurface = new Geom_ConicalSurface(aRefAxes, 0.25, 2.0);
+  const occ::handle<Geom_ConicalSurface> aMirroredSurface =
+    new Geom_ConicalSurface(aMirroredAxes, 0.25, 2.0);
+  BRepBuilderAPI_MakeFace aRefFace(aRefSurface,
+                                   2.0 * M_PI - 0.5,
+                                   2.0 * M_PI,
+                                   0.0,
+                                   2.0,
+                                   Precision::Confusion());
+  BRepBuilderAPI_MakeFace aMirroredFace(aMirroredSurface,
+                                        0.0,
+                                        0.5,
+                                        0.0,
+                                        2.0,
+                                        Precision::Confusion());
+  ASSERT_TRUE(aRefFace.IsDone());
+  ASSERT_TRUE(aMirroredFace.IsDone());
+
+  BRepBuilderAPI_Sewing aSewing;
+  aSewing.Add(aRefFace.Face());
+  aSewing.Add(aMirroredFace.Face().Reversed());
+  aSewing.Perform();
+  const TopoDS_Shape& aShell = aSewing.SewedShape();
+  ASSERT_FALSE(aShell.IsNull());
+  ASSERT_EQ(aShell.ShapeType(), TopAbs_SHELL);
+  ASSERT_TRUE(BRepCheck_Analyzer(aShell).IsValid());
+
+  ShapeUpgrade_UnifySameDomain aUnifier(aShell);
+  aUnifier.Build();
+  const TopoDS_Shape& aResult = aUnifier.Shape();
+  ASSERT_FALSE(aResult.IsNull());
+  EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aFaces;
+  TopExp::MapShapes(aResult, TopAbs_FACE, aFaces);
+  EXPECT_EQ(aFaces.Extent(), 1);
+
+  GProp_GProps aSourceProperties;
+  GProp_GProps aResultProperties;
+  BRepGProp::SurfaceProperties(aShell, aSourceProperties);
+  BRepGProp::SurfaceProperties(aResult, aResultProperties);
+  EXPECT_NEAR(aResultProperties.Mass(),
+              aSourceProperties.Mass(),
+              Precision::Confusion() * aSourceProperties.Mass());
+}
+
 // Test basic UnifySameDomain functionality on a box (no internal edges).
 // This serves as a baseline test to ensure the algorithm works correctly.
 TEST(ShapeUpgrade_UnifySameDomainTest, BasicBoxUnification)
@@ -614,6 +673,44 @@ TEST(ShapeUpgrade_UnifySameDomainTest, MissingSourcePCurveDuringTransformation)
   const TopoDS_Shape& aResult = aUnifier.Shape();
   ASSERT_FALSE(aResult.IsNull());
   EXPECT_EQ(countFaces(aResult), 2);
+}
+
+TEST(ShapeUpgrade_UnifySameDomainTest, MirroredCylinderSeam_IsReconstructed)
+{
+  constexpr double         aRadius = 10.0;
+  constexpr double         aHeight = 10.0;
+  BRepPrimAPI_MakeCylinder aCylinder(aRadius, aHeight);
+  aCylinder.Build();
+  ASSERT_TRUE(aCylinder.IsDone());
+
+  gp_Trsf aMirror;
+  aMirror.SetMirror(gp_Ax2(gp_Pnt(0.0, 0.0, aHeight), gp::DZ()));
+  BRepBuilderAPI_Transform aMirroredCylinder(aCylinder.Shape(), aMirror);
+  ASSERT_TRUE(aMirroredCylinder.IsDone());
+  BRepAlgoAPI_Fuse aFuse(aCylinder.Shape(), aMirroredCylinder.Shape());
+  ASSERT_TRUE(aFuse.IsDone());
+  ASSERT_FALSE(aFuse.Shape().IsNull());
+  ASSERT_TRUE(BRepCheck_Analyzer(aFuse.Shape()).IsValid());
+
+  ShapeUpgrade_UnifySameDomain aUnifier(aFuse.Shape());
+  aUnifier.Build();
+  const TopoDS_Shape& aResult = aUnifier.Shape();
+  ASSERT_FALSE(aResult.IsNull());
+  EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aSubShapes;
+  TopExp::MapShapes(aResult, TopAbs_FACE, aSubShapes);
+  EXPECT_EQ(aSubShapes.Extent(), 3);
+  aSubShapes.Clear();
+  TopExp::MapShapes(aResult, TopAbs_EDGE, aSubShapes);
+  EXPECT_EQ(aSubShapes.Extent(), 3);
+  aSubShapes.Clear();
+  TopExp::MapShapes(aResult, TopAbs_VERTEX, aSubShapes);
+  EXPECT_EQ(aSubShapes.Extent(), 2);
+
+  GProp_GProps aProperties;
+  BRepGProp::VolumeProperties(aResult, aProperties);
+  EXPECT_NEAR(aProperties.Mass(), 2.0 * M_PI * aRadius * aRadius * aHeight, 1.0e-8);
 }
 
 // Migrated from tests/bugs/heal/bug29382_3.  Preserve all DRAW validations:
@@ -736,4 +833,100 @@ TEST(ShapeUpgrade_UnifySameDomainTest, OCC29544_NearbyLinearSplitIsUnified)
   GProp_GProps aProperties;
   BRepGProp::LinearProperties(aResult, aProperties);
   EXPECT_NEAR(aProperties.Mass(), 10.0, Precision::Confusion());
+}
+
+//==================================================================================================
+
+TEST(ShapeUpgrade_UnifySameDomainTest, AxialCylinderPatchesSharePeriodicChart)
+{
+  constexpr double                           aRadius = 0.2;
+  constexpr double                           aHeight = 16.2;
+  const occ::handle<Geom_CylindricalSurface> aSurface =
+    new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(0.0, 0.0, 8.1), gp::DZ(), gp::DX()), aRadius);
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> anEdges;
+  for (const double aSpan : {1.0, 2.0 * M_PI})
+  {
+    for (const double anAngle : {-M_PI, -0.7, 0.7})
+    {
+      for (const bool isZReversed : {false, true})
+      {
+        SCOPED_TRACE(aSpan);
+        SCOPED_TRACE(anAngle);
+        SCOPED_TRACE(isZReversed);
+        const double aFirstU = 2.0 * M_PI - aSpan;
+        gp_Ax3       aMiddleAxes(gp_Pnt(0.0, 0.0, isZReversed ? -2.1 : 0.0),
+                           gp_Dir(0.0, 0.0, isZReversed ? -1.0 : 1.0),
+                           gp_Dir(std::cos(anAngle), std::sin(anAngle), 0.0));
+        if (isZReversed)
+        {
+          aMiddleAxes.YReverse();
+        }
+        const occ::handle<Geom_CylindricalSurface> aMiddleSurface =
+          new Geom_CylindricalSurface(aMiddleAxes, aRadius);
+        const double aMiddleFirstU = ElCLib::InPeriod(aFirstU - anAngle, 0.0, 2.0 * M_PI);
+        BRepBuilderAPI_MakeFace aLowerFace(aSurface,
+                                           aFirstU,
+                                           2.0 * M_PI,
+                                           -16.2,
+                                           -10.2,
+                                           Precision::Confusion());
+        BRepBuilderAPI_MakeFace anUpperFace(aSurface,
+                                            aFirstU,
+                                            2.0 * M_PI,
+                                            -6.0,
+                                            0.0,
+                                            Precision::Confusion());
+        BRepBuilderAPI_MakeFace aMiddleFace(aMiddleSurface,
+                                            aMiddleFirstU,
+                                            aMiddleFirstU + aSpan,
+                                            isZReversed ? -4.2 : -2.1,
+                                            isZReversed ? 0.0 : 2.1,
+                                            Precision::Confusion());
+        ASSERT_TRUE(aLowerFace.IsDone());
+        ASSERT_TRUE(anUpperFace.IsDone());
+        ASSERT_TRUE(aMiddleFace.IsDone());
+        TopoDS_Face aMiddle = aMiddleFace.Face();
+        if (isZReversed)
+        {
+          aMiddle.Reverse();
+        }
+        BRepBuilderAPI_Sewing aSewing(Precision::Confusion());
+        aSewing.Add(aLowerFace.Face());
+        aSewing.Add(anUpperFace.Face());
+        aSewing.Add(aMiddle);
+        aSewing.Perform();
+        const TopoDS_Shape& aSource = aSewing.SewedShape();
+        ASSERT_FALSE(aSource.IsNull());
+        ASSERT_TRUE(BRepCheck_Analyzer(aSource).IsValid());
+        ShapeUpgrade_UnifySameDomain aUnifier(aSource);
+        aUnifier.Build();
+        const TopoDS_Shape& aResult = aUnifier.Shape();
+        ASSERT_FALSE(aResult.IsNull());
+        EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+        ASSERT_EQ(countSubShapes(aResult, TopAbs_FACE), 1);
+        GProp_GProps aProperties;
+        GProp_GProps aSourceProperties;
+        BRepGProp::SurfaceProperties(aResult, aProperties);
+        BRepGProp::SurfaceProperties(aSource, aSourceProperties);
+        EXPECT_NEAR(aProperties.Mass(),
+                    aRadius * aSpan * aHeight,
+                    Precision::Confusion() * aHeight);
+        EXPECT_LE(aProperties.CentreOfMass().Distance(aSourceProperties.CentreOfMass()),
+                  Precision::Confusion());
+        const TopExp_Explorer aFaceExplorer(aResult, TopAbs_FACE);
+        const TopoDS_Face     aFace = TopoDS::Face(aFaceExplorer.Current());
+        anEdges.Clear(false);
+        TopExp::MapShapes(aResult, TopAbs_EDGE, anEdges);
+        int aSeamCount = 0;
+        for (const auto& anEdge : anEdges)
+        {
+          if (BRep_Tool::IsClosed(TopoDS::Edge(anEdge), aFace))
+          {
+            ++aSeamCount;
+          }
+        }
+        EXPECT_EQ(aSeamCount, aSpan == 2.0 * M_PI ? 1 : 0);
+      }
+    }
+  }
 }

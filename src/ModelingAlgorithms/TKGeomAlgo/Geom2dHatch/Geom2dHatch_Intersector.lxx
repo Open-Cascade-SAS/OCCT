@@ -62,16 +62,3 @@ inline void Geom2dHatch_Intersector::SetTangencyTolerance(const double Tangency)
 {
   myTangencyTolerance = Tangency;
 }
-
-//=======================================================================
-// Function : Intersect
-// Purpose  : Intersects the curves C1 and C2.
-//=======================================================================
-#include <Adaptor2d_Curve2d.hxx>
-#include <Geom2dAdaptor_Curve.hxx>
-
-inline void Geom2dHatch_Intersector::Intersect(const Geom2dAdaptor_Curve& C1,
-                                               const Geom2dAdaptor_Curve& C2)
-{
-  Geom2dInt_GInter::Perform(C1, C2, myConfusionTolerance, myTangencyTolerance);
-}

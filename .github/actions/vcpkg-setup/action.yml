@@ -43,7 +43,7 @@ runs:
       if: runner.os == 'Linux'
       run: |
         sudo apt-get update
-        sudo apt-get install -y build-essential ninja-build curl zip unzip tar nasm autoconf mono-complete \
+        sudo apt-get install -y --no-install-recommends build-essential ninja-build curl zip unzip tar nasm autoconf mono-complete \
               libx11-dev \
               libxi-dev \
               libxext-dev \
@@ -53,26 +53,22 @@ runs:
               libgles2-mesa-dev
       shell: bash
 
-
     - name: Install required packages (macOS)
       if: runner.os == 'macOS'
       run: |
-        brew update || true
-        # Install each package separately to continue even if some fail
-        brew install cmake || true
-        brew install ninja || true
-        brew install nasm || true
-        brew install autoconf || true
-        brew install automake || true
-        brew install mono || true
-        brew install openexr || true
-        brew install --cask xquartz || true
-        brew install autoconf-archive || true
-        brew install libtool || true
+        HOMEBREW_NO_AUTO_UPDATE=1 brew install nasm autoconf automake mono openexr autoconf-archive libtool || true
+        HOMEBREW_NO_AUTO_UPDATE=1 brew install --cask xquartz || true
       shell: bash
 
+    - name: Cache vcpkg
+      id: vcpkg-cache
+      uses: actions/cache@v6.1.0
+      with:
+        path: ${{ github.workspace }}/vcpkg
+        key: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ inputs.vcpkg-tag }}
+
     - name: Set up vcpkg (Unix)
-      if: runner.os != 'Windows'
+      if: runner.os != 'Windows' && steps.vcpkg-cache.outputs.cache-hit != 'true'
       run: |
         git clone https://github.com/microsoft/vcpkg.git
         cd vcpkg
@@ -81,7 +77,7 @@ runs:
       shell: bash
 
     - name: Set up vcpkg (Windows)
-      if: runner.os == 'Windows'
+      if: runner.os == 'Windows' && steps.vcpkg-cache.outputs.cache-hit != 'true'
       run: |
         git clone https://github.com/microsoft/vcpkg.git
         cd vcpkg

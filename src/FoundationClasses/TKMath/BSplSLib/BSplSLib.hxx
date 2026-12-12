@@ -207,6 +207,30 @@ public:
                                                  double&    RDers,
                                                  const bool All = true);
 
+  //! Evaluates the affine scalar (S(U,V) - origin) dot direction at the active poles.
+  //! Subtracting the origin before spline interpolation preserves small residuals.
+  //! @param[in] theU U parameter inside the nonperiodic spline domain
+  //! @param[in] theV V parameter inside the nonperiodic spline domain
+  //! @param[in] thePoles surface poles in U and V order
+  //! @param[in] theWeights positive weights, or null for a polynomial surface
+  //! @param[in] theUKnots flat U knot sequence
+  //! @param[in] theVKnots flat V knot sequence
+  //! @param[in] theUDegree U degree
+  //! @param[in] theVDegree V degree
+  //! @param[in] theOrigin origin of the affine equation
+  //! @param[in] theDirection direction of its linear part
+  //! @return The scalar value at the given parameters.
+  Standard_EXPORT static double EvalAffine(const double                      theU,
+                                           const double                      theV,
+                                           const NCollection_Array2<gp_Pnt>& thePoles,
+                                           const NCollection_Array2<double>* theWeights,
+                                           const NCollection_Array1<double>& theUKnots,
+                                           const NCollection_Array1<double>& theVKnots,
+                                           const int                         theUDegree,
+                                           const int                         theVDegree,
+                                           const gp_Pnt&                     theOrigin,
+                                           const gp_Vec&                     theDirection);
+
   Standard_EXPORT static void D0(const double                      U,
                                  const double                      V,
                                  const int                         UIndex,
@@ -544,7 +568,8 @@ public:
 
   //! Perform the evaluation of the Taylor expansion
   //! of the Bspline normalized between 0 and 1.
-  //! Structure of result optimized for BSplSLib_Cache.
+  //! Stores the coefficients for BSplSLib_Cache. Rational numerator and denominator
+  //! coefficients share a binary scale to keep their ratio representable.
   Standard_EXPORT static void BuildCache(const double                      theU,
                                          const double                      theV,
                                          const double                      theUSpanDomain,

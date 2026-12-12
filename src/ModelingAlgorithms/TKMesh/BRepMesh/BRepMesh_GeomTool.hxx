@@ -167,7 +167,8 @@ public: //! @name static API
   //! @param isConsiderPointOnSegment if TRUE PointOnSegment status will be
   //! returned in case if end point of one segment lies onto another one,
   //! if FALSE returns NoIntersection flag.
-  //! @param[out] theIntPnt point of intersection.
+  //! @param[out] theIntPnt intersection point for Cross and PointOnSegment;
+  //! its value is not defined for other statuses.
   //! @return status of intersection check.
   Standard_EXPORT static IntFlag IntSegSeg(const gp_XY& theStartPnt1,
                                            const gp_XY& theEndPnt1,

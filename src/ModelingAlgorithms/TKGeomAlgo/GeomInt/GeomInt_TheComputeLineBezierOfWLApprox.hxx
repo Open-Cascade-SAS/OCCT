@@ -20,7 +20,6 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
-
 #include <AppParCurves_MultiCurve.hxx>
 #include <NCollection_Sequence.hxx>
 #include <AppParCurves_MultiBSpCurve.hxx>
@@ -31,6 +30,7 @@
 #include <Standard_Integer.hxx>
 #include <AppParCurves_Constraint.hxx>
 #include <math_Vector.hxx>
+
 class GeomInt_TheMultiLineOfWLApprox;
 class GeomInt_TheMultiLineToolOfWLApprox;
 class GeomInt_MyGradientOfTheComputeLineBezierOfWLApprox;
@@ -128,7 +128,9 @@ public:
   //! when more points were needed.
   Standard_EXPORT bool IsAllApproximated() const;
 
-  //! returns False if the status NoPointsAdded has been sent.
+  //! Checks the requested fitting tolerances for the stored result.
+  //! Best-fit segments remain available when the tolerance is not reached.
+  //! @return true only for a non-empty result whose segments all meet the tolerances
   Standard_EXPORT bool IsToleranceReached() const;
 
   //! returns the tolerances 2d and 3d of the <Index> MultiCurve.

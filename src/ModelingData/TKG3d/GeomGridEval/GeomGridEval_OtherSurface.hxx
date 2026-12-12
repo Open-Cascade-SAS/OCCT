@@ -108,9 +108,6 @@ public:
     int                               theNV) const;
 
 private:
-  //! Evaluate D0 at given UV parameters.
-  void evaluateD0(double theU, double theV, gp_Pnt& thePoint) const;
-
   //! Evaluate D1 at given UV parameters.
   void evaluateD1(double theU, double theV, gp_Pnt& thePoint, gp_Vec& theD1U, gp_Vec& theD1V) const;
 

@@ -329,6 +329,20 @@ TEST(Bnd_Box2dTest, IsOut_Segment)
   EXPECT_TRUE(aBox.IsOut(gp_Pnt2d(20.0, 0.0), gp_Pnt2d(20.0, 10.0)));
 }
 
+TEST(Bnd_Box2dTest, LineAndSegmentTouchTranslatedBox)
+{
+  // The midpoint of the two X bounds is between representable doubles.
+  constexpr double aLeft = 0x1p53 + 2.0;
+  Bnd_Box2d        aBox;
+  aBox.Update(aLeft, 0.0, aLeft + 2.0, 1.0);
+  for (const double aSign : {-1.0, 1.0})
+  {
+    EXPECT_FALSE(aBox.IsOut(gp_Lin2d(gp_Pnt2d(aLeft, 0.0), gp_Dir2d(0.0, aSign))));
+    EXPECT_FALSE(aBox.IsOut(gp_Pnt2d(aLeft, 0.5 - aSign), gp_Pnt2d(aLeft, 0.5 + aSign)));
+    EXPECT_TRUE(aBox.IsOut(gp_Lin2d(gp_Pnt2d(aLeft - 2.0, 0.0), gp_Dir2d(0.0, aSign))));
+  }
+}
+
 TEST(Bnd_Box2dTest, Transformed)
 {
   Bnd_Box2d aBox;

@@ -4,7 +4,7 @@ puts "============================================"
 puts ""
 
 set viewname "vtop"
-set length 0.980432
+set length 0.980427
 
 restore [locate_data_file bug27720_BSpline.brep] a
 COMPUTE_HLR $viewname $algotype

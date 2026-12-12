@@ -116,10 +116,6 @@ if ("${BUILD_LIBRARY_TYPE}" STREQUAL "Shared")
     set (BUILD_SHARED_LIBRARY_NAME_POSTFIX "" CACHE STRING "${BUILD_SHARED_LIBRARY_NAME_POSTFIX_DESCR}" FORCE)
   endif()
 else()
-  message(AUTHOR_WARNING "OCCT is licensed under LGPL 2.1, which has limitations on "
-                         "static linking with proprietary software. "
-                         "OCCT3D offers commercial licensing exceptions to LGPL 2.1. "
-                         "Please use our contact form at https://occt3d.com/")
   unset (BUILD_SHARED_LIBS)
   unset (BUILD_SHARED_LIBRARY_NAME_POSTFIX)
   if (BUILD_OPT_PROFILE STREQUAL "Production")
@@ -216,6 +212,20 @@ elseif (NOT BUILD_USE_PCH)
   set (CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
 else ()
   set (CMAKE_DISABLE_PRECOMPILE_HEADERS OFF)
+endif()
+
+if (NOT DEFINED BUILD_USE_CCACHE)
+  set (BUILD_USE_CCACHE OFF CACHE BOOL "${BUILD_USE_CCACHE_DESCR}")
+endif()
+
+if (BUILD_USE_CCACHE)
+  find_program (OCCT_CCACHE_PROGRAM ccache)
+  if (OCCT_CCACHE_PROGRAM)
+    set (CMAKE_C_COMPILER_LAUNCHER "${OCCT_CCACHE_PROGRAM}")
+    set (CMAKE_CXX_COMPILER_LAUNCHER "${OCCT_CCACHE_PROGRAM}")
+  else()
+    message (WARNING "BUILD_USE_CCACHE is ON, but ccache was not found in PATH.")
+  endif()
 endif()
 
 if (NOT DEFINED BUILD_INCLUDE_SYMLINK)
@@ -841,6 +851,8 @@ endif()
 if (BUILD_USE_VCPKG)
   project (OCCT)
 endif()
+
+OCCT_INCLUDE_CMAKE_FILE ("adm/cmake/OpenCASCADELicense")
 
 if (APPLE)
   # set Apple specific variables

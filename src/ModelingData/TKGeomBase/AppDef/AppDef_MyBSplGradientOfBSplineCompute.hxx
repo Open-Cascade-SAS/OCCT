@@ -20,7 +20,6 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
-
 #include <AppParCurves_MultiBSpCurve.hxx>
 #include <math_Vector.hxx>
 #include <Standard_Real.hxx>
@@ -28,6 +27,7 @@
 #include <AppParCurves_ConstraintCouple.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
+
 class Standard_OutOfRange;
 class StdFail_NotDone;
 class AppDef_MultiLine;
@@ -123,7 +123,7 @@ protected:
 
 private:
   AppParCurves_MultiBSpCurve SCU;
-  math_Vector                ParError;
+  math_Vector                ParError; //!< Per-point fitting errors.
   double                     AvError;
   double                     MError3d;
   double                     MError2d;

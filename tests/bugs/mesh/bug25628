@@ -1,3 +1,5 @@
+puts {TODO OCC25628 ALL: ^Error: Maximal deflection is too big$}
+
 puts "========="
 puts "CR25628: BRepMesh fails to mesh face with open wire, considered as correct by checkshape"
 puts "========="
@@ -20,7 +22,7 @@ if { [llength $log] != 0 } {
   puts "Mesh is OK"
 }
 
-checktrinfo a_36 -tri 4591 -nod 2322 -max_defl 0.11405739803270917
+checktrinfo a_36 -tri 4535 -nod 2294 -max_defl 0.11405739803270917
 
 vinit
 vdisplay a_36

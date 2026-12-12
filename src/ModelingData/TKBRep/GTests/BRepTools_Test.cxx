@@ -23,6 +23,7 @@
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
+#include <BRepTools_ShapeSet.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
@@ -35,6 +36,7 @@
 #include <NCollection_Map.hxx>
 #include <OSD_Parallel.hxx>
 #include <Poly_Triangulation.hxx>
+#include <TCollection_AsciiString.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopExp.hxx>
 #include <TopoDS.hxx>
@@ -48,6 +50,7 @@
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <TopAbs_ShapeEnum.hxx>
+#include <TopTools_LocationSet.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Ax1.hxx>
@@ -786,4 +789,97 @@ TEST(BRepTools_Test, NullSurfaceFacePreservesToleranceAndRestriction)
     TopLoc_Location aLocation;
     EXPECT_EQ(BRep_Tool::Triangulation(aRestoredFace, aLocation).IsNull(), !hasTriangulation);
   }
+}
+
+TEST(BRepToolsTest, OversizedRealTokenRejectsShapeRead)
+{
+  const TopoDS_Edge anEdge = BRepBuilderAPI_MakeEdge(gp_Pnt(0, 0, 0), gp_Pnt(1, 0, 0)).Edge();
+  std::stringstream aWritten;
+  BRepTools::Write(anEdge, aWritten);
+  TCollection_AsciiString       aRecord(aWritten.str().c_str());
+  const TCollection_AsciiString aPrefix("Curves 1\n1 ");
+  const int                     aPosition = aRecord.Search(aPrefix);
+  ASSERT_GE(aPosition, 1);
+  aRecord.Insert(aPosition + aPrefix.Length(), TCollection_AsciiString(512, '0'));
+
+  std::istringstream aStream(aRecord.ToCString());
+  TopoDS_Shape       aRead;
+  EXPECT_NO_THROW(BRepTools::Read(aRead, aStream, BRep_Builder()));
+  EXPECT_TRUE(aStream.fail());
+  EXPECT_TRUE(aRead.IsNull());
+}
+
+TEST(BRepToolsTest, OversizedLocationValueDoesNotAddTransform)
+{
+  TopTools_LocationSet          aLocations;
+  const TCollection_AsciiString aHeader("Locations 1\n1\n");
+  TCollection_AsciiString       aRecord(aHeader);
+  aRecord += TCollection_AsciiString(510, '0');
+  aRecord += "1 0 0 4\n0 1 0 0\n0 0 1 0\n";
+
+  std::istringstream aValid(aRecord.ToCString());
+  aLocations.Read(aValid);
+  ASSERT_FALSE(aValid.fail());
+  ASSERT_FALSE(aLocations.Location(1).IsIdentity());
+  EXPECT_DOUBLE_EQ(aLocations.Location(1).Transformation().TranslationPart().X(), 4.0);
+
+  aRecord.Insert(aHeader.Length() + 1, "0");
+  std::istringstream anOversized(aRecord.ToCString());
+  EXPECT_NO_THROW(aLocations.Read(anOversized));
+  EXPECT_TRUE(anOversized.fail());
+  EXPECT_TRUE(aLocations.Location(1).IsIdentity());
+}
+
+TEST(BRepToolsShapeSetTest, ReadPolygon3D_OverlongSectionName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BRepTools_ShapeSet            aSet;
+  EXPECT_NO_THROW(aSet.ReadPolygon3D(aStream));
+  EXPECT_FALSE(aStream.eof());
+}
+
+TEST(BRepToolsShapeSetTest, ReadTriangulation_OverlongSectionName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BRepTools_ShapeSet            aSet;
+  EXPECT_NO_THROW(aSet.ReadTriangulation(aStream));
+  EXPECT_FALSE(aStream.eof());
+}
+
+TEST(BRepToolsShapeSetTest, ReadPolygonOnTriangulation_OverlongSectionName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BRepTools_ShapeSet            aSet;
+  EXPECT_NO_THROW(aSet.ReadPolygonOnTriangulation(aStream));
+  EXPECT_FALSE(aStream.eof());
+}
+
+TEST(TopToolsLocationSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  TopTools_LocationSet          aSet;
+  EXPECT_NO_THROW(aSet.Read(aStream));
+  EXPECT_FALSE(aStream.eof());
+}
+
+TEST(BRepToolsTest, OverlongShapeTableName_StopsAtBufferSize)
+{
+  const TopoDS_Edge anEdge = BRepBuilderAPI_MakeEdge(gp_Pnt(0, 0, 0), gp_Pnt(1, 0, 0)).Edge();
+  std::stringstream aWritten;
+  BRepTools::Write(anEdge, aWritten);
+  TCollection_AsciiString       aRecord(aWritten.str().c_str());
+  const TCollection_AsciiString aTableName("TShapes");
+  const int                     aPosition = aRecord.Search(aTableName);
+  ASSERT_GE(aPosition, 1);
+  aRecord.Remove(aPosition, aTableName.Length());
+  aRecord.Insert(aPosition, TCollection_AsciiString(4000, 'x'));
+
+  std::istringstream aStream(aRecord.ToCString());
+  TopoDS_Shape       aRead;
+  EXPECT_NO_THROW(BRepTools::Read(aRead, aStream, BRep_Builder()));
+  EXPECT_TRUE(aRead.IsNull());
 }

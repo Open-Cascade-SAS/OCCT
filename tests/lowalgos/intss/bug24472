@@ -6,8 +6,9 @@ puts ""
 ## Wrong section curves
 ###############################
 
-puts "TODO OCC29501 All: Error: The curve ii13_46 is possible"
-puts "TODO OCC29501 All: Error: The curve ii13_7 is possible"
+puts {TODO OCC24472 All: ^Error: The curve ii12_15 is possible to have a bend at parameter 0[.](212|789)}
+puts {TODO OCC24472 All: ^Error in ii13_20:}
+puts {TODO OCC24472 All: ^Error in ii13_43:}
 puts "TODO OCC00000 All: Error in ii13_18:"
 
 pload QAcommands

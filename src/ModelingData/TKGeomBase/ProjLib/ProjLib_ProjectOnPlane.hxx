@@ -70,6 +70,12 @@ public:
   //! the parametrization of the initial curve <C>.
   //! It means: proj(C(u)) = PC(u) for each u.
   //! Otherwise, the parametrization may change.
+  //! Approximation combines continuity intervals only when separate B-spline knots
+  //! cannot be represented.
+  //! @param[in] C source curve adaptor; its handle is retained by this object
+  //! @param[in] Tolerance maximum approximation error in model length units
+  //! @param[in] KeepParametrization whether to preserve the source parameters
+  //! GetResult() is null and GetType() is GeomAbs_OtherCurve if no result can be constructed.
   Standard_EXPORT void Load(const occ::handle<Adaptor3d_Curve>& C,
                             const double                        Tolerance,
                             const bool                          KeepParametrization = true);
@@ -80,6 +86,7 @@ public:
 
   Standard_EXPORT const occ::handle<Adaptor3d_Curve>& GetCurve() const;
 
+  //! Returns the projected geometry, or a null handle if it could not be constructed.
   Standard_EXPORT const occ::handle<GeomAdaptor_Curve>& GetResult() const;
 
   Standard_EXPORT double FirstParameter() const override;

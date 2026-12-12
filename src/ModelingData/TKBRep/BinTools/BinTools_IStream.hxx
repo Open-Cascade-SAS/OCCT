@@ -47,7 +47,7 @@ public:
 
   //! Returns true if the last restored type is one of a reference
   Standard_EXPORT bool IsReference();
-  //! Reads a reference IStream using the last restored type.
+  //! Reads the distance following a reference type and returns the absolute target position.
   Standard_EXPORT uint64_t ReadReference();
 
   //! Returns the original IStream.

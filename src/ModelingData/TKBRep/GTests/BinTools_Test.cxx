@@ -13,7 +13,13 @@
 
 #include <BinTools_Curve2dSet.hxx>
 #include <BinTools_CurveSet.hxx>
+#include <BinTools_LocationSet.hxx>
 #include <BinTools_OStream.hxx>
+#include <BinTools_ShapeReader.hxx>
+#include <BinTools_ShapeSet.hxx>
+#include <BinTools_ShapeWriter.hxx>
+#include <BinTools_SurfaceSet.hxx>
+#include <BRep_Builder.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_Ellipse.hxx>
 #include <Geom2d_Line.hxx>
@@ -29,6 +35,10 @@
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
+#include <Standard_Failure.hxx>
+#include <TCollection_AsciiString.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Vertex.hxx>
 
 #include <gtest/gtest.h>
 
@@ -40,6 +50,30 @@
 
 namespace
 {
+class CountingBuffer : public std::stringbuf
+{
+public:
+  int NbReadPositions = 0;
+
+protected:
+  pos_type seekoff(off_type           theOffset,
+                   std::ios::seekdir  theDir,
+                   std::ios::openmode theMode) override;
+};
+
+//==================================================================================================
+
+CountingBuffer::pos_type CountingBuffer::seekoff(off_type           theOffset,
+                                                 std::ios::seekdir  theDir,
+                                                 std::ios::openmode theMode)
+{
+  if (theOffset == 0 && theDir == std::ios::cur && (theMode & std::ios::in) != 0)
+  {
+    ++NbReadPositions;
+  }
+  return std::stringbuf::seekoff(theOffset, theDir, theMode);
+}
+
 //==================================================================================================
 
 template <class CurveType>
@@ -146,4 +180,107 @@ TEST(BinToolsCurveSetTest, BoundedLine_PreservesInterval)
 {
   const occ::handle<Geom_Curve> aLine = new Geom_Line(gp_Pnt(2, -3, 1), gp_Dir(1, 2, 3));
   checkCurveRoundTrip(occ::handle<Geom_Curve>(new Geom_TrimmedCurve(aLine, -5, 7)));
+}
+
+//==================================================================================================
+
+TEST(BinToolsCurve2dSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_Curve2dSet           aSet;
+  EXPECT_THROW(aSet.Read(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsCurveSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_CurveSet             aSet;
+  EXPECT_THROW(aSet.Read(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsSurfaceSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_SurfaceSet           aSet;
+  EXPECT_THROW(aSet.Read(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsLocationSetTest, OverlongTableName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_LocationSet          aSet;
+  EXPECT_THROW(aSet.Read(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsShapeSetTest, ReadPolygon3D_OverlongSectionName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_ShapeSet             aSet;
+  EXPECT_THROW(aSet.ReadPolygon3D(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsShapeSetTest, ReadTriangulation_OverlongSectionName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_ShapeSet             aSet;
+  EXPECT_THROW(aSet.ReadTriangulation(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsShapeSetTest, ReadPolygonOnTriangulation_OverlongSectionName_StopsAtBufferSize)
+{
+  const TCollection_AsciiString aName(4000, 'x');
+  std::istringstream            aStream(aName.ToCString());
+  BinTools_ShapeSet             aSet;
+  EXPECT_THROW(aSet.ReadPolygonOnTriangulation(aStream), Standard_Failure);
+  EXPECT_FALSE(aStream.eof());
+}
+
+//==================================================================================================
+
+TEST(BinToolsShapeReaderTest, SharedShapeReferenceReusesTypePosition)
+{
+  BRep_Builder    aBuilder;
+  TopoDS_Vertex   aVertex;
+  TopoDS_Compound aCompound;
+  aBuilder.MakeVertex(aVertex, gp_Pnt(1, 2, 3), 0.);
+  aBuilder.MakeCompound(aCompound);
+  std::array<int, 2> aCounts;
+  for (int& aCount : aCounts)
+  {
+    aBuilder.Add(aCompound, aVertex);
+    CountingBuffer aBuffer;
+    std::iostream  aStream(&aBuffer);
+    BinTools_ShapeWriter().Write(aCompound, aStream);
+    TopoDS_Shape aRestored;
+    BinTools_ShapeReader().Read(aStream, aRestored);
+    ASSERT_TRUE(aStream.good());
+    ASSERT_FALSE(aRestored.IsNull());
+    EXPECT_EQ(aRestored.NbChildren(), aCompound.NbChildren());
+    aCount = aBuffer.NbReadPositions;
+  }
+  EXPECT_EQ(aCounts[0], aCounts[1]);
 }

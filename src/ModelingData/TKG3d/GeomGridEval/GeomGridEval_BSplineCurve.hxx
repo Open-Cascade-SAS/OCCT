@@ -23,11 +23,10 @@
 
 //! @brief Efficient batch evaluator for B-spline curve grid points.
 //!
-//! Optimizes evaluation of multiple points on a B-spline curve by:
-//! - Pre-computing span indices for input parameters (no runtime binary search)
-//! - Pre-grouping parameters by span for cache-optimal iteration
-//! - Rebuilding cache only once per span block (not per point)
-//! - Using KnotSequence() from Geom_BSplineCurve for direct flat knot access
+//! Processes parameters in input order and reuses the spline cache for consecutive samples in
+//! the same knot span. Clamped endpoints return their poles exactly.
+//!
+//! If the geometry has an active evaluation representation, the grid uses scalar evaluation.
 //!
 //! Usage:
 //! @code
@@ -56,7 +55,6 @@ public:
   const occ::handle<Geom_BSplineCurve>& Geometry() const { return myGeom; }
 
   //! Evaluate all grid points.
-  //! Points are evaluated in span-grouped order to minimize cache rebuilds.
   //! @param theParams array of parameter values
   //! @return array of evaluated points (1-based indexing),
   //!         or empty array if geometry is null or no parameters
@@ -85,11 +83,10 @@ public:
     const NCollection_Array1<double>& theParams) const;
 
   //! Evaluate Nth derivative at all grid points.
-  //! For orders 1-3, reuses EvaluateGridD1/D2/D3.
-  //! For orders > 3, uses geometry DN method.
   //! @param theParams array of parameter values
   //! @param theN derivative order (N >= 1)
-  //! @return array of derivative vectors (1-based indexing)
+  //! @return array of derivative vectors (1-based indexing), or empty array if geometry is null,
+  //!         there are no parameters, or the derivative order is less than one
   Standard_EXPORT NCollection_Array1<gp_Vec> EvaluateGridDN(
     const NCollection_Array1<double>& theParams,
     int                               theN) const;

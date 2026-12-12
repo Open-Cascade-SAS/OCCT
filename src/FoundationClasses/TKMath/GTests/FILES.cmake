@@ -12,6 +12,7 @@ set(OCCT_TKMath_GTests_FILES
   Bnd_Range_Test.cxx
   Bnd_Sphere_Test.cxx
   BSplCLib_Cache_Test.cxx
+  BSplCLib_InsertKnots_Test.cxx
   BSplCLib_Test.cxx
   BSplSLib_Cache_Test.cxx
   BSplSLib_Test.cxx
@@ -50,6 +51,7 @@ set(OCCT_TKMath_GTests_FILES
   gp_Dir_Test.cxx
   gp_Dir2d_Test.cxx
   gp_GTrsf_Test.cxx
+  gp_Hypr_Test.cxx
   gp_Lin_Test.cxx
   gp_Mat_Test.cxx
   gp_Pln_Test.cxx

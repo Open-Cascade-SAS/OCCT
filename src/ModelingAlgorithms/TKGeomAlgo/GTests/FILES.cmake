@@ -5,6 +5,7 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   IntImpParGen_Test.cxx
   IntPatch_SurfFunction_Test.cxx
   IntPatch_Walking_Test.cxx
+  IntWalk_ContactProgress_Test.cxx
   Geom2dAPI_InterCurveCurve_Test.cxx
   Geom2dInt_GInter_Test.cxx
   Geom2dAPI_ExtremaCurveCurve_Test.cxx
@@ -21,6 +22,7 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   Geom2dGcc_Circ2d3Tan_Test.cxx
   GccAna_Circ2d3Tan_Test.cxx
   Geom2dGcc_Lin2d2Tan_Test.cxx
+  GeomFill_CoonsAlgPatch_Test.cxx
   GeomFill_CorrectedFrenet_Test.cxx
   GeomFill_Gordon_Test.cxx
   GeomFill_GuideTrihedronAC_Test.cxx
@@ -53,4 +55,7 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   Law_Linear_Test.cxx
   Law_BSpFunc_Test.cxx
   GeomAPI_Test.cxx
+  IntCurve_IntConicConic_Test.cxx
+  IntCurve_ExactIntersectionPoint_Test.cxx
+  GeomFill_ProfilerPeriodicity_Test.cxx
 )

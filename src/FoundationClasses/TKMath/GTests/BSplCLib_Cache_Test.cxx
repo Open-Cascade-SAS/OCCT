@@ -614,3 +614,78 @@ TEST_F(BSplCLib_CacheTest, NearRepeatedKnotUsesActualSpan)
     EXPECT_TRUE(aD3.IsEqual(aRefD3, THE_TOLERANCE, THE_TOLERANCE));
   }
 }
+
+//=================================================================================================
+
+TEST(BSplCLib_CacheParamsTest, PeriodicNormalizationMatchesLocatedSpan)
+{
+  constexpr int THE_DEGREE       = 1;
+  constexpr int THE_IMAGE_EXTENT = 12;
+  const double  aPeriod          = 2.0 * M_PI;
+  const double  aKnotValues[]    = {-.5 * aPeriod, 0., .5 * aPeriod, aPeriod, 1.5 * aPeriod};
+  const NCollection_Array1<double> aKnots(aKnotValues[0], size_t{5}, true);
+  BSplCLib_CacheParams             aPeriodic(THE_DEGREE, true, aKnots);
+  BSplCLib_CacheParams             aNonperiodic(THE_DEGREE, false, aKnots);
+  ASSERT_NE(aPeriodic.SpanIndexMin, aPeriodic.SpanIndexMax);
+  for (int anImage = -THE_IMAGE_EXTENT; anImage <= THE_IMAGE_EXTENT; ++anImage)
+  {
+    const double anEndpoint = double(anImage) * aPeriod;
+    for (const double aParameter : {std::nextafter(anEndpoint, anEndpoint - aPeriod),
+                                    anEndpoint,
+                                    std::nextafter(anEndpoint, anEndpoint + aPeriod)})
+    {
+      SCOPED_TRACE(aParameter);
+      const double aNormalized = aPeriodic.PeriodicNormalization(aParameter);
+      EXPECT_GE(aNormalized, aPeriodic.FirstParameter);
+      EXPECT_LE(aNormalized, aPeriodic.LastParameter);
+      EXPECT_DOUBLE_EQ(aPeriodic.PeriodicNormalization(aNormalized), aNormalized);
+      if (aParameter >= aPeriodic.FirstParameter && aParameter <= aPeriodic.LastParameter)
+      {
+        EXPECT_DOUBLE_EQ(aNormalized, aParameter);
+      }
+      double aLocated = aParameter;
+      aPeriodic.LocateParameter(aLocated, aKnots);
+      EXPECT_DOUBLE_EQ(aNormalized, aLocated);
+      EXPECT_DOUBLE_EQ(aNonperiodic.PeriodicNormalization(aParameter), aParameter);
+    }
+  }
+  double aFirst = aPeriodic.FirstParameter;
+  aPeriodic.LocateParameter(aFirst, aKnots);
+  EXPECT_EQ(aPeriodic.SpanIndex, aPeriodic.SpanIndexMin);
+  double aLast = aPeriodic.LastParameter;
+  aPeriodic.LocateParameter(aLast, aKnots);
+  EXPECT_EQ(aPeriodic.SpanIndex, aPeriodic.SpanIndexMax);
+}
+
+//==================================================================================================
+
+TEST(BSplCLib_CacheLocalTest, BezierSpanMatchesGeneralEvaluationOutsideSpan)
+{
+  const double                     aKnotValues[]   = {0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0};
+  const double                     aWeightValues[] = {1.0, 0.8, 1.2, 1.0};
+  const gp_Pnt                     aPoleValues[]   = {gp_Pnt(0, 0, 1),
+                                                      gp_Pnt(1, 2, 0),
+                                                      gp_Pnt(3, 2, -1),
+                                                      gp_Pnt(4, 0, 1)};
+  const NCollection_Array1<double> aKnots(aKnotValues[0], 1, 8);
+  const NCollection_Array1<double> aWeights(aWeightValues[0], 1, 4);
+  const NCollection_Array1<gp_Pnt> aPoles(aPoleValues[0], 1, 4);
+  for (const bool isRational : {false, true})
+  {
+    const NCollection_Array1<double>* aWeightsPtr = isRational ? &aWeights : nullptr;
+    BSplCLib_Cache                    aCache(3, false, aKnots, aPoles, aWeightsPtr);
+    aCache.BuildCache(0.5, aKnots, aPoles, aWeightsPtr);
+    for (const double aU : {-0.5, -0.01, 0.0, 0.25, 0.75, 1.0, 1.01, 1.5})
+    {
+      SCOPED_TRACE(::testing::Message() << "rational=" << isRational << " U=" << aU);
+      gp_Pnt aLocal, aGeneral;
+      gp_Vec aLocalD1, aLocalD2, aLocalD3, aGeneralD1, aGeneralD2, aGeneralD3;
+      aCache.D3Local(aU, aLocal, aLocalD1, aLocalD2, aLocalD3);
+      aCache.D3(aU, aGeneral, aGeneralD1, aGeneralD2, aGeneralD3);
+      EXPECT_EQ(aLocal.Distance(aGeneral), 0.0);
+      EXPECT_EQ((aLocalD1 - aGeneralD1).SquareMagnitude(), 0.0);
+      EXPECT_EQ((aLocalD2 - aGeneralD2).SquareMagnitude(), 0.0);
+      EXPECT_EQ((aLocalD3 - aGeneralD3).SquareMagnitude(), 0.0);
+    }
+  }
+}

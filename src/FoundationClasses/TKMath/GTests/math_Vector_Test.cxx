@@ -13,9 +13,6 @@
 
 #include <math_Vector.hxx>
 #include <math_Matrix.hxx>
-
-#include <gtest/gtest.h>
-
 #include <Standard_Real.hxx>
 #include <Standard_Integer.hxx>
 #include <Standard_DimensionError.hxx>
@@ -25,6 +22,9 @@
 #include <Precision.hxx>
 #include <gp_XY.hxx>
 #include <gp_XYZ.hxx>
+
+#include <gtest/gtest.h>
+#include <array>
 
 namespace
 {
@@ -859,6 +859,165 @@ TEST(MathVectorTest, Resize_NegativeLowerBound)
   for (int i = -5; i <= 2; ++i)
   {
     EXPECT_DOUBLE_EQ(aVec(i), static_cast<double>(i));
+  }
+}
+
+//==================================================================================================
+
+TEST(MathVectorTest, ResizeBoundsRebindsByStoragePosition)
+{
+  math_Vector aVector(-2, 2);
+  for (size_t anIndex = 0; anIndex < aVector.Size(); ++anIndex)
+  {
+    aVector.ChangeAt(anIndex) = double(anIndex) + 0.25;
+  }
+  const double* aStorage = aVector.Array1().Data();
+  aVector.Resize(7, 11);
+  EXPECT_EQ(aVector.Lower(), 7);
+  EXPECT_EQ(aVector.Upper(), 11);
+  EXPECT_EQ(aVector.Array1().Data(), aStorage);
+  for (size_t anIndex = 0; anIndex < aVector.Size(); ++anIndex)
+  {
+    EXPECT_DOUBLE_EQ(aVector.At(anIndex), double(anIndex) + 0.25);
+  }
+  aVector.Resize(-9, -5, false);
+  EXPECT_EQ(aVector.Lower(), -9);
+  EXPECT_EQ(aVector.Upper(), -5);
+  EXPECT_EQ(aVector.Array1().Data(), aStorage);
+  EXPECT_DOUBLE_EQ(aVector(-9), 0.25);
+  aVector.Resize(3);
+  EXPECT_EQ(aVector.Lower(), -9);
+  EXPECT_EQ(aVector.Upper(), -7);
+  EXPECT_DOUBLE_EQ(aVector(-7), 2.25);
+
+  const int   aLast = IntegerLast();
+  math_Vector aHigh(aLast - 1, aLast, 4.0);
+  aHigh.Resize(2);
+  EXPECT_EQ(aHigh.Lower(), aLast - 1);
+  EXPECT_EQ(aHigh.Upper(), aLast);
+  EXPECT_DOUBLE_EQ(aHigh.At(1), 4.0);
+}
+
+//==================================================================================================
+
+TEST(MathVectorTest, ResizeBoundsPreservesPrefixAcrossInlineThreshold)
+{
+  math_Vector aVector(-5, 25);
+  aVector.Init(0.5);
+  for (const int aNewSize : std::array<int, 6>{32, 33, 65, 31, 0, 2})
+  {
+    SCOPED_TRACE(aNewSize);
+    const size_t anOldSize = aVector.Size();
+    aVector.Resize(4, 4 + aNewSize - 1);
+    EXPECT_EQ(aVector.Lower(), 4);
+    EXPECT_EQ(aVector.Upper(), 4 + aNewSize - 1);
+    EXPECT_EQ(aVector.Length(), aNewSize);
+    EXPECT_EQ(aVector.Array1().IsDeletable(), aNewSize > 32);
+    for (size_t anIndex = 0; anIndex < std::min(anOldSize, aVector.Size()); ++anIndex)
+    {
+      EXPECT_DOUBLE_EQ(aVector.At(anIndex), 0.5);
+    }
+    aVector.Init(0.5);
+  }
+}
+
+//==================================================================================================
+
+TEST(MathVectorTest, ResizeBoundsWithoutCopyAllowsInitialization)
+{
+  math_Vector aVector(1, 32, 9.0);
+  for (const int aNewSize : std::array<int, 3>{33, 64, 16})
+  {
+    aVector.Resize(-7, aNewSize - 8, false);
+    aVector.Init(2.5);
+    EXPECT_EQ(aVector.Lower(), -7);
+    EXPECT_EQ(aVector.Length(), aNewSize);
+    EXPECT_EQ(aVector.Array1().IsDeletable(), aNewSize > 32);
+    for (size_t anIndex = 0; anIndex < aVector.Size(); ++anIndex)
+    {
+      EXPECT_DOUBLE_EQ(aVector.At(anIndex), 2.5);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(MathVectorTest, ResizeBoundsSupportsIntegerAndFloatItems)
+{
+  math_VectorBase<int> anIntegers(-1, 1, 7);
+  anIntegers.Resize(5, 37);
+  EXPECT_EQ(anIntegers.Lower(), 5);
+  EXPECT_EQ(anIntegers.Upper(), 37);
+  EXPECT_TRUE(anIntegers.Array1().IsDeletable());
+  for (size_t anIndex = 0; anIndex < 3; ++anIndex)
+  {
+    EXPECT_EQ(anIntegers.At(anIndex), 7);
+  }
+  anIntegers.Resize(-2, 0, false);
+  anIntegers.Init(3);
+  EXPECT_FALSE(anIntegers.Array1().IsDeletable());
+  EXPECT_EQ(anIntegers(-2), 3);
+  EXPECT_EQ(anIntegers(0), 3);
+  math_VectorBase<float> aFloats(0, 3, 0.5f);
+  aFloats.Resize(-2, 1);
+  EXPECT_EQ(aFloats.Lower(), -2);
+  EXPECT_EQ(aFloats.Upper(), 1);
+  EXPECT_FLOAT_EQ(aFloats(-2), 0.5f);
+  EXPECT_FLOAT_EQ(aFloats(1), 0.5f);
+}
+
+//==================================================================================================
+
+TEST(MathVectorTest, ResizeBoundsDetachesBorrowedStorageOnlyOnSizeChange)
+{
+  std::array<double, 64> aStorage;
+  for (size_t anIndex = 0; anIndex < aStorage.size(); ++anIndex)
+  {
+    aStorage[anIndex] = double(anIndex) + 1.0;
+  }
+  {
+    math_Vector aVector(aStorage.data(), -3, 5);
+    aVector.Resize(4, 12, false);
+    EXPECT_EQ(aVector.Array1().Data(), aStorage.data());
+    EXPECT_FALSE(aVector.Array1().IsDeletable());
+    aVector.Resize(4, 19);
+    EXPECT_NE(aVector.Array1().Data(), aStorage.data());
+    EXPECT_FALSE(aVector.Array1().IsDeletable());
+    for (size_t anIndex = 0; anIndex < 9; ++anIndex)
+    {
+      EXPECT_DOUBLE_EQ(aVector.At(anIndex), aStorage[anIndex]);
+    }
+    aVector.Init(-1.0);
+  }
+  for (const int aNewSize : {32, 65})
+  {
+    math_Vector aVector(aStorage.data(), 1, 64);
+    aVector.Resize(5, 4 + aNewSize);
+    EXPECT_NE(aVector.Array1().Data(), aStorage.data());
+    EXPECT_EQ(aVector.Array1().IsDeletable(), aNewSize > 32);
+    for (size_t anIndex = 0; anIndex < std::min(size_t{64}, aVector.Size()); ++anIndex)
+    {
+      EXPECT_DOUBLE_EQ(aVector.At(anIndex), aStorage[anIndex]);
+    }
+    aVector.Init(-1.0);
+  }
+  {
+    math_Vector aVector(aStorage.data(), 1, 9);
+    aVector.Resize(12);
+    for (size_t anIndex = 0; anIndex < 9; ++anIndex)
+    {
+      EXPECT_DOUBLE_EQ(aVector.At(anIndex), aStorage[anIndex]);
+    }
+    aVector.Init(-1.0);
+  }
+  {
+    math_Vector aVector(aStorage.data(), 1, 64);
+    aVector.Resize(-5, 4, false);
+    aVector.Init(-1.0);
+  }
+  for (size_t anIndex = 0; anIndex < aStorage.size(); ++anIndex)
+  {
+    EXPECT_DOUBLE_EQ(aStorage[anIndex], double(anIndex) + 1.0);
   }
 }
 

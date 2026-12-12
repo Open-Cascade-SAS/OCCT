@@ -11,26 +11,30 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-#include <gtest/gtest.h>
-
-#include <array>
-#include <algorithm>
-#include <cmath>
+#include <gp_Vec.hxx>
 #include <gp_XY.hxx>
-
 #include <ShapeConstruct_ProjectCurveOnSurface.hxx>
+#include <BSplCLib.hxx>
+#include <GeomAdaptor_Curve.hxx>
+#include <gp_Ax3.hxx>
+#include <Standard_Real.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <GeomAdaptor_Surface.hxx>
 #include <ShapeAnalysis_Surface.hxx>
-
 #include <GC_MakeSegment.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_BezierCurve.hxx>
+#include <Geom_BezierSurface.hxx>
 #include <GeomConvert.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_ConicalSurface.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_Surface.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
+#include <gp_Ax1.hxx>
 #include <Geom_Ellipse.hxx>
 #include <Geom_OffsetCurve.hxx>
 #include <Geom_Plane.hxx>
@@ -46,10 +50,49 @@
 #include <gp_Pnt.hxx>
 #include <Precision.hxx>
 #include <ShapeExtend.hxx>
+#include <Standard_DimensionMismatch.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <Standard_Integer.hxx>
 #include <gp_Pnt2d.hxx>
+
+#include <gtest/gtest.h>
+#include <array>
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+//==================================================================================================
+
+TEST(ShapeConstruct_GlobalProjectionTest, NearbyEdgesOnOppositeFolds)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 4);
+  for (int i = 1; i <= 2; ++i)
+  {
+    const double aX = i - 1;
+    aPoles(i, 1)    = gp_Pnt(aX, 0.0, 0.0);
+    aPoles(i, 2)    = gp_Pnt(aX, 0.8, 1.0);
+    aPoles(i, 3)    = gp_Pnt(aX, -0.8, 1.0);
+    aPoles(i, 4)    = gp_Pnt(aX, 0.005, 0.0);
+  }
+  const occ::handle<Geom_Surface>      aSurface = new Geom_BezierSurface(aPoles);
+  ShapeConstruct_ProjectCurveOnSurface aProjector;
+  aProjector.Init(aSurface, 0.01);
+  // Both boundaries lie within the projection tolerance and have distinct UV branches.
+  for (const double aV : {0.0, 1.0})
+  {
+    const occ::handle<Geom_Curve> aCurve = new Geom_TrimmedCurve(aSurface->VIso(aV), 0.25, 0.75);
+    occ::handle<Geom2d_Curve>     aPCurve;
+    ASSERT_TRUE(aProjector.Perform(aCurve, 0.25, 0.75, aPCurve));
+    ASSERT_FALSE(aPCurve.IsNull());
+    for (const double aU : {0.25, 0.5, 0.75})
+    {
+      const gp_Pnt2d aUV = aPCurve->EvalD0(aU);
+      EXPECT_NEAR(aUV.X(), aU, Precision::PConfusion());
+      EXPECT_NEAR(aUV.Y(), aV, Precision::PConfusion());
+    }
+  }
+}
 
 TEST(ShapeAnalysis_SurfaceTest, ConvergedHintAtSingularityKeepsParameters)
 {
@@ -86,6 +129,201 @@ TEST(ShapeAnalysis_SurfaceTest, ConvergedHintAtSingularityKeepsParameters)
   const gp_Pnt2d aDistantResult = anAnalysis.NextValueOfUV(aHint, aDistantPoint, aTolerance);
   EXPECT_LE(aDistantPoint.Distance(aSurface->EvalD0(aDistantResult.X(), aDistantResult.Y())),
             aTolerance);
+}
+
+//==================================================================================================
+
+TEST(ShapeAnalysis_SurfaceTest, ValueOfUV_NearlySingularParametrization_ReachesSurface)
+{
+  // A face surface from a STEP model. Its partial derivatives are nearly parallel near the
+  // point, so a point search can stop far from the surface while its gradient is small.
+  static const double THE_POLES[9][9][3] = {
+    {{7.8270783919719999, -128.0964826121, -15385.33989777},
+     {7.834599426274, -128.09170176469999, -13403.055030199999},
+     {7.8401853258919996, -128.08540794410001, -11505.32092138},
+     {7.843835842361, -128.07761764399999, -9692.4349867860001},
+     {7.8455470346, -128.0682912069, -7962.8278853680004},
+     {7.8453150963749998, -128.0574935429, -6318.0806905299996},
+     {7.8431887250659997, -128.04512198469999, -4753.1135202969999},
+     {7.8391156033279996, -128.0312601096, -3273.608753},
+     {7.8331068995989996, -128.0158864942, -1878.3175521539999}},
+    {{8.2045854017170008, -128.03815443299999, -7942.6012000399996},
+     {8.2121063942059997, -128.0333735207, -5960.2623353230001},
+     {8.2176918224340003, -128.02707731269999, -4062.560769918},
+     {8.2213447008959992, -128.01929742850001, -2250.069844048},
+     {8.2230505853350007, -128.0099580088, -520.48275331469995},
+     {8.2228132532149996, -127.9991795216, 1123.334074908},
+     {8.220689485087, -127.9868005183, 2688.73886722},
+     {8.2166181307879995, -127.97293765409999, 4168.3853904549997},
+     {8.2106096241939994, -127.95756394590001, 5563.7121896580002}},
+    {{8.5329193903890008, -127.9412333539, -2628.4745298389998},
+     {8.5404414267740005, -127.93645209020001, -646.05243387780001},
+     {8.5460143950050007, -127.9301610836, 1251.621223074},
+     {8.5497041098289994, -127.92237267119999, 3066.2187581859998},
+     {8.5513455074380005, -127.9130566101, 4790.6990482780002},
+     {8.5511675804540008, -127.9022504621, 6439.4257162450003},
+     {8.5490092100409996, -127.8898977324, 8001.3915853449998},
+     {8.544942552198, -127.8760269592, 9481.87759921},
+     {8.5389372587930001, -127.8606508278, 10877.43365028}},
+    {{8.8120715955950004, -127.80573527280001, 559.38906207593004},
+     {8.819582796693, -127.8009484494, 2542.116852137},
+     {8.8252033501990006, -127.79465444029999, 4439.0285258220001},
+     {8.8287938592530004, -127.7868287486, 6247.7730656209997},
+     {8.8305781492570006, -127.77760477210001, 7982.3009934499996},
+     {8.830291199126, -127.76670551869999, 9622.4719871979996},
+     {8.8281781320429999, -127.7543812082, 11189.08314932},
+     {8.8240935535449996, -127.7405278797, 12666.524647349999},
+     {8.8180874357550003, -127.72515083099999, 14062.331310289999}},
+    {{9.0420494283830006, -127.6316367755, 1611.8743689959999},
+     {9.049584485474, -127.6268771849, 3595.2262158019998},
+     {9.0551371766760003, -127.6205453056, 5495.890349112},
+     {9.058839235592, -127.6127869152, 7312.1365876110003},
+     {9.0604707617720006, -127.6034336524, 9033.3354123339996},
+     {9.0603200780359998, -127.5926457594, 10684.63260569},
+     {9.0581493573480003, -127.58029350770001, 12243.58258941},
+     {9.0540785408000009, -127.5664234899, 13725.34585009},
+     {9.0480707947399992, -127.55105034180001, 15120.39697111}},
+    {{9.2228845486520008, -127.418917693, 545.80157319726004},
+     {9.2303836660840002, -127.41413467610001, 2528.342278914},
+     {9.2359631086850005, -127.40790362369999, 4425.7366444279996},
+     {9.2395774759859997, -127.40008853320001, 6235.5083420660003},
+     {9.2413449904440004, -127.3907745532, 7967.2078788219997},
+     {9.2410921680359994, -127.3799491898, 9610.1341530110003},
+     {9.2389585951860003, -127.3675945432, 11175.485230599999},
+     {9.2348842837680003, -127.3537389792, 12653.120737470001},
+     {9.228878349675, -127.33836307830001, 14048.947714989999}},
+    {{9.3545016153670009, -127.1676550346, -2655.3058255430001},
+     {9.3620142476110004, -127.1628919835, -672.66538871889998},
+     {9.3675911232030007, -127.1566000048, 1225.1294046840001},
+     {9.3712239607549996, -127.14881395170001, 3038.3575156329998},
+     {9.3729596671959996, -127.1394962804, 4765.1295065719996},
+     {9.3727414278900003, -127.1286587263, 6412.012793975},
+     {9.3705999949629994, -127.1163164625, 7974.7218061069998},
+     {9.3665199080419992, -127.1024558308, 9455.1205411379997},
+     {9.3605119387899993, -127.0870816398, 10850.66862248}},
+    {{9.4369679555359998, -126.8777769292, -7982.8625757359996},
+     {9.4444766033610001, -126.87301054389999, -6000.4604098990003},
+     {9.4500495591250004, -126.8667318207, -4102.6211831330002},
+     {9.4537000068089991, -126.85893791709999, -2290.5297494619999},
+     {9.4554054790080002, -126.8496248144, -560.31513373209998},
+     {9.4552156419010007, -126.8387816306, 1083.051618596},
+     {9.4530581629619999, -126.8264435622, 2648.6230771989999},
+     {9.448979551891, -126.8125832149, 4128.2207717990004},
+     {9.4429741266560008, -126.79720826729999, 5523.5676851790004}},
+    {{9.4702579818559993, -126.54930987580001, -15439.01609331},
+     {9.4777663939860002, -126.54454391509999, -13456.667053089999},
+     {9.4833408082670001, -126.538264783, -11558.84223728},
+     {9.4869892329039995, -126.5304698817, -9746.1242195790001},
+     {9.4886992748159997, -126.52115662769999, -8016.2118886620001},
+     {9.48850282133, -126.51031696619999, -6371.673358383},
+     {9.4863468854989996, -126.4979773613, -4806.6242080749998},
+     {9.4822699727110002, -126.4841170789, -3327.1423145499998},
+     {9.4762646645459991, -126.4687423498, -1931.824451342}}};
+  NCollection_Array2<gp_Pnt> aPoles(1, 9, 1, 9);
+  for (int i = 0; i < 9; ++i)
+  {
+    for (int j = 0; j < 9; ++j)
+    {
+      aPoles.SetValue(i + 1,
+                      j + 1,
+                      gp_Pnt(THE_POLES[i][j][0], THE_POLES[i][j][1], THE_POLES[i][j][2]));
+    }
+  }
+  NCollection_Array1<double> aUKnots(1, 2), aVKnots(1, 2);
+  aUKnots.SetValue(1, -1.1275551204550001);
+  aUKnots.SetValue(2, 1.1295836781299999);
+  aVKnots.SetValue(1, -0.15830510817499999);
+  aVKnots.SetValue(2, 0.28843617358899998);
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(9);
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aPoles, aUKnots, aVKnots, aMults, aMults, 8, 8);
+  ShapeAnalysis_Surface anAnalysis(aSurface);
+
+  // The point lies on the surface; the precision is the projection precision of the model.
+  const gp_Pnt   aPoint(7.9676893987749828, -128.00000237223793, -5.0000679334767861);
+  const gp_Pnt2d aResult = anAnalysis.ValueOfUV(aPoint, 0.1);
+  const double   aGap    = aPoint.Distance(aSurface->EvalD0(aResult.X(), aResult.Y()));
+  EXPECT_LT(aGap, 1.0e-6);
+  EXPECT_NEAR(anAnalysis.Gap(), aGap, Precision::Confusion());
+  EXPECT_LT(aResult.Distance(gp_Pnt2d(-1.0272295, 0.2625309)), 1.0e-3);
+}
+
+//==================================================================================================
+
+TEST(ShapeAnalysis_SurfaceTest, ProjectSamplesAtSingularEnds)
+{
+  const occ::handle<Geom_Surface> aSphere = new Geom_SphericalSurface(gp_Ax3(), 1.0);
+  ShapeAnalysis_Surface           anAnalysis(aSphere);
+  const double                    aPoleV = M_PI / 2.0;
+  NCollection_Array1<gp_Pnt>      aPoints(-2, 1);
+  NCollection_Array1<gp_Pnt2d>    aUV(5, 8);
+  for (size_t i = 0; i < aUV.Size(); ++i)
+  {
+    const double aV = (i == 0 || i == 3) ? aPoleV : 0.0;
+    aUV.ChangeAt(i).SetCoord(static_cast<double>(i), aV);
+    aPoints.ChangeAt(i) = aSphere->EvalD0(aUV.At(i).X(), aV);
+  }
+  ASSERT_TRUE(anAnalysis.ProjectDegenerated(aPoints, aUV, Precision::Confusion(), true));
+  EXPECT_DOUBLE_EQ(aUV.First().X(), 1.0);
+  EXPECT_DOUBLE_EQ(aUV.Last().X(), 3.0);
+  ASSERT_TRUE(anAnalysis.ProjectDegenerated(aPoints, aUV, Precision::Confusion(), false));
+  EXPECT_DOUBLE_EQ(aUV.Last().X(), 2.0);
+  EXPECT_DOUBLE_EQ(aUV.Last().Y(), aPoleV);
+
+  aPoints.Init(aPoints.First());
+  aUV.Init(gp_Pnt2d(0.0, aPoleV));
+  aUV.ChangeLast().SetX(3.0);
+  ASSERT_TRUE(anAnalysis.ProjectDegenerated(aPoints, aUV, Precision::Confusion(), false));
+  EXPECT_DOUBLE_EQ(aUV.At(1).X(), 1.0);
+  EXPECT_DOUBLE_EQ(aUV.At(2).X(), 2.0);
+
+  NCollection_Array1<gp_Pnt>   anEmpty;
+  NCollection_Array1<gp_Pnt2d> anEmptyUV;
+  EXPECT_FALSE(anAnalysis.ProjectDegenerated(anEmpty, anEmptyUV, Precision::Confusion(), true));
+  EXPECT_THROW(anAnalysis.ProjectDegenerated(aPoints, anEmptyUV, Precision::Confusion(), true),
+               Standard_DimensionMismatch);
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_ProjectCurveOnSurfaceBoundaryTest, InterpolationKeepsEndParameters)
+{
+  class Projector : public ShapeConstruct_ProjectCurveOnSurface
+  {
+  public:
+    using ShapeConstruct_ProjectCurveOnSurface::interpolatePCurve;
+  };
+
+  Projector aProjector;
+  aProjector.Init(new Geom_Plane(gp_Ax3()), Precision::Confusion());
+  NCollection_Array1<gp_Pnt2d> aPoints(5, 9);
+  NCollection_Array1<double>   aParams(-3, 1);
+  for (size_t i = 0; i < aParams.Size(); ++i)
+  {
+    aParams.ChangeAt(i) = static_cast<double>(i);
+  }
+  aPoints.ChangeAt(0) = gp_Pnt2d(0.0, 0.0);
+  aPoints.ChangeAt(1) = aPoints.At(0);
+  aPoints.ChangeAt(2) = gp_Pnt2d(1.0, 0.0);
+  aPoints.ChangeAt(3) = gp_Pnt2d(2.0, 1.0);
+  aPoints.ChangeAt(4) = aPoints.At(3);
+  const occ::handle<Geom2d_BSplineCurve> aCurve =
+    aProjector.interpolatePCurve(aPoints, aParams, 0.0);
+  ASSERT_FALSE(aCurve.IsNull());
+  EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), aParams.First());
+  EXPECT_DOUBLE_EQ(aCurve->LastParameter(), aParams.Last());
+  EXPECT_LE(aCurve->EvalD0(2.0).Distance(aPoints.At(2)), Precision::PConfusion());
+  EXPECT_LE(aCurve->EndPoint().Distance(aPoints.Last()), Precision::PConfusion());
+
+  aPoints.Init(gp_Pnt2d(1.0, 2.0));
+  const occ::handle<Geom2d_BSplineCurve> aCollapsed =
+    aProjector.interpolatePCurve(aPoints, aParams, 0.0);
+  ASSERT_FALSE(aCollapsed.IsNull());
+  EXPECT_DOUBLE_EQ(aCollapsed->FirstParameter(), aParams.First());
+  EXPECT_DOUBLE_EQ(aCollapsed->LastParameter(), aParams.Last());
+  EXPECT_GT(aCollapsed->EndPoint().Distance(aCollapsed->StartPoint()), 0.0);
+  EXPECT_DOUBLE_EQ(aPoints.Last().Y(), 2.0);
 }
 
 //=================================================================================================
@@ -1573,5 +1811,786 @@ TEST(ShapeConstruct_ProjectCurveOnSurfaceBoundaryTest, OpenSurfacePoleKeepsProje
       }
       EXPECT_LE(aMaximum, aTolerance);
     }
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_ProjectCurveOnSurfaceBoundaryTest, PeriodicCurveTrimNearContinuityBoundary)
+{
+  const occ::handle<Geom_BSplineCurve> aCircle =
+    GeomConvert::CurveToBSplineCurve(new Geom_Circle(gp_Ax2(), 10.0));
+  aCircle->SetPeriodic();
+  const int                  aNbPoles = aCircle->NbPoles();
+  NCollection_Array2<gp_Pnt> aPoles(1, aNbPoles, 1, 2);
+  NCollection_Array2<double> aWeights(1, aNbPoles, 1, 2);
+  for (int anIndex = 1; anIndex <= aNbPoles; ++anIndex)
+  {
+    const gp_Pnt aPole = aCircle->Pole(anIndex);
+    for (size_t aV = 0; aV < 2; ++aV)
+    {
+      aPoles.ChangeAt(static_cast<size_t>(anIndex - 1), aV) =
+        gp_Pnt(aPole.X(), aPole.Y(), aV == 0 ? -2.0 : 2.0);
+      aWeights.ChangeAt(static_cast<size_t>(anIndex - 1), aV) = aCircle->Weight(anIndex);
+    }
+  }
+  NCollection_Array1<double> aVKnots(1, 2);
+  aVKnots.ChangeAt(0) = 0.0;
+  aVKnots.ChangeAt(1) = 1.0;
+  NCollection_Array1<int> aVMults(1, 2);
+  aVMults.Init(2);
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aPoles,
+                            aWeights,
+                            aCircle->Knots(),
+                            aVKnots,
+                            aCircle->Multiplicities(),
+                            aVMults,
+                            aCircle->Degree(),
+                            1,
+                            true,
+                            false);
+  const GeomAdaptor_Surface aSurfaceAdaptor(aSurface);
+  constexpr double          aTolerance   = 1.0e-6;
+  const double              aUResolution = aSurfaceAdaptor.UResolution(aTolerance);
+  const double              aVResolution = aSurfaceAdaptor.VResolution(aTolerance);
+  for (const double aRadiusScale : std::array<double, 2>{1.0, 1.02})
+  {
+    const occ::handle<Geom_BSplineCurve> aCurve =
+      occ::down_cast<Geom_BSplineCurve>(aCircle->Copy());
+    for (int anIndex = 1; anIndex <= aNbPoles; ++anIndex)
+    {
+      gp_Pnt aPole = aCurve->Pole(anIndex);
+      aPole.SetX(aRadiusScale * aPole.X());
+      aPole.SetY(aRadiusScale * aPole.Y());
+      aPole.SetZ(1.0e-5 * aPole.X());
+      aCurve->SetPole(anIndex, aPole);
+    }
+    const auto aProjectedPoint = [&](const double theParameter) {
+      const gp_Pnt aPoint = aCurve->EvalD0(theParameter);
+      return gp_Pnt(aPoint.X() / aRadiusScale, aPoint.Y() / aRadiusScale, aPoint.Z());
+    };
+    for (const int aPeriodShift : std::array<int, 2>{0, -1})
+    {
+      const double aPeriod       = aCurve->Period();
+      const double aNaturalFirst = aCurve->FirstParameter() + aPeriodShift * aPeriod;
+      const double aNaturalLast  = aCurve->LastParameter() + aPeriodShift * aPeriod;
+      for (const bool isLeading : std::array<bool, 2>{false, true})
+      {
+        for (const int anUlpCount : std::array<int, 7>{0, -4, -2, -1, 4, 2, 1})
+        {
+          double       aFirst    = aNaturalFirst;
+          double       aLast     = aNaturalLast;
+          double&      aTrim     = isLeading ? aFirst : aLast;
+          const double aBoundary = aTrim;
+          for (int anIndex = 0; anIndex < std::abs(anUlpCount); ++anIndex)
+          {
+            aTrim =
+              std::nextafter(aTrim, anUlpCount < 0 ? aBoundary - aPeriod : aBoundary + aPeriod);
+          }
+          SCOPED_TRACE(::testing::Message()
+                       << "radius=" << aRadiusScale << " period=" << aPeriodShift
+                       << " leading=" << isLeading << " ulps=" << anUlpCount);
+          ShapeConstruct_ProjectCurveOnSurface aProjector;
+          aProjector.Init(aSurface, aTolerance);
+          occ::handle<Geom2d_Curve> aPCurve;
+          ASSERT_TRUE(aProjector.Perform(aCurve, aFirst, aLast, aPCurve));
+          ASSERT_FALSE(aPCurve.IsNull());
+          EXPECT_EQ(aPCurve->FirstParameter(), aFirst);
+          EXPECT_EQ(aPCurve->LastParameter(), aLast);
+          const occ::handle<Geom2d_BSplineCurve> aSpline =
+            occ::down_cast<Geom2d_BSplineCurve>(aPCurve);
+          ASSERT_FALSE(aSpline.IsNull());
+          for (int aKnot = 1; aKnot < aSpline->NbKnots(); ++aKnot)
+          {
+            EXPECT_GT(aSpline->Knot(aKnot + 1) - aSpline->Knot(aKnot),
+                      Epsilon(std::abs(aSpline->Knot(aKnot))));
+          }
+          for (int aSample = 0; aSample <= 64; ++aSample)
+          {
+            const double aParameter =
+              aSample == 0 ? aFirst
+              : aSample == 64
+                ? aLast
+                : std::clamp(aFirst + (aLast - aFirst) * aSample / 64.0, aFirst, aLast);
+            const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
+            EXPECT_LE(aProjectedPoint(aParameter).Distance(aSurface->EvalD0(aUV.X(), aUV.Y())),
+                      aTolerance);
+          }
+          const double aTailFirst = std::min(aBoundary, aTrim);
+          const double aTailLast  = std::max(aBoundary, aTrim);
+          for (double aParameter = aTailFirst;; aParameter = std::nextafter(aParameter, aTailLast))
+          {
+            if (aParameter >= aFirst && aParameter <= aLast)
+            {
+              const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
+              EXPECT_LE(aProjectedPoint(aParameter).Distance(aSurface->EvalD0(aUV.X(), aUV.Y())),
+                        aTolerance);
+            }
+            if (aParameter == aTailLast)
+            {
+              break;
+            }
+          }
+          for (int aKnot = 1; aKnot <= aCurve->NbKnots(); ++aKnot)
+          {
+            const double aJoin  = aCurve->Knot(aKnot) + aPeriodShift * aPeriod;
+            const double aLeft  = std::nextafter(aJoin, aFirst);
+            const double aRight = std::nextafter(aJoin, aLast);
+            if (aLeft < aFirst || aRight > aLast)
+            {
+              continue;
+            }
+            const gp_Pnt2d aUVLeft  = aPCurve->EvalD0(aLeft);
+            const gp_Pnt2d aUVRight = aPCurve->EvalD0(aRight);
+            EXPECT_LE(std::abs(aUVLeft.X() - aUVRight.X()), aUResolution);
+            EXPECT_LE(std::abs(aUVLeft.Y() - aUVRight.Y()), aVResolution);
+          }
+        }
+      }
+    }
+  }
+}
+
+namespace
+{
+//==================================================================================================
+
+occ::handle<Geom_BSplineCurve> makeSamplingKnotCurve()
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles.ChangeAt(0) = gp_Pnt(10, 0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt(10, 2.5, 0);
+  aPoles.ChangeAt(2) = gp_Pnt(10, 5, 1);
+  const occ::handle<Geom_BSplineCurve> aCurve =
+    GeomConvert::CurveToBSplineCurve(new Geom_BezierCurve(aPoles));
+  aCurve->IncreaseDegree(5);
+  aCurve->InsertKnot(.5, 2, 0.0, false);
+  return aCurve;
+}
+} // namespace
+
+//==================================================================================================
+
+TEST(ShapeConstruct_SamplingTest, OptionalC3TrimDoesNotAmplifyProjectionNoise)
+{
+  const occ::handle<Geom_BSplineCurve>       aCurve   = makeSamplingKnotCurve();
+  const occ::handle<Geom_CylindricalSurface> aSurface = new Geom_CylindricalSurface(gp_Ax3(), 10.0);
+  constexpr double                           aTolerance = 1.e-4;
+  for (const bool isLeading : std::array<bool, 2>{false, true})
+  {
+    for (const int aSteps : std::array<int, 7>{0, -14, -4, -1, 1, 4, 14})
+    {
+      SCOPED_TRACE(::testing::Message() << "leading=" << isLeading << " steps=" << aSteps);
+      double aBound = .5;
+      for (int anIndex = 0; anIndex < std::abs(aSteps); ++anIndex)
+      {
+        aBound = std::nextafter(aBound, aSteps < 0 ? 0.0 : 1.0);
+      }
+      const double aFirst = isLeading ? aBound : .25, aLast = isLeading ? .75 : aBound;
+      ShapeConstruct_ProjectCurveOnSurface aProjector;
+      aProjector.Init(aSurface, aTolerance);
+      occ::handle<Geom2d_Curve> aPCurve;
+      ASSERT_TRUE(aProjector.Perform(aCurve, aFirst, aLast, aPCurve));
+      ASSERT_FALSE(aPCurve.IsNull());
+      EXPECT_EQ(aPCurve->FirstParameter(), aFirst);
+      EXPECT_EQ(aPCurve->LastParameter(), aLast);
+      for (int anIndex = 0; anIndex <= 256; ++anIndex)
+      {
+        const double aParameter =
+          anIndex == 256 ? aLast : aFirst + (aLast - aFirst) * anIndex / 256.;
+        const gp_Pnt   aPoint = aCurve->EvalD0(aParameter);
+        const double   aScale = 10.0 / std::hypot(aPoint.X(), aPoint.Y());
+        const gp_Pnt   anExpected(aScale * aPoint.X(), aScale * aPoint.Y(), aPoint.Z());
+        const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
+        EXPECT_LE(anExpected.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), aTolerance);
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_SamplingTest, FastNarrowCurveKeepsOptionalKnot)
+{
+  const occ::handle<Geom_BSplineCurve> aCurve = makeSamplingKnotCurve();
+  NCollection_Array1<double>           aKnots = aCurve->Knots();
+  BSplCLib::Reparametrize(0.0, 1.e-12, aKnots);
+  aCurve->SetKnots(aKnots);
+  const occ::handle<Geom_CylindricalSurface> aSurface = new Geom_CylindricalSurface(gp_Ax3(), 10.0);
+  constexpr double                           aTolerance = 1.e-4;
+  const double                               aMiddle    = aCurve->Knot(2);
+  GeomAdaptor_Curve                          anAdaptor(aCurve);
+  EXPECT_LT(anAdaptor.Resolution(aTolerance), aMiddle);
+  ShapeConstruct_ProjectCurveOnSurface aProjector;
+  aProjector.Init(aSurface, aTolerance);
+  occ::handle<Geom2d_Curve> aPCurve;
+  ASSERT_TRUE(aProjector.Perform(aCurve, 0.0, 1.e-12, aPCurve));
+  const occ::handle<Geom2d_BSplineCurve> aSpline = occ::down_cast<Geom2d_BSplineCurve>(aPCurve);
+  ASSERT_FALSE(aSpline.IsNull());
+  bool hasMiddle = false;
+  for (const double aKnot : aSpline->Knots())
+  {
+    hasMiddle = hasMiddle || aKnot == aMiddle;
+  }
+  EXPECT_TRUE(hasMiddle);
+  for (int anIndex = 0; anIndex <= 256; ++anIndex)
+  {
+    const double   aParameter = 1.e-12 * anIndex / 256.;
+    const gp_Pnt   aPoint     = aCurve->EvalD0(aParameter);
+    const double   aScale     = 10.0 / std::hypot(aPoint.X(), aPoint.Y());
+    const gp_Pnt   anExpected(aScale * aPoint.X(), aScale * aPoint.Y(), aPoint.Z());
+    const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
+    EXPECT_LE(anExpected.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), aTolerance);
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_SamplingTest, BoundedProjectionKeepsUnsupportedReferenceSampling)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  for (size_t aUIndex = 0; aUIndex < 2; ++aUIndex)
+  {
+    for (size_t aVIndex = 0; aVIndex < 2; ++aVIndex)
+    {
+      aPoles.ChangeAt(aUIndex, aVIndex) = gp_Pnt(double(aUIndex), double(aVIndex), 0);
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots.ChangeAt(0) = 0;
+  aKnots.ChangeAt(1) = 1;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(2);
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMults, aMults, 1, 1);
+  NCollection_Array1<gp_Pnt> aCurvePoles(1, 2);
+  aCurvePoles.ChangeAt(0) = gp_Pnt(-1.e-8, .5, 0);
+  aCurvePoles.ChangeAt(1) = gp_Pnt(1.0 - 1.e-8, .5, 0);
+  const occ::handle<Geom_BSplineCurve> aCurve =
+    GeomConvert::CurveToBSplineCurve(new Geom_BezierCurve(aCurvePoles));
+  aCurve->IncreaseDegree(5);
+  aCurve->InsertKnot(1.e-8, 2, 0.0, false);
+  ShapeConstruct_ProjectCurveOnSurface aProjector;
+  aProjector.Init(aSurface, .001);
+  occ::handle<Geom2d_Curve> aPCurve;
+  ASSERT_TRUE(aProjector.Perform(aCurve, 0.0, 1.0, aPCurve));
+  ASSERT_FALSE(aPCurve.IsNull());
+  for (int anIndex = 0; anIndex <= 64; ++anIndex)
+  {
+    const double   aParameter = anIndex / 64.;
+    const gp_Pnt2d aUV        = aPCurve->EvalD0(aParameter);
+    const gp_Pnt   anExpected(std::max(0.0, aParameter - 1.e-8), .5, 0);
+    EXPECT_LE(anExpected.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), .001);
+  }
+}
+
+namespace
+{
+//==================================================================================================
+
+occ::handle<Geom_BSplineCurve> makeStoppedCircle(double theRadius, bool theCorner = false)
+{
+  // Compose a rational quarter circle with q(t) = 4*t^3 - 6*t^2 + 3*t.
+  // Its parameter speed vanishes at t = 0.5.
+  constexpr std::array<std::array<double, 2>, 7> aCoordinates{{{{1.0, 0.0}},
+                                                               {{1.0, 1.0}},
+                                                               {{0.4, 0.6}},
+                                                               {{1.0, 1.0}},
+                                                               {{0.6, 0.4}},
+                                                               {{1.0, 1.0}},
+                                                               {{0.0, 1.0}}}};
+  NCollection_Array1<gp_Pnt>                     aPoles(1, 7);
+  NCollection_Array1<double>                     aWeights(1, 7);
+  for (size_t anIndex = 0; anIndex < aCoordinates.size(); ++anIndex)
+  {
+    aPoles.ChangeAt(anIndex) =
+      gp_Pnt(theRadius * aCoordinates[anIndex][0], theRadius * aCoordinates[anIndex][1], 0.0);
+    aWeights.ChangeAt(anIndex) = anIndex % 2 == 0 ? 1.0 : std::sqrt(0.5);
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots.ChangeAt(0) = 0.0;
+  aKnots.ChangeAt(1) = 1.0;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(7);
+  const occ::handle<Geom_BSplineCurve> aCurve =
+    new Geom_BSplineCurve(aPoles, aWeights, aKnots, aMults, 6);
+  aCurve->InsertKnot(0.5, 3, 0.0, false);
+  if (theCorner)
+  {
+    aCurve->InsertKnot(0.25, 6, 0.0, false);
+    for (int anIndex = 8; anIndex <= aCurve->NbPoles(); ++anIndex)
+    {
+      gp_Pnt aPole = aCurve->Pole(anIndex);
+      aPole.SetZ(0.1 * (anIndex - 7));
+      aCurve->SetPole(anIndex, aPole);
+    }
+  }
+  return aCurve;
+}
+
+} // namespace
+
+//==================================================================================================
+
+TEST(ShapeConstruct_GlobalProjectionTest, OptionalKnotKeepsMandatoryCorner)
+{
+  constexpr double                     aTolerance = 1.e-7;
+  const occ::handle<Geom_BSplineCurve> aCurve     = makeStoppedCircle(10.0, true);
+  const occ::handle<Geom_Surface>      aSurface =
+    new Geom_RectangularTrimmedSurface(new Geom_CylindricalSurface(gp_Ax3(), 10.0),
+                                       -0.1,
+                                       1.7,
+                                       -2.0,
+                                       2.0);
+  double aLast = .5;
+  for (int anIndex = 0; anIndex < 14; ++anIndex)
+    aLast = std::nextafter(aLast, 1.0);
+  ShapeConstruct_ProjectCurveOnSurface aProjector;
+  aProjector.Init(aSurface, aTolerance);
+  occ::handle<Geom2d_Curve> aPCurve;
+  ASSERT_TRUE(aProjector.Perform(aCurve, 0.0, aLast, aPCurve));
+  const occ::handle<Geom2d_BSplineCurve> aBSpline = occ::down_cast<Geom2d_BSplineCurve>(aPCurve);
+  ASSERT_FALSE(aBSpline.IsNull());
+  bool hasCorner = false;
+  for (int anIndex = 1; anIndex <= aBSpline->NbKnots(); ++anIndex)
+  {
+    if (aBSpline->Knot(anIndex) == .25 && aBSpline->Multiplicity(anIndex) == aBSpline->Degree())
+      hasCorner = true;
+  }
+  EXPECT_TRUE(hasCorner);
+  for (int anIndex = 0; anIndex <= 2048; ++anIndex)
+  {
+    const double   aParameter = anIndex == 2048 ? aLast : aLast * anIndex / 2048.;
+    const gp_Pnt   aPoint     = aCurve->EvalD0(aParameter);
+    const gp_Pnt2d aUV        = aPCurve->EvalD0(aParameter);
+    EXPECT_LE(aPoint.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), aTolerance);
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_GlobalProjectionTest, OptionalKnotFitsCompleteNormalProjection)
+{
+  constexpr double                aRadius    = 10.0;
+  constexpr double                aTolerance = 1.e-7;
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_RectangularTrimmedSurface(new Geom_CylindricalSurface(gp_Ax3(), aRadius),
+                                       -0.1,
+                                       1.7,
+                                       -2.0,
+                                       2.0);
+  ShapeAnalysis_Surface aAnalysis(aSurface);
+  EXPECT_FALSE(aAnalysis.IsUClosed(aTolerance));
+  EXPECT_FALSE(aAnalysis.IsVClosed(aTolerance));
+  for (const double anOffset : std::array<double, 2>{0.0, 0.2})
+  {
+    const occ::handle<Geom_BSplineCurve> aCurve = makeStoppedCircle(aRadius + anOffset);
+    for (const bool isLeading : std::array<bool, 2>{false, true})
+    {
+      double aBound = 0.5;
+      for (int anIndex = 0; anIndex < 14; ++anIndex)
+      {
+        aBound = std::nextafter(aBound, isLeading ? 0.0 : 1.0);
+      }
+      const double aFirst = isLeading ? aBound : 0.0, aLast = isLeading ? 1.0 : aBound;
+      ShapeConstruct_ProjectCurveOnSurface aProjector;
+      aProjector.Init(aSurface, aTolerance);
+      occ::handle<Geom2d_Curve> aPCurve;
+      ASSERT_TRUE(aProjector.Perform(aCurve, aFirst, aLast, aPCurve));
+      ASSERT_FALSE(aPCurve.IsNull());
+      EXPECT_EQ(aPCurve->FirstParameter(), aFirst);
+      EXPECT_EQ(aPCurve->LastParameter(), aLast);
+      double aMaximum = 0.0;
+      for (int anIndex = 0; anIndex <= 2048; ++anIndex)
+      {
+        const double aParameter =
+          anIndex == 2048 ? aLast : aFirst + (aLast - aFirst) * anIndex / 2048.0;
+        const gp_Pnt aPoint = aCurve->EvalD0(aParameter);
+        EXPECT_NEAR(std::hypot(aPoint.X(), aPoint.Y()), aRadius + anOffset, 1.e-12);
+        const gp_Pnt   anExpected(aPoint.X() * aRadius / (aRadius + anOffset),
+                                aPoint.Y() * aRadius / (aRadius + anOffset),
+                                0.0);
+        const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
+        aMaximum = std::max(aMaximum, anExpected.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())));
+      }
+      EXPECT_LE(aMaximum, aTolerance) << "offset=" << anOffset << " leading=" << isLeading;
+    }
+  }
+}
+
+TEST(ShapeConstruct_GlobalProjectionTest, ClosedSurfaceKeepsSeamBranch)
+{
+  const occ::handle<Geom_Surface>      aSurface = new Geom_CylindricalSurface(gp_Ax3(), 10.0);
+  const occ::handle<Geom_BSplineCurve> aCurve   = makeStoppedCircle(10.0);
+  aCurve->Rotate(gp_Ax1(gp::Origin(), gp::DZ()), -0.25 * M_PI);
+  double aLast = 0.5;
+  for (int anIndex = 0; anIndex < 14; ++anIndex)
+  {
+    aLast = std::nextafter(aLast, 1.0);
+  }
+  ShapeConstruct_ProjectCurveOnSurface aProjector;
+  aProjector.Init(aSurface, 1.e-3);
+  for (const int aMode : std::array<int, 3>{-1, 0, 1})
+  {
+    aProjector.AdjustOverDegenMode() = aMode;
+    for (int aRepeat = 0; aRepeat < 2; ++aRepeat)
+    {
+      occ::handle<Geom2d_Curve> aPCurve;
+      ASSERT_TRUE(aProjector.Perform(aCurve, 0.0, aLast, aPCurve));
+      ASSERT_FALSE(aPCurve.IsNull());
+      const occ::handle<Geom2d_BSplineCurve> aSpline = occ::down_cast<Geom2d_BSplineCurve>(aPCurve);
+      ASSERT_FALSE(aSpline.IsNull());
+      EXPECT_NEAR(aPCurve->EvalD0(0.0).X(), 1.75 * M_PI, 1.e-6);
+      EXPECT_NEAR(aPCurve->EvalD0(aLast).X(), 2.0 * M_PI, 1.e-6);
+      for (int anIndex = 0; anIndex <= 256; ++anIndex)
+      {
+        const double   aParameter = anIndex == 256 ? aLast : aLast * anIndex / 256.0;
+        const gp_Pnt   aSource    = aCurve->EvalD0(aParameter);
+        const double   aScale     = 10.0 / std::hypot(aSource.X(), aSource.Y());
+        const gp_Pnt   aReference(aScale * aSource.X(), aScale * aSource.Y(), aSource.Z());
+        const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
+        EXPECT_LE(aReference.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), 1.e-3);
+      }
+    }
+  }
+}
+
+TEST(ShapeConstruct_GlobalProjectionTest, ClosedInteriorFitKeepsCachedBranch)
+{
+  const occ::handle<Geom_Surface>      aSurface = new Geom_CylindricalSurface(gp_Ax3(), 10.0);
+  const occ::handle<Geom_BSplineCurve> aCurve   = makeStoppedCircle(10.2);
+  aCurve->Rotate(gp_Ax1(gp::Origin(), gp::DZ()), 0.3);
+  double aLast = 0.5;
+  for (int anIndex = 0; anIndex < 14; ++anIndex)
+  {
+    aLast = std::nextafter(aLast, 1.0);
+  }
+  ShapeConstruct_ProjectCurveOnSurface aProjector;
+  aProjector.Init(aSurface, 1.e-7);
+  for (int aRepeat = 0; aRepeat < 2; ++aRepeat)
+  {
+    occ::handle<Geom2d_Curve> aPCurve;
+    ASSERT_TRUE(aProjector.Perform(aCurve, 0.0, aLast, aPCurve));
+    ASSERT_FALSE(aPCurve.IsNull());
+    EXPECT_NEAR(aPCurve->EvalD0(0.0).X(), 0.3, 1.e-8);
+    EXPECT_NEAR(aPCurve->EvalD0(aLast).X(), 0.3 + 0.25 * M_PI, 1.e-8);
+    for (int anIndex = 0; anIndex <= 2048; ++anIndex)
+    {
+      const double   aParameter = anIndex == 2048 ? aLast : aLast * anIndex / 2048.0;
+      const gp_Pnt   aPoint     = aCurve->EvalD0(aParameter);
+      const gp_Pnt   aReference(aPoint.X() / 1.02, aPoint.Y() / 1.02, aPoint.Z());
+      const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
+      EXPECT_LE(aReference.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), 1.e-7);
+    }
+  }
+}
+
+TEST(ShapeConstruct_GlobalProjectionTest, C0StartKeepsNearSurfaceProjection)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 2);
+  for (size_t i = 0; i < 3; ++i)
+  {
+    const double aU = static_cast<double>(i) - 1.0;
+    for (size_t j = 0; j < 2; ++j)
+      aPoles.ChangeAt(i, j) = gp_Pnt(aU, j == 0 ? -1.0 : 1.0, 2.0 * std::abs(aU));
+  }
+  const double                     aUValues[] = {-1.0, 0.0, 1.0}, aVValues[] = {-1.0, 1.0};
+  const int                        aUMValues[] = {2, 1, 2}, aVMValues[] = {2, 2};
+  const NCollection_Array1<double> aUKnots(aUValues[0], 1, 3), aVKnots(aVValues[0], 1, 2);
+  const NCollection_Array1<int>    aUMults(aUMValues[0], 1, 3), aVMults(aVMValues[0], 1, 2);
+  const occ::handle<Geom_Surface>  aSurface =
+    new Geom_BSplineSurface(aPoles, aUKnots, aVKnots, aUMults, aVMults, 1, 1);
+  NCollection_Array1<gp_Pnt> aCurvePoles(1, 4);
+  for (size_t i = 0; i < 4; ++i)
+  {
+    const double aT         = static_cast<double>(i) / 3.0;
+    aCurvePoles.ChangeAt(i) = gp_Pnt(-aT, 0.0, 2.0 * aT);
+  }
+  const double                         aKValues[] = {0.0, 1.0};
+  const int                            aMValues[] = {4, 4};
+  const NCollection_Array1<double>     aKnots(aKValues[0], 1, 2);
+  const NCollection_Array1<int>        aMults(aMValues[0], 1, 2);
+  const occ::handle<Geom_BSplineCurve> aCurve =
+    new Geom_BSplineCurve(aCurvePoles, aKnots, aMults, 3);
+  aCurve->InsertKnot(0.5, 1, 0.0);
+  double aLast = 0.5;
+  for (int i = 0; i < 14; ++i)
+    aLast = std::nextafter(aLast, 1.0);
+  ShapeConstruct_ProjectCurveOnSurface aProjector;
+  aProjector.Init(aSurface, 1.e-6);
+  occ::handle<Geom2d_Curve> aPCurve;
+  ASSERT_TRUE(aProjector.Perform(aCurve, 0.0, aLast, aPCurve));
+  ASSERT_FALSE(aPCurve.IsNull());
+  for (int i = 0; i <= 256; ++i)
+  {
+    const double   aT  = i == 256 ? aLast : aLast * i / 256.0;
+    const gp_Pnt2d aUV = aPCurve->EvalD0(aT);
+    EXPECT_LE(aCurve->EvalD0(aT).Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), 0.5e-6);
+    EXPECT_LE(aUV.X(), 1.e-6);
+  }
+}
+
+namespace
+{
+//==================================================================================================
+
+occ::handle<Geom_BSplineCurve> makeStoppedClosedTurn(const double theRotation = 0.0)
+{
+  // Five stopped quarters allow trimming one complete turn at the stationary points.
+  constexpr std::array<std::array<double, 2>, 7> aCoordinates{{{{1.0, 0.0}},
+                                                               {{1.0, 1.0}},
+                                                               {{0.4, 0.6}},
+                                                               {{1.0, 1.0}},
+                                                               {{0.6, 0.4}},
+                                                               {{1.0, 1.0}},
+                                                               {{0.0, 1.0}}}};
+  NCollection_Array1<gp_Pnt>                     aPoles(1, 31);
+  NCollection_Array1<double>                     aWeights(1, 31);
+  NCollection_Array1<double>                     aKnots(1, 6);
+  NCollection_Array1<int>                        aMults(1, 6);
+  aMults.Init(6);
+  aMults.ChangeAt(0) = aMults.ChangeAt(5) = 7;
+  for (int aQuarter = 0; aQuarter < 5; ++aQuarter)
+  {
+    aKnots(aQuarter + 1) = double(aQuarter);
+    for (size_t anIndex = 0; anIndex < aCoordinates.size(); ++anIndex)
+    {
+      double aX = aCoordinates[anIndex][0], aY = aCoordinates[anIndex][1];
+      for (int aRotation = 0; aRotation < aQuarter % 4; ++aRotation)
+      {
+        const double aPreviousX = aX;
+        aX                      = -aY;
+        aY                      = aPreviousX;
+      }
+      const size_t aPoleIndex       = size_t(aQuarter) * 6 + anIndex;
+      aPoles.ChangeAt(aPoleIndex)   = gp_Pnt(10.2 * aX, 10.2 * aY, 0.0);
+      aWeights.ChangeAt(aPoleIndex) = anIndex % 2 == 0 ? 1.0 : std::sqrt(0.5);
+    }
+  }
+  aKnots.ChangeAt(5) = 5.0;
+  const occ::handle<Geom_BSplineCurve> aCurve =
+    new Geom_BSplineCurve(aPoles, aWeights, aKnots, aMults, 6);
+
+  for (int aQuarter = 0; aQuarter < 5; ++aQuarter)
+  {
+    aCurve->InsertKnot(aQuarter + 0.5, 3, 0.0, false);
+  }
+  aCurve->Rotate(gp_Ax1(gp::Origin(), gp::DZ()), -0.25 * std::acos(-1.0) + theRotation);
+  return aCurve;
+}
+} // namespace
+
+//==================================================================================================
+
+TEST(ShapeConstruct_GlobalProjectionTest, ClosedAdaptiveFitKeepsEndpointCache)
+{
+  const double                    aPeriod   = 2.0 * std::acos(-1.0);
+  const occ::handle<Geom_Surface> aCylinder = new Geom_CylindricalSurface(gp_Ax3(), 10.0);
+  const occ::handle<Geom_Surface> aSpline   = GeomConvert::SurfaceToBSplineSurface(
+    new Geom_RectangularTrimmedSurface(aCylinder, 0.0, aPeriod, -1.0, 1.0));
+  const occ::handle<Geom_BSplineCurve> aCurve = makeStoppedClosedTurn();
+  NCollection_Array1<gp_Pnt>           aSidePoles(1, 2);
+  aSidePoles.ChangeAt(0) = aCurve->EvalD0(0.5);
+  aSidePoles.ChangeAt(1) = aSidePoles.At(0).Translated(gp_Vec(0.0, 0.0, 0.5));
+  const occ::handle<Geom_BSplineCurve> aSide =
+    GeomConvert::CurveToBSplineCurve(new Geom_BezierCurve(aSidePoles));
+  double aLast = 4.5;
+  for (int anIndex = 0; anIndex < 14; ++anIndex)
+  {
+    aLast = std::nextafter(aLast, 5.0);
+  }
+  ASSERT_LE(aCurve->EvalD0(0.5).Distance(aCurve->EvalD0(aLast)), Precision::Confusion());
+  for (const occ::handle<Geom_Surface>& aSurface :
+       std::array<occ::handle<Geom_Surface>, 2>{aCylinder, aSpline})
+  {
+    SCOPED_TRACE(aSurface == aCylinder ? "analytic" : "bspline");
+    for (const double aTolerance : std::array<double, 3>{1.e-3, 1.e-5, 1.e-7})
+    {
+      SCOPED_TRACE(aTolerance);
+      ShapeConstruct_ProjectCurveOnSurface aProjector;
+      aProjector.Init(aSurface, aTolerance);
+      for (int aRepeat = 0; aRepeat < 4; ++aRepeat)
+      {
+        SCOPED_TRACE(aRepeat);
+        const double aFirst = aRepeat == 2 ? 0.0 : 0.5, anEnd = aRepeat == 2 ? 1.0 : aLast;
+        const occ::handle<Geom_BSplineCurve>& aSourceCurve = aRepeat == 2 ? aSide : aCurve;
+        occ::handle<Geom2d_Curve>             aPCurve;
+        ASSERT_TRUE(aProjector.Perform(aSourceCurve, aFirst, anEnd, aPCurve)) << aRepeat;
+        ASSERT_FALSE(aPCurve.IsNull());
+        if (aRepeat != 2)
+        {
+          EXPECT_NEAR(aPCurve->EvalD0(anEnd).X() - aPCurve->EvalD0(aFirst).X(),
+                      aPeriod,
+                      Precision::PConfusion());
+        }
+        for (int anIndex = 0; anIndex <= 256; ++anIndex)
+        {
+          const double aParameter =
+            anIndex == 256 ? anEnd : aFirst + (anEnd - aFirst) * anIndex / 256.0;
+          const gp_Pnt   aSource = aSourceCurve->EvalD0(aParameter);
+          const gp_Pnt   aReference(aSource.X() / 1.02, aSource.Y() / 1.02, aSource.Z());
+          const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
+          EXPECT_LE(aReference.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), aTolerance)
+            << aParameter;
+        }
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_GlobalProjectionTest, ClosedAdaptiveFitKeepsSeamChart)
+{
+  const double                    aPeriod    = 2.0 * std::acos(-1.0);
+  constexpr double                aTolerance = 1.e-3;
+  const occ::handle<Geom_Surface> aCylinder  = new Geom_CylindricalSurface(gp_Ax3(), 10.0);
+  const occ::handle<Geom_Surface> aSpline    = GeomConvert::SurfaceToBSplineSurface(
+    new Geom_RectangularTrimmedSurface(aCylinder, 0.0, aPeriod, -1.0, 1.0));
+  double aLast = 4.5;
+  for (int anIndex = 0; anIndex < 14; ++anIndex)
+  {
+    aLast = std::nextafter(aLast, 5.0);
+  }
+  const std::array<std::pair<occ::handle<Geom_Surface>, double>, 4> aCases = {
+    std::make_pair(aCylinder, 1.e-14),
+    std::make_pair(aSpline, -1.e-14),
+    std::make_pair(aSpline, 0.0),
+    std::make_pair(aSpline, 1.e-14)};
+  for (const auto& [aSurface, aRotation] : aCases)
+  {
+    SCOPED_TRACE(aRotation);
+    const occ::handle<Geom_BSplineCurve> aCurve = makeStoppedClosedTurn(aRotation);
+    {
+      SCOPED_TRACE(aSurface == aCylinder ? "analytic" : "bspline");
+      ShapeConstruct_ProjectCurveOnSurface aProjector;
+      aProjector.Init(aSurface, aTolerance);
+      for (int aRepeat = 0; aRepeat < 2; ++aRepeat)
+      {
+        SCOPED_TRACE(aRepeat);
+        occ::handle<Geom2d_Curve> aPCurve;
+        ASSERT_TRUE(aProjector.Perform(aCurve, 0.5, aLast, aPCurve));
+        ASSERT_FALSE(aPCurve.IsNull());
+        EXPECT_EQ(aPCurve->FirstParameter(), 0.5);
+        EXPECT_EQ(aPCurve->LastParameter(), aLast);
+        EXPECT_NEAR(aPCurve->EvalD0(aLast).X() - aPCurve->EvalD0(0.5).X(),
+                    aPeriod,
+                    Precision::PConfusion());
+        for (int anIndex = 0; anIndex <= 256; ++anIndex)
+        {
+          const double aParameter = anIndex == 256 ? aLast : 0.5 + (aLast - 0.5) * anIndex / 256.0;
+          const gp_Pnt aSource    = aCurve->EvalD0(aParameter);
+          const gp_Pnt aReference(aSource.X() / 1.02, aSource.Y() / 1.02, aSource.Z());
+          const gp_Pnt2d aUV = aPCurve->EvalD0(aParameter);
+          EXPECT_LE(aReference.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), aTolerance)
+            << aParameter;
+        }
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_GlobalProjectionTest, ClosedSamplingBoundaryKeepsWinding)
+{
+  const double                    aPeriod  = 2.0 * std::acos(-1.0);
+  const occ::handle<Geom_Surface> aSurface = GeomConvert::SurfaceToBSplineSurface(
+    new Geom_RectangularTrimmedSurface(new Geom_CylindricalSurface(gp_Ax3(), 10.0),
+                                       0.0,
+                                       aPeriod,
+                                       -1.0,
+                                       1.0));
+  for (const bool isReversed : std::array<bool, 2>{false, true})
+  {
+    SCOPED_TRACE(isReversed);
+    const occ::handle<Geom_BSplineCurve> aCurve = makeStoppedClosedTurn();
+    if (isReversed)
+    {
+      aCurve->Reverse();
+    }
+    ShapeConstruct_ProjectCurveOnSurface aProjector;
+    aProjector.Init(aSurface, 1.e-7);
+    for (int aRepeat = 0; aRepeat < 2; ++aRepeat)
+    {
+      occ::handle<Geom2d_Curve> aPCurve;
+      ASSERT_TRUE(aProjector.Perform(aCurve, 0.5, 4.5, aPCurve));
+      ASSERT_FALSE(aPCurve.IsNull());
+      EXPECT_NEAR(aPCurve->EvalD0(4.5).X() - aPCurve->EvalD0(0.5).X(),
+                  isReversed ? -aPeriod : aPeriod,
+                  Precision::PConfusion());
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(ShapeConstruct_GlobalProjectionTest, ReversedPeriodicBoundaryWithDifferentKnotRanges)
+{
+  // The three rational arcs share their control points with the end of the ruled surface.
+  const double aSourceKnots[]    = {0.0, 0.33333333333, 0.66666666667, 1.0};
+  const double aSurfaceKnots[]   = {0.0, 43.30127019, 86.60254038, 129.90381057};
+  const double aVKnots[]         = {0.0, 1.0};
+  const int    aMultiplicities[] = {2, 2, 2, 2};
+  const double aX[] =
+    {-511.685841, -490.03520591, -500.86052345, -511.685841, -522.51115855, -533.33647609};
+  const double               aZ[] = {64.0, 64.0, 82.75, 101.5, 82.75, 64.0};
+  NCollection_Array1<gp_Pnt> aCurvePoles(1, 6);
+  NCollection_Array1<double> aCurveWeights(1, 6);
+  NCollection_Array2<gp_Pnt> aSurfacePoles(1, 6, 1, 2);
+  NCollection_Array2<double> aSurfaceWeights(1, 6, 1, 2);
+  for (size_t i = 0; i < aCurvePoles.Size(); ++i)
+  {
+    aCurvePoles.ChangeAt(i)   = gp_Pnt(aX[i], 1024.0, aZ[i]);
+    aCurveWeights.ChangeAt(i) = i % 2 == 0 ? 1.0 : 0.5;
+    const size_t j            = (aCurvePoles.Size() - i) % aCurvePoles.Size();
+    for (size_t v = 0; v < 2; ++v)
+    {
+      aSurfacePoles.ChangeAt(j, v)   = aCurvePoles.At(i).Translated(gp_Vec(0, 1.0 - v, 0));
+      aSurfaceWeights.ChangeAt(j, v) = aCurveWeights.At(i);
+    }
+  }
+  const NCollection_Array1<int>        aMults(aMultiplicities[0], 1, 4);
+  const occ::handle<Geom_BSplineCurve> aCurve =
+    new Geom_BSplineCurve(aCurvePoles,
+                          aCurveWeights,
+                          NCollection_Array1<double>(aSourceKnots[0], 1, 4),
+                          aMults,
+                          2,
+                          true);
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aSurfacePoles,
+                            aSurfaceWeights,
+                            NCollection_Array1<double>(aSurfaceKnots[0], 1, 4),
+                            NCollection_Array1<double>(aVKnots[0], 1, 2),
+                            aMults,
+                            NCollection_Array1<int>(aMultiplicities[0], 1, 2),
+                            2,
+                            1,
+                            true,
+                            false);
+  constexpr double                     aTolerance = 2.e-12;
+  ShapeConstruct_ProjectCurveOnSurface aProjector;
+  for (const double aFirst : {0.0, std::nextafter(aSourceKnots[1], 0.0)})
+  {
+    SCOPED_TRACE(aFirst);
+    aProjector.Init(aSurface, aTolerance);
+    occ::handle<Geom2d_Curve> aPCurve;
+    ASSERT_TRUE(aProjector.Perform(aCurve, aFirst, 1.0, aPCurve));
+    ASSERT_FALSE(aPCurve.IsNull());
+    EXPECT_DOUBLE_EQ(aPCurve->FirstParameter(), aFirst);
+    EXPECT_DOUBLE_EQ(aPCurve->LastParameter(), 1.0);
+    const double aWinding = aFirst == 0.0 ? aSurface->UPeriod() : aSurfaceKnots[2];
+    EXPECT_NEAR(aPCurve->EvalD0(aFirst).X() - aPCurve->EvalD0(1.0).X(), aWinding, aTolerance);
+    double aMaxDistance = 0.0;
+    for (int i = 0; i <= 256; ++i)
+    {
+      const double   t   = aFirst + (1.0 - aFirst) * (i / 256.0);
+      const gp_Pnt2d aUV = aPCurve->EvalD0(t);
+      aMaxDistance =
+        std::max(aMaxDistance, aSurface->EvalD0(aUV.X(), aUV.Y()).Distance(aCurve->EvalD0(t)));
+    }
+    EXPECT_LE(aMaxDistance, aTolerance);
   }
 }

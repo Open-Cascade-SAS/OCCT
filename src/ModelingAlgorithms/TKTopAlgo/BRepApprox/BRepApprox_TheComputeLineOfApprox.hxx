@@ -20,7 +20,6 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
-
 #include <AppParCurves_MultiBSpCurve.hxx>
 #include <Approx_ParametrizationType.hxx>
 #include <NCollection_Array1.hxx>
@@ -29,6 +28,7 @@
 #include <AppParCurves_ConstraintCouple.hxx>
 #include <AppParCurves_Constraint.hxx>
 #include <math_Vector.hxx>
+
 class BRepApprox_TheMultiLineOfApprox;
 class BRepApprox_TheMultiLineToolOfApprox;
 class BRepApprox_MyBSplGradientOfTheComputeLineOfApprox;
@@ -107,6 +107,7 @@ public:
 
   //! Constructs an interpolation of the MultiLine <Line>
   //! The result will be a C2 curve of degree 3.
+  //! On fitting failure, clears the result and leaves IsAllApproximated() false.
   Standard_EXPORT void Interpol(const BRepApprox_TheMultiLineOfApprox& Line);
 
   //! Initializes the fields of the algorithm.
@@ -178,13 +179,14 @@ public:
   Standard_EXPORT const NCollection_Array1<double>& Parameters() const;
 
 private:
-  //! is internally used in the algorithm.
+  //! Fits a knot configuration and reports whether further refinement is possible.
   Standard_EXPORT bool Compute(const BRepApprox_TheMultiLineOfApprox& Line,
                                const int                              fpt,
                                const int                              lpt,
                                math_Vector&                           Para,
                                const NCollection_Array1<double>&      Knots,
-                               NCollection_Array1<int>&               Mults);
+                               NCollection_Array1<int>&               Mults,
+                               bool&                                  theCanRefine);
 
   //! is internally used in the algorithm.
   Standard_EXPORT bool ComputeCurve(const BRepApprox_TheMultiLineOfApprox& Line,

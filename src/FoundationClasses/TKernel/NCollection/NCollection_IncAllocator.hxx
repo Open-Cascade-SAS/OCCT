@@ -19,10 +19,11 @@
 #include <NCollection_Allocator.hxx>
 #include <Standard_MemoryUtils.hxx>
 
-#include <utility>
 #include <atomic>
+#include <cstddef>
 #include <memory>
 #include <shared_mutex>
+#include <utility>
 
 /**
  *  Class NCollection_IncAllocator - incremental memory  allocator. This class
@@ -32,12 +33,6 @@
  *
  *  By comparison with  the standard new() and malloc()  calls, this method is
  *  faster and consumes very small additional memory to maintain the heap.
- *
- *  All pointers  returned by Allocate() are  aligned to the size  of the data
- *  type "aligned_t". To  modify the size of memory  blocks requested from the
- *  OS,  use the parameter  of the  constructor (measured  in bytes);  if this
- *  parameter is  smaller than  25 bytes on  32bit or  49 bytes on  64bit, the
- *  block size will be the default 12 kbytes.
  *
  *  It is not recommended  to use memory blocks  larger than 16KB  on  Windows
  *  platform  for the repeated operations  because  Low Fragmentation Heap  is
@@ -51,15 +46,9 @@
 class NCollection_IncAllocator : public NCollection_BaseAllocator
 {
 public:
-  //! Constructor.
-  //! Note that this constructor does NOT setup mutex for using allocator concurrently from
-  //! different threads, see SetThreadSafe() method.
-  //!
-  //! The default size of the memory blocks is 12KB.
-  //! It is not recommended to use memory blocks larger than 16KB on Windows
-  //! platform for the repeated operations (and thus multiple allocations)
-  //! because Low Fragmentation Heap is not going to be used for these allocations,
-  //! leading to memory fragmentation and eventual performance slow down.
+  //! Creates an allocator with thread safety disabled.
+  //! @param[in] theBlockSize initial block size in bytes. Values below THE_MINIMUM_BLOCK_SIZE
+  //! select THE_DEFAULT_BLOCK_SIZE.
   Standard_EXPORT NCollection_IncAllocator(const size_t theBlockSize = THE_DEFAULT_BLOCK_SIZE);
 
   //! Setup mutex for thread-safe allocations.
@@ -68,10 +57,13 @@ public:
   //!          holds a shared_lock on the fast path is undefined behaviour.
   Standard_EXPORT void SetThreadSafe(const bool theIsThreadSafe = true);
 
-  //! Allocate memory with given size. Returns NULL on failure
+  //! Allocates storage aligned to alignof(std::max_align_t).
+  //! @param[in] size number of bytes to allocate
+  //! @return aligned storage. A zero-byte request consumes no space in the block.
+  //! @throws Standard_OutOfMemory if allocation fails or its size cannot be represented
   Standard_EXPORT void* Allocate(const size_t size) override;
 
-  //! Allocate memory with given size. Returns NULL on failure
+  //! Allocates aligned storage with the same size and failure rules as Allocate().
   Standard_EXPORT void* AllocateOptimal(const size_t size) override;
 
   //! Free a previously allocated memory. Does nothing
@@ -100,7 +92,7 @@ private:
 public:
   //! Forward list to keep multi-time allocated pointers.
   //! On Reset operation objects will be reused.
-  struct IBlock
+  struct alignas(std::max_align_t) IBlock
   {
     IBlock(void* thePointer, const size_t theSize);
 
@@ -110,7 +102,7 @@ public:
     IBlock*             NextOrderedBlock = nullptr; //!< Pointer to next ordered block
   };
 
-  //! Description ability to next growing size each 5-th new block
+  //! Growth factors for each block size range.
   enum class IBlockSizeLevel : unsigned short
   {
     Min = 0, // x8 growing
@@ -126,7 +118,7 @@ protected:
   //! under mutex (when thread-safe) or without lock (when non-thread-safe).
   void* allocateSlow(const size_t theSize);
 
-  //! Increases size according current block size level
+  //! Advances the default block size to its next growth step.
   void increaseBlockSize();
 
   //! Resets available size and CurPointer field
@@ -142,12 +134,12 @@ public:
   static constexpr size_t THE_MINIMUM_BLOCK_SIZE = 1024 * 2;
 
 private:
-  unsigned int                       myBlockSize;      //!< Block size to incremental allocations
-  unsigned int                       myBlockCount = 0; //!< Count of created blocks
-  std::unique_ptr<std::shared_mutex> myMutex;          //!< Thread-safety shared mutex (owned, RAII)
-  IBlock*                            myAllocationHeap = nullptr; //!< Sorted list for allocations
-  IBlock*                            myUsedHeap = nullptr; //!< Sorted list for store empty blocks
-  IBlock* myOrderedBlocks = nullptr; //!< Ordered list for store growing size blocks
+  size_t                             myBlockSize;                //!< Data bytes per new block.
+  unsigned int                       myBlockCount = 0;           //!< Number of allocated blocks.
+  std::unique_ptr<std::shared_mutex> myMutex;                    //!< Optional allocation lock.
+  IBlock*                            myAllocationHeap = nullptr; //!< Allocation candidate blocks.
+  IBlock*                            myUsedHeap       = nullptr; //!< Blocks without usable space.
+  IBlock*                            myOrderedBlocks  = nullptr; //!< All blocks, newest first.
 
 public:
   // Declaration of CASCADE RTTI

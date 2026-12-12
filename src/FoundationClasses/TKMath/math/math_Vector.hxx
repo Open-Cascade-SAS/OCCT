@@ -18,8 +18,8 @@
 #include <math_VectorBase.hxx>
 
 //! This class implements the real vector abstract data type.
-//! Vectors can have an arbitrary range which must be defined at
-//! the declaration and cannot be changed after this declaration.
+//! Vectors have arbitrary index bounds, which Resize() can change.
+//! Assignment preserves the destination bounds.
 //! @code
 //!    math_Vector V1(-3, 5); // a vector with range [-3..5]
 //! @endcode

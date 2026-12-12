@@ -22,7 +22,7 @@
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <Bnd_Box.hxx>
-#include <NCollection_Sequence.hxx>
+#include <NCollection_Array1.hxx>
 
 class Geom_Surface;
 class Geom_Curve;
@@ -170,16 +170,19 @@ public:
                                           const gp_Pnt2d& neighbour,
                                           gp_Pnt2d&       result);
 
-  //! Checks points at the beginning (direct is True) or end
-  //! (direct is False) of array <points> to lie in singularity of
-  //! surface, and if yes, adjusts the indeterminate 2d coordinate
-  //! of these points by nearest point which is not in singularity.
-  //! Returns True if some points were adjusted.
-  Standard_EXPORT bool ProjectDegenerated(const int                           nbrPnt,
-                                          const NCollection_Sequence<gp_Pnt>& points,
-                                          NCollection_Sequence<gp_Pnt2d>&     pnt2d,
-                                          const double                        preci,
-                                          const bool                          direct);
+  //! Adjust the undetermined UV coordinate at one singular end of a sampled curve.
+  //! Use the nearest regular sample, or interpolate between the end coordinates
+  //! when all samples lie at the singularity.
+  //! @param[in] thePoints spatial samples in curve order
+  //! @param[in,out] theUV corresponding surface parameters, with the same number of samples
+  //! @param[in] thePrecision maximum distance to a singularity in 3D
+  //! @param[in] theDirect true to start at the first sample, false to start at the last
+  //! @return true if the end was adjusted, false for a regular end or fewer than two samples
+  //! @throws Standard_DimensionMismatch if the sample counts differ
+  Standard_EXPORT bool ProjectDegenerated(const NCollection_Array1<gp_Pnt>& thePoints,
+                                          NCollection_Array1<gp_Pnt2d>&     theUV,
+                                          double                            thePrecision,
+                                          bool                              theDirect);
 
   //! Returns True if straight pcurve going from point p2d1 to p2d2
   //! is degenerate, i.e. lies in the singularity of the surface.

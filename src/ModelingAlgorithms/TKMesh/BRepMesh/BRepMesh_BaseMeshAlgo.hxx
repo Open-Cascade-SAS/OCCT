@@ -37,7 +37,10 @@ public:
   //! Destructor.
   Standard_EXPORT ~BRepMesh_BaseMeshAlgo() override;
 
-  //! Performs processing of the given face.
+  //! Meshes the face; caught Standard_Failure exceptions set IMeshData_Failure.
+  //! @param[in,out] theDFace non-null discrete face to mesh
+  //! @param[in] theParameters meshing parameters
+  //! @param[in] theRange progress range
   Standard_EXPORT void Perform(
     const IMeshData::IFaceHandle& theDFace,
     const IMeshTools_Parameters&  theParameters,

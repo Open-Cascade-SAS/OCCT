@@ -31,8 +31,8 @@
 #include <utility>
 
 //! This class implements the real vector abstract data type.
-//! Vectors can have an arbitrary range which must be defined at
-//! the declaration and cannot be changed after this declaration.
+//! Vectors have arbitrary index bounds, which Resize() can change.
+//! Assignment preserves the destination bounds.
 //! @code
 //!    math_VectorBase<TheItemType> V1(-3, 5); // a vector with range [-3..5]
 //! @endcode
@@ -328,13 +328,19 @@ public:
   const NCollection_Array1<TheItemType>& Array1() const { return Array; }
 
   //! Resizes the vector to a new size, keeping the same lower bound.
-  //! Existing data within the new range is preserved.
-  //! The method optimizes memory usage:
-  //! - If new size fits in stack buffer (<=32), uses stack allocation
-  //! - If new size requires heap and was already on heap, resizes in place
-  //! - Transitions between stack and heap as needed
-  //! @param theSize new size of the vector
+  //! The first min(old size, new size) elements are preserved; new elements are uninitialized.
+  //! @param[in] theSize new size of the vector
   inline void Resize(const int theSize);
+
+  //! Resizes the vector and changes its index bounds.
+  //! With data copying, the first min(old size, new size) elements are preserved
+  //! by storage position, independently of the index bounds. Other elements are uninitialized.
+  //! A size change detaches borrowed storage. A same-size call only changes the bounds.
+  //! @pre The number of elements is non-negative and fits in int.
+  //! @param[in] theLower new lower index
+  //! @param[in] theUpper new upper index; theLower - 1 defines an empty vector
+  //! @param[in] theToCopyData whether to preserve existing values when the size changes
+  inline void Resize(const int theLower, const int theUpper, const bool theToCopyData = true);
 
   friend inline Standard_OStream& operator<<(Standard_OStream& theO, const math_VectorBase& theVec)
   {

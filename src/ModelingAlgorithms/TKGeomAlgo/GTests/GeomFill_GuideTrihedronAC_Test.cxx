@@ -146,3 +146,43 @@ TEST(GeomFill_GuideTrihedronAC, D2_ConsistentAtMultipleParams)
     EXPECT_TRUE(isOk) << "D2 failed at param=" << aParam;
   }
 }
+
+// Compares D2 with central differences of D1 at interior parameters of the path.
+static void checkD2ByD1Differences(const occ::handle<Adaptor3d_Curve>& theGuide,
+                                   const occ::handle<Adaptor3d_Curve>& thePath)
+{
+  GeomFill_GuideTrihedronAC aTrihedron(theGuide);
+  aTrihedron.SetCurve(thePath);
+
+  const double aStep = 1.0e-5;
+  for (const double aParam : {0.1, 0.3, 0.5, 0.7, 0.9})
+  {
+    gp_Vec aT, aDT, aD2T, aN, aDN, aD2N, aB, aDB, aD2B;
+    ASSERT_TRUE(aTrihedron.D2(aParam, aT, aDT, aD2T, aN, aDN, aD2N, aB, aDB, aD2B));
+
+    gp_Vec aT1, aDT1, aN1, aDN1, aB1, aDB1;
+    gp_Vec aT2, aDT2, aN2, aDN2, aB2, aDB2;
+    ASSERT_TRUE(aTrihedron.D1(aParam - aStep, aT1, aDT1, aN1, aDN1, aB1, aDB1));
+    ASSERT_TRUE(aTrihedron.D1(aParam + aStep, aT2, aDT2, aN2, aDN2, aB2, aDB2));
+
+    const double aTol = 1.0e-6;
+    EXPECT_NEAR(((aDT2 - aDT1) / (2.0 * aStep) - aD2T).Magnitude(), 0.0, aTol) << aParam;
+    EXPECT_NEAR(((aDN2 - aDN1) / (2.0 * aStep) - aD2N).Magnitude(), 0.0, aTol) << aParam;
+    EXPECT_NEAR(((aDB2 - aDB1) / (2.0 * aStep) - aD2B).Magnitude(), 0.0, aTol) << aParam;
+  }
+}
+
+TEST(GeomFill_GuideTrihedronAC, D2_MatchesD1Differences_CurvedGuide)
+{
+  checkD2ByD1Differences(
+    makeBSplineCurve(gp_Pnt(0, 0, 2), gp_Pnt(2, 0, 2), gp_Pnt(2, 2, 2), gp_Pnt(0, 2, 2)),
+    makeBSplineCurve(gp_Pnt(0, 0, 0), gp_Pnt(2, 0, 0), gp_Pnt(2, 2, 0), gp_Pnt(0, 2, 0)));
+}
+
+TEST(GeomFill_GuideTrihedronAC, D2_MatchesD1Differences_ParallelGuide)
+{
+  // The frame is constant, so all second derivatives are zero.
+  checkD2ByD1Differences(
+    makeBSplineCurve(gp_Pnt(6, 0, 0), gp_Pnt(6, 0, 10), gp_Pnt(6, 0, 20), gp_Pnt(6, 0, 30)),
+    makeBSplineCurve(gp_Pnt(0, 0, 0), gp_Pnt(0, 0, 10), gp_Pnt(0, 0, 20), gp_Pnt(0, 0, 30)));
+}

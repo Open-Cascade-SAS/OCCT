@@ -31,8 +31,6 @@
 #include <cmath>
 #include <algorithm>
 #include <limits>
-#include <optional>
-#include <utility>
 
 namespace
 {
@@ -42,38 +40,25 @@ inline int weightScaleExponent(const NCollection_Array1<double>& theWeights,
                                const size_t                      theFirst,
                                const size_t                      theCount)
 {
-  // Return a common binary exponent for the active cyclic weight range.
-  // Keep normal weights normal and do not reduce existing subnormal weights.
+  // Common binary exponent for the active cyclic weight range; see the scalar overload.
   // The range must be nonempty and contain finite weights.
-  std::optional<std::pair<int, int>> anExponentRange;
+  double aMinimumWeight = std::numeric_limits<double>::infinity();
+  double aMaximumWeight = 0.0;
+  size_t anIndex        = theFirst;
   for (size_t i = 0; i < theCount; ++i)
   {
-    const double aWeight = theWeights.At((theFirst + i) % theWeights.Size());
-    if (aWeight != 0)
+    const double aWeight = std::abs(theWeights.At(anIndex));
+    if (++anIndex == theWeights.Size())
     {
-      int anExponent = 0;
-      std::frexp(aWeight, &anExponent);
-      if (anExponentRange)
-      {
-        anExponentRange->first  = std::min(anExponentRange->first, anExponent);
-        anExponentRange->second = std::max(anExponentRange->second, anExponent);
-      }
-      else
-      {
-        anExponentRange.emplace(anExponent, anExponent);
-      }
+      anIndex = 0;
+    }
+    if (aWeight > 0.0)
+    {
+      aMinimumWeight = std::min(aMinimumWeight, aWeight);
+      aMaximumWeight = std::max(aMaximumWeight, aWeight);
     }
   }
-  if (!anExponentRange)
-  {
-    return 0;
-  }
-  const auto [aMinimum, aMaximum] = *anExponentRange;
-  if (aMaximum <= 0)
-  {
-    return aMaximum;
-  }
-  return std::max(0, std::min(aMaximum, aMinimum - std::numeric_limits<double>::min_exponent));
+  return weightScaleExponent(aMinimumWeight, aMaximumWeight);
 }
 } // namespace
 

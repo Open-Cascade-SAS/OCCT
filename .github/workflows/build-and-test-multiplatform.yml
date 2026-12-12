@@ -26,7 +26,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
       with:
         fetch-depth: 0
 
@@ -41,7 +41,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
       with:
         fetch-depth: 0
 
@@ -53,10 +53,13 @@ jobs:
   documentation:
     name: Build Documentation
     runs-on: windows-2025
-    if: github.ref == 'refs/heads/master'
+    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/master' }}
     needs:
       - clang-format
       - ascii-check
+      - test-windows-x64
+      - test-macos-x64
+      - test-linux-clang-x64
       - retest-windows-x64
       - retest-macos-x64
       - retest-linux-clang-x64
@@ -67,7 +70,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Build documentation
       uses: ./.github/actions/build-docs
@@ -78,7 +81,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Build OCCT
       uses: ./.github/actions/build-occt
@@ -94,7 +97,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Build OCCT
       uses: ./.github/actions/build-occt
@@ -110,7 +113,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Build OCCT
       uses: ./.github/actions/build-occt
@@ -122,12 +125,11 @@ jobs:
 
   prepare-and-build-linux-gcc-no-pch:
     name: Prepare and Build on Ubuntu with GCC (No PCH)
-    needs: prepare-and-build-linux-clang-x64
     runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Build OCCT
       uses: ./.github/actions/build-occt
@@ -135,7 +137,6 @@ jobs:
         platform: linux
         compiler: gcc
         artifact-name: install-linux-gcc-no-pch
-        build-use-pch: 'false'
         build-opt-profile: 'Default'
         additional-cmake-flags: '-D CMAKE_CXX_FLAGS="-Werror -Wall -Wextra -Wno-error=cast-function-type -Wno-error=deprecated-declarations" -D CMAKE_C_FLAGS="-Werror -Wall -Wextra -Wno-error=cast-function-type -Wno-error=deprecated-declarations"'
         cmake-build-type: 'Debug'
@@ -147,12 +148,15 @@ jobs:
     runs-on: windows-2025
     needs: prepare-and-build-windows-x64
     timeout-minutes: 60
+    outputs:
+      failed-count: ${{ steps.run-tests.outputs.failed-count }}
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Run tests
+      id: run-tests
       uses: ./.github/actions/run-tests
       with:
         platform: windows
@@ -165,11 +169,12 @@ jobs:
     name: Regression Test on Windows (x64)
     runs-on: windows-2025
     needs: test-windows-x64
+    if: ${{ needs.test-windows-x64.outputs.failed-count != '0' }}
     timeout-minutes: 60
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
       
     - name: Run retest
       uses: ./.github/actions/retest-failures
@@ -185,12 +190,15 @@ jobs:
     runs-on: macos-15
     needs: prepare-and-build-macos-x64
     timeout-minutes: 60
+    outputs:
+      failed-count: ${{ steps.run-tests.outputs.failed-count }}
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Run tests
+      id: run-tests
       uses: ./.github/actions/run-tests
       with:
         platform: macos
@@ -203,11 +211,12 @@ jobs:
     name: Regression Test on macOS (x64)
     runs-on: macos-15
     needs: test-macos-x64
+    if: ${{ needs.test-macos-x64.outputs.failed-count != '0' }}
     timeout-minutes: 60
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
       
     - name: Run retest
       uses: ./.github/actions/retest-failures
@@ -223,12 +232,15 @@ jobs:
     runs-on: ubuntu-24.04
     needs: prepare-and-build-linux-clang-x64
     timeout-minutes: 60
+    outputs:
+      failed-count: ${{ steps.run-tests.outputs.failed-count }}
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Run tests
+      id: run-tests
       uses: ./.github/actions/run-tests
       with:
         platform: linux
@@ -241,11 +253,12 @@ jobs:
     name: Regression Test on Linux with Clang (x64)
     runs-on: ubuntu-24.04
     needs: test-linux-clang-x64
+    if: ${{ needs.test-linux-clang-x64.outputs.failed-count != '0' }}
     timeout-minutes: 60
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
       
     - name: Run retest
       uses: ./.github/actions/retest-failures
@@ -263,7 +276,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Run GTests
       uses: ./.github/actions/run-gtest
@@ -280,7 +293,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Run GTests
       uses: ./.github/actions/run-gtest
@@ -297,7 +310,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Run GTests
       uses: ./.github/actions/run-gtest
@@ -314,7 +327,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v7.0.1
 
     - name: Run GTests
       uses: ./.github/actions/run-gtest
@@ -332,7 +345,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.2.2
+        uses: actions/checkout@v7.0.1
       
       - name: Check target branch test results
         env:

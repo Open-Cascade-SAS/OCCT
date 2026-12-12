@@ -120,20 +120,22 @@ public:
                           gp_Vec&       theCurvature,
                           gp_Vec&       theTorsion) const;
 
-  //! Calculates the 3D point using pre-computed local parameter in [0, 1] range.
+  //! Calculates the 3D point using a pre-computed local parameter.
   //! This bypasses periodic normalization and local parameter calculation.
-  //! @param[in]  theLocalParam pre-computed local parameter: (Param - SpanStart) / SpanLength
+  //! @param[in]  theLocalParam (Param - SpanStart) / SpanLength after periodic normalization;
+  //!                          0 and 1 are the span endpoints; values outside [0, 1]
+  //!                          extrapolate the cached span
   //! @param[out] thePoint      the result of calculation (the point on the curve)
   Standard_EXPORT void D0Local(double theLocalParam, gp_Pnt& thePoint) const;
 
   //! Calculates the 3D point and first derivative using pre-computed local parameter.
-  //! @param[in]  theLocalParam pre-computed local parameter: (Param - SpanStart) / SpanLength
+  //! @param[in]  theLocalParam local span parameter, as in D0Local()
   //! @param[out] thePoint      the point on the curve
   //! @param[out] theTangent    first derivative (tangent vector)
   Standard_EXPORT void D1Local(double theLocalParam, gp_Pnt& thePoint, gp_Vec& theTangent) const;
 
   //! Calculates the 3D point, first and second derivatives using pre-computed local parameter.
-  //! @param[in]  theLocalParam pre-computed local parameter: (Param - SpanStart) / SpanLength
+  //! @param[in]  theLocalParam local span parameter, as in D0Local()
   //! @param[out] thePoint      the point on the curve
   //! @param[out] theTangent    first derivative (tangent vector)
   //! @param[out] theCurvature  second derivative (curvature vector)
@@ -144,7 +146,7 @@ public:
 
   //! Calculates the 3D point, first, second and third derivatives using pre-computed local
   //! parameter.
-  //! @param[in]  theLocalParam pre-computed local parameter: (Param - SpanStart) / SpanLength
+  //! @param[in]  theLocalParam local span parameter, as in D0Local()
   //! @param[out] thePoint      the point on the curve
   //! @param[out] theTangent    first derivative (tangent vector)
   //! @param[out] theCurvature  second derivative (curvature vector)
@@ -155,14 +157,14 @@ public:
                                gp_Vec& theCurvature,
                                gp_Vec& theTorsion) const;
 
-  //! Calculates the 2D point using pre-computed local parameter in [0, 1] range.
+  //! Calculates the 2D point using a pre-computed local parameter.
   //! This bypasses periodic normalization and local parameter calculation.
-  //! @param[in]  theLocalParam pre-computed local parameter: (Param - SpanStart) / SpanLength
+  //! @param[in]  theLocalParam local span parameter, as in D0Local()
   //! @param[out] thePoint      the result of calculation (the point on the curve)
   Standard_EXPORT void D0Local(double theLocalParam, gp_Pnt2d& thePoint) const;
 
   //! Calculates the 2D point and first derivative using pre-computed local parameter.
-  //! @param[in]  theLocalParam pre-computed local parameter: (Param - SpanStart) / SpanLength
+  //! @param[in]  theLocalParam local span parameter, as in D0Local()
   //! @param[out] thePoint      the point on the curve
   //! @param[out] theTangent    first derivative (tangent vector)
   Standard_EXPORT void D1Local(double    theLocalParam,
@@ -170,7 +172,7 @@ public:
                                gp_Vec2d& theTangent) const;
 
   //! Calculates the 2D point, first and second derivatives using pre-computed local parameter.
-  //! @param[in]  theLocalParam pre-computed local parameter: (Param - SpanStart) / SpanLength
+  //! @param[in]  theLocalParam local span parameter, as in D0Local()
   //! @param[out] thePoint      the point on the curve
   //! @param[out] theTangent    first derivative (tangent vector)
   //! @param[out] theCurvature  second derivative (curvature vector)
@@ -181,7 +183,7 @@ public:
 
   //! Calculates the 2D point, first, second and third derivatives using pre-computed local
   //! parameter.
-  //! @param[in]  theLocalParam pre-computed local parameter: (Param - SpanStart) / SpanLength
+  //! @param[in]  theLocalParam local span parameter, as in D0Local()
   //! @param[out] thePoint      the point on the curve
   //! @param[out] theTangent    first derivative (tangent vector)
   //! @param[out] theCurvature  second derivative (curvature vector)

@@ -11,7 +11,21 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <IntPatch_TheSurfFunction.hxx>
+#include <IntPatch_ArcFunction.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
+#include <Geom2d_Line.hxx>
+#include <GeomAdaptor_TransformedSurface.hxx>
+#include <GeomEval_RepSurfaceDesc.hxx>
+#include <IntSurf_Quadric.hxx>
+#include <math_Matrix.hxx>
+#include <math_Vector.hxx>
 #include <gtest/gtest.h>
+#include <gp_Pnt.hxx>
+#include <NCollection_Array1.hxx>
+#include <IntImp_ConstIsoparametric.hxx>
+#include <IntSurf_PntOn2S.hxx>
+#include <limits>
 #include <ElSLib.hxx>
 #include <GeomAPI_IntSS.hxx>
 #include <GeomInt_IntSS.hxx>
@@ -67,9 +81,7 @@
 #include <algorithm>
 #include <cmath>
 #include <Standard_Real.hxx>
-#include <IntPatch_TheSurfFunction.hxx>
 #include <IntSurf_PathPoint.hxx>
-#include <IntSurf_Quadric.hxx>
 #include <IntImp_ComputeTangence.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <Adaptor3d_Surface.hxx>
@@ -82,7 +94,6 @@
 #include <gp_Lin.hxx>
 #include <gp_Torus.hxx>
 #include <Precision.hxx>
-#include <math_Vector.hxx>
 #include <math_FunctionSetRoot.hxx>
 #include <IntWalk_TheInt2S.hxx>
 #include <NCollection_LinearVector.hxx>
@@ -1802,4 +1813,160 @@ TEST(ApproxInt_MultiLineTest, FaceResamplingUsesSpatialTurning)
                                                                                           false);
   checkResamplingCurvedParameters<BRepApprox_ApproxLine, BRepApprox_TheMultiLineOfApprox>(aReversed,
                                                                                           true);
+}
+
+//==================================================================================================
+
+TEST(IntPatch_WalkingTest, TrimmedConeCylinderIntersectionPreservesCoverage)
+{
+  gp_Ax3 aConeAxes(gp_Pnt(44.5, 0.0, 0.0), gp_Dir(-1.0, 0.0, 0.0), gp_Dir(0.0, 1.0, 0.0));
+  aConeAxes.YReverse();
+  const occ::handle<Geom_ConicalSurface> aCone =
+    new Geom_ConicalSurface(aConeAxes, -0.0174881991049735, 420.253604741463);
+  gp_Ax3 aCylinderAxes(gp_Pnt(6.409, -16.8821091720184, 2.60760187008043),
+                       gp_Dir(0.0, -0.152649284218875, -0.988280423780349),
+                       gp_Dir(0.707106781186552, -0.698819789368995, 0.107939344014438));
+  aCylinderAxes.YReverse();
+  const occ::handle<Geom_CylindricalSurface> aCylinder =
+    new Geom_CylindricalSurface(aCylinderAxes, 0.091);
+  const occ::handle<GeomAdaptor_Surface> aSurface1 =
+    new GeomAdaptor_Surface(aCone, 0.0, 3.1415926535897931, 0.0, 61.479350324527601);
+  // Face-face walking combines both face tolerances and the fuzzy value.
+  const double                aFaceTolerance = Precision::Confusion();
+  const double                aFuzzyValue    = Precision::Confusion();
+  const double                aTolerance     = 2.0 * aFaceTolerance + aFuzzyValue;
+  const std::array<double, 4> anUpperBounds  = {0.7, 0.75, 0.78539816339751001, 0.82};
+  const std::array<double, 3> aSeedFractions = {0.0, 0.1, 0.5};
+  for (const double anUpper : anUpperBounds)
+  {
+    const occ::handle<GeomAdaptor_Surface> aSurface2 =
+      new GeomAdaptor_Surface(aCylinder, 0.0, anUpper, -462.816410926446, -361.88177343650477);
+    for (const double aFraction : aSeedFractions)
+    {
+      SCOPED_TRACE(::testing::Message() << "Upper=" << anUpper << " seed fraction=" << aFraction);
+      NCollection_Array1<double> aSeed(1, 4);
+      aSeed.ChangeAt(0) = 1.4584246887483627;
+      aSeed.ChangeAt(1) = 38.032469004851009;
+      aSeed.ChangeAt(2) = aFraction * anUpper;
+      aSeed.ChangeAt(3) = -419.23802042586186;
+      IntWalk_TheInt2S     aSeedSolver(aSurface1, aSurface2, aTolerance);
+      math_FunctionSetRoot aRoot(aSeedSolver.Function());
+      aSeedSolver.Perform(aSeed, aRoot, IntImp_UIsoparametricOnCaro2);
+      ASSERT_TRUE(aSeedSolver.IsDone());
+      ASSERT_FALSE(aSeedSolver.IsEmpty());
+      aSeedSolver.Point().Parameters(aSeed.ChangeAt(0),
+                                     aSeed.ChangeAt(1),
+                                     aSeed.ChangeAt(2),
+                                     aSeed.ChangeAt(3));
+      IntWalk_PWalking aWalking(aSurface1, aSurface2, aTolerance, aTolerance, 0.1, 0.001);
+      aWalking.Perform(aSeed,
+                       aSurface1->FirstUParameter(),
+                       aSurface1->FirstVParameter(),
+                       aSurface2->FirstUParameter(),
+                       aSurface2->FirstVParameter(),
+                       aSurface1->LastUParameter(),
+                       aSurface1->LastVParameter(),
+                       aSurface2->LastUParameter(),
+                       aSurface2->LastVParameter());
+      ASSERT_TRUE(aWalking.IsDone());
+      ASSERT_GT(aWalking.NbPoints(), 1);
+      const double aResolutionU2 = aSurface2->UResolution(aTolerance);
+      double       aMinimumU     = std::numeric_limits<double>::infinity();
+      double       aMaximumU     = -std::numeric_limits<double>::infinity();
+      for (int anIndex = 1; anIndex <= aWalking.NbPoints(); ++anIndex)
+      {
+        const IntSurf_PntOn2S& aPoint = aWalking.Line()->Value(anIndex);
+        double                 aU1, aV1, aU2, aV2;
+        aPoint.Parameters(aU1, aV1, aU2, aV2);
+        aMinimumU                     = std::min(aMinimumU, aU2);
+        aMaximumU                     = std::max(aMaximumU, aU2);
+        const gp_Pnt aPointOnSurface1 = aSurface1->EvalD0(aU1, aV1);
+        const gp_Pnt aPointOnSurface2 = aSurface2->EvalD0(aU2, aV2);
+        EXPECT_LE(aPointOnSurface1.Distance(aPointOnSurface2), aTolerance);
+        EXPECT_LE(aPoint.Value().Distance(aPointOnSurface1), aTolerance);
+        EXPECT_LE(aPoint.Value().Distance(aPointOnSurface2), aTolerance);
+      }
+      EXPECT_LE(aMinimumU, aSurface2->FirstUParameter() + aResolutionU2);
+      EXPECT_GE(aMaximumU, aSurface2->LastUParameter() - aResolutionU2);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(IntPatch_WalkingTest, PlaneResidualOnLocatedRationalSpline)
+{
+  const double               aBase   = 15000.0;
+  const double               aRaised = std::nextafter(aBase, aBase + 1.0);
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  NCollection_Array2<double> aWeights(1, 2, 1, 2);
+  for (int i = 1; i <= 2; ++i)
+  {
+    for (int j = 1; j <= 2; ++j)
+    {
+      aPoles(i, j)   = gp_Pnt(i, i == 2 && j == 2 ? aRaised : aBase, j);
+      aWeights(i, j) = i == 2 && j == 2 ? 2.0 : 1.0;
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(2);
+  const occ::handle<Geom_Surface> aSpline =
+    new Geom_BSplineSurface(aPoles, aWeights, aKnots, aKnots, aMults, aMults, 1, 1);
+  gp_Trsf aScale;
+  aScale.SetScale(gp_Pnt(0.0, 0.0, 0.0), 2.0);
+  const occ::handle<Adaptor3d_Surface> aSurface =
+    new GeomAdaptor_TransformedSurface(aSpline, aScale);
+  const IntSurf_Quadric    aPlane(gp_Pln(gp_Pnt(0.0, 2.0 * aBase, 0.0), gp::DY()));
+  IntPatch_TheSurfFunction aFunction(aSurface, aPlane);
+  math_Vector              aUV(1, 2, 0.5);
+  math_Vector              aValue(1, 1);
+  math_Matrix              aDerivatives(1, 1, 1, 2);
+  // One pole contributes two fifths of a coordinate increment at the midpoint.
+  const double anExpected = 2.0 * (aRaised - aBase) * 2.0 / 5.0;
+  ASSERT_TRUE(aFunction.Value(aUV, aValue));
+  EXPECT_DOUBLE_EQ(aValue(1), anExpected);
+  ASSERT_TRUE(aFunction.Values(aUV, aValue, aDerivatives));
+  EXPECT_DOUBLE_EQ(aValue(1), anExpected);
+
+  // On the boundary V = 1, U = 1/4 gives the same rational pole contribution.
+  IntPatch_ArcFunction anArc;
+  anArc.Set(aSurface);
+  anArc.SetQuadric(aPlane);
+  anArc.Set(new Geom2dAdaptor_Curve(new Geom2d_Line(gp_Pnt2d(0., 1.), gp::DX2d()), 0., 1.));
+  double aDistance, aDerivative, aCombinedDerivative;
+  ASSERT_TRUE(anArc.Value(0.25, aDistance));
+  EXPECT_DOUBLE_EQ(aDistance, anExpected);
+  ASSERT_TRUE(anArc.Values(0.25, aDistance, aCombinedDerivative));
+  EXPECT_DOUBLE_EQ(aDistance, anExpected);
+  ASSERT_TRUE(anArc.Derivative(0.25, aDerivative));
+  EXPECT_DOUBLE_EQ(aCombinedDerivative, aDerivative);
+  ASSERT_TRUE(anArc.Value(0.0, aDistance));
+  EXPECT_DOUBLE_EQ(aDistance, 0.0);
+}
+
+//==================================================================================================
+
+TEST(IntPatch_WalkingTest, PlaneResidualUsesActiveSurfaceRepresentation)
+{
+  const occ::handle<Geom_Plane>          aPlane  = new Geom_Plane(gp_Pln(gp::Origin(), gp::DZ()));
+  const occ::handle<Geom_BSplineSurface> aSpline = GeomConvert::SurfaceToBSplineSurface(
+    new Geom_RectangularTrimmedSurface(aPlane, 0.0, 1.0, 0.0, 1.0));
+  const occ::handle<GeomEval_RepSurfaceDesc::Full> aRep = new GeomEval_RepSurfaceDesc::Full;
+  aRep->Representation = new Geom_Plane(gp_Pln(gp_Pnt(0.0, 0.0, 5.0), gp::DZ()));
+  aSpline->SetEvalRepresentation(aRep);
+
+  const occ::handle<Adaptor3d_Surface> aSurface = new GeomAdaptor_Surface(aSpline);
+  const IntSurf_Quadric                aQuadric(aPlane->Pln());
+  IntPatch_TheSurfFunction             aFunction(aSurface, aQuadric);
+  math_Vector                          aUV(1, 2, 0.5), aValue(1, 1);
+  math_Matrix                          aDerivatives(1, 1, 1, 2);
+  ASSERT_TRUE(aFunction.Value(aUV, aValue));
+  EXPECT_DOUBLE_EQ(aValue(1), 5.0);
+  ASSERT_TRUE(aFunction.Values(aUV, aValue, aDerivatives));
+  EXPECT_DOUBLE_EQ(aValue(1), 5.0);
+  EXPECT_DOUBLE_EQ(aDerivatives(1, 1), 0.0);
+  EXPECT_DOUBLE_EQ(aDerivatives(1, 2), 0.0);
 }

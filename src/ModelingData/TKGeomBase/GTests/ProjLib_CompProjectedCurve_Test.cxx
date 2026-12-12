@@ -12,17 +12,62 @@
 // commercial license or contractual agreement.
 
 #include <gtest/gtest.h>
+#include <Geom2d_Curve.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomAdaptor_Surface.hxx>
+#include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <Geom_BezierSurface.hxx>
 #include <Geom_Line.hxx>
+#include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <Precision.hxx>
 #include <ProjLib_CompProjectedCurve.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_Vec2d.hxx>
+
+#include <cmath>
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, CurveCornerLeavesBoundedSurface)
+{
+  NCollection_Array2<gp_Pnt> aSurfacePoles(1, 2, 1, 2);
+  for (size_t i = 0; i < 2; ++i)
+  {
+    for (size_t j = 0; j < 2; ++j)
+    {
+      aSurfacePoles.ChangeAt(i, j) = gp_Pnt(double(i), double(j), 0.0);
+    }
+  }
+  const occ::handle<GeomAdaptor_Surface> aSurface =
+    new GeomAdaptor_Surface(new Geom_BezierSurface(aSurfacePoles));
+  const double                     aParameters[] = {0.0, 0.552, 0.553, 0.554, 1.0};
+  const NCollection_Array1<double> aKnots(aParameters[0], 1, 5);
+  NCollection_Array1<gp_Pnt>       aPoles(1, 5);
+  NCollection_Array1<int>          aMults(1, 5);
+  for (size_t i = 0; i < aKnots.Size(); ++i)
+  {
+    aPoles.ChangeAt(i) = gp_Pnt(i == 2 ? 1.2 : 0.5, aKnots.At(i), 0.1);
+    aMults.ChangeAt(i) = (i == 0 || i + 1 == aKnots.Size()) ? 2 : 1;
+  }
+  const occ::handle<GeomAdaptor_Curve> aCurve =
+    new GeomAdaptor_Curve(new Geom_BSplineCurve(aPoles, aKnots, aMults, 1));
+  ProjLib_CompProjectedCurve aProjection(Precision::Confusion(), aSurface, aCurve);
+  ASSERT_EQ(aProjection.NbCurves(), 2);
+  double aFirst, aLast;
+  aProjection.Bounds(1, aFirst, aLast);
+  EXPECT_DOUBLE_EQ(aFirst, 0.0);
+  EXPECT_NEAR(aLast, 0.552 + 0.001 * 0.5 / 0.7, Precision::PConfusion());
+  aProjection.Bounds(2, aFirst, aLast);
+  EXPECT_NEAR(aFirst, 0.554 - 0.001 * 0.5 / 0.7, Precision::PConfusion());
+  EXPECT_DOUBLE_EQ(aLast, 1.0);
+}
 
 TEST(ProjLib_CompProjectedCurveTest, SurfaceCrossingsFollowCurveParameters)
 {
@@ -89,4 +134,100 @@ TEST(ProjLib_CompProjectedCurveTest, SurfaceCrossingsFollowCurveParameters)
       }
     }
   }
+}
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, RegularProjectionNearSingularSurfaceDerivatives)
+{
+  // S(u,v)=(u*u,u+v,0), C(t)=(t,0,0): the pcurve is (sqrt(t),-sqrt(t)).
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles.ChangeAt(0)                            = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles.ChangeAt(1)                            = gp_Pnt(0.0, 0.5, 0.0);
+  aPoles.ChangeAt(2)                            = gp_Pnt(1.0, 1.0, 0.0);
+  const occ::handle<Geom_BezierCurve>    aBasis = new Geom_BezierCurve(aPoles);
+  const occ::handle<GeomAdaptor_Surface> aSurface =
+    new GeomAdaptor_Surface(new Geom_SurfaceOfLinearExtrusion(aBasis, gp_Dir(0.0, 1.0, 0.0)),
+                            0.0,
+                            1.0,
+                            -2.0,
+                            2.0);
+  constexpr double aParameterTolerance = 1.e-13;
+  // At u=1e-6, D2 amplifies the relative parameter error by a factor of eight.
+  constexpr double aRelativeDerivativeTolerance = 1.e-6;
+  for (const double aFirst : {1.e-12, 0.25})
+  {
+    SCOPED_TRACE(aFirst);
+    const occ::handle<GeomAdaptor_Curve> aCurve =
+      new GeomAdaptor_Curve(new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0)),
+                            aFirst,
+                            1.0);
+    ProjLib_CompProjectedCurve aProjection(aSurface,
+                                           aCurve,
+                                           aParameterTolerance,
+                                           aParameterTolerance);
+    ASSERT_EQ(aProjection.NbCurves(), 1);
+    double aStart, anEnd;
+    aProjection.Bounds(1, aStart, anEnd);
+    ASSERT_TRUE(std::isfinite(aStart));
+    ASSERT_TRUE(std::isfinite(anEnd));
+    ASSERT_LE(aStart, aFirst);
+    ASSERT_GE(anEnd, aFirst);
+
+    const double              anExpectedU  = std::sqrt(aFirst);
+    const double              anExpectedD1 = 0.5 / anExpectedU;
+    const double              anExpectedD2 = -0.25 / (aFirst * anExpectedU);
+    const Geom2d_Curve::ResD1 aD1          = aProjection.EvalD1(aFirst);
+    const Geom2d_Curve::ResD2 aD2          = aProjection.EvalD2(aFirst);
+    for (const gp_Pnt2d& aPoint : {aD1.Point, aD2.Point})
+    {
+      EXPECT_NEAR(aPoint.X(), anExpectedU, aParameterTolerance);
+      EXPECT_NEAR(aPoint.Y(), -anExpectedU, aParameterTolerance);
+      EXPECT_LE(aSurface->EvalD0(aPoint.X(), aPoint.Y()).Distance(aCurve->EvalD0(aFirst)),
+                Precision::Confusion());
+    }
+    // The inverse point is resolved first; the remaining relative error is derivative arithmetic.
+    for (const gp_Vec2d& aDerivative : {aD1.D1, aD2.D1})
+    {
+      EXPECT_NEAR(aDerivative.X(), anExpectedD1, anExpectedD1 * aRelativeDerivativeTolerance);
+      EXPECT_NEAR(aDerivative.Y(), -anExpectedD1, anExpectedD1 * aRelativeDerivativeTolerance);
+    }
+    EXPECT_NEAR(aD2.D2.X(), anExpectedD2, std::abs(anExpectedD2) * aRelativeDerivativeTolerance);
+    EXPECT_NEAR(aD2.D2.Y(), -anExpectedD2, std::abs(anExpectedD2) * aRelativeDerivativeTolerance);
+  }
+}
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, ProjectionDerivativesIncludeNormalOffsetCurvature)
+{
+  // S(u,v)=(u,u*u,v), C(t)=(0,t,0): the positive branch has u=sqrt(t-0.5).
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles.ChangeAt(0)                            = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles.ChangeAt(1)                            = gp_Pnt(0.5, 0.0, 0.0);
+  aPoles.ChangeAt(2)                            = gp_Pnt(1.0, 1.0, 0.0);
+  const occ::handle<Geom_BezierCurve>    aBasis = new Geom_BezierCurve(aPoles);
+  const occ::handle<GeomAdaptor_Surface> aSurface =
+    new GeomAdaptor_Surface(new Geom_SurfaceOfLinearExtrusion(aBasis, gp_Dir(0.0, 0.0, 1.0)),
+                            0.0,
+                            1.0,
+                            -1.0,
+                            1.0);
+  const occ::handle<GeomAdaptor_Curve> aCurve =
+    new GeomAdaptor_Curve(new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 1.0, 0.0)), 0.75, 1.0);
+  ProjLib_CompProjectedCurve aProjection(aSurface, aCurve, 1.e-13, 1.e-13);
+  ASSERT_EQ(aProjection.NbCurves(), 1);
+  const Geom2d_Curve::ResD1 aD1 = aProjection.EvalD1(0.75);
+  const Geom2d_Curve::ResD2 aD2 = aProjection.EvalD2(0.75);
+  EXPECT_NEAR(aD1.Point.X(), 0.5, Precision::PConfusion());
+  EXPECT_NEAR(aD1.Point.Y(), 0.0, Precision::PConfusion());
+  EXPECT_NEAR(aD2.Point.X(), 0.5, Precision::PConfusion());
+  EXPECT_NEAR(aD2.Point.Y(), 0.0, Precision::PConfusion());
+  constexpr double aDerivativeTolerance = 1.e-6;
+  EXPECT_NEAR(aD1.D1.X(), 1.0, aDerivativeTolerance);
+  EXPECT_NEAR(aD1.D1.Y(), 0.0, aDerivativeTolerance);
+  EXPECT_NEAR(aD2.D1.X(), 1.0, aDerivativeTolerance);
+  EXPECT_NEAR(aD2.D1.Y(), 0.0, aDerivativeTolerance);
+  EXPECT_NEAR(aD2.D2.X(), -2.0, 2.0 * aDerivativeTolerance);
+  EXPECT_NEAR(aD2.D2.Y(), 0.0, aDerivativeTolerance);
 }

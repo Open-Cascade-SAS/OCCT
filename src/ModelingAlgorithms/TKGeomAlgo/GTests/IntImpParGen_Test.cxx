@@ -15,6 +15,7 @@
 #include <IntRes2d_Transition.hxx>
 #include <gp_Vec2d.hxx>
 #include <Precision.hxx>
+
 #include <gtest/gtest.h>
 
 TEST(IntImpParGenTest, TransitionIsIndependentOfParameterSpeed)
@@ -159,5 +160,139 @@ TEST(IntImpParGenTest, RegularEndpointRetainsFirstDerivative)
       EXPECT_EQ(aTangent1.X(), aScale);
       EXPECT_EQ(aTangent2.Y(), aScale);
     }
+  }
+}
+
+TEST(IntImpParGenTest, DetermineTransition_TangentContact_IndependentOfParameterScale)
+{
+  const double aScales[][2] = {{1.0, 1.0},
+                               {2.0, 1.0},
+                               {1.0, 2.0},
+                               {1.0e6, 1.0},
+                               {1.0, 1.0e-3},
+                               {1.0e150, 1.0},
+                               {1.0, 1.0e-150}};
+  for (const bool isOpposite : {false, true})
+  {
+    for (const auto& aScale : aScales)
+    {
+      const double s1 = aScale[0], s2 = aScale[1];
+      SCOPED_TRACE(testing::Message() << "s1 " << s1 << " s2 " << s2 << " opposite " << isOpposite);
+
+      gp_Vec2d       aTan1(s1, 0.0);
+      const gp_Vec2d aD2On1(0.0, 2.0 * s1 * s1);
+      gp_Vec2d       aTan2(isOpposite ? -s2 : s2, 0.0);
+      const gp_Vec2d aD2On2(0.0, 4.0 * s2 * s2);
+
+      IntRes2d_Transition aTrans1, aTrans2;
+      IntImpParGen::DetermineTransition(IntRes2d_Middle,
+                                        aTan1,
+                                        aD2On1,
+                                        aTrans1,
+                                        IntRes2d_Middle,
+                                        aTan2,
+                                        aD2On2,
+                                        aTrans2,
+                                        0.0);
+      ASSERT_EQ(aTrans1.TransitionType(), IntRes2d_Touch);
+      ASSERT_EQ(aTrans2.TransitionType(), IntRes2d_Touch);
+      EXPECT_EQ(aTrans1.IsOpposite(), isOpposite);
+      EXPECT_EQ(aTrans2.Situation(), IntRes2d_Inside);
+      EXPECT_EQ(aTrans1.Situation(), isOpposite ? IntRes2d_Inside : IntRes2d_Outside);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(IntImpParGenTest, DetermineTransition_NearlyStraightSlowCurve_KeepsTouchUnknown)
+{
+  // Normal acceleration is smaller than the uncertainty from the tangent direction.
+  const double aScales[][2] = {{1.0, 1.0}, {1.e-100, 1.e100}, {1.e100, 1.e-100}};
+  for (const auto& aScale : aScales)
+  {
+    SCOPED_TRACE(testing::Message() << "s1 " << aScale[0] << " s2 " << aScale[1]);
+    gp_Vec2d       aTangent1(-0.52017970835273886 * aScale[0], 1.8167697431050533 * aScale[0]);
+    const gp_Vec2d aD2On1(4.038221193715799 * aScale[0] * aScale[0],
+                          -14.103814437461551 * aScale[0] * aScale[0]);
+    gp_Vec2d       aTangent2(0.0052482066280535519 * aScale[1], -0.018329786522373201 * aScale[1]);
+    const gp_Vec2d aD2On2(5.3836920999201539 * aScale[1] * aScale[1],
+                          -18.802980501321144 * aScale[1] * aScale[1]);
+    IntRes2d_Transition aTransition1, aTransition2;
+    IntImpParGen::DetermineTransition(IntRes2d_Middle,
+                                      aTangent1,
+                                      aD2On1,
+                                      aTransition1,
+                                      IntRes2d_Middle,
+                                      aTangent2,
+                                      aD2On2,
+                                      aTransition2,
+                                      0.0);
+    EXPECT_EQ(aTransition1.TransitionType(), IntRes2d_Touch);
+    EXPECT_EQ(aTransition2.TransitionType(), IntRes2d_Touch);
+    EXPECT_EQ(aTransition1.Situation(), IntRes2d_Unknown);
+    EXPECT_EQ(aTransition2.Situation(), IntRes2d_Unknown);
+  }
+}
+
+//==================================================================================================
+
+TEST(IntImpParGenTest, DetermineTransition_LargeTangentialAcceleration_KeepsClearCurvatureOrder)
+{
+  const double aScales[][2] = {{1.0, 1.0}, {1.e150, 1.0}, {1.0, 1.e-150}};
+  for (const bool isOpposite : {false, true})
+  {
+    for (const auto& aScale : aScales)
+    {
+      SCOPED_TRACE(testing::Message()
+                   << "s1 " << aScale[0] << " s2 " << aScale[1] << " opposite " << isOpposite);
+      const double        aScale1 = aScale[0], aScale2 = aScale[1];
+      gp_Vec2d            aTangent1(aScale1, 0.0), aTangent2(isOpposite ? -aScale2 : aScale2, 0.0);
+      const gp_Vec2d      aD2On1(1.e6 * aScale1 * aScale1, 2.0 * aScale1 * aScale1);
+      const gp_Vec2d      aD2On2(1.e6 * aScale2 * aScale2, 4.0 * aScale2 * aScale2);
+      IntRes2d_Transition aTransition1, aTransition2;
+      IntImpParGen::DetermineTransition(IntRes2d_Middle,
+                                        aTangent1,
+                                        aD2On1,
+                                        aTransition1,
+                                        IntRes2d_Middle,
+                                        aTangent2,
+                                        aD2On2,
+                                        aTransition2,
+                                        0.0);
+      EXPECT_EQ(aTransition1.TransitionType(), IntRes2d_Touch);
+      EXPECT_EQ(aTransition2.TransitionType(), IntRes2d_Touch);
+      EXPECT_EQ(aTransition1.Situation(), isOpposite ? IntRes2d_Inside : IntRes2d_Outside);
+      EXPECT_EQ(aTransition2.Situation(), IntRes2d_Inside);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(IntImpParGenTest, DetermineTransition_CurvatureComparisonExceedsDoubleRange_KeepsTouchUnknown)
+{
+  for (const bool hasFiniteCurvature : {false, true})
+  {
+    SCOPED_TRACE(hasFiniteCurvature);
+    const double        aTangentialAcceleration = hasFiniteCurvature ? 1.e200 : 0.0;
+    const double        aNormalAcceleration     = hasFiniteCurvature ? 1.e-200 : 1.e200;
+    gp_Vec2d            aTangent1(1.e-200, 0.0), aTangent2(1.e-200, 0.0);
+    const gp_Vec2d      aD2On1(aTangentialAcceleration, aNormalAcceleration);
+    const gp_Vec2d      aD2On2(aTangentialAcceleration, 2.0 * aNormalAcceleration);
+    IntRes2d_Transition aTransition1, aTransition2;
+    IntImpParGen::DetermineTransition(IntRes2d_Middle,
+                                      aTangent1,
+                                      aD2On1,
+                                      aTransition1,
+                                      IntRes2d_Middle,
+                                      aTangent2,
+                                      aD2On2,
+                                      aTransition2,
+                                      0.0);
+    EXPECT_EQ(aTransition1.TransitionType(), IntRes2d_Touch);
+    EXPECT_EQ(aTransition2.TransitionType(), IntRes2d_Touch);
+    EXPECT_EQ(aTransition1.Situation(), IntRes2d_Unknown);
+    EXPECT_EQ(aTransition2.Situation(), IntRes2d_Unknown);
   }
 }

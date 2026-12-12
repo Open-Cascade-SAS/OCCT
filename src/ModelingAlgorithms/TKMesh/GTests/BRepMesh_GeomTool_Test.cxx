@@ -23,6 +23,7 @@
 #include <gp_Pln.hxx>
 
 #include <gtest/gtest.h>
+#include <cmath>
 
 TEST(BRepMesh_GeomTool_Test, OCC25547_StaticMethodsExportAndFunctionality)
 {
@@ -83,4 +84,112 @@ TEST(BRepMesh_GeomTool_Test, OCC25547_StaticMethodsExportAndFunctionality)
     << "BRepMesh_GeomTool::IntSegSeg should return Cross flag";
   EXPECT_LE(aDiff, Precision::PConfusion())
     << "BRepMesh_GeomTool failed to intersect two segments at origin";
+}
+
+TEST(BRepMesh_GeomTool_Test, ShortParallelSegmentsUseDistanceTolerance)
+{
+  for (const double aLength : {1.e-6, 1.e-4, 1.0, 1.e4})
+  {
+    SCOPED_TRACE(aLength);
+    for (const bool isReversed : {false, true})
+    {
+      gp_Pnt2d    aPoint;
+      const gp_XY aStart(0.0, 0.0);
+      const gp_XY anEnd(aLength, 0.0);
+      const gp_XY anOtherStart(0.2 * aLength, 1.e-6);
+      const gp_XY anOtherEnd(0.8 * aLength, 1.e-6);
+      EXPECT_EQ(BRepMesh_GeomTool::IntSegSeg(isReversed ? anEnd : aStart,
+                                             isReversed ? aStart : anEnd,
+                                             anOtherStart,
+                                             anOtherEnd,
+                                             false,
+                                             false,
+                                             aPoint),
+                BRepMesh_GeomTool::NoIntersection);
+    }
+  }
+}
+
+TEST(BRepMesh_GeomTool_Test, ParallelSegmentsRespectDistanceTolerance)
+{
+  const double aTolerance = Precision::PConfusion();
+  for (const double anOffset : {0.5 * aTolerance, 2.0 * aTolerance})
+  {
+    gp_Pnt2d aPoint;
+    EXPECT_EQ(BRepMesh_GeomTool::IntSegSeg(gp_XY(0.0, 0.0),
+                                           gp_XY(1.e-4, 0.0),
+                                           gp_XY(2.e-5, anOffset),
+                                           gp_XY(8.e-5, anOffset),
+                                           false,
+                                           false,
+                                           aPoint),
+              anOffset < aTolerance ? BRepMesh_GeomTool::Glued : BRepMesh_GeomTool::NoIntersection);
+  }
+}
+
+TEST(BRepMesh_GeomTool_Test, ZeroLengthAndSharedEndpointSegments)
+{
+  for (const bool isPoint : {false, true})
+  {
+    for (const bool toConsiderTouch : {false, true})
+    {
+      gp_Pnt2d aPoint;
+      EXPECT_EQ(BRepMesh_GeomTool::IntSegSeg(gp_XY(0.0, 0.0),
+                                             isPoint ? gp_XY(0.0, 0.0) : gp_XY(1.e-4, 0.0),
+                                             isPoint ? gp_XY(0.0, 0.0) : gp_XY(1.e-4, 0.0),
+                                             gp_XY(2.e-4, 0.0),
+                                             toConsiderTouch,
+                                             true,
+                                             aPoint),
+                toConsiderTouch ? BRepMesh_GeomTool::EndPointTouch
+                                : BRepMesh_GeomTool::NoIntersection);
+    }
+  }
+}
+
+TEST(BRepMesh_GeomTool_Test, PointOnSegmentReturnsIntersectingEndpoint)
+{
+  const gp_XY aCases[][4] = {{gp_XY(-1.0, 0.0), gp_XY(1.0, 0.0), gp_XY(0.0, 0.0), gp_XY(0.0, 1.0)},
+                             {gp_XY(-1.0, 0.0), gp_XY(1.0, 0.0), gp_XY(0.0, 1.0), gp_XY(0.0, 0.0)},
+                             {gp_XY(0.0, 0.0), gp_XY(0.0, 1.0), gp_XY(-1.0, 0.0), gp_XY(1.0, 0.0)},
+                             {gp_XY(0.0, 1.0), gp_XY(0.0, 0.0), gp_XY(-1.0, 0.0), gp_XY(1.0, 0.0)}};
+  for (const auto& aCase : aCases)
+  {
+    for (const double aScale : {1.e-4, 1.0})
+    {
+      gp_Pnt2d aPoint(100.0, 100.0);
+      EXPECT_EQ(BRepMesh_GeomTool::IntSegSeg(aCase[0] * aScale,
+                                             aCase[1] * aScale,
+                                             aCase[2] * aScale,
+                                             aCase[3] * aScale,
+                                             false,
+                                             true,
+                                             aPoint),
+                BRepMesh_GeomTool::PointOnSegment);
+      EXPECT_DOUBLE_EQ(aPoint.X(), 0.0);
+      EXPECT_DOUBLE_EQ(aPoint.Y(), 0.0);
+    }
+  }
+}
+
+TEST(BRepMesh_GeomTool_Test, SegmentsTouchNearEndpoints)
+{
+  const double aTolerance = Precision::PConfusion();
+  for (const double anOffset : {-0.5 * aTolerance, 0.5 * aTolerance, 2.0 * aTolerance})
+  {
+    for (const bool toConsiderTouch : {false, true})
+    {
+      gp_Pnt2d aPoint;
+      EXPECT_EQ(BRepMesh_GeomTool::IntSegSeg(gp_XY(0.0, 0.0),
+                                             gp_XY(1.e-4, 0.0),
+                                             gp_XY(1.e-4 + anOffset, 0.0),
+                                             gp_XY(2.e-4, 1.e-4),
+                                             toConsiderTouch,
+                                             true,
+                                             aPoint),
+                std::abs(anOffset) < aTolerance && toConsiderTouch
+                  ? BRepMesh_GeomTool::EndPointTouch
+                  : BRepMesh_GeomTool::NoIntersection);
+    }
+  }
 }
