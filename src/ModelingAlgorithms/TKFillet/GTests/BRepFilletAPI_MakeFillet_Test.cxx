@@ -494,6 +494,22 @@ TEST(BRepFilletAPI_MakeFilletTest, FilletMoreFaces)
   EXPECT_GT(aFaceCount, 6);
 }
 
+TEST(BRepFilletAPI_MakeFilletTest, SetRadius_AtVertexAfterBuild_DoesNotCrash)
+{
+  const TopoDS_Shape       aBox = BRepPrimAPI_MakeBox(20.0, 20.0, 20.0).Shape();
+  BRepFilletAPI_MakeFillet aMaker(aBox);
+  const TopExp_Explorer    anExp(aBox, TopAbs_EDGE);
+  const TopoDS_Edge        anEdge = TopoDS::Edge(anExp.Current());
+  TopoDS_Vertex            aFirst, aLast;
+  TopExp::Vertices(anEdge, aFirst, aLast);
+  aMaker.Add(2.0, anEdge);
+  aMaker.Build();
+  ASSERT_TRUE(aMaker.IsDone());
+
+  ASSERT_NO_THROW(aMaker.SetRadius(3.0, 1, aFirst));
+  EXPECT_FALSE(aMaker.IsConstant(1));
+}
+
 TEST(BRepFilletAPI_MakeFilletTest, FilletVariableRadius)
 {
   BRepPrimAPI_MakeBox aBoxMaker(20.0, 20.0, 20.0);

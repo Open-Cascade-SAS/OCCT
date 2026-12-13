@@ -199,7 +199,7 @@ void ChFiDS_FilSpine::SetRadius(const gp_XY& UandR, const int IinC)
 
   // si le split est done il faut rejouer la law
   // correspondant au parametre W
-  if (splitdone)
+  if (splitdone && !elspines.IsEmpty())
   {
     NCollection_List<occ::handle<ChFiDS_ElSpine>>::Iterator It(elspines);
     NCollection_List<occ::handle<Law_Function>>::Iterator   Itl(laws);
