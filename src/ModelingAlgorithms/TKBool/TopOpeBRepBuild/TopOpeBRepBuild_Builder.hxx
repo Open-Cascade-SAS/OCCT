@@ -159,6 +159,14 @@ public:
   //! Returns the faces created on surface <I>.
   Standard_EXPORT const NCollection_List<TopoDS_Shape>& NewFaces(const int I) const;
 
+  //! Replaces the result faces associated with a surface.
+  //! @param[in] theIndex index of the surface
+  //! @param[in] theFaces faces built on the surface
+  void SetNewFaces(const int theIndex, const NCollection_List<TopoDS_Shape>& theFaces)
+  {
+    ChangeNewFaces(theIndex) = theFaces;
+  }
+
   //! Returns True if the shape <S> has been split.
   Standard_EXPORT bool IsSplit(const TopoDS_Shape& S, const TopAbs_State TB) const;
 
