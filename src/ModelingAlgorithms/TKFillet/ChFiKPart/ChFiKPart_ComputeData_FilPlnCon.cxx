@@ -288,18 +288,7 @@ bool ChFiKPart_MakeFillet(TopOpeBRepDS_DataStructure&         DStr,
   {
     careaboutsens = true;
   }
-  if (u >= fu - tol && u < fu)
-  {
-    u = fu;
-  }
-  if (u <= lu + tol && u > lu)
-  {
-    u = lu;
-  }
-  if (u < fu || u > lu)
-  {
-    u = ElCLib::InPeriod(u, fu, fu + 2 * M_PI);
-  }
+  u = ChFiKPart_InPeriod(u, fu, lu, 2 * M_PI, tol, true);
   ElSLib::D1(u, v, Con, PP, deru, derv);
   gp_Dir   norCon = deru.Crossed(derv);
   gp_Dir2d d2dCon = gp::DX2d();

@@ -22,10 +22,15 @@
 #include <GeomAdaptor_Surface.hxx>
 #include <TopOpeBRepDS_DataStructure.hxx>
 
-double ChFiKPart_InPeriod(const double U,
-                          const double UFirst,
-                          const double ULast,
-                          const double Eps);
+//! Keep a parameter near the face range or shift it by whole surface periods.
+//! theFirst and theLast are the face bounds, independent of the surface period.
+//! theSnapToFace snaps parameters near the face bounds before wrapping.
+double ChFiKPart_InPeriod(double theU,
+                          double theFirst,
+                          double theLast,
+                          double thePeriod,
+                          double theTolerance,
+                          bool   theSnapToFace = false);
 
 occ::handle<Geom2d_BSplineCurve> ChFiKPart_PCurve(const gp_Pnt2d& UV1,
                                                   const gp_Pnt2d& UV2,
