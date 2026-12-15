@@ -11,11 +11,18 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_NurbsConvert.hxx>
 #include <BRepGProp.hxx>
+#include <BRepLib.hxx>
+#include <GC_MakeArcOfCircle.hxx>
 #include <ChFiDS_ChamfMode.hxx>
 #include <ChFiDS_CircSection.hxx>
 #include <gp_Pnt.hxx>
@@ -25,9 +32,11 @@
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Tool.hxx>
 #include <gp_Ax2.hxx>
 #include <NCollection_HArray1.hxx>
@@ -46,6 +55,7 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Vertex.hxx>
+#include <TopoDS_Wire.hxx>
 
 #include <gtest/gtest.h>
 #include <algorithm>
@@ -555,5 +565,135 @@ TEST(BRepFilletAPI_MakeChamferTest, PenetrationChamferOnClosedSplineEdge)
     {
       EXPECT_LE(BRep_Tool::Tolerance(TopoDS::Vertex(aVertexIt.Current())), 1.e-4);
     }
+  }
+}
+
+namespace
+{
+TopoDS_Edge makeLedgeArc(const gp_Pnt& theStart, const gp_Pnt& theEnd, const gp_Pnt& theCenter)
+{
+  const gp_Vec aStart(theCenter, theStart);
+  const gp_Vec anEnd(theCenter, theEnd);
+  const gp_Pnt aMid = theCenter.Translated((aStart + anEnd).Normalized() * aStart.Magnitude());
+  return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(theStart, aMid, theEnd).Value()).Edge();
+}
+
+TopoDS_Edge makeLedgeSegment(const gp_Pnt& theStart, const gp_Pnt& theEnd)
+{
+  return BRepBuilderAPI_MakeEdge(theStart, theEnd).Edge();
+}
+
+TopoDS_Shape makeTangentLedge()
+{
+  const gp_Pnt aBackLower(-15, -12, 10), aBackUpper(-15, 12, 10);
+  const gp_Pnt aSideLower(0, -12, 10), aSideUpper(0, 12, 10);
+  const gp_Pnt aBendLower(0, -4, 10), aBendUpper(0, 4, 10);
+  // Each outer arc touches the upright at a tangent point on the ledge.
+  const gp_Pnt aJoinLower(4.8, -10.4, 10), aJoinUpper(4.8, 10.4, 10);
+  const gp_Pnt anOuterCenterLower(9, -16, 10), anOuterCenterUpper(9, 16, 10);
+  const gp_Pnt anOuterLower(9, -9, 10), anOuterUpper(9, 9, 10);
+  const gp_Pnt aTipLower(25, -7, 10), aTipUpper(25, 7, 10);
+  const gp_Pnt aShoulderLower(23, -9, 10), aShoulderUpper(23, 9, 10);
+  const gp_Pnt aFrontLower(8, -4, 10), aFrontUpper(8, 4, 10);
+
+  BRepBuilderAPI_MakeWire aFootprint;
+  aFootprint.Add(makeLedgeSegment(aBackLower, aSideLower));
+  aFootprint.Add(makeLedgeArc(aSideLower, aJoinLower, aBendLower));
+  aFootprint.Add(makeLedgeArc(aJoinLower, anOuterLower, anOuterCenterLower));
+  aFootprint.Add(makeLedgeSegment(anOuterLower, aShoulderLower));
+  aFootprint.Add(makeLedgeArc(aShoulderLower, aTipLower, gp_Pnt(23, -7, 10)));
+  aFootprint.Add(makeLedgeSegment(aTipLower, aTipUpper));
+  aFootprint.Add(makeLedgeArc(aTipUpper, aShoulderUpper, gp_Pnt(23, 7, 10)));
+  aFootprint.Add(makeLedgeSegment(aShoulderUpper, anOuterUpper));
+  aFootprint.Add(makeLedgeArc(anOuterUpper, aJoinUpper, anOuterCenterUpper));
+  aFootprint.Add(makeLedgeArc(aJoinUpper, aSideUpper, aBendUpper));
+  aFootprint.Add(makeLedgeSegment(aSideUpper, aBackUpper));
+  aFootprint.Add(makeLedgeSegment(aBackUpper, aBackLower));
+  const TopoDS_Shape aBase =
+    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aFootprint.Wire()).Face(), gp_Vec(0, 0, -10))
+      .Shape();
+
+  BRepBuilderAPI_MakeWire aWall;
+  aWall.Add(makeLedgeSegment(aBackLower, aSideLower));
+  aWall.Add(makeLedgeArc(aSideLower, aFrontLower, aBendLower));
+  aWall.Add(makeLedgeSegment(aFrontLower, aFrontUpper));
+  aWall.Add(makeLedgeArc(aFrontUpper, aSideUpper, aBendUpper));
+  aWall.Add(makeLedgeSegment(aSideUpper, aBackUpper));
+  aWall.Add(makeLedgeSegment(aBackUpper, aBackLower));
+  const TopoDS_Shape anUpper =
+    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aWall.Wire()).Face(), gp_Vec(0, 0, 20)).Shape();
+  BRepAlgoAPI_Fuse aFuse(aBase, anUpper);
+  aFuse.SimplifyResult();
+  BRepLib::EncodeRegularity(aFuse.Shape());
+  return aFuse.Shape();
+}
+
+TopoDS_Edge findLedgeEdge(const TopoDS_Shape& theShape,
+                          const gp_Pnt&       theFirst,
+                          const gp_Pnt&       theLast)
+{
+  for (TopExp_Explorer anExp(theShape, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Edge& anEdge = TopoDS::Edge(anExp.Current());
+    const gp_Pnt       aFirst = BRep_Tool::Pnt(TopExp::FirstVertex(anEdge));
+    const gp_Pnt       aLast  = BRep_Tool::Pnt(TopExp::LastVertex(anEdge));
+    if ((aFirst.Distance(theFirst) < 1.e-6 && aLast.Distance(theLast) < 1.e-6)
+        || (aFirst.Distance(theLast) < 1.e-6 && aLast.Distance(theFirst) < 1.e-6))
+    {
+      return anEdge;
+    }
+  }
+  return {};
+}
+} // namespace
+
+TEST(BRepFilletAPI_MakeChamferTest, TangentInnerAndOuterLedge_ChamfersBothContours)
+{
+  const TopoDS_Shape aLedge = makeTangentLedge();
+  ASSERT_TRUE(BRepCheck_Analyzer(aLedge).IsValid());
+
+  const gp_Pnt aJoin(4.8, -10.4, 10);
+
+  GProp_GProps anInputProperties;
+  BRepGProp::VolumeProperties(aLedge, anInputProperties);
+  for (const bool isOuterFirst : {false, true})
+  {
+    SCOPED_TRACE(isOuterFirst);
+    const TopoDS_Shape anInput      = BRepBuilderAPI_Copy(aLedge).Shape();
+    const TopoDS_Edge  anInputInner = findLedgeEdge(anInput, gp_Pnt(8, -4, 10), aJoin);
+    const TopoDS_Edge  anInputOuter = findLedgeEdge(anInput, aJoin, gp_Pnt(9, -9, 10));
+    ASSERT_FALSE(anInputInner.IsNull());
+    ASSERT_FALSE(anInputOuter.IsNull());
+    BRepFilletAPI_MakeChamfer aChamfer(anInput);
+    aChamfer.Add(1.0, isOuterFirst ? anInputOuter : anInputInner);
+    aChamfer.Add(1.0, isOuterFirst ? anInputInner : anInputOuter);
+    ASSERT_EQ(aChamfer.NbContours(), 2);
+
+    aChamfer.Build();
+    ASSERT_TRUE(aChamfer.IsDone());
+    const TopoDS_Shape& aResult = aChamfer.Shape();
+    EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aSolids;
+    TopExp::MapShapes(aResult, TopAbs_SOLID, aSolids);
+    ASSERT_EQ(aSolids.Extent(), 1);
+
+    // Midpoints of the 1 mm bevels where both support faces are planar.
+    BRepClass3d_SolidClassifier aClassifier(aSolids(1));
+    aClassifier.Perform(gp_Pnt(8.5, 0, 10.5), Precision::Confusion());
+    EXPECT_EQ(aClassifier.State(), TopAbs_ON);
+    aClassifier.Perform(gp_Pnt(24.5, 0, 9.5), Precision::Confusion());
+    EXPECT_EQ(aClassifier.State(), TopAbs_ON);
+
+    BOPAlgo_ArgumentAnalyzer anAnalyzer;
+    anAnalyzer.SetShape1(BRepBuilderAPI_Copy(aResult).Shape());
+    anAnalyzer.SelfInterMode()      = true;
+    anAnalyzer.SmallEdgeMode()      = true;
+    anAnalyzer.CurveOnSurfaceMode() = true;
+    anAnalyzer.Perform();
+    EXPECT_FALSE(anAnalyzer.HasFaulty());
+
+    GProp_GProps aResultProperties;
+    BRepGProp::VolumeProperties(aResult, aResultProperties);
+    EXPECT_LT(aResultProperties.Mass(), anInputProperties.Mass());
   }
 }
