@@ -7158,7 +7158,7 @@ bool STEPCAFControl_Reader::findReprItems(
   const occ::handle<Transfer_TransientProcess>& aTP = theWS->TransferReader()->TransientProcess();
   occ::handle<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>> aReprItems =
     aRepr->Items();
-  if (!aReprItems->IsEmpty())
+  if (aReprItems && !aReprItems->IsEmpty())
   {
     for (int anInd = aReprItems->Lower(); anInd <= aReprItems->Upper(); anInd++)
     {
