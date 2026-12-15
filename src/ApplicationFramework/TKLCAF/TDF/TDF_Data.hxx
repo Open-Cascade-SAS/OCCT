@@ -26,6 +26,8 @@
 #include <TDF_Label.hxx>
 #include <Standard_OStream.hxx>
 #include <NCollection_DataMap.hxx>
+#include <NCollection_Map.hxx>
+#include <Standard_GUID.hxx>
 class TDF_Delta;
 class TDF_Label;
 class TDF_LabelNode;
@@ -80,10 +82,28 @@ public:
   Standard_OStream& operator<<(Standard_OStream& anOS) const { return Dump(anOS); }
 
   //! Sets modification mode.
+  //! If switched OFF, modifications (backup, adding, removing of attributes) are forbidden
+  //! only outside of a transaction; inside a transaction they are always allowed.
+  //! Attributes registered by AddIgnoredAttribute() are not affected by this restriction.
   void AllowModification(const bool isAllowed);
 
-  //! returns modification mode.
+  //! returns modification mode (the global flag only, ignored attributes are not considered).
   bool IsModificationAllowed() const;
+
+  //! Registers an attribute ID whose attributes can be modified outside of transaction
+  //! even if the modification mode is OFF. Inside a transaction modification is allowed anyway.
+  void AddIgnoredAttribute(const Standard_GUID& theID);
+
+  //! Unregisters an attribute ID from the set of ignored attributes.
+  void RemoveIgnoredAttribute(const Standard_GUID& theID);
+
+  //! Clears the set of ignored attributes.
+  void ClearIgnoredAttributes();
+
+  //! Returns true if modification of the attribute with the given ID is allowed:
+  //! the modification mode is ON or the ID is registered as ignored.
+  //! Note that the restriction concerns only modifications outside of a transaction.
+  bool IsModificationAllowed(const Standard_GUID& theID) const;
 
   //! Initializes a mechanism for fast access to the labels by their entries.
   //! The fast access is useful for large documents and often access to the labels
@@ -203,6 +223,7 @@ private:
   NCollection_List<int>                                   myTimes;
   TDF_HAllocator                                          myLabelNodeAllocator;
   bool                                                    myAllowModification;
+  NCollection_Map<Standard_GUID>                          myIgnoredAttributes;
   bool                                                    myAccessByEntries;
   NCollection_DataMap<TCollection_AsciiString, TDF_Label> myAccessByEntriesTable;
 };

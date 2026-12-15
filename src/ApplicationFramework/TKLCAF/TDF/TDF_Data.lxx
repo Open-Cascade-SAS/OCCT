@@ -54,6 +54,26 @@ inline bool TDF_Data::IsModificationAllowed() const
   return myAllowModification;
 }
 
+inline void TDF_Data::AddIgnoredAttribute(const Standard_GUID& theID)
+{
+  myIgnoredAttributes.Add(theID);
+}
+
+inline void TDF_Data::RemoveIgnoredAttribute(const Standard_GUID& theID)
+{
+  myIgnoredAttributes.Remove(theID);
+}
+
+inline void TDF_Data::ClearIgnoredAttributes()
+{
+  myIgnoredAttributes.Clear();
+}
+
+inline bool TDF_Data::IsModificationAllowed(const Standard_GUID& theID) const
+{
+  return myAllowModification || myIgnoredAttributes.Contains(theID);
+}
+
 inline const occ::handle<NCollection_BaseAllocator>& TDF_Data::LabelNodeAllocator() const
 {
   return myLabelNodeAllocator;

@@ -16,6 +16,8 @@
 #include <BinDrivers.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <NCollection_List.hxx>
+#include <Standard_GUID.hxx>
+#include <Standard_ImmutableObject.hxx>
 #include <TCollection_ExtendedString.hxx>
 #include <TCollection_AsciiString.hxx>
 #include <TDataStd_Comment.hxx>
@@ -886,4 +888,118 @@ TEST(TDocStd_Transaction_Test, CafBug_2932_12_UnchangedPatternKeepsRealDelta)
   ASSERT_FALSE(aPattern->NbInstances1().IsNull());
   EXPECT_EQ(aPattern->NbInstances1()->Get(), 123456789);
   ExpectLastDeltaIsReal(aDocument);
+}
+
+TEST(TDocStd_Transaction_Test, IgnoredAttribute_AddChangeAndForgetOutsideTransaction)
+{
+  occ::handle<TDocStd_Document> aDocument = NewTransactionDocument();
+  const TDF_Label aLabel = aDocument->Main().FindChild(1, true);
+  const TDF_Label anotherLabel = aDocument->Main().FindChild(2, true);
+  occ::handle<TDataStd_Real> aReal = TDataStd_Real::Set(aLabel, 1.0);
+  ASSERT_FALSE(aReal.IsNull());
+
+  aDocument->SetModificationMode(true);
+  aDocument->AddIgnoredAttribute(TDataStd_Integer::GetID());
+
+  occ::handle<TDataStd_Integer> anInteger = TDataStd_Integer::Set(aLabel, 1);
+  ASSERT_FALSE(anInteger.IsNull());
+  anInteger->Set(2);
+  EXPECT_EQ(anInteger->Get(), 2);
+  occ::handle<TDataStd_Integer> anotherInteger = TDataStd_Integer::Set(anotherLabel, 3);
+  ASSERT_FALSE(anotherInteger.IsNull());
+  EXPECT_EQ(anotherInteger->Get(), 3);
+
+  EXPECT_THROW(TDataStd_Real::Set(anotherLabel, 2.0), Standard_ImmutableObject);
+  EXPECT_THROW(aReal->Set(2.0), Standard_ImmutableObject);
+  EXPECT_DOUBLE_EQ(aReal->Get(), 1.0);
+  EXPECT_THROW(aLabel.ForgetAttribute(TDataStd_Real::GetID()), Standard_ImmutableObject);
+  occ::handle<TDataStd_Real> aFoundReal;
+  EXPECT_TRUE(aLabel.FindAttribute(TDataStd_Real::GetID(), aFoundReal));
+
+  EXPECT_TRUE(aLabel.ForgetAttribute(TDataStd_Integer::GetID()));
+  occ::handle<TDataStd_Integer> aFoundInteger;
+  EXPECT_FALSE(aLabel.FindAttribute(TDataStd_Integer::GetID(), aFoundInteger));
+  EXPECT_TRUE(anotherLabel.FindAttribute(TDataStd_Integer::GetID(), aFoundInteger));
+}
+
+TEST(TDocStd_Transaction_Test, IgnoredAttribute_RemoveAndClearRestoreProtection)
+{
+  occ::handle<TDocStd_Document> aDocument = NewTransactionDocument();
+  const TDF_Label aLabel = aDocument->Main();
+  occ::handle<TDataStd_Integer> anInteger = TDataStd_Integer::Set(aLabel, 1);
+  occ::handle<TDataStd_Real> aReal = TDataStd_Real::Set(aLabel, 1.0);
+  ASSERT_FALSE(anInteger.IsNull());
+  ASSERT_FALSE(aReal.IsNull());
+
+  aDocument->SetModificationMode(true);
+  aDocument->AddIgnoredAttribute(TDataStd_Integer::GetID());
+  aDocument->AddIgnoredAttribute(TDataStd_Integer::GetID());
+  aDocument->AddIgnoredAttribute(TDataStd_Real::GetID());
+  aDocument->RemoveIgnoredAttribute(TDataStd_Integer::GetID());
+  aDocument->RemoveIgnoredAttribute(TDataStd_Integer::GetID());
+
+  EXPECT_THROW(anInteger->Set(2), Standard_ImmutableObject);
+  EXPECT_EQ(anInteger->Get(), 1);
+  aReal->Set(2.0);
+  EXPECT_DOUBLE_EQ(aReal->Get(), 2.0);
+
+  aDocument->ClearIgnoredAttributes();
+  EXPECT_THROW(aReal->Set(3.0), Standard_ImmutableObject);
+  EXPECT_DOUBLE_EQ(aReal->Get(), 2.0);
+  aDocument->SetModificationMode(false);
+  anInteger->Set(2);
+  aReal->Set(3.0);
+  EXPECT_EQ(anInteger->Get(), 2);
+  EXPECT_DOUBLE_EQ(aReal->Get(), 3.0);
+}
+
+TEST(TDocStd_Transaction_Test, IgnoredAttribute_CustomIdAndDocumentIsolation)
+{
+  const Standard_GUID aCustomId("90b6c780-38e3-44c9-a697-72a19c1a8ca1");
+  occ::handle<TDocStd_Document> aDocument = NewTransactionDocument();
+  occ::handle<TDocStd_Document> anotherDocument = NewTransactionDocument();
+  const TDF_Label aLabel = aDocument->Main();
+  const TDF_Label anotherLabel = anotherDocument->Main();
+  aDocument->SetModificationMode(true);
+  anotherDocument->SetModificationMode(true);
+  aDocument->AddIgnoredAttribute(aCustomId);
+
+  occ::handle<TDataStd_Integer> anInteger = TDataStd_Integer::Set(aLabel, aCustomId, 10);
+  ASSERT_FALSE(anInteger.IsNull());
+  anInteger->Set(11);
+  EXPECT_EQ(anInteger->Get(), 11);
+  EXPECT_THROW(TDataStd_Integer::Set(aLabel, 12), Standard_ImmutableObject);
+  EXPECT_THROW(TDataStd_Integer::Set(anotherLabel, aCustomId, 12), Standard_ImmutableObject);
+  EXPECT_TRUE(aLabel.ForgetAttribute(aCustomId));
+  occ::handle<TDataStd_Integer> aFoundInteger;
+  EXPECT_FALSE(aLabel.FindAttribute(aCustomId, aFoundInteger));
+}
+
+TEST(TDocStd_Transaction_Test, IgnoredAttribute_TransactionsStillRecordChanges)
+{
+  occ::handle<TDocStd_Document> aDocument = NewTransactionDocument();
+  aDocument->SetUndoLimit(10);
+  const TDF_Label aLabel = aDocument->Main();
+  occ::handle<TDataStd_Integer> anInteger = TDataStd_Integer::Set(aLabel, 1);
+  occ::handle<TDataStd_Real> aReal = TDataStd_Real::Set(aLabel, 1.0);
+  ASSERT_FALSE(anInteger.IsNull());
+  ASSERT_FALSE(aReal.IsNull());
+  aDocument->AddIgnoredAttribute(TDataStd_Integer::GetID());
+  aDocument->SetModificationMode(true);
+
+  aDocument->OpenCommand();
+  anInteger->Set(2);
+  aReal->Set(2.0);
+  ASSERT_TRUE(aDocument->CommitCommand());
+  EXPECT_THROW(aReal->Set(3.0), Standard_ImmutableObject);
+
+  ASSERT_TRUE(aDocument->Undo());
+  EXPECT_EQ(anInteger->Get(), 1);
+  EXPECT_DOUBLE_EQ(aReal->Get(), 1.0);
+  ASSERT_TRUE(aDocument->Redo());
+  EXPECT_EQ(anInteger->Get(), 2);
+  EXPECT_DOUBLE_EQ(aReal->Get(), 2.0);
+  anInteger->Set(3);
+  EXPECT_EQ(anInteger->Get(), 3);
+  EXPECT_THROW(aReal->Set(3.0), Standard_ImmutableObject);
 }

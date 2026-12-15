@@ -87,6 +87,36 @@ inline bool TDocStd_Document::ModificationMode() const
 }
 
 //=======================================================================
+// function : AddIgnoredAttribute
+// purpose  : allows modification of the attribute outside transactions
+//=======================================================================
+
+inline void TDocStd_Document::AddIgnoredAttribute(const Standard_GUID& theID)
+{
+  myData->AddIgnoredAttribute(theID);
+}
+
+//=======================================================================
+// function : RemoveIgnoredAttribute
+// purpose  :
+//=======================================================================
+
+inline void TDocStd_Document::RemoveIgnoredAttribute(const Standard_GUID& theID)
+{
+  myData->RemoveIgnoredAttribute(theID);
+}
+
+//=======================================================================
+// function : ClearIgnoredAttributes
+// purpose  :
+//=======================================================================
+
+inline void TDocStd_Document::ClearIgnoredAttributes()
+{
+  myData->ClearIgnoredAttributes();
+}
+
+//=======================================================================
 // function : SetSavedTime
 // purpose  : Say to document what it is not saved. Use value, returned earlier by GetSavedTime().
 //=======================================================================

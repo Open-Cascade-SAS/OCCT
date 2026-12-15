@@ -205,7 +205,7 @@ void TDF_Attribute::Backup()
     occ::handle<TDF_Data> aData = myLabelNode->Data();
 
     // check that modification is allowed
-    if (!aData->IsModificationAllowed())
+    if (!aData->IsModificationAllowed(ID()))
     {
       TCollection_AsciiString aMess;
       aMess = "Attribute \"";
