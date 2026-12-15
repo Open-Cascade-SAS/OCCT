@@ -13,6 +13,7 @@
 
 #include <Quantity_ColorRGBA.hxx>
 #include <Quantity_Color.hxx>
+#include <Standard_OutOfRange.hxx>
 
 #include <gtest/gtest.h>
 #include <cmath>
@@ -77,6 +78,31 @@ TEST_F(Quantity_ColorRGBATest, SetValues)
   EXPECT_TRUE(IsNear(0.2f, aColor.GetRGB().Green()));
   EXPECT_TRUE(IsNear(0.3f, aColor.GetRGB().Blue()));
   EXPECT_TRUE(IsNear(0.4f, aColor.Alpha()));
+}
+
+TEST_F(Quantity_ColorRGBATest, AlphaRangeValidation)
+{
+  const Quantity_Color aRgb(0.25, 0.5, 0.75, Quantity_TOC_RGB);
+  EXPECT_NO_THROW((void)Quantity_ColorRGBA(aRgb, 0.0f));
+  EXPECT_NO_THROW((void)Quantity_ColorRGBA(aRgb, 1.0f));
+  EXPECT_THROW((void)Quantity_ColorRGBA(aRgb, -0.1f), Standard_OutOfRange);
+  EXPECT_THROW((void)Quantity_ColorRGBA(aRgb, 1.1f), Standard_OutOfRange);
+  EXPECT_THROW((void)Quantity_ColorRGBA(NCollection_Vec4<float>(0.1f, 0.2f, 0.3f, -0.1f)),
+               Standard_OutOfRange);
+  EXPECT_THROW((void)Quantity_ColorRGBA(0.1f, 0.2f, 0.3f, 1.1f), Standard_OutOfRange);
+}
+
+TEST_F(Quantity_ColorRGBATest, InvalidAlphaDoesNotChangeValues)
+{
+  Quantity_ColorRGBA aColor(0.1f, 0.2f, 0.3f, 0.4f);
+
+  EXPECT_THROW(aColor.SetAlpha(-0.1f), Standard_OutOfRange);
+  EXPECT_FLOAT_EQ(0.4f, aColor.Alpha());
+  EXPECT_THROW(aColor.SetValues(0.5f, 0.6f, 0.7f, 1.1f), Standard_OutOfRange);
+  EXPECT_FLOAT_EQ(0.1f, aColor.GetRGB().Red());
+  EXPECT_FLOAT_EQ(0.2f, aColor.GetRGB().Green());
+  EXPECT_FLOAT_EQ(0.3f, aColor.GetRGB().Blue());
+  EXPECT_FLOAT_EQ(0.4f, aColor.Alpha());
 }
 
 // Test hex color parsing (tests new HEX_BASE constant)

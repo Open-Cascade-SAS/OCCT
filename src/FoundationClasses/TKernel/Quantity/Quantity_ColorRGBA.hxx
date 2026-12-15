@@ -16,6 +16,7 @@
 
 #include <Quantity_Color.hxx>
 #include <Standard_Assert.hxx>
+#include <Standard_OutOfRange.hxx>
 
 //! The pair of Quantity_Color and Alpha component (1.0 opaque, 0.0 transparent).
 class Quantity_ColorRGBA
@@ -35,29 +36,37 @@ public:
   }
 
   //! Creates the color with specified RGBA values.
+  //! Throws exception if alpha is out of range [0, 1].
   constexpr Quantity_ColorRGBA(const Quantity_Color& theRgb, float theAlpha)
       : myRgb(theRgb),
         myAlpha(theAlpha)
   {
+    validateAlphaRange(theAlpha);
   }
 
   //! Creates the color from RGBA vector.
+  //! Throws exception if RGB or alpha values are out of range [0, 1].
   explicit Quantity_ColorRGBA(const NCollection_Vec4<float>& theRgba)
       : myRgb(theRgba.rgb()),
         myAlpha(theRgba.a())
   {
+    validateAlphaRange(theRgba.a());
   }
 
   //! Creates the color from RGBA values.
+  //! Throws exception if RGB or alpha values are out of range [0, 1].
   Quantity_ColorRGBA(float theRed, float theGreen, float theBlue, float theAlpha)
       : myRgb(theRed, theGreen, theBlue, Quantity_TOC_RGB),
         myAlpha(theAlpha)
   {
+    validateAlphaRange(theAlpha);
   }
 
   //! Assign new values to the color.
-  void SetValues(float theRed, float theGreen, float theBlue, float theAlpha) noexcept
+  //! Throws exception if RGB or alpha values are out of range [0, 1].
+  void SetValues(float theRed, float theGreen, float theBlue, float theAlpha)
   {
+    validateAlphaRange(theAlpha);
     myRgb.SetValues(theRed, theGreen, theBlue, Quantity_TOC_RGB);
     myAlpha = theAlpha;
   }
@@ -75,7 +84,12 @@ public:
   constexpr float Alpha() const noexcept { return myAlpha; }
 
   //! Assign the alpha value.
-  constexpr void SetAlpha(const float theAlpha) noexcept { myAlpha = theAlpha; }
+  //! Throws exception if the alpha is out of range [0, 1].
+  constexpr void SetAlpha(const float theAlpha)
+  {
+    validateAlphaRange(theAlpha);
+    myAlpha = theAlpha;
+  }
 
   //! Return the color as vector of 4 float elements.
   operator const NCollection_Vec4<float>&() const noexcept
@@ -182,6 +196,14 @@ public:
   Standard_EXPORT bool InitFromJson(const Standard_SStream& theSStream, int& theStreamPos);
 
 private:
+  static constexpr void validateAlphaRange(const float theAlpha)
+  {
+    if (theAlpha < 0.0f || theAlpha > 1.0f)
+    {
+      throw Standard_OutOfRange("Alpha out");
+    }
+  }
+
   static void myTestSize3() { Standard_STATIC_ASSERT(sizeof(float) * 3 == sizeof(Quantity_Color)); }
 
   static void myTestSize4()
