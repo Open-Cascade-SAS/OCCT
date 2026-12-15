@@ -12,6 +12,7 @@
 // commercial license or contractual agreement.
 
 #include <BRep_Builder.hxx>
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -44,6 +45,7 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <gp_Ax1.hxx>
 #include <Geom_Surface.hxx>
+#include <GeomAbs_CurveType.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GC_MakeSegment.hxx>
@@ -1186,4 +1188,58 @@ TEST(BRepFilletAPI_MakeFilletTest, DisjointStripesWithDifferentSurfDataCounts)
   ASSERT_TRUE(aFillet.IsDone());
   EXPECT_TRUE(BRepCheck_Analyzer(aFillet.Shape()).IsValid());
   EXPECT_NEAR(aVolume(aFillet.Shape()), aVolume(aPrism) - aRemoved, 1.e-3);
+}
+
+//=================================================================================================
+
+// A fillet whose radius equals the height of a boss consumes the boss wall. The fillet edge
+// then coincides with the boss base edge, which lies in the REVERSED inner wire of the plate top
+// face. The rebuilt wire must keep the edge orientation, otherwise the plate area includes the
+// hole and the result is invalid.
+TEST(BRepFilletAPI_MakeFilletTest, ConsumedBossWallOnReversedInnerWire)
+{
+  constexpr double   aRadius = 20.0;
+  constexpr double   aHeight = 15.0;
+  const TopoDS_Shape aPlate  = BRepPrimAPI_MakeBox(100.0, 100.0, 10.0).Shape();
+  const TopoDS_Shape aBoss =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(50.0, 50.0, 10.0), gp_Dir(0.0, 0.0, 1.0)),
+                             aRadius,
+                             aHeight)
+      .Shape();
+  BRepAlgoAPI_Fuse aFuse(aPlate, aBoss);
+  ASSERT_TRUE(aFuse.IsDone());
+  // The mirrored copy has the REVERSED inner wire of the plate face that triggers the defect.
+  gp_Trsf aMirror;
+  aMirror.SetMirror(gp_Ax2(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const TopoDS_Shape aFused = BRepBuilderAPI_Transform(aFuse.Shape(), aMirror, true).Shape();
+
+  TopoDS_Edge aTopCircle;
+  for (TopExp_Explorer anExp(aFused, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const BRepAdaptor_Curve aCurve(TopoDS::Edge(anExp.Current()));
+    if (aCurve.GetType() == GeomAbs_Circle && std::abs(aCurve.Circle().Radius() - aRadius) < 1.e-7
+        && std::abs(aCurve.Circle().Location().Z() + (10.0 + aHeight)) < 1.e-7)
+    {
+      aTopCircle = TopoDS::Edge(anExp.Current());
+      break;
+    }
+  }
+  ASSERT_FALSE(aTopCircle.IsNull());
+
+  BRepFilletAPI_MakeFillet aFillet(aFused);
+  aFillet.Add(aHeight, aTopCircle);
+  aFillet.Build();
+  ASSERT_TRUE(aFillet.IsDone());
+  EXPECT_TRUE(BRepCheck_Analyzer(aFillet.Shape()).IsValid());
+
+  // Expected area change: torus patch (Pappus) minus the consumed wall and the top annulus.
+  const double aInner     = aRadius - aHeight;
+  const double aTorusArea = M_PI * aHeight * (M_PI * aInner + 2.0 * aHeight);
+  const double aWallArea  = 2.0 * M_PI * aRadius * aHeight;
+  const double anAnnulus  = M_PI * (aRadius * aRadius - aInner * aInner);
+  GProp_GProps aInputProps, aResultProps;
+  BRepGProp::SurfaceProperties(aFused, aInputProps);
+  BRepGProp::SurfaceProperties(aFillet.Shape(), aResultProps);
+  const double anExpected = aInputProps.Mass() + aTorusArea - aWallArea - anAnnulus;
+  EXPECT_NEAR(aResultProps.Mass(), anExpected, anExpected * 1.e-6);
 }
