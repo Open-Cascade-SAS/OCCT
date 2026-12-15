@@ -1285,12 +1285,9 @@ void BRepFeat_RibSlot::PtOnEdgeVertex(const bool          RevolRib,
     {
       continue;
     }
-    if (!RevolRib)
+    if (BRep_Tool::Degenerated(e))
     {
-      if (BRep_Tool::Degenerated(e))
-      {
-        continue;
-      }
+      continue;
     }
     double                  fff, lll;
     occ::handle<Geom_Curve> ccc = BRep_Tool::Curve(e, fff, lll);

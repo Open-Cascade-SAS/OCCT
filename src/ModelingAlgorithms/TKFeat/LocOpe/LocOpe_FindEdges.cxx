@@ -59,7 +59,11 @@ void LocOpe_FindEdges::Set(const TopoDS_Shape& FFrom, const TopoDS_Shape& FTo)
   for (expf.Init(myFFrom, TopAbs_EDGE); expf.More(); expf.Next())
   {
     const TopoDS_Edge& edgf = TopoDS::Edge(expf.Current());
-    Cf                      = BRep_Tool::Curve(edgf, Loc, ff, lf);
+    if (BRep_Tool::Degenerated(edgf))
+    {
+      continue;
+    }
+    Cf = BRep_Tool::Curve(edgf, Loc, ff, lf);
     if (!Loc.IsIdentity())
     {
       occ::handle<Geom_Geometry> GGf = Cf->Transformed(Loc.Transformation());
@@ -80,7 +84,11 @@ void LocOpe_FindEdges::Set(const TopoDS_Shape& FFrom, const TopoDS_Shape& FTo)
     for (expt.Init(myFTo, TopAbs_EDGE); expt.More(); expt.Next())
     {
       const TopoDS_Edge& edgt = TopoDS::Edge(expt.Current());
-      Ct                      = BRep_Tool::Curve(edgt, Loc, ft, lt);
+      if (BRep_Tool::Degenerated(edgt))
+      {
+        continue;
+      }
+      Ct = BRep_Tool::Curve(edgt, Loc, ft, lt);
       if (!Loc.IsIdentity())
       {
         occ::handle<Geom_Geometry> GGt = Ct->Transformed(Loc.Transformation());

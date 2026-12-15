@@ -4,4 +4,6 @@ set(OCCT_TKFeat_GTests_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 set(OCCT_TKFeat_GTests_FILES
   BRepFeat_MakeDPrism_Test.cxx
   BRepFeat_MakePrism_Test.cxx
+  BRepFeat_MakeRevolutionForm_Test.cxx
+  LocOpe_FindEdges_Test.cxx
 )
