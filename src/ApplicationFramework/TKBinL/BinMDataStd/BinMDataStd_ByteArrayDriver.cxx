@@ -61,7 +61,7 @@ bool BinMDataStd_ByteArrayDriver::Paste(const BinObjMgt_Persistent&       theSou
   {
     return false;
   }
-  if (aLastInd < aFirstInd)
+  if (aLastInd < aFirstInd || !theSource.HasItems(aLastInd - aFirstInd + 1, 1))
   {
     return false;
   }
