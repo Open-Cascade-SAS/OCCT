@@ -1222,3 +1222,19 @@ TEST(BRepFilletAPI_MakeFilletTest, DisjointStripesWithDifferentSurfDataCounts)
   EXPECT_TRUE(BRepCheck_Analyzer(aFillet.Shape()).IsValid());
   EXPECT_NEAR(aVolume(aFillet.Shape()), aVolume(aPrism) - aRemoved, 1.e-3);
 }
+
+TEST(BRepFilletAPI_MakeFilletTest, Build_SecondRunOnAllBoxEdges_DoesNotCrash)
+{
+  const TopoDS_Shape       aBox = BRepPrimAPI_MakeBox(20.0, 20.0, 20.0).Shape();
+  BRepFilletAPI_MakeFillet aFilletMaker(aBox);
+  for (TopExp_Explorer anExp(aBox, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    aFilletMaker.Add(2.0, TopoDS::Edge(anExp.Current()));
+  }
+  aFilletMaker.Build();
+  ASSERT_TRUE(aFilletMaker.IsDone());
+
+  // No Reset() between the two runs.
+  ASSERT_NO_THROW(aFilletMaker.Build());
+  EXPECT_TRUE(aFilletMaker.IsDone());
+}

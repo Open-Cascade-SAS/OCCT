@@ -171,6 +171,9 @@ void ChFi3d_Builder::ExtentAnalyse()
 void ChFi3d_Builder::Compute()
 {
 
+  // Reset() removes the stripes without a spine that a previous run leaves in the list,
+  // and UpdateTolesp() reads the spine of every stripe.
+  Reset();
   UpdateTolesp();
 
   if (myListStripe.IsEmpty())
@@ -178,7 +181,6 @@ void ChFi3d_Builder::Compute()
     throw Standard_Failure("There are no suitable edges for chamfer or fillet");
   }
 
-  Reset();
   myDS                             = new TopOpeBRepDS_HDataStructure();
   TopOpeBRepDS_DataStructure& DStr = myDS->ChangeDS();
   done                             = true;
