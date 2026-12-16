@@ -31,6 +31,7 @@ set(OCCT_TKernel_GTests_FILES
   NCollection_OrderedDataMap_Test.cxx
   NCollection_OrderedMap_Test.cxx
   NCollection_PackedMap_Test.cxx
+  NCollection_PackedMapAlgo_Test.cxx
   NCollection_PagedContainers_Test.cxx
   NCollection_Sequence_Test.cxx
   NCollection_SparseArray_Test.cxx
