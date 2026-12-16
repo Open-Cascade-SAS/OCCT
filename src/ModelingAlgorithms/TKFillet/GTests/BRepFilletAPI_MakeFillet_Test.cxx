@@ -472,6 +472,25 @@ TEST(BRepFilletAPI_MakeFilletTest, FilletAllEdges)
   EXPECT_TRUE(anAnalyzer.IsValid());
 }
 
+TEST(BRepFilletAPI_MakeFilletTest, Build_AfterReset_GivesSameShapeAgain)
+{
+  const TopoDS_Shape       aBox = BRepPrimAPI_MakeBox(20.0, 20.0, 20.0).Shape();
+  BRepFilletAPI_MakeFillet aMaker(aBox);
+  const TopExp_Explorer    anExp(aBox, TopAbs_EDGE);
+  aMaker.Add(2.0, TopoDS::Edge(anExp.Current()));
+  aMaker.Build();
+  ASSERT_TRUE(aMaker.IsDone());
+
+  aMaker.Reset();
+  aMaker.Build();
+  ASSERT_TRUE(aMaker.IsDone());
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aFaces;
+  TopExp::MapShapes(aMaker.Shape(), TopAbs_FACE, aFaces);
+  EXPECT_EQ(aFaces.Extent(), 7);
+  EXPECT_TRUE(BRepCheck_Analyzer(aMaker.Shape()).IsValid());
+}
+
 TEST(BRepFilletAPI_MakeFilletTest, FilletMoreFaces)
 {
   BRepPrimAPI_MakeBox aBoxMaker(20.0, 20.0, 20.0);

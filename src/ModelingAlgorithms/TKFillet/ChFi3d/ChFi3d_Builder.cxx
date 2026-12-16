@@ -184,6 +184,9 @@ void ChFi3d_Builder::Compute()
   done                             = true;
   hasresult                        = false;
 
+  // The builder keeps the split state of the shapes of a run, so each run needs a new one.
+  myCoup = new TopOpeBRepBuild_HBuilder(myCoup->BuildTool());
+
   // filling of myVDatatMap
   NCollection_List<occ::handle<ChFiDS_Stripe>>::Iterator itel;
 
