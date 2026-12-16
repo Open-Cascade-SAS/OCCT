@@ -576,3 +576,19 @@ TEST(BRepFilletAPI_MakeChamferTest, PenetrationChamferOnClosedSplineEdge)
     }
   }
 }
+
+TEST(BRepFilletAPI_MakeChamferTest, Build_SecondRunOnAllBoxEdges_DoesNotCrash)
+{
+  const TopoDS_Shape        aBox = BRepPrimAPI_MakeBox(20.0, 20.0, 20.0).Shape();
+  BRepFilletAPI_MakeChamfer aChamferMaker(aBox);
+  for (TopExp_Explorer anExp(aBox, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    aChamferMaker.Add(2.0, TopoDS::Edge(anExp.Current()));
+  }
+  aChamferMaker.Build();
+  ASSERT_TRUE(aChamferMaker.IsDone());
+
+  // No Reset() between the two runs.
+  ASSERT_NO_THROW(aChamferMaker.Build());
+  EXPECT_TRUE(aChamferMaker.IsDone());
+}
