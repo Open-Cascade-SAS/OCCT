@@ -1,0 +1,24 @@
+puts "========"
+puts "GitHub Issue #1431: chfi2d crashes when the same pair of edges is given twice"
+puts "========"
+puts ""
+
+pload MODELING
+
+puts "REQUIRED ALL: chfi2d : operation failed on e12"
+
+vertex v1 0 0 0
+vertex v2 1 1 0
+vertex v3 1 0 0
+vertex v4 0 1 0
+edge e12 v1 v2
+edge e23 v2 v3
+edge e34 v3 v4
+edge e41 v4 v1
+wire w e12 e23 e34 e41
+plane pln 0 0 0  0 0 1
+mkface f pln w
+
+# the same edges twice: an error is expected, not a crash
+catch { chfi2d result f e12 e23 CDD 1 1 e12 e23 CDD 1 1 } output
+puts $output
