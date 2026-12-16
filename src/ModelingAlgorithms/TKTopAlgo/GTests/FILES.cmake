@@ -22,6 +22,7 @@ set(OCCT_TKTopAlgo_GTests_FILES
   BRepGProp_Test.cxx
   BRepLib_MakeWire_Test.cxx
   BRepLib_PointCloudShape_Test.cxx
+  BRepLib_Test.cxx
   BRepOffsetAPI_ThruSections_Test.cxx
   BRepTopAdaptor_FClass2d_Test.cxx
   MAT2d_Circuit_Test.cxx
