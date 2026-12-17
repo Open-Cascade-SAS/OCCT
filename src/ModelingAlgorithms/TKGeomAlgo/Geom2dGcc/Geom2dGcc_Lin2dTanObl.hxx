@@ -143,7 +143,6 @@ private:
                            const Geom2dAdaptor_Curve&       theC1);
 
   bool                                WellDone;
-  bool                                Paral2;
   int                                 NbrSol;
   NCollection_Array1<gp_Lin2d>        linsol;
   NCollection_Array1<GccEnt_Position> qualifier1;

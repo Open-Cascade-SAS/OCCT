@@ -80,7 +80,6 @@ private:
   //! Interpolates in a C1 periodic fashion.
   Standard_EXPORT void PerformPeriodic();
 
-  double                                   myTolerance;
   occ::handle<NCollection_HArray1<double>> myPoints;
   bool                                     myIsDone;
   occ::handle<Law_BSpline>                 myCurve;

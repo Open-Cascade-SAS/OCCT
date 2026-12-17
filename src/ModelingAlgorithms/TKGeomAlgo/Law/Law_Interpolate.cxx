@@ -99,7 +99,7 @@ static void BuildPeriodicTangent(const NCollection_Array1<double>& PointsArray,
     // de fermeture et le deuxieme point.
     int    degree      = 2;
     double period      = (ParametersArray.Value(ParametersArray.Upper())
-                     - ParametersArray.Value(ParametersArray.Lower()));
+                          - ParametersArray.Value(ParametersArray.Lower()));
     point_array[0]     = PointsArray.Value(PointsArray.Upper());
     point_array[1]     = PointsArray.Value(PointsArray.Lower());
     point_array[2]     = PointsArray.Value(PointsArray.Lower() + 1);
@@ -171,9 +171,8 @@ static void BuildTangents(const NCollection_Array1<double>& PointsArray,
 
 Law_Interpolate::Law_Interpolate(const occ::handle<NCollection_HArray1<double>>& PointsPtr,
                                  const bool                                      PeriodicFlag,
-                                 const double                                    Tolerance)
-    : myTolerance(Tolerance),
-      myPoints(PointsPtr),
+                                 const double)
+    : myPoints(PointsPtr),
       myIsDone(false),
       myPeriodic(PeriodicFlag),
       myTangentRequest(false)
@@ -192,9 +191,8 @@ Law_Interpolate::Law_Interpolate(const occ::handle<NCollection_HArray1<double>>&
 Law_Interpolate::Law_Interpolate(const occ::handle<NCollection_HArray1<double>>& PointsPtr,
                                  const occ::handle<NCollection_HArray1<double>>& ParametersPtr,
                                  const bool                                      PeriodicFlag,
-                                 const double                                    Tolerance)
-    : myTolerance(Tolerance),
-      myPoints(PointsPtr),
+                                 const double)
+    : myPoints(PointsPtr),
       myIsDone(false),
       myParameters(ParametersPtr),
       myPeriodic(PeriodicFlag),

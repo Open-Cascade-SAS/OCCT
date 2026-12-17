@@ -41,8 +41,7 @@ Geom2dGcc_Lin2dTanObl::Geom2dGcc_Lin2dTanObl(const Geom2dGcc_QualifiedCurve& Qua
                                              const gp_Lin2d&                 TheLine,
                                              const double                    TolAng,
                                              const double                    Angle)
-    : Paral2(false),
-      linsol(1, 2),
+    : linsol(1, 2),
       qualifier1(1, 2),
       pnttg1sol(1, 2),
       pntint2sol(1, 2),
@@ -114,8 +113,7 @@ Geom2dGcc_Lin2dTanObl::Geom2dGcc_Lin2dTanObl(const Geom2dGcc_QualifiedCurve& Qua
                                              const double                    TolAng,
                                              const double                    Param1,
                                              const double                    Angle)
-    : Paral2(false),
-      linsol(1, 2),
+    : linsol(1, 2),
       qualifier1(1, 2),
       pnttg1sol(1, 2),
       pntint2sol(1, 2),
