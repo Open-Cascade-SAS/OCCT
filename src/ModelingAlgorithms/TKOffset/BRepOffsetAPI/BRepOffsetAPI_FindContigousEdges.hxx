@@ -85,9 +85,6 @@ public:
   //! further shapes subsequently and then to repeat the call to Perform.
   Standard_EXPORT void Perform();
 
-  //! Gives the number of edges (free edges + contiguous edges + multiple edge)
-  Standard_EXPORT int NbEdges() const;
-
   //! Returns the number of contiguous edges found by the
   //! function Perform on the shapes added to this algorithm.
   Standard_EXPORT int NbContigousEdges() const;

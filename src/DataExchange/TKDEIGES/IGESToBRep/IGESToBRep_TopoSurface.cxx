@@ -1525,11 +1525,6 @@ TopoDS_Shape IGESToBRep_TopoSurface::TransferPlane(const occ::handle<IGESGeom_Pl
   return res;
 }
 
-//=======================================================================
-// function : TransferPlaneSurface
-// purpose  : this function transferred into IGESToBRep_BasicSurface
-//=======================================================================
-
 //=================================================================================================
 
 TopoDS_Shape IGESToBRep_TopoSurface::TransferPerforate(

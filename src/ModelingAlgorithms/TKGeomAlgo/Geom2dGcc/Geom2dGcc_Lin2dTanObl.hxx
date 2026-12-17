@@ -136,12 +136,6 @@ public:
                                      double&   ParArg,
                                      gp_Pnt2d& PntSol) const;
 
-  //! Returns true if the line and the solution are parallel. This
-  //! is the case when the angle given at the time of
-  //! construction is equal to 0 or Pi.
-  //! Exceptions StdFail_NotDone if the construction fails.
-  Standard_EXPORT bool IsParallel2() const;
-
 private:
   Standard_EXPORT bool Add(const int                        theIndex,
                            const Geom2dGcc_Lin2dTanOblIter& theLin,

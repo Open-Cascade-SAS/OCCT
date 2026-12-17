@@ -152,13 +152,7 @@ static DWORD WINAPI WNTthread_func(LPVOID data)
 }
 #endif
 
-bool OSD_Thread::Run(void* const data,
-#ifdef _WIN32
-                     const int WNTStackSize
-#else
-                     const int
-#endif
-)
+bool OSD_Thread::Run(void* const data, const int WNTStackSize)
 {
   if (!myFunc)
   {
@@ -191,6 +185,7 @@ bool OSD_Thread::Run(void* const data,
   }
 
 #else
+  (void)WNTStackSize; // suppress unused parameter warning on Unix/Linux
 
   if (pthread_create(&myThread, nullptr, myFunc, data) != 0)
   {

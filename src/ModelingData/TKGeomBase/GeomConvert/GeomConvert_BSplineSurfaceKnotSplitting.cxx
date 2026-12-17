@@ -29,18 +29,13 @@
 #include <GeomConvert_BSplineSurfaceKnotSplitting.hxx>
 #include <Standard_RangeError.hxx>
 
-typedef NCollection_Array1<int>  Array1OfInteger;
-typedef NCollection_HArray1<int> HArray1OfInteger;
+//==================================================================================================
 
 GeomConvert_BSplineSurfaceKnotSplitting::GeomConvert_BSplineSurfaceKnotSplitting(
-
   const occ::handle<Geom_BSplineSurface>& BasisSurface,
   const int                               UContinuityRange,
-  const int                               VContinuityRange
-
-)
+  const int                               VContinuityRange)
 {
-
   if (UContinuityRange < 0 || VContinuityRange < 0)
   {
     throw Standard_RangeError();
@@ -56,26 +51,26 @@ GeomConvert_BSplineSurfaceKnotSplitting::GeomConvert_BSplineSurfaceKnotSplitting
 
   if (UContinuityRange == 0)
   {
-    usplitIndexes = new HArray1OfInteger(1, 2);
+    usplitIndexes = new NCollection_HArray1<int>(1, 2);
     usplitIndexes->SetValue(1, FirstUIndex);
     usplitIndexes->SetValue(2, LastUIndex);
   }
   else
   {
-    const Array1OfInteger& UMults = BasisSurface->UMultiplicities();
-    int                    Mmax   = BSplCLib::MaxKnotMult(UMults, FirstUIndex, LastUIndex);
+    const NCollection_Array1<int>& UMults = BasisSurface->UMultiplicities();
+    int                            Mmax   = BSplCLib::MaxKnotMult(UMults, FirstUIndex, LastUIndex);
     if (UDegree - Mmax >= UContinuityRange)
     {
-      usplitIndexes = new HArray1OfInteger(1, 2);
+      usplitIndexes = new NCollection_HArray1<int>(1, 2);
       usplitIndexes->SetValue(1, FirstUIndex);
       usplitIndexes->SetValue(2, LastUIndex);
     }
     else
     {
-      Array1OfInteger USplit(1, LastUIndex - FirstUIndex + 1);
-      int             NbUSplit = 1;
-      int             UIndex   = FirstUIndex;
-      USplit(NbUSplit)         = UIndex;
+      NCollection_Array1<int> USplit(1, LastUIndex - FirstUIndex + 1);
+      int                     NbUSplit = 1;
+      int                     UIndex   = FirstUIndex;
+      USplit(NbUSplit)                 = UIndex;
       UIndex++;
       NbUSplit++;
       while (UIndex < LastUIndex)
@@ -88,7 +83,7 @@ GeomConvert_BSplineSurfaceKnotSplitting::GeomConvert_BSplineSurfaceKnotSplitting
         UIndex++;
       }
       USplit(NbUSplit) = UIndex;
-      usplitIndexes    = new HArray1OfInteger(1, NbUSplit);
+      usplitIndexes    = new NCollection_HArray1<int>(1, NbUSplit);
       for (i = 1; i <= NbUSplit; i++)
       {
         usplitIndexes->SetValue(i, USplit(i));
@@ -98,26 +93,26 @@ GeomConvert_BSplineSurfaceKnotSplitting::GeomConvert_BSplineSurfaceKnotSplitting
 
   if (VContinuityRange == 0)
   {
-    vsplitIndexes = new HArray1OfInteger(1, 2);
+    vsplitIndexes = new NCollection_HArray1<int>(1, 2);
     vsplitIndexes->SetValue(1, FirstVIndex);
     vsplitIndexes->SetValue(2, LastVIndex);
   }
   else
   {
-    const Array1OfInteger& VMults = BasisSurface->VMultiplicities();
-    int                    Mmax   = BSplCLib::MaxKnotMult(VMults, FirstVIndex, LastVIndex);
+    const NCollection_Array1<int>& VMults = BasisSurface->VMultiplicities();
+    int                            Mmax   = BSplCLib::MaxKnotMult(VMults, FirstVIndex, LastVIndex);
     if (VDegree - Mmax >= VContinuityRange)
     {
-      usplitIndexes = new HArray1OfInteger(1, 2);
+      usplitIndexes = new NCollection_HArray1<int>(1, 2);
       usplitIndexes->SetValue(1, FirstVIndex);
       usplitIndexes->SetValue(2, LastVIndex);
     }
     else
     {
-      Array1OfInteger VSplit(1, LastVIndex - FirstVIndex + 1);
-      int             NbVSplit = 1;
-      int             VIndex   = FirstVIndex;
-      VSplit(NbVSplit)         = VIndex;
+      NCollection_Array1<int> VSplit(1, LastVIndex - FirstVIndex + 1);
+      int                     NbVSplit = 1;
+      int                     VIndex   = FirstVIndex;
+      VSplit(NbVSplit)                 = VIndex;
       VIndex++;
       NbVSplit++;
       while (VIndex < LastVIndex)
@@ -130,7 +125,7 @@ GeomConvert_BSplineSurfaceKnotSplitting::GeomConvert_BSplineSurfaceKnotSplitting
         VIndex++;
       }
       VSplit(NbVSplit) = VIndex;
-      vsplitIndexes    = new HArray1OfInteger(1, NbVSplit);
+      vsplitIndexes    = new NCollection_HArray1<int>(1, NbVSplit);
       for (i = 1; i <= NbVSplit; i++)
       {
         vsplitIndexes->SetValue(i, VSplit(i));
@@ -139,51 +134,46 @@ GeomConvert_BSplineSurfaceKnotSplitting::GeomConvert_BSplineSurfaceKnotSplitting
   }
 }
 
+//==================================================================================================
+
 int GeomConvert_BSplineSurfaceKnotSplitting::NbUSplits() const
 {
   return usplitIndexes->Length();
 }
+
+//==================================================================================================
 
 int GeomConvert_BSplineSurfaceKnotSplitting::NbVSplits() const
 {
   return vsplitIndexes->Length();
 }
 
-int GeomConvert_BSplineSurfaceKnotSplitting::USplitValue(
+//==================================================================================================
 
-  const int UIndex
-
-) const
+int GeomConvert_BSplineSurfaceKnotSplitting::USplitValue(const int UIndex) const
 {
-
   Standard_RangeError_Raise_if(UIndex < 1 || UIndex > usplitIndexes->Length(), " ");
   return usplitIndexes->Value(UIndex);
 }
 
-int GeomConvert_BSplineSurfaceKnotSplitting::VSplitValue(
+//==================================================================================================
 
-  const int VIndex
-
-) const
+int GeomConvert_BSplineSurfaceKnotSplitting::VSplitValue(const int VIndex) const
 {
-
   Standard_RangeError_Raise_if(VIndex < 1 || VIndex > vsplitIndexes->Length(), " ");
   return vsplitIndexes->Value(VIndex);
 }
 
-void GeomConvert_BSplineSurfaceKnotSplitting::Splitting(
+//==================================================================================================
 
-  Array1OfInteger& USplit,
-  Array1OfInteger& VSplit
-
-) const
+void GeomConvert_BSplineSurfaceKnotSplitting::Splitting(NCollection_Array1<int>& USplit,
+                                                        NCollection_Array1<int>& VSplit) const
 {
-  int i;
-  for (i = 1; i <= usplitIndexes->Length(); i++)
+  for (int i = 1; i <= usplitIndexes->Length(); i++)
   {
     USplit(i) = usplitIndexes->Value(i);
   }
-  for (i = 1; i <= vsplitIndexes->Length(); i++)
+  for (int i = 1; i <= vsplitIndexes->Length(); i++)
   {
     VSplit(i) = vsplitIndexes->Value(i);
   }

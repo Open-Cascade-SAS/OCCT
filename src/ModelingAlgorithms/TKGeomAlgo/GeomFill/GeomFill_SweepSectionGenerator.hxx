@@ -57,13 +57,6 @@ public:
 
   //! Create a pipe with a constant radius with 2
   //! guide-line.
-  Standard_EXPORT GeomFill_SweepSectionGenerator(const occ::handle<Geom_Curve>& Path,
-                                                 const occ::handle<Geom_Curve>& Curve1,
-                                                 const occ::handle<Geom_Curve>& Curve2,
-                                                 const double                   Radius);
-
-  //! Create a pipe with a constant radius with 2
-  //! guide-line.
   Standard_EXPORT GeomFill_SweepSectionGenerator(const occ::handle<Adaptor3d_Curve>& Path,
                                                  const occ::handle<Adaptor3d_Curve>& Curve1,
                                                  const occ::handle<Adaptor3d_Curve>& Curve2,
@@ -77,11 +70,6 @@ public:
   Standard_EXPORT void Init(const occ::handle<Geom_Curve>& Path,
                             const occ::handle<Geom_Curve>& FirstSect,
                             const occ::handle<Geom_Curve>& LastSect);
-
-  Standard_EXPORT void Init(const occ::handle<Geom_Curve>& Path,
-                            const occ::handle<Geom_Curve>& Curve1,
-                            const occ::handle<Geom_Curve>& Curve2,
-                            const double                   Radius);
 
   Standard_EXPORT void Init(const occ::handle<Adaptor3d_Curve>& Path,
                             const occ::handle<Adaptor3d_Curve>& Curve1,

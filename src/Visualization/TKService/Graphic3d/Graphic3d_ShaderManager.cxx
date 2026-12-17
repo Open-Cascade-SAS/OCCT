@@ -656,7 +656,7 @@ occ::handle<Graphic3d_ShaderProgram> Graphic3d_ShaderManager::getStdProgramOitCo
 //=================================================================================================
 
 occ::handle<Graphic3d_ShaderProgram> Graphic3d_ShaderManager::getStdProgramOitDepthPeelingBlend(
-  bool theMsaa) const
+  const bool theMsaa) const
 {
   occ::handle<Graphic3d_ShaderProgram> aProgramSrc = new Graphic3d_ShaderProgram();
   TCollection_AsciiString              aSrcVert, aSrcFrag;
@@ -691,7 +691,7 @@ occ::handle<Graphic3d_ShaderProgram> Graphic3d_ShaderManager::getStdProgramOitDe
 //=================================================================================================
 
 occ::handle<Graphic3d_ShaderProgram> Graphic3d_ShaderManager::getStdProgramOitDepthPeelingFlush(
-  bool theMsaa) const
+  const bool theMsaa) const
 {
   occ::handle<Graphic3d_ShaderProgram> aProgramSrc = new Graphic3d_ShaderProgram();
   TCollection_AsciiString              aSrcVert, aSrcFrag;
@@ -1208,7 +1208,7 @@ TCollection_AsciiString Graphic3d_ShaderManager::stdComputeLighting(
     {
       theNbLights        = roundUpMaxLightSources(theNbLights);
       bool isFirstInLoop = true;
-      aLightsLoop        = aLightsLoop
+      aLightsLoop = aLightsLoop
                     + EOL "    for (int anIndex = 0; anIndex < occLightSourcesCount; ++anIndex)" EOL
                           "    {" EOL "      int aType = occLight_Type (anIndex);";
       if (theLights->NbEnabledLightsOfType(Graphic3d_TypeOfLightSource_Directional) > 0)
@@ -1742,11 +1742,11 @@ occ::handle<Graphic3d_ShaderProgram> Graphic3d_ShaderManager::getStdProgramPhong
 
   int                           aNbLights = 0;
   const TCollection_AsciiString aLights   = stdComputeLighting(aNbLights,
-                                                             theLights,
-                                                             !aSrcFragGetVertColor.IsEmpty(),
-                                                             theIsPBR,
-                                                             toUseTexColor,
-                                                             theNbShadowMaps);
+                                                               theLights,
+                                                               !aSrcFragGetVertColor.IsEmpty(),
+                                                               theIsPBR,
+                                                               toUseTexColor,
+                                                               theNbShadowMaps);
   aSrcFrag += TCollection_AsciiString() + EOL + aSrcFragGetVertColor + EOL "vec3  Normal;" + aLights
               + aSrcFragGetColor
               + EOL EOL "void main()" EOL "{" EOL "  if (occFragEarlyReturn()) { return; }"

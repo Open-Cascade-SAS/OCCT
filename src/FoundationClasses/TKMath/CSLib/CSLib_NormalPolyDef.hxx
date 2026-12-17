@@ -45,7 +45,7 @@ public:
   //!
   //! @param[in] theK0 Polynomial degree (must be >= 0)
   //! @param[in] theLi Array of coefficients with indices 0 to theK0
-  Standard_EXPORT CSLib_NormalPolyDef(int theK0, const NCollection_Array1<double>& theLi);
+  Standard_EXPORT CSLib_NormalPolyDef(const int theK0, const NCollection_Array1<double>& theLi);
 
   //! Computes the value of the function for the given variable.
   //!

@@ -103,16 +103,6 @@ public:
   //! basis shape Sbase. Reconstructs the feature topologically.
   Standard_EXPORT void Perform();
 
-  //! Limits construction of the linear form feature by using
-  //! one of the following three semantics:
-  //! -   from a limiting plane
-  //! -   to a limiting plane
-  //! -   from one limiting plane to another.
-  //! The setting is provided by a flag, flag, which can be set
-  //! to from and/or until. The third semantic possibility above
-  //! is selected by showing both from and until at the same time.
-  Standard_EXPORT void TransformShapeFU(const int flag);
-
   Standard_EXPORT bool Propagate(NCollection_List<TopoDS_Shape>& L,
                                  const TopoDS_Face&              F,
                                  const gp_Pnt&                   FPoint,

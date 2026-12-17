@@ -242,11 +242,7 @@ void Intf_SectionPoint::Merge(Intf_SectionPoint& Other)
 
 //=================================================================================================
 
-void Intf_SectionPoint::Dump(const int
-#if DEBUG_INTFSECTIONPOINT
-                               Indent
-#endif
-) const
+void Intf_SectionPoint::Dump(const int Indent) const
 {
 #if DEBUG_INTFSECTIONPOINT
   for (int id = 0; id < Indent; id++)
@@ -261,5 +257,7 @@ void Intf_SectionPoint::Dump(const int
 
   std::cout << "  Lieu(" << myPnt.X() << "," << myPnt.Y() << "," << myPnt.Z() << ")  Incidence("
             << Incide << ")" << std::endl;
+#else
+  (void)Indent;
 #endif
 }

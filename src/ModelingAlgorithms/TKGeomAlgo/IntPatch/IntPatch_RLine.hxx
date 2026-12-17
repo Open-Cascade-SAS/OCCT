@@ -84,10 +84,6 @@ public:
 
   Standard_EXPORT void SetArcOnS2(const occ::handle<Adaptor2d_Curve2d>& A);
 
-  Standard_EXPORT void SetParamOnS1(const double p1, const double p2);
-
-  Standard_EXPORT void SetParamOnS2(double& p1, double& p2);
-
   //! Returns the concerned arc.
   const occ::handle<Adaptor2d_Curve2d>& ArcOnS1() const;
 

@@ -418,7 +418,7 @@ void* Standard::AllocateOptimal(const size_t theSize)
 
 //=================================================================================================
 
-void Standard::Free(void* theStorage)
+void Standard::Free(void* const theStorage)
 {
 #ifdef OCCT_MMGT_OPT_FLEXIBLE
   Standard_MMgrFactory::GetMMgr()->Free(theStorage);
@@ -433,7 +433,7 @@ void Standard::Free(void* theStorage)
 
 //=================================================================================================
 
-void* Standard::Reallocate(void* theStorage, const size_t theSize)
+void* Standard::Reallocate(void* const theStorage, const size_t theSize)
 {
   // Note that it is not possible to ensure that additional memory
   // allocated by realloc will be cleared (so as to satisfy myClear mode);
@@ -500,7 +500,7 @@ void* Standard::AllocateAligned(const size_t theSize, const size_t theAlign)
 
 //=================================================================================================
 
-void Standard::FreeAligned(void* thePtrAligned)
+void Standard::FreeAligned(void* const thePtrAligned)
 {
 #ifdef OCCT_MMGT_OPT_JEMALLOC
   return je_free(thePtrAligned);

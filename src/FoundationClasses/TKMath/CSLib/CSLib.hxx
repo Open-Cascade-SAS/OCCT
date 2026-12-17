@@ -59,7 +59,7 @@ public:
   //! @param[out] theNormal Computed normal direction (valid only if theStatus == CSLib_Done)
   Standard_EXPORT static void Normal(const gp_Vec&           theD1U,
                                      const gp_Vec&           theD1V,
-                                     double                  theSinTol,
+                                     const double            theSinTol,
                                      CSLib_DerivativeStatus& theStatus,
                                      gp_Dir&                 theNormal);
 
@@ -85,7 +85,7 @@ public:
                                      const gp_Vec&       theD2U,
                                      const gp_Vec&       theD2V,
                                      const gp_Vec&       theD2UV,
-                                     double              theSinTol,
+                                     const double        theSinTol,
                                      bool&               theDone,
                                      CSLib_NormalStatus& theStatus,
                                      gp_Dir&             theNormal);
@@ -102,7 +102,7 @@ public:
   //! @param[out] theNormal Computed normal direction (valid only if theStatus == CSLib_Defined)
   Standard_EXPORT static void Normal(const gp_Vec&       theD1U,
                                      const gp_Vec&       theD1V,
-                                     double              theMagTol,
+                                     const double        theMagTol,
                                      CSLib_NormalStatus& theStatus,
                                      gp_Dir&             theNormal);
 
@@ -119,15 +119,15 @@ public:
   //! @param[out] theStatus   Result status
   //! @param[out] theNormal   Computed normal direction
   //! @param[out] theOrderU, theOrderV  Orders of the first non-null derivative used
-  Standard_EXPORT static void Normal(int                               theMaxOrder,
+  Standard_EXPORT static void Normal(const int                         theMaxOrder,
                                      const NCollection_Array2<gp_Vec>& theDerNUV,
-                                     double                            theMagTol,
-                                     double                            theU,
-                                     double                            theV,
-                                     double                            theUmin,
-                                     double                            theUmax,
-                                     double                            theVmin,
-                                     double                            theVmax,
+                                     const double                      theMagTol,
+                                     const double                      theU,
+                                     const double                      theV,
+                                     const double                      theUmin,
+                                     const double                      theUmax,
+                                     const double                      theVmin,
+                                     const double                      theVmax,
                                      CSLib_NormalStatus&               theStatus,
                                      gp_Dir&                           theNormal,
                                      int&                              theOrderU,
@@ -143,8 +143,8 @@ public:
   //! @param[in] theDerSurf Surface derivatives array where theDerSurf(i,j) = d^(i+j)S/(du^i * dv^j)
   //!                       for i = 0..theNu+1, j = 0..theNv+1
   //! @return The derivative vector d^(Nu+Nv)N / (du^Nu * dv^Nv)
-  Standard_EXPORT static gp_Vec DNNUV(int                               theNu,
-                                      int                               theNv,
+  Standard_EXPORT static gp_Vec DNNUV(const int                         theNu,
+                                      const int                         theNv,
                                       const NCollection_Array2<gp_Vec>& theDerSurf);
 
   //! Computes the derivative of the non-normalized vector N = dS1/du ^ dS2/dv.
@@ -157,8 +157,8 @@ public:
   //! @param[in] theDerSurf1 Derivatives of the first surface S1
   //! @param[in] theDerSurf2 Derivatives of the second surface S2
   //! @return The derivative vector
-  Standard_EXPORT static gp_Vec DNNUV(int                               theNu,
-                                      int                               theNv,
+  Standard_EXPORT static gp_Vec DNNUV(const int                         theNu,
+                                      const int                         theNv,
                                       const NCollection_Array2<gp_Vec>& theDerSurf1,
                                       const NCollection_Array2<gp_Vec>& theDerSurf2);
 
@@ -172,11 +172,11 @@ public:
   //! @param[in] theIduref Reference index offset in U (default 0 for regular cases)
   //! @param[in] theIdvref Reference index offset in V (default 0 for regular cases)
   //! @return The derivative of the normalized normal vector
-  Standard_EXPORT static gp_Vec DNNormal(int                               theNu,
-                                         int                               theNv,
+  Standard_EXPORT static gp_Vec DNNormal(const int                         theNu,
+                                         const int                         theNv,
                                          const NCollection_Array2<gp_Vec>& theDerNUV,
-                                         int                               theIduref = 0,
-                                         int                               theIdvref = 0);
+                                         const int                         theIduref = 0,
+                                         const int                         theIdvref = 0);
 };
 
 #endif // _CSLib_HeaderFile

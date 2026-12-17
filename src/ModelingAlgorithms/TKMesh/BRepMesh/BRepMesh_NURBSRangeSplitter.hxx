@@ -38,7 +38,7 @@ public:
   Standard_EXPORT void AdjustRange() override;
 
   //! Returns list of nodes generated using surface data and specified parameters.
-  Standard_EXPORT Handle(IMeshData::ListOfPnt2d) GenerateSurfaceNodes(
+  Standard_EXPORT occ::handle<IMeshData::ListOfPnt2d> GenerateSurfaceNodes(
     const IMeshTools_Parameters& theParameters) const override;
 
 protected:

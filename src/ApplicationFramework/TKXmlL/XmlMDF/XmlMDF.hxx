@@ -92,10 +92,6 @@ private:
     const NCollection_DataMap<TCollection_AsciiString, occ::handle<XmlMDF_ADriver>>& aDrivers,
     const Message_ProgressRange& theRange = Message_ProgressRange());
 
-  Standard_EXPORT static void CreateDrvMap(
-    const occ::handle<XmlMDF_ADriverTable>&                                    aDriverTable,
-    NCollection_DataMap<TCollection_AsciiString, occ::handle<XmlMDF_ADriver>>& anAsciiDriverMap);
-
   friend class XmlMDF_ADriver;
   friend class XmlMDF_TagSourceDriver;
   friend class XmlMDF_ReferenceDriver;

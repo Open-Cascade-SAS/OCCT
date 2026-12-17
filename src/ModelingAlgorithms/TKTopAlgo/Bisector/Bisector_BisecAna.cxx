@@ -83,7 +83,7 @@ double Bisector_BisecAna::Distance(const gp_Pnt2d&                  apoint,
                                    double&                          aparameter,
                                    bool&                            asense,
                                    bool&                            astatus,
-                                   bool                             IsBisecOfTwoLines)
+                                   const bool                       IsBisecOfTwoLines)
 {
   astatus = true;
 

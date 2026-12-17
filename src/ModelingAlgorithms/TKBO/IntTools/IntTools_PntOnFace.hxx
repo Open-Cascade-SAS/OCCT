@@ -64,9 +64,6 @@ public:
   //! Selector
   Standard_EXPORT void Parameters(double& U, double& V) const;
 
-  //! Selector
-  Standard_EXPORT bool IsValid() const;
-
 private:
   bool        myIsValid;
   gp_Pnt      myPnt;

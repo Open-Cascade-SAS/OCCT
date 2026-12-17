@@ -103,9 +103,6 @@ public:
 
   Standard_EXPORT static bool IsInside(const TopoDS_Face& F1, const TopoDS_Face& F2);
 
-  Standard_EXPORT static bool IsInOut(const BRepTopAdaptor_FClass2d& FC,
-                                      const Geom2dAdaptor_Curve&     AC);
-
   Standard_EXPORT static void FaceUntil(const TopoDS_Shape& S, TopoDS_Face& F);
 
   Standard_EXPORT static TopoDS_Solid Tool(const TopoDS_Shape&      SRef,

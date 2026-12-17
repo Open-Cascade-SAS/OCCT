@@ -1254,7 +1254,7 @@ void BRepLib::SameParameter(const TopoDS_Edge& theEdge, const double theToleranc
 TopoDS_Edge BRepLib::SameParameter(const TopoDS_Edge& theEdge,
                                    const double       theTolerance,
                                    double&            theNewTol,
-                                   bool               IsUseOldEdge)
+                                   const bool         IsUseOldEdge)
 {
   if (BRep_Tool::SameParameter(theEdge))
   {
@@ -3154,8 +3154,8 @@ void BRepLib::ExtendFace(const TopoDS_Face& theF,
   // Get face bounds
   BRepAdaptor_Surface aBAS(theF);
   double              aFUMin = aBAS.FirstUParameter(), aFUMax = aBAS.LastUParameter(),
-         aFVMin = aBAS.FirstVParameter(), aFVMax = aBAS.LastVParameter();
-  const double aTol = BRep_Tool::Tolerance(theF);
+                      aFVMin = aBAS.FirstVParameter(), aFVMax = aBAS.LastVParameter();
+  const double        aTol = BRep_Tool::Tolerance(theF);
 
   // Surface to build the face
   occ::handle<Geom_Surface> aS;

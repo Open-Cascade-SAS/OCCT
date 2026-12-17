@@ -30,9 +30,10 @@
 
 //=================================================================================================
 
-BRepLib_ValidateEdge::BRepLib_ValidateEdge(occ::handle<Adaptor3d_Curve>          theReferenceCurve,
-                                           occ::handle<Adaptor3d_CurveOnSurface> theOtherCurve,
-                                           bool                                  theSameParameter)
+BRepLib_ValidateEdge::BRepLib_ValidateEdge(
+  const occ::handle<Adaptor3d_Curve>          theReferenceCurve,
+  const occ::handle<Adaptor3d_CurveOnSurface> theOtherCurve,
+  bool                                        theSameParameter)
     : myReferenceCurve(std::move(theReferenceCurve)),
       myOtherCurve(std::move(theOtherCurve)),
       mySameParameter(theSameParameter),

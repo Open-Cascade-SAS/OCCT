@@ -38,21 +38,11 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_Circle, Geom_Conic)
 
-typedef Geom_Circle Circle;
-typedef gp_Ax2      Ax2;
-typedef gp_Pnt      Pnt;
-typedef gp_Trsf     Trsf;
-typedef gp_Vec      Vec;
-typedef gp_XYZ      XYZ;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_Circle::Copy() const
 {
-
-  occ::handle<Geom_Circle> C;
-  C = new Circle(pos, radius);
-  return C;
+  return new Geom_Circle(pos, radius);
 }
 
 //=================================================================================================
@@ -60,16 +50,14 @@ occ::handle<Geom_Geometry> Geom_Circle::Copy() const
 Geom_Circle::Geom_Circle(const gp_Circ& C)
     : radius(C.Radius())
 {
-
   pos = C.Position();
 }
 
 //=================================================================================================
 
-Geom_Circle::Geom_Circle(const Ax2& A2, const double R)
+Geom_Circle::Geom_Circle(const gp_Ax2& A2, const double R)
     : radius(R)
 {
-
   if (R < 0.0)
   {
     throw Standard_ConstructionError();
@@ -201,9 +189,8 @@ gp_Vec Geom_Circle::EvalDN(const double U, const int N) const
 
 //=================================================================================================
 
-void Geom_Circle::Transform(const Trsf& T)
+void Geom_Circle::Transform(const gp_Trsf& T)
 {
-
   radius = radius * std::abs(T.ScaleFactor());
   pos.Transform(T);
 }

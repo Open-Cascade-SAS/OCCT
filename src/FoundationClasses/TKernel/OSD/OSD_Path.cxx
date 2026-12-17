@@ -1742,7 +1742,7 @@ TCollection_AsciiString OSD_Path::RelativePath(const TCollection_AsciiString& aD
   }
 }
 
-// ---------------------------------------------------------------------------
+//=================================================================================================
 
 TCollection_AsciiString OSD_Path::AbsolutePath(const TCollection_AsciiString& aDirPath,
                                                const TCollection_AsciiString& aRelFilePath)
@@ -1792,14 +1792,9 @@ TCollection_AsciiString OSD_Path::AbsolutePath(const TCollection_AsciiString& aD
   return DirPath;
 }
 
-// void OSD_Path::ExpandedName(TCollection_AsciiString& aName)
-void OSD_Path::ExpandedName(TCollection_AsciiString&) {}
+//=================================================================================================
 
-// bool LocateExecFile(OSD_Path& aPath)
-bool LocateExecFile(OSD_Path&)
-{
-  return false;
-}
+void OSD_Path::ExpandedName(TCollection_AsciiString&) {}
 
 //=================================================================================================
 

@@ -37,10 +37,6 @@ public:
 
   Standard_EXPORT LocOpe_RevolutionForm();
 
-  Standard_EXPORT LocOpe_RevolutionForm(const TopoDS_Shape& Base,
-                                        const gp_Ax1&       Axe,
-                                        const double        Angle);
-
   Standard_EXPORT void Perform(const TopoDS_Shape& Base, const gp_Ax1& Axe, const double Angle);
 
   Standard_EXPORT const TopoDS_Shape& FirstShape() const;

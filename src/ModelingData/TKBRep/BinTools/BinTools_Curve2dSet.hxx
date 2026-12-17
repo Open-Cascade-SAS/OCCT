@@ -53,9 +53,6 @@ public:
   //! Returns the index of <L>.
   Standard_EXPORT int Index(const occ::handle<Geom2d_Curve>& C) const;
 
-  //! Dumps the content of me on the stream <OS>.
-  Standard_EXPORT void Dump(Standard_OStream& OS) const;
-
   //! Writes the content of me on the stream <OS> in a
   //! format that can be read back by Read.
   Standard_EXPORT void Write(Standard_OStream&            OS,

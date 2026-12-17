@@ -79,8 +79,8 @@ public:
 
     [[nodiscard]] const gp_XY& End() const noexcept { return myEnd; }
 
-    [[nodiscard]] Standard_EXPORT gp_XY     Value(double theParameter) const;
-    [[nodiscard]] Standard_EXPORT gp_XY     D1(double theParameter) const;
+    [[nodiscard]] Standard_EXPORT gp_XY     Value(const double theParameter) const;
+    [[nodiscard]] Standard_EXPORT gp_XY     D1(const double theParameter) const;
     [[nodiscard]] Standard_EXPORT double    SignedArea() const;
     [[nodiscard]] Standard_EXPORT Bnd_Box2d Bounds() const;
 

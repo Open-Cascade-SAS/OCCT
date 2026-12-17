@@ -53,8 +53,6 @@ public:
   //! mode = 0  : both
   Standard_EXPORT IGESSelect_SelectBasicGeom(const int mode);
 
-  Standard_EXPORT bool CurvesOnly() const;
-
   //! Explores an entity, to take its contained Curves 3d
   //! Works recursively
   Standard_EXPORT bool Explore(const int                              level,

@@ -175,15 +175,15 @@ protected:
 
   //! Prepare standard GLSL programs for OIT compositing operation.
   Standard_EXPORT occ::handle<Graphic3d_ShaderProgram> getStdProgramOitCompositing(
-    bool theMsaa) const;
+    const bool theMsaa) const;
 
   //! Prepare standard GLSL programs for OIT Depth Peeling blend operation.
   Standard_EXPORT occ::handle<Graphic3d_ShaderProgram> getStdProgramOitDepthPeelingBlend(
-    bool theMsaa) const;
+    const bool theMsaa) const;
 
   //! Prepare standard GLSL programs for OIT Depth Peeling flush operation.
   Standard_EXPORT occ::handle<Graphic3d_ShaderProgram> getStdProgramOitDepthPeelingFlush(
-    bool theMsaa) const;
+    const bool theMsaa) const;
 
 protected:
   //! Return TRUE if bitwise operations can be used in GLSL program.
@@ -241,8 +241,8 @@ protected:
                                               // clang-format off
   bool myUseRedAlpha;         //!< use RED channel instead of ALPHA (e.g. GAPI supports only GL_RED textures and not GL_ALPHA)
                                               // clang-format on
-  bool myToEmulateDepthClamp;                 //!< emulate depth clamping in GLSL program
-  bool mySRgbState;                           //!< track sRGB state
+  bool                   myToEmulateDepthClamp; //!< emulate depth clamping in GLSL program
+  bool                   mySRgbState;           //!< track sRGB state
 };
 
 #endif // _Graphic3d_ShaderManager_HeaderFile

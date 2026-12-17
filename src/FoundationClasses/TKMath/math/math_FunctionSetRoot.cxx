@@ -835,7 +835,7 @@ void math_FunctionSetRoot::Perform(math_FunctionSetWithDerivatives& F,
                                    const math_Vector&               StartingPoint,
                                    const math_Vector&               theInfBound,
                                    const math_Vector&               theSupBound,
-                                   bool                             theStopOnDivergent)
+                                   const bool                       theStopOnDivergent)
 {
   int Ninc = F.NbVariables(), Neq = F.NbEquations();
 

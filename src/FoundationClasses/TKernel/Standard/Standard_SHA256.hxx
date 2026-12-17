@@ -60,16 +60,16 @@ public:
 
   //! Append bytes.
   //! @return false for a null non-empty block or an input length overflow
-  [[nodiscard]] Standard_EXPORT bool Append(const void* theData, size_t theSize);
+  [[nodiscard]] Standard_EXPORT bool Append(const void* theData, const size_t theSize);
 
   //! Finish the calculation without changing accumulated state.
   //! @return false if the total input length cannot be represented by SHA-256
   [[nodiscard]] Standard_EXPORT bool Finish(Digest& theDigest) const;
 
   //! Calculate one complete byte sequence.
-  [[nodiscard]] Standard_EXPORT static bool Hash(const void* theData,
-                                                 size_t      theSize,
-                                                 Digest&     theDigest);
+  [[nodiscard]] Standard_EXPORT static bool Hash(const void*  theData,
+                                                 const size_t theSize,
+                                                 Digest&      theDigest);
 
 private:
   Standard_EXPORT void processBlock(const uint8_t* theBlock);

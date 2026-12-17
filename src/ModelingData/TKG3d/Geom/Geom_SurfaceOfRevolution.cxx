@@ -53,25 +53,6 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_SurfaceOfRevolution, Geom_SweptSurface)
 
-#define POLES (poles->Array2())
-#define WEIGHTS (weights->Array2())
-#define UKNOTS (uknots->Array1())
-#define VKNOTS (vknots->Array1())
-#define UFKNOTS (ufknots->Array1())
-#define VFKNOTS (vfknots->Array1())
-#define FMULTS (BSplCLib::NoMults())
-
-typedef Geom_SurfaceOfRevolution SurfaceOfRevolution;
-typedef Geom_Curve               Curve;
-typedef gp_Ax1                   Ax1;
-typedef gp_Ax2                   Ax2;
-typedef gp_Dir                   Dir;
-typedef gp_Lin                   Lin;
-typedef gp_Pnt                   Pnt;
-typedef gp_Trsf                  Trsf;
-typedef gp_Vec                   Vec;
-typedef gp_XYZ                   XYZ;
-
 //=================================================================================================
 
 void Geom_SurfaceOfRevolution::SetEvalRepresentation(
@@ -92,7 +73,8 @@ occ::handle<Geom_Geometry> Geom_SurfaceOfRevolution::Copy() const
 
 //=================================================================================================
 
-Geom_SurfaceOfRevolution::Geom_SurfaceOfRevolution(const occ::handle<Geom_Curve>& C, const Ax1& A1)
+Geom_SurfaceOfRevolution::Geom_SurfaceOfRevolution(const occ::handle<Geom_Curve>& C,
+                                                   const gp_Ax1&                  A1)
     : loc(A1.Location())
 {
   direction = A1.Direction();
@@ -111,7 +93,6 @@ void Geom_SurfaceOfRevolution::UReverse()
 
 double Geom_SurfaceOfRevolution::UReversedParameter(const double U) const
 {
-
   return (2. * M_PI - U);
 }
 
@@ -127,7 +108,6 @@ void Geom_SurfaceOfRevolution::VReverse()
 
 double Geom_SurfaceOfRevolution::VReversedParameter(const double V) const
 {
-
   return basisCurve->ReversedParameter(V);
 }
 
@@ -135,7 +115,6 @@ double Geom_SurfaceOfRevolution::VReversedParameter(const double V) const
 
 const gp_Pnt& Geom_SurfaceOfRevolution::Location() const
 {
-
   return loc;
 }
 
@@ -143,7 +122,6 @@ const gp_Pnt& Geom_SurfaceOfRevolution::Location() const
 
 bool Geom_SurfaceOfRevolution::IsUPeriodic() const
 {
-
   return true;
 }
 
@@ -151,23 +129,20 @@ bool Geom_SurfaceOfRevolution::IsUPeriodic() const
 
 bool Geom_SurfaceOfRevolution::IsCNu(const int) const
 {
-
   return true;
 }
 
 //=================================================================================================
 
-Ax1 Geom_SurfaceOfRevolution::Axis() const
+gp_Ax1 Geom_SurfaceOfRevolution::Axis() const
 {
-
-  return Ax1(loc, direction);
+  return gp_Ax1(loc, direction);
 }
 
 //=================================================================================================
 
 bool Geom_SurfaceOfRevolution::IsCNv(const int N) const
 {
-
   Standard_RangeError_Raise_if(N < 0, " ");
   return basisCurve->IsCN(N);
 }
@@ -176,7 +151,6 @@ bool Geom_SurfaceOfRevolution::IsCNv(const int N) const
 
 bool Geom_SurfaceOfRevolution::IsUClosed() const
 {
-
   return true;
 }
 
@@ -191,13 +165,12 @@ bool Geom_SurfaceOfRevolution::IsVClosed() const
 
 bool Geom_SurfaceOfRevolution::IsVPeriodic() const
 {
-
   return basisCurve->IsPeriodic();
 }
 
 //=================================================================================================
 
-void Geom_SurfaceOfRevolution::SetAxis(const Ax1& A1)
+void Geom_SurfaceOfRevolution::SetAxis(const gp_Ax1& A1)
 {
   ClearEvalRepresentation();
   direction = A1.Direction();
@@ -206,7 +179,7 @@ void Geom_SurfaceOfRevolution::SetAxis(const Ax1& A1)
 
 //=================================================================================================
 
-void Geom_SurfaceOfRevolution::SetDirection(const Dir& V)
+void Geom_SurfaceOfRevolution::SetDirection(const gp_Dir& V)
 {
   ClearEvalRepresentation();
   direction = V;
@@ -223,7 +196,7 @@ void Geom_SurfaceOfRevolution::SetBasisCurve(const occ::handle<Geom_Curve>& C)
 
 //=================================================================================================
 
-void Geom_SurfaceOfRevolution::SetLocation(const Pnt& P)
+void Geom_SurfaceOfRevolution::SetLocation(const gp_Pnt& P)
 {
   ClearEvalRepresentation();
   loc = P;
@@ -233,7 +206,6 @@ void Geom_SurfaceOfRevolution::SetLocation(const Pnt& P)
 
 void Geom_SurfaceOfRevolution::Bounds(double& U1, double& U2, double& V1, double& V2) const
 {
-
   U1 = 0.0;
   U2 = 2.0 * M_PI;
   V1 = basisCurve->FirstParameter();
@@ -370,9 +342,8 @@ gp_Vec Geom_SurfaceOfRevolution::EvalDN(const double U,
 
 //=================================================================================================
 
-Ax2 Geom_SurfaceOfRevolution::ReferencePlane() const
+gp_Ax2 Geom_SurfaceOfRevolution::ReferencePlane() const
 {
-
   throw Standard_NotImplemented();
 }
 
@@ -380,9 +351,8 @@ Ax2 Geom_SurfaceOfRevolution::ReferencePlane() const
 
 occ::handle<Geom_Curve> Geom_SurfaceOfRevolution::UIso(const double U) const
 {
-
   occ::handle<Geom_Curve> C       = occ::down_cast<Geom_Curve>(basisCurve->Copy());
-  Ax1                     RotAxis = Ax1(loc, direction);
+  gp_Ax1                  RotAxis = gp_Ax1(loc, direction);
   C->Rotate(RotAxis, U);
   return C;
 }
@@ -391,17 +361,15 @@ occ::handle<Geom_Curve> Geom_SurfaceOfRevolution::UIso(const double U) const
 
 occ::handle<Geom_Curve> Geom_SurfaceOfRevolution::VIso(const double V) const
 {
+  const gp_Pnt Pc = basisCurve->Value(V);
+  const gp_Lin L1(loc, direction);
+  const double Rad = L1.Distance(Pc);
 
-  occ::handle<Geom_Circle> Circ;
-  Pnt                      Pc = basisCurve->Value(V);
-  gp_Lin                   L1(loc, direction);
-  double                   Rad = L1.Distance(Pc);
-
-  Ax2 Rep;
+  gp_Ax2 Rep;
   if (Rad > gp::Resolution())
   {
-    XYZ P = Pc.XYZ();
-    XYZ C;
+    gp_XYZ P = Pc.XYZ();
+    gp_XYZ C;
     C.SetLinearForm((P - loc.XYZ()).Dot(direction.XYZ()), direction.XYZ(), loc.XYZ());
     P = P - C;
     if (P.Modulus() > gp::Resolution())
@@ -419,13 +387,12 @@ occ::handle<Geom_Curve> Geom_SurfaceOfRevolution::VIso(const double V) const
     Rep = gp_Ax2(Pc, direction);
   }
 
-  Circ = new Geom_Circle(Rep, Rad);
-  return Circ;
+  return new Geom_Circle(Rep, Rad);
 }
 
 //=================================================================================================
 
-void Geom_SurfaceOfRevolution::Transform(const Trsf& T)
+void Geom_SurfaceOfRevolution::Transform(const gp_Trsf& T)
 {
   ClearEvalRepresentation();
   loc.Transform(T);

@@ -42,33 +42,18 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_SphericalSurface, Geom_ElementarySurface)
 
-typedef Geom_Circle           Circle;
-typedef Geom_SphericalSurface SphericalSurface;
-typedef gp_Ax2                Ax2;
-typedef gp_Ax3                Ax3;
-typedef gp_Circ               Circ;
-typedef gp_Dir                Dir;
-typedef gp_Pnt                Pnt;
-typedef gp_Trsf               Trsf;
-typedef gp_XYZ                XYZ;
-typedef gp_Vec                Vec;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_SphericalSurface::Copy() const
 {
-
-  occ::handle<Geom_SphericalSurface> Cs;
-  Cs = new SphericalSurface(pos, radius);
-  return Cs;
+  return new Geom_SphericalSurface(pos, radius);
 }
 
 //=================================================================================================
 
-Geom_SphericalSurface::Geom_SphericalSurface(const Ax3& A, const double R)
+Geom_SphericalSurface::Geom_SphericalSurface(const gp_Ax3& A, const double R)
     : radius(R)
 {
-
   if (R < 0.0)
   {
     throw Standard_ConstructionError();
@@ -81,7 +66,6 @@ Geom_SphericalSurface::Geom_SphericalSurface(const Ax3& A, const double R)
 Geom_SphericalSurface::Geom_SphericalSurface(const gp_Sphere& S)
     : radius(S.Radius())
 {
-
   pos = S.Position();
 }
 
@@ -145,7 +129,6 @@ bool Geom_SphericalSurface::IsVPeriodic() const
 
 void Geom_SphericalSurface::SetRadius(const double R)
 {
-
   if (R < 0.0)
   {
     throw Standard_ConstructionError();
@@ -157,7 +140,6 @@ void Geom_SphericalSurface::SetRadius(const double R)
 
 void Geom_SphericalSurface::SetSphere(const gp_Sphere& S)
 {
-
   radius = S.Radius();
   pos    = S.Position();
 }
@@ -166,7 +148,6 @@ void Geom_SphericalSurface::SetSphere(const gp_Sphere& S)
 
 void Geom_SphericalSurface::Bounds(double& U1, double& U2, double& V1, double& V2) const
 {
-
   U1 = 0.0;
   U2 = M_PI * 2.0;
   V1 = -M_PI / 2.0;
@@ -186,11 +167,10 @@ void Geom_SphericalSurface::Coefficients(double& A1,
                                          double& C3,
                                          double& D) const
 {
-
   // In the local coordinate system of the sphere:
   // X*X + Y*Y + Z*Z - radius * radius = 0
 
-  Trsf T;
+  gp_Trsf T;
   T.SetTransformation(pos);
   double T11 = T.Value(1, 1);
   double T12 = T.Value(1, 2);
@@ -292,7 +272,6 @@ gp_Vec Geom_SphericalSurface::EvalDN(const double U,
 
 gp_Sphere Geom_SphericalSurface::Sphere() const
 {
-
   return gp_Sphere(pos, radius);
 }
 
@@ -300,32 +279,28 @@ gp_Sphere Geom_SphericalSurface::Sphere() const
 
 occ::handle<Geom_Curve> Geom_SphericalSurface::UIso(const double U) const
 {
-  occ::handle<Geom_Circle>       GC  = new Geom_Circle(ElSLib::SphereUIso(pos, radius, U));
-  occ::handle<Geom_TrimmedCurve> iso = new Geom_TrimmedCurve(GC, -M_PI / 2., M_PI / 2);
-  return iso;
+  occ::handle<Geom_Circle> GC = new Geom_Circle(ElSLib::SphereUIso(pos, radius, U));
+  return new Geom_TrimmedCurve(GC, -M_PI / 2., M_PI / 2);
 }
 
 //=================================================================================================
 
 occ::handle<Geom_Curve> Geom_SphericalSurface::VIso(const double V) const
 {
-  occ::handle<Geom_Circle> GC = new Geom_Circle(ElSLib::SphereVIso(pos, radius, V));
-  return GC;
+  return new Geom_Circle(ElSLib::SphereVIso(pos, radius, V));
 }
 
 //=================================================================================================
 
 double Geom_SphericalSurface::Volume() const
 {
-
   return (4.0 * M_PI * radius * radius * radius) / 3.0;
 }
 
 //=================================================================================================
 
-void Geom_SphericalSurface::Transform(const Trsf& T)
+void Geom_SphericalSurface::Transform(const gp_Trsf& T)
 {
-
   radius = radius * std::abs(T.ScaleFactor());
   pos.Transform(T);
 }

@@ -185,8 +185,8 @@ TCollection_ExtendedString::TCollection_ExtendedString(const char16_t* const the
 
 //=================================================================================================
 
-TCollection_ExtendedString::TCollection_ExtendedString(const char16_t* theString,
-                                                       const int       theLength)
+TCollection_ExtendedString::TCollection_ExtendedString(const char16_t* const theString,
+                                                       const int             theLength)
 {
   if (theString == nullptr)
   {
@@ -400,7 +400,7 @@ void TCollection_ExtendedString::AssignCat(const char16_t theChar)
 
 //=================================================================================================
 
-void TCollection_ExtendedString::AssignCat(const char16_t* theString, const int theLength)
+void TCollection_ExtendedString::AssignCat(const char16_t* const theString, const int theLength)
 {
   if (theString == nullptr || theLength <= 0)
   {
@@ -429,8 +429,8 @@ void TCollection_ExtendedString::AssignCat(const char16_t* theString, const int 
 
 //=================================================================================================
 
-TCollection_ExtendedString TCollection_ExtendedString::Cat(const char16_t* theOther,
-                                                           const int       theLength) const
+TCollection_ExtendedString TCollection_ExtendedString::Cat(const char16_t* const theOther,
+                                                           const int             theLength) const
 {
   TCollection_ExtendedString aResult(myLength + theLength, 0);
   if (myLength > 0)
@@ -535,7 +535,7 @@ void TCollection_ExtendedString::Clear()
 
 //=================================================================================================
 
-void TCollection_ExtendedString::Copy(const char16_t* theString, const int theLength)
+void TCollection_ExtendedString::Copy(const char16_t* const theString, const int theLength)
 {
   if (theString == nullptr || theLength <= 0)
   {
@@ -622,9 +622,9 @@ void TCollection_ExtendedString::Insert(const int theWhere, const char16_t theWh
 
 //=================================================================================================
 
-void TCollection_ExtendedString::Insert(const int       theWhere,
-                                        const char16_t* theWhat,
-                                        const int       theLength)
+void TCollection_ExtendedString::Insert(const int             theWhere,
+                                        const char16_t* const theWhat,
+                                        const int             theLength)
 {
   if (theWhere > myLength + 1)
   {

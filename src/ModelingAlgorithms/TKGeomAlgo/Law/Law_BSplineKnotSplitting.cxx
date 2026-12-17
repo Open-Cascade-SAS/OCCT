@@ -31,6 +31,8 @@
 typedef NCollection_Array1<int>  Array1OfInteger;
 typedef NCollection_HArray1<int> HArray1OfInteger;
 
+//==================================================================================================
+
 Law_BSplineKnotSplitting::Law_BSplineKnotSplitting(const occ::handle<Law_BSpline>& BasisCurve,
                                                    const int                       ContinuityRange)
 {
@@ -89,28 +91,26 @@ Law_BSplineKnotSplitting::Law_BSplineKnotSplitting(const occ::handle<Law_BSpline
   }
 }
 
+//==================================================================================================
+
 int Law_BSplineKnotSplitting::NbSplits() const
 {
 
   return splitIndexes->Length();
 }
 
-int Law_BSplineKnotSplitting::SplitValue(
+//==================================================================================================
 
-  const int Index
-
-) const
+int Law_BSplineKnotSplitting::SplitValue(const int Index) const
 {
 
   Standard_RangeError_Raise_if(Index < 1 || Index > splitIndexes->Length(), " ");
   return splitIndexes->Value(Index);
 }
 
-void Law_BSplineKnotSplitting::Splitting(
+//==================================================================================================
 
-  Array1OfInteger& SplitValues
-
-) const
+void Law_BSplineKnotSplitting::Splitting(NCollection_Array1<int>& SplitValues) const
 {
 
   for (int i = 1; i <= splitIndexes->Length(); i++)

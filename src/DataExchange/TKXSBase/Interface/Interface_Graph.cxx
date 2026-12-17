@@ -50,7 +50,7 @@
 
 Interface_Graph::Interface_Graph(const occ::handle<Interface_InterfaceModel>& amodel,
                                  const Interface_GeneralLib& /*lib*/,
-                                 bool theModeStat)
+                                 const bool theModeStat)
     : themodel(amodel),
       thepresents("")
 {
@@ -63,7 +63,7 @@ Interface_Graph::Interface_Graph(const occ::handle<Interface_InterfaceModel>& am
 
 Interface_Graph::Interface_Graph(const occ::handle<Interface_InterfaceModel>& amodel,
                                  const occ::handle<Interface_Protocol>& /*protocol*/,
-                                 bool theModeStat)
+                                 const bool theModeStat)
     : themodel(amodel),
       thepresents("")
 
@@ -77,7 +77,7 @@ Interface_Graph::Interface_Graph(const occ::handle<Interface_InterfaceModel>& am
 
 Interface_Graph::Interface_Graph(const occ::handle<Interface_InterfaceModel>& amodel,
                                  const occ::handle<Interface_GTool>& /*gtool*/,
-                                 bool theModeStat)
+                                 const bool theModeStat)
     : themodel(amodel),
       thepresents("")
 {
@@ -89,7 +89,7 @@ Interface_Graph::Interface_Graph(const occ::handle<Interface_InterfaceModel>& am
 }
 
 Interface_Graph::Interface_Graph(const occ::handle<Interface_InterfaceModel>& amodel,
-                                 bool                                         theModeStat)
+                                 const bool                                   theModeStat)
     : themodel(amodel),
       thepresents("")
 {

@@ -166,20 +166,6 @@ public:
   }
 
   /**
-   * Query a normal for one node in the given element. The normal is
-   * interpreted according to fields myNormals, myArrNormalInd,
-   * myNormalPerVertex, as defined in VRML 2.0.
-   * @param iFace
-   *   rank of the polygon [0 .. N-1]
-   * @param iVertex
-   *   rank of the vertex in the polygon [0 .. M-1].  This parameter is ignored
-   *   if (myNormalPerVertex == False)
-   * @return
-   *   Normal vector; if the normal is indefinite then returns (0., 0., 0.)
-   */
-  Standard_EXPORT gp_XYZ GetNormal(const int iFace, const int iVertex);
-
-  /**
    * Set the normals array of indice
    */
   inline void SetNormalInd(const size_t nIndice, const int** theIndice)

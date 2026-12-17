@@ -642,7 +642,7 @@ void BRepTools::Write(const TopoDS_Shape&          theShape,
 //=================================================================================================
 
 void BRepTools::Read(TopoDS_Shape&                Sh,
-                     std::istream&                S,
+                     Standard_IStream&            S,
                      const BRep_Builder&          B,
                      const Message_ProgressRange& theProgress)
 {

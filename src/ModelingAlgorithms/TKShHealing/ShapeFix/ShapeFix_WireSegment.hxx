@@ -65,10 +65,6 @@ public:
   Standard_EXPORT ShapeFix_WireSegment(const occ::handle<ShapeExtend_WireData>& wire,
                                        const TopAbs_Orientation ori = TopAbs_EXTERNAL);
 
-  //! Creates segment and initializes it with wire and orientation.
-  Standard_EXPORT ShapeFix_WireSegment(const TopoDS_Wire&       wire,
-                                       const TopAbs_Orientation ori = TopAbs_EXTERNAL);
-
   //! Clears all fields.
   Standard_EXPORT void Clear();
 

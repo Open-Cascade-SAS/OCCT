@@ -231,7 +231,7 @@ protected:
   Standard_EXPORT occ::handle<Geom2d_BSplineCurve> interpolatePCurve(
     const ArrayOfPnt2d& thePoints2d,
     const ArrayOfReal&  theParams,
-    double              theResolution) const;
+    const double        theResolution) const;
 
   //! Approximates 2D curve from points
   //! @param[in] thePoints2d array of 2D points

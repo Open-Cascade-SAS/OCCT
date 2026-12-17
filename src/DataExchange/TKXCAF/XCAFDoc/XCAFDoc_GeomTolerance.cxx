@@ -71,10 +71,6 @@ enum ChildLab
 
 //=================================================================================================
 
-XCAFDoc_GeomTolerance::XCAFDoc_GeomTolerance() = default;
-
-//=================================================================================================
-
 const Standard_GUID& XCAFDoc_GeomTolerance::GetID()
 {
   static Standard_GUID DGTID("58ed092f-44de-11d8-8776-001083004c77");

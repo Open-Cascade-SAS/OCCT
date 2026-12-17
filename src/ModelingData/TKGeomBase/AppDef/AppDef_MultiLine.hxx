@@ -86,14 +86,6 @@ public:
   //! the MultiLine.
   Standard_EXPORT int NbPoints() const;
 
-  //! Sets the value of the parameter for the
-  //! MultiPointConstraint at position Index.
-  //! Exceptions
-  //! -   Standard_OutOfRange if Index is less
-  //! than 0 or Index is greater than the number
-  //! of Multipoint constraints in the MultiLine.
-  Standard_EXPORT void SetParameter(const int Index, const double U);
-
   //! It sets the MultiPointConstraint of range Index to the
   //! value MPoint.
   //! An exception is raised if Index < 0 or Index> MPoint.

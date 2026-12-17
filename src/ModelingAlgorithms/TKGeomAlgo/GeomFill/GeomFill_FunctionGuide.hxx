@@ -80,19 +80,6 @@ public:
                               const gp_XYZ&      DDir,
                               math_Vector&       DFDT);
 
-  //! returns the values <F> of the T2 derivatives for
-  //! the parameter Param .
-  //! returns the values <D> of the TX derivatives for
-  //! the parameter Param .
-  //! returns Boolean is static;
-  //! returns the values <T> of the X2 derivatives for
-  //! the parameter Param .
-  //! returns Boolean is static;
-  Standard_EXPORT bool Deriv2T(const gp_XYZ& DCentre,
-                               const gp_XYZ& DDir,
-                               math_Vector&  DFDT,
-                               math_Vector&  D2FT);
-
 private:
   Standard_EXPORT void DSDT(const double  U,
                             const double  V,

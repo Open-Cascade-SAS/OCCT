@@ -66,8 +66,6 @@ public:
   Standard_EXPORT occ::handle<Geom_Curve> BarycCurve() const;
 
 private:
-  Standard_EXPORT void IntPerf();
-
   BRepFill_Evolved                              myDPrism;
   TopoDS_Shape                                  myRes;
   TopoDS_Face                                   mySpine;

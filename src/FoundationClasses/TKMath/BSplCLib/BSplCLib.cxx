@@ -54,11 +54,6 @@
 #include <cmath>
 #include <optional>
 
-typedef gp_Pnt                     Pnt;
-typedef gp_Vec                     Vec;
-typedef NCollection_Array1<double> Array1OfReal;
-typedef NCollection_Array1<int>    Array1OfInteger;
-
 namespace
 {
 //==================================================================================================
@@ -238,10 +233,10 @@ KnotInsertionCounts traverseKnotInsertions(const int                         the
 } // namespace
 
 //! Corrects tolerance-based location to the actual flat-knot span.
-static void locateFlatSpan(const Array1OfReal& theKnots,
-                           const int           theFirst,
-                           int&                theKnotIndex,
-                           const double        theParameter)
+static void locateFlatSpan(const NCollection_Array1<double>& theKnots,
+                           const int                         theFirst,
+                           int&                              theKnotIndex,
+                           const double                      theParameter)
 {
   while (theKnotIndex > theFirst && theParameter < theKnots.Value(theKnotIndex))
   {
@@ -327,7 +322,7 @@ int BSplCLib::FirstUKnotIndex(const int Degree, const NCollection_Array1<int>& M
 
 //=================================================================================================
 
-int BSplCLib::LastUKnotIndex(const int Degree, const Array1OfInteger& Mults)
+int BSplCLib::LastUKnotIndex(const int Degree, const NCollection_Array1<int>& Mults)
 {
   int Index     = Mults.Upper();
   int SigmaMult = Mults(Index);
@@ -370,8 +365,8 @@ int BSplCLib::FlatIndex(const int                      Degree,
 //=================================================================================================
 
 void BSplCLib::LocateParameter(const int, // Degree,
-                               const Array1OfReal& Knots,
-                               const Array1OfInteger&, // Mults,
+                               const NCollection_Array1<double>& Knots,
+                               const NCollection_Array1<int>&, // Mults,
                                const double U,
                                const bool   IsPeriodic,
                                const int    FromK1,
@@ -391,14 +386,14 @@ void BSplCLib::LocateParameter(const int, // Degree,
 
 //=================================================================================================
 
-void BSplCLib::LocateParameter(const int           Degree,
-                               const Array1OfReal& Knots,
-                               const double        U,
-                               const bool          IsPeriodic,
-                               const int           FromK1,
-                               const int           ToK2,
-                               int&                KnotIndex,
-                               double&             NewU)
+void BSplCLib::LocateParameter(const int                         Degree,
+                               const NCollection_Array1<double>& Knots,
+                               const double                      U,
+                               const bool                        IsPeriodic,
+                               const int                         FromK1,
+                               const int                         ToK2,
+                               int&                              KnotIndex,
+                               double&                           NewU)
 {
   if (IsPeriodic)
   {
@@ -595,7 +590,7 @@ void BSplCLib::LocateParameter(const int                         Degree,
 
 //=================================================================================================
 
-int BSplCLib::MaxKnotMult(const Array1OfInteger& Mults, const int FromK1, const int ToK2)
+int BSplCLib::MaxKnotMult(const NCollection_Array1<int>& Mults, const int FromK1, const int ToK2)
 {
   int aMaxMult = Mults(FromK1);
   for (int anIndex = FromK1 + 1; anIndex <= ToK2; ++anIndex)
@@ -607,7 +602,7 @@ int BSplCLib::MaxKnotMult(const Array1OfInteger& Mults, const int FromK1, const 
 
 //=================================================================================================
 
-int BSplCLib::MinKnotMult(const Array1OfInteger& Mults, const int FromK1, const int ToK2)
+int BSplCLib::MinKnotMult(const NCollection_Array1<int>& Mults, const int FromK1, const int ToK2)
 {
   int aMinMult = Mults(FromK1);
   for (int anIndex = FromK1 + 1; anIndex <= ToK2; ++anIndex)
@@ -829,9 +824,9 @@ void BSplCLib::Knots(const NCollection_Array1<double>& SeqKnots,
 
 //=================================================================================================
 
-BSplCLib_KnotDistribution BSplCLib::KnotForm(const Array1OfReal& Knots,
-                                             const int           FromK1,
-                                             const int           ToK2)
+BSplCLib_KnotDistribution BSplCLib::KnotForm(const NCollection_Array1<double>& Knots,
+                                             const int                         FromK1,
+                                             const int                         ToK2)
 {
   if (FromK1 + 1 > Knots.Upper())
   {
@@ -863,9 +858,9 @@ BSplCLib_KnotDistribution BSplCLib::KnotForm(const Array1OfReal& Knots,
 
 //=================================================================================================
 
-BSplCLib_MultDistribution BSplCLib::MultForm(const Array1OfInteger& Mults,
-                                             const int              FromK1,
-                                             const int              ToK2)
+BSplCLib_MultDistribution BSplCLib::MultForm(const NCollection_Array1<int>& Mults,
+                                             const int                      FromK1,
+                                             const int                      ToK2)
 {
   const auto [aFirst, aLast] = std::minmax(FromK1, ToK2);
 
@@ -983,7 +978,7 @@ void BSplCLib::KnotAnalysis(const int                         Degree,
 
 //=================================================================================================
 
-void BSplCLib::Reparametrize(const double U1, const double U2, Array1OfReal& Knots)
+void BSplCLib::Reparametrize(const double U1, const double U2, NCollection_Array1<double>& Knots)
 {
   int                       Lower     = Knots.Lower();
   int                       Upper     = Knots.Upper();
@@ -1959,14 +1954,14 @@ void BSplCLib::InsertKnots(const int                         Degree,
     }
   };
   const KnotInsertionCounts aCounts   = traverseKnotInsertions(Degree,
-                                                             Periodic,
-                                                             Knots,
-                                                             Mults,
-                                                             AddKnots,
-                                                             AddMults,
-                                                             Tolerance,
-                                                             Add,
-                                                             anInsert);
+                                                               Periodic,
+                                                               Knots,
+                                                               Mults,
+                                                               AddKnots,
+                                                               AddMults,
+                                                               Tolerance,
+                                                               Add,
+                                                               anInsert);
   int                       firstmult = aCounts.FirstMult;
 
   //------------------------------
@@ -3047,8 +3042,8 @@ void BSplCLib::Interpolate(const int                         Degree,
   double        aStackBuf[THE_STACK_LIMIT];
   math_Matrix   InterpolationMatrix =
     (aMatSize <= THE_STACK_LIMIT)
-        ? math_Matrix(aStackBuf, 1, Parameters.Length(), 1, 2 * Degree + 1)
-        : math_Matrix(1, Parameters.Length(), 1, 2 * Degree + 1);
+      ? math_Matrix(aStackBuf, 1, Parameters.Length(), 1, 2 * Degree + 1)
+      : math_Matrix(1, Parameters.Length(), 1, 2 * Degree + 1);
   ErrorCode = BSplCLib::BuildBSpMatrix(Parameters,
                                        ContactOrderArray,
                                        FlatKnots,
@@ -3098,8 +3093,8 @@ void BSplCLib::Interpolate(const int                         Degree,
   double        aStackBuf[THE_STACK_LIMIT];
   math_Matrix   InterpolationMatrix =
     (aMatSize <= THE_STACK_LIMIT)
-        ? math_Matrix(aStackBuf, 1, Parameters.Length(), 1, 2 * Degree + 1)
-        : math_Matrix(1, Parameters.Length(), 1, 2 * Degree + 1);
+      ? math_Matrix(aStackBuf, 1, Parameters.Length(), 1, 2 * Degree + 1)
+      : math_Matrix(1, Parameters.Length(), 1, 2 * Degree + 1);
   ErrorCode = BSplCLib::BuildBSpMatrix(Parameters,
                                        ContactOrderArray,
                                        FlatKnots,
@@ -3148,9 +3143,9 @@ void BSplCLib::Eval(const double                      Parameter,
                     double&                           PolesResults,
                     double&                           WeightsResults)
 {
-  int ii, jj, kk = 0, Index, Index1, Index2, *ExtrapModeArray, Modulus, NewRequest,
-              ExtrapolatingFlag[2], ErrorCode, Order = Degree + 1, FirstNonZeroBsplineIndex,
-              LocalRequest = DerivativeRequest;
+  int     ii, jj, kk = 0, Index, Index1, Index2, *ExtrapModeArray, Modulus, NewRequest,
+                  ExtrapolatingFlag[2], ErrorCode, Order = Degree + 1, FirstNonZeroBsplineIndex,
+                  LocalRequest = DerivativeRequest;
   double *PResultArray, *WResultArray, *PolesArray, *WeightsArray, LocalParameter, Period, Inverse,
     Delta;
   PolesArray           = &Poles;
@@ -4070,7 +4065,7 @@ void BSplCLib::Resolution(double&                           Poles,
             jj_index = jj_index << 1;
             value    = 0.0e0;
             factor   = (((PA[jj_index] - pa_ii_inDim_0) * wg_ii_index)
-                      - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
+                        - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
             if (factor < 0)
             {
               factor = -factor;
@@ -4180,7 +4175,7 @@ void BSplCLib::Resolution(double&                           Poles,
             jj_index = (jj_index << 1) + jj_index;
             value    = 0.0e0;
             factor   = (((PA[jj_index] - pa_ii_inDim_0) * wg_ii_index)
-                      - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
+                        - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
             if (factor < 0)
             {
               factor = -factor;
@@ -4310,7 +4305,7 @@ void BSplCLib::Resolution(double&                           Poles,
             jj_index = jj_index << 2;
             value    = 0.0e0;
             factor   = (((PA[jj_index] - pa_ii_inDim_0) * wg_ii_index)
-                      - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
+                        - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
             if (factor < 0)
             {
               factor = -factor;

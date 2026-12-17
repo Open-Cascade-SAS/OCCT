@@ -1745,17 +1745,17 @@ L9999:
 
 //=================================================================================================
 
-int AdvApp2Var_ApproxF2var::mma2ac1_(int const*    ndimen,
-                                     int const*    mxujac,
-                                     int const*    mxvjac,
-                                     int const*    iordru,
-                                     int const*    iordrv,
-                                     double const* contr1,
-                                     double const* contr2,
-                                     double const* contr3,
-                                     double const* contr4,
-                                     double const* uhermt,
-                                     double const* vhermt,
+int AdvApp2Var_ApproxF2var::mma2ac1_(const int*    ndimen,
+                                     const int*    mxujac,
+                                     const int*    mxvjac,
+                                     const int*    iordru,
+                                     const int*    iordrv,
+                                     const double* contr1,
+                                     const double* contr2,
+                                     const double* contr3,
+                                     const double* contr4,
+                                     const double* uhermt,
+                                     const double* vhermt,
                                      double*       patjac)
 
 {

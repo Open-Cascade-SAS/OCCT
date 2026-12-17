@@ -150,7 +150,7 @@ public:
   Standard_EXPORT void EraseFreeLinks(const IMeshData::MapOfIntegerInteger& theLinks);
 
   //! Gives the list of edges with type defined by input parameter.
-  Standard_EXPORT Handle(IMeshData::MapOfInteger) GetEdgesByType(
+  Standard_EXPORT occ::handle<IMeshData::MapOfInteger> GetEdgesByType(
     const BRepMesh_DegreeOfFreedom theEdgeType) const;
 
   DEFINE_STANDARD_RTTIEXT(BRepMesh_MeshTool, Standard_Transient)

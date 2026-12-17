@@ -257,9 +257,9 @@ public:
   //! DONE4: as DONE3 and gaps more than myPrecision
   //! FAIL : algorithm failed (could not detect order)
   Standard_EXPORT bool CheckOrder(ShapeAnalysis_WireOrder& sawo,
-                                  bool                     isClosed    = true,
-                                  bool                     theMode3D   = true,
-                                  bool                     theModeBoth = false);
+                                  const bool               isClosed    = true,
+                                  const bool               theMode3D   = true,
+                                  const bool               theModeBoth = false);
 
   //! Checks connected edges (num-th and preceding).
   //! Tests with starting preci from <SBWD> or with <prec> if

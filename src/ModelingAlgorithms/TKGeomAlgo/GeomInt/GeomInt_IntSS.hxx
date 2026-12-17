@@ -118,10 +118,6 @@ public:
 
   Standard_EXPORT gp_Pnt2d Pnt2d(const int Index, const bool OnFirst) const;
 
-  Standard_EXPORT void SetTolFixTangents(const double aTolCheck, const double aTolAngCheck);
-
-  Standard_EXPORT void TolFixTangents(double& aTolCheck, double& aTolAngCheck);
-
   //! converts RLine to Geom(2d)_Curve.
   Standard_EXPORT static void TreatRLine(const occ::handle<IntPatch_RLine>&      theRL,
                                          const occ::handle<GeomAdaptor_Surface>& theHS1,

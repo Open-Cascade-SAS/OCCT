@@ -149,8 +149,7 @@ const char* XSControl_WorkSession::SelectedNorm(const bool rsc) const
 
 //=================================================================================================
 
-void XSControl_WorkSession::SetAllContext(
-  const NCollection_DataMap<TCollection_AsciiString, occ::handle<Standard_Transient>>& context)
+void XSControl_WorkSession::SetAllContext(const XSControl_WorkSessionMap& context)
 {
   myContext                   = context;
   myTransferReader->Context() = context;

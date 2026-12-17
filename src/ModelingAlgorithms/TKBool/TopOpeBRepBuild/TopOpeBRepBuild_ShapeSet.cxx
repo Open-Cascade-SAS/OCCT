@@ -376,18 +376,10 @@ void TopOpeBRepBuild_ShapeSet::DumpName(Standard_OStream&              OS,
 
 //=================================================================================================
 
-#ifdef OCCT_DEBUG
-void TopOpeBRepBuild_ShapeSet::DumpCheck(Standard_OStream&              OS,
-                                         const TCollection_AsciiString& str,
-                                         const TopoDS_Shape&            S,
-                                         const bool                     chk
-#else
 void TopOpeBRepBuild_ShapeSet::DumpCheck(Standard_OStream&,
                                          const TCollection_AsciiString&,
                                          const TopoDS_Shape&,
-                                         const bool
-#endif
-) const
+                                         const bool) const
 {
   if (!myCheckShape)
   {
