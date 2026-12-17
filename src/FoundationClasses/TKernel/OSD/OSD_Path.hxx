@@ -346,7 +346,6 @@ private:
   TCollection_AsciiString myTrek;
   TCollection_AsciiString myName;
   TCollection_AsciiString myExtension;
-  bool                    myUNCFlag;
   OSD_SysType             mySysDep;
 };
 

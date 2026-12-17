@@ -1015,15 +1015,13 @@ void OSD_Path::SetExtension(const TCollection_AsciiString& aName)
 static void __fastcall _test_raise(OSD_SysType, const char*);
 static void __fastcall _remove_dup(TCollection_AsciiString&);
 
-OSD_Path ::OSD_Path()
-    : myUNCFlag(false),
-      mySysDep(OSD_WindowsNT)
+OSD_Path::OSD_Path()
+    : mySysDep(OSD_WindowsNT)
 {
 } // end constructor ( 1 )
 
-OSD_Path ::OSD_Path(const TCollection_AsciiString& aDependentName, const OSD_SysType aSysType)
-    : myUNCFlag(false),
-      mySysDep(OSD_WindowsNT)
+OSD_Path::OSD_Path(const TCollection_AsciiString& aDependentName, const OSD_SysType aSysType)
+    : mySysDep(OSD_WindowsNT)
 {
 
   int  i, j, len;
@@ -1080,28 +1078,27 @@ OSD_Path ::OSD_Path(const TCollection_AsciiString& aDependentName, const OSD_Sys
 
 } // end constructor ( 2 )
 
-OSD_Path ::OSD_Path(const TCollection_AsciiString& aNode,
-                    const TCollection_AsciiString& aUsername,
-                    const TCollection_AsciiString& aPassword,
-                    const TCollection_AsciiString& aDisk,
-                    const TCollection_AsciiString& aTrek,
-                    const TCollection_AsciiString& aName,
-                    const TCollection_AsciiString& anExtension)
-    : myUNCFlag(false),
-      mySysDep(OSD_WindowsNT)
+OSD_Path::OSD_Path(const TCollection_AsciiString& aNode,
+                   const TCollection_AsciiString& aUsername,
+                   const TCollection_AsciiString& aPassword,
+                   const TCollection_AsciiString& aDisk,
+                   const TCollection_AsciiString& aTrek,
+                   const TCollection_AsciiString& aName,
+                   const TCollection_AsciiString& anExtension)
+    : mySysDep(OSD_WindowsNT)
 {
 
   SetValues(aNode, aUsername, aPassword, aDisk, aTrek, aName, anExtension);
 
 } // end constructor ( 3 )
 
-void OSD_Path ::Values(TCollection_AsciiString& aNode,
-                       TCollection_AsciiString& aUsername,
-                       TCollection_AsciiString& aPassword,
-                       TCollection_AsciiString& aDisk,
-                       TCollection_AsciiString& aTrek,
-                       TCollection_AsciiString& aName,
-                       TCollection_AsciiString& anExtension) const
+void OSD_Path::Values(TCollection_AsciiString& aNode,
+                      TCollection_AsciiString& aUsername,
+                      TCollection_AsciiString& aPassword,
+                      TCollection_AsciiString& aDisk,
+                      TCollection_AsciiString& aTrek,
+                      TCollection_AsciiString& aName,
+                      TCollection_AsciiString& anExtension) const
 {
 
   aNode     = myNode;
@@ -1116,13 +1113,13 @@ void OSD_Path ::Values(TCollection_AsciiString& aNode,
 
 } // end OSD_Path :: Values
 
-void OSD_Path ::SetValues(const TCollection_AsciiString& aNode,
-                          const TCollection_AsciiString& aUsername,
-                          const TCollection_AsciiString& aPassword,
-                          const TCollection_AsciiString& aDisk,
-                          const TCollection_AsciiString& aTrek,
-                          const TCollection_AsciiString& aName,
-                          const TCollection_AsciiString& anExtension)
+void OSD_Path::SetValues(const TCollection_AsciiString& aNode,
+                         const TCollection_AsciiString& aUsername,
+                         const TCollection_AsciiString& aPassword,
+                         const TCollection_AsciiString& aDisk,
+                         const TCollection_AsciiString& aTrek,
+                         const TCollection_AsciiString& aName,
+                         const TCollection_AsciiString& anExtension)
 {
 
   myNode      = aNode;
@@ -1141,7 +1138,7 @@ void OSD_Path ::SetValues(const TCollection_AsciiString& aNode,
 
 } // end OSD_Path :: SetValues
 
-void OSD_Path ::SystemName(TCollection_AsciiString& FullName, const OSD_SysType aType) const
+void OSD_Path::SystemName(TCollection_AsciiString& FullName, const OSD_SysType aType) const
 {
 
   int                     i, j;
@@ -1191,7 +1188,7 @@ void OSD_Path ::SystemName(TCollection_AsciiString& FullName, const OSD_SysType 
 
 } // end OSD_Path :: SystemName
 
-void OSD_Path ::UpTrek()
+void OSD_Path::UpTrek()
 {
 
   int pos = myTrek.SearchFromEnd("|");
@@ -1212,7 +1209,7 @@ void OSD_Path ::UpTrek()
 
 } // end OSD_Path :: UpTrek
 
-void OSD_Path ::DownTrek(const TCollection_AsciiString& aName)
+void OSD_Path::DownTrek(const TCollection_AsciiString& aName)
 {
 
   int pos = myTrek.Length();
@@ -1227,7 +1224,7 @@ void OSD_Path ::DownTrek(const TCollection_AsciiString& aName)
 
 } // end OSD_Path :: DownTrek
 
-int OSD_Path ::TrekLength() const
+int OSD_Path::TrekLength() const
 {
 
   int i      = 1;
@@ -1252,7 +1249,7 @@ int OSD_Path ::TrekLength() const
 
 } // end TrekLength
 
-void OSD_Path ::RemoveATrek(const int thewhere)
+void OSD_Path::RemoveATrek(const int thewhere)
 {
 
   int  i, j;
@@ -1291,7 +1288,7 @@ void OSD_Path ::RemoveATrek(const int thewhere)
 
 } // end OSD_Path :: RemoveATrek ( 1 )
 
-void OSD_Path ::RemoveATrek(const TCollection_AsciiString& aName)
+void OSD_Path::RemoveATrek(const TCollection_AsciiString& aName)
 {
 
   int                     i;
@@ -1334,7 +1331,7 @@ void OSD_Path ::RemoveATrek(const TCollection_AsciiString& aName)
 
 } // end OSD_Path :: RemoveATrek ( 2 )
 
-TCollection_AsciiString OSD_Path ::TrekValue(const int thewhere) const
+TCollection_AsciiString OSD_Path::TrekValue(const int thewhere) const
 {
 
   TCollection_AsciiString retVal;
@@ -1350,7 +1347,7 @@ TCollection_AsciiString OSD_Path ::TrekValue(const int thewhere) const
 
 } // end OSD_Path :: TrekValue
 
-void OSD_Path ::InsertATrek(const TCollection_AsciiString& aName, const int thewhere)
+void OSD_Path::InsertATrek(const TCollection_AsciiString& aName, const int thewhere)
 {
 
   int                     pos;
@@ -1392,35 +1389,35 @@ void OSD_Path ::InsertATrek(const TCollection_AsciiString& aName, const int thew
 
 } // end OSD_Path :: InsertATrek
 
-TCollection_AsciiString OSD_Path ::Node() const
+TCollection_AsciiString OSD_Path::Node() const
 {
 
   return myNode;
 
 } // end OSD_Path :: Node
 
-TCollection_AsciiString OSD_Path ::UserName() const
+TCollection_AsciiString OSD_Path::UserName() const
 {
 
   return myUserName;
 
 } // end OSD_Path :: UserName
 
-TCollection_AsciiString OSD_Path ::Password() const
+TCollection_AsciiString OSD_Path::Password() const
 {
 
   return myPassword;
 
 } // end OSD_Path :: Password
 
-TCollection_AsciiString OSD_Path ::Disk() const
+TCollection_AsciiString OSD_Path::Disk() const
 {
 
   return myDisk;
 
 } // end OSD_Path :: Disk
 
-TCollection_AsciiString OSD_Path ::Trek() const
+TCollection_AsciiString OSD_Path::Trek() const
 {
 
   TCollection_AsciiString retVal;
@@ -1431,49 +1428,49 @@ TCollection_AsciiString OSD_Path ::Trek() const
 
 } // end OSD_Path :: Trek
 
-TCollection_AsciiString OSD_Path ::Name() const
+TCollection_AsciiString OSD_Path::Name() const
 {
 
   return myName;
 
 } // end OSD_Path :: Name
 
-TCollection_AsciiString OSD_Path ::Extension() const
+TCollection_AsciiString OSD_Path::Extension() const
 {
 
   return myExtension;
 
 } // end OSD_Path :: Extension
 
-void OSD_Path ::SetNode(const TCollection_AsciiString& aName)
+void OSD_Path::SetNode(const TCollection_AsciiString& aName)
 {
 
   myNode = aName;
 
 } // end OSD_Path :: SetNode
 
-void OSD_Path ::SetUserName(const TCollection_AsciiString& aName)
+void OSD_Path::SetUserName(const TCollection_AsciiString& aName)
 {
 
   myUserName = aName;
 
 } // end OSD_Path :: SetUserName
 
-void OSD_Path ::SetPassword(const TCollection_AsciiString& aName)
+void OSD_Path::SetPassword(const TCollection_AsciiString& aName)
 {
 
   myPassword = aName;
 
 } // end OSD_Path :: SetPassword
 
-void OSD_Path ::SetDisk(const TCollection_AsciiString& aName)
+void OSD_Path::SetDisk(const TCollection_AsciiString& aName)
 {
 
   myDisk = aName;
 
 } // end OSD_Path :: SetDisk
 
-void OSD_Path ::SetTrek(const TCollection_AsciiString& aName)
+void OSD_Path::SetTrek(const TCollection_AsciiString& aName)
 {
 
   myTrek = aName;
@@ -1482,14 +1479,14 @@ void OSD_Path ::SetTrek(const TCollection_AsciiString& aName)
 
 } // end OSD_Path :: SetTrek
 
-void OSD_Path ::SetName(const TCollection_AsciiString& aName)
+void OSD_Path::SetName(const TCollection_AsciiString& aName)
 {
 
   myName = aName;
 
 } // end OSD_Path :: SetName
 
-void OSD_Path ::SetExtension(const TCollection_AsciiString& aName)
+void OSD_Path::SetExtension(const TCollection_AsciiString& aName)
 {
 
   myExtension = aName;
