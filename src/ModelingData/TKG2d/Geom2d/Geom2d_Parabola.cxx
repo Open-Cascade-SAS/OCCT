@@ -39,6 +39,7 @@
 #include <Standard_Type.hxx>
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom2d_Parabola, Geom2d_Conic)
+
 //=================================================================================================
 
 occ::handle<Geom2d_Geometry> Geom2d_Parabola::Copy() const

@@ -241,8 +241,8 @@ protected:
                                               // clang-format off
   bool myUseRedAlpha;         //!< use RED channel instead of ALPHA (e.g. GAPI supports only GL_RED textures and not GL_ALPHA)
                                               // clang-format on
-  bool                   myToEmulateDepthClamp; //!< emulate depth clamping in GLSL program
-  bool                   mySRgbState;           //!< track sRGB state
+  bool myToEmulateDepthClamp;                 //!< emulate depth clamping in GLSL program
+  bool mySRgbState;                           //!< track sRGB state
 };
 
 #endif // _Graphic3d_ShaderManager_HeaderFile

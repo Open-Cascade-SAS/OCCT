@@ -1954,14 +1954,14 @@ void BSplCLib::InsertKnots(const int                         Degree,
     }
   };
   const KnotInsertionCounts aCounts   = traverseKnotInsertions(Degree,
-                                                               Periodic,
-                                                               Knots,
-                                                               Mults,
-                                                               AddKnots,
-                                                               AddMults,
-                                                               Tolerance,
-                                                               Add,
-                                                               anInsert);
+                                                             Periodic,
+                                                             Knots,
+                                                             Mults,
+                                                             AddKnots,
+                                                             AddMults,
+                                                             Tolerance,
+                                                             Add,
+                                                             anInsert);
   int                       firstmult = aCounts.FirstMult;
 
   //------------------------------
@@ -3042,8 +3042,8 @@ void BSplCLib::Interpolate(const int                         Degree,
   double        aStackBuf[THE_STACK_LIMIT];
   math_Matrix   InterpolationMatrix =
     (aMatSize <= THE_STACK_LIMIT)
-      ? math_Matrix(aStackBuf, 1, Parameters.Length(), 1, 2 * Degree + 1)
-      : math_Matrix(1, Parameters.Length(), 1, 2 * Degree + 1);
+        ? math_Matrix(aStackBuf, 1, Parameters.Length(), 1, 2 * Degree + 1)
+        : math_Matrix(1, Parameters.Length(), 1, 2 * Degree + 1);
   ErrorCode = BSplCLib::BuildBSpMatrix(Parameters,
                                        ContactOrderArray,
                                        FlatKnots,
@@ -3093,8 +3093,8 @@ void BSplCLib::Interpolate(const int                         Degree,
   double        aStackBuf[THE_STACK_LIMIT];
   math_Matrix   InterpolationMatrix =
     (aMatSize <= THE_STACK_LIMIT)
-      ? math_Matrix(aStackBuf, 1, Parameters.Length(), 1, 2 * Degree + 1)
-      : math_Matrix(1, Parameters.Length(), 1, 2 * Degree + 1);
+        ? math_Matrix(aStackBuf, 1, Parameters.Length(), 1, 2 * Degree + 1)
+        : math_Matrix(1, Parameters.Length(), 1, 2 * Degree + 1);
   ErrorCode = BSplCLib::BuildBSpMatrix(Parameters,
                                        ContactOrderArray,
                                        FlatKnots,
@@ -3143,9 +3143,9 @@ void BSplCLib::Eval(const double                      Parameter,
                     double&                           PolesResults,
                     double&                           WeightsResults)
 {
-  int     ii, jj, kk = 0, Index, Index1, Index2, *ExtrapModeArray, Modulus, NewRequest,
-                  ExtrapolatingFlag[2], ErrorCode, Order = Degree + 1, FirstNonZeroBsplineIndex,
-                  LocalRequest = DerivativeRequest;
+  int ii, jj, kk = 0, Index, Index1, Index2, *ExtrapModeArray, Modulus, NewRequest,
+              ExtrapolatingFlag[2], ErrorCode, Order = Degree + 1, FirstNonZeroBsplineIndex,
+              LocalRequest = DerivativeRequest;
   double *PResultArray, *WResultArray, *PolesArray, *WeightsArray, LocalParameter, Period, Inverse,
     Delta;
   PolesArray           = &Poles;
@@ -4065,7 +4065,7 @@ void BSplCLib::Resolution(double&                           Poles,
             jj_index = jj_index << 1;
             value    = 0.0e0;
             factor   = (((PA[jj_index] - pa_ii_inDim_0) * wg_ii_index)
-                        - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
+                      - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
             if (factor < 0)
             {
               factor = -factor;
@@ -4175,7 +4175,7 @@ void BSplCLib::Resolution(double&                           Poles,
             jj_index = (jj_index << 1) + jj_index;
             value    = 0.0e0;
             factor   = (((PA[jj_index] - pa_ii_inDim_0) * wg_ii_index)
-                        - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
+                      - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
             if (factor < 0)
             {
               factor = -factor;
@@ -4305,7 +4305,7 @@ void BSplCLib::Resolution(double&                           Poles,
             jj_index = jj_index << 2;
             value    = 0.0e0;
             factor   = (((PA[jj_index] - pa_ii_inDim_0) * wg_ii_index)
-                        - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
+                      - ((PA[jj_index] - pa_ii_miDim_0) * wg_ii_minus));
             if (factor < 0)
             {
               factor = -factor;

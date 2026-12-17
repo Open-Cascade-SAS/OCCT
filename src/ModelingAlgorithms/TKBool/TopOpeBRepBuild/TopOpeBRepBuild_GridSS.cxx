@@ -504,7 +504,7 @@ void TopOpeBRepBuild_Builder::GFillSolidSFS(const TopoDS_Shape&                 
 
 //=================================================================================================
 
-void TopOpeBRepBuild_Builder::GFillSurfaceTopologySFS(const TopoDS_Shape& SO1,
+void TopOpeBRepBuild_Builder::GFillSurfaceTopologySFS(const TopoDS_Shape&          SO1,
                                                       const TopOpeBRepBuild_GTopo& G1,
                                                       TopOpeBRepBuild_ShellFaceSet& /*SFS*/)
 {

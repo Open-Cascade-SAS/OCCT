@@ -138,7 +138,7 @@ public:
   //! @param[in] thePoint The 2D point to classify
   //! @param[in] theTol   Tolerance for boundary detection
   //! @return Classification result
-  Standard_EXPORT Result SiDans_OnMode(const gp_Pnt2d& thePoint,const double theTol) const;
+  Standard_EXPORT Result SiDans_OnMode(const gp_Pnt2d& thePoint, const double theTol) const;
 
 private:
   //! Internal classification in normalized coordinates.

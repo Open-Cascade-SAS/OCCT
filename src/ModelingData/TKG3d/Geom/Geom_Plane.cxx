@@ -41,6 +41,7 @@
 #include <Standard_Type.hxx>
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_Plane, Geom_ElementarySurface)
+
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_Plane::Copy() const

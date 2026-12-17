@@ -40,7 +40,7 @@ std::pair<double, double> BRepMesh_ConeRangeSplitter::GetSplitSteps(
   double  aRefR   = aCone.RefRadius();
   double  aSAng   = aCone.SemiAngle();
   double  aRadius = std::max(std::abs(aRefR + aRangeV.first * std::sin(aSAng)),
-                             std::abs(aRefR + aRangeV.second * std::sin(aSAng)));
+                            std::abs(aRefR + aRangeV.second * std::sin(aSAng)));
 
   double Dv, Du = GCPnts_TangentialDeflection::ArcAngularStep(aRadius,
                                                               GetDFace()->GetDeflection(),

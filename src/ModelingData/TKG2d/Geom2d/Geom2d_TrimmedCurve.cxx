@@ -42,7 +42,6 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom2d_TrimmedCurve, Geom2d_BoundedCurve)
 
-
 //=================================================================================================
 
 occ::handle<Geom2d_Geometry> Geom2d_TrimmedCurve::Copy() const
