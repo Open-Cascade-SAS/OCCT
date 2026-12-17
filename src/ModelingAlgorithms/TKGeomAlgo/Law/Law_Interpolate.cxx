@@ -99,7 +99,7 @@ static void BuildPeriodicTangent(const NCollection_Array1<double>& PointsArray,
     // de fermeture et le deuxieme point.
     int    degree      = 2;
     double period      = (ParametersArray.Value(ParametersArray.Upper())
-                          - ParametersArray.Value(ParametersArray.Lower()));
+                     - ParametersArray.Value(ParametersArray.Lower()));
     point_array[0]     = PointsArray.Value(PointsArray.Upper());
     point_array[1]     = PointsArray.Value(PointsArray.Lower());
     point_array[2]     = PointsArray.Value(PointsArray.Lower() + 1);
