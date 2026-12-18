@@ -100,7 +100,11 @@ private:
 
   Standard_EXPORT void AppendLaw(const occ::handle<ChFiDS_ElSpine>& Els);
 
+  //! Makes parandrad hold the values of the caller again, if Reset() has added values to it.
+  void restoreCallerValues();
+
   NCollection_Sequence<gp_XY>                 parandrad;
+  NCollection_Sequence<gp_XY>                 myCallerValues; //!< caller values saved by Reset()
   NCollection_List<occ::handle<Law_Function>> laws;
 };
 
