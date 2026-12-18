@@ -504,11 +504,7 @@ void TopOpeBRepBuild_Builder::GFillSolidSFS(const TopoDS_Shape&                 
 
 //=================================================================================================
 
-#ifdef OCCT_DEBUG
-void TopOpeBRepBuild_Builder::GFillSurfaceTopologySFS(const TopoDS_Shape& SO1,
-#else
-void TopOpeBRepBuild_Builder::GFillSurfaceTopologySFS(const TopoDS_Shape&,
-#endif
+void TopOpeBRepBuild_Builder::GFillSurfaceTopologySFS(const TopoDS_Shape&          SO1,
                                                       const TopOpeBRepBuild_GTopo& G1,
                                                       TopOpeBRepBuild_ShellFaceSet& /*SFS*/)
 {
@@ -518,9 +514,7 @@ void TopOpeBRepBuild_Builder::GFillSurfaceTopologySFS(const TopoDS_Shape&,
   G1.Type(t1, t2);
 #ifdef OCCT_DEBUG
   TopAbs_ShapeEnum ShapeInterf = t1;
-#endif
 
-#ifdef OCCT_DEBUG
   int  iSO;
   bool tSPS = GtraceSPS(SO1, iSO);
   if (tSPS)
@@ -531,8 +525,9 @@ void TopOpeBRepBuild_Builder::GFillSurfaceTopologySFS(const TopoDS_Shape&,
     std::cout << std::endl;
   }
   std::cout << "GFillSurfaceTopologySFS : NYI" << std::endl;
+#else
+  (void)SO1;
 #endif
-
 } // GFillSurfaceTopologySFS
 
 //=================================================================================================

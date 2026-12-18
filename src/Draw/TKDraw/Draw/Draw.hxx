@@ -269,10 +269,10 @@ protected:
   //! theArgVec[3]. Handles either color specified by name (single argument) or by RGB(A) components
   //! (3-4 arguments) in range 0..1. The result is stored in theColor on success. Returns number of
   //! handled arguments (1, 2, 3 or 4) or 0 on syntax error.
-  Standard_EXPORT static int parseColor(int                 theArgNb,
-                                        const char* const*  theArgVec,
-                                        Quantity_ColorRGBA& theColor,
-                                        bool                theToParseAlpha);
+  Standard_EXPORT static int parseColor(const int                theArgNb,
+                                        const char* const* const theArgVec,
+                                        Quantity_ColorRGBA&      theColor,
+                                        const bool               theToParseAlpha);
 };
 
 #endif // _Draw_HeaderFile

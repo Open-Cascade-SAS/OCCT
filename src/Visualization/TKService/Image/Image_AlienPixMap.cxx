@@ -455,15 +455,23 @@ static WICPixelFormatGUID convertToWicFormat(Image_Format theFormat)
 
 //=================================================================================================
 
-Image_AlienPixMap::Image_AlienPixMap()
 #ifdef HAVE_WINCODEC
+
+Image_AlienPixMap::Image_AlienPixMap()
     : myPalette(NULL)
-#else
-    : myLibImage(nullptr)
-#endif
 {
   SetTopDown(false);
 }
+
+#else
+
+Image_AlienPixMap::Image_AlienPixMap()
+    : myLibImage(nullptr)
+{
+  SetTopDown(false);
+}
+
+#endif
 
 //=================================================================================================
 

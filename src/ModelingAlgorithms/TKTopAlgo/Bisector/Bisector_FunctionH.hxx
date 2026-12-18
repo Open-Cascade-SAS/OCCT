@@ -65,7 +65,7 @@ public:
   Standard_EXPORT Bisector_FunctionH(const occ::handle<Geom2d_Curve>& theCurve,
                                      const gp_Pnt2d&                  thePoint,
                                      const gp_Vec2d&                  theTangent,
-                                     double                           theReferenceParameter);
+                                     const double                     theReferenceParameter);
 
   //! Reuses a curve adaptor during the root search.
   //! @param[in] theCurve initialized adaptor, which must stay alive and unchanged during use
@@ -75,7 +75,7 @@ public:
   Standard_EXPORT Bisector_FunctionH(const Geom2dAdaptor_Curve& theCurve,
                                      const gp_Pnt2d&            thePoint,
                                      const gp_Vec2d&            theTangent,
-                                     double                     theReferenceParameter);
+                                     const double               theReferenceParameter);
 
   //! Evaluates the circle-tangency residual in length units.
   //! @param[in] X parameter on C2 within the selected search interval

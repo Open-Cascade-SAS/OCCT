@@ -40,15 +40,8 @@ TopOpeBRepBuild_ShellFaceSet::TopOpeBRepBuild_ShellFaceSet()
 
 //=================================================================================================
 
-TopOpeBRepBuild_ShellFaceSet::TopOpeBRepBuild_ShellFaceSet
-#ifdef OCCT_DEBUG
-  (const TopoDS_Shape& S, void* const A)
-    : // DEB
-#else
-  (const TopoDS_Shape& S, void* const)
-    : // DEB
-#endif
-      TopOpeBRepBuild_ShapeSet(TopAbs_EDGE)
+TopOpeBRepBuild_ShellFaceSet::TopOpeBRepBuild_ShellFaceSet(const TopoDS_Shape& S, void* const)
+    : TopOpeBRepBuild_ShapeSet(TopAbs_EDGE)
 {
   mySolid = TopoDS::Solid(S);
 }

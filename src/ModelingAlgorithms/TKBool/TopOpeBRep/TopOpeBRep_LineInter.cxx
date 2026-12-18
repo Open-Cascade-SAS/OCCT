@@ -621,13 +621,11 @@ void TopOpeBRep_LineInter::DumpType() const
 
 //=================================================================================================
 
-void TopOpeBRep_LineInter::DumpVPoint
-#ifndef OCCT_DEBUG
-  (const int, const TCollection_AsciiString&, const TCollection_AsciiString&) const
+void TopOpeBRep_LineInter::DumpVPoint(const int                      I,
+                                      const TCollection_AsciiString& s1,
+                                      const TCollection_AsciiString& s2) const
 {
-#else
-  (const int I, const TCollection_AsciiString& s1, const TCollection_AsciiString& s2) const
-{
+#ifdef OCCT_DEBUG
   const TopOpeBRep_VPointInter& VP = VPoint(I);
   const gp_Pnt&                 P  = VP.Value();
   std::cout << s1;
@@ -636,25 +634,29 @@ void TopOpeBRep_LineInter::DumpVPoint
     std::cout << "K";
   std::cout << " " << P.X() << " " << P.Y() << " " << P.Z();
   std::cout << s2;
+#else
+  (void)I;
+  (void)s1;
+  (void)s2;
 #endif
 }
 
 //=================================================================================================
 
-void TopOpeBRep_LineInter::DumpBipoint
-#ifndef OCCT_DEBUG
-  (const TopOpeBRep_Bipoint&, const TCollection_AsciiString&, const TCollection_AsciiString&) const
+void TopOpeBRep_LineInter::DumpBipoint(const TopOpeBRep_Bipoint&      bip,
+                                       const TCollection_AsciiString& s1,
+                                       const TCollection_AsciiString& s2) const
 {
-#else
-  (const TopOpeBRep_Bipoint&      bip,
-   const TCollection_AsciiString& s1,
-   const TCollection_AsciiString& s2) const
-{
+#ifdef OCCT_DEBUG
   int i1 = bip.I1();
   int i2 = bip.I2();
   std::cout << s1;
   std::cout << "(" << i1 << "," << i2 << ")";
   std::cout << s2;
+#else
+  (void)bip;
+  (void)s1;
+  (void)s2;
 #endif
 }
 

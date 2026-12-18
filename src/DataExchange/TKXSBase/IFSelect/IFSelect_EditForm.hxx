@@ -251,11 +251,6 @@ public:
     const int                                                                        num,
     const occ::handle<NCollection_HSequence<occ::handle<TCollection_HAsciiString>>>& newlist);
 
-  //! Returns the count of parameters touched by the last Modify
-  //! (apart from the modified parameter itself)
-  //! Normally it is zero
-  Standard_EXPORT int NbTouched() const;
-
   //! Clears modification status : by default all, or one by its
   //! numbers (in the Editor)
   Standard_EXPORT void ClearEdit(const int num = 0);

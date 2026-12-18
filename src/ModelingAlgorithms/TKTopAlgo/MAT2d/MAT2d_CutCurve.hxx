@@ -44,13 +44,6 @@ public:
   //! and at the inflections.
   Standard_EXPORT void Perform(const occ::handle<Geom2d_Curve>& C);
 
-  //! Cuts a curve at the inflections, and at the extremas
-  //! of curvature where the concavity is on <aSide>.
-  Standard_EXPORT void Perform(const occ::handle<Geom2d_Curve>& C, const MAT_Side aSide);
-
-  //! Cuts a curve at the inflections.
-  Standard_EXPORT void PerformInf(const occ::handle<Geom2d_Curve>& C);
-
   //! Returns True if the curve is not cut.
   Standard_EXPORT bool UnModified() const;
 

@@ -61,7 +61,7 @@ public:
   Standard_EXPORT static bool ToUseUnicodeSubsetFallback();
 
   //! Set whether newly created fonts use Unicode-subset fallback.
-  Standard_EXPORT static void SetUseUnicodeSubsetFallback(bool theToUseFallback);
+  Standard_EXPORT static void SetUseUnicodeSubsetFallback(const bool theToUseFallback);
 
 public:
   //! Return the list of available fonts.

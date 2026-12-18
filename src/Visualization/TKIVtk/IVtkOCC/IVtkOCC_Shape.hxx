@@ -39,9 +39,6 @@ public:
   //! Destructor
   Standard_EXPORT ~IVtkOCC_Shape() override;
 
-  //! Returns unique ID of the given sub-shape within the top-level shape.
-  Standard_EXPORT IVtk_IdType GetSubShapeId(const IVtk_IShape::Handle&) const;
-
   DEFINE_STANDARD_RTTIEXT(IVtkOCC_Shape, IVtk_IShape)
 
   //! Get the wrapped original OCCT shape

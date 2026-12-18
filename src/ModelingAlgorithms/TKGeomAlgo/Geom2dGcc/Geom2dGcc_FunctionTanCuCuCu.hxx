@@ -61,18 +61,6 @@ public:
                                               const Geom2dAdaptor_Curve& C2,
                                               const Geom2dAdaptor_Curve& C3);
 
-  Standard_EXPORT Geom2dGcc_FunctionTanCuCuCu(const gp_Circ2d&           C1,
-                                              const Geom2dAdaptor_Curve& C2,
-                                              const gp_Pnt2d&            P3);
-
-  Standard_EXPORT Geom2dGcc_FunctionTanCuCuCu(const gp_Lin2d&            L1,
-                                              const Geom2dAdaptor_Curve& C2,
-                                              const gp_Pnt2d&            P3);
-
-  Standard_EXPORT Geom2dGcc_FunctionTanCuCuCu(const Geom2dAdaptor_Curve& C1,
-                                              const gp_Pnt2d&            P2,
-                                              const gp_Pnt2d&            P3);
-
   Standard_EXPORT void InitDerivative(const math_Vector& X,
                                       gp_Pnt2d&          Point1,
                                       gp_Pnt2d&          Point2,

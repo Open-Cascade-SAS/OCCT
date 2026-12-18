@@ -196,13 +196,6 @@ public:
   //! List of pre-defined OCCT state uniform variables.
   static const char* PredefinedKeywords[OpenGl_OCCT_NUMBER_OF_STATE_VARIABLES];
 
-  //! Wrapper for compiling shader object with verbose printing on error.
-  Standard_EXPORT static bool compileShaderVerbose(
-    const occ::handle<OpenGl_Context>&      theCtx,
-    const occ::handle<OpenGl_ShaderObject>& theShader,
-    const TCollection_AsciiString&          theSource,
-    bool                                    theToPrintSource = true);
-
   //! Creates uninitialized shader program.
   //!
   //! WARNING! This constructor is not intended to be called anywhere but from

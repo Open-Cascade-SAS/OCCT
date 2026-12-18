@@ -27,7 +27,7 @@
 
 //=================================================================================================
 
-Handle(IMeshData::ListOfPnt2d) BRepMesh_SphereRangeSplitter::GenerateSurfaceNodes(
+occ::handle<IMeshData::ListOfPnt2d> BRepMesh_SphereRangeSplitter::GenerateSurfaceNodes(
   const IMeshTools_Parameters& theParameters) const
 {
   // Calculate parameters for iteration in V direction

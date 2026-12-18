@@ -55,9 +55,6 @@ public:
   //! Returns the number of isoparametric curves in a shape.
   Standard_EXPORT int NbIsos() const;
 
-  //! Changes the number of isoparametric curves in a shape.
-  Standard_EXPORT void ChangeDiscret(const int Discret);
-
   //! Returns the discretisation value of curve
   Standard_EXPORT int Discret() const;
 

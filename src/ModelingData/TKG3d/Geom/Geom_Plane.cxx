@@ -42,32 +42,17 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_Plane, Geom_ElementarySurface)
 
-typedef Geom_Plane Plane;
-typedef gp_Ax1     Ax1;
-typedef gp_Ax2     Ax2;
-typedef gp_Ax3     Ax3;
-typedef gp_Dir     Dir;
-typedef gp_Lin     Lin;
-typedef gp_Pln     Pln;
-typedef gp_Pnt     Pnt;
-typedef gp_Trsf    Trsf;
-typedef gp_Vec     Vec;
-typedef gp_XYZ     XYZ;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_Plane::Copy() const
 {
-
-  occ::handle<Geom_Plane> Pl = new Plane(pos);
-  return Pl;
+  return new Geom_Plane(pos);
 }
 
 //=================================================================================================
 
 Geom_Plane::Geom_Plane(const gp_Ax3& A3)
 {
-
   pos = A3;
 }
 
@@ -75,15 +60,13 @@ Geom_Plane::Geom_Plane(const gp_Ax3& A3)
 
 Geom_Plane::Geom_Plane(const gp_Pln& Pl)
 {
-
   pos = Pl.Position();
 }
 
 //=================================================================================================
 
-Geom_Plane::Geom_Plane(const Pnt& P, const Dir& V)
+Geom_Plane::Geom_Plane(const gp_Pnt& P, const gp_Dir& V)
 {
-
   gp_Pln Pl(P, V);
   pos = Pl.Position();
 }
@@ -92,7 +75,6 @@ Geom_Plane::Geom_Plane(const Pnt& P, const Dir& V)
 
 Geom_Plane::Geom_Plane(const double A, const double B, const double C, const double D)
 {
-
   gp_Pln Pl(A, B, C, D);
   pos = Pl.Position();
 }
@@ -108,7 +90,6 @@ void Geom_Plane::SetPln(const gp_Pln& Pl)
 
 gp_Pln Geom_Plane::Pln() const
 {
-
   return gp_Pln(Position());
 }
 
@@ -123,7 +104,6 @@ void Geom_Plane::UReverse()
 
 double Geom_Plane::UReversedParameter(const double U) const
 {
-
   return (-U);
 }
 
@@ -131,7 +111,6 @@ double Geom_Plane::UReversedParameter(const double U) const
 
 void Geom_Plane::VReverse()
 {
-
   pos.YReverse();
 }
 
@@ -145,7 +124,7 @@ double Geom_Plane::VReversedParameter(const double V) const
 
 //=================================================================================================
 
-void Geom_Plane::Transform(const Trsf& T)
+void Geom_Plane::Transform(const gp_Trsf& T)
 {
   pos.Transform(T);
 }
@@ -154,7 +133,6 @@ void Geom_Plane::Transform(const Trsf& T)
 
 bool Geom_Plane::IsUClosed() const
 {
-
   return false;
 }
 
@@ -162,7 +140,6 @@ bool Geom_Plane::IsUClosed() const
 
 bool Geom_Plane::IsVClosed() const
 {
-
   return false;
 }
 
@@ -170,7 +147,6 @@ bool Geom_Plane::IsVClosed() const
 
 bool Geom_Plane::IsUPeriodic() const
 {
-
   return false;
 }
 
@@ -178,7 +154,6 @@ bool Geom_Plane::IsUPeriodic() const
 
 bool Geom_Plane::IsVPeriodic() const
 {
-
   return false;
 }
 
@@ -186,7 +161,6 @@ bool Geom_Plane::IsVPeriodic() const
 
 void Geom_Plane::Bounds(double& U1, double& U2, double& V1, double& V2) const
 {
-
   U1 = -Precision::Infinite();
   U2 = Precision::Infinite();
   V1 = -Precision::Infinite();
@@ -197,7 +171,6 @@ void Geom_Plane::Bounds(double& U1, double& U2, double& V1, double& V2) const
 
 void Geom_Plane::Coefficients(double& A, double& B, double& C, double& D) const
 {
-
   gp_Pln Pl(Position());
   Pl.Coefficients(A, B, C, D);
 }
@@ -256,29 +229,27 @@ gp_Vec Geom_Plane::EvalDN(const double, const double, const int Nu, const int Nv
   }
   if (Nu == 0 && Nv == 1)
   {
-    return Vec(pos.YDirection());
+    return gp_Vec(pos.YDirection());
   }
   else if (Nu == 1 && Nv == 0)
   {
-    return Vec(pos.XDirection());
+    return gp_Vec(pos.XDirection());
   }
-  return Vec(0.0, 0.0, 0.0);
+  return gp_Vec(0.0, 0.0, 0.0);
 }
 
 //=================================================================================================
 
 occ::handle<Geom_Curve> Geom_Plane::UIso(const double U) const
 {
-  occ::handle<Geom_Line> GL = new Geom_Line(ElSLib::PlaneUIso(pos, U));
-  return GL;
+  return new Geom_Line(ElSLib::PlaneUIso(pos, U));
 }
 
 //=================================================================================================
 
 occ::handle<Geom_Curve> Geom_Plane::VIso(const double V) const
 {
-  occ::handle<Geom_Line> GL = new Geom_Line(ElSLib::PlaneVIso(pos, V));
-  return GL;
+  return new Geom_Line(ElSLib::PlaneVIso(pos, V));
 }
 
 //=================================================================================================

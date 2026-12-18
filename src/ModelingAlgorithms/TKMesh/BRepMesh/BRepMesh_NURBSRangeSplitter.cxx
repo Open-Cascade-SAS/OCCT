@@ -321,7 +321,7 @@ void BRepMesh_NURBSRangeSplitter::AdjustRange()
 
 //=================================================================================================
 
-Handle(IMeshData::ListOfPnt2d) BRepMesh_NURBSRangeSplitter::GenerateSurfaceNodes(
+occ::handle<IMeshData::ListOfPnt2d> BRepMesh_NURBSRangeSplitter::GenerateSurfaceNodes(
   const IMeshTools_Parameters& theParameters) const
 {
   if (!initParameters())

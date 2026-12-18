@@ -26,16 +26,29 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(IFSelect_IntParam, Standard_Transient)
 
+//==================================================================================================
+
 IFSelect_IntParam::IFSelect_IntParam()
 {
   theval = 0;
 }
+
+//==================================================================================================
 
 void IFSelect_IntParam::SetStaticName(const char* const statname)
 {
   thestn.Clear();
   thestn.AssignCat(statname);
 }
+
+//==================================================================================================
+
+const char* IFSelect_IntParam::StaticName() const
+{
+  return thestn.ToCString();
+}
+
+//==================================================================================================
 
 int IFSelect_IntParam::Value() const
 {
@@ -49,6 +62,8 @@ int IFSelect_IntParam::Value() const
   }
   return Interface_Static::IVal(thestn.ToCString());
 }
+
+//==================================================================================================
 
 void IFSelect_IntParam::SetValue(const int val)
 {

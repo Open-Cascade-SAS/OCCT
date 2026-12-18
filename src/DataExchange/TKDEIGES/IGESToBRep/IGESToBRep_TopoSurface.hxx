@@ -86,9 +86,6 @@ public:
 
   Standard_EXPORT TopoDS_Shape TransferPlane(const occ::handle<IGESGeom_Plane>& start);
 
-  Standard_EXPORT TopoDS_Shape
-    TransferPlaneSurface(const occ::handle<IGESSolid_PlaneSurface>& start);
-
   Standard_EXPORT TopoDS_Shape TransferPerforate(const occ::handle<IGESBasic_SingleParent>& start);
 
   Standard_EXPORT TopoDS_Shape ParamSurface(const occ::handle<IGESData_IGESEntity>& start,

@@ -42,13 +42,6 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_TrimmedCurve, Geom_BoundedCurve)
 
-typedef Geom_TrimmedCurve TrimmedCurve;
-typedef gp_Ax1            Ax1;
-typedef gp_Ax2            Ax2;
-typedef gp_Pnt            Pnt;
-typedef gp_Trsf           Trsf;
-typedef gp_Vec            Vec;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_TrimmedCurve::Copy() const
@@ -84,8 +77,8 @@ Geom_TrimmedCurve::Geom_TrimmedCurve(const occ::handle<Geom_Curve>& C,
 
 void Geom_TrimmedCurve::Reverse()
 {
-  double U1 = basisCurve->ReversedParameter(uTrim2);
-  double U2 = basisCurve->ReversedParameter(uTrim1);
+  const double U1 = basisCurve->ReversedParameter(uTrim2);
+  const double U2 = basisCurve->ReversedParameter(uTrim1);
   basisCurve->Reverse();
   SetTrim(U1, U2, true, false);
 }
@@ -130,7 +123,6 @@ void Geom_TrimmedCurve::SetTrim(const double U1,
                              uTrim2);
     }
   }
-
   else
   {
     if (U1 < U2)
@@ -202,7 +194,6 @@ double Geom_TrimmedCurve::Period() const
 
 GeomAbs_Shape Geom_TrimmedCurve::Continuity() const
 {
-
   return basisCurve->Continuity();
 }
 
@@ -210,7 +201,6 @@ GeomAbs_Shape Geom_TrimmedCurve::Continuity() const
 
 occ::handle<Geom_Curve> Geom_TrimmedCurve::BasisCurve() const
 {
-
   return basisCurve;
 }
 
@@ -251,7 +241,7 @@ gp_Vec Geom_TrimmedCurve::EvalDN(const double U, const int N) const
 
 //=================================================================================================
 
-Pnt Geom_TrimmedCurve::EndPoint() const
+gp_Pnt Geom_TrimmedCurve::EndPoint() const
 {
 
   return basisCurve->Value(uTrim2);
@@ -261,7 +251,6 @@ Pnt Geom_TrimmedCurve::EndPoint() const
 
 double Geom_TrimmedCurve::FirstParameter() const
 {
-
   return uTrim1;
 }
 
@@ -269,15 +258,13 @@ double Geom_TrimmedCurve::FirstParameter() const
 
 double Geom_TrimmedCurve::LastParameter() const
 {
-
   return uTrim2;
 }
 
 //=================================================================================================
 
-Pnt Geom_TrimmedCurve::StartPoint() const
+gp_Pnt Geom_TrimmedCurve::StartPoint() const
 {
-
   return basisCurve->Value(uTrim1);
 }
 
@@ -285,14 +272,13 @@ Pnt Geom_TrimmedCurve::StartPoint() const
 
 bool Geom_TrimmedCurve::IsCN(const int N) const
 {
-
   Standard_RangeError_Raise_if(N < 0, " ");
   return basisCurve->IsCN(N);
 }
 
 //=================================================================================================
 
-void Geom_TrimmedCurve::Transform(const Trsf& T)
+void Geom_TrimmedCurve::Transform(const gp_Trsf& T)
 {
   basisCurve->Transform(T);
   double U1 = basisCurve->TransformedParameter(uTrim1, T);

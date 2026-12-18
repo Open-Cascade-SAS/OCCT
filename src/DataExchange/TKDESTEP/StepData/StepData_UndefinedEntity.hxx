@@ -52,9 +52,6 @@ public:
   //! Returns True if an Unndefined Entity is SubPart of another one
   Standard_EXPORT bool IsSub() const;
 
-  //! Returns the "super-entity" of a sub-part
-  Standard_EXPORT occ::handle<StepData_UndefinedEntity> Super() const;
-
   //! Returns True if <me> defines a Multiple Type Entity (see ANDOR)
   Standard_EXPORT bool IsComplex() const;
 

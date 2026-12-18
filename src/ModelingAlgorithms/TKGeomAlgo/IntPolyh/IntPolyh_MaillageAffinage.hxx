@@ -209,10 +209,6 @@ public:
 
   Standard_EXPORT const IntPolyh_ArrayOfTriangles& GetArrayOfTriangles(const int SurfID) const;
 
-  Standard_EXPORT int GetFinTE(const int SurfID) const;
-
-  Standard_EXPORT int GetFinTT(const int SurfID) const;
-
   Standard_EXPORT Bnd_Box GetBox(const int SurfID) const;
 
   //! This method returns list of couples of contact triangles.

@@ -454,7 +454,7 @@ bool BOPTools_AlgoTools3D::GetApproxNormalToFaceOnEdge(const TopoDS_Edge& aE,
                                                        const double       aT,
                                                        gp_Pnt&            aPNear,
                                                        gp_Dir&            aDNF,
-                                                       double             aDt2D)
+                                                       const double       aDt2D)
 {
   gp_Pnt2d aPx2DNear;
   int      iErr = BOPTools_AlgoTools3D::PointNearEdge(aE, aF, aT, aDt2D, aPx2DNear, aPNear);

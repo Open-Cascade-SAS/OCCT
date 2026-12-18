@@ -198,10 +198,10 @@ public:
   //! @param[in] theContours packed ranges into theSegments
   //! @return outline; structural validation is performed by the regularizer
   [[nodiscard]] Standard_EXPORT static Font_GlyphOutline Create(
-    double                              theUnitsPerEm,
-    FillRule                            theFillRule,
-    bool                                theHasPossibleOverlaps,
-    bool                                theIsSingleStroke,
+    const double                        theUnitsPerEm,
+    const FillRule                      theFillRule,
+    const bool                          theHasPossibleOverlaps,
+    const bool                          theIsSingleStroke,
     NCollection_LinearVector<Segment>&& theSegments,
     NCollection_LinearVector<Contour>&& theContours);
 

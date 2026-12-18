@@ -54,9 +54,6 @@ public:
   //! Returns Value as AnisotropicSymmetricTensor43d (or Null if another type)
   Standard_EXPORT occ::handle<NCollection_HArray1<double>> AnisotropicSymmetricTensor43d() const;
 
-  Standard_EXPORT void SetFeaIsotropicSymmetricTensor43d(
-    const occ::handle<NCollection_HArray1<double>>& val);
-
   //! Returns Value as FeaIsotropicSymmetricTensor43d (or Null if another type)
   Standard_EXPORT occ::handle<NCollection_HArray1<double>> FeaIsotropicSymmetricTensor43d() const;
 

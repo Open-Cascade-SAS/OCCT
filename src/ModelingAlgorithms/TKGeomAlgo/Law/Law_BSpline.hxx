@@ -534,13 +534,6 @@ public:
   DEFINE_STANDARD_RTTIEXT(Law_BSpline, Standard_Transient)
 
 private:
-  //! Tells whether the Cache is valid for the
-  //! given parameter
-  //! Warnings : the parameter must be normalized within
-  //! the period if the curve is periodic. Otherwise
-  //! the answer will be false
-  Standard_EXPORT bool IsCacheValid(const double Parameter) const;
-
   //! Recompute the flatknots, the knotsdistribution, the
   //! continuity.
   Standard_EXPORT void UpdateKnots();

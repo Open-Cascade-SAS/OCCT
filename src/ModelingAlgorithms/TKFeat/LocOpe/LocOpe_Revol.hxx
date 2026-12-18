@@ -39,13 +39,6 @@ public:
 
   Standard_EXPORT LocOpe_Revol();
 
-  Standard_EXPORT LocOpe_Revol(const TopoDS_Shape& Base,
-                               const gp_Ax1&       Axis,
-                               const double        Angle,
-                               const double        angledec);
-
-  Standard_EXPORT LocOpe_Revol(const TopoDS_Shape& Base, const gp_Ax1& Axis, const double Angle);
-
   Standard_EXPORT void Perform(const TopoDS_Shape& Base,
                                const gp_Ax1&       Axis,
                                const double        Angle,

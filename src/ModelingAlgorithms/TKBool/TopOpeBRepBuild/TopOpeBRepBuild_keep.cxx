@@ -100,27 +100,23 @@ bool TopOpeBRepBuild_Builder::GKeepShape1(const TopoDS_Shape&                   
 }
 
 //=================================================================================================
-void TopOpeBRepBuild_Builder::GKeepShapes
-#ifdef OCCT_DEBUG
-  (const TopoDS_Shape& S,
-   const TopAbs_State  TB,
-#else
-  (const TopoDS_Shape&,
-   const TopAbs_State,
-#endif
-   const NCollection_List<TopoDS_Shape>& Lin,
-   NCollection_List<TopoDS_Shape>&       Lou)
+void TopOpeBRepBuild_Builder::GKeepShapes(const TopoDS_Shape&                   S,
+                                          const TopAbs_State                    TB,
+                                          const NCollection_List<TopoDS_Shape>& Lin,
+                                          NCollection_List<TopoDS_Shape>&       Lou)
 {
 #ifdef OCCT_DEBUG
   int  iS;
   bool tSPS = GtraceSPS(S, iS);
   if (tSPS)
     debkeep(iS);
+
+  int n = 0;
+#else
+  (void)S;
+  (void)TB;
 #endif
 
-#ifdef OCCT_DEBUG
-  int n = 0;
-#endif
   NCollection_List<TopoDS_Shape>::Iterator it(Lin);
   for (; it.More(); it.Next())
   {

@@ -98,9 +98,6 @@ private:
   //! at the inflexion points.
   Standard_EXPORT void PrepareSpine();
 
-  //! Add the OffsetWire <Other> to <me> and update <myMap>
-  Standard_EXPORT void Add(const BRepFill_OffsetWire& Other);
-
   Standard_EXPORT void UpdateDetromp(
     NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>>& Detromp,
     const TopoDS_Shape&                                                Shape1,

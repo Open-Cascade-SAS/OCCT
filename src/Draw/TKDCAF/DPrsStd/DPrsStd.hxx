@@ -40,9 +40,6 @@ public:
   //! to repaint...etc... ais viewer
   Standard_EXPORT static void AISViewerCommands(Draw_Interpretor& I);
 
-  //! set/get position attribute
-  Standard_EXPORT static void BasicCommands(Draw_Interpretor& I);
-
   //! Loads all Draw commands of TKDCAF. Used for plugin.
   Standard_EXPORT static void Factory(Draw_Interpretor& theDI);
 };

@@ -149,7 +149,7 @@ size_t Image_PixMap::SizePixelBytes(const Image_Format thePixelFormat)
 
 //=================================================================================================
 
-void Image_PixMap::SetFormat(Image_Format thePixelFormat)
+void Image_PixMap::SetFormat(const Image_Format thePixelFormat)
 {
   if (myImgFormat == thePixelFormat)
   {

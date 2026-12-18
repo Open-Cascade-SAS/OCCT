@@ -1254,7 +1254,7 @@ void BRepLib::SameParameter(const TopoDS_Edge& theEdge, const double theToleranc
 TopoDS_Edge BRepLib::SameParameter(const TopoDS_Edge& theEdge,
                                    const double       theTolerance,
                                    double&            theNewTol,
-                                   bool               IsUseOldEdge)
+                                   const bool         IsUseOldEdge)
 {
   if (BRep_Tool::SameParameter(theEdge))
   {

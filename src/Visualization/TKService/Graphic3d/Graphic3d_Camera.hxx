@@ -342,7 +342,7 @@ public:
   double FOV2d() const { return myFOV2d; }
 
   //! Set Field Of View (FOV) restriction for 2D on-screen elements.
-  Standard_EXPORT void SetFOV2d(double theFOV);
+  Standard_EXPORT void SetFOV2d(const double theFOV);
 
   //! Adjust camera to fit in specified AABB.
   Standard_EXPORT bool FitMinMax(const Bnd_Box& theBox,

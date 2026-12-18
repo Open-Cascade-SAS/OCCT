@@ -281,11 +281,7 @@ void TopOpeBRepBuild_Area1dBuilder::InitAreaBuilder(TopOpeBRepBuild_LoopSet&    
 void TopOpeBRepBuild_Area1dBuilder::ADD_Loop_TO_LISTOFLoop(
   const occ::handle<TopOpeBRepBuild_Loop>&             L,
   NCollection_List<occ::handle<TopOpeBRepBuild_Loop>>& LOL,
-  void* const
-#ifdef OCCT_DEBUG
-    ss
-#endif
-) const
+  void* const) const
 {
   LOL.Append(L);
 }
@@ -295,15 +291,8 @@ void TopOpeBRepBuild_Area1dBuilder::ADD_Loop_TO_LISTOFLoop(
 void TopOpeBRepBuild_Area1dBuilder::REM_Loop_FROM_LISTOFLoop(
   NCollection_List<occ::handle<TopOpeBRepBuild_Loop>>::Iterator& ITA,
   NCollection_List<occ::handle<TopOpeBRepBuild_Loop>>&           A,
-#ifdef OCCT_DEBUG
-  void* const ss) const
-{
-  char* s = (char*)ss;
-#else
   void* const) const
 {
-#endif
-
   A.Remove(ITA);
 }
 
@@ -312,15 +301,9 @@ void TopOpeBRepBuild_Area1dBuilder::REM_Loop_FROM_LISTOFLoop(
 void TopOpeBRepBuild_Area1dBuilder::ADD_LISTOFLoop_TO_LISTOFLoop(
   NCollection_List<occ::handle<TopOpeBRepBuild_Loop>>& A1,
   NCollection_List<occ::handle<TopOpeBRepBuild_Loop>>& A2,
-#ifdef OCCT_DEBUG
-  void* const ss,
-  void* const ss1,
-  void* const ss2) const
-#else
   void* const,
   void* const,
   void* const) const
-#endif
 {
 
   A2.Append(A1);

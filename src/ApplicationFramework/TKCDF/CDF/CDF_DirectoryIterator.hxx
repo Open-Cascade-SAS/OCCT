@@ -32,10 +32,6 @@ class CDF_DirectoryIterator
 public:
   DEFINE_STANDARD_ALLOC
 
-  //! creates an Iterator with the directory
-  //! of the current CDF.
-  Standard_EXPORT CDF_DirectoryIterator();
-
   Standard_EXPORT CDF_DirectoryIterator(const occ::handle<CDF_Directory>& aDirectory);
 
   //! Returns True if there are more entries to return

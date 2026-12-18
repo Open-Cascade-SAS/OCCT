@@ -185,16 +185,6 @@ private:
                                          gp_Pnt2d&                             LeftBot,
                                          gp_Pnt2d&                             RightTop) const;
 
-  //! Extracts the numbers of knots which equal
-  //! the point and checks derivative components
-  //! by zero equivalence.
-  Standard_EXPORT void FindBounds(const NCollection_Array1<double>& Arr,
-                                  const double                      XYComp,
-                                  const double                      DUVComp,
-                                  int&                              Bnd1,
-                                  int&                              Bnd2,
-                                  bool&                             DerIsNull) const;
-
 private:
   occ::handle<Adaptor3d_Surface>             mySurface;
   occ::handle<Adaptor2d_Curve2d>             myCurve;

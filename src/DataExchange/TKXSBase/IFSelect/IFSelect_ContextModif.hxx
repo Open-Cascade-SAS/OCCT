@@ -125,12 +125,6 @@ public:
   //! Returns True if a starting item has been transferred and selected
   Standard_EXPORT bool IsSelected(const occ::handle<Standard_Transient>& ent) const;
 
-  //! Returns True if a starting entity has been transferred, and
-  //! the result is in <res>. Returns False else
-  //! (direct call to the map)
-  Standard_EXPORT bool Search(const occ::handle<Standard_Transient>& ent,
-                              occ::handle<Standard_Transient>&       res) const;
-
   //! Returns the list of original selected items.
   //! See also the iteration
   Standard_EXPORT Interface_EntityIterator SelectedOriginal() const;

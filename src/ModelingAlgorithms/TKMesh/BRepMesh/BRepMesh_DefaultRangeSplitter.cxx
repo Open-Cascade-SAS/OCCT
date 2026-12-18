@@ -109,7 +109,7 @@ gp_Pnt2d BRepMesh_DefaultRangeSplitter::Scale(const gp_Pnt2d& thePoint,
 
 //=================================================================================================
 
-Handle(IMeshData::ListOfPnt2d) BRepMesh_DefaultRangeSplitter::GenerateSurfaceNodes(
+occ::handle<IMeshData::ListOfPnt2d> BRepMesh_DefaultRangeSplitter::GenerateSurfaceNodes(
   const IMeshTools_Parameters& /*theParameters*/) const
 {
   return Handle(IMeshData::ListOfPnt2d)();

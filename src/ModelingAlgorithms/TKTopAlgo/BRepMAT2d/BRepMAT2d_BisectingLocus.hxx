@@ -126,8 +126,6 @@ public:
   Standard_EXPORT Bisector_Bisec GeomBis(const occ::handle<MAT_Arc>& anArc, bool& Reverse) const;
 
 private:
-  Standard_EXPORT void Fusion();
-
   Standard_EXPORT void RenumerationAndFusion(
     const int                                            IndexLine,
     const int                                            LengthLine,

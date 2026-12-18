@@ -28,9 +28,6 @@
   #define No_Standard_OutOfRange
 #endif
 
-#define CREATE IntAna_IntConicQuad::IntAna_IntConicQuad
-#define PERFORM void IntAna_IntConicQuad::Perform
-
 #include <ElCLib.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Circ2d.hxx>
@@ -57,7 +54,7 @@ constexpr double PIpPI = MathUtils::THE_2PI;
 //=============================================================================
 //==                                          E m p t y   C o n s t r u c t o r
 //==
-CREATE(void)
+IntAna_IntConicQuad::IntAna_IntConicQuad()
 {
   done      = false;
   parallel  = false;
@@ -69,14 +66,13 @@ CREATE(void)
 //=============================================================================
 //==                                                 L i n e  -   Q u a d r i c
 //==
-CREATE(const gp_Lin& L, const IntAna_Quadric& Quad)
+IntAna_IntConicQuad::IntAna_IntConicQuad(const gp_Lin& L, const IntAna_Quadric& Quad)
 {
   Perform(L, Quad);
 }
 
-PERFORM(const gp_Lin& L, const IntAna_Quadric& Quad)
+void IntAna_IntConicQuad::Perform(const gp_Lin& L, const IntAna_Quadric& Quad)
 {
-
   double Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte;
   done = inquadric = parallel = false;
 
@@ -139,14 +135,13 @@ PERFORM(const gp_Lin& L, const IntAna_Quadric& Quad)
 //=============================================================================
 //==                                            C i r c l e   -   Q u a d r i c
 //==
-CREATE(const gp_Circ& C, const IntAna_Quadric& Quad)
+IntAna_IntConicQuad::IntAna_IntConicQuad(const gp_Circ& C, const IntAna_Quadric& Quad)
 {
   Perform(C, Quad);
 }
 
-PERFORM(const gp_Circ& C, const IntAna_Quadric& Quad)
+void IntAna_IntConicQuad::Perform(const gp_Circ& C, const IntAna_Quadric& Quad)
 {
-
   double Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte;
 
   //----------------------------------------------------------------------
@@ -207,14 +202,13 @@ PERFORM(const gp_Circ& C, const IntAna_Quadric& Quad)
 //=============================================================================
 //==                                                  E l i p s - Q u a d r i c
 //==
-CREATE(const gp_Elips& E, const IntAna_Quadric& Quad)
+IntAna_IntConicQuad::IntAna_IntConicQuad(const gp_Elips& E, const IntAna_Quadric& Quad)
 {
   Perform(E, Quad);
 }
 
-PERFORM(const gp_Elips& E, const IntAna_Quadric& Quad)
+void IntAna_IntConicQuad::Perform(const gp_Elips& E, const IntAna_Quadric& Quad)
 {
-
   double Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte;
 
   done = inquadric = parallel = false;
@@ -275,14 +269,13 @@ PERFORM(const gp_Elips& E, const IntAna_Quadric& Quad)
 //=============================================================================
 //==                                                  P a r a b - Q u a d r i c
 //==
-CREATE(const gp_Parab& P, const IntAna_Quadric& Quad)
+IntAna_IntConicQuad::IntAna_IntConicQuad(const gp_Parab& P, const IntAna_Quadric& Quad)
 {
   Perform(P, Quad);
 }
 
-PERFORM(const gp_Parab& P, const IntAna_Quadric& Quad)
+void IntAna_IntConicQuad::Perform(const gp_Parab& P, const IntAna_Quadric& Quad)
 {
-
   double Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte;
 
   done = inquadric = parallel = false;
@@ -337,14 +330,13 @@ PERFORM(const gp_Parab& P, const IntAna_Quadric& Quad)
 //=============================================================================
 //==                                                    H y p r - Q u a d r i c
 //==
-CREATE(const gp_Hypr& H, const IntAna_Quadric& Quad)
+IntAna_IntConicQuad::IntAna_IntConicQuad(const gp_Hypr& H, const IntAna_Quadric& Quad)
 {
   Perform(H, Quad);
 }
 
-PERFORM(const gp_Hypr& H, const IntAna_Quadric& Quad)
+void IntAna_IntConicQuad::Perform(const gp_Hypr& H, const IntAna_Quadric& Quad)
 {
-
   double Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte;
 
   done = inquadric = parallel = false;
@@ -449,7 +441,6 @@ void IntAna_IntConicQuad::Perform(const gp_Lin& L,
                                   const double  Tol,
                                   const double  Len)
 {
-
   // Tolang represents the angular tolerance from which we consider
   // that the angle between 2 vectors is zero. We will reason about the cosine of this
   // angle, (we have std::cos(t) equivalent to t near Pi/2).
@@ -506,7 +497,6 @@ void IntAna_IntConicQuad::Perform(const gp_Circ& C,
                                   const double   Tolang,
                                   const double   Tol)
 {
-
   done = false;
 
   gp_Pln             Plconic(gp_Ax3(C.Position()));
