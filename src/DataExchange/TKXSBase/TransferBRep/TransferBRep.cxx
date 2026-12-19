@@ -412,23 +412,6 @@ void TransferBRep::TransferResultInfo(
   }
 }
 
-//  ########  CHECK LOURD  ########
-
-// # # # # # #    Enchainement General du CHECK LOURD    # # # # # #
-
-/*
-Interface_CheckIterator TransferBRep::BRepCheck
-  (const TopoDS_Shape& shape, const int lev)
-{
-  Interface_CheckIterator result;
-  TransferBRep_Analyzer ana;
-  ana.Check (shape,lev);
-  return ana.CheckResult ();
-}
-*/
-
-//  ###  conversion resultat -> starting
-
 Interface_CheckIterator TransferBRep::ResultCheckList(
   const Interface_CheckIterator&               chl,
   const occ::handle<Transfer_FinderProcess>&   FP,

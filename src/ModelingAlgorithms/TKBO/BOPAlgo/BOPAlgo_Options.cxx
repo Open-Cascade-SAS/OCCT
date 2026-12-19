@@ -97,7 +97,7 @@ void BOPAlgo_Options::DumpWarnings(Standard_OStream& theOS) const
 
 //=================================================================================================
 
-void BOPAlgo_Options::SetParallelMode(bool theNewMode)
+void BOPAlgo_Options::SetParallelMode(const bool theNewMode)
 {
   myGlobalRunParallel = theNewMode;
 }

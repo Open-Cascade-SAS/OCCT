@@ -89,10 +89,6 @@ public:
                             const occ::handle<NCollection_HArray1<bool>>& TangentFlags,
                             const bool                                    Scale = true);
 
-  //! Clears all tangency constraints on this
-  //! constrained BSpline curve (as initialized by the function Load).
-  Standard_EXPORT void ClearTangents();
-
   //! Computes the constrained BSpline curve. Use the function IsDone to verify that the
   //! computation is successful, and then the function Curve to obtain the result.
   Standard_EXPORT void Perform();

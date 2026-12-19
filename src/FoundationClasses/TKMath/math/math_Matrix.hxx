@@ -31,6 +31,7 @@
 
 template <typename T = double>
 class math_VectorBase;
+using math_Vector = math_VectorBase<double>;
 
 //! This class implements the real matrix abstract data type.
 //! Matrixes can have an arbitrary range which must be defined
@@ -292,24 +293,24 @@ public:
   //! An exception is raised if the dimensions are different.
   //! An exception is raises if <Row> is inferior to the lower
   //! row of the matrix or <Row> is superior to the upper row.
-  Standard_EXPORT void SetRow(const int Row, const math_VectorBase<>& V);
+  Standard_EXPORT void SetRow(const int Row, const math_Vector& V);
 
   //! Sets the column of index Col of a matrix to the vector <V>.
   //! An exception is raised if the dimensions are different.
   //! An exception is raises if <Col> is inferior to the lower
   //! column of the matrix or <Col> is superior to the upper
   //! column.
-  Standard_EXPORT void SetCol(const int Col, const math_VectorBase<>& V);
+  Standard_EXPORT void SetCol(const int Col, const math_Vector& V);
 
   //! Sets the diagonal of a matrix to the value <Value>.
   //! An exception is raised if the matrix is not square.
   inline void SetDiag(const double Value);
 
   //! Returns the row of index Row of a matrix.
-  Standard_EXPORT math_VectorBase<> Row(const int Row) const;
+  Standard_EXPORT math_Vector Row(const int Row) const;
 
   //! Returns the column of index <Col> of a matrix.
-  Standard_EXPORT math_VectorBase<> Col(const int Col) const;
+  Standard_EXPORT math_Vector Col(const int Col) const;
 
   //! Swaps the rows of index Row1 and Row2.
   //! An exception is raised if <Row1> or <Row2> is out of range.
@@ -336,7 +337,7 @@ public:
   //! Computes a matrix as the product of 2 vectors.
   //! An exception is raised if the dimensions are different.
   //! <me> = <Left> * <Right>.
-  Standard_EXPORT void Multiply(const math_VectorBase<>& Left, const math_VectorBase<>& Right);
+  Standard_EXPORT void Multiply(const math_Vector& Left, const math_Vector& Right);
 
   //! Computes a matrix as the product of 2 matrixes.
   //! An exception is raised if the dimensions are different.
@@ -397,8 +398,8 @@ public:
 
   //! Returns the product of a matrix by a vector.
   //! An exception is raised if the dimensions are different.
-  [[nodiscard]] Standard_EXPORT math_VectorBase<> Multiplied(const math_VectorBase<>& Right) const;
-  [[nodiscard]] Standard_EXPORT math_VectorBase<> operator*(const math_VectorBase<>& Right) const;
+  [[nodiscard]] Standard_EXPORT math_Vector Multiplied(const math_Vector& Right) const;
+  [[nodiscard]] Standard_EXPORT math_Vector operator*(const math_Vector& Right) const;
 
   //! Returns the opposite of a matrix.
   //! An exception is raised if the dimensions are different.

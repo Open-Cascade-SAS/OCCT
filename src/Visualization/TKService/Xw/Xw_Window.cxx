@@ -595,14 +595,10 @@ Aspect_VKey Xw_Window::VirtualKeyFromNative(unsigned long theKey)
 
 //=================================================================================================
 
-bool Xw_Window::ProcessMessage(Aspect_WindowInputListener& theListener,
-                               XEvent&
-#if defined(HAVE_XLIB) // msvc before VS2015 had problems with (void )theMsg
-                                 theMsg
-#endif
-)
-{
 #if defined(HAVE_XLIB)
+
+bool Xw_Window::ProcessMessage(Aspect_WindowInputListener& theListener, XEvent& theMsg)
+{
   Display* aDisplay = myDisplay->GetDisplay();
 
   // Handle event for the chosen display connection
@@ -782,8 +778,15 @@ bool Xw_Window::ProcessMessage(Aspect_WindowInputListener& theListener,
       return true;
     }
   }
-#else
-  (void)theListener;
-#endif
+
   return false;
 }
+
+#else
+
+bool Xw_Window::ProcessMessage(Aspect_WindowInputListener&, XEvent&)
+{
+  return false;
+}
+
+#endif

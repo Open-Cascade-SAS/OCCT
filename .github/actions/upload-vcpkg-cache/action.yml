@@ -25,8 +25,10 @@ runs:
         if [ "${{ inputs.include-debug }}" != "true" ]; then
           EXCLUDE_DEBUG="--exclude=vcpkg_installed/*/debug"
         fi
+        # Internal build files can contain symlinks to tools on the build runner.
         GZIP=-1 tar -czf vcpkg-dependencies.tar.gz \
           $EXCLUDE_DEBUG \
+          --exclude='vcpkg_installed/vcpkg' \
           --exclude='vcpkg_installed/**/*.pdb' \
           --exclude='vcpkg_installed/**/*.lib' \
           ./vcpkg_installed/

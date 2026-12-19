@@ -290,11 +290,11 @@ void BRepMesh_MeshTool::EraseFreeLinks(const IMeshData::MapOfIntegerInteger& the
 
 //=================================================================================================
 
-Handle(IMeshData::MapOfInteger) BRepMesh_MeshTool::GetEdgesByType(
+occ::handle<IMeshData::MapOfInteger> BRepMesh_MeshTool::GetEdgesByType(
   const BRepMesh_DegreeOfFreedom theEdgeType) const
 {
-  Handle(IMeshData::MapOfInteger)   aResult = new IMeshData::MapOfInteger;
-  IMeshData::IteratorOfMapOfInteger aEdgeIt(myStructure->LinksOfDomain());
+  occ::handle<IMeshData::MapOfInteger> aResult = new IMeshData::MapOfInteger;
+  IMeshData::IteratorOfMapOfInteger    aEdgeIt(myStructure->LinksOfDomain());
 
   for (; aEdgeIt.More(); aEdgeIt.Next())
   {

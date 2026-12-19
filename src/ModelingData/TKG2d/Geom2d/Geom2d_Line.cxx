@@ -38,26 +38,16 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom2d_Line, Geom2d_Curve)
 
-typedef Geom2d_Line Line;
-typedef gp_Ax2d     Ax2d;
-typedef gp_Dir2d    Dir2d;
-typedef gp_Pnt2d    Pnt2d;
-typedef gp_Vec2d    Vec2d;
-typedef gp_Trsf2d   Trsf2d;
-typedef gp_XY       XY;
-
 //=================================================================================================
 
 occ::handle<Geom2d_Geometry> Geom2d_Line::Copy() const
 {
-  occ::handle<Geom2d_Line> L;
-  L = new Line(pos);
-  return L;
+  return new Geom2d_Line(pos);
 }
 
 //=================================================================================================
 
-Geom2d_Line::Geom2d_Line(const Ax2d& A)
+Geom2d_Line::Geom2d_Line(const gp_Ax2d& A)
     : pos(A)
 {
 }
@@ -71,14 +61,14 @@ Geom2d_Line::Geom2d_Line(const gp_Lin2d& L)
 
 //=================================================================================================
 
-Geom2d_Line::Geom2d_Line(const Pnt2d& P, const Dir2d& V)
+Geom2d_Line::Geom2d_Line(const gp_Pnt2d& P, const gp_Dir2d& V)
     : pos(P, V)
 {
 }
 
 //=================================================================================================
 
-void Geom2d_Line::SetDirection(const Dir2d& V)
+void Geom2d_Line::SetDirection(const gp_Dir2d& V)
 {
   pos.SetDirection(V);
 }
@@ -99,7 +89,7 @@ void Geom2d_Line::SetLin2d(const gp_Lin2d& L)
 
 //=================================================================================================
 
-void Geom2d_Line::SetLocation(const Pnt2d& P)
+void Geom2d_Line::SetLocation(const gp_Pnt2d& P)
 {
   pos.SetLocation(P);
 }
@@ -113,7 +103,7 @@ const gp_Pnt2d& Geom2d_Line::Location() const
 
 //=================================================================================================
 
-void Geom2d_Line::SetPosition(const Ax2d& A)
+void Geom2d_Line::SetPosition(const gp_Ax2d& A)
 {
   pos = A;
 }
@@ -245,7 +235,7 @@ gp_Vec2d Geom2d_Line::EvalDN(const double, const int N) const
 
 //=================================================================================================
 
-void Geom2d_Line::Transform(const Trsf2d& T)
+void Geom2d_Line::Transform(const gp_Trsf2d& T)
 {
   pos.Transform(T);
 }

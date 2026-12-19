@@ -39,22 +39,11 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_Parabola, Geom_Conic)
 
-typedef Geom_Parabola Parabola;
-typedef gp_Ax1        Ax1;
-typedef gp_Ax2        Ax2;
-typedef gp_Pnt        Pnt;
-typedef gp_Trsf       Trsf;
-typedef gp_Vec        Vec;
-typedef gp_XYZ        XYZ;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_Parabola::Copy() const
 {
-
-  occ::handle<Geom_Parabola> Prb;
-  Prb = new Parabola(pos, focalLength);
-  return Prb;
+  return new Geom_Parabola(pos, focalLength);
 }
 
 //=================================================================================================
@@ -67,10 +56,9 @@ Geom_Parabola::Geom_Parabola(const gp_Parab& Prb)
 
 //=================================================================================================
 
-Geom_Parabola::Geom_Parabola(const Ax2& A2, const double Focal)
+Geom_Parabola::Geom_Parabola(const gp_Ax2& A2, const double Focal)
     : focalLength(Focal)
 {
-
   if (Focal < 0.0)
   {
     throw Standard_ConstructionError();
@@ -80,9 +68,8 @@ Geom_Parabola::Geom_Parabola(const Ax2& A2, const double Focal)
 
 //=================================================================================================
 
-Geom_Parabola::Geom_Parabola(const Ax1& D, const Pnt& F)
+Geom_Parabola::Geom_Parabola(const gp_Ax1& D, const gp_Pnt& F)
 {
-
   gp_Parab Prb(D, F);
   pos         = Prb.Position();
   focalLength = Prb.Focal();
@@ -160,16 +147,14 @@ void Geom_Parabola::SetFocal(const double Focal)
 
 void Geom_Parabola::SetParab(const gp_Parab& Prb)
 {
-
   focalLength = Prb.Focal();
   pos         = Prb.Position();
 }
 
 //=================================================================================================
 
-Ax1 Geom_Parabola::Directrix() const
+gp_Ax1 Geom_Parabola::Directrix() const
 {
-
   gp_Parab Prb(pos, focalLength);
   return Prb.Directrix();
 }
@@ -222,26 +207,24 @@ gp_Vec Geom_Parabola::EvalDN(const double U, const int N) const
 
 //=================================================================================================
 
-Pnt Geom_Parabola::Focus() const
+gp_Pnt Geom_Parabola::Focus() const
 {
-
   double Xp, Yp, Zp, Xd, Yd, Zd;
   pos.Location().Coord(Xp, Yp, Zp);
   pos.XDirection().Coord(Xd, Yd, Zd);
-  return Pnt(Xp + focalLength * Xd, Yp + focalLength * Yd, Zp + focalLength * Zd);
+  return gp_Pnt(Xp + focalLength * Xd, Yp + focalLength * Yd, Zp + focalLength * Zd);
 }
 
 //=================================================================================================
 
 gp_Parab Geom_Parabola::Parab() const
 {
-
   return gp_Parab(pos, focalLength);
 }
 
 //=================================================================================================
 
-void Geom_Parabola::Transform(const Trsf& T)
+void Geom_Parabola::Transform(const gp_Trsf& T)
 {
 
   focalLength *= std::abs(T.ScaleFactor());

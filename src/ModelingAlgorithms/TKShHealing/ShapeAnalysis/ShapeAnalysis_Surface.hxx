@@ -181,8 +181,8 @@ public:
   //! @throws Standard_DimensionMismatch if the sample counts differ
   Standard_EXPORT bool ProjectDegenerated(const NCollection_Array1<gp_Pnt>& thePoints,
                                           NCollection_Array1<gp_Pnt2d>&     theUV,
-                                          double                            thePrecision,
-                                          bool                              theDirect);
+                                          const double                      thePrecision,
+                                          const bool                        theDirect);
 
   //! Returns True if straight pcurve going from point p2d1 to p2d2
   //! is degenerate, i.e. lies in the singularity of the surface.

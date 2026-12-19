@@ -115,18 +115,6 @@ public:
   Standard_EXPORT static TopAbs_State GetAfter(const TopAbs_Orientation Tran);
 
 private:
-  Standard_EXPORT void UpdateReference(const double             Tole,
-                                       const bool               isInfRef,
-                                       double&                  CosInf,
-                                       double&                  CosSup,
-                                       const TopAbs_Orientation Tran,
-                                       TopAbs_Orientation&      TranRef);
-
-  Standard_EXPORT double ComputeCos(const double             Tole,
-                                    const gp_Dir&            Norm,
-                                    const TopAbs_Orientation O,
-                                    bool&                    isleft) const;
-
   gp_Dir                                 myTgt;
   gp_Dir                                 myNorm;
   gp_Dir                                 beafter;

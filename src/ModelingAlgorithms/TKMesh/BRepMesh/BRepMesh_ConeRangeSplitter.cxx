@@ -64,7 +64,7 @@ std::pair<double, double> BRepMesh_ConeRangeSplitter::GetSplitSteps(
 
 //=================================================================================================
 
-Handle(IMeshData::ListOfPnt2d) BRepMesh_ConeRangeSplitter::GenerateSurfaceNodes(
+occ::handle<IMeshData::ListOfPnt2d> BRepMesh_ConeRangeSplitter::GenerateSurfaceNodes(
   const IMeshTools_Parameters& theParameters) const
 {
   const std::pair<double, double>& aRangeU = GetRangeU();

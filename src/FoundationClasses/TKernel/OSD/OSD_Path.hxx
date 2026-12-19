@@ -203,11 +203,6 @@ public:
   //! Sets my extension name.
   Standard_EXPORT void SetExtension(const TCollection_AsciiString& aName);
 
-  //! Finds the full path of an executable file, like the
-  //! "which" Unix utility. Uses the path environment variable.
-  //! Returns False if executable file not found.
-  Standard_EXPORT bool LocateExecFile(OSD_Path& aPath);
-
 public:
   //! Returns the relative file path between the absolute directory
   //! path <DirPath> and the absolute file path <AbsFilePath>.
@@ -351,7 +346,6 @@ private:
   TCollection_AsciiString myTrek;
   TCollection_AsciiString myName;
   TCollection_AsciiString myExtension;
-  bool                    myUNCFlag;
   OSD_SysType             mySysDep;
 };
 

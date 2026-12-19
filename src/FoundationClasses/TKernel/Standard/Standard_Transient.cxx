@@ -27,9 +27,9 @@
 #include <Standard_CString.hxx>
 #include <Standard_ProgramError.hxx>
 
-const Handle(Standard_Type)& Standard_Transient::get_type_descriptor()
+const opencascade::handle<Standard_Type>& Standard_Transient::get_type_descriptor()
 {
-  static const Handle(Standard_Type) THE_TYPE_INSTANCE =
+  static const opencascade::handle<Standard_Type> THE_TYPE_INSTANCE =
     Standard_Type::Register(typeid(Standard_Transient),
                             get_type_name(),
                             sizeof(Standard_Transient),
@@ -39,14 +39,14 @@ const Handle(Standard_Type)& Standard_Transient::get_type_descriptor()
 
 //
 //
-const Handle(Standard_Type)& Standard_Transient::DynamicType() const
+const opencascade::handle<Standard_Type>& Standard_Transient::DynamicType() const
 {
   return get_type_descriptor();
 }
 
 //
 //
-bool Standard_Transient::IsInstance(const Handle(Standard_Type)& AType) const
+bool Standard_Transient::IsInstance(const opencascade::handle<Standard_Type>& AType) const
 {
   return (AType == DynamicType());
 }
@@ -60,7 +60,7 @@ bool Standard_Transient::IsInstance(const char* const theTypeName) const
 
 //
 //
-bool Standard_Transient::IsKind(const Handle(Standard_Type)& aType) const
+bool Standard_Transient::IsKind(const opencascade::handle<Standard_Type>& aType) const
 {
   return DynamicType()->SubType(aType);
 }

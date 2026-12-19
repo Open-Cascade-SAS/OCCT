@@ -40,21 +40,11 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom2d_Parabola, Geom2d_Conic)
 
-typedef Geom2d_Parabola Parabola;
-typedef gp_Ax2d         Ax2d;
-typedef gp_Dir2d        Dir2d;
-typedef gp_Pnt2d        Pnt2d;
-typedef gp_Vec2d        Vec2d;
-typedef gp_Trsf2d       Trsf2d;
-typedef gp_XY           XY;
-
 //=================================================================================================
 
 occ::handle<Geom2d_Geometry> Geom2d_Parabola::Copy() const
 {
-  occ::handle<Geom2d_Parabola> Prb;
-  Prb = new Parabola(pos, focalLength);
-  return Prb;
+  return new Geom2d_Parabola(pos, focalLength);
 }
 
 //=================================================================================================
@@ -67,7 +57,7 @@ Geom2d_Parabola::Geom2d_Parabola(const gp_Parab2d& Prb)
 
 //=================================================================================================
 
-Geom2d_Parabola::Geom2d_Parabola(const Ax2d& MirrorAxis, const double Focal, const bool Sense)
+Geom2d_Parabola::Geom2d_Parabola(const gp_Ax2d& MirrorAxis, const double Focal, const bool Sense)
     : focalLength(Focal)
 {
   if (Focal < 0.0)
@@ -91,7 +81,7 @@ Geom2d_Parabola::Geom2d_Parabola(const gp_Ax22d& Axis, const double Focal)
 
 //=================================================================================================
 
-Geom2d_Parabola::Geom2d_Parabola(const Ax2d& D, const Pnt2d& F)
+Geom2d_Parabola::Geom2d_Parabola(const gp_Ax2d& D, const gp_Pnt2d& F)
 {
 
   gp_Parab2d Prb(D, F);
@@ -162,7 +152,7 @@ bool Geom2d_Parabola::IsPeriodic() const
 
 //=================================================================================================
 
-Ax2d Geom2d_Parabola::Directrix() const
+gp_Ax2d Geom2d_Parabola::Directrix() const
 {
   gp_Parab2d Prb(pos, focalLength);
   return Prb.Directrix();
@@ -177,12 +167,12 @@ double Geom2d_Parabola::Eccentricity() const
 
 //=================================================================================================
 
-Pnt2d Geom2d_Parabola::Focus() const
+gp_Pnt2d Geom2d_Parabola::Focus() const
 {
-  XY Pxy = pos.XDirection().XY();
+  gp_XY Pxy = pos.XDirection().XY();
   Pxy.Multiply(focalLength);
   Pxy.Add(pos.Location().XY());
-  return Pnt2d(Pxy);
+  return gp_Pnt2d(Pxy);
 }
 
 //=================================================================================================
@@ -247,7 +237,7 @@ gp_Vec2d Geom2d_Parabola::EvalDN(const double U, const int N) const
 
 //=================================================================================================
 
-void Geom2d_Parabola::Transform(const Trsf2d& T)
+void Geom2d_Parabola::Transform(const gp_Trsf2d& T)
 {
   focalLength *= std::abs(T.ScaleFactor());
   pos.Transform(T);

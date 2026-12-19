@@ -556,7 +556,7 @@ void Draw_Interpretor::Set(Tcl_Interp* const& PIntrp)
 
 //=================================================================================================
 
-void Draw_Interpretor::SetDoLog(bool doLog)
+void Draw_Interpretor::SetDoLog(const bool doLog)
 {
   if (myDoLog == doLog)
   {
@@ -592,7 +592,7 @@ void Draw_Interpretor::SetDoLog(bool doLog)
   myDoLog = doLog;
 }
 
-void Draw_Interpretor::SetDoEcho(bool doEcho)
+void Draw_Interpretor::SetDoEcho(const bool doEcho)
 {
   myDoEcho = doEcho;
 }

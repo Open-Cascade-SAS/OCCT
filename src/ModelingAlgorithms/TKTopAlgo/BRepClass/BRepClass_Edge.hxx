@@ -86,8 +86,8 @@ public:
   //! @param[in] theFirst first pcurve parameter
   //! @param[in] theLast last pcurve parameter
   Standard_EXPORT void SetGeometry(const occ::handle<Geom2d_Curve>& theCurve,
-                                   double                           theFirst,
-                                   double                           theLast);
+                                   const double                     theFirst,
+                                   const double                     theLast);
 
   //! Sets a successfully computed pcurve bounding box. A void box marks the box unavailable.
   //! @param[in] theBox pcurve bounding box

@@ -43,7 +43,7 @@ void BRepMesh_CylinderRangeSplitter::Reset(const IMeshData::IFaceHandle& theDFac
 
 //=================================================================================================
 
-Handle(IMeshData::ListOfPnt2d) BRepMesh_CylinderRangeSplitter::GenerateSurfaceNodes(
+occ::handle<IMeshData::ListOfPnt2d> BRepMesh_CylinderRangeSplitter::GenerateSurfaceNodes(
   const IMeshTools_Parameters& /*theParameters*/) const
 {
   const std::pair<double, double>& aRangeU = GetRangeU();

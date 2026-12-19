@@ -39,20 +39,12 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom2d_Circle, Geom2d_Conic)
 
-typedef Geom2d_Circle Circle;
-typedef gp_Ax2d       Ax2d;
-typedef gp_Dir2d      Dir2d;
-typedef gp_Pnt2d      Pnt2d;
-typedef gp_Trsf2d     Trsf2d;
-typedef gp_Vec2d      Vec2d;
-typedef gp_XY         XY;
-
 //=================================================================================================
 
 occ::handle<Geom2d_Geometry> Geom2d_Circle::Copy() const
 {
   occ::handle<Geom2d_Circle> C;
-  C = new Circle(pos, radius);
+  C = new Geom2d_Circle(pos, radius);
   return C;
 }
 
@@ -67,7 +59,7 @@ Geom2d_Circle::Geom2d_Circle(const gp_Circ2d& C)
 
 //=================================================================================================
 
-Geom2d_Circle::Geom2d_Circle(const Ax2d& A, const double Radius, const bool Sense)
+Geom2d_Circle::Geom2d_Circle(const gp_Ax2d& A, const double Radius, const bool Sense)
     : radius(Radius)
 {
 
@@ -215,7 +207,7 @@ gp_Vec2d Geom2d_Circle::EvalDN(const double U, const int N) const
 
 //=================================================================================================
 
-void Geom2d_Circle::Transform(const Trsf2d& T)
+void Geom2d_Circle::Transform(const gp_Trsf2d& T)
 {
   radius = radius * std::abs(T.ScaleFactor());
   pos.Transform(T);

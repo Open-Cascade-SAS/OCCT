@@ -175,15 +175,15 @@ protected:
 
   //! Prepare standard GLSL programs for OIT compositing operation.
   Standard_EXPORT occ::handle<Graphic3d_ShaderProgram> getStdProgramOitCompositing(
-    bool theMsaa) const;
+    const bool theMsaa) const;
 
   //! Prepare standard GLSL programs for OIT Depth Peeling blend operation.
   Standard_EXPORT occ::handle<Graphic3d_ShaderProgram> getStdProgramOitDepthPeelingBlend(
-    bool theMsaa) const;
+    const bool theMsaa) const;
 
   //! Prepare standard GLSL programs for OIT Depth Peeling flush operation.
   Standard_EXPORT occ::handle<Graphic3d_ShaderProgram> getStdProgramOitDepthPeelingFlush(
-    bool theMsaa) const;
+    const bool theMsaa) const;
 
 protected:
   //! Return TRUE if bitwise operations can be used in GLSL program.

@@ -40,13 +40,6 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom2d_Ellipse, Geom2d_Conic)
 
-typedef gp_Ax2d   Ax2d;
-typedef gp_Dir2d  Dir2d;
-typedef gp_Pnt2d  Pnt2d;
-typedef gp_Vec2d  Vec2d;
-typedef gp_Trsf2d Trsf2d;
-typedef gp_XY     XY;
-
 //=================================================================================================
 
 occ::handle<Geom2d_Geometry> Geom2d_Ellipse::Copy() const
@@ -68,10 +61,10 @@ Geom2d_Ellipse::Geom2d_Ellipse(const gp_Elips2d& E)
 
 //=================================================================================================
 
-Geom2d_Ellipse::Geom2d_Ellipse(const Ax2d&  MajorAxis,
-                               const double MajorRadius,
-                               const double MinorRadius,
-                               const bool   Sense)
+Geom2d_Ellipse::Geom2d_Ellipse(const gp_Ax2d& MajorAxis,
+                               const double   MajorRadius,
+                               const double   MinorRadius,
+                               const bool     Sense)
     : majorRadius(MajorRadius),
       minorRadius(MinorRadius)
 {
@@ -151,7 +144,7 @@ double Geom2d_Ellipse::ReversedParameter(const double U) const
 
 //=================================================================================================
 
-Ax2d Geom2d_Ellipse::Directrix1() const
+gp_Ax2d Geom2d_Ellipse::Directrix1() const
 {
   gp_Elips2d Ev(pos, majorRadius, minorRadius);
   return Ev.Directrix1();
@@ -159,7 +152,7 @@ Ax2d Geom2d_Ellipse::Directrix1() const
 
 //=================================================================================================
 
-Ax2d Geom2d_Ellipse::Directrix2() const
+gp_Ax2d Geom2d_Ellipse::Directrix2() const
 {
   gp_Elips2d Ev(pos, majorRadius, minorRadius);
   return Ev.Directrix2();
@@ -188,20 +181,20 @@ double Geom2d_Ellipse::Focal() const
 
 //=================================================================================================
 
-Pnt2d Geom2d_Ellipse::Focus1() const
+gp_Pnt2d Geom2d_Ellipse::Focus1() const
 {
   double C = std::sqrt(majorRadius * majorRadius - minorRadius * minorRadius);
-  return Pnt2d(pos.Location().X() + C * pos.XDirection().X(),
-               pos.Location().Y() + C * pos.XDirection().Y());
+  return gp_Pnt2d(pos.Location().X() + C * pos.XDirection().X(),
+                  pos.Location().Y() + C * pos.XDirection().Y());
 }
 
 //=================================================================================================
 
-Pnt2d Geom2d_Ellipse::Focus2() const
+gp_Pnt2d Geom2d_Ellipse::Focus2() const
 {
   double C = std::sqrt(majorRadius * majorRadius - minorRadius * minorRadius);
-  return Pnt2d(pos.Location().X() - C * pos.XDirection().X(),
-               pos.Location().Y() - C * pos.XDirection().Y());
+  return gp_Pnt2d(pos.Location().X() - C * pos.XDirection().X(),
+                  pos.Location().Y() - C * pos.XDirection().Y());
 }
 
 //=================================================================================================
@@ -314,7 +307,7 @@ gp_Vec2d Geom2d_Ellipse::EvalDN(const double U, const int N) const
 
 //=================================================================================================
 
-void Geom2d_Ellipse::Transform(const Trsf2d& T)
+void Geom2d_Ellipse::Transform(const gp_Trsf2d& T)
 {
   majorRadius = majorRadius * std::abs(T.ScaleFactor());
   minorRadius = minorRadius * std::abs(T.ScaleFactor());

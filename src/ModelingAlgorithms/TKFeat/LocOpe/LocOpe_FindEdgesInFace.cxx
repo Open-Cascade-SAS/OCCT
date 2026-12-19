@@ -107,6 +107,10 @@ void LocOpe_FindEdgesInFace::Set(const TopoDS_Shape& Sh, const TopoDS_Face& F)
       continue;
     }
 
+    if (BRep_Tool::Degenerated(edg))
+    {
+      continue;
+    }
     C  = BRep_Tool::Curve(edg, Loc, f, l);
     C  = occ::down_cast<Geom_Curve>(C->Transformed(Loc.Transformation()));
     Tc = C->DynamicType();

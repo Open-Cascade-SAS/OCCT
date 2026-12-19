@@ -27,7 +27,7 @@
 
 //=================================================================================================
 
-Handle(IMeshData::ListOfPnt2d) BRepMesh_TorusRangeSplitter::GenerateSurfaceNodes(
+occ::handle<IMeshData::ListOfPnt2d> BRepMesh_TorusRangeSplitter::GenerateSurfaceNodes(
   const IMeshTools_Parameters& theParameters) const
 {
   const std::pair<double, double>& aRangeU = GetRangeU();

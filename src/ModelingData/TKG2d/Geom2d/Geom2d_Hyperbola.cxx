@@ -41,21 +41,11 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom2d_Hyperbola, Geom2d_Conic)
 
-typedef Geom2d_Hyperbola Hyperbola;
-typedef gp_Ax2d          Ax2d;
-typedef gp_Dir2d         Dir2d;
-typedef gp_Pnt2d         Pnt2d;
-typedef gp_Vec2d         Vec2d;
-typedef gp_Trsf2d        Trsf2d;
-typedef gp_XY            XY;
-
 //=================================================================================================
 
 occ::handle<Geom2d_Geometry> Geom2d_Hyperbola::Copy() const
 {
-  occ::handle<Geom2d_Hyperbola> H;
-  H = new Hyperbola(pos, majorRadius, minorRadius);
-  return H;
+  return new Geom2d_Hyperbola(pos, majorRadius, minorRadius);
 }
 
 //=================================================================================================
@@ -69,10 +59,10 @@ Geom2d_Hyperbola::Geom2d_Hyperbola(const gp_Hypr2d& H)
 
 //=================================================================================================
 
-Geom2d_Hyperbola::Geom2d_Hyperbola(const Ax2d&  A,
-                                   const double MajorRadius,
-                                   const double MinorRadius,
-                                   const bool   Sense)
+Geom2d_Hyperbola::Geom2d_Hyperbola(const gp_Ax2d& A,
+                                   const double   MajorRadius,
+                                   const double   MinorRadius,
+                                   const bool     Sense)
     : majorRadius(MajorRadius),
       minorRadius(MinorRadius)
 {
@@ -179,7 +169,7 @@ bool Geom2d_Hyperbola::IsPeriodic() const
 
 //=================================================================================================
 
-Ax2d Geom2d_Hyperbola::Asymptote1() const
+gp_Ax2d Geom2d_Hyperbola::Asymptote1() const
 {
   gp_Hypr2d Hv(pos, majorRadius, minorRadius);
   return Hv.Asymptote1();
@@ -187,7 +177,7 @@ Ax2d Geom2d_Hyperbola::Asymptote1() const
 
 //=================================================================================================
 
-Ax2d Geom2d_Hyperbola::Asymptote2() const
+gp_Ax2d Geom2d_Hyperbola::Asymptote2() const
 {
   gp_Hypr2d Hv(pos, majorRadius, minorRadius);
   return Hv.Asymptote2();
@@ -211,7 +201,7 @@ gp_Hypr2d Geom2d_Hyperbola::ConjugateBranch2() const
 
 //=================================================================================================
 
-Ax2d Geom2d_Hyperbola::Directrix1() const
+gp_Ax2d Geom2d_Hyperbola::Directrix1() const
 {
   gp_Hypr2d Hv(pos, majorRadius, minorRadius);
   return Hv.Directrix1();
@@ -219,7 +209,7 @@ Ax2d Geom2d_Hyperbola::Directrix1() const
 
 //=================================================================================================
 
-Ax2d Geom2d_Hyperbola::Directrix2() const
+gp_Ax2d Geom2d_Hyperbola::Directrix2() const
 {
   gp_Hypr2d Hv(pos, majorRadius, minorRadius);
   return Hv.Directrix2();
@@ -242,24 +232,24 @@ double Geom2d_Hyperbola::Focal() const
 
 //=================================================================================================
 
-Pnt2d Geom2d_Hyperbola::Focus1() const
+gp_Pnt2d Geom2d_Hyperbola::Focus1() const
 {
   double C   = std::sqrt(majorRadius * majorRadius + minorRadius * minorRadius);
-  XY     Pxy = pos.XDirection().XY();
+  gp_XY  Pxy = pos.XDirection().XY();
   Pxy.Multiply(C);
   Pxy.Add(pos.Location().XY());
-  return Pnt2d(Pxy);
+  return gp_Pnt2d(Pxy);
 }
 
 //=================================================================================================
 
-Pnt2d Geom2d_Hyperbola::Focus2() const
+gp_Pnt2d Geom2d_Hyperbola::Focus2() const
 {
   double C   = std::sqrt(majorRadius * majorRadius + minorRadius * minorRadius);
-  XY     Pxy = pos.XDirection().XY();
+  gp_XY  Pxy = pos.XDirection().XY();
   Pxy.Multiply(-C);
   Pxy.Add(pos.Location().XY());
-  return Pnt2d(Pxy);
+  return gp_Pnt2d(Pxy);
 }
 
 //=================================================================================================
@@ -346,7 +336,7 @@ gp_Vec2d Geom2d_Hyperbola::EvalDN(const double U, const int N) const
 
 //=================================================================================================
 
-void Geom2d_Hyperbola::Transform(const Trsf2d& T)
+void Geom2d_Hyperbola::Transform(const gp_Trsf2d& T)
 {
   majorRadius = majorRadius * std::abs(T.ScaleFactor());
   minorRadius = minorRadius * std::abs(T.ScaleFactor());

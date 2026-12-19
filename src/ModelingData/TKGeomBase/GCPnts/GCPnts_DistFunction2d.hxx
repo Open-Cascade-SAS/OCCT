@@ -28,8 +28,6 @@ public:
   Standard_EXPORT GCPnts_DistFunction2d(const Adaptor2d_Curve2d& theCurve,
                                         const double             U1,
                                         const double             U2);
-  //
-  Standard_EXPORT GCPnts_DistFunction2d(const GCPnts_DistFunction2d& theOther);
 
   Standard_EXPORT bool Value(const double X, double& F) override;
 

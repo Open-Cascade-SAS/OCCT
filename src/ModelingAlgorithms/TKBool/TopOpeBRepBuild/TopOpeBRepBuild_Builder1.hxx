@@ -81,10 +81,6 @@ public:
                                      TopOpeBRepBuild_WireEdgeSet&    WES,
                                      NCollection_List<TopoDS_Shape>& LOF) override;
 
-  Standard_EXPORT void GFillSplitsPVS(const TopoDS_Shape&          anEdge,
-                                      const TopOpeBRepBuild_GTopo& G1,
-                                      TopOpeBRepBuild_PaveSet&     PVS);
-
   Standard_EXPORT void GFillFaceNotSameDomSFS(const TopoDS_Shape&                   F1,
                                               const NCollection_List<TopoDS_Shape>& LSO2,
                                               const TopOpeBRepBuild_GTopo&          G,

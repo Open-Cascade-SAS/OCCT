@@ -67,12 +67,12 @@ public:
   //! @param[in] theUMax   Maximum U bound of the polygon domain
   //! @param[in] theVMax   Maximum V bound of the polygon domain
   Standard_EXPORT CSLib_Class2d(const NCollection_Array1<gp_Pnt2d>& thePnts2d,
-                                double                              theTolU,
-                                double                              theTolV,
-                                double                              theUMin,
-                                double                              theVMin,
-                                double                              theUMax,
-                                double                              theVMax);
+                                const double                        theTolU,
+                                const double                        theTolV,
+                                const double                        theUMin,
+                                const double                        theVMin,
+                                const double                        theUMax,
+                                const double                        theVMax);
 
   //! Constructs a 2D classifier from a sequence of polygon vertices.
   //!
@@ -86,12 +86,12 @@ public:
   //! @param[in] theUMax   Maximum U bound of the polygon domain
   //! @param[in] theVMax   Maximum V bound of the polygon domain
   Standard_EXPORT CSLib_Class2d(const NCollection_Sequence<gp_Pnt2d>& thePnts2d,
-                                double                                theTolU,
-                                double                                theTolV,
-                                double                                theUMin,
-                                double                                theVMin,
-                                double                                theUMax,
-                                double                                theVMax);
+                                const double                          theTolU,
+                                const double                          theTolV,
+                                const double                          theUMin,
+                                const double                          theVMin,
+                                const double                          theUMax,
+                                const double                          theVMax);
 
   //! Constructs a 2D classifier from a vector of polygon vertices.
   //!
@@ -105,12 +105,12 @@ public:
   //! @param[in] theUMax   Maximum U bound of the polygon domain
   //! @param[in] theVMax   Maximum V bound of the polygon domain
   Standard_EXPORT CSLib_Class2d(const NCollection_DynamicArray<gp_Pnt2d>& thePnts2d,
-                                double                                    theTolU,
-                                double                                    theTolV,
-                                double                                    theUMin,
-                                double                                    theVMin,
-                                double                                    theUMax,
-                                double                                    theVMax);
+                                const double                              theTolU,
+                                const double                              theTolV,
+                                const double                              theUMin,
+                                const double                              theVMin,
+                                const double                              theUMax,
+                                const double                              theVMax);
 
   //! Deep-copy constructor. The immutable polygon and a completed grid cache are copied.
   Standard_EXPORT CSLib_Class2d(const CSLib_Class2d& theOther);
@@ -138,7 +138,7 @@ public:
   //! @param[in] thePoint The 2D point to classify
   //! @param[in] theTol   Tolerance for boundary detection
   //! @return Classification result
-  Standard_EXPORT Result SiDans_OnMode(const gp_Pnt2d& thePoint, double theTol) const;
+  Standard_EXPORT Result SiDans_OnMode(const gp_Pnt2d& thePoint, const double theTol) const;
 
 private:
   //! Internal classification in normalized coordinates.

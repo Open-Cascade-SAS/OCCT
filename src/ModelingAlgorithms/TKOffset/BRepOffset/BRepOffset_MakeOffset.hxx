@@ -89,8 +89,6 @@ public:
   Standard_EXPORT void MakeThickSolid(
     const Message_ProgressRange& theRange = Message_ProgressRange());
 
-  Standard_EXPORT const BRepOffset_Analyse& GetAnalyse() const;
-
   Standard_EXPORT bool IsDone() const;
 
   Standard_EXPORT const TopoDS_Shape& Shape() const;
@@ -180,9 +178,6 @@ private:
   Standard_EXPORT void MakeLoops(
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& Modif,
     const Message_ProgressRange&                                   theRange);
-
-  Standard_EXPORT void MakeLoopsOnContext(
-    NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>& Modif);
 
   Standard_EXPORT void MakeFaces(
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& Modif,

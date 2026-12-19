@@ -40,22 +40,11 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_Hyperbola, Geom_Conic)
 
-typedef Geom_Hyperbola Hyperbola;
-typedef gp_Ax1         Ax1;
-typedef gp_Ax2         Ax2;
-typedef gp_Pnt         Pnt;
-typedef gp_Vec         Vec;
-typedef gp_Trsf        Trsf;
-typedef gp_XYZ         XYZ;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_Hyperbola::Copy() const
 {
-
-  occ::handle<Geom_Hyperbola> H;
-  H = new Hyperbola(pos, majorRadius, minorRadius);
-  return H;
+  return new Geom_Hyperbola(pos, majorRadius, minorRadius);
 }
 
 //=================================================================================================
@@ -64,17 +53,15 @@ Geom_Hyperbola::Geom_Hyperbola(const gp_Hypr& H)
     : majorRadius(H.MajorRadius()),
       minorRadius(H.MinorRadius())
 {
-
   pos = H.Position();
 }
 
 //=================================================================================================
 
-Geom_Hyperbola::Geom_Hyperbola(const Ax2& A, const double MajorRadius, const double MinorRadius)
+Geom_Hyperbola::Geom_Hyperbola(const gp_Ax2& A, const double MajorRadius, const double MinorRadius)
     : majorRadius(MajorRadius),
       minorRadius(MinorRadius)
 {
-
   if (MajorRadius < 0.0 || MinorRadius < 0.0)
   {
     throw Standard_ConstructionError();
@@ -128,7 +115,6 @@ double Geom_Hyperbola::MinorRadius() const
 
 void Geom_Hyperbola::SetHypr(const gp_Hypr& H)
 {
-
   majorRadius = H.MajorRadius();
   minorRadius = H.MinorRadius();
   pos         = H.Position();
@@ -138,7 +124,6 @@ void Geom_Hyperbola::SetHypr(const gp_Hypr& H)
 
 void Geom_Hyperbola::SetMajorRadius(const double MajorRadius)
 {
-
   if (MajorRadius < 0.0)
   {
     throw Standard_ConstructionError();
@@ -180,18 +165,16 @@ double Geom_Hyperbola::ReversedParameter(const double U) const
 
 //=================================================================================================
 
-Ax1 Geom_Hyperbola::Asymptote1() const
+gp_Ax1 Geom_Hyperbola::Asymptote1() const
 {
-
   gp_Hypr Hv(pos, majorRadius, minorRadius);
   return Hv.Asymptote1();
 }
 
 //=================================================================================================
 
-Ax1 Geom_Hyperbola::Asymptote2() const
+gp_Ax1 Geom_Hyperbola::Asymptote2() const
 {
-
   gp_Hypr Hv(pos, majorRadius, minorRadius);
   return Hv.Asymptote2();
 }
@@ -200,7 +183,6 @@ Ax1 Geom_Hyperbola::Asymptote2() const
 
 gp_Hypr Geom_Hyperbola::ConjugateBranch1() const
 {
-
   gp_Hypr Hv(pos, majorRadius, minorRadius);
   return Hv.ConjugateBranch1();
 }
@@ -209,25 +191,22 @@ gp_Hypr Geom_Hyperbola::ConjugateBranch1() const
 
 gp_Hypr Geom_Hyperbola::ConjugateBranch2() const
 {
-
   gp_Hypr Hv(pos, majorRadius, minorRadius);
   return Hv.ConjugateBranch2();
 }
 
 //=================================================================================================
 
-Ax1 Geom_Hyperbola::Directrix1() const
+gp_Ax1 Geom_Hyperbola::Directrix1() const
 {
-
   gp_Hypr Hv(pos, majorRadius, minorRadius);
   return Hv.Directrix1();
 }
 
 //=================================================================================================
 
-Ax1 Geom_Hyperbola::Directrix2() const
+gp_Ax1 Geom_Hyperbola::Directrix2() const
 {
-
   gp_Hypr Hv(pos, majorRadius, minorRadius);
   return Hv.Directrix2();
 }
@@ -288,49 +267,43 @@ gp_Vec Geom_Hyperbola::EvalDN(const double U, const int N) const
 
 double Geom_Hyperbola::Eccentricity() const
 {
-
-  Standard_ConstructionError_Raise_if(majorRadius == 0.0, " ") return (
-    std::sqrt(majorRadius * majorRadius + minorRadius * minorRadius))
-    / majorRadius;
+  Standard_ConstructionError_Raise_if(majorRadius == 0.0, " ");
+  return (std::sqrt(majorRadius * majorRadius + minorRadius * minorRadius)) / majorRadius;
 }
 
 //=================================================================================================
 
 double Geom_Hyperbola::Focal() const
 {
-
   return 2.0 * std::sqrt(majorRadius * majorRadius + minorRadius * minorRadius);
 }
 
 //=================================================================================================
 
-Pnt Geom_Hyperbola::Focus1() const
+gp_Pnt Geom_Hyperbola::Focus1() const
 {
-
   double C = std::sqrt(majorRadius * majorRadius + minorRadius * minorRadius);
   double Xp, Yp, Zp, Xd, Yd, Zd;
   pos.Location().Coord(Xp, Yp, Zp);
   pos.XDirection().Coord(Xd, Yd, Zd);
-  return Pnt(Xp + C * Xd, Yp + C * Yd, Zp + C * Zd);
+  return gp_Pnt(Xp + C * Xd, Yp + C * Yd, Zp + C * Zd);
 }
 
 //=================================================================================================
 
-Pnt Geom_Hyperbola::Focus2() const
+gp_Pnt Geom_Hyperbola::Focus2() const
 {
-
   double C = std::sqrt(majorRadius * majorRadius + minorRadius * minorRadius);
   double Xp, Yp, Zp, Xd, Yd, Zd;
   pos.Location().Coord(Xp, Yp, Zp);
   pos.XDirection().Coord(Xd, Yd, Zd);
-  return Pnt(Xp - C * Xd, Yp - C * Yd, Zp - C * Zd);
+  return gp_Pnt(Xp - C * Xd, Yp - C * Yd, Zp - C * Zd);
 }
 
 //=================================================================================================
 
 gp_Hypr Geom_Hyperbola::OtherBranch() const
 {
-
   gp_Hypr Hv(pos, majorRadius, minorRadius);
   return Hv.OtherBranch();
 }
@@ -339,16 +312,14 @@ gp_Hypr Geom_Hyperbola::OtherBranch() const
 
 double Geom_Hyperbola::Parameter() const
 {
-
   Standard_ConstructionError_Raise_if(majorRadius == 0.0, " ");
   return (minorRadius * minorRadius) / majorRadius;
 }
 
 //=================================================================================================
 
-void Geom_Hyperbola::Transform(const Trsf& T)
+void Geom_Hyperbola::Transform(const gp_Trsf& T)
 {
-
   majorRadius = majorRadius * std::abs(T.ScaleFactor());
   minorRadius = minorRadius * std::abs(T.ScaleFactor());
   pos.Transform(T);

@@ -30,8 +30,6 @@ public:
 
   Standard_EXPORT static void CommonCommands(Draw_Interpretor& theCommands);
 
-  Standard_EXPORT static void AdditionalCommands(Draw_Interpretor& theCommands);
-
   Standard_EXPORT static void TutorialCommands(Draw_Interpretor& theCommands);
 
   //! Loads all QA Draw commands. Used for plugin.

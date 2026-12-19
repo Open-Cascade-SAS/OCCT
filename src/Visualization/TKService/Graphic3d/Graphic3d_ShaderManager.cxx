@@ -656,7 +656,7 @@ occ::handle<Graphic3d_ShaderProgram> Graphic3d_ShaderManager::getStdProgramOitCo
 //=================================================================================================
 
 occ::handle<Graphic3d_ShaderProgram> Graphic3d_ShaderManager::getStdProgramOitDepthPeelingBlend(
-  bool theMsaa) const
+  const bool theMsaa) const
 {
   occ::handle<Graphic3d_ShaderProgram> aProgramSrc = new Graphic3d_ShaderProgram();
   TCollection_AsciiString              aSrcVert, aSrcFrag;
@@ -691,7 +691,7 @@ occ::handle<Graphic3d_ShaderProgram> Graphic3d_ShaderManager::getStdProgramOitDe
 //=================================================================================================
 
 occ::handle<Graphic3d_ShaderProgram> Graphic3d_ShaderManager::getStdProgramOitDepthPeelingFlush(
-  bool theMsaa) const
+  const bool theMsaa) const
 {
   occ::handle<Graphic3d_ShaderProgram> aProgramSrc = new Graphic3d_ShaderProgram();
   TCollection_AsciiString              aSrcVert, aSrcFrag;

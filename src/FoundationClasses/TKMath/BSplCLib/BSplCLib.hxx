@@ -1176,13 +1176,6 @@ public:
                                  const NCollection_Array1<int>*      Mults,
                                  gp_Vec2d&                           V);
 
-  Standard_EXPORT static void DN(const double                      U,
-                                 const int                         N,
-                                 const NCollection_Array1<gp_Pnt>& Poles,
-                                 const NCollection_Array1<double>& Weights,
-                                 gp_Pnt&                           P,
-                                 gp_Vec&                           VN);
-
   //! The above functions compute values and
   //! derivatives in the following situations:
   //!
@@ -1200,12 +1193,6 @@ public:
   //! VERY IMPORTANT!!!
   //! USE BSplCLib::NoWeights() as Weights argument for non
   //! rational curves computations.
-  Standard_EXPORT static void DN(const double                        U,
-                                 const int                           N,
-                                 const NCollection_Array1<gp_Pnt2d>& Poles,
-                                 const NCollection_Array1<double>&   Weights,
-                                 gp_Pnt2d&                           P,
-                                 gp_Vec2d&                           VN);
 
   //! This evaluates the Bspline Basis at a
   //! given parameter Parameter up to the

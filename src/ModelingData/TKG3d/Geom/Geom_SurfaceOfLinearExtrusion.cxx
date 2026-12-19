@@ -49,22 +49,6 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_SurfaceOfLinearExtrusion, Geom_SweptSurface)
 
-#define POLES (poles->Array2())
-#define WEIGHTS (weights->Array2())
-#define UKNOTS (uknots->Array1())
-#define VKNOTS (vknots->Array1())
-#define UFKNOTS (ufknots->Array1())
-#define VFKNOTS (vfknots->Array1())
-#define FMULTS (BSplCLib::NoMults())
-
-typedef Geom_SurfaceOfLinearExtrusion SurfaceOfLinearExtrusion;
-typedef Geom_Curve                    Curve;
-typedef gp_Dir                        Dir;
-typedef gp_Pnt                        Pnt;
-typedef gp_Trsf                       Trsf;
-typedef gp_Vec                        Vec;
-typedef gp_XYZ                        XYZ;
-
 //=================================================================================================
 
 void Geom_SurfaceOfLinearExtrusion::SetEvalRepresentation(
@@ -79,7 +63,7 @@ void Geom_SurfaceOfLinearExtrusion::SetEvalRepresentation(
 occ::handle<Geom_Geometry> Geom_SurfaceOfLinearExtrusion::Copy() const
 {
   occ::handle<Geom_SurfaceOfLinearExtrusion> aCopy =
-    new SurfaceOfLinearExtrusion(basisCurve, direction);
+    new Geom_SurfaceOfLinearExtrusion(basisCurve, direction);
   aCopy->myEvalRep = GeomEval_RepUtils::CloneSurfaceDesc(myEvalRep);
   return aCopy;
 }
@@ -87,7 +71,7 @@ occ::handle<Geom_Geometry> Geom_SurfaceOfLinearExtrusion::Copy() const
 //=================================================================================================
 
 Geom_SurfaceOfLinearExtrusion::Geom_SurfaceOfLinearExtrusion(const occ::handle<Geom_Curve>& C,
-                                                             const Dir&                     V)
+                                                             const gp_Dir&                  V)
 {
   basisCurve = occ::down_cast<Geom_Curve>(C->Copy());
   direction  = V;
@@ -106,7 +90,6 @@ void Geom_SurfaceOfLinearExtrusion::UReverse()
 
 double Geom_SurfaceOfLinearExtrusion::UReversedParameter(const double U) const
 {
-
   return basisCurve->ReversedParameter(U);
 }
 
@@ -122,13 +105,12 @@ void Geom_SurfaceOfLinearExtrusion::VReverse()
 
 double Geom_SurfaceOfLinearExtrusion::VReversedParameter(const double V) const
 {
-
   return (-V);
 }
 
 //=================================================================================================
 
-void Geom_SurfaceOfLinearExtrusion::SetDirection(const Dir& V)
+void Geom_SurfaceOfLinearExtrusion::SetDirection(const gp_Dir& V)
 {
   ClearEvalRepresentation();
   direction = V;
@@ -293,19 +275,15 @@ occ::handle<Geom_Curve> Geom_SurfaceOfLinearExtrusion::UIso(const double U) cons
 
 occ::handle<Geom_Curve> Geom_SurfaceOfLinearExtrusion::VIso(const double V) const
 {
-
-  Vec Vdir(direction);
+  gp_Vec Vdir(direction);
   Vdir.Multiply(V);
-  occ::handle<Geom_Curve> C;
-  C = occ::down_cast<Geom_Curve>(basisCurve->Translated(Vdir));
-  return C;
+  return occ::down_cast<Geom_Curve>(basisCurve->Translated(Vdir));
 }
 
 //=================================================================================================
 
 bool Geom_SurfaceOfLinearExtrusion::IsCNu(const int N) const
 {
-
   Standard_RangeError_Raise_if(N < 0, " ");
   return basisCurve->IsCN(N);
 }
@@ -314,13 +292,12 @@ bool Geom_SurfaceOfLinearExtrusion::IsCNu(const int N) const
 
 bool Geom_SurfaceOfLinearExtrusion::IsCNv(const int) const
 {
-
   return true;
 }
 
 //=================================================================================================
 
-void Geom_SurfaceOfLinearExtrusion::Transform(const Trsf& T)
+void Geom_SurfaceOfLinearExtrusion::Transform(const gp_Trsf& T)
 {
   ClearEvalRepresentation();
   direction.Transform(T);
@@ -331,7 +308,6 @@ void Geom_SurfaceOfLinearExtrusion::Transform(const Trsf& T)
 
 bool Geom_SurfaceOfLinearExtrusion::IsUClosed() const
 {
-
   return basisCurve->IsClosed();
 }
 
@@ -339,7 +315,6 @@ bool Geom_SurfaceOfLinearExtrusion::IsUClosed() const
 
 bool Geom_SurfaceOfLinearExtrusion::IsUPeriodic() const
 {
-
   return basisCurve->IsPeriodic();
 }
 
@@ -347,7 +322,6 @@ bool Geom_SurfaceOfLinearExtrusion::IsUPeriodic() const
 
 bool Geom_SurfaceOfLinearExtrusion::IsVClosed() const
 {
-
   return false;
 }
 
@@ -355,7 +329,6 @@ bool Geom_SurfaceOfLinearExtrusion::IsVClosed() const
 
 bool Geom_SurfaceOfLinearExtrusion::IsVPeriodic() const
 {
-
   return false;
 }
 

@@ -46,27 +46,11 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_CylindricalSurface, Geom_ElementarySurface)
 
-typedef Geom_CylindricalSurface CylindricalSurface;
-
-typedef gp_Ax1  Ax1;
-typedef gp_Ax2  Ax2;
-typedef gp_Ax3  Ax3;
-typedef gp_Circ Circ;
-typedef gp_Dir  Dir;
-typedef gp_Lin  Lin;
-typedef gp_Pnt  Pnt;
-typedef gp_Trsf Trsf;
-typedef gp_Vec  Vec;
-typedef gp_XYZ  XYZ;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_CylindricalSurface::Copy() const
 {
-
-  occ::handle<Geom_CylindricalSurface> Cs;
-  Cs = new CylindricalSurface(pos, radius);
-  return Cs;
+  return new Geom_CylindricalSurface(pos, radius);
 }
 
 //=================================================================================================
@@ -74,16 +58,14 @@ occ::handle<Geom_Geometry> Geom_CylindricalSurface::Copy() const
 Geom_CylindricalSurface::Geom_CylindricalSurface(const gp_Cylinder& C)
     : radius(C.Radius())
 {
-
   pos = C.Position();
 }
 
 //=================================================================================================
 
-Geom_CylindricalSurface::Geom_CylindricalSurface(const Ax3& A3, const double R)
+Geom_CylindricalSurface::Geom_CylindricalSurface(const gp_Ax3& A3, const double R)
     : radius(R)
 {
-
   if (R < 0.0)
   {
     throw Standard_ConstructionError();
@@ -188,7 +170,7 @@ void Geom_CylindricalSurface::Coefficients(double& A1,
   // In the local coordinate system of the cylinder:
   // X**2 + Y**2 - radius = 0.0
 
-  Trsf T;
+  gp_Trsf T;
   T.SetTransformation(pos);
   double T11 = T.Value(1, 1);
   double T12 = T.Value(1, 2);
@@ -290,7 +272,7 @@ gp_Vec Geom_CylindricalSurface::EvalDN(const double U,
 
   if (Nv > 1)
   {
-    return Vec(0.0, 0.0, 0.0);
+    return gp_Vec(0.0, 0.0, 0.0);
   }
   else
   {
@@ -316,9 +298,8 @@ occ::handle<Geom_Curve> Geom_CylindricalSurface::VIso(const double V) const
 
 //=================================================================================================
 
-void Geom_CylindricalSurface::Transform(const Trsf& T)
+void Geom_CylindricalSurface::Transform(const gp_Trsf& T)
 {
-
   radius = radius * std::abs(T.ScaleFactor());
   pos.Transform(T);
 }

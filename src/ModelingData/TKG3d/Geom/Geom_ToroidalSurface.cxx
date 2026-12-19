@@ -44,38 +44,22 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_ToroidalSurface, Geom_ElementarySurface)
 
-typedef Geom_ToroidalSurface       ToroidalSurface;
-typedef NCollection_Array1<double> Array1OfReal;
-typedef gp_Ax1                     Ax1;
-typedef gp_Ax2                     Ax2;
-typedef gp_Ax3                     Ax3;
-typedef gp_Circ                    Circ;
-typedef gp_Dir                     Dir;
-typedef gp_Pnt                     Pnt;
-typedef gp_Trsf                    Trsf;
-typedef gp_Vec                     Vec;
-typedef gp_XYZ                     XYZ;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_ToroidalSurface::Copy() const
 {
-
-  occ::handle<Geom_ToroidalSurface> Cs;
-  Cs = new ToroidalSurface(pos, majorRadius, minorRadius);
-  return Cs;
+  return new Geom_ToroidalSurface(pos, majorRadius, minorRadius);
 }
 
 //=================================================================================================
 
-Geom_ToroidalSurface::Geom_ToroidalSurface(const Ax3&   A3,
-                                           const double MajorRadius,
-                                           const double MinorRadius)
+Geom_ToroidalSurface::Geom_ToroidalSurface(const gp_Ax3& A3,
+                                           const double  MajorRadius,
+                                           const double  MinorRadius)
 
     : majorRadius(MajorRadius),
       minorRadius(MinorRadius)
 {
-
   if (MinorRadius < 0.0 || MajorRadius < 0.0)
   {
     throw Standard_ConstructionError();
@@ -92,7 +76,6 @@ Geom_ToroidalSurface::Geom_ToroidalSurface(const gp_Torus& T)
     : majorRadius(T.MajorRadius()),
       minorRadius(T.MinorRadius())
 {
-
   pos = T.Position();
 }
 
@@ -100,7 +83,6 @@ Geom_ToroidalSurface::Geom_ToroidalSurface(const gp_Torus& T)
 
 double Geom_ToroidalSurface::MajorRadius() const
 {
-
   return majorRadius;
 }
 
@@ -108,7 +90,6 @@ double Geom_ToroidalSurface::MajorRadius() const
 
 double Geom_ToroidalSurface::MinorRadius() const
 {
-
   return minorRadius;
 }
 
@@ -116,7 +97,6 @@ double Geom_ToroidalSurface::MinorRadius() const
 
 double Geom_ToroidalSurface::UReversedParameter(const double U) const
 {
-
   return (2. * M_PI - U);
 }
 
@@ -124,7 +104,6 @@ double Geom_ToroidalSurface::UReversedParameter(const double U) const
 
 double Geom_ToroidalSurface::VReversedParameter(const double V) const
 {
-
   return (2. * M_PI - V);
 }
 
@@ -132,7 +111,6 @@ double Geom_ToroidalSurface::VReversedParameter(const double V) const
 
 bool Geom_ToroidalSurface::IsUClosed() const
 {
-
   return true;
 }
 
@@ -140,7 +118,6 @@ bool Geom_ToroidalSurface::IsUClosed() const
 
 bool Geom_ToroidalSurface::IsVClosed() const
 {
-
   return true;
 }
 
@@ -148,7 +125,6 @@ bool Geom_ToroidalSurface::IsVClosed() const
 
 bool Geom_ToroidalSurface::IsUPeriodic() const
 {
-
   return true;
 }
 
@@ -156,7 +132,6 @@ bool Geom_ToroidalSurface::IsUPeriodic() const
 
 bool Geom_ToroidalSurface::IsVPeriodic() const
 {
-
   return true;
 }
 
@@ -164,7 +139,6 @@ bool Geom_ToroidalSurface::IsVPeriodic() const
 
 void Geom_ToroidalSurface::SetMajorRadius(const double MajorRadius)
 {
-
   if (MajorRadius - minorRadius <= gp::Resolution())
   {
     throw Standard_ConstructionError();
@@ -179,7 +153,6 @@ void Geom_ToroidalSurface::SetMajorRadius(const double MajorRadius)
 
 void Geom_ToroidalSurface::SetMinorRadius(const double MinorRadius)
 {
-
   if (MinorRadius < 0.0 || majorRadius - MinorRadius <= gp::Resolution())
   {
     throw Standard_ConstructionError();
@@ -194,7 +167,6 @@ void Geom_ToroidalSurface::SetMinorRadius(const double MinorRadius)
 
 void Geom_ToroidalSurface::SetTorus(const gp_Torus& T)
 {
-
   minorRadius = T.MinorRadius();
   majorRadius = T.MajorRadius();
   pos         = T.Position();
@@ -211,7 +183,6 @@ double Geom_ToroidalSurface::Area() const
 
 void Geom_ToroidalSurface::Bounds(double& U1, double& U2, double& V1, double& V2) const
 {
-
   U1 = 0.0;
   V1 = 0.0;
   U2 = 2 * M_PI;
@@ -220,9 +191,8 @@ void Geom_ToroidalSurface::Bounds(double& U1, double& U2, double& V1, double& V2
 
 //=================================================================================================
 
-void Geom_ToroidalSurface::Coefficients(Array1OfReal& Coef) const
+void Geom_ToroidalSurface::Coefficients(NCollection_Array1<double>& Coef) const
 {
-
   gp_Torus Tor(pos, majorRadius, minorRadius);
   Tor.Coefficients(Coef);
 }
@@ -305,7 +275,6 @@ gp_Vec Geom_ToroidalSurface::EvalDN(const double U,
 
 gp_Torus Geom_ToroidalSurface::Torus() const
 {
-
   return gp_Torus(pos, majorRadius, minorRadius);
 }
 
@@ -331,15 +300,13 @@ occ::handle<Geom_Curve> Geom_ToroidalSurface::VIso(const double V) const
 
 double Geom_ToroidalSurface::Volume() const
 {
-
   return (M_PI * minorRadius * minorRadius) * (2.0 * M_PI * majorRadius);
 }
 
 //=================================================================================================
 
-void Geom_ToroidalSurface::Transform(const Trsf& T)
+void Geom_ToroidalSurface::Transform(const gp_Trsf& T)
 {
-
   majorRadius = majorRadius * std::abs(T.ScaleFactor());
   minorRadius = minorRadius * std::abs(T.ScaleFactor());
   pos.Transform(T);

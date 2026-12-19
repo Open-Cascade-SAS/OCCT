@@ -34,9 +34,7 @@ class XCAFDoc_GeomTolerance : public TDataStd_GenericEmpty
 {
 
 public:
-  Standard_EXPORT XCAFDoc_GeomTolerance();
-
-  Standard_EXPORT XCAFDoc_GeomTolerance(const occ::handle<XCAFDoc_GeomTolerance>& theObj);
+  Standard_EXPORT XCAFDoc_GeomTolerance() = default;
 
   Standard_EXPORT static const Standard_GUID& GetID();
 

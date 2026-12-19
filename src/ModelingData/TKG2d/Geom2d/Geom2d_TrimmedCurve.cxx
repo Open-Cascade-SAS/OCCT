@@ -42,19 +42,11 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom2d_TrimmedCurve, Geom2d_BoundedCurve)
 
-typedef Geom2d_TrimmedCurve TrimmedCurve;
-typedef gp_Ax2d             Ax2d;
-typedef gp_Pnt2d            Pnt2d;
-typedef gp_Trsf2d           Trsf2d;
-typedef gp_Vec2d            Vec2d;
-
 //=================================================================================================
 
 occ::handle<Geom2d_Geometry> Geom2d_TrimmedCurve::Copy() const
 {
-  occ::handle<Geom2d_TrimmedCurve> Tc;
-  Tc = new TrimmedCurve(basisCurve, uTrim1, uTrim2, true, false);
-  return Tc;
+  return new Geom2d_TrimmedCurve(basisCurve, uTrim1, uTrim2, true, false);
 }
 
 //=================================================================================================
@@ -186,7 +178,7 @@ bool Geom2d_TrimmedCurve::IsCN(const int N) const
 
 //=================================================================================================
 
-Pnt2d Geom2d_TrimmedCurve::EndPoint() const
+gp_Pnt2d Geom2d_TrimmedCurve::EndPoint() const
 {
   return basisCurve->Value(uTrim2);
 }
@@ -249,7 +241,7 @@ double Geom2d_TrimmedCurve::LastParameter() const
 
 //=================================================================================================
 
-Pnt2d Geom2d_TrimmedCurve::StartPoint() const
+gp_Pnt2d Geom2d_TrimmedCurve::StartPoint() const
 {
   gp_Pnt2d P;
   P = basisCurve->Value(uTrim1);
@@ -293,7 +285,7 @@ gp_Vec2d Geom2d_TrimmedCurve::EvalDN(const double U, const int N) const
 
 //=================================================================================================
 
-void Geom2d_TrimmedCurve::Transform(const Trsf2d& T)
+void Geom2d_TrimmedCurve::Transform(const gp_Trsf2d& T)
 {
   basisCurve->Transform(T);
   double U1 = basisCurve->TransformedParameter(uTrim1, T);

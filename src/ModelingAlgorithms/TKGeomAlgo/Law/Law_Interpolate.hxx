@@ -66,9 +66,6 @@ public:
   Standard_EXPORT void Load(const NCollection_Array1<double>&             Tangents,
                             const occ::handle<NCollection_HArray1<bool>>& TangentFlags);
 
-  //! Clears the tangents if any
-  Standard_EXPORT void ClearTangents();
-
   //! Makes the interpolation
   Standard_EXPORT void Perform();
 
@@ -83,7 +80,6 @@ private:
   //! Interpolates in a C1 periodic fashion.
   Standard_EXPORT void PerformPeriodic();
 
-  double                                   myTolerance;
   occ::handle<NCollection_HArray1<double>> myPoints;
   bool                                     myIsDone;
   occ::handle<Law_BSpline>                 myCurve;

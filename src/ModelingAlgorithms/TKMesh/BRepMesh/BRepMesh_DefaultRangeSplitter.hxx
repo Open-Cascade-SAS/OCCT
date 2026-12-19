@@ -57,7 +57,7 @@ public:
 
   //! Returns list of nodes generated using surface data and specified parameters.
   //! By default returns null ptr.
-  Standard_EXPORT virtual Handle(IMeshData::ListOfPnt2d) GenerateSurfaceNodes(
+  Standard_EXPORT virtual occ::handle<IMeshData::ListOfPnt2d> GenerateSurfaceNodes(
     const IMeshTools_Parameters& theParameters) const;
 
   //! Returns point in 3d space corresponded to the given

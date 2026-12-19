@@ -39,20 +39,11 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_Ellipse, Geom_Conic)
 
-typedef gp_Ax1  Ax1;
-typedef gp_Ax2  Ax2;
-typedef gp_Pnt  Pnt;
-typedef gp_Vec  Vec;
-typedef gp_Trsf Trsf;
-typedef gp_XYZ  XYZ;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_Ellipse::Copy() const
 {
-  occ::handle<Geom_Ellipse> E;
-  E = new Geom_Ellipse(pos, majorRadius, minorRadius);
-  return E;
+  return new Geom_Ellipse(pos, majorRadius, minorRadius);
 }
 
 //=================================================================================================
@@ -66,11 +57,10 @@ Geom_Ellipse::Geom_Ellipse(const gp_Elips& E)
 
 //=================================================================================================
 
-Geom_Ellipse::Geom_Ellipse(const Ax2& A, const double MajorRadius, const double MinorRadius)
+Geom_Ellipse::Geom_Ellipse(const gp_Ax2& A, const double MajorRadius, const double MinorRadius)
     : majorRadius(MajorRadius),
       minorRadius(MinorRadius)
 {
-
   if (MajorRadius < MinorRadius || MinorRadius < 0.0)
   {
     throw Standard_ConstructionError();
@@ -124,7 +114,6 @@ double Geom_Ellipse::MinorRadius() const
 
 void Geom_Ellipse::SetElips(const gp_Elips& E)
 {
-
   majorRadius = E.MajorRadius();
   minorRadius = E.MinorRadius();
   pos         = E.Position();
@@ -134,7 +123,6 @@ void Geom_Ellipse::SetElips(const gp_Elips& E)
 
 void Geom_Ellipse::SetMajorRadius(const double MajorRadius)
 {
-
   if (MajorRadius < minorRadius)
   {
     throw Standard_ConstructionError();
@@ -149,7 +137,6 @@ void Geom_Ellipse::SetMajorRadius(const double MajorRadius)
 
 void Geom_Ellipse::SetMinorRadius(const double MinorRadius)
 {
-
   if (MinorRadius < 0 || majorRadius < MinorRadius)
   {
     throw Standard_ConstructionError();
@@ -164,7 +151,6 @@ void Geom_Ellipse::SetMinorRadius(const double MinorRadius)
 
 gp_Elips Geom_Ellipse::Elips() const
 {
-
   return gp_Elips(pos, majorRadius, minorRadius);
 }
 
@@ -177,18 +163,16 @@ double Geom_Ellipse::ReversedParameter(const double U) const
 
 //=================================================================================================
 
-Ax1 Geom_Ellipse::Directrix1() const
+gp_Ax1 Geom_Ellipse::Directrix1() const
 {
-
   gp_Elips Ev(pos, majorRadius, minorRadius);
   return Ev.Directrix1();
 }
 
 //=================================================================================================
 
-Ax1 Geom_Ellipse::Directrix2() const
+gp_Ax1 Geom_Ellipse::Directrix2() const
 {
-
   gp_Elips Ev(pos, majorRadius, minorRadius);
   return Ev.Directrix2();
 }
@@ -249,7 +233,6 @@ gp_Vec Geom_Ellipse::EvalDN(const double U, const int N) const
 
 double Geom_Ellipse::Eccentricity() const
 {
-
   if (majorRadius == 0.0)
   {
     return 0.0;
@@ -264,39 +247,35 @@ double Geom_Ellipse::Eccentricity() const
 
 double Geom_Ellipse::Focal() const
 {
-
   return 2.0 * std::sqrt(majorRadius * majorRadius - minorRadius * minorRadius);
 }
 
 //=================================================================================================
 
-Pnt Geom_Ellipse::Focus1() const
+gp_Pnt Geom_Ellipse::Focus1() const
 {
-
   double C = std::sqrt(majorRadius * majorRadius - minorRadius * minorRadius);
   double Xp, Yp, Zp, Xd, Yd, Zd;
   pos.Location().Coord(Xp, Yp, Zp);
   pos.XDirection().Coord(Xd, Yd, Zd);
-  return Pnt(Xp + C * Xd, Yp + C * Yd, Zp + C * Zd);
+  return gp_Pnt(Xp + C * Xd, Yp + C * Yd, Zp + C * Zd);
 }
 
 //=================================================================================================
 
-Pnt Geom_Ellipse::Focus2() const
+gp_Pnt Geom_Ellipse::Focus2() const
 {
-
   double C = std::sqrt(majorRadius * majorRadius - minorRadius * minorRadius);
   double Xp, Yp, Zp, Xd, Yd, Zd;
   pos.Location().Coord(Xp, Yp, Zp);
   pos.XDirection().Coord(Xd, Yd, Zd);
-  return Pnt(Xp - C * Xd, Yp - C * Yd, Zp - C * Zd);
+  return gp_Pnt(Xp - C * Xd, Yp - C * Yd, Zp - C * Zd);
 }
 
 //=================================================================================================
 
 double Geom_Ellipse::Parameter() const
 {
-
   if (majorRadius == 0.0)
   {
     return 0.0;
@@ -309,9 +288,8 @@ double Geom_Ellipse::Parameter() const
 
 //=================================================================================================
 
-void Geom_Ellipse::Transform(const Trsf& T)
+void Geom_Ellipse::Transform(const gp_Trsf& T)
 {
-
   majorRadius = majorRadius * std::abs(T.ScaleFactor());
   minorRadius = minorRadius * std::abs(T.ScaleFactor());
   pos.Transform(T);

@@ -19,14 +19,15 @@ jobs:
   windows-msvc:
     if: github.repository == 'Open-Cascade-SAS/OCCT'
     name: Windows MSVC/Clang validation
-    runs-on: windows-2025
-    
+    runs-on: ${{ matrix.config.os }}
+
     strategy:
       fail-fast: false
       matrix:
         config:
           - {
               name: "MSVC",
+              os: "windows-2025",
               cc: "cl",
               cxx: "cl",
               generator: "Visual Studio 18 2026",
@@ -36,6 +37,7 @@ jobs:
             }
           - {
               name: "Clang",
+              os: "windows-2022",
               cc: "clang",
               cxx: "clang++",
               generator: "Ninja",
@@ -89,10 +91,10 @@ jobs:
               name: "GCC",
               cc: "x86_64-w64-mingw32-gcc",
               cxx: "x86_64-w64-mingw32-g++",
-              package: "mingw-w64-x86_64-toolchain",
-              msystem: "MINGW64",
+              package: "mingw-w64-ucrt-x86_64-toolchain",
+              msystem: "UCRT64",
               compiler_flags: "",
-              dependencies: "mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-rapidjson mingw-w64-x86_64-freetype mingw-w64-x86_64-draco mingw-w64-x86_64-freeimage mingw-w64-x86_64-tbb mingw-w64-x86_64-tk mingw-w64-x86_64-tcl mingw-w64-x86_64-openvr mingw-w64-x86_64-jemalloc mingw-w64-x86_64-mesa mingw-w64-x86_64-angleproject mingw-w64-x86_64-winpthreads-git mingw-w64-x86_64-libwinpthread-git mingw-w64-cross-mingwarm64-winpthreads"
+              dependencies: "mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-rapidjson mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-draco mingw-w64-ucrt-x86_64-freeimage mingw-w64-ucrt-x86_64-tbb mingw-w64-ucrt-x86_64-tk mingw-w64-ucrt-x86_64-tcl mingw-w64-ucrt-x86_64-openvr mingw-w64-ucrt-x86_64-jemalloc mingw-w64-ucrt-x86_64-mesa mingw-w64-ucrt-x86_64-angleproject mingw-w64-ucrt-x86_64-winpthreads-git mingw-w64-ucrt-x86_64-libwinpthread-git mingw-w64-cross-mingwarm64-winpthreads"
             }
           - {
               name: "Clang",

@@ -390,21 +390,12 @@ Standard_OStream& TopOpeBRep_VPointInter::Dump(const int          I,
                                                const TopoDS_Face& F,
                                                Standard_OStream&  OS) const
 {
-  const TopoDS_Edge& E = TopoDS::Edge(Edge(I));
 #ifdef OCCT_DEBUG
-  double Epar =
-#endif
-    EdgeParameter(I);
-#ifdef OCCT_DEBUG
-  TopAbs_Orientation O =
-#endif
-    E.Orientation();
-#ifdef OCCT_DEBUG
-  bool closingedge =
-#endif
-    TopOpeBRepTool_ShapeTool::Closed(E, F);
+  const TopoDS_Edge& E           = TopoDS::Edge(Edge(I));
+  const double       Epar        = EdgeParameter(I);
+  TopAbs_Orientation O           = E.Orientation();
+  const bool         closingedge = TopOpeBRepTool_ShapeTool::Closed(E, F);
 
-#ifdef OCCT_DEBUG
   if (closingedge)
     OS << "on closing edge ";
   else
@@ -419,18 +410,23 @@ Standard_OStream& TopOpeBRep_VPointInter::Dump(const int          I,
     OS << "on edge ";
   TopAbs::Print(O, std::cout);
   OS << " of " << I << std::endl;
-#endif
 
   return OS;
+#else
+  (void)I;
+  (void)F;
+  (void)OS;
+  return OS;
+#endif
 }
 
 //=================================================================================================
 
-#ifdef OCCT_DEBUG
 Standard_OStream& TopOpeBRep_VPointInter::Dump(const TopoDS_Face& FF1,
                                                const TopoDS_Face& FF2,
                                                Standard_OStream&  OS) const
 {
+#ifdef OCCT_DEBUG
   const TopoDS_Face& F1 = TopoDS::Face(FF1);
   const TopoDS_Face& F2 = TopoDS::Face(FF2);
   OS << "VP " << myIndex << " on " << myShapeIndex << " :";
@@ -474,14 +470,13 @@ Standard_OStream& TopOpeBRep_VPointInter::Dump(const TopoDS_Face& FF1,
     Dump(1, F1, OS);
     Dump(2, F2, OS);
   }
-#else
-Standard_OStream& TopOpeBRep_VPointInter::Dump(const TopoDS_Face&,
-                                               const TopoDS_Face&,
-                                               Standard_OStream& OS) const
-{
-#endif
-
   return OS;
+#else
+  (void)FF1;
+  (void)FF2;
+  (void)OS;
+  return OS;
+#endif
 }
 
 //=================================================================================================

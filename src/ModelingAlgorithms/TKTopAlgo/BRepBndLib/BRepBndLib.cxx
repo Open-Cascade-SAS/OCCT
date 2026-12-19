@@ -87,7 +87,7 @@ static bool IsModifySize(const BRepAdaptor_Surface&     theBS,
 //
 //=================================================================================================
 
-void BRepBndLib::Add(const TopoDS_Shape& S, Bnd_Box& B, bool useTriangulation)
+void BRepBndLib::Add(const TopoDS_Shape& S, Bnd_Box& B, const bool useTriangulation)
 {
   TopExp_Explorer ex;
 

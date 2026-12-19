@@ -42,12 +42,6 @@ public:
                                        int&                          Degree,
                                        Convert_ParameterisationType& TypeConv);
 
-  Standard_EXPORT static void Knots(const BlendFunc_SectionShape SectShape,
-                                    NCollection_Array1<double>&  TKnots);
-
-  Standard_EXPORT static void Mults(const BlendFunc_SectionShape SectShape,
-                                    NCollection_Array1<int>&     TMults);
-
   Standard_EXPORT static void GetMinimalWeights(const BlendFunc_SectionShape       SectShape,
                                                 const Convert_ParameterisationType TConv,
                                                 const double                       AngleMin,

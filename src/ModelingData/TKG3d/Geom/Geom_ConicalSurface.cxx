@@ -47,35 +47,19 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_ConicalSurface, Geom_ElementarySurface)
 
-typedef Geom_ConicalSurface ConicalSurface;
-typedef gp_Ax1              Ax1;
-typedef gp_Ax2              Ax2;
-typedef gp_Ax3              Ax3;
-typedef gp_Circ             Circ;
-typedef gp_Dir              Dir;
-typedef gp_Lin              Lin;
-typedef gp_Pnt              Pnt;
-typedef gp_Trsf             Trsf;
-typedef gp_Vec              Vec;
-typedef gp_XYZ              XYZ;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_ConicalSurface::Copy() const
 {
-
-  occ::handle<Geom_ConicalSurface> Cs;
-  Cs = new ConicalSurface(pos, semiAngle, radius);
-  return Cs;
+  return new Geom_ConicalSurface(pos, semiAngle, radius);
 }
 
 //=================================================================================================
 
-Geom_ConicalSurface::Geom_ConicalSurface(const Ax3& A3, const double Ang, const double R)
+Geom_ConicalSurface::Geom_ConicalSurface(const gp_Ax3& A3, const double Ang, const double R)
     : radius(R),
       semiAngle(Ang)
 {
-
   if (R < 0.0 || std::abs(Ang) <= gp::Resolution()
       || std::abs(Ang) >= M_PI / 2.0 - gp::Resolution())
   {
@@ -170,7 +154,6 @@ gp_Cone Geom_ConicalSurface::Cone() const
 
 void Geom_ConicalSurface::SetCone(const gp_Cone& C)
 {
-
   radius    = C.RefRadius();
   semiAngle = C.SemiAngle();
   pos       = C.Position();
@@ -202,20 +185,18 @@ void Geom_ConicalSurface::SetSemiAngle(const double Ang)
 
 //=================================================================================================
 
-Pnt Geom_ConicalSurface::Apex() const
+gp_Pnt Geom_ConicalSurface::Apex() const
 {
-
-  XYZ Coord = Position().Direction().XYZ();
+  gp_XYZ Coord = Position().Direction().XYZ();
   Coord.Multiply(-radius / std::tan(semiAngle));
   Coord.Add(Position().Location().XYZ());
-  return Pnt(Coord);
+  return gp_Pnt(Coord);
 }
 
 //=================================================================================================
 
 void Geom_ConicalSurface::Bounds(double& U1, double& U2, double& V1, double& V2) const
 {
-
   U1 = 0.0;
   U2 = 2.0 * M_PI;
   V1 = -Precision::Infinite();
@@ -238,7 +219,7 @@ void Geom_ConicalSurface::Coefficients(double& A1,
   // In the local coordinate system of the cone:
   // X**2 + Y**2 - (Myradius - Z * std::tan(semiAngle))**2 = 0.0
 
-  Trsf T;
+  gp_Trsf T;
   T.SetTransformation(pos);
   double KAng = std::tan(semiAngle);
   double T11  = T.Value(1, 1);
@@ -333,7 +314,7 @@ gp_Vec Geom_ConicalSurface::EvalDN(const double U, const double V, const int Nu,
   }
   if (Nv > 1)
   {
-    return Vec(0.0, 0.0, 0.0);
+    return gp_Vec(0.0, 0.0, 0.0);
   }
   else
   {
@@ -359,7 +340,7 @@ occ::handle<Geom_Curve> Geom_ConicalSurface::VIso(const double V) const
 
 //=================================================================================================
 
-void Geom_ConicalSurface::Transform(const Trsf& T)
+void Geom_ConicalSurface::Transform(const gp_Trsf& T)
 {
   radius = radius * std::abs(T.ScaleFactor());
   pos.Transform(T);

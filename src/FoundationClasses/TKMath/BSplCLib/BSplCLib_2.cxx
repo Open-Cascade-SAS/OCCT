@@ -305,7 +305,7 @@ int BSplCLib::EvalBsplineBasis(const int                         theDerivativeRe
                                const double                      theParameter,
                                int&                              theFirstIndex,
                                math_Matrix&                      theBasis,
-                               bool                              thePeriodic)
+                               const bool                        thePeriodic)
 {
   return evalBsplineBasis<false>(theDerivativeRequest,
                                  theOrder,

@@ -47,48 +47,41 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Geom_RectangularTrimmedSurface, Geom_BoundedSurface)
 
-typedef Geom_RectangularTrimmedSurface RectangularTrimmedSurface;
-typedef gp_Ax1                         Ax1;
-typedef gp_Ax2                         Ax2;
-typedef gp_Pnt                         Pnt;
-typedef gp_Trsf                        Trsf;
-typedef gp_Vec                         Vec;
-
 //=================================================================================================
 
 occ::handle<Geom_Geometry> Geom_RectangularTrimmedSurface::Copy() const
 {
-
-  occ::handle<Geom_RectangularTrimmedSurface> S;
-
   if (isutrimmed && isvtrimmed)
   {
-    S = new RectangularTrimmedSurface(basisSurf, utrim1, utrim2, vtrim1, vtrim2, true, true);
+    return new Geom_RectangularTrimmedSurface(basisSurf,
+                                              utrim1,
+                                              utrim2,
+                                              vtrim1,
+                                              vtrim2,
+                                              true,
+                                              true);
   }
   else if (isutrimmed)
   {
-    S = new RectangularTrimmedSurface(basisSurf, utrim1, utrim2, true, true);
+    return new Geom_RectangularTrimmedSurface(basisSurf, utrim1, utrim2, true, true);
   }
   else if (isvtrimmed)
   {
-    S = new RectangularTrimmedSurface(basisSurf, vtrim1, vtrim2, false, true);
+    return new Geom_RectangularTrimmedSurface(basisSurf, vtrim1, vtrim2, false, true);
   }
 
-  return S;
+  return nullptr;
 }
 
 //=================================================================================================
 
-Geom_RectangularTrimmedSurface::Geom_RectangularTrimmedSurface(
-
-  const occ::handle<Geom_Surface>& S,
-  const double                     U1,
-  const double                     U2,
-  const double                     V1,
-  const double                     V2,
-  const bool                       USense,
-  const bool                       VSense)
-
+Geom_RectangularTrimmedSurface::Geom_RectangularTrimmedSurface(const occ::handle<Geom_Surface>& S,
+                                                               const double                     U1,
+                                                               const double                     U2,
+                                                               const double                     V1,
+                                                               const double                     V2,
+                                                               const bool USense,
+                                                               const bool VSense)
     : utrim1(U1),
       vtrim1(V1),
       utrim2(U2),
@@ -96,7 +89,6 @@ Geom_RectangularTrimmedSurface::Geom_RectangularTrimmedSurface(
       isutrimmed(true),
       isvtrimmed(true)
 {
-
   // kill trimmed basis surfaces
   occ::handle<Geom_RectangularTrimmedSurface> T = occ::down_cast<Geom_RectangularTrimmedSurface>(S);
   if (!T.IsNull())
@@ -121,13 +113,11 @@ Geom_RectangularTrimmedSurface::Geom_RectangularTrimmedSurface(
 
 //=================================================================================================
 
-Geom_RectangularTrimmedSurface::Geom_RectangularTrimmedSurface(
-
-  const occ::handle<Geom_Surface>& S,
-  const double                     Param1,
-  const double                     Param2,
-  const bool                       UTrim,
-  const bool                       Sense)
+Geom_RectangularTrimmedSurface::Geom_RectangularTrimmedSurface(const occ::handle<Geom_Surface>& S,
+                                                               const double Param1,
+                                                               const double Param2,
+                                                               const bool   UTrim,
+                                                               const bool   Sense)
     : utrim1(0.0),
       vtrim1(0.0),
       utrim2(0.0),
@@ -231,7 +221,6 @@ void Geom_RectangularTrimmedSurface::SetTrim(const double U1,
                                              const bool   USense,
                                              const bool   VSense)
 {
-
   bool   UsameSense = true;
   bool   VsameSense = true;
   double Udeb, Ufin, Vdeb, Vfin;
@@ -364,7 +353,6 @@ void Geom_RectangularTrimmedSurface::UReverse()
 
 double Geom_RectangularTrimmedSurface::UReversedParameter(const double U) const
 {
-
   return basisSurf->UReversedParameter(U);
 }
 
@@ -382,7 +370,6 @@ void Geom_RectangularTrimmedSurface::VReverse()
 
 double Geom_RectangularTrimmedSurface::VReversedParameter(const double V) const
 {
-
   return basisSurf->VReversedParameter(V);
 }
 
@@ -397,7 +384,6 @@ occ::handle<Geom_Surface> Geom_RectangularTrimmedSurface::BasisSurface() const
 
 GeomAbs_Shape Geom_RectangularTrimmedSurface::Continuity() const
 {
-
   return basisSurf->Continuity();
 }
 
@@ -447,7 +433,6 @@ gp_Vec Geom_RectangularTrimmedSurface::EvalDN(const double U,
 
 void Geom_RectangularTrimmedSurface::Bounds(double& U1, double& U2, double& V1, double& V2) const
 {
-
   U1 = utrim1;
   U2 = utrim2;
   V1 = vtrim1;
@@ -458,45 +443,22 @@ void Geom_RectangularTrimmedSurface::Bounds(double& U1, double& U2, double& V1, 
 
 occ::handle<Geom_Curve> Geom_RectangularTrimmedSurface::UIso(const double U) const
 {
-
-  occ::handle<Geom_Curve> C = basisSurf->UIso(U);
-
-  if (isvtrimmed)
-  {
-    occ::handle<Geom_TrimmedCurve> Ct;
-    Ct = new Geom_TrimmedCurve(C, vtrim1, vtrim2, true);
-    return Ct;
-  }
-  else
-  {
-    return C;
-  }
+  return isvtrimmed ? new Geom_TrimmedCurve(basisSurf->UIso(U), vtrim1, vtrim2, true)
+                    : basisSurf->UIso(U);
 }
 
 //=================================================================================================
 
 occ::handle<Geom_Curve> Geom_RectangularTrimmedSurface::VIso(const double V) const
 {
-
-  occ::handle<Geom_Curve> C = basisSurf->VIso(V);
-
-  if (isutrimmed)
-  {
-    occ::handle<Geom_TrimmedCurve> Ct;
-    Ct = new Geom_TrimmedCurve(C, utrim1, utrim2, true);
-    return Ct;
-  }
-  else
-  {
-    return C;
-  }
+  return isutrimmed ? new Geom_TrimmedCurve(basisSurf->VIso(V), utrim1, utrim2, true)
+                    : basisSurf->VIso(V);
 }
 
 //=================================================================================================
 
 bool Geom_RectangularTrimmedSurface::IsCNu(const int N) const
 {
-
   Standard_RangeError_Raise_if(N < 0, " ");
   return basisSurf->IsCNu(N);
 }
@@ -505,14 +467,13 @@ bool Geom_RectangularTrimmedSurface::IsCNu(const int N) const
 
 bool Geom_RectangularTrimmedSurface::IsCNv(const int N) const
 {
-
   Standard_RangeError_Raise_if(N < 0, " ");
   return basisSurf->IsCNv(N);
 }
 
 //=================================================================================================
 
-void Geom_RectangularTrimmedSurface::Transform(const Trsf& T)
+void Geom_RectangularTrimmedSurface::Transform(const gp_Trsf& T)
 {
   basisSurf->Transform(T);
   basisSurf->TransformParameters(utrim1, vtrim1, T);

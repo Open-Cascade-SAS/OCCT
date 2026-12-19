@@ -5,6 +5,7 @@ set(OCCT_TKGeomBase_GTests_FILES
   AppDef_ComputeStatus_Test.cxx
   GeomTools_Test.cxx
   Approx_FitAndDivide_Test.cxx
+  Approx_SameParameter_Test.cxx
   AdvApp2Var_Context_Test.cxx
   AdvApp2Var_Framework_Test.cxx
   AdvApp2Var_Iso_Test.cxx
@@ -24,6 +25,7 @@ set(OCCT_TKGeomBase_GTests_FILES
   GeomBndLib_Surface_Test.cxx
   GeomBndLib_SurfaceOfExtrusion_Test.cxx
   GeomBndLib_SurfaceOfRevolution_Test.cxx
+  Extrema_ExtCC_Test.cxx
   Extrema_ExtCS_Test.cxx
   Extrema_ExtPC_Test.cxx
   Extrema_GlobOptFuncCC_Test.cxx
@@ -70,6 +72,8 @@ set(OCCT_TKGeomBase_GTests_FILES
   GeomConvert_Test.cxx
   GeomLib_Test.cxx
   GeomLib_CheckCurveOnSurface_Test.cxx
+  GeomTools_Curve2dSet_Test.cxx
+  GeomTools_SurfaceSet_Test.cxx
   GProp_PEquation_Test.cxx
   GProp_PGProps_Test.cxx
   Hermit_Test.cxx

@@ -506,17 +506,17 @@ public:
 
 public:
   //! Create a persistent object for a vertex
-  Standard_EXPORT static Handle(TVertex::pTObjectT) Translate(
+  Standard_EXPORT static occ::handle<TVertex::pTObjectT> Translate(
     const TopoDS_Vertex& theVertex,
     NCollection_DataMap<occ::handle<Standard_Transient>, occ::handle<StdObjMgt_Persistent>>&
       theMap);
   //! Create a persistent object for an edge
-  Standard_EXPORT static Handle(TEdge::pTObjectT) Translate(
+  Standard_EXPORT static occ::handle<TEdge::pTObjectT> Translate(
     const TopoDS_Edge& theEdge,
     NCollection_DataMap<occ::handle<Standard_Transient>, occ::handle<StdObjMgt_Persistent>>& theMap,
     ShapePersistent_TriangleMode theTriangleMode);
   //! Create a persistent object for a face
-  Standard_EXPORT static Handle(TFace::pTObjectT) Translate(
+  Standard_EXPORT static occ::handle<TFace::pTObjectT> Translate(
     const TopoDS_Face& theFace,
     NCollection_DataMap<occ::handle<Standard_Transient>, occ::handle<StdObjMgt_Persistent>>& theMap,
     ShapePersistent_TriangleMode theTriangleMode);

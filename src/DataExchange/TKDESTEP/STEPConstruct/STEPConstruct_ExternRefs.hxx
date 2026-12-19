@@ -76,7 +76,7 @@ public:
   //! Return the external file identifier without filesystem lookup.
   //! @param[in] theNumber reference index in [1, NbExternRefs()]
   //! @return identifier, or an empty string if undefined
-  Standard_EXPORT TCollection_AsciiString FileIdentifier(int theNumber) const;
+  Standard_EXPORT TCollection_AsciiString FileIdentifier(const int theNumber) const;
 
   //! Returns ProductDefinition to which numth extern reference
   //! is associated.

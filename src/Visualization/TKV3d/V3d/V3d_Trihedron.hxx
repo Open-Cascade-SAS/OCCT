@@ -143,9 +143,6 @@ protected:
   //! Invalidates objects. It leads recompute.
   void invalidate() { myToCompute = true; }
 
-  //! Sets offset 2d for transform persistence.
-  Standard_EXPORT void setOffset2d();
-
 private:
   //! Custom Graphic3d_Structure implementation.
   class TrihedronStructure;

@@ -89,9 +89,6 @@ public:
   //! Defines the checkshape command.
   Standard_EXPORT static void CheckCommands(Draw_Interpretor& DI);
 
-  //! Defines the placement command.
-  Standard_EXPORT static void PlacementCommands(Draw_Interpretor& DI);
-
   //! Defines the commands to project a wire on a shape.
   Standard_EXPORT static void ProjectionCommands(Draw_Interpretor& DI);
 

@@ -86,8 +86,8 @@ public:
   //! @return false for empty input, failed streams, invalid or duplicate companion names
   Standard_EXPORT static bool ValidateReadStreamList(const DE_Provider::ReadStreamList& theStreams,
                                                      const TCollection_AsciiString&     theContext,
-                                                     bool theIsVerbose,
-                                                     bool theWithCompanions);
+                                                     const bool theIsVerbose,
+                                                     const bool theWithCompanions);
 
   //! Find a companion by relative name in a validated stream list.
   //! Names are case-sensitive, use '/' separators, and stay within the transfer root.

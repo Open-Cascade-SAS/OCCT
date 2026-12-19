@@ -141,7 +141,7 @@ void Draw_Viewer::MakeView(const int   id,
                            const int   W,
                            const int   H,
                            HWND        win,
-                           bool        useBuffer)
+                           const bool  useBuffer)
 {
   if (Draw_Batch)
     return;
