@@ -138,34 +138,20 @@ occ::handle<SpanBvhSet> BuildBSplineSpanBvh(const occ::handle<Geom_BSplineSurfac
   {
     return {};
   }
-  if (const NCollection_Array2<double>* aWeights = theBS->Weights())
-  {
-    for (int anI = aWeights->LowerRow(); anI <= aWeights->UpperRow(); ++anI)
-    {
-      for (int aJ = aWeights->LowerCol(); aJ <= aWeights->UpperCol(); ++aJ)
-      {
-        if (aWeights->Value(anI, aJ) <= 0.0)
-        {
-          return {};
-        }
-      }
-    }
-  }
 
-  const int                         aDegU   = theBS->UDegree();
-  const int                         aDegV   = theBS->VDegree();
-  const int                         aNbU    = theBS->NbUPoles();
-  const int                         aNbV    = theBS->NbVPoles();
-  const bool                        aUPer   = theBS->IsUPeriodic();
-  const bool                        aVPer   = theBS->IsVPeriodic();
-  const NCollection_Array2<gp_Pnt>& aPoles  = theBS->Poles();
-  const NCollection_Array1<double>& aUK     = theBS->UKnots();
-  const NCollection_Array1<int>&    aUMults = theBS->UMultiplicities();
-  const NCollection_Array1<double>& aVK     = theBS->VKnots();
-  const NCollection_Array1<int>&    aVMults = theBS->VMultiplicities();
-  constexpr double                  aPTol   = Precision::PConfusion();
-  const double aUPeriod = aUPer ? (aUK.Value(aLastUK) - aUK.Value(aFirstUK)) : 0.0;
-  const double aVPeriod = aVPer ? (aVK.Value(aLastVK) - aVK.Value(aFirstVK)) : 0.0;
+  const int                         aDegU    = theBS->UDegree();
+  const int                         aDegV    = theBS->VDegree();
+  const int                         aNbU     = theBS->NbUPoles();
+  const int                         aNbV     = theBS->NbVPoles();
+  const bool                        aUPer    = theBS->IsUPeriodic();
+  const bool                        aVPer    = theBS->IsVPeriodic();
+  const NCollection_Array2<gp_Pnt>& aPoles   = theBS->Poles();
+  const NCollection_Array1<double>& aUK      = theBS->UKnots();
+  const NCollection_Array1<int>&    aUMults  = theBS->UMultiplicities();
+  const NCollection_Array1<double>& aVK      = theBS->VKnots();
+  const NCollection_Array1<int>&    aVMults  = theBS->VMultiplicities();
+  const double                      aUPeriod = aUPer ? theBS->UPeriod() : 0.0;
+  const double                      aVPeriod = aVPer ? theBS->VPeriod() : 0.0;
 
   auto spanMid = [](const double theA,
                     const double theB,
@@ -175,7 +161,7 @@ occ::handle<SpanBvhSet> BuildBSplineSpanBvh(const occ::handle<Geom_BSplineSurfac
                     const double thePeriod) {
     double aMid =
       thePer ? 0.5 * (theA + theB) : 0.5 * (std::max(theA, theF) + std::min(theB, theL));
-    if (thePer && thePeriod > aPTol)
+    if (thePer && thePeriod > Precision::PConfusion())
     {
       aMid += ShapeAnalysis::AdjustByPeriod(aMid, 0.5 * (theF + theL), thePeriod);
     }
@@ -189,7 +175,7 @@ occ::handle<SpanBvhSet> BuildBSplineSpanBvh(const occ::handle<Geom_BSplineSurfac
   {
     const double aU0 = aUK.Value(anIU);
     const double aU1 = aUK.Value(anIU + 1);
-    if (!aUPer && (aU1 < theUF - aPTol || aU0 > theUL + aPTol))
+    if (!aUPer && (aU1 < theUF - Precision::PConfusion() || aU0 > theUL + Precision::PConfusion()))
     {
       continue;
     }
@@ -199,7 +185,8 @@ occ::handle<SpanBvhSet> BuildBSplineSpanBvh(const occ::handle<Geom_BSplineSurfac
     {
       const double aV0 = aVK.Value(anIV);
       const double aV1 = aVK.Value(anIV + 1);
-      if (!aVPer && (aV1 < theVF - aPTol || aV0 > theVL + aPTol))
+      if (!aVPer
+          && (aV1 < theVF - Precision::PConfusion() || aV0 > theVL + Precision::PConfusion()))
       {
         continue;
       }
@@ -1534,13 +1521,11 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
               {
                 S = aProj.Solution().X();
                 T = aProj.Solution().Y();
-                if (SurfAdapt.IsUPeriodic() && ul - S <= Precision::PConfusion()
-                    && std::abs((ul - uf) - SurfAdapt.UPeriod()) <= Precision::PConfusion())
+                if (SurfAdapt.IsUClosed() && ul - S <= Precision::PConfusion())
                 {
                   S = uf;
                 }
-                if (SurfAdapt.IsVPeriodic() && vl - T <= Precision::PConfusion()
-                    && std::abs((vl - vf) - SurfAdapt.VPeriod()) <= Precision::PConfusion())
+                if (SurfAdapt.IsVClosed() && vl - T <= Precision::PConfusion())
                 {
                   T = vf;
                 }
