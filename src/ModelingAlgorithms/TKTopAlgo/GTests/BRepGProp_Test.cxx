@@ -36,6 +36,7 @@
 #include <Geom_Plane.hxx>
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BezierSurface.hxx>
+#include <Geom_Surface.hxx>
 #include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <gp_Ax2.hxx>
@@ -1355,7 +1356,7 @@ TEST(BRepGPropTest, VIntegrationBoundsUseTheSurfaceVRange)
   aCurvePoles(1) = gp_Pnt(-1, 1, 0);
   aCurvePoles(2) = gp_Pnt(0, -1, 0);
   aCurvePoles(3) = gp_Pnt(1, 1, 0);
-  const occ::handle<Geom_SurfaceOfLinearExtrusion> anExtrusion =
+  const occ::handle<Geom_Surface> anExtrusion =
     new Geom_SurfaceOfLinearExtrusion(new Geom_BezierCurve(aCurvePoles), gp_Dir(0, 0, 1));
   NCollection_Array2<gp_Pnt> aSurfacePoles(1, 2, 1, 2);
   aSurfacePoles(1, 1)                                      = gp_Pnt(0, 0, 0);
