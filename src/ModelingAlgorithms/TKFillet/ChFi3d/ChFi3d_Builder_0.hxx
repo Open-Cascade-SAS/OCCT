@@ -388,9 +388,16 @@ void ChFi3d_StripeEdgeInter(const occ::handle<ChFiDS_Stripe>& theStripe1,
                             const double                      tol2d);
 
 //! Checks whether a 2D intersection contains a transversal crossing.
+//! A point at an end of both curves is a joint, not a crossing.
 //! @param[in] theIntersector intersection result to examine
-//! @return true if at least one intersection point crosses either curve
-bool ChFi3d_HasTransversalIntersection(const Geom2dInt_GInter& theIntersector);
+//! @param[in] theFirstCurve first intersected curve
+//! @param[in] theSecondCurve second intersected curve
+//! @param[in] theTolerance parameter tolerance used to recognize curve ends
+//! @return true if at least one intersection point inside either curve crosses either curve
+bool ChFi3d_HasTransversalIntersection(const Geom2dInt_GInter&    theIntersector,
+                                       const Geom2dAdaptor_Curve& theFirstCurve,
+                                       const Geom2dAdaptor_Curve& theSecondCurve,
+                                       const double               theTolerance);
 
 //! Checks whether a non-transversal contact joins two curve ends.
 //! @param[in] theIntersector intersection result to examine

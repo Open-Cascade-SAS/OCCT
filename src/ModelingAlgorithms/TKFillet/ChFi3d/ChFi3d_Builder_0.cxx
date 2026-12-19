@@ -3356,13 +3356,28 @@ void ChFi3d_FilDS(const int                         SolidIndex,
 
 //=======================================================================
 
-bool ChFi3d_HasTransversalIntersection(const Geom2dInt_GInter& theIntersector)
+bool ChFi3d_HasTransversalIntersection(const Geom2dInt_GInter&    theIntersector,
+                                       const Geom2dAdaptor_Curve& theFirstCurve,
+                                       const Geom2dAdaptor_Curve& theSecondCurve,
+                                       const double               theTolerance)
 {
+  const auto isEnd = [theTolerance](const double               theParameter,
+                                    const Geom2dAdaptor_Curve& theCurve) {
+    return std::abs(theParameter - theCurve.FirstParameter()) <= theTolerance
+           || std::abs(theParameter - theCurve.LastParameter()) <= theTolerance;
+  };
   for (int anIndex = 1; anIndex <= theIntersector.NbPoints(); ++anIndex)
   {
-    const IntRes2d_IntersectionPoint& aPoint      = theIntersector.Point(anIndex);
-    const IntRes2d_TypeTrans          aFirstType  = aPoint.TransitionOfFirst().TransitionType();
-    const IntRes2d_TypeTrans          aSecondType = aPoint.TransitionOfSecond().TransitionType();
+    const IntRes2d_IntersectionPoint& aPoint = theIntersector.Point(anIndex);
+    // Curves that meet end to end at an angle, like two chamfer caps closing a ridge, are
+    // joined by ChFi3d_HasCommonEndpoint; only a contact inside one of them is a crossing.
+    if (isEnd(aPoint.ParamOnFirst(), theFirstCurve)
+        && isEnd(aPoint.ParamOnSecond(), theSecondCurve))
+    {
+      continue;
+    }
+    const IntRes2d_TypeTrans aFirstType  = aPoint.TransitionOfFirst().TransitionType();
+    const IntRes2d_TypeTrans aSecondType = aPoint.TransitionOfSecond().TransitionType();
     if (aFirstType == IntRes2d_In || aFirstType == IntRes2d_Out || aSecondType == IntRes2d_In
         || aSecondType == IntRes2d_Out)
     {
@@ -3559,7 +3574,7 @@ void ChFi3d_StripeEdgeInter(const occ::handle<ChFiDS_Stripe>& theStripe1,
       {
         DStr.MergeEquivalentCurves(aFI1.LineIndex(), aFI2.LineIndex(), isReversed);
       }
-      if (ChFi3d_HasTransversalIntersection(anIntersector))
+      if (ChFi3d_HasTransversalIntersection(anIntersector, aPCurve1, aPCurve2, tol2d))
       {
         throw StdFail_NotDone("StripeEdgeInter : fillets have too big radiuses");
       }
