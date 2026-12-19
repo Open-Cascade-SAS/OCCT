@@ -13,6 +13,7 @@
 
 #include <ChFi3d.hxx>
 #include <BRep_Builder.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
@@ -23,6 +24,8 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_Surface.hxx>
@@ -106,6 +109,44 @@ TEST(ChFi3d_IsTangentFacesTest, PlanesAndCurvatureMismatch)
                                       aCurved.Second,
                                       GeomAbs_G2,
                                       Precision::Angular()));
+}
+
+TEST(ChFi3d_IsTangentFacesTest, MissingFaceIsNotTangent)
+{
+  const ChFi3d_TestFaces aFaces;
+  EXPECT_FALSE(ChFi3d::IsTangentFaces(aFaces.Edge, aFaces.First, TopoDS_Face()));
+  EXPECT_FALSE(ChFi3d::IsTangentFaces(aFaces.Edge, TopoDS_Face(), aFaces.Second));
+  EXPECT_FALSE(ChFi3d::IsTangentFaces(TopoDS_Edge(), aFaces.First, aFaces.Second));
+}
+
+TEST(ChFi3d_IsTangentFacesTest, FilletEndsWhereFaceMeetsItself)
+{
+  // One corner of the slot's end is on the cone's rim, (12, 16) on a radius of 20, the other inside
+  // it: the bottom face goes round the slot's end and meets itself at the first.
+  const TopoDS_Shape aCone = BRepPrimAPI_MakeCone(20.0, 25.0, 10.0).Shape();
+  const TopoDS_Shape aSlot = BRepPrimAPI_MakeBox(gp_Pnt(4, 0, -1), gp_Pnt(12, 16, 4)).Shape();
+  const TopoDS_Shape aPart = BRepAlgoAPI_Cut(aCone, aSlot).Shape();
+  ASSERT_TRUE(BRepCheck_Analyzer(aPart).IsValid());
+
+  // The slot's edge that runs to that corner.
+  TopoDS_Edge anEdge;
+  for (TopExp_Explorer anExp(aPart, TopAbs_EDGE); anExp.More() && anEdge.IsNull(); anExp.Next())
+  {
+    const TopoDS_Edge&      aCandidate = TopoDS::Edge(anExp.Current());
+    const BRepAdaptor_Curve aCurve(aCandidate);
+    const gp_Pnt aMiddle = aCurve.Value((aCurve.FirstParameter() + aCurve.LastParameter()) / 2.0);
+    if (aMiddle.IsEqual(gp_Pnt(12, 8, 0), Precision::Confusion()))
+    {
+      anEdge = aCandidate;
+    }
+  }
+  ASSERT_FALSE(anEdge.IsNull());
+
+  BRepFilletAPI_MakeFillet aFillet(aPart);
+  aFillet.Add(1.0, anEdge);
+  aFillet.Build();
+  ASSERT_TRUE(aFillet.IsDone());
+  EXPECT_TRUE(BRepCheck_Analyzer(aFillet.Shape()).IsValid());
 }
 
 TEST(ChFi3d_IsTangentFacesTest, StoredRegularityDoesNotOverrideOrientation)
