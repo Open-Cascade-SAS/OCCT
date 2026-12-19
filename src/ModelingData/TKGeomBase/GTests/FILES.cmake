@@ -5,6 +5,7 @@ set(OCCT_TKGeomBase_GTests_FILES
   AppDef_ComputeStatus_Test.cxx
   GeomTools_Test.cxx
   Approx_FitAndDivide_Test.cxx
+  Approx_SameParameter_Test.cxx
   AdvApp2Var_Context_Test.cxx
   AdvApp2Var_Framework_Test.cxx
   AdvApp2Var_Iso_Test.cxx
