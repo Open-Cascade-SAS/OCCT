@@ -2594,3 +2594,43 @@ TEST(ShapeConstruct_GlobalProjectionTest, ReversedPeriodicBoundaryWithDifferentK
     EXPECT_LE(aMaxDistance, aTolerance);
   }
 }
+
+TEST(ShapeAnalysis_SurfaceTest, MultiSpanBSplineProjectionAndOffSurfaceFallback)
+{
+  constexpr int              aNbV = 300, aDeg = 3, aNbK = aNbV - aDeg + 1;
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, aNbV);
+  for (int j = 1; j <= aNbV; ++j)
+  {
+    const double aTh = 2.0 * M_PI * double(j - 1) / (aNbV - 1);
+    const double aR  = 50.0 + 3.0 * std::sin(24.0 * aTh);
+    aPoles.SetValue(1, j, gp_Pnt(aR * std::cos(aTh), aR * std::sin(aTh), 0.0));
+    aPoles.SetValue(2, j, gp_Pnt(aR * std::cos(aTh), aR * std::sin(aTh), 10.0));
+  }
+  NCollection_Array1<double> aUK(1, 2), aVK(1, aNbK);
+  NCollection_Array1<int>    aUM(1, 2), aVM(1, aNbK);
+  aUK.SetValue(1, 0.0);
+  aUK.SetValue(2, 1.0);
+  aUM.Init(2);
+  for (int j = 1; j <= aNbK; ++j)
+  {
+    aVK.SetValue(j, double(j - 1) / (aNbK - 1));
+    aVM.SetValue(j, (j == 1 || j == aNbK) ? (aDeg + 1) : 1);
+  }
+  occ::handle<Geom_BSplineSurface> aSurf =
+    new Geom_BSplineSurface(aPoles, aUK, aVK, aUM, aVM, 1, aDeg);
+  ShapeAnalysis_Surface aSas(aSurf);
+  constexpr double      aPreci = 1.0e-4;
+  gp_Pnt2d              aPrev  = aSas.ValueOfUV(aSurf->Value(0.1, 0.05), aPreci);
+  EXPECT_LE(aSas.Gap(), aPreci);
+  for (int k = 1; k < 50; ++k)
+  {
+    const gp_Pnt aP3d = aSurf->Value(0.1 + 0.8 * k / 49.0, 0.05 + 0.9 * k / 49.0);
+    aPrev             = aSas.NextValueOfUV(aPrev, aP3d, aPreci, 1.0e-2);
+    EXPECT_LE(aP3d.Distance(aSurf->Value(aPrev.X(), aPrev.Y())), aPreci);
+  }
+  // Off-surface point must fall back to Extrema and recover the closest projection.
+  const gp_Pnt   aFarPnt = aSurf->Value(0.5, 0.5).Translated(gp_Vec(0.0, 0.0, 20.0));
+  const gp_Pnt2d aFarUV  = aSas.ValueOfUV(aFarPnt, 1.0e-5);
+  EXPECT_NEAR(aFarUV.X(), 1.0, 1.0e-3);
+  EXPECT_NEAR(aSas.Gap(), 15.0, 1.0e-2);
+}
