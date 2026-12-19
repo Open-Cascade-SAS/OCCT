@@ -2242,12 +2242,12 @@ void ChFi3d_FilBuilder::SplitSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDa
   ISurf                          = ref->Surf();
   occ::handle<Geom_Surface> Surf = DStr.Surface(ISurf).Surface();
   Surf->Bounds(UFirst, ULast, VFirst, VLast);
-  occ::handle<Geom_Curve> Courbe1 = Surf->UIso(UFirst);
-  occ::handle<Geom_Curve> Courbe2 = Surf->UIso(ULast);
-  ChFi3d_SearchSing       Fonc(Courbe1, Courbe2);
+  occ::handle<Geom_Curve> aBoundary1 = Surf->UIso(UFirst);
+  occ::handle<Geom_Curve> aBoundary2 = Surf->UIso(ULast);
+  ChFi3d_SearchSing       aSingFunc(aBoundary1, aBoundary2);
 
-  NCollection_Sequence<double> LesVi;
-  double                       precedant, suivant, courant;
+  NCollection_Sequence<double> aSplitParams;
+  double                       aPreviousWidth, aNextWidth, aCurrentWidth;
   double                       a, b, c;
 
   // (1) Finds vi so that iso v=vi is punctual
@@ -2264,12 +2264,12 @@ void ChFi3d_FilBuilder::SplitSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDa
   {
     ii++;
   }
-  P         = Line->Point(ii);
-  b         = P.Parameter();
-  courant   = P.PointOnS1().Distance(P.PointOnS2());
-  P         = Line->Point(ii - 1);
-  a         = P.Parameter();
-  precedant = P.PointOnS1().Distance(P.PointOnS2());
+  P              = Line->Point(ii);
+  b              = P.Parameter();
+  aCurrentWidth  = P.PointOnS1().Distance(P.PointOnS2());
+  P              = Line->Point(ii - 1);
+  a              = P.Parameter();
+  aPreviousWidth = P.PointOnS1().Distance(P.PointOnS2());
   ii++;
 
   // (1.2) Find a minimum by "points"
@@ -2283,36 +2283,37 @@ void ChFi3d_FilBuilder::SplitSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDa
 
     const Blend_Point& pnt = Line->Point(ii);
     c                      = pnt.Parameter();
-    suivant                = pnt.PointOnS1().Distance(pnt.PointOnS2());
-    if ((courant < precedant) && (courant < suivant))
+    aNextWidth             = pnt.PointOnS1().Distance(pnt.PointOnS2());
+    if ((aCurrentWidth < aPreviousWidth) && (aCurrentWidth < aNextWidth))
     {
       // (1.3) Find the exact minimum
-      math_FunctionRoot Resol(Fonc,
-                              (a + c) / 2,
-                              tol2d, // Surf->VResolution(toleps),
-                              a,
-                              c,
-                              50);
-      if (Resol.IsDone())
+      math_FunctionRoot aRootFinder(aSingFunc,
+                                    (a + c) / 2,
+                                    tol2d, // Surf->VResolution(toleps),
+                                    a,
+                                    c,
+                                    50);
+      if (aRootFinder.IsDone())
       {
-        const double racine = Resol.Root();
+        const double aRoot = aRootFinder.Root();
         // SearchSing finds a stationary squared distance, not a zero-width section.
         // Its residual vanishes at every local minimum, including regular narrow fillets.
-        if (Courbe1->EvalD0(racine).SquareDistance(Courbe2->EvalD0(racine)) < tolapp3d * tolapp3d)
+        if (aBoundary1->EvalD0(aRoot).SquareDistance(aBoundary2->EvalD0(aRoot))
+            < tolapp3d * tolapp3d)
         {
           // the solution (avoiding the risks of confusion)
-          if (LesVi.Length() == 0)
+          if (aSplitParams.Length() == 0)
           {
-            if ((racine > VFirst + tol2d) && (racine < VLast - tol2d))
+            if ((aRoot > VFirst + tol2d) && (aRoot < VLast - tol2d))
             {
-              LesVi.Append(racine);
+              aSplitParams.Append(aRoot);
             }
           }
           else
           {
-            if ((racine > LesVi(LesVi.Length()) + tol2d) && (racine < VLast - tol2d))
+            if ((aRoot > aSplitParams(aSplitParams.Length()) + tol2d) && (aRoot < VLast - tol2d))
             {
-              LesVi.Append(racine);
+              aSplitParams.Append(aRoot);
             }
           }
         }
@@ -2325,14 +2326,14 @@ void ChFi3d_FilBuilder::SplitSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDa
       }
     }
     // update if non duplication
-    a         = b;
-    precedant = courant;
-    b         = c;
-    courant   = suivant;
+    a              = b;
+    aPreviousWidth = aCurrentWidth;
+    b              = c;
+    aCurrentWidth  = aNextWidth;
   }
 
   // (2) Update of the sequence of SurfData
-  if (LesVi.Length() > 0)
+  if (aSplitParams.Length() > 0)
   {
     TopOpeBRepDS_DataStructure&  DStru = myDS->ChangeDS();
     occ::handle<ChFiDS_SurfData> SD;
@@ -2340,11 +2341,10 @@ void ChFi3d_FilBuilder::SplitSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDa
     TopOpeBRepDS_Curve           C1, C2;
     double                       T, VertexTol;
     gp_Pnt                       P3d, P1, P2;
-    ChFiDS_CommonPoint           LePoint;
-    for (ii = 1; ii <= LesVi.Length(); ii++)
+    for (ii = 1; ii <= aSplitParams.Length(); ii++)
     {
 
-      T = LesVi(ii);
+      T = aSplitParams(ii);
       // (2.0) copy and insertion
       SD = new (ChFiDS_SurfData);
       SD->Copy(ref);
@@ -2361,8 +2361,8 @@ void ChFi3d_FilBuilder::SplitSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDa
       SD->ChangeVertexLastOnS2().Reset();
       ref->ChangeVertexFirstOnS1().Reset();
       ref->ChangeVertexFirstOnS2().Reset();
-      Courbe1->D0(T, P1);
-      Courbe2->D0(T, P2);
+      aBoundary1->D0(T, P1);
+      aBoundary2->D0(T, P2);
       P3d.SetXYZ((P1.XYZ() + P2.XYZ()) / 2);
       VertexTol = P1.Distance(P2);
       VertexTol += std::max(C1.Tolerance(), C2.Tolerance());
