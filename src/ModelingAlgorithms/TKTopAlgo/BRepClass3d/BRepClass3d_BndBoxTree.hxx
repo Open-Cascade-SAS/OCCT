@@ -122,11 +122,11 @@ private:
 
 private:
   const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>&
-                                  myMapOfShape; // shapes (vertices + edges)
-  gp_Lin                          myL;
+                                      myMapOfShape; // shapes (vertices + edges)
+  gp_Lin                              myL;
   NCollection_LinearVector<EdgeParam> myEdgeParams;   //!< Edge results in traversal order.
   NCollection_LinearVector<VertParam> myVertexParams; //!< Vertex results in traversal order.
-  GeomAdaptor_Curve               myLC;
+  GeomAdaptor_Curve                   myLC;
   NCollection_LinearVector<std::pair<double, double>>
        myRanges; // scratch: edge ranges near the line
   bool myIsValid;

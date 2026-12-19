@@ -47,10 +47,10 @@ void StepAP242_ItemIdentifiedRepresentationUsage::Init(
     theIdentifiedItem)
 {
   // --- classe own fields ---
-  name               = theName;
-  description        = theDescription;
-  definition         = theDefinition;
-  usedRepresentation = theUsedRepresentation;
-  identifiedItem     = theIdentifiedItem;
+  name                 = theName;
+  description          = theDescription;
+  definition           = theDefinition;
+  usedRepresentation   = theUsedRepresentation;
+  identifiedItem       = theIdentifiedItem;
   myIdentifiedItemType = ItemType::Automatic;
 }

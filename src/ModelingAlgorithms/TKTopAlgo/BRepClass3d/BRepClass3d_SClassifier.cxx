@@ -243,7 +243,7 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
     mapEF;
   TopExp::MapShapesAndAncestors(SolidExplorer.GetShape(), TopAbs_EDGE, TopAbs_FACE, mapEF);
 
-  BRepClass3d_BndBoxTreeSelectorLine aSelectorLine(aMapEV);
+  BRepClass3d_BndBoxTreeSelectorLine                         aSelectorLine(aMapEV);
   NCollection_FlatMap<TopoDS_Shape, TopTools_ShapeMapHasher> aVertexIntersections;
 
   myFace.Nullify();

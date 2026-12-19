@@ -48,10 +48,7 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Curve.hxx>
-#include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
-#include <BRepGProp.hxx>
-#include <GProp_GProps.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Geom_Ellipse.hxx>
@@ -70,11 +67,8 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Edge.hxx>
-#include <TopoDS_Face.hxx>
 #include <TopoDS_Wire.hxx>
-#include <TopExp_Explorer.hxx>
 #include <NCollection_List.hxx>
-#include <Precision.hxx>
 
 #include <cmath>
 #include <array>
