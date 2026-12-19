@@ -683,8 +683,8 @@ void ChFi3d_Builder::CallPerformSurf(occ::handle<ChFiDS_Stripe>&                
                                      const bool                        RecOnS1,
                                      const bool                        RecOnS2,
                                      math_Vector&                      Soldep,
-                                     int&                              intf,
-                                     int&                              intl,
+                                     ChFi3d_ExtremityKind&             theFirstEndKind,
+                                     ChFi3d_ExtremityKind&             theLastEndKind,
                                      occ::handle<BRepAdaptor_Surface>& Surf1,
                                      occ::handle<BRepAdaptor_Surface>& Surf2)
 {
@@ -729,8 +729,8 @@ void ChFi3d_Builder::CallPerformSurf(occ::handle<ChFiDS_Stripe>&                
                        RecOnS1,
                        RecOnS2,
                        Soldep,
-                       intf,
-                       intl);
+                       theFirstEndKind,
+                       theLastEndKind);
   }
   else
   {
@@ -753,8 +753,8 @@ void ChFi3d_Builder::CallPerformSurf(occ::handle<ChFiDS_Stripe>&                
                          RecOnS1,
                          RecOnS2,
                          Soldep,
-                         intf,
-                         intl);
+                         theFirstEndKind,
+                         theLastEndKind);
   }
 
   // Case of error
@@ -808,8 +808,8 @@ void ChFi3d_Builder::CallPerformSurf(occ::handle<ChFiDS_Stripe>&                
                            RecOnS1,
                            RecOnS2,
                            Soldep,
-                           intf,
-                           intl);
+                           theFirstEndKind,
+                           theLastEndKind);
       }
       else
       {
@@ -832,8 +832,8 @@ void ChFi3d_Builder::CallPerformSurf(occ::handle<ChFiDS_Stripe>&                
                              RecOnS1,
                              RecOnS2,
                              Soldep,
-                             intf,
-                             intl);
+                             theFirstEndKind,
+                             theLastEndKind);
       }
     }
   }
@@ -2170,16 +2170,16 @@ static void ChFi3d_Purge(occ::handle<ChFiDS_Stripe>&   Stripe,
                          const ChFiDS_CommonPoint&     VRef,
                          const bool                    isfirst,
                          const int                     ons,
-                         int&                          intf,
-                         int&                          intl)
+                         ChFi3d_ExtremityKind&         theFirstEndKind,
+                         ChFi3d_ExtremityKind&         theLastEndKind)
 {
   if (isfirst)
   {
-    intf = 1;
+    theFirstEndKind = ChFi3d_ExtremityKind::SpineEnd;
   }
   else
   {
-    intl = 1; // End.
+    theLastEndKind = ChFi3d_ExtremityKind::SpineEnd;
   }
   int opp = 3 - ons;
   if (!SD->Vertex(isfirst, opp).IsOnArc() || SD->TwistOnS1() || SD->TwistOnS2())
@@ -2533,7 +2533,9 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
   }
   double MaxStep  = (bidl - bidf) * 0.05 / nbed;
   double Firstsov = 0.;
-  int    intf = 0, intl = 0;
+
+  ChFi3d_ExtremityKind aFirstEndKind = ChFi3d_ExtremityKind::NotAnEnd,
+                       aLastEndKind  = ChFi3d_ExtremityKind::NotAnEnd;
   while (!fini)
   {
     // are these the ends (no extension on periodic).
@@ -2544,16 +2546,16 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
       {
         if (Spine->FirstStatus() == ChFiDS_OnSame)
         {
-          intf = 2;
+          aFirstEndKind = ChFi3d_ExtremityKind::OnSame;
         }
         else
         {
-          intf = 1;
+          aFirstEndKind = ChFi3d_ExtremityKind::SpineEnd;
         }
       }
       if (Spine->IsTangencyExtremity(true))
       {
-        intf = 4;
+        aFirstEndKind = ChFi3d_ExtremityKind::Tangency;
         Guide.FirstParameter(wfsav);
         if (!OffsetHGuide.IsNull())
         {
@@ -2564,16 +2566,16 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
       {
         if (Spine->LastStatus() == ChFiDS_OnSame)
         {
-          intl = 2;
+          aLastEndKind = ChFi3d_ExtremityKind::OnSame;
         }
         else
         {
-          intl = 1;
+          aLastEndKind = ChFi3d_ExtremityKind::SpineEnd;
         }
       }
       if (Spine->IsTangencyExtremity(false))
       {
-        intl = 4;
+        aLastEndKind = ChFi3d_ExtremityKind::Tangency;
         Guide.LastParameter(wlsav);
         if (!OffsetHGuide.IsNull())
         {
@@ -2581,11 +2583,11 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
         }
       }
     }
-    if (intf && !forward)
+    if (aFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd && !forward)
     {
       Vref = Spine->FirstVertex();
     }
-    if (intl && forward)
+    if (aLastEndKind != ChFi3d_ExtremityKind::NotAnEnd && forward)
     {
       Vref = Spine->LastVertex();
     }
@@ -2633,7 +2635,8 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
     // till the output on the other face.
     if ((!Ok1 && HC1.IsNull()) || (!Ok2 && HC2.IsNull()))
     {
-      if ((intf && !forward) || (intl && forward))
+      if ((aFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd && !forward)
+          || (aLastEndKind != ChFi3d_ExtremityKind::NotAnEnd && forward))
       {
         if (!Ok1)
         {
@@ -2643,13 +2646,13 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
         {
           ChFi3d_BuildPlane(DStr, HS2, pp2, ref, !forward, 2);
         }
-        if (intf)
+        if (aFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd)
         {
-          intf = 5;
+          aFirstEndKind = ChFi3d_ExtremityKind::TangentPlane;
         }
-        else if (intl)
+        else if (aLastEndKind != ChFi3d_ExtremityKind::NotAnEnd)
         {
-          intl = 5;
+          aLastEndKind = ChFi3d_ExtremityKind::TangentPlane;
         }
         if (forward)
         {
@@ -2958,8 +2961,8 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
                       RecS1,
                       RecS2,
                       Soldep,
-                      intf,
-                      intl,
+                      aFirstEndKind,
+                      aLastEndKind,
                       HS1,
                       HS2);
       decroch1 = decroch2 = false;
@@ -2975,11 +2978,11 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
         Inside = false;
         if (forward)
         {
-          intl = 1;
+          aLastEndKind = ChFi3d_ExtremityKind::SpineEnd;
         }
         else
         {
-          intf = 1;
+          aFirstEndKind = ChFi3d_ExtremityKind::SpineEnd;
         }
       }
       else
@@ -3034,13 +3037,25 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
       if (!Ok1 && !obstacleon1)
       {
         // clean infos on the plane of extension.
-        ChFi3d_Purge(Stripe, SD, ref->Vertex(!forward, 1), !forward, 1, intf, intl);
+        ChFi3d_Purge(Stripe,
+                     SD,
+                     ref->Vertex(!forward, 1),
+                     !forward,
+                     1,
+                     aFirstEndKind,
+                     aLastEndKind);
       }
 
       if (!Ok2 && !obstacleon2)
       {
         // clean infos on the plane of extension.
-        ChFi3d_Purge(Stripe, SD, ref->Vertex(!forward, 2), !forward, 2, intf, intl);
+        ChFi3d_Purge(Stripe,
+                     SD,
+                     ref->Vertex(!forward, 2),
+                     !forward,
+                     2,
+                     aFirstEndKind,
+                     aLastEndKind);
       }
 
       // The end. The reference is changed.
@@ -3060,8 +3075,9 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
     }
     if (forward)
     {
-      fini =
-        ((wl - Last) <= 10. * tolesp || (intl && !(obstacleon1 || obstacleon2))); // General case
+      fini = ((wl - Last) <= 10. * tolesp
+              || (aLastEndKind != ChFi3d_ExtremityKind::NotAnEnd
+                  && !(obstacleon1 || obstacleon2))); // General case
 
       if (!fini && Guide.IsPeriodic() && ((wl - Last) < Guide.Period() * 1.e-3))
       {
@@ -3102,7 +3118,9 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
     }
     if (!forward)
     {
-      fini     = ((First - wf) <= 10. * tolesp || (intf && !(obstacleon1 || obstacleon2)));
+      fini =
+        ((First - wf) <= 10. * tolesp
+         || (aFirstEndKind != ChFi3d_ExtremityKind::NotAnEnd && !(obstacleon1 || obstacleon2)));
       complete = false;
       Last     = wf;
     }
@@ -3148,7 +3166,7 @@ void ChFi3d_Builder::PerformSetOfKPart(occ::handle<ChFiDS_Stripe>& Stripe, const
   double WFirst, WLast = 0.;
   gp_Vec TFirst, TLast, TEndPeriodic;
   gp_Pnt PFirst, PLast, PEndPeriodic;
-  bool   intf = false, intl = false;
+  bool   anIsFirstEnd = false, anIsLastEnd = false;
 
   ChFiDS_ElSpine              anElSpine, anOffsetElSpine;
   occ::handle<ChFiDS_ElSpine> CurrentHE       = new ChFiDS_ElSpine(anElSpine);
@@ -3175,10 +3193,10 @@ void ChFi3d_Builder::PerformSetOfKPart(occ::handle<ChFiDS_Stripe>& Stripe, const
 
     if (ChFi3d_KParticular(Spine, iedge, *HS1, *HS2))
     {
-      intf = ((iedge == 1) && !Spine->IsPeriodic());
-      intl = ((iedge == Spine->NbEdges()) && !Spine->IsPeriodic());
-      Or1  = HS1->Face().Orientation();
-      Or2  = HS2->Face().Orientation();
+      anIsFirstEnd = ((iedge == 1) && !Spine->IsPeriodic());
+      anIsLastEnd  = ((iedge == Spine->NbEdges()) && !Spine->IsPeriodic());
+      Or1          = HS1->Face().Orientation();
+      Or2          = HS2->Face().Orientation();
       ChFi3d::NextSide(Or1, Or2, RefOr1, RefOr2, RefChoix);
       const occ::handle<Adaptor3d_Surface>& HSon1 = HS1; // to avoid ambiguity
       const occ::handle<Adaptor3d_Surface>& HSon2 = HS2; // to avoid ambiguity
@@ -3191,7 +3209,7 @@ void ChFi3d_Builder::PerformSetOfKPart(occ::handle<ChFiDS_Stripe>& Stripe, const
       if (!ChFiKPart_ComputeData::Compute(DStr, SD, HS1, HS2, Or1, Or2, Spine, iedge))
       {
       }
-      else if (!SplitKPart(SD, LSD, Spine, iedge, HS1, It1, HS2, It2, intf, intl))
+      else if (!SplitKPart(SD, LSD, Spine, iedge, HS1, It1, HS2, It2, anIsFirstEnd, anIsLastEnd))
       {
         LSD.Clear();
       }
@@ -3283,7 +3301,7 @@ void ChFi3d_Builder::PerformSetOfKPart(occ::handle<ChFiDS_Stripe>& Stripe, const
             Spine->SetFirstParameter(WStartPeriodic);
             Spine->SetLastParameter(WEndPeriodic);
           }
-          else if (!intf || (iedge > 1))
+          else if (!anIsFirstEnd || (iedge > 1))
           {
             // start section -> first KPart
             // update of extension.
@@ -3340,7 +3358,7 @@ void ChFi3d_Builder::PerformSetOfKPart(occ::handle<ChFiDS_Stripe>& Stripe, const
     }
   }
 
-  if (!intl || (iedgelastkpart < Spine->NbEdges()))
+  if (!anIsLastEnd || (iedgelastkpart < Spine->NbEdges()))
   {
     // section last KPart(or start of the spine) -> End of the spine.
     // update of the extension.
