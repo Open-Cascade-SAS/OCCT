@@ -167,12 +167,12 @@ occ::handle<SpanBvhSet> BuildBSplineSpanBvh(const occ::handle<Geom_BSplineSurfac
   const double aUPeriod = aUPer ? (aUK.Value(aLastUK) - aUK.Value(aFirstUK)) : 0.0;
   const double aVPeriod = aVPer ? (aVK.Value(aLastVK) - aVK.Value(aFirstVK)) : 0.0;
 
-  auto spanMid = [aPTol](const double theA,
-                         const double theB,
-                         const double theF,
-                         const double theL,
-                         const bool   thePer,
-                         const double thePeriod) {
+  auto spanMid = [](const double theA,
+                    const double theB,
+                    const double theF,
+                    const double theL,
+                    const bool   thePer,
+                    const double thePeriod) {
     double aMid =
       thePer ? 0.5 * (theA + theB) : 0.5 * (std::max(theA, theF) + std::min(theB, theL));
     if (thePer && thePeriod > aPTol)
@@ -1504,7 +1504,8 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
                 (preci > 0.0) ? std::min(preci, Precision::Confusion()) : Precision::Confusion();
               const double aTolSq  = aTol * aTol;
               auto         aRefine = [&](const gp_Pnt2d& theSeed, gp_Pnt2d& theSol, double& theD2) {
-                if (SurfaceNewton(theSeed, P3D, preci, theSol) == 1)
+                if (SurfaceNewton(theSeed, P3D, preci, theSol) == 1 && theSol.X() >= uf
+                    && theSol.X() <= ul && theSol.Y() >= vf && theSol.Y() <= vl)
                 {
                   const double aD2 = P3D.SquareDistance(Value(theSol));
                   if (aD2 <= aTolSq)
@@ -1531,8 +1532,18 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
               aProj.ComputeDistance();
               if (aProj.IsDone())
               {
-                S     = aProj.Solution().X();
-                T     = aProj.Solution().Y();
+                S = aProj.Solution().X();
+                T = aProj.Solution().Y();
+                if (SurfAdapt.IsUPeriodic() && ul - S <= Precision::PConfusion()
+                    && std::abs((ul - uf) - SurfAdapt.UPeriod()) <= Precision::PConfusion())
+                {
+                  S = uf;
+                }
+                if (SurfAdapt.IsVPeriodic() && vl - T <= Precision::PConfusion()
+                    && std::abs((vl - vf) - SurfAdapt.VPeriod()) <= Precision::PConfusion())
+                {
+                  T = vf;
+                }
                 myGap = std::sqrt(aProj.Distance());
                 break;
               }
