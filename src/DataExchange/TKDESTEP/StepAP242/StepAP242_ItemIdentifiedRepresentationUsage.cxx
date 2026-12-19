@@ -52,4 +52,5 @@ void StepAP242_ItemIdentifiedRepresentationUsage::Init(
   definition         = theDefinition;
   usedRepresentation = theUsedRepresentation;
   identifiedItem     = theIdentifiedItem;
+  myIdentifiedItemType = ItemType::Automatic;
 }

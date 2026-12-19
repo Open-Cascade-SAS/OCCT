@@ -21,6 +21,8 @@
 #include <Geom_BSplineCurve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <GeomAdaptor_Curve.hxx>
+#include <NCollection_Array1.hxx>
+#include <Precision.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 
@@ -790,4 +792,93 @@ TEST_F(ExtremaPC_BSplineCurveTest, GridUtilitiesRejectInvalidSamplesAndShortOpen
   occ::handle<Geom_BezierCurve> aCurve = new Geom_BezierCurve(aPoles);
   GeomAdaptor_Curve             anAdaptor(aCurve);
   EXPECT_FALSE(ExtremaPC_GridEvaluator::IsClosedDomain(anAdaptor, {0.0, 1.0}));
+}
+
+//==================================================================================================
+
+TEST_F(ExtremaPC_BSplineCurveTest, ShortCellsPreserveInteriorMinimumInBothPaths)
+{
+  constexpr double           aSpan   = 4.0e-9;
+  constexpr int              aDegree = 3;
+  NCollection_Array1<gp_Pnt> aPoles(1, aDegree + 1);
+  for (size_t i = 0; i < aPoles.Size(); ++i)
+  {
+    aPoles.ChangeAt(i) = gp_Pnt(static_cast<double>(i), 0.0, 0.0);
+  }
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(aDegree + 1);
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots.ChangeAt(0) = 0.0;
+  aKnots.ChangeAt(1) = aSpan;
+  const occ::handle<Geom_BSplineCurve> aCurve =
+    new Geom_BSplineCurve(aPoles, aKnots, aMults, aDegree);
+  const GeomAdaptor_Curve anAdaptor(aCurve);
+  const gp_Pnt            aQuery(1.5, 0.0, 0.0);
+  ExtremaPC_GridEvaluator aGrid;
+  aGrid.SetParams(ExtremaPC_GridEvaluator::BuildUniformParams(
+    0.0,
+    aSpan,
+    ExtremaPC::THE_BSPLINE_SPAN_MULTIPLIER * (aDegree + 1) + 1));
+  ExtremaPC_BSplineCurve   anEvaluator(aCurve);
+  const ExtremaPC::Result& aDirect = aGrid.Perform(anAdaptor,
+                                                   aQuery,
+                                                   {0.0, aSpan},
+                                                   Precision::Confusion(),
+                                                   ExtremaPC::SearchMode::Min);
+  const ExtremaPC::Result& aResult = anEvaluator.Perform(aQuery, Precision::Confusion());
+  for (const ExtremaPC::Result* aProjection : {&aDirect, &aResult})
+  {
+    ASSERT_EQ(aProjection->Status, ExtremaPC::Status::OK);
+    ASSERT_EQ(aProjection->NbExt(), 1);
+    EXPECT_NEAR((*aProjection)[0].Parameter, aSpan / 2, aSpan * Precision::Confusion() / aDegree);
+    EXPECT_LE((*aProjection)[0].SquareDistance, Precision::SquareConfusion());
+  }
+}
+
+//==================================================================================================
+
+TEST_F(ExtremaPC_BSplineCurveTest, ShortCurveKeepsEndpointNearInteriorRoot)
+{
+  // Parameter speed is about 1e9, so 1e-10 in parameter is about 0.1 in space.
+  constexpr double           aSpan   = 4.0e-9;
+  constexpr int              aDegree = 3;
+  NCollection_Array1<int>    aMults(1, 2);
+  NCollection_Array1<double> aKnots(1, 2);
+  aMults.Init(aDegree + 1);
+  aKnots.ChangeAt(0) = 0.0;
+  aKnots.ChangeAt(1) = aSpan;
+  // Collinear poles use the planar path; a twisted end uses the 3D grid path.
+  for (const double aTwist : {0.0, 1.0e-3})
+  {
+    SCOPED_TRACE(aTwist);
+    NCollection_Array1<gp_Pnt> aPoles(1, aDegree + 1);
+    for (size_t i = 0; i < aPoles.Size(); ++i)
+    {
+      aPoles.ChangeAt(i) = gp_Pnt(static_cast<double>(i), 0.0, 0.0);
+    }
+    aPoles.ChangeAt(2).SetY(aTwist);
+    aPoles.ChangeAt(3).SetZ(aTwist);
+    const occ::handle<Geom_BSplineCurve> aCurve =
+      new Geom_BSplineCurve(aPoles, aKnots, aMults, aDegree);
+    ExtremaPC_BSplineCurve anEvaluator(aCurve);
+
+    // The interior minimum lies about 1.7e-10 from the first endpoint in parameter.
+    const ExtremaPC::Result& aResult =
+      anEvaluator.PerformWithEndpoints(gp_Pnt(0.125, 0.0, 0.0),
+                                       Precision::Confusion(),
+                                       ExtremaPC::SearchMode::MinMax);
+
+    ASSERT_EQ(aResult.Status, ExtremaPC::Status::OK);
+    bool hasFirst = false, hasMinimum = false;
+    for (const auto& anExt : aResult.Extrema)
+    {
+      hasFirst |= anExt.IsMaximum && anExt.Parameter == 0.0
+                  && std::abs(anExt.SquareDistance - 0.125 * 0.125) <= Precision::Confusion();
+      // The twist moves the curve slightly off the query axis.
+      hasMinimum |= anExt.IsMinimum && anExt.Parameter > 0.0 && anExt.Parameter < aSpan
+                    && anExt.SquareDistance < 1.0e-8;
+    }
+    EXPECT_TRUE(hasFirst);
+    EXPECT_TRUE(hasMinimum);
+  }
 }

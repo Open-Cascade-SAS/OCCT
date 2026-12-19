@@ -824,6 +824,8 @@ bool BRepMesh_Delaun::isBoundToFrontier(const int theRefNodeId, const int theRef
 //=======================================================================
 void BRepMesh_Delaun::cleanupMesh()
 {
+  removeTrianglesOutsideFrontier();
+
   occ::handle<NCollection_IncAllocator> aAllocator =
     new NCollection_IncAllocator(IMeshData::MEMORY_BLOCK_SIZE_HUGE);
 
@@ -943,6 +945,95 @@ void BRepMesh_Delaun::cleanupMesh()
     if (aDeletedTrianglesNb == 0)
     {
       break;
+    }
+  }
+}
+
+//==================================================================================================
+
+void BRepMesh_Delaun::removeTrianglesOutsideFrontier()
+{
+  // Frontier adjustment deletes only the triangles that touch a frontier link from outside.
+  // A group of triangles inside a hole or outside the outer contour can remain when all its
+  // links are free. Such a group is not reachable from the inner side of any frontier link.
+  Handle(IMeshData::MapOfInteger) aFrontier = Frontier();
+  if (aFrontier->IsEmpty())
+  {
+    return;
+  }
+
+  IMeshData::MapOfInteger       aReached;
+  NCollection_LinearVector<int> aStack;
+  for (IMeshData::IteratorOfMapOfInteger aFrontierIt(*aFrontier); aFrontierIt.More();
+       aFrontierIt.Next())
+  {
+    const int                   aLinkId = aFrontierIt.Key();
+    const BRepMesh_PairOfIndex& aPair   = myMeshData->ElementsConnectedTo(aLinkId);
+    for (int anElemIt = 1; anElemIt <= aPair.Extent(); ++anElemIt)
+    {
+      const int                aTriId   = aPair.Index(anElemIt);
+      const BRepMesh_Triangle& aElement = GetTriangle(aTriId);
+      for (int anEdgeIt = 0; anEdgeIt < 3; ++anEdgeIt)
+      {
+        if (aElement.myEdges[anEdgeIt] == aLinkId && aElement.myOrientations[anEdgeIt]
+            && aReached.Add(aTriId))
+        {
+          aStack.Append(aTriId);
+        }
+      }
+    }
+  }
+
+  while (!aStack.IsEmpty())
+  {
+    const int aTriId = aStack.Last();
+    aStack.EraseLast();
+    const int (&anEdges)[3] = GetTriangle(aTriId).myEdges;
+    for (int anEdgeIt = 0; anEdgeIt < 3; ++anEdgeIt)
+    {
+      if (GetEdge(anEdges[anEdgeIt]).Movability() == BRepMesh_Frontier)
+      {
+        continue;
+      }
+
+      const BRepMesh_PairOfIndex& aPair = myMeshData->ElementsConnectedTo(anEdges[anEdgeIt]);
+      for (int anElemIt = 1; anElemIt <= aPair.Extent(); ++anElemIt)
+      {
+        const int aNeighbourId = aPair.Index(anElemIt);
+        if (aReached.Add(aNeighbourId))
+        {
+          aStack.Append(aNeighbourId);
+        }
+      }
+    }
+  }
+
+  if (aReached.Extent() == myMeshData->ElementsOfDomain().Extent())
+  {
+    return;
+  }
+
+  IMeshData::MapOfInteger aDetached;
+  for (IMeshData::IteratorOfMapOfInteger aTriIt(myMeshData->ElementsOfDomain()); aTriIt.More();
+       aTriIt.Next())
+  {
+    if (!aReached.Contains(aTriIt.Key()))
+    {
+      aDetached.Add(aTriIt.Key());
+    }
+  }
+
+  IMeshData::MapOfIntegerInteger aLoopEdges;
+  for (IMeshData::IteratorOfMapOfInteger aTriIt(aDetached); aTriIt.More(); aTriIt.Next())
+  {
+    deleteTriangle(aTriIt.Key(), aLoopEdges);
+  }
+
+  for (IMeshData::MapOfIntegerInteger::Iterator aLoopIt(aLoopEdges); aLoopIt.More(); aLoopIt.Next())
+  {
+    if (myMeshData->ElementsConnectedTo(aLoopIt.Key()).IsEmpty())
+    {
+      myMeshData->RemoveLink(aLoopIt.Key());
     }
   }
 }
@@ -1591,7 +1682,7 @@ void BRepMesh_Delaun::killTrianglesAroundVertex(
       // Possible sacrifice
       if (!thePolyVerticesFindMap.Contains(anOtherNode))
       {
-        if (isVertexInsidePolygon(anOtherNode, thePolyVertices))
+        if (isPointInsidePolygon(GetVertex(anOtherNode).Coord(), thePolyVertices))
         {
           // Got you!
           theVictimNodes.Append(anOtherNode);
@@ -1611,6 +1702,26 @@ void BRepMesh_Delaun::killTrianglesAroundVertex(
           continue;
         }
       }
+      else
+      {
+        // A chord between two polygon vertices can lie outside a non-convex polygon.
+        // Its triangles belong to the polygon only if the chord enters the polygon.
+        const gp_XY aMidPoint =
+          0.5 * (GetVertex(theZombieNodeId).Coord() + GetVertex(anOtherNode).Coord());
+        Bnd_B2d aBox;
+        if (!isPointInsidePolygon(aMidPoint, thePolyVertices)
+            && checkIntersection(aNeighborLink,
+                                 thePolygon,
+                                 thePolyBoxes,
+                                 false,
+                                 false,
+                                 false,
+                                 aBox))
+        {
+          theSurvivedLinks.Add(aNeighborLinkId);
+          continue;
+        }
+      }
     }
 
     // Add link to the survivors to avoid cycling
@@ -1619,12 +1730,10 @@ void BRepMesh_Delaun::killTrianglesAroundVertex(
   }
 }
 
-//=======================================================================
-// function : isVertexInsidePolygon
-// purpose  : Checks is the given vertex lies inside the polygon
-//=======================================================================
-bool BRepMesh_Delaun::isVertexInsidePolygon(
-  const int&                        theVertexId,
+//=================================================================================================
+
+bool BRepMesh_Delaun::isPointInsidePolygon(
+  const gp_XY&                      thePoint,
   const IMeshData::VectorOfInteger& thePolygonVertices) const
 {
   int aPolyLen = thePolygonVertices.Length();
@@ -1633,7 +1742,7 @@ bool BRepMesh_Delaun::isVertexInsidePolygon(
     return false;
   }
 
-  const gp_XY aCenterPointXY = GetVertex(theVertexId).Coord();
+  const gp_XY& aCenterPointXY = thePoint;
 
   const BRepMesh_Vertex& aFirstVertex = GetVertex(thePolygonVertices(0));
   gp_Vec2d               aPrevVertexDir(aFirstVertex.Coord() - aCenterPointXY);

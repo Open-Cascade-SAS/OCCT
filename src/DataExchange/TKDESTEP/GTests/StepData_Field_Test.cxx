@@ -13,6 +13,7 @@
 
 #include <StepData_Field.hxx>
 
+#include <Interface_Check.hxx>
 #include <Interface_EntityIterator.hxx>
 #include <NCollection_HArray1.hxx>
 #include <NCollection_HArray2.hxx>
@@ -26,6 +27,7 @@
 #include <StepData_SelectNamed.hxx>
 #include <StepData_SelectReal.hxx>
 #include <StepData_Simple.hxx>
+#include <StepData_StepReaderData.hxx>
 #include <TCollection_HAsciiString.hxx>
 
 #include <gtest/gtest.h>
@@ -478,4 +480,77 @@ TEST(StepData_FieldTest, SelectArrRealPreservesArrayBounds)
   ASSERT_FALSE(aSelect->ArrReal().IsNull());
   EXPECT_EQ(aSelect->ArrReal()->Lower(), -2);
   EXPECT_DOUBLE_EQ(aSelect->ArrReal()->Value(-2), 1.0);
+}
+
+TEST(StepData_StepReaderDataTest, ReadSub_SingleElementList_ReadsListNotSelectMember)
+{
+  // Record 1 is the untyped list (2.5), record 2 the select member LENGTH_MEASURE(2.5).
+  occ::handle<StepData_StepReaderData> aData = new StepData_StepReaderData(0, 2, 2);
+  aData->SetRecord(1, "$1", StepData_StepReaderData::THE_SUB_LIST_TYPE, 1);
+  aData->AddStepParam(1, "2.5", Interface_ParamReal);
+  aData->InitParams(1);
+  aData->SetRecord(2, "$2", "LENGTH_MEASURE", 1);
+  aData->AddStepParam(2, "2.5", Interface_ParamReal);
+  aData->InitParams(2);
+
+  EXPECT_TRUE(aData->IsUntypedSubList(1));
+  EXPECT_FALSE(aData->IsUntypedSubList(2));
+
+  occ::handle<Interface_Check>    aCheck = new Interface_Check;
+  occ::handle<StepData_PDescr>    aDescr;
+  occ::handle<Standard_Transient> aList;
+  aData->ReadSub(1, "list", aCheck, aDescr, aList);
+  const occ::handle<NCollection_HArray1<double>> aReals =
+    occ::down_cast<NCollection_HArray1<double>>(aList);
+  ASSERT_FALSE(aReals.IsNull());
+  ASSERT_EQ(aReals->Length(), 1);
+  EXPECT_DOUBLE_EQ(aReals->First(), 2.5);
+
+  occ::handle<Standard_Transient> aMember;
+  aData->ReadSub(2, "member", aCheck, aDescr, aMember);
+  const occ::handle<StepData_SelectNamed> aNamed = occ::down_cast<StepData_SelectNamed>(aMember);
+  ASSERT_FALSE(aNamed.IsNull());
+  EXPECT_STREQ(aNamed->Name(), "LENGTH_MEASURE");
+  EXPECT_DOUBLE_EQ(aNamed->Real(), 2.5);
+}
+
+//==================================================================================================
+
+TEST(StepData_StepReaderDataTest, ReadAnyDoesNotTreatAnUntypedSingletonAsNamedSelect)
+{
+  const occ::handle<StepData_StepReaderData> aData = new StepData_StepReaderData(0, 3, 4);
+  aData->SetRecord(1, "$1", StepData_StepReaderData::THE_SUB_LIST_TYPE, 1);
+  aData->AddStepParam(1, "2.5", Interface_ParamReal);
+  aData->InitParams(1);
+  aData->SetRecord(2, "$2", "LENGTH_MEASURE", 1);
+  aData->AddStepParam(2, "2.5", Interface_ParamReal);
+  aData->InitParams(2);
+  aData->SetRecord(3, "#1", "ROOT", 2);
+  aData->AddStepParam(3, "$1", Interface_ParamSub);
+  aData->AddStepParam(3, "$2", Interface_ParamSub);
+  aData->InitParams(3);
+  const occ::handle<StepData_PDescr> aDescr;
+  occ::handle<Interface_Check>       aCheck = new Interface_Check;
+  occ::handle<Standard_Transient>    aList;
+  EXPECT_FALSE(aData->ReadAny(3, 1, "untyped", aCheck, aDescr, aList));
+  EXPECT_TRUE(aList.IsNull());
+  occ::handle<Standard_Transient> aMember;
+  ASSERT_TRUE(aData->ReadAny(3, 2, "typed", aCheck, aDescr, aMember));
+  const occ::handle<StepData_SelectNamed> aNamed = occ::down_cast<StepData_SelectNamed>(aMember);
+  ASSERT_FALSE(aNamed.IsNull());
+  EXPECT_STREQ(aNamed->Name(), "LENGTH_MEASURE");
+  EXPECT_DOUBLE_EQ(aNamed->Real(), 2.5);
+}
+
+TEST(StepData_StepReaderDataTest, NbEntities_SubListRecords_NotCounted)
+{
+  // Untyped and typed parameter sub-lists are records, but not file entities.
+  occ::handle<StepData_StepReaderData> aData = new StepData_StepReaderData(0, 4, 0);
+  aData->SetRecord(1, "$1", StepData_StepReaderData::THE_SUB_LIST_TYPE, 0);
+  aData->SetRecord(2, "$2", "LENGTH_MEASURE", 0);
+  aData->SetRecord(3, "#10", "PRODUCT", 0);
+  aData->SetRecord(4, "#11", "CARTESIAN_POINT", 0);
+
+  EXPECT_EQ(aData->NbRecords(), 4);
+  EXPECT_EQ(aData->NbEntities(), 2);
 }

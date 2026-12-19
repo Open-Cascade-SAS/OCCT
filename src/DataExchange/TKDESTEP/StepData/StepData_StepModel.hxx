@@ -123,6 +123,12 @@ public:
   //! False - the unit value was not initialized, the default value is used
   bool IsInitializedUnit() const { return myReadUnitIsInitialized; }
 
+  //! Returns the number given to the next top-level product written to this model.
+  int NextProductIndex() const { return myNextProductIndex; }
+
+  //! Sets the number given to the next top-level product written to this model.
+  void SetNextProductIndex(const int theIndex) { myNextProductIndex = theIndex; }
+
 public:
   DESTEP_Parameters InternalParameters;
 
@@ -135,6 +141,7 @@ private:
   double                                myLocalLengthUnit        = 1.0;
   bool                                  myReadUnitIsInitialized  = false;
   mutable bool                          myWriteUnitIsInitialized = false;
+  int                                   myNextProductIndex = 1; //!< Next top-level product number.
 };
 
 #endif // _StepData_StepModel_HeaderFile

@@ -1172,10 +1172,12 @@ IMPLEMENT_STANDARD_RTTIEXT(RWStepAP214_GeneralModule, StepData_GeneralModule)
 #include "../RWStepRepr/RWStepRepr_RWCompGroupShAspAndCompShAspAndDatumFeatAndShAsp.pxx"
 #include "../RWStepRepr/RWStepRepr_RWCompShAspAndDatumFeatAndShAsp.pxx"
 #include "../RWStepAP242/RWStepAP242_RWDraughtingModelItemAssociation.pxx"
+#include "../RWStepAP242/RWStepAP242_RWDraughtingModelItemAssociationWithPlaceholder.pxx"
 #include "../RWStepDimTol/RWStepDimTol_RWGeoTolAndGeoTolWthDatRefAndGeoTolWthMaxTol.pxx"
 #include "../RWStepDimTol/RWStepDimTol_RWGeoTolAndGeoTolWthMaxTol.pxx"
 #include "../RWStepVisual/RWStepVisual_RWAnnotationCurveOccurrence.pxx"
 #include "../RWStepVisual/RWStepVisual_RWAnnotationOccurrence.pxx"
+#include "../RWStepVisual/RWStepVisual_RWAnnotationPlaceholderOccurrence.pxx"
 #include "../RWStepVisual/RWStepVisual_RWAnnotationPlane.pxx"
 #include "../RWStepVisual/RWStepVisual_RWDraughtingCallout.pxx"
 
@@ -1225,8 +1227,10 @@ IMPLEMENT_STANDARD_RTTIEXT(RWStepAP214_GeneralModule, StepData_GeneralModule)
 #include <StepRepr_RealRepresentationItem.hxx>
 #include <StepRepr_ValueRepresentationItem.hxx>
 #include <StepAP242_DraughtingModelItemAssociation.hxx>
+#include <StepAP242_DraughtingModelItemAssociationWithPlaceholder.hxx>
 #include <StepDimTol_GeoTolAndGeoTolWthDatRefAndGeoTolWthMaxTol.hxx>
 #include <StepDimTol_GeoTolAndGeoTolWthMaxTol.hxx>
+#include <StepVisual_AnnotationPlaceholderOccurrence.hxx>
 #include <StepVisual_AnnotationPlane.hxx>
 #include <StepVisual_DraughtingCallout.hxx>
 
@@ -5384,6 +5388,20 @@ void RWStepAP214_GeneralModule::FillSharedCase(const int                        
       tool.Share(anent, iter);
     }
     break;
+    case 834: {
+      const occ::handle<StepAP242_DraughtingModelItemAssociationWithPlaceholder> anEntity =
+        occ::down_cast<StepAP242_DraughtingModelItemAssociationWithPlaceholder>(ent);
+      RWStepAP242_RWDraughtingModelItemAssociationWithPlaceholder aTool;
+      aTool.Share(anEntity, iter);
+    }
+    break;
+    case 835: {
+      const occ::handle<StepVisual_AnnotationPlaceholderOccurrence> anEntity =
+        occ::down_cast<StepVisual_AnnotationPlaceholderOccurrence>(ent);
+      RWStepVisual_RWAnnotationPlaceholderOccurrence aTool;
+      aTool.Share(anEntity, iter);
+    }
+    break;
     default:
       break;
   }
@@ -7716,6 +7734,12 @@ bool RWStepAP214_GeneralModule::NewVoid(const int CN, occ::handle<Standard_Trans
     case 833:
       ent = new StepVisual_CharacterizedDraughtingModelAndTessellatedShapeRepresentation;
       break;
+    case 834:
+      ent = new StepAP242_DraughtingModelItemAssociationWithPlaceholder;
+      break;
+    case 835:
+      ent = new StepVisual_AnnotationPlaceholderOccurrence;
+      break;
     default:
       return false;
   }
@@ -8438,6 +8462,8 @@ int RWStepAP214_GeneralModule::CategoryNumber(const int CN,
     case 702:
     case 703:
     case 704:
+    case 834:
+    case 835:
       return catdr;
     case 705:
     case 706:

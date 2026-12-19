@@ -386,6 +386,8 @@ public:
   //! the radius is too big
   //! ChFiDS_TwistedSurface : the computation failed because of a twisted
   //! surface
+  //! ChFiDS_NonManifoldEdge : an edge of the contour, or an edge of a vertex ending
+  //! the contour, has more than two face uses
   //! ChFiDS_WalkingFailure : there is a problem in the walking
   //! ChFiDS_Error: other error different from above
   Standard_EXPORT ChFiDS_ErrorStatus StripeStatus(const int IC) const;

@@ -382,9 +382,10 @@ void StepData_StepReaderData::SetRecord(const int         num,
 {
   int numlst;
 
-  if (type[0] != '(')
+  // Parameter sub-lists, typed or not, have '$' identifiers and are not file entities.
+  if (ident[0] != '$')
   {
-    thenbents++; // total number of proper file terms
+    thenbents++;
   }
 
   thetypes.ChangeValue(num) = thenametypes.Add(TCollection_AsciiString(type));
@@ -519,6 +520,13 @@ const TCollection_AsciiString& StepData_StepReaderData::RecordType(const int num
 const char* StepData_StepReaderData::CType(const int num) const
 {
   return thenametypes.FindKey(thetypes.Value(num)).ToCString();
+}
+
+//=================================================================================================
+
+bool StepData_StepReaderData::IsUntypedSubList(const int num) const
+{
+  return RecordType(num).IsEqual(THE_SUB_LIST_TYPE);
 }
 
 //=================================================================================================
@@ -755,7 +763,7 @@ int StepData_StepReaderData::ReadSub(const int                           numsub,
     return 0; // empty list = Handle Null
   }
   const TCollection_AsciiString& rectyp = RecordType(numsub);
-  if (nbp == 1 && rectyp.ToCString()[0] != '(')
+  if (nbp == 1 && !IsUntypedSubList(numsub))
   {
     //  it's a type with one parameter -> SelectNamed
     //  cf ReadSelect but here, we are already on the parameter content
@@ -1332,7 +1340,7 @@ bool StepData_StepReaderData::ReadAny(const int                           num,
         return false; // empty list = Handle Null
       }
       const TCollection_AsciiString& rectyp = RecordType(numsub);
-      if (nbp == 1 && rectyp.ToCString()[0] != '(')
+      if (nbp == 1 && !IsUntypedSubList(numsub))
       {
         //  SelectNamed because Field !!!
         // skl 15.01.2003 (for members with array of real)

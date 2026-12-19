@@ -19,6 +19,8 @@
 #include <gp_Ax22d.hxx>
 #include <gp_Dir2d.hxx>
 #include <NCollection_Array1.hxx>
+#include <Precision.hxx>
+#include <gp_Pnt2d.hxx>
 
 #include <gtest/gtest.h>
 
@@ -143,4 +145,24 @@ TEST(ExtremaPC2d_GridEvaluatorTest, ShortOpenCurveIsNotClosed)
   occ::handle<Geom2d_BezierCurve> aCurve = new Geom2d_BezierCurve(aPoles);
   Geom2dAdaptor_Curve             anAdaptor(aCurve);
   EXPECT_FALSE(ExtremaPC2d_GridEvaluator::IsClosedDomain(anAdaptor, {0.0, 1.0}));
+}
+
+//==================================================================================================
+
+TEST(ExtremaPC2d_GridEvaluatorTest, CellWithoutInteriorParameterIsUnresolved)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 2);
+  aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(1, 0);
+  const Geom2dAdaptor_Curve aCurve(new Geom2d_BezierCurve(aPoles));
+  const double              aFirst = std::nextafter(1.0, 0.0);
+  ExtremaPC2d_GridEvaluator aGrid;
+  aGrid.SetParams(ExtremaPC2d_GridEvaluator::BuildUniformParams(aFirst, 1.0, 2));
+  const ExtremaPC2d::Result& aResult = aGrid.Perform(aCurve,
+                                                     gp_Pnt2d(),
+                                                     {aFirst, 1.0},
+                                                     Precision::Confusion(),
+                                                     ExtremaPC2d::SearchMode::Min);
+  EXPECT_EQ(aResult.Status, ExtremaPC2d::Status::NumericalError);
+  EXPECT_FALSE(aResult.IsDone());
 }

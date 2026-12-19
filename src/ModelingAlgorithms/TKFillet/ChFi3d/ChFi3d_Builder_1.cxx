@@ -612,7 +612,8 @@ bool ChFi3d_Builder::FaceTangency(const TopoDS_Edge&   E0,
   {
     if (Nbf > 1)
     {
-      throw Standard_ConstructionError("ChFi3d_Builder:only 2 faces");
+      // More than two uses give no unique face pair, so the chain cannot continue.
+      return false;
     }
     F[Nbf] = TopoDS::Face(It.Value());
   }
@@ -638,7 +639,7 @@ bool ChFi3d_Builder::FaceTangency(const TopoDS_Edge&   E0,
       {
         if (Nbf > 1)
         {
-          throw Standard_ConstructionError("ChFi3d_Builder:only 2 faces");
+          return false;
         }
         F[Nbf] = TopoDS::Face(It.Value());
       }
@@ -750,6 +751,10 @@ static bool TangentOnVertex(const TopoDS_Vertex& V,
 
 void ChFi3d_Builder::PerformExtremity(const occ::handle<ChFiDS_Spine>& Spine)
 {
+  if (Spine->ErrorStatus() == ChFiDS_NonManifoldEdge)
+  {
+    return;
+  }
   int NbG1Connections = 0;
 
   for (int ii = 1; ii <= 2; ii++)
@@ -939,6 +944,12 @@ bool ChFi3d_Builder::PerformElement(const occ::handle<ChFiDS_Spine>& Spine,
   {
     return false;
   }
+  // Two uses are a manifold edge or a seam on one face. More uses give no unique face pair.
+  if (myEFMap(Ec).Size() > 2)
+  {
+    Spine->SetErrorStatus(ChFiDS_NonManifoldEdge);
+    return true;
+  }
   // it is checked if the edge is a cut edge
   TopoDS_Face ff1, ff2;
   ChFi3d_conexfaces(Ec, ff1, ff2, myEFMap);
@@ -946,6 +957,7 @@ bool ChFi3d_Builder::PerformElement(const occ::handle<ChFiDS_Spine>& Spine,
   {
     return false;
   }
+
   //  Modified by Sergey KHROMOV - Fri Dec 21 17:46:22 2001 End
   // if(BRep_Tool::Continuity(Ec,ff1,ff2) != GeomAbs_C0) return 0;
   if (isRegularEdge(Ec, ff1, ff2))
@@ -1208,6 +1220,25 @@ bool ChFi3d_Builder::PerformElement(const occ::handle<ChFiDS_Spine>& Spine,
         Fini = Fini || (Nb == Spine->NbEdges());
       }
       Spine->SetFirstStatus(CurSt);
+    }
+  }
+  // The corner builders walk a manifold face fan around each contour end vertex.
+  const TopoDS_Vertex aFirstVertex = Spine->FirstVertex();
+  const TopoDS_Vertex aLastVertex  = Spine->LastVertex();
+  for (int anEnd = 0; anEnd < 2; ++anEnd)
+  {
+    const TopoDS_Vertex& anEndVertex = anEnd == 0 ? aFirstVertex : aLastVertex;
+    if (anEnd == 1 && anEndVertex.IsSame(aFirstVertex))
+    {
+      break;
+    }
+    for (const TopoDS_Shape& anEdge : myVEMap(anEndVertex))
+    {
+      if (!BRep_Tool::Degenerated(TopoDS::Edge(anEdge)) && myEFMap(anEdge).Size() > 2)
+      {
+        Spine->SetErrorStatus(ChFiDS_NonManifoldEdge);
+        return true;
+      }
     }
   }
   return true;

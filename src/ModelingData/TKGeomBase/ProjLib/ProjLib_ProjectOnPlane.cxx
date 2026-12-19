@@ -26,6 +26,7 @@
 // 09-Aug-95 : xab : changed the ProjLib_ProjectOnPlane in the case
 //                   of the line and the parameteriation is kept
 #include <ProjLib_ProjectOnPlane.hxx>
+#include <AppParCurves_Constraint.hxx>
 
 #include <Approx_FitAndDivide.hxx>
 #include <NCollection_Array1.hxx>
@@ -312,13 +313,15 @@ static bool PerformApprox(const occ::handle<Adaptor3d_Curve>& C,
                           occ::handle<Geom_BSplineCurve>&     BSplineCurvePtr)
 
 {
-  int Deg1, Deg2;
-  Deg1 = 8;
-  Deg2 = 8;
+  int                     Deg1            = 8;
+  int                     Deg2            = 8;
+  AppParCurves_Constraint anEndConstraint = AppParCurves_TangencyPoint;
   if (C->GetType() == GeomAbs_Parabola)
   {
-    Deg1 = 2;
-    Deg2 = 2;
+    // A quadratic has one inner pole; end tangents would overconstrain it.
+    Deg1            = 2;
+    Deg2            = 2;
+    anEndConstraint = AppParCurves_PassPoint;
   }
   int aNbSegm = 100;
   if (C->GetType() == GeomAbs_Hyperbola)
@@ -327,7 +330,13 @@ static bool PerformApprox(const occ::handle<Adaptor3d_Curve>& C,
     Deg2    = 14;
     aNbSegm = 1000;
   }
-  Approx_FitAndDivide Fit(Deg1, Deg2, theTolerance, Precision::PApproximation(), true);
+  Approx_FitAndDivide Fit(Deg1,
+                          Deg2,
+                          theTolerance,
+                          Precision::PApproximation(),
+                          true,
+                          anEndConstraint,
+                          anEndConstraint);
   Fit.SetMaxSegments(aNbSegm);
   Fit.SetHangChecking(false);
   const int                  aNbIntervals = C->NbIntervals(GeomAbs_C1);

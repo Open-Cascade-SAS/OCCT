@@ -16,6 +16,8 @@ set(OCCT_StepVisual_FILES
   StepVisual_AnnotationFillAreaOccurrence.hxx
   StepVisual_AnnotationOccurrence.cxx
   StepVisual_AnnotationOccurrence.hxx
+  StepVisual_AnnotationPlaceholderOccurrence.cxx
+  StepVisual_AnnotationPlaceholderOccurrence.hxx
   StepVisual_AnnotationPlane.cxx
   StepVisual_AnnotationPlane.hxx
   StepVisual_AnnotationPlaneElement.cxx

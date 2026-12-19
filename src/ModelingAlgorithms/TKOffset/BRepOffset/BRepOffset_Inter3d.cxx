@@ -453,14 +453,14 @@ void BRepOffset_Inter3d::ConnexIntByArc(const NCollection_List<TopoDS_Shape>& /*
 //=================================================================================================
 
 void BRepOffset_Inter3d::ConnexIntByInt(
-  const TopoDS_Shape&                                                                  SI,
-  const NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF,
-  const BRepOffset_Analyse&                                                            Analyse,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            MES,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            Build,
-  NCollection_List<TopoDS_Shape>&                                                      Failed,
-  const Message_ProgressRange&                                                         theRange,
-  const bool                                                                           bIsPlanar)
+  const TopoDS_Shape&                                                                         SI,
+  const NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF,
+  const BRepOffset_Analyse&                                                 Analyse,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& MES,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& Build,
+  NCollection_List<TopoDS_Shape>&                                           Failed,
+  const Message_ProgressRange&                                              theRange,
+  const bool                                                                bIsPlanar)
 {
   NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> VEmap;
   TopoDS_Face                                                   F1, F2, OF1, OF2, NF1, NF2;
@@ -1054,13 +1054,13 @@ void BRepOffset_Inter3d::ConnexIntByInt(
 void BRepOffset_Inter3d::ContextIntByInt(
   const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& ContextFaces,
   const bool                                                           ExtentContext,
-  const NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF,
-  const BRepOffset_Analyse&                                                            Analyse,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            MES,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            Build,
-  NCollection_List<TopoDS_Shape>&                                                      Failed,
-  const Message_ProgressRange&                                                         theRange,
-  const bool                                                                           bIsPlanar)
+  const NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF,
+  const BRepOffset_Analyse&                                                 Analyse,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& MES,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& Build,
+  NCollection_List<TopoDS_Shape>&                                           Failed,
+  const Message_ProgressRange&                                              theRange,
+  const bool                                                                bIsPlanar)
 {
   NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> MV;
   TopExp_Explorer                                        exp;

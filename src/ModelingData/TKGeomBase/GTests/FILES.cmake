@@ -95,4 +95,7 @@ set(OCCT_TKGeomBase_GTests_FILES
   ProjLib_ParabolaProjection_Test.cxx
   AppDef_TwoPointFitting_Test.cxx
   AppDef_Variational_Test.cxx
+  Extrema_ExtPExtS_Test.cxx
+  Extrema_GenExtPS_Test.cxx
+  GeomBndLib_BSplineCurve2d_Test.cxx
 )

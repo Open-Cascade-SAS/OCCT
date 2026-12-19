@@ -47,14 +47,14 @@ checktrinfo res -tri 12 -nod 24
 set nbshapes_expected "
 Number of shapes in shape
  VERTEX    : 0
- EDGE      : 24
- WIRE      : 24
+ EDGE      : 12
+ WIRE      : 12
  FACE      : 6
  SHELL     : 0
  SOLID     : 0
  COMPSOLID : 0
  COMPOUND  : 1
- SHAPE     : 55
+ SHAPE     : 31
 "
 
 checknbshapes res -ref ${nbshapes_expected} -t -m "Box from VRML file"

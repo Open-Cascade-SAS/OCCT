@@ -34,6 +34,9 @@
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Plane.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <Geom_BezierSurface.hxx>
+#include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Circ.hxx>
@@ -43,11 +46,14 @@
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
+#include <gp_Vec.hxx>
+#include <gp_XYZ.hxx>
 #include <GProp_GProps.hxx>
 #include <GProp_PrincipalProps.hxx>
 #include <math.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <Precision.hxx>
 #include <Standard_Handle.hxx>
 #include <TopExp_Explorer.hxx>
@@ -57,6 +63,15 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
+#include <Geom_Circle.hxx>
+#include <gp_Ax1.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <TopoDS_Wire.hxx>
+#include <math_Vector.hxx>
+#include <limits>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -85,6 +100,315 @@ void expectGPropsNear(const GProp_GProps& theActual,
     }
   }
 }
+
+//! Extrusion height along +Z, mm.
+constexpr double THE_PRISM_HEIGHT = 10.0;
+
+// Relative tolerance for adaptive integration and non-polynomial references.
+constexpr double THE_ADAPTIVE_EPS = 1.0e-9;
+
+// Rounding bound for about 1e3 products in polynomial profile integrals.
+constexpr double THE_ROUNDOFF_TOL = 4096.0 * std::numeric_limits<double>::epsilon();
+
+//! Star profile r = THE_STAR_RADIUS + THE_STAR_AMPLITUDE * cos(3 angle).
+constexpr double THE_STAR_RADIUS    = 5.0;
+constexpr double THE_STAR_AMPLITUDE = 1.0;
+
+//! Largest |x|, |y| of the test profiles; sizes the coordinate tolerances.
+constexpr double THE_PROFILE_EXTENT = THE_STAR_RADIUS + THE_STAR_AMPLITUDE;
+
+// Applies theFunc(point, derivative, weight) on each span using the highest Gauss order.
+template <typename Func>
+void integrateSpans(const occ::handle<Geom_BSplineCurve>&   theCurve,
+                    const NCollection_LinearVector<double>& theBreaks,
+                    Func                                    theFunc)
+{
+  math_Vector aNodes(1, math::GaussPointsMax());
+  math_Vector aWeights(1, math::GaussPointsMax());
+  math::OrderedGaussPointsAndWeights(math::GaussPointsMax(), aNodes, aWeights);
+  for (size_t aSpan = 0; aSpan + 1 < theBreaks.Size(); ++aSpan)
+  {
+    const double aHalf = 0.5 * (theBreaks[aSpan + 1] - theBreaks[aSpan]);
+    const double aMid  = theBreaks[aSpan] + aHalf;
+    for (int aGauss = aNodes.Lower(); aGauss <= aNodes.Upper(); ++aGauss)
+    {
+      const auto [aPnt, aD1] = theCurve->EvalD1(aMid + aHalf * aNodes(aGauss));
+      theFunc(aPnt, aD1, aWeights(aGauss) * aHalf);
+    }
+  }
+}
+
+//! Integrals over a closed planar profile in the XY plane.
+struct SectionIntegrals
+{
+  double Area    = 0.0; //!< mm^2, 1/2 * closed integral of (x dy - y dx)
+  double MomentX = 0.0; //!< mm^3, integral of x over the section = 1/2 * integral of x^2 dy
+  double MomentY = 0.0; //!< mm^3, integral of y over the section = -1/2 * integral of y^2 dx
+  double Length  = 0.0; //!< mm, perimeter
+};
+
+//! Expected results for the extrusion solid.
+struct ExtrusionExpected
+{
+  double Volume = 0.0;        //!< mm^3, negative for a reversed solid
+  double Area   = 0.0;        //!< mm^2, whole boundary
+  gp_Pnt Centroid;            //!< center of mass of the volume
+  double ShiftLength = 0.0;   //!< mm, distance of the geometry from the origin
+  double RelTol      = 0.0;   //!< relative tolerance for the exact references
+  bool   CheckFixed  = false; //!< also check the default (non-adaptive) overloads
+};
+
+// Collects range bounds and interior knots in increasing order.
+void collectBreaks(const occ::handle<Geom_BSplineCurve>& theCurve,
+                   const double                          theFirst,
+                   const double                          theLast,
+                   NCollection_LinearVector<double>&     theBreaks)
+{
+  theBreaks.Clear();
+  theBreaks.Append(theFirst);
+  const double aFirstKnot = theCurve->FirstParameter();
+  double       aPeriod    = 0.0;
+  int          aLastIndex = theCurve->NbKnots();
+  int          aCycleMin  = 0;
+  int          aCycleMax  = 0;
+  if (theCurve->IsPeriodic())
+  {
+    // The last knot repeats the first one of the next cycle.
+    aPeriod    = theCurve->LastParameter() - aFirstKnot;
+    aLastIndex = theCurve->NbKnots() - 1;
+    aCycleMin  = static_cast<int>(std::floor((theFirst - aFirstKnot) / aPeriod));
+    aCycleMax  = static_cast<int>(std::floor((theLast - aFirstKnot) / aPeriod));
+  }
+  for (int aCycle = aCycleMin; aCycle <= aCycleMax; ++aCycle)
+  {
+    for (int aKnotIdx = 1; aKnotIdx <= aLastIndex; ++aKnotIdx)
+    {
+      const double aKnot = theCurve->Knot(aKnotIdx) + aCycle * aPeriod;
+      if (aKnot > theFirst && aKnot < theLast)
+      {
+        theBreaks.Append(aKnot);
+      }
+    }
+  }
+  theBreaks.Append(theLast);
+}
+
+// Integrates by Green's theorem, optionally closing the curve with an exact chord integral.
+SectionIntegrals integrateSection(const occ::handle<Geom_BSplineCurve>& theCurve,
+                                  const double                          theFirst,
+                                  const double                          theLast,
+                                  const bool                            theWithChord)
+{
+  NCollection_LinearVector<double> aBreaks;
+  collectBreaks(theCurve, theFirst, theLast, aBreaks);
+
+  SectionIntegrals aSum;
+  integrateSpans(theCurve,
+                 aBreaks,
+                 [&aSum](const gp_Pnt& thePnt, const gp_Vec& theD1, double theW) {
+                   aSum.Area += theW * 0.5 * (thePnt.X() * theD1.Y() - thePnt.Y() * theD1.X());
+                   aSum.MomentX += theW * 0.5 * thePnt.X() * thePnt.X() * theD1.Y();
+                   aSum.MomentY -= theW * 0.5 * thePnt.Y() * thePnt.Y() * theD1.X();
+                   aSum.Length += theW * std::sqrt(theD1.X() * theD1.X() + theD1.Y() * theD1.Y());
+                 });
+
+  if (theWithChord)
+  {
+    const gp_Pnt aStart = theCurve->EvalD0(theLast);
+    const gp_Pnt anEnd  = theCurve->EvalD0(theFirst);
+    const double aDx    = anEnd.X() - aStart.X();
+    const double aDy    = anEnd.Y() - aStart.Y();
+    aSum.Area += 0.5 * (aStart.X() * anEnd.Y() - anEnd.X() * aStart.Y());
+    aSum.MomentX +=
+      0.5 * aDy * (aStart.X() * aStart.X() + aStart.X() * anEnd.X() + anEnd.X() * anEnd.X()) / 3.0;
+    aSum.MomentY -=
+      0.5 * aDx * (aStart.Y() * aStart.Y() + aStart.Y() * anEnd.Y() + anEnd.Y() * anEnd.Y()) / 3.0;
+    aSum.Length += std::sqrt(aDx * aDx + aDy * aDy);
+  }
+  return aSum;
+}
+
+// Periodic star in the XY plane, with optional weights 1 + 0.5 sin(2 angle).
+occ::handle<Geom_BSplineCurve> makeProfile(const int                         theDegree,
+                                           const NCollection_Array1<double>& theKnots,
+                                           const NCollection_Array1<int>&    theMults,
+                                           const bool                        theIsRational)
+{
+  int aNbPoles = 0;
+  for (int anIdx = theMults.Lower(); anIdx < theMults.Upper(); ++anIdx)
+  {
+    aNbPoles += theMults.Value(anIdx);
+  }
+  NCollection_Array1<gp_Pnt> aPoles(1, aNbPoles);
+  NCollection_Array1<double> aWeights(1, aNbPoles);
+  for (int anIdx = 1; anIdx <= aNbPoles; ++anIdx)
+  {
+    const double anAngle = 2.0 * M_PI * (anIdx - 1) / aNbPoles;
+    const double aRadius = THE_STAR_RADIUS + THE_STAR_AMPLITUDE * std::cos(3.0 * anAngle);
+    aPoles.SetValue(anIdx, gp_Pnt(aRadius * std::cos(anAngle), aRadius * std::sin(anAngle), 0.0));
+    aWeights.SetValue(anIdx, 1.0 + 0.5 * std::sin(2.0 * anAngle));
+  }
+  if (theIsRational)
+  {
+    return new Geom_BSplineCurve(aPoles, aWeights, theKnots, theMults, theDegree, true);
+  }
+  return new Geom_BSplineCurve(aPoles, theKnots, theMults, theDegree, true);
+}
+
+//! Uniform knots 0..theNbPoles, all multiplicities 1.
+occ::handle<Geom_BSplineCurve> makeUniformProfile(const int  theDegree,
+                                                  const int  theNbPoles,
+                                                  const bool theIsRational = false)
+{
+  NCollection_Array1<double> aKnots(1, theNbPoles + 1);
+  NCollection_Array1<int>    aMults(1, theNbPoles + 1);
+  aMults.Init(1);
+  for (int anIdx = 1; anIdx <= theNbPoles + 1; ++anIdx)
+  {
+    aKnots.SetValue(anIdx, anIdx - 1);
+  }
+  return makeProfile(theDegree, aKnots, aMults, theIsRational);
+}
+
+// Extrudes a full period or a chord-closed arc along +Z.
+TopoDS_Shape makeExtrusion(const occ::handle<Geom_BSplineCurve>& theCurve,
+                           const double                          theFirst,
+                           const double                          theLast,
+                           const bool                            theWithChord)
+{
+  TopoDS_Wire aWire;
+  if (theWithChord)
+  {
+    const TopoDS_Vertex     aStart = BRepBuilderAPI_MakeVertex(theCurve->EvalD0(theFirst));
+    const TopoDS_Vertex     anEnd  = BRepBuilderAPI_MakeVertex(theCurve->EvalD0(theLast));
+    BRepBuilderAPI_MakeEdge anArc(theCurve, aStart, anEnd, theFirst, theLast);
+    BRepBuilderAPI_MakeEdge aChord(anEnd, aStart);
+    if (!anArc.IsDone() || !aChord.IsDone())
+    {
+      return TopoDS_Shape();
+    }
+    BRepBuilderAPI_MakeWire aMakeWire;
+    aMakeWire.Add(anArc.Edge());
+    aMakeWire.Add(aChord.Edge());
+    if (!aMakeWire.IsDone())
+    {
+      return TopoDS_Shape();
+    }
+    aWire = aMakeWire.Wire();
+  }
+  else
+  {
+    BRepBuilderAPI_MakeEdge anEdge(theCurve, theFirst, theLast);
+    if (!anEdge.IsDone())
+    {
+      return TopoDS_Shape();
+    }
+    BRepBuilderAPI_MakeWire aMakeWire(anEdge.Edge());
+    if (!aMakeWire.IsDone())
+    {
+      return TopoDS_Shape();
+    }
+    aWire = aMakeWire.Wire();
+  }
+  BRepBuilderAPI_MakeFace aMakeFace(aWire, true);
+  if (!aMakeFace.IsDone())
+  {
+    return TopoDS_Shape();
+  }
+  BRepPrimAPI_MakePrism aPrism(aMakeFace.Face(), gp_Vec(0.0, 0.0, THE_PRISM_HEIGHT));
+  return aPrism.IsDone() ? aPrism.Shape() : TopoDS_Shape();
+}
+
+//! Expected values for the extrusion of a profile with the given integrals.
+ExtrusionExpected makeExpected(const SectionIntegrals& theSection,
+                               const gp_Vec&           theShift,
+                               const double            theRelTol)
+{
+  ExtrusionExpected anExpected;
+  anExpected.Volume      = THE_PRISM_HEIGHT * theSection.Area;
+  anExpected.Area        = 2.0 * theSection.Area + THE_PRISM_HEIGHT * theSection.Length;
+  anExpected.Centroid    = gp_Pnt(theSection.MomentX / theSection.Area + theShift.X(),
+                               theSection.MomentY / theSection.Area + theShift.Y(),
+                               0.5 * THE_PRISM_HEIGHT + theShift.Z());
+  anExpected.ShiftLength = theShift.Magnitude();
+  anExpected.RelTol      = theRelTol;
+  return anExpected;
+}
+
+// Checks default and adaptive integration. Tolerances include shift * area
+// for cancellation in face contributions measured from the origin.
+void expectExtrusionProperties(const TopoDS_Shape& theShape, const ExtrusionExpected& theExpected)
+{
+  const double aVolumeScale =
+    std::abs(theExpected.Volume) + theExpected.ShiftLength * theExpected.Area;
+  const double aVolumeTol  = theExpected.RelTol * aVolumeScale;
+  const double anAreaTol   = theExpected.RelTol * theExpected.Area;
+  const double aCoordScale = theExpected.ShiftLength + THE_PRISM_HEIGHT + THE_PROFILE_EXTENT;
+  const double aCoordTol   = theExpected.RelTol * aCoordScale;
+
+  if (theExpected.CheckFixed)
+  {
+    GProp_GProps aFixedVolume;
+    BRepGProp::VolumeProperties(theShape, aFixedVolume);
+    EXPECT_NEAR(aFixedVolume.Mass(), theExpected.Volume, aVolumeTol);
+    EXPECT_NEAR(aFixedVolume.CentreOfMass().X(), theExpected.Centroid.X(), aCoordTol);
+    EXPECT_NEAR(aFixedVolume.CentreOfMass().Y(), theExpected.Centroid.Y(), aCoordTol);
+    EXPECT_NEAR(aFixedVolume.CentreOfMass().Z(), theExpected.Centroid.Z(), aCoordTol);
+  }
+
+  GProp_GProps anAdaptiveVolume;
+  const double aVolumeEstimate =
+    BRepGProp::VolumeProperties(theShape, anAdaptiveVolume, THE_ADAPTIVE_EPS);
+  EXPECT_LE(std::abs(anAdaptiveVolume.Mass() - theExpected.Volume),
+            aVolumeEstimate * aVolumeScale + aVolumeTol);
+  EXPECT_NEAR(anAdaptiveVolume.Mass(),
+              theExpected.Volume,
+              THE_ADAPTIVE_EPS * aVolumeScale + aVolumeTol);
+
+  if (theExpected.CheckFixed)
+  {
+    GProp_GProps aFixedArea;
+    BRepGProp::SurfaceProperties(theShape, aFixedArea);
+    EXPECT_NEAR(aFixedArea.Mass(), theExpected.Area, anAreaTol);
+  }
+
+  GProp_GProps anAdaptiveArea;
+  const double anAreaEstimate =
+    BRepGProp::SurfaceProperties(theShape, anAdaptiveArea, THE_ADAPTIVE_EPS);
+  EXPECT_LE(std::abs(anAdaptiveArea.Mass() - theExpected.Area),
+            anAreaEstimate * theExpected.Area + anAreaTol);
+  EXPECT_NEAR(anAdaptiveArea.Mass(),
+              theExpected.Area,
+              THE_ADAPTIVE_EPS * theExpected.Area + anAreaTol);
+}
+
+// Checks a translated extrusion against integrals of the unshifted curve.
+void checkProfileExtrusion(const occ::handle<Geom_BSplineCurve>& theCurve,
+                           const double                          theFirst,
+                           const double                          theLast,
+                           const bool                            theWithChord,
+                           const gp_Vec&                         theShift,
+                           const bool                            theReversed,
+                           const double                          theRelTol)
+{
+  const SectionIntegrals aSection = integrateSection(theCurve, theFirst, theLast, theWithChord);
+  ASSERT_GT(aSection.Area, 0.0);
+
+  theCurve->Translate(theShift);
+  TopoDS_Shape aShape = makeExtrusion(theCurve, theFirst, theLast, theWithChord);
+  ASSERT_FALSE(aShape.IsNull());
+  ASSERT_TRUE(BRepCheck_Analyzer(aShape).IsValid());
+
+  ExtrusionExpected anExpected = makeExpected(aSection, theShift, theRelTol);
+  if (theReversed)
+  {
+    aShape.Reverse();
+    anExpected.Volume = -anExpected.Volume;
+  }
+  expectExtrusionProperties(aShape, anExpected);
+}
+
+constexpr int THE_DEGREES[] = {1, 2, 3};
 } // namespace
 
 TEST(BRepGPropTest, LinearProperties_EdgeLength)
@@ -346,15 +670,17 @@ TEST(BRepGPropTest, AdaptiveVolumeProperties_Cylinder)
 
   GProp_GProps aFixed;
   BRepGProp::VolumeProperties(aCylinder, aFixed);
-  GProp_GProps anAdaptive;
-  const double anError = BRepGProp::VolumeProperties(aCylinder, anAdaptive, 1.0e-8);
+  GProp_GProps     anAdaptive;
+  constexpr double anEps   = 1.0e-8;
+  const double     anError = BRepGProp::VolumeProperties(aCylinder, anAdaptive, anEps);
 
   EXPECT_GE(anError, 0.0);
-  EXPECT_LE(anError, 1.0e-8);
+  EXPECT_LE(anError, anEps);
   EXPECT_NEAR(anAdaptive.Mass(), M_PI * aRadius * aRadius * aHeight, 1.0e-10);
-  EXPECT_NEAR(anAdaptive.CentreOfMass().X(), 0.0, 1.0e-12);
-  EXPECT_NEAR(anAdaptive.CentreOfMass().Y(), 0.0, 1.0e-12);
-  EXPECT_NEAR(anAdaptive.CentreOfMass().Z(), aHeight * 0.5, 1.0e-12);
+  // A first moment has the relative error anEps of the volume, times its distance to the origin.
+  EXPECT_NEAR(anAdaptive.CentreOfMass().X(), 0.0, anEps * aRadius);
+  EXPECT_NEAR(anAdaptive.CentreOfMass().Y(), 0.0, anEps * aRadius);
+  EXPECT_NEAR(anAdaptive.CentreOfMass().Z(), aHeight * 0.5, anEps * aHeight);
   const double aMass = M_PI * aRadius * aRadius * aHeight;
   EXPECT_NEAR(anAdaptive.MatrixOfInertia().Value(1, 1),
               aMass * (3.0 * aRadius * aRadius + aHeight * aHeight) / 12.0,
@@ -621,6 +947,334 @@ TEST(BRepGPropTest, LinearProperties_DegenerateEdgeWithBSplinePCurveNoCrash)
   EXPECT_GE(aProps.Mass(), 0.0);
 }
 
+TEST(BRepGPropTest, ExtrusionBSpline_UniformPeriodic_MatchesSectionIntegral)
+{
+  for (const int aDegree : THE_DEGREES)
+  {
+    for (const int aNbPoles : {5, 11, 16})
+    {
+      SCOPED_TRACE(testing::Message() << "degree " << aDegree << " poles " << aNbPoles);
+      const occ::handle<Geom_BSplineCurve> aCurve = makeUniformProfile(aDegree, aNbPoles);
+      checkProfileExtrusion(aCurve,
+                            aCurve->FirstParameter(),
+                            aCurve->LastParameter(),
+                            false,
+                            gp_Vec(),
+                            false,
+                            THE_ROUNDOFF_TOL);
+    }
+  }
+}
+
+TEST(BRepGPropTest, ExtrusionBSpline_Degree1_MatchesPolygonShoelace)
+{
+  const occ::handle<Geom_BSplineCurve> aCurve     = makeUniformProfile(1, 8);
+  const NCollection_Array1<gp_Pnt>&    aPoles     = aCurve->Poles();
+  double                               aShoelace  = 0.0;
+  double                               aPerimeter = 0.0;
+  for (int anIdx = aPoles.Lower(); anIdx <= aPoles.Upper(); ++anIdx)
+  {
+    const gp_Pnt& aCurrent = aPoles.Value(anIdx);
+    const gp_Pnt& aNext    = aPoles.Value(anIdx == aPoles.Upper() ? aPoles.Lower() : anIdx + 1);
+    aShoelace += 0.5 * (aCurrent.X() * aNext.Y() - aNext.X() * aCurrent.Y());
+    aPerimeter += aCurrent.Distance(aNext);
+  }
+  ASSERT_GT(aShoelace, 0.0);
+
+  const TopoDS_Shape aShape =
+    makeExtrusion(aCurve, aCurve->FirstParameter(), aCurve->LastParameter(), false);
+  ASSERT_FALSE(aShape.IsNull());
+
+  // The polygon formulas are exact, so only rounding of the sums remains.
+  const double aVolumeTol = THE_ROUNDOFF_TOL * THE_PRISM_HEIGHT * aShoelace;
+  GProp_GProps anAdaptiveVolume;
+  const double anEstimate = BRepGProp::VolumeProperties(aShape, anAdaptiveVolume, THE_ADAPTIVE_EPS);
+  EXPECT_LE(std::abs(anAdaptiveVolume.Mass() - THE_PRISM_HEIGHT * aShoelace),
+            anEstimate * THE_PRISM_HEIGHT * aShoelace + aVolumeTol);
+
+  const double anExpectedArea = 2.0 * aShoelace + THE_PRISM_HEIGHT * aPerimeter;
+  GProp_GProps anAdaptiveArea;
+  const double anAreaEstimate =
+    BRepGProp::SurfaceProperties(aShape, anAdaptiveArea, THE_ADAPTIVE_EPS);
+  EXPECT_LE(std::abs(anAdaptiveArea.Mass() - anExpectedArea),
+            anAreaEstimate * anExpectedArea + THE_ROUNDOFF_TOL * anExpectedArea);
+
+  // The section reference must agree with the polygon formula.
+  const SectionIntegrals aSection =
+    integrateSection(aCurve, aCurve->FirstParameter(), aCurve->LastParameter(), false);
+  EXPECT_NEAR(aSection.Area, aShoelace, THE_ROUNDOFF_TOL * aShoelace);
+  EXPECT_NEAR(aSection.Length, aPerimeter, THE_ROUNDOFF_TOL * aPerimeter);
+}
+
+TEST(BRepGPropTest, ExtrusionBSpline_NonuniformKnots_MatchesSectionIntegral)
+{
+  // Eight poles; spans of length 0.5, 1.2, 0.3, 1.6, 0.5, 1.8, 0.3, 1.8.
+  const double               aKnotValues[] = {0.0, 0.5, 1.7, 2.0, 3.6, 4.1, 5.9, 6.2, 8.0};
+  NCollection_Array1<double> aKnots(1, 9);
+  NCollection_Array1<int>    aMults(1, 9);
+  aMults.Init(1);
+  for (int anIdx = 1; anIdx <= 9; ++anIdx)
+  {
+    aKnots.SetValue(anIdx, aKnotValues[anIdx - 1]);
+  }
+  for (const int aDegree : THE_DEGREES)
+  {
+    SCOPED_TRACE(testing::Message() << "degree " << aDegree);
+    const occ::handle<Geom_BSplineCurve> aCurve = makeProfile(aDegree, aKnots, aMults, false);
+    checkProfileExtrusion(aCurve,
+                          aCurve->FirstParameter(),
+                          aCurve->LastParameter(),
+                          false,
+                          gp_Vec(),
+                          false,
+                          THE_ROUNDOFF_TOL);
+  }
+}
+
+TEST(BRepGPropTest, ExtrusionBSpline_RepeatedInteriorKnot_MatchesSectionIntegral)
+{
+  // Multiplicity 2 at knots 2 and 5; eight poles = 1 + 1 + 2 + 1 + 1 + 2 (last knot excluded).
+  // Degree 1 cannot hold a multiplicity above 1, so only degrees 2 and 3 apply.
+  const double               aKnotValues[] = {0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+  const int                  aMultValues[] = {1, 1, 2, 1, 1, 2, 1};
+  NCollection_Array1<double> aKnots(1, 7);
+  NCollection_Array1<int>    aMults(1, 7);
+  for (int anIdx = 1; anIdx <= 7; ++anIdx)
+  {
+    aKnots.SetValue(anIdx, aKnotValues[anIdx - 1]);
+    aMults.SetValue(anIdx, aMultValues[anIdx - 1]);
+  }
+  for (const int aDegree : {2, 3})
+  {
+    SCOPED_TRACE(testing::Message() << "degree " << aDegree);
+    const occ::handle<Geom_BSplineCurve> aCurve = makeProfile(aDegree, aKnots, aMults, false);
+    checkProfileExtrusion(aCurve,
+                          aCurve->FirstParameter(),
+                          aCurve->LastParameter(),
+                          false,
+                          gp_Vec(),
+                          false,
+                          THE_ROUNDOFF_TOL);
+  }
+}
+
+TEST(BRepGPropTest, ExtrusionBSpline_ShiftedPeriodicRange_MatchesSectionIntegral)
+{
+  // One full period starting inside a span, before the first knot and past one period.
+  for (const int aDegree : THE_DEGREES)
+  {
+    for (const double aStart : {0.37, -2.6, 9.4})
+    {
+      SCOPED_TRACE(testing::Message() << "degree " << aDegree << " start " << aStart);
+      const occ::handle<Geom_BSplineCurve> aCurve = makeUniformProfile(aDegree, 8);
+      const double aPeriod = aCurve->LastParameter() - aCurve->FirstParameter();
+      checkProfileExtrusion(aCurve,
+                            aStart,
+                            aStart + aPeriod,
+                            false,
+                            gp_Vec(),
+                            false,
+                            THE_ROUNDOFF_TOL);
+    }
+  }
+}
+
+TEST(BRepGPropTest, ExtrusionBSpline_TrimmedArcWithChord_MatchesSectionIntegral)
+{
+  // Arc over [1.3, 8.9] of 12 spans, closed by the chord between its end points.
+  for (const int aDegree : THE_DEGREES)
+  {
+    SCOPED_TRACE(testing::Message() << "degree " << aDegree);
+    const occ::handle<Geom_BSplineCurve> aCurve = makeUniformProfile(aDegree, 12);
+    checkProfileExtrusion(aCurve, 1.3, 8.9, true, gp_Vec(), false, THE_ROUNDOFF_TOL);
+  }
+}
+
+TEST(BRepGPropTest, ExtrusionBSpline_ReversedOrientation_NegatesVolumeKeepsArea)
+{
+  for (const int aDegree : THE_DEGREES)
+  {
+    SCOPED_TRACE(testing::Message() << "degree " << aDegree);
+    const occ::handle<Geom_BSplineCurve> aCurve = makeUniformProfile(aDegree, 11);
+    checkProfileExtrusion(aCurve,
+                          aCurve->FirstParameter(),
+                          aCurve->LastParameter(),
+                          false,
+                          gp_Vec(),
+                          true,
+                          THE_ROUNDOFF_TOL);
+  }
+}
+
+TEST(BRepGPropTest, ExtrusionBSpline_TranslatedGeometry_MatchesSectionIntegral)
+{
+  for (const int aDegree : THE_DEGREES)
+  {
+    SCOPED_TRACE(testing::Message() << "degree " << aDegree);
+    const occ::handle<Geom_BSplineCurve> aCurve = makeUniformProfile(aDegree, 11);
+    checkProfileExtrusion(aCurve,
+                          aCurve->FirstParameter(),
+                          aCurve->LastParameter(),
+                          false,
+                          gp_Vec(100.0, -60.0, 40.0),
+                          false,
+                          THE_ROUNDOFF_TOL);
+  }
+}
+
+TEST(BRepGPropTest, ExtrusionBSpline_RationalProfile_MatchesSectionIntegral)
+{
+  // Rational integrands are not polynomial, so the smooth tolerance applies.
+  for (const int aDegree : THE_DEGREES)
+  {
+    SCOPED_TRACE(testing::Message() << "degree " << aDegree);
+    const occ::handle<Geom_BSplineCurve> aCurve = makeUniformProfile(aDegree, 11, true);
+    ASSERT_TRUE(aCurve->IsRational());
+    checkProfileExtrusion(aCurve,
+                          aCurve->FirstParameter(),
+                          aCurve->LastParameter(),
+                          false,
+                          gp_Vec(),
+                          false,
+                          THE_ADAPTIVE_EPS);
+  }
+}
+
+TEST(BRepGPropTest, ExtrusionBSpline_RationalCircle_MatchesAnalytic)
+{
+  // Exact circle of radius R as a closed rational quadratic: four spans, corner weights sqrt(2)/2.
+  const double aRadius = 3.0;
+  const double aCorner = std::sqrt(0.5);
+  const gp_Vec aShift(2.0, -1.0, 5.0);
+  const double aCoords[9][2] =
+    {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}, {1, 0}};
+  NCollection_Array1<gp_Pnt> aPoles(1, 9);
+  NCollection_Array1<double> aWeights(1, 9);
+  for (int anIdx = 1; anIdx <= 9; ++anIdx)
+  {
+    aPoles.SetValue(anIdx,
+                    gp_Pnt(aRadius * aCoords[anIdx - 1][0] + aShift.X(),
+                           aRadius * aCoords[anIdx - 1][1] + aShift.Y(),
+                           aShift.Z()));
+    aWeights.SetValue(anIdx, anIdx % 2 == 0 ? aCorner : 1.0);
+  }
+  NCollection_Array1<double> aKnots(1, 5);
+  NCollection_Array1<int>    aMults(1, 5);
+  const int                  aMultValues[] = {3, 2, 2, 2, 3};
+  for (int anIdx = 1; anIdx <= 5; ++anIdx)
+  {
+    aKnots.SetValue(anIdx, anIdx - 1);
+    aMults.SetValue(anIdx, aMultValues[anIdx - 1]);
+  }
+  const occ::handle<Geom_BSplineCurve> aCurve =
+    new Geom_BSplineCurve(aPoles, aWeights, aKnots, aMults, 2, false);
+  const TopoDS_Shape aShape =
+    makeExtrusion(aCurve, aCurve->FirstParameter(), aCurve->LastParameter(), false);
+  ASSERT_FALSE(aShape.IsNull());
+
+  ExtrusionExpected anExpected;
+  const double      anAreaOfDisk = M_PI * aRadius * aRadius;
+  anExpected.Volume              = THE_PRISM_HEIGHT * anAreaOfDisk;
+  anExpected.Area                = 2.0 * anAreaOfDisk + THE_PRISM_HEIGHT * 2.0 * M_PI * aRadius;
+  anExpected.Centroid    = gp_Pnt(aShift.X(), aShift.Y(), aShift.Z() + 0.5 * THE_PRISM_HEIGHT);
+  anExpected.ShiftLength = aShift.Magnitude();
+  anExpected.RelTol      = THE_ADAPTIVE_EPS;
+  expectExtrusionProperties(aShape, anExpected);
+}
+
+TEST(BRepGPropTest, ExtrusionCircle_NonSplineControl_MatchesAnalytic)
+{
+  const double                   aRadius = 4.0;
+  const gp_Pnt                   aCenter(3.0, -2.0, 1.0);
+  const occ::handle<Geom_Circle> aCircle =
+    new Geom_Circle(gp_Ax2(aCenter, gp_Dir(0.0, 0.0, 1.0)), aRadius);
+  BRepBuilderAPI_MakeEdge anEdge(aCircle);
+  ASSERT_TRUE(anEdge.IsDone());
+  BRepBuilderAPI_MakeWire aWire(anEdge.Edge());
+  ASSERT_TRUE(aWire.IsDone());
+  BRepBuilderAPI_MakeFace aFace(aWire.Wire(), true);
+  ASSERT_TRUE(aFace.IsDone());
+  BRepPrimAPI_MakePrism aPrism(aFace.Face(), gp_Vec(0.0, 0.0, THE_PRISM_HEIGHT));
+  ASSERT_TRUE(aPrism.IsDone());
+
+  ExtrusionExpected anExpected;
+  const double      aDiskArea = M_PI * aRadius * aRadius;
+  anExpected.Volume           = THE_PRISM_HEIGHT * aDiskArea;
+  anExpected.Area             = 2.0 * aDiskArea + THE_PRISM_HEIGHT * 2.0 * M_PI * aRadius;
+  anExpected.Centroid    = gp_Pnt(aCenter.X(), aCenter.Y(), aCenter.Z() + 0.5 * THE_PRISM_HEIGHT);
+  anExpected.ShiftLength = gp_Vec(aCenter.XYZ()).Magnitude();
+  anExpected.RelTol      = THE_ROUNDOFF_TOL;
+  anExpected.CheckFixed  = true;
+  expectExtrusionProperties(aPrism.Shape(), anExpected);
+}
+
+TEST(BRepGPropTest, RevolutionBSplineBasis_FullTurn_MatchesProfileIntegral)
+{
+  // Profile in the XZ plane between two points of the Z axis, revolved about Z (no caps).
+  // V = pi * int x^2 dz, centroid z = pi * int x^2 z dz / V, area = 2 pi * int x ds.
+  constexpr double THE_PROFILE_TOP = 8.0;
+  for (const int aDegree : {2, 3})
+  {
+    SCOPED_TRACE(testing::Message() << "degree " << aDegree);
+    const int                  aNbPoles = aDegree + 5;
+    NCollection_Array1<gp_Pnt> aPoles(1, aNbPoles);
+    for (int anIdx = 1; anIdx <= aNbPoles; ++anIdx)
+    {
+      const bool   isOnAxis = anIdx == 1 || anIdx == aNbPoles;
+      const double aRadius  = isOnAxis ? 0.0 : 3.0 + std::sin(1.7 * anIdx);
+      aPoles.SetValue(anIdx, gp_Pnt(aRadius, 0.0, THE_PROFILE_TOP * (anIdx - 1) / (aNbPoles - 1)));
+    }
+    NCollection_Array1<double> aKnots(1, 6);
+    NCollection_Array1<int>    aMults(1, 6);
+    aMults.Init(1);
+    aMults.SetValue(1, aDegree + 1);
+    aMults.SetValue(6, aDegree + 1);
+    for (int anIdx = 1; anIdx <= 6; ++anIdx)
+    {
+      aKnots.SetValue(anIdx, anIdx - 1);
+    }
+    const occ::handle<Geom_BSplineCurve> aCurve =
+      new Geom_BSplineCurve(aPoles, aKnots, aMults, aDegree);
+
+    NCollection_LinearVector<double> aBreaks;
+    collectBreaks(aCurve, aCurve->FirstParameter(), aCurve->LastParameter(), aBreaks);
+    double aVolume = 0.0, aMomentZ = 0.0, aArea = 0.0;
+    integrateSpans(aCurve, aBreaks, [&](const gp_Pnt& thePnt, const gp_Vec& theD1, double theW) {
+      aVolume += theW * M_PI * thePnt.X() * thePnt.X() * theD1.Z();
+      aMomentZ += theW * M_PI * thePnt.X() * thePnt.X() * thePnt.Z() * theD1.Z();
+      aArea +=
+        theW * 2.0 * M_PI * thePnt.X() * std::sqrt(theD1.X() * theD1.X() + theD1.Z() * theD1.Z());
+    });
+
+    BRepBuilderAPI_MakeVertex aBottom(aCurve->EvalD0(aCurve->FirstParameter()));
+    BRepBuilderAPI_MakeVertex aTop(aCurve->EvalD0(aCurve->LastParameter()));
+    BRepBuilderAPI_MakeEdge   anArc(aCurve,
+                                  aBottom.Vertex(),
+                                  aTop.Vertex(),
+                                  aCurve->FirstParameter(),
+                                  aCurve->LastParameter());
+    BRepBuilderAPI_MakeEdge   anAxisEdge(aTop.Vertex(), aBottom.Vertex());
+    ASSERT_TRUE(anArc.IsDone());
+    ASSERT_TRUE(anAxisEdge.IsDone());
+    BRepBuilderAPI_MakeWire aWire;
+    aWire.Add(anArc.Edge());
+    aWire.Add(anAxisEdge.Edge());
+    ASSERT_TRUE(aWire.IsDone());
+    BRepBuilderAPI_MakeFace aFace(aWire.Wire(), true);
+    ASSERT_TRUE(aFace.IsDone());
+    BRepPrimAPI_MakeRevol aRevol(aFace.Face(), gp_Ax1(gp_Pnt(), gp_Dir(0.0, 0.0, 1.0)));
+    ASSERT_TRUE(aRevol.IsDone());
+    ASSERT_TRUE(BRepCheck_Analyzer(aRevol.Shape()).IsValid());
+
+    ExtrusionExpected anExpected;
+    anExpected.Volume   = aVolume;
+    anExpected.Area     = aArea;
+    anExpected.Centroid = gp_Pnt(0.0, 0.0, aMomentZ / aVolume);
+    anExpected.RelTol   = THE_ADAPTIVE_EPS;
+    expectExtrusionProperties(aRevol.Shape(), anExpected);
+  }
+}
+
 TEST(BRepGPropTest, AdaptiveTrimmedBSplineSurface_DenseKnots)
 {
   const int                    aNbIntervals = 2 * math::GaussPointsMax();
@@ -682,4 +1336,124 @@ TEST(BRepGPropTest, AdaptiveTrimmedBSplineSurface_DenseKnots)
   EXPECT_NEAR(aProperties.CentreOfMass().X(), aNbIntervals / 3.0, 1.0e-10);
   EXPECT_NEAR(aProperties.CentreOfMass().Y(), 2.0 / 3.0, 1.0e-12);
   EXPECT_NEAR(aProperties.CentreOfMass().Z(), 0.0, 1.0e-12);
+}
+
+//==================================================================================================
+
+TEST(BRepGPropTest, VIntegrationBoundsUseTheSurfaceVRange)
+{
+  const gp_Pln            aPlane(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1));
+  BRepBuilderAPI_MakeFace aBuilder(aPlane, 2.0, 5.0, 11.0, 17.0);
+  ASSERT_TRUE(aBuilder.IsDone());
+  const BRepGProp_Face       aFace(aBuilder.Face());
+  NCollection_Array1<double> aKnots(1, aFace.SVIntSubs() + 1);
+  aFace.VKnots(aKnots);
+  EXPECT_DOUBLE_EQ(aKnots.First(), 11.0);
+  EXPECT_DOUBLE_EQ(aKnots.Last(), 17.0);
+
+  NCollection_Array1<gp_Pnt> aCurvePoles(1, 3);
+  aCurvePoles(1) = gp_Pnt(-1, 1, 0);
+  aCurvePoles(2) = gp_Pnt(0, -1, 0);
+  aCurvePoles(3) = gp_Pnt(1, 1, 0);
+  const occ::handle<Geom_SurfaceOfLinearExtrusion> anExtrusion =
+    new Geom_SurfaceOfLinearExtrusion(new Geom_BezierCurve(aCurvePoles), gp_Dir(0, 0, 1));
+  NCollection_Array2<gp_Pnt> aSurfacePoles(1, 2, 1, 2);
+  aSurfacePoles(1, 1)                                      = gp_Pnt(0, 0, 0);
+  aSurfacePoles(2, 1)                                      = gp_Pnt(1, 0, 0);
+  aSurfacePoles(1, 2)                                      = gp_Pnt(0, 1, 0);
+  aSurfacePoles(2, 2)                                      = gp_Pnt(1, 1, 0);
+  const std::array<occ::handle<Geom_Surface>, 2> aSurfaces = {
+    anExtrusion,
+    new Geom_BezierSurface(aSurfacePoles)};
+  for (const occ::handle<Geom_Surface>& aSurface : aSurfaces)
+  {
+    BRepBuilderAPI_MakeFace aSurfaceBuilder(aSurface, 0.2, 0.5, 0.6, 0.9, Precision::Confusion());
+    ASSERT_TRUE(aSurfaceBuilder.IsDone());
+    const BRepGProp_Face       aSurfaceFace(aSurfaceBuilder.Face());
+    NCollection_Array1<double> aVKnots(1, aSurfaceFace.SVIntSubs() + 1);
+    aSurfaceFace.VKnots(aVKnots);
+    EXPECT_DOUBLE_EQ(aVKnots.First(), 0.6);
+    EXPECT_DOUBLE_EQ(aVKnots.Last(), 0.9);
+  }
+}
+
+//==================================================================================================
+
+TEST(BRepGPropTest, PeriodicBSplineSurface_ShiftedURange_SplitsAtKnotImages)
+{
+  // Lateral surface of an irregular pentagonal prism: periodic degree-1 U, linear V.
+  // The integrand has a kink at every U knot, so every knot image must bound a span.
+  constexpr int              aNbSides  = 5;
+  constexpr double           aHeight   = 2.0;
+  const double               aRadii[]  = {1.0, 2.5, 1.5, 3.0, 2.0};
+  const double               aAngles[] = {0.0, 1.1, 2.3, 3.9, 5.0};
+  NCollection_Array2<gp_Pnt> aPoles(1, aNbSides, 1, 2);
+  NCollection_Array1<double> aUKnots(1, aNbSides + 1);
+  NCollection_Array1<int>    aUMults(1, aNbSides + 1);
+  aUMults.Init(1);
+  for (int anIndex = 0; anIndex < aNbSides; ++anIndex)
+  {
+    const gp_Pnt aPoint(aRadii[anIndex] * std::cos(aAngles[anIndex]),
+                        aRadii[anIndex] * std::sin(aAngles[anIndex]),
+                        0.0);
+    aPoles(anIndex + 1, 1) = aPoint;
+    aPoles(anIndex + 1, 2) = gp_Pnt(aPoint.X(), aPoint.Y(), aHeight);
+  }
+  for (int anIndex = 0; anIndex <= aNbSides; ++anIndex)
+  {
+    aUKnots(anIndex + 1) = anIndex;
+  }
+  NCollection_Array1<double> aVKnots(1, 2);
+  aVKnots(1) = 0.0;
+  aVKnots(2) = 1.0;
+  NCollection_Array1<int> aVMults(1, 2);
+  aVMults.Init(2);
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aPoles, aUKnots, aVKnots, aUMults, aVMults, 1, 1, true, false);
+
+  // Independent reference: side lengths, side midpoints and the section area.
+  double aPerimeter   = 0.0;
+  double aSectionArea = 0.0;
+  gp_XYZ aMoment;
+  for (int anIndex = 1; anIndex <= aNbSides; ++anIndex)
+  {
+    const gp_Pnt& aFirst  = aPoles(anIndex, 1);
+    const gp_Pnt& aSecond = aPoles(anIndex % aNbSides + 1, 1);
+    const double  aLength = aFirst.Distance(aSecond);
+    aPerimeter += aLength;
+    aSectionArea += 0.5 * (aFirst.X() * aSecond.Y() - aSecond.X() * aFirst.Y());
+    aMoment += aLength * 0.5 * (aFirst.XYZ() + aSecond.XYZ());
+  }
+  const gp_XYZ aCentre = aMoment / aPerimeter + gp_XYZ(0.0, 0.0, 0.5 * aHeight);
+
+  // A full period that is native, shifted by one period, and crossing the seam.
+  // Each span integrand is polynomial, so exact span bounds give round-off accuracy.
+  constexpr double anEps = 1.0e-6;
+  for (const double aStart : {0.0, 5.0, -5.0, 2.5, -1.5, 7.5})
+  {
+    SCOPED_TRACE(testing::Message() << "start " << aStart);
+    BRepBuilderAPI_MakeFace aBuilder(aSurface,
+                                     aStart,
+                                     aStart + aNbSides,
+                                     0.0,
+                                     1.0,
+                                     Precision::Confusion());
+    ASSERT_TRUE(aBuilder.IsDone());
+    const TopoDS_Face& aFace = aBuilder.Face();
+
+    GProp_GProps aProps;
+    EXPECT_LE(BRepGProp::SurfaceProperties(aFace, aProps, anEps), anEps);
+    EXPECT_NEAR(aProps.Mass(), aPerimeter * aHeight, 1.0e-10 * aPerimeter * aHeight);
+    EXPECT_NEAR(aProps.CentreOfMass().X(), aCentre.X(), 1.0e-10);
+    EXPECT_NEAR(aProps.CentreOfMass().Y(), aCentre.Y(), 1.0e-10);
+    EXPECT_NEAR(aProps.CentreOfMass().Z(), aCentre.Z(), 1.0e-10);
+
+    // The Gauss-Kronrod path splits at the same spans: the volume of the cone from the
+    // origin over the lateral surface is 2/3 of the prism volume.
+    GProp_GProps aVolume;
+    BRepGProp::VolumePropertiesGK(aFace, aVolume, anEps, false, true);
+    EXPECT_NEAR(std::abs(aVolume.Mass()),
+                2.0 / 3.0 * aSectionArea * aHeight,
+                1.0e-10 * aSectionArea * aHeight);
+  }
 }

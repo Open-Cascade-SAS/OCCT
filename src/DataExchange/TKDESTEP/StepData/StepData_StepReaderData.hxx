@@ -81,6 +81,13 @@ public:
   //! was C++ : return const
   Standard_EXPORT const char* CType(const int num) const;
 
+  //! Record type given by the STEP file parser to an untyped sub-list.
+  static constexpr char THE_SUB_LIST_TYPE[] = "/* (SUB) */";
+
+  //! Returns True if record <num> is an untyped sub-list such as (#1,#2);
+  //! False for a typed one such as LENGTH_MEASURE(1.) or for an entity.
+  Standard_EXPORT bool IsUntypedSubList(const int num) const;
+
   //! Returns record identifier (Positive number)
   //! If returned ident is not positive : Sub-List or Scope mark
   Standard_EXPORT int RecordIdent(const int num) const;

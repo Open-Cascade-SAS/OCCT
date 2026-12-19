@@ -247,6 +247,8 @@ public:
   //! data structure of this algorithm and constructs the resulting shape.
   //! Use the function IsDone to verify that the chamfered
   //! shape is built. Use the function Shape to retrieve the chamfered shape.
+  //! A contour with an edge, or ending at a vertex, used by more than two faces
+  //! (non-manifold) is not supported: IsDone returns false.
   //! Warning
   //! The construction of chamfers implements highly complex
   //! construction algorithms. Consequently, there may be

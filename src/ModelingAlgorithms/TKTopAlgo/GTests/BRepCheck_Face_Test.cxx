@@ -17,6 +17,7 @@
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepCheck_Face.hxx>
+#include <BRepCheck_Result.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_OffsetCurve.hxx>
 #include <Geom_Line.hxx>
@@ -196,4 +197,33 @@ TEST(BRepCheck_FaceTest, ClassifyWires_UnboundedWireFallbackIsOrientationIndepen
   const TopoDS_Face      aReversedFace  = TopoDS::Face(aFace.Reversed());
   EXPECT_EQ(aForwardStatus, BRepCheck_NoError);
   EXPECT_EQ(classifyWires(aReversedFace), aForwardStatus);
+}
+
+//=================================================================================================
+
+TEST(BRepCheck_FaceTest, Analyzer_FaceWithoutSurface_ReportsNoSurface)
+{
+  BRepBuilderAPI_MakeWire aWireMaker;
+  aWireMaker.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(0., 0., 0.), gp_Pnt(1., 0., 0.)).Edge());
+  aWireMaker.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(1., 0., 0.), gp_Pnt(0., 1., 0.)).Edge());
+  aWireMaker.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(0., 1., 0.), gp_Pnt(0., 0., 0.)).Edge());
+  ASSERT_TRUE(aWireMaker.IsDone());
+  TopoDS_Face  aFace;
+  BRep_Builder aBuilder;
+  aBuilder.MakeFace(aFace);
+  aBuilder.Add(aFace, aWireMaker.Wire());
+
+  const BRepCheck_Analyzer aChecker(aFace);
+
+  EXPECT_FALSE(aChecker.IsValid());
+  const TopoDS_Edge&                   anEdge  = aWireMaker.Edge();
+  const occ::handle<BRepCheck_Result>& aResult = aChecker.Result(anEdge);
+  ASSERT_FALSE(aResult.IsNull());
+  ASSERT_TRUE(aResult->IsStatusOnShape(aFace));
+  bool isNoSurface = false;
+  for (const BRepCheck_Status aStatus : aResult->StatusOnShape(aFace))
+  {
+    isNoSurface = isNoSurface || aStatus == BRepCheck_NoSurface;
+  }
+  EXPECT_TRUE(isNoSurface);
 }

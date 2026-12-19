@@ -33,4 +33,6 @@ set(OCCT_TKDESTEP_GTests_FILES
     STEPCAFControl_Dimension_Test.cxx
     StepAP214_ExternallyDefinedGeneralProperty_Test.cxx
     StepAP214_UnequalTolerance_Test.cxx
+  STEPCAFControl_Datum_Test.cxx
+  STEPCAFControl_Placeholder_Test.cxx
 )

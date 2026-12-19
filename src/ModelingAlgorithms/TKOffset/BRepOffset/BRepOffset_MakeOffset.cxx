@@ -51,6 +51,7 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <NCollection_Map.hxx>
 #include <NCollection_DataMap.hxx>
+#include <NCollection_OrderedDataMap.hxx>
 #include <BRepOffset_Inter2d.hxx>
 #include <BRepOffset_Inter3d.hxx>
 #include <BRepOffset_MakeOffset.hxx>
@@ -248,12 +249,13 @@ static void normalizeSteps(const double theWhole, NCollection_Array1<double>& th
 // static methods
 //=======================================================================
 static void GetEnlargedFaces(
-  const NCollection_List<TopoDS_Shape>&                                                theFaces,
-  const NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
-  const NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theMES,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& theFacesOrigins,
-  BRepAlgo_Image&                                                           theImage,
-  NCollection_List<TopoDS_Shape>&                                           theLSF);
+  const NCollection_List<TopoDS_Shape>& theFaces,
+  const NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>&
+                                                                                  theMapSF,
+  const NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& theMES,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&       theFacesOrigins,
+  BRepAlgo_Image&                                                                 theImage,
+  NCollection_List<TopoDS_Shape>&                                                 theLSF);
 
 static bool BuildShellsCompleteInter(const NCollection_List<TopoDS_Shape>& theLF,
                                      BRepAlgo_Image&                       theImage,
@@ -287,16 +289,16 @@ static bool TrimEdge(
   NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& theETrimEInf);
 
 static bool TrimEdges(
-  const TopoDS_Shape&                                                            theShape,
-  const double                                                                   theOffset,
-  const BRepOffset_Analyse&                                                      Analyse,
-  NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theMES,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theBuild,
-  occ::handle<BRepAlgo_AsDes>&                                                   theAsDes,
-  occ::handle<BRepAlgo_AsDes>&                                                   theAsDes2d,
-  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>&                 theNewEdges,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theETrimEInf,
+  const TopoDS_Shape&                                                                   theShape,
+  const double                                                                          theOffset,
+  const BRepOffset_Analyse&                                                             Analyse,
+  NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&             theMES,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&             theBuild,
+  occ::handle<BRepAlgo_AsDes>&                                                          theAsDes,
+  occ::handle<BRepAlgo_AsDes>&                                                          theAsDes2d,
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>&                        theNewEdges,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& theETrimEInf,
   NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>&
     theEdgesOrigins);
 
@@ -1215,8 +1217,8 @@ const TopoDS_Shape& BRepOffset_MakeOffset::Shape() const
 //=================================================================================================
 
 void BRepOffset_MakeOffset::MakeOffsetFaces(
-  NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
-  const Message_ProgressRange&                                                   theRange)
+  NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
+  const Message_ProgressRange&                                                          theRange)
 {
   double                                                                   aCurOffset;
   NCollection_List<TopoDS_Shape>                                           aLF;
@@ -1336,7 +1338,7 @@ void BRepOffset_MakeOffset::BuildOffsetByInter(const Message_ProgressRange& theR
   //--------------------------------------------------------
   // Construction of faces parallel to initial faces
   //--------------------------------------------------------
-  NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher> MapSF;
+  NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher> MapSF;
   MakeOffsetFaces(MapSF, aPSOuter.Next(aSteps(BuildOffsetByInter_MakeOffsetFaces)));
   if (!aPSOuter.More())
   {
@@ -1903,7 +1905,7 @@ void BRepOffset_MakeOffset::BuildOffsetByArc(const Message_ProgressRange& theRan
   //--------------------------------------------------------
   // Construction of faces parallel to initial faces
   //--------------------------------------------------------
-  NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher> MapSF;
+  NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher> MapSF;
   MakeOffsetFaces(MapSF, aPSOuter.Next());
   if (myError != BRepOffset_NoError)
   {
@@ -2084,7 +2086,8 @@ void BRepOffset_MakeOffset::BuildOffsetByArc(const Message_ProgressRange& theRan
   {
     RT = ChFiDS_Convex;
   }
-  NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>::Iterator It(MapSF);
+  NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>::Iterator It(
+    MapSF);
   Message_ProgressScope aPS3(aPSOuter.Next(), nullptr, MapSF.Length());
   for (; It.More(); It.Next(), aPS3.Next())
   {
@@ -2150,7 +2153,7 @@ void BRepOffset_MakeOffset::SelfInter(
 //=================================================================================================
 
 void BRepOffset_MakeOffset::ToContext(
-  NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF)
+  NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF)
 {
   NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> Created;
   NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> MEF;
@@ -4595,13 +4598,13 @@ void UpdateHistory(const NCollection_List<TopoDS_Shape>& theLF,
 //=================================================================================================
 
 void BRepOffset_MakeOffset::IntersectEdges(
-  const NCollection_List<TopoDS_Shape>&                                          theFaces,
-  NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theMES,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theBuild,
-  occ::handle<BRepAlgo_AsDes>&                                                   theAsDes,
-  occ::handle<BRepAlgo_AsDes>&                                                   theAsDes2d,
-  const Message_ProgressRange&                                                   theRange)
+  const NCollection_List<TopoDS_Shape>&                                                 theFaces,
+  NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&             theMES,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&             theBuild,
+  occ::handle<BRepAlgo_AsDes>&                                                          theAsDes,
+  occ::handle<BRepAlgo_AsDes>&                                                          theAsDes2d,
+  const Message_ProgressRange&                                                          theRange)
 {
   double aTolF;
   NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
@@ -4673,16 +4676,16 @@ void BRepOffset_MakeOffset::IntersectEdges(
 //=================================================================================================
 
 bool TrimEdges(
-  const TopoDS_Shape&                                                            theShape,
-  const double                                                                   theOffset,
-  const BRepOffset_Analyse&                                                      Analyse,
-  NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theMES,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theBuild,
-  occ::handle<BRepAlgo_AsDes>&                                                   theAsDes,
-  occ::handle<BRepAlgo_AsDes>&                                                   theAsDes2d,
-  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>&                 theNewEdges,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theETrimEInf,
+  const TopoDS_Shape&                                                                   theShape,
+  const double                                                                          theOffset,
+  const BRepOffset_Analyse&                                                             Analyse,
+  NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&             theMES,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&             theBuild,
+  occ::handle<BRepAlgo_AsDes>&                                                          theAsDes,
+  occ::handle<BRepAlgo_AsDes>&                                                          theAsDes2d,
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>&                        theNewEdges,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& theETrimEInf,
   NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>&
     theEdgesOrigins)
 {
@@ -4957,12 +4960,13 @@ bool TrimEdge(
 //=================================================================================================
 
 void GetEnlargedFaces(
-  const NCollection_List<TopoDS_Shape>&                                                theFaces,
-  const NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
-  const NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theMES,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& theFacesOrigins,
-  BRepAlgo_Image&                                                           theImage,
-  NCollection_List<TopoDS_Shape>&                                           theLSF)
+  const NCollection_List<TopoDS_Shape>& theFaces,
+  const NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>&
+                                                                                  theMapSF,
+  const NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& theMES,
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&       theFacesOrigins,
+  BRepAlgo_Image&                                                                 theImage,
+  NCollection_List<TopoDS_Shape>&                                                 theLSF)
 {
   for (NCollection_List<TopoDS_Shape>::Iterator it(theFaces); it.More(); it.Next())
   {

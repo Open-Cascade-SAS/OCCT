@@ -28,6 +28,10 @@
 #include <Standard_ErrorHandler.hxx>
 #include <TCollection_AsciiString.hxx>
 
+#if defined(__EMSCRIPTEN_PTHREADS__)
+  #include <emscripten/threading.h>
+#endif
+
 IMPLEMENT_STANDARD_RTTIEXT(OSD_ThreadPool, Standard_Transient)
 
 //=================================================================================================
@@ -337,12 +341,23 @@ OSD_ThreadPool::Launcher::Launcher(OSD_ThreadPool& thePool, int theMaxThreads)
   myThreads.Init(nullptr);
   if (aNbThreads > 1)
   {
+#if defined(__EMSCRIPTEN_PTHREADS__)
+    // The browser main thread cannot start a thread while it waits for it.
+    const bool isStartedOnly = emscripten_is_main_browser_thread() != 0;
+#else
+    const bool isStartedOnly = false;
+#endif
     for (NCollection_Array1<EnumeratedThread>::Iterator aThreadIter(thePool.myThreads);
          aThreadIter.More();
          aThreadIter.Next())
     {
       if (aThreadIter.ChangeValue().Lock())
       {
+        if (isStartedOnly && !aThreadIter.Value().myIsStarted)
+        {
+          aThreadIter.ChangeValue().Free();
+          continue;
+        }
         myThreads.SetValue(myNbThreads, &aThreadIter.ChangeValue());
         // make thread index to fit into myThreads range
         aThreadIter.ChangeValue().myThreadIndex = myNbThreads;

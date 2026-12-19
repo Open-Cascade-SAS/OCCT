@@ -30,7 +30,9 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <Geom_Plane.hxx>
+#include <NCollection_Array1.hxx>
 #include <NCollection_IncAllocator.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <NCollection_Shared.hxx>
 #include <NCollection_DynamicArray.hxx>
 #include <Poly_Triangulation.hxx>
@@ -46,6 +48,69 @@
 
 #include <cmath>
 #include <gtest/gtest.h>
+
+namespace
+{
+//! Result of triangulating closed frontier loops.
+struct FrontierLoopsMesh
+{
+  double PolygonArea   = 0.0;  //!< signed area enclosed by the loops
+  double MeshArea      = 0.0;  //!< sum of signed triangle areas
+  bool   IsFrontierMet = true; //!< every loop link has exactly one triangle
+  bool   IsOriented    = true; //!< every triangle has positive area
+};
+
+//==================================================================================================
+
+//! Triangulates the frontier loops: the outer loop counterclockwise, holes clockwise.
+FrontierLoopsMesh meshFrontierLoops(const NCollection_Array1<gp_XY>* const theLoops[],
+                                    const int                              theNbLoops)
+{
+  const occ::handle<BRepMesh_DataStructureOfDelaun> aMesh =
+    new BRepMesh_DataStructureOfDelaun(new NCollection_IncAllocator);
+  aMesh->Data()->SetTolerance(Precision::PConfusion());
+
+  FrontierLoopsMesh             aResult;
+  IMeshData::VectorOfInteger    aVertices;
+  NCollection_LinearVector<int> aLinks;
+  for (int aLoopIt = 0; aLoopIt < theNbLoops; ++aLoopIt)
+  {
+    const NCollection_Array1<gp_XY>& aLoop  = *theLoops[aLoopIt];
+    const int                        aFirst = aVertices.Length();
+    for (const gp_XY& aPoint : aLoop)
+    {
+      aVertices.Append(aMesh->AddNode(BRepMesh_Vertex(aPoint, 0, BRepMesh_Frontier)));
+    }
+    for (size_t aPntIt = 0; aPntIt < aLoop.Size(); ++aPntIt)
+    {
+      const size_t aNext = (aPntIt + 1) % aLoop.Size();
+      aLinks.Append(aMesh->AddLink(BRepMesh_Edge(aVertices(aFirst + static_cast<int>(aPntIt)),
+                                                 aVertices(aFirst + static_cast<int>(aNext)),
+                                                 BRepMesh_Frontier)));
+      aResult.PolygonArea += 0.5 * aLoop.At(aPntIt).Crossed(aLoop.At(aNext));
+    }
+  }
+
+  BRepMesh_Delaun aTriangulator(aMesh, aVertices, 4, 4);
+  for (const int aLink : aLinks)
+  {
+    aResult.IsFrontierMet =
+      aResult.IsFrontierMet && aMesh->ElementsConnectedTo(std::abs(aLink)).Extent() == 1;
+  }
+  for (const int aTriangle : aMesh->ElementsOfDomain())
+  {
+    int aNodes[3];
+    aMesh->ElementNodes(aMesh->GetElement(aTriangle), aNodes);
+    const gp_XY& aP0    = aMesh->GetNode(aNodes[0]).Coord();
+    const gp_XY& aP1    = aMesh->GetNode(aNodes[1]).Coord();
+    const gp_XY& aP2    = aMesh->GetNode(aNodes[2]).Coord();
+    const double anArea = 0.5 * (aP1 - aP0).Crossed(aP2 - aP0);
+    aResult.IsOriented  = aResult.IsOriented && anArea > 0.0;
+    aResult.MeshArea += anArea;
+  }
+  return aResult;
+}
+} // namespace
 
 TEST(BRepMesh_DelaunTest, CircleSearchIgnoresDeletedVertices)
 {
@@ -674,4 +739,57 @@ TEST(BRepMesh_DelaunTest, AdjacentCollinearFrontiersKeepTheirVertices)
       }
     }
   }
+}
+
+TEST(BRepMesh_DelaunTest, FrontierRecovery_ChordOutsidePolygon_KeepsItsTriangles)
+{
+  // Spiky non-convex contour. Recovering a frontier link visits a polygon whose two
+  // vertices are joined by a free link lying outside that polygon. The triangles of
+  // that link are in the domain and must survive the polygon cleanup.
+  const gp_XY                            aPoints[] = {gp_XY(1.028485, 1.293897),
+                                                      gp_XY(0.374472, 0.520118),
+                                                      gp_XY(0.962146, 1.494279),
+                                                      gp_XY(1.028041, 1.703748),
+                                                      gp_XY(0.506263, 0.939055),
+                                                      gp_XY(1.222493, 2.650299),
+                                                      gp_XY(0.715820, 1.599436),
+                                                      gp_XY(0.209147, 0.548572),
+                                                      gp_XY(0.466166, 1.426817),
+                                                      gp_XY(-0.993757, -2.193429)};
+  const NCollection_Array1<gp_XY>        anOuter(aPoints[0], 1, 10);
+  const NCollection_Array1<gp_XY>* const aLoops[] = {&anOuter};
+
+  const FrontierLoopsMesh aMesh = meshFrontierLoops(aLoops, 1);
+
+  EXPECT_TRUE(aMesh.IsFrontierMet);
+  EXPECT_TRUE(aMesh.IsOriented);
+  // Triangle areas sum to the polygon area up to rounding.
+  EXPECT_NEAR(aMesh.MeshArea, aMesh.PolygonArea, 1.0e-12 * aMesh.PolygonArea);
+}
+
+TEST(BRepMesh_DelaunTest, HoleWithFreeChords_RemovesTrianglesInsideHole)
+{
+  // Some triangles inside the hole touch no hole link after frontier adjustment:
+  // all their links are free chords between hole vertices.
+  const gp_XY                            anOuterPoints[] = {gp_XY(2.728856, 0.177175),
+                                                            gp_XY(-1.888499, 2.123822),
+                                                            gp_XY(-2.507124, -1.512178)};
+  const gp_XY                            aHolePoints[]   = {gp_XY(0.203146, 0.043920),
+                                                            gp_XY(0.594523, -0.103858),
+                                                            gp_XY(0.155289, -0.025948),
+                                                            gp_XY(0.489240, -0.438470),
+                                                            gp_XY(0.142903, -0.171007),
+                                                            gp_XY(0.150444, -0.496354),
+                                                            gp_XY(-0.080576, 0.120653),
+                                                            gp_XY(0.224956, 0.099026)};
+  const NCollection_Array1<gp_XY>        anOuter(anOuterPoints[0], 1, 3);
+  const NCollection_Array1<gp_XY>        aHole(aHolePoints[0], 1, 8);
+  const NCollection_Array1<gp_XY>* const aLoops[] = {&anOuter, &aHole};
+
+  const FrontierLoopsMesh aMesh = meshFrontierLoops(aLoops, 2);
+
+  EXPECT_TRUE(aMesh.IsFrontierMet);
+  EXPECT_TRUE(aMesh.IsOriented);
+  // Triangle areas sum to the polygon area up to rounding.
+  EXPECT_NEAR(aMesh.MeshArea, aMesh.PolygonArea, 1.0e-12 * aMesh.PolygonArea);
 }

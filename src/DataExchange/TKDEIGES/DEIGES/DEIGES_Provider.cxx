@@ -110,18 +110,37 @@ void configureIGESControlReader(IGESControl_Reader&                          the
   theReader.SetShapeFixParameters(theNode->ShapeFixParameters);
 }
 
-//! Configures IGES units in a global section.
+//! Applies configured header names and units to a global section.
+//! Empty header names keep the values already stored in the section.
 //! @param[in,out] theGlobalSection global section to configure
 //! @param[in] theNode IGES configuration node
 //! @param[in] theDocument source document for unit information
 //! @param[in] thePath output path or stream key used in diagnostics
 //! @param[in] theUseDocumentUnits whether document units should take precedence
-void setupIGESUnits(IGESData_GlobalSection&                      theGlobalSection,
-                    const occ::handle<DEIGES_ConfigurationNode>& theNode,
-                    const occ::handle<TDocStd_Document>&         theDocument,
-                    const TCollection_AsciiString&               thePath,
-                    bool                                         theUseDocumentUnits)
+void configureIGESGlobalSection(IGESData_GlobalSection&                      theGlobalSection,
+                                const occ::handle<DEIGES_ConfigurationNode>& theNode,
+                                const occ::handle<TDocStd_Document>&         theDocument,
+                                const TCollection_AsciiString&               thePath,
+                                bool                                         theUseDocumentUnits)
 {
+  const DEIGES_Parameters& aParams = theNode->InternalParameters;
+  if (!aParams.WriteHeaderAuthor.IsEmpty())
+  {
+    theGlobalSection.SetAuthorName(new TCollection_HAsciiString(aParams.WriteHeaderAuthor));
+  }
+  if (!aParams.WriteHeaderCompany.IsEmpty())
+  {
+    theGlobalSection.SetCompanyName(new TCollection_HAsciiString(aParams.WriteHeaderCompany));
+  }
+  if (!aParams.WriteHeaderProduct.IsEmpty())
+  {
+    theGlobalSection.SetSendName(new TCollection_HAsciiString(aParams.WriteHeaderProduct));
+  }
+  if (!aParams.WriteHeaderReciever.IsEmpty())
+  {
+    theGlobalSection.SetReceiveName(new TCollection_HAsciiString(aParams.WriteHeaderReciever));
+  }
+
   const int aUnitFlag = IGESData_BasicEditor::GetFlagByValue(theNode->GlobalParameters.LengthUnit);
 
   if (theUseDocumentUnits && !theDocument.IsNull())
@@ -164,7 +183,7 @@ void configureIGESCAFWriter(IGESCAFControl_Writer&                       theWrit
                             const TCollection_AsciiString&               thePath)
 {
   IGESData_GlobalSection aGlobalSection = theWriter.Model()->GlobalSection();
-  setupIGESUnits(aGlobalSection, theNode, theDocument, thePath, true);
+  configureIGESGlobalSection(aGlobalSection, theNode, theDocument, thePath, true);
 
   theWriter.Model()->SetGlobalSection(aGlobalSection);
   theWriter.SetColorMode(theNode->InternalParameters.WriteColor);
@@ -181,7 +200,7 @@ void configureIGESControlWriter(IGESControl_Writer&                          the
 {
   IGESData_GlobalSection              aGlobalSection = theWriter.Model()->GlobalSection();
   const occ::handle<TDocStd_Document> aNullDocument;
-  setupIGESUnits(aGlobalSection, theNode, aNullDocument, "", false);
+  configureIGESGlobalSection(aGlobalSection, theNode, aNullDocument, "", false);
 
   theWriter.Model()->SetGlobalSection(aGlobalSection);
   theWriter.SetShapeFixParameters(theNode->ShapeFixParameters);
@@ -277,37 +296,7 @@ void DEIGES_Provider::initStatic(const occ::handle<DE_ConfigurationNode>& theNod
     occ::down_cast<DEIGES_ConfigurationNode>(theNode);
   IGESData::Init();
 
-  myOldValues.ReadBSplineContinuity = static_cast<DEIGES_Parameters::ReadMode_BSplineContinuity>(
-    Interface_Static::IVal("read.iges.bspline.continuity"));
-  myOldValues.ReadPrecisionMode = static_cast<DEIGES_Parameters::ReadMode_Precision>(
-    Interface_Static::IVal("read.precision.mode"));
-  myOldValues.ReadPrecisionVal     = Interface_Static::RVal("read.precision.val");
-  myOldValues.ReadMaxPrecisionMode = static_cast<DEIGES_Parameters::ReadMode_MaxPrecision>(
-    Interface_Static::IVal("read.maxprecision.mode"));
-  myOldValues.ReadMaxPrecisionVal  = Interface_Static::RVal("read.maxprecision.val");
-  myOldValues.ReadSameParamMode    = Interface_Static::IVal("read.stdsameparameter.mode") == 1;
-  myOldValues.ReadSurfaceCurveMode = static_cast<DEIGES_Parameters::ReadMode_SurfaceCurve>(
-    Interface_Static::IVal("read.surfacecurve.mode"));
-  myOldValues.EncodeRegAngle = Interface_Static::RVal("read.encoderegularity.angle") * 180.0 / M_PI;
-
-  myOldValues.ReadApproxd1       = Interface_Static::IVal("read.iges.bspline.approxd1.mode") == 1;
-  myOldValues.ReadFaultyEntities = Interface_Static::IVal("read.iges.faulty.entities") == 1;
-  myOldValues.ReadOnlyVisible    = Interface_Static::IVal("read.iges.onlyvisible") == 1;
-
-  myOldValues.WriteBRepMode =
-    static_cast<DEIGES_Parameters::WriteMode_BRep>(Interface_Static::IVal("write.iges.brep.mode"));
-  myOldValues.WriteConvertSurfaceMode = static_cast<DEIGES_Parameters::WriteMode_ConvertSurface>(
-    Interface_Static::IVal("write.convertsurface.mode"));
-  myOldValues.WriteHeaderAuthor   = Interface_Static::CVal("write.iges.header.author");
-  myOldValues.WriteHeaderCompany  = Interface_Static::CVal("write.iges.header.company");
-  myOldValues.WriteHeaderProduct  = Interface_Static::CVal("write.iges.header.product");
-  myOldValues.WriteHeaderReciever = Interface_Static::CVal("write.iges.header.receiver");
-  myOldValues.WritePrecisionMode  = static_cast<DEIGES_Parameters::WriteMode_PrecisionMode>(
-    Interface_Static::IVal("write.precision.mode"));
-  myOldValues.WritePrecisionVal = Interface_Static::RVal("write.precision.val");
-  myOldValues.WritePlaneMode    = static_cast<DEIGES_Parameters::WriteMode_PlaneMode>(
-    Interface_Static::IVal("write.iges.plane.mode"));
-  myOldValues.WriteOffsetMode = Interface_Static::IVal("write.iges.offset.mode") == 1;
+  myOldValues.InitFromStatic();
 
   myOldLengthUnit = Interface_Static::IVal("xstep.cascade.unit");
 

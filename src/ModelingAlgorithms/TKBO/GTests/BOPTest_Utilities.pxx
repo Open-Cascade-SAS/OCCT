@@ -463,21 +463,39 @@ public:
             double aAngleDeg = op.params[1];
             double aAngleRad = aAngleDeg * M_PI / 180.0;
 
-            // Handle full circle case (360 degrees)
+            // A full circle returns to the current point. Signed radius selects the center side.
             if (std::abs(aAngleDeg) >= 360.0)
             {
-              // Create a full circle centered at current point (0,0 if not set)
-              gp_Pnt2d aCenter2D = aFirstSet ? aCurrentPt : gp_Pnt2d(0, 0);
-              gp_Pnt   aCenter3D = ElSLib::Value(aCenter2D.X(), aCenter2D.Y(), aWorkingPlane);
+              if (!aFirstSet)
+              {
+                aCurrentPt.SetCoord(0.0, 0.0);
+                aFirstPt  = aCurrentPt;
+                aFirstSet = true;
+              }
 
-              // Create full circle
-              gp_Circ aCirc(gp_Ax2(aCenter3D, aWorkingPlane.Axis().Direction()), aRadius);
+              // As in Draw: a negative radius puts the center on the right side and
+              // reverses the sense; a negative angle reverses the sense again.
+              gp_Vec2d aDir  = aCurrentDir;
+              bool     isCCW = aAngleDeg > 0.0;
+              if (op.params[0] < 0.0)
+              {
+                aDir.Reverse();
+                isCCW = !isCCW;
+              }
+              const gp_Pnt2d aCenter2D =
+                aCurrentPt.Translated(gp_Vec2d(-aDir.Y(), aDir.X()) * aRadius);
+              const gp_Pnt aCenter3D = ElSLib::Value(aCenter2D.X(), aCenter2D.Y(), aWorkingPlane);
+              const gp_Pnt aStart3D  = ElSLib::Value(aCurrentPt.X(), aCurrentPt.Y(), aWorkingPlane);
+
+              gp_Dir aAxisDir = aWorkingPlane.Axis().Direction();
+              if (!isCCW)
+              {
+                aAxisDir.Reverse();
+              }
+              gp_Circ aCirc(gp_Ax2(aCenter3D, aAxisDir, gp_Dir(gp_Vec(aCenter3D, aStart3D))),
+                            aRadius);
               aMakeWire.Add(BRepBuilderAPI_MakeEdge(aCirc));
-
-              // Set current point to a point on the circle
-              aCurrentPt  = gp_Pnt2d(aCenter2D.X() + aRadius, aCenter2D.Y());
-              aCurrentDir = gp_Vec2d(0, 1); // Tangent direction
-              aFirstSet   = true;
+              aCurrentDir = isCCW ? aDir : aDir.Reversed();
             }
             else
             {

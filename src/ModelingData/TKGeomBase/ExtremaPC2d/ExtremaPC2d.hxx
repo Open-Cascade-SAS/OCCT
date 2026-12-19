@@ -141,6 +141,7 @@ struct Result
   //! For infinite solutions, stores the constant squared distance.
   //! Only meaningful when Status == Status::InfiniteSolutions.
   double InfiniteSquareDistance = 0.0;
+  double ParameterTolerance     = THE_PARAM_TOLERANCE; //!< Root and endpoint coincidence tolerance.
 
   //! Default constructor.
   Result() = default;
@@ -256,6 +257,7 @@ struct Result
     Status = Status::NotDone;
     Extrema.Clear();
     InfiniteSquareDistance = 0.0;
+    ParameterTolerance     = THE_PARAM_TOLERANCE;
   }
 };
 
@@ -304,7 +306,8 @@ inline void AddEndpointExtrema(Result&               theResult,
     for (size_t anIndex = 0; anIndex < theResult.Extrema.Size(); ++anIndex)
     {
       // Check parameter proximity
-      if (std::abs(theResult.Extrema.Value(anIndex).Parameter - theU) < THE_PARAM_TOLERANCE)
+      if (std::abs(theResult.Extrema.Value(anIndex).Parameter - theU)
+          < theResult.ParameterTolerance)
       {
         return true;
       }
@@ -340,11 +343,17 @@ inline void AddEndpointExtrema(Result&               theResult,
       return;
     }
 
-    const double aStep =
+    double aStep =
       hasFiniteSpan
                 ? std::min((theUMax - theUMin) * 0.5,
                    std::max((theUMax - theUMin) * THE_NEIGHBOR_STEP_RATIO, Precision::PConfusion()))
                 : Precision::PConfusion();
+    // The squared distance is monotonic between the endpoint and the nearest root,
+    // so the neighbor must not pass that root.
+    for (const ExtremumResult& anExt : theResult.Extrema)
+    {
+      aStep = std::min(aStep, 0.5 * std::abs(anExt.Parameter - theParameter));
+    }
     const gp_Pnt2d aPoint    = theEval.Value(theParameter);
     const gp_Pnt2d aNeighbor = theEval.Value(theParameter + (theIsLower ? aStep : -aStep));
     const double   aSquareDistance   = theP.SquareDistance(aPoint);

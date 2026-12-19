@@ -130,8 +130,6 @@ bool RWMesh_CafReader::perform(std::istream&                  theStream,
     {
       return false;
     }
-
-    myExtraStatus |= RWMesh_CafReaderStatusEx_Partial;
   }
 
   TopLoc_Location aDummyLoc;
@@ -151,9 +149,13 @@ bool RWMesh_CafReader::perform(std::istream&                  theStream,
       }
     }
   }
-  if (!isDone && aNbElems < 100)
+  if (!isDone)
   {
-    return false;
+    if (aNbElems < 100)
+    {
+      return false;
+    }
+    myExtraStatus |= RWMesh_CafReaderStatusEx_Partial;
   }
 
   fillDocument();

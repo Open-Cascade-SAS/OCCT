@@ -30,7 +30,9 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_LinearVector.hxx>
 #include <NCollection_LocalArray.hxx>
+#include <Precision.hxx>
 #include <Standard_Failure.hxx>
+#include <Standard_NotImplemented.hxx>
 #include <Standard_ErrorHandler.hxx>
 
 #include <algorithm>
@@ -70,6 +72,8 @@ public:
   ExtremaPC2d::Result& Result() const { return myResult; }
 
   //! Performs extrema computation using the cached parameter partition.
+  //! Curve resolution limits the root tolerance. Every partition cell is solved; a cell
+  //! without a representable interior parameter reports NumericalError.
   [[nodiscard]] const ExtremaPC2d::Result& Perform(const Adaptor2d_Curve2d&     theCurve,
                                                    const gp_Pnt2d&              theP,
                                                    const ExtremaPC2d::Domain1D& theDomain,
@@ -108,19 +112,37 @@ public:
     buildPartition(theCurve, theDomain, myContinuityBounds, myPartition);
 
     MathRoot::MultipleConfig aConfig;
-    aConfig.NbSamples     = 2;
-    aConfig.XTolerance    = ExtremaPC2d::THE_PARAM_TOLERANCE;
-    aConfig.FTolerance    = theTol;
-    aConfig.NullTolerance = theTol;
+    aConfig.NbSamples  = 2;
+    aConfig.XTolerance = ExtremaPC2d::THE_PARAM_TOLERANCE;
+
+    // A fast curve can have distinct extrema within PConfusion even in a wide cell.
+    double aResolution = 0.0;
+    try
+    {
+      aResolution = theCurve.Resolution(theTol);
+    }
+    catch (const Standard_NotImplemented&)
+    {
+      // Adaptors without resolution keep the default parameter tolerance.
+    }
+    if (ExtremaPC2d::IsValidTolerance(aResolution))
+    {
+      aConfig.XTolerance = std::min(aConfig.XTolerance, aResolution);
+    }
+    myResult.ParameterTolerance = aConfig.XTolerance;
+    aConfig.FTolerance          = theTol;
+    aConfig.NullTolerance       = theTol;
 
     myRoots.Clear();
     for (size_t anInterval = 0; anInterval + 1 < myPartition.Size(); ++anInterval)
     {
       const double aLower  = myPartition.Value(anInterval);
       const double anUpper = myPartition.Value(anInterval + 1);
-      if (anUpper - aLower <= ExtremaPC2d::THE_PARAM_TOLERANCE)
+      const double aMiddle = aLower + (anUpper - aLower) * 0.5;
+      if (!(aLower < aMiddle && aMiddle < anUpper))
       {
-        continue;
+        myResult.Status = ExtremaPC2d::Status::NumericalError;
+        return myResult;
       }
       occ::handle<Adaptor2d_Curve2d> aLocalCurve;
       try
@@ -175,7 +197,9 @@ public:
       }
       for (size_t aRootIndex = 0; aRootIndex < anIntervalRoots.NbRoots(); ++aRootIndex)
       {
-        appendRoot(myRoots, RootCandidate{anIntervalRoots[aRootIndex], aLower, anUpper});
+        appendRoot(myRoots,
+                   RootCandidate{anIntervalRoots[aRootIndex], aLower, anUpper},
+                   aConfig.XTolerance);
       }
     }
     ExtremaPC2d_DistanceFunction aFunction(theCurve, theP);
@@ -189,6 +213,7 @@ public:
                     aFunction,
                     myContinuityBounds,
                     myRoots,
+                    aConfig.XTolerance,
                     theTol,
                     theMode);
       classifyJunctions(theCurve,
@@ -199,6 +224,7 @@ public:
                         myPartition,
                         myRoots,
                         isClosed,
+                        aConfig.XTolerance,
                         theTol,
                         theMode);
     }
@@ -247,7 +273,7 @@ public:
       {
         const double aLower  = theDomain.Clamp(anIntervals.At(anInterval));
         const double anUpper = theDomain.Clamp(anIntervals.At(anInterval + 1));
-        if (anUpper - aLower <= ExtremaPC2d::THE_PARAM_TOLERANCE)
+        if (!(aLower < anUpper))
         {
           continue;
         }
@@ -529,12 +555,7 @@ private:
         anUpper = aMiddle;
       }
     }
-    if ((aLower < theParameters.Size()
-         && std::abs(theParameters.Value(aLower) - theParameter)
-              <= ExtremaPC2d::THE_PARAM_TOLERANCE)
-        || (aLower > 0
-            && std::abs(theParameters.Value(aLower - 1) - theParameter)
-                 <= ExtremaPC2d::THE_PARAM_TOLERANCE))
+    if (aLower < theParameters.Size() && theParameters.Value(aLower) == theParameter)
     {
       return;
     }
@@ -574,8 +595,7 @@ private:
       {
         const double aParameter = theDomain.Clamp(anIntervals.At(anIndex));
         insertParameter(thePartition, aParameter);
-        if (aParameter > theDomain.Min + ExtremaPC2d::THE_PARAM_TOLERANCE
-            && aParameter < theDomain.Max - ExtremaPC2d::THE_PARAM_TOLERANCE)
+        if (theDomain.Min < aParameter && aParameter < theDomain.Max)
         {
           insertParameter(theContinuityBounds, aParameter);
         }
@@ -589,12 +609,13 @@ private:
 
   //! Appends a sorted root, merging the cells of an equivalent boundary root.
   static void appendRoot(NCollection_LinearVector<RootCandidate>& theRoots,
-                         const RootCandidate&                     theRoot)
+                         const RootCandidate&                     theRoot,
+                         double                                   theParamTol)
   {
     if (!theRoots.IsEmpty())
     {
       RootCandidate& aLast = theRoots.ChangeValue(theRoots.Size() - 1);
-      if (std::abs(aLast.Parameter - theRoot.Parameter) <= ExtremaPC2d::THE_PARAM_TOLERANCE)
+      if (std::abs(aLast.Parameter - theRoot.Parameter) <= theParamTol)
       {
         aLast.LeftBound  = std::min(aLast.LeftBound, theRoot.LeftBound);
         aLast.RightBound = std::max(aLast.RightBound, theRoot.RightBound);
@@ -612,7 +633,7 @@ private:
     for (size_t anIndex = 0; anIndex < theRoots.Size(); ++anIndex)
     {
       RootCandidate& anExisting = theRoots.ChangeValue(anIndex);
-      if (std::abs(anExisting.Parameter - theRoot.Parameter) <= ExtremaPC2d::THE_PARAM_TOLERANCE)
+      if (std::abs(anExisting.Parameter - theRoot.Parameter) <= theParamTol)
       {
         anExisting.LeftBound  = std::min(anExisting.LeftBound, theRoot.LeftBound);
         anExisting.RightBound = std::max(anExisting.RightBound, theRoot.RightBound);
@@ -647,6 +668,7 @@ private:
                    double                   theParameter,
                    int                      theLeftSign,
                    int                      theRightSign,
+                   double                   theParamTol,
                    ExtremaPC2d::SearchMode  theMode) const
   {
     const bool isMinimum = theLeftSign < 0 && theRightSign > 0;
@@ -659,8 +681,7 @@ private:
 
     for (size_t anIndex = 0; anIndex < myResult.Extrema.Size(); ++anIndex)
     {
-      if (std::abs(myResult.Extrema.Value(anIndex).Parameter - theParameter)
-          <= ExtremaPC2d::THE_PARAM_TOLERANCE)
+      if (std::abs(myResult.Extrema.Value(anIndex).Parameter - theParameter) <= theParamTol)
       {
         return;
       }
@@ -683,6 +704,7 @@ private:
                      ExtremaPC2d_DistanceFunction&                  theFunction,
                      const NCollection_LinearVector<double>&        theContinuityBounds,
                      const NCollection_LinearVector<RootCandidate>& theRoots,
+                     double                                         theParamTol,
                      double                                         theTol,
                      ExtremaPC2d::SearchMode                        theMode) const
   {
@@ -692,8 +714,7 @@ private:
       bool                 isJunction = false;
       for (size_t aJunctionIndex = 0; aJunctionIndex < theContinuityBounds.Size(); ++aJunctionIndex)
       {
-        if (std::abs(aRoot.Parameter - theContinuityBounds.Value(aJunctionIndex))
-            <= ExtremaPC2d::THE_PARAM_TOLERANCE)
+        if (std::abs(aRoot.Parameter - theContinuityBounds.Value(aJunctionIndex)) <= theParamTol)
         {
           isJunction = true;
           break;
@@ -704,8 +725,8 @@ private:
         continue;
       }
 
-      const bool isAtFirst = aRoot.Parameter <= theDomain.Min + ExtremaPC2d::THE_PARAM_TOLERANCE;
-      const bool isAtLast  = aRoot.Parameter >= theDomain.Max - ExtremaPC2d::THE_PARAM_TOLERANCE;
+      const bool isAtFirst = aRoot.Parameter <= theDomain.Min + theParamTol;
+      const bool isAtLast  = aRoot.Parameter >= theDomain.Max - theParamTol;
       if (isAtFirst || isAtLast)
       {
         continue;
@@ -727,7 +748,7 @@ private:
         stationaritySign(theFunction, (aLeftBound + aRoot.Parameter) * 0.5, theTol);
       const int aRightSign =
         stationaritySign(theFunction, (aRoot.Parameter + aRightBound) * 0.5, theTol);
-      addExtremum(theCurve, theP, aRoot.Parameter, aLeftSign, aRightSign, theMode);
+      addExtremum(theCurve, theP, aRoot.Parameter, aLeftSign, aRightSign, theParamTol, theMode);
     }
   }
 
@@ -740,6 +761,7 @@ private:
                          const NCollection_LinearVector<double>&        thePartition,
                          const NCollection_LinearVector<RootCandidate>& theRoots,
                          bool                                           theIsClosed,
+                         double                                         theParamTol,
                          double                                         theTol,
                          ExtremaPC2d::SearchMode                        theMode) const
   {
@@ -754,7 +776,7 @@ private:
         {
           aLeftBound  = thePartition.Value(aParamIndex - 1);
           aRightBound = thePartition.Value(aParamIndex);
-          if (std::abs(aRightBound - aJunction) <= ExtremaPC2d::THE_PARAM_TOLERANCE
+          if (std::abs(aRightBound - aJunction) <= theParamTol
               && aParamIndex + 1 < thePartition.Size())
           {
             aRightBound = thePartition.Value(aParamIndex + 1);
@@ -765,13 +787,11 @@ private:
       for (size_t aRootIndex = 0; aRootIndex < theRoots.Size(); ++aRootIndex)
       {
         const double aRoot = theRoots.Value(aRootIndex).Parameter;
-        if (aRoot > aLeftBound + ExtremaPC2d::THE_PARAM_TOLERANCE
-            && aRoot < aJunction - ExtremaPC2d::THE_PARAM_TOLERANCE)
+        if (aRoot > aLeftBound + theParamTol && aRoot < aJunction - theParamTol)
         {
           aLeftBound = aRoot;
         }
-        else if (aRoot > aJunction + ExtremaPC2d::THE_PARAM_TOLERANCE
-                 && aRoot < aRightBound - ExtremaPC2d::THE_PARAM_TOLERANCE)
+        else if (aRoot > aJunction + theParamTol && aRoot < aRightBound - theParamTol)
         {
           aRightBound = aRoot;
           break;
@@ -780,7 +800,7 @@ private:
 
       const int aLeftSign  = stationaritySign(theFunction, (aLeftBound + aJunction) * 0.5, theTol);
       const int aRightSign = stationaritySign(theFunction, (aJunction + aRightBound) * 0.5, theTol);
-      addExtremum(theCurve, theP, aJunction, aLeftSign, aRightSign, theMode);
+      addExtremum(theCurve, theP, aJunction, aLeftSign, aRightSign, theParamTol, theMode);
     }
 
     if (theIsClosed)
@@ -790,13 +810,11 @@ private:
       for (size_t aRootIndex = 0; aRootIndex < theRoots.Size(); ++aRootIndex)
       {
         const double aRoot = theRoots.Value(aRootIndex).Parameter;
-        if (aRoot > aLeftBound + ExtremaPC2d::THE_PARAM_TOLERANCE
-            && aRoot < theDomain.Max - ExtremaPC2d::THE_PARAM_TOLERANCE)
+        if (aRoot > aLeftBound + theParamTol && aRoot < theDomain.Max - theParamTol)
         {
           aLeftBound = aRoot;
         }
-        if (aRoot > theDomain.Min + ExtremaPC2d::THE_PARAM_TOLERANCE
-            && aRoot < aRightBound - ExtremaPC2d::THE_PARAM_TOLERANCE)
+        if (aRoot > theDomain.Min + theParamTol && aRoot < aRightBound - theParamTol)
         {
           aRightBound = aRoot;
         }
@@ -805,7 +823,7 @@ private:
         stationaritySign(theFunction, (aLeftBound + theDomain.Max) * 0.5, theTol);
       const int aRightSign =
         stationaritySign(theFunction, (theDomain.Min + aRightBound) * 0.5, theTol);
-      addExtremum(theCurve, theP, theDomain.Min, aLeftSign, aRightSign, theMode);
+      addExtremum(theCurve, theP, theDomain.Min, aLeftSign, aRightSign, theParamTol, theMode);
     }
   }
 

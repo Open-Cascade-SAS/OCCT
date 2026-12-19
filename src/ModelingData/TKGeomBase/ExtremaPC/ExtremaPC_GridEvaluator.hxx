@@ -121,6 +121,7 @@ public:
     myPartition.Clear();
     buildPartition(theCurve, theDomain, myContinuityBounds, myPartition);
 
+    myResult.ParameterTolerance = myParameterTolerance;
     MathRoot::MultipleConfig aConfig;
     aConfig.NbSamples     = 2;
     aConfig.XTolerance    = myParameterTolerance;

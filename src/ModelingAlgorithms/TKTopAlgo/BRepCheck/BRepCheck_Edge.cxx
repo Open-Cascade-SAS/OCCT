@@ -348,10 +348,15 @@ void BRepCheck_Edge::InContext(const TopoDS_Shape& S)
         const TopLoc_Location&           Floc  = S.Location();
         const TopLoc_Location&           TFloc = TF->Location();
         const occ::handle<Geom_Surface>& Su    = TF->Surface();
-        TopLoc_Location                  L     = (Floc * TFloc).Predivided(myShape.Location());
-        TopLoc_Location                  LE    = myShape.Location() * myCref->Location();
-        const gp_Trsf&                   Etrsf = LE.Transformation();
-        bool                             pcurvefound = false;
+        if (Su.IsNull())
+        {
+          BRepCheck::Add(lst, BRepCheck_NoSurface);
+          return;
+        }
+        TopLoc_Location L           = (Floc * TFloc).Predivided(myShape.Location());
+        TopLoc_Location LE          = myShape.Location() * myCref->Location();
+        const gp_Trsf&  Etrsf       = LE.Transformation();
+        bool            pcurvefound = false;
 
         NCollection_List<occ::handle<BRep_CurveRepresentation>>::Iterator itcr(TE->Curves());
         constexpr double eps           = Precision::PConfusion();

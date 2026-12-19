@@ -23,6 +23,8 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <STEPCAFControl_Reader.hxx>
+#include <NCollection_FlatMap.hxx>
+#include <Interface_Graph.hxx>
 
 #include <DE_ValidationUtils.hxx>
 #include <BRep_Builder.hxx>
@@ -155,6 +157,7 @@
 #include <StepShape_EdgeLoop.hxx>
 #include <StepShape_GeometricCurveSet.hxx>
 #include <StepShape_GeometricSet.hxx>
+#include <StepShape_GeometricSetSelect.hxx>
 #include <StepShape_Face.hxx>
 #include <StepShape_FaceBound.hxx>
 #include <StepShape_OrientedEdge.hxx>
@@ -173,6 +176,8 @@
 #include <StepShape_ValueFormatTypeQualifier.hxx>
 #include <StepShape_Vertex.hxx>
 #include <StepToGeom.hxx>
+#include <StepVisual_AnnotationOccurrence.hxx>
+#include <StepVisual_AnnotationPlaceholderOccurrence.hxx>
 #include <StepVisual_AnnotationPlane.hxx>
 #include <StepVisual_CameraModelD3MultiClipping.hxx>
 #include <StepVisual_CameraModelD3MultiClippingIntersection.hxx>
@@ -234,8 +239,10 @@
 #include <XSControl_TransferReader.hxx>
 #include <XSControl_WorkSession.hxx>
 #include <StepAP242_DraughtingModelItemAssociation.hxx>
+#include <StepAP242_DraughtingModelItemAssociationWithPlaceholder.hxx>
 #include <StepAP242_GeometricItemSpecificUsage.hxx>
 #include <StepAP242_IdAttribute.hxx>
+#include <StepAP242_ItemIdentifiedRepresentationUsage.hxx>
 #include <StepGeom_CartesianPoint.hxx>
 #include <STEPCAFControl_GDTProperty.hxx>
 #include <StepVisual_TessellatedAnnotationOccurrence.hxx>
@@ -2648,7 +2655,8 @@ bool readPMIPresentation(const occ::handle<Standard_Transient>&       thePresent
                          Bnd_Box&                                     theBox,
                          const StepData_Factors&                      theLocalFactors)
 {
-  if (thePresentEntity.IsNull())
+  if (thePresentEntity.IsNull()
+      || thePresentEntity->IsKind(STANDARD_TYPE(StepVisual_AnnotationPlaceholderOccurrence)))
   {
     return false;
   }
@@ -2677,7 +2685,11 @@ bool readPMIPresentation(const occ::handle<Standard_Transient>&       thePresent
       anAO = occ::down_cast<StepVisual_AnnotationOccurrence>(aDCallout->ContentsValue(i).Value());
       if (!anAO.IsNull())
       {
-        anAnnotations.Append(anAO);
+        // A placeholder locates the text; its geometric set is not presentation geometry.
+        if (!anAO->IsKind(STANDARD_TYPE(StepVisual_AnnotationPlaceholderOccurrence)))
+        {
+          anAnnotations.Append(anAO);
+        }
         continue;
       }
       occ::handle<StepVisual_TessellatedAnnotationOccurrence> aTesselation =
@@ -2877,6 +2889,80 @@ bool readAnnotationPlane(const occ::handle<StepVisual_AnnotationPlane>& theAnnot
   return true;
 }
 
+namespace
+{
+//==================================================================================================
+
+std::optional<gp_Pnt> readPlaceholderOrigin(
+  const occ::handle<StepAP242_DraughtingModelItemAssociation>& theAssociation,
+  const StepData_Factors&                                      theLocalFactors)
+{
+  const occ::handle<StepAP242_DraughtingModelItemAssociationWithPlaceholder> aLink =
+    occ::down_cast<StepAP242_DraughtingModelItemAssociationWithPlaceholder>(theAssociation);
+  if (aLink.IsNull() || aLink->AnnotationPlaceholder().IsNull())
+  {
+    return std::nullopt;
+  }
+  const occ::handle<StepShape_GeometricSet> aSet =
+    occ::down_cast<StepShape_GeometricSet>(aLink->AnnotationPlaceholder()->Item());
+  if (aSet.IsNull())
+  {
+    return std::nullopt;
+  }
+
+  const occ::handle<NCollection_HArray1<StepShape_GeometricSetSelect>> anElements =
+    aSet->Elements();
+  if (anElements.IsNull())
+  {
+    return std::nullopt;
+  }
+  // The set can also contain leader points. Only the placement defines the text origin.
+  for (const auto& anElement : *anElements)
+  {
+    const occ::handle<StepGeom_Axis2Placement3d> aPlacement =
+      occ::down_cast<StepGeom_Axis2Placement3d>(anElement.Value());
+    if (!aPlacement.IsNull())
+    {
+      const occ::handle<Geom_CartesianPoint> aPoint =
+        StepToGeom::MakeCartesianPoint(aPlacement->Location(), theLocalFactors);
+      if (aPoint.IsNull())
+      {
+        return std::nullopt;
+      }
+      return aPoint->Pnt();
+    }
+  }
+  return std::nullopt;
+}
+
+//==================================================================================================
+
+// Calls theFunc with the typed GD&T object. The three XCAF GD&T object types share
+// the plane, text position and presentation setters but have no common base class.
+template <typename Func>
+void applyToGDTObject(const occ::handle<Standard_Transient>& theObject, const Func& theFunc)
+{
+  if (const occ::handle<XCAFDimTolObjects_DimensionObject> aDim =
+        occ::down_cast<XCAFDimTolObjects_DimensionObject>(theObject);
+      !aDim.IsNull())
+  {
+    theFunc(aDim);
+  }
+  else if (const occ::handle<XCAFDimTolObjects_DatumObject> aDatum =
+             occ::down_cast<XCAFDimTolObjects_DatumObject>(theObject);
+           !aDatum.IsNull())
+  {
+    theFunc(aDatum);
+  }
+  else if (const occ::handle<XCAFDimTolObjects_GeomToleranceObject> aTol =
+             occ::down_cast<XCAFDimTolObjects_GeomToleranceObject>(theObject);
+           !aTol.IsNull())
+  {
+    theFunc(aTol);
+  }
+}
+} // namespace
+
 //=======================================================================
 // function : readAnnotation
 // purpose  : read annotation plane and position for given GDT
@@ -2898,21 +2984,26 @@ void readAnnotation(const occ::handle<XSControl_TransferReader>& theTR,
   // find the proper DraughtingModelItemAssociation
   Interface_EntityIterator                              subs = aGraph.Sharings(theGDT);
   occ::handle<StepAP242_DraughtingModelItemAssociation> aDMIA;
-  for (subs.Start(); subs.More() && aDMIA.IsNull(); subs.Next())
+  // The graph links the semantic definition; association names can be empty or authored text.
+  for (subs.Start(); subs.More(); subs.Next())
   {
-    if (!subs.Value()->IsKind(STANDARD_TYPE(StepAP242_DraughtingModelItemAssociation)))
+    const occ::handle<StepAP242_DraughtingModelItemAssociation> aLink =
+      occ::down_cast<StepAP242_DraughtingModelItemAssociation>(subs.Value());
+    if (aLink.IsNull() || aLink->NbIdentifiedItem() == 0 || aLink->IdentifiedItemValue(1).IsNull())
     {
       continue;
     }
-    aDMIA = occ::down_cast<StepAP242_DraughtingModelItemAssociation>(subs.Value());
-    occ::handle<TCollection_HAsciiString> aName = aDMIA->Name();
-    aName->LowerCase();
-    if (!aName->Search(new TCollection_HAsciiString("pmi representation to presentation link")))
+    if (aLink->IsKind(STANDARD_TYPE(StepAP242_DraughtingModelItemAssociationWithPlaceholder)))
     {
-      aDMIA = nullptr;
+      aDMIA = aLink;
+      break;
+    }
+    if (aDMIA.IsNull())
+    {
+      aDMIA = aLink;
     }
   }
-  if (aDMIA.IsNull() || aDMIA->NbIdentifiedItem() == 0)
+  if (aDMIA.IsNull())
   {
     return;
   }
@@ -2928,11 +3019,7 @@ void readAnnotation(const occ::handle<XSControl_TransferReader>& theTR,
 
   // retrieve AnnotationPlane
   occ::handle<StepRepr_RepresentationItem> aDMIAE = aDMIA->IdentifiedItemValue(1);
-  if (aDMIAE.IsNull())
-  {
-    return;
-  }
-  gp_Ax2 aPlaneAxes;
+  gp_Ax2                                   aPlaneAxes;
   subs = aGraph.Sharings(aDMIAE);
   occ::handle<StepVisual_AnnotationPlane> anAnPlane;
   for (subs.Start(); subs.More() && anAnPlane.IsNull(); subs.Next())
@@ -2941,79 +3028,38 @@ void readAnnotation(const occ::handle<XSControl_TransferReader>& theTR,
   }
   bool isHasPlane = readAnnotationPlane(anAnPlane, aPlaneAxes, aLocalFactors);
 
-  // set plane axes to XCAF
   if (isHasPlane)
   {
-    if (theDimObject->IsKind(STANDARD_TYPE(XCAFDimTolObjects_DimensionObject)))
-    {
-      occ::handle<XCAFDimTolObjects_DimensionObject> anObj =
-        occ::down_cast<XCAFDimTolObjects_DimensionObject>(theDimObject);
-      occ::handle<NCollection_HArray1<gp_Pnt>> aPnts = new NCollection_HArray1<gp_Pnt>(1, 1);
-      anObj->SetPlane(aPlaneAxes);
-    }
-    else if (theDimObject->IsKind(STANDARD_TYPE(XCAFDimTolObjects_DatumObject)))
-    {
-      occ::handle<XCAFDimTolObjects_DatumObject> anObj =
-        occ::down_cast<XCAFDimTolObjects_DatumObject>(theDimObject);
-      anObj->SetPlane(aPlaneAxes);
-    }
-    else if (theDimObject->IsKind(STANDARD_TYPE(XCAFDimTolObjects_GeomToleranceObject)))
-    {
-      occ::handle<XCAFDimTolObjects_GeomToleranceObject> anObj =
-        occ::down_cast<XCAFDimTolObjects_GeomToleranceObject>(theDimObject);
-      anObj->SetPlane(aPlaneAxes);
-    }
+    applyToGDTObject(theDimObject, [&](const auto& theObj) { theObj->SetPlane(aPlaneAxes); });
   }
 
   // Retrieve presentation
-  Bnd_Box aBox;
-  if (!readPMIPresentation(aDMIAE, theTR, aFact, aResAnnotation, aPresentName, aBox, aLocalFactors))
+  const std::optional<gp_Pnt> anOrigin = readPlaceholderOrigin(aDMIA, aLocalFactors);
+  Bnd_Box                     aBox;
+  const bool                  hasPresentation =
+    readPMIPresentation(aDMIAE, theTR, aFact, aResAnnotation, aPresentName, aBox, aLocalFactors);
+  if (!hasPresentation && !anOrigin.has_value())
   {
     return;
   }
-  gp_Pnt aPtext(0., 0., 0.);
-  // if Annotation plane location inside bounding box set it to text position
-  // else set the center of bounding box to text position 0027372
-  if (!aBox.IsVoid())
+  // An authored placeholder origin wins; otherwise keep the plane location if it lies
+  // inside the presentation box, else use the box center.
+  gp_Pnt aPtext = anOrigin.value_or(aPlaneAxes.Location());
+  if (!anOrigin.has_value() && !aBox.IsVoid() && (!isHasPlane || aBox.IsOut(aPtext)))
   {
-    double aXmin, aYmin, aZmin, aXmax, aYmax, aZmax;
-    aBox.Get(aXmin, aYmin, aZmin, aXmax, aYmax, aZmax);
-    if (isHasPlane && !aBox.IsOut(aPlaneAxes.Location()))
-    {
-      aPtext = aPlaneAxes.Location();
-    }
-    else
-    {
-      aPtext = gp_Pnt((aXmin + aXmax) * 0.5, (aYmin + aYmax) * 0.5, (aZmin + aZmax) * 0.5);
-    }
-  }
-  else
-  {
-    aPtext = aPlaneAxes.Location();
+    const Bnd_Box::Limits aBounds = aBox.Get();
+    aPtext.SetCoord((aBounds.Xmin + aBounds.Xmax) * 0.5,
+                    (aBounds.Ymin + aBounds.Ymax) * 0.5,
+                    (aBounds.Zmin + aBounds.Zmax) * 0.5);
   }
 
-  // set point to XCAF
-  if (theDimObject->IsKind(STANDARD_TYPE(XCAFDimTolObjects_DimensionObject)))
-  {
-    occ::handle<XCAFDimTolObjects_DimensionObject> anObj =
-      occ::down_cast<XCAFDimTolObjects_DimensionObject>(theDimObject);
-    anObj->SetPointTextAttach(aPtext);
-    anObj->SetPresentation(aResAnnotation, aPresentName);
-  }
-  else if (theDimObject->IsKind(STANDARD_TYPE(XCAFDimTolObjects_DatumObject)))
-  {
-    occ::handle<XCAFDimTolObjects_DatumObject> anObj =
-      occ::down_cast<XCAFDimTolObjects_DatumObject>(theDimObject);
-    anObj->SetPointTextAttach(aPtext);
-    anObj->SetPresentation(aResAnnotation, aPresentName);
-  }
-  else if (theDimObject->IsKind(STANDARD_TYPE(XCAFDimTolObjects_GeomToleranceObject)))
-  {
-    occ::handle<XCAFDimTolObjects_GeomToleranceObject> anObj =
-      occ::down_cast<XCAFDimTolObjects_GeomToleranceObject>(theDimObject);
-    anObj->SetPointTextAttach(aPtext);
-    anObj->SetPresentation(aResAnnotation, aPresentName);
-  }
+  applyToGDTObject(theDimObject, [&](const auto& theObj) {
+    theObj->SetPointTextAttach(aPtext);
+    if (hasPresentation)
+    {
+      theObj->SetPresentation(aResAnnotation, aPresentName);
+    }
+  });
 }
 
 //=======================================================================
@@ -3478,40 +3524,45 @@ bool STEPCAFControl_Reader::setDatumToXCAF(
     }
   }
 
-  // Collect shape labels
-  for (int i = 1; i <= aSAs.Length(); i++)
-  {
-    occ::handle<StepRepr_ShapeAspect> aSA = aSAs.Value(i);
-    if (aSA.IsNull())
+  // The datum and its features can identify the same shape.
+  NCollection_FlatMap<TDF_Label> aSeenLabels;
+  const auto appendShapeLabels = [&](const occ::handle<StepRepr_ShapeAspect>& theAspect) {
+    for (Interface_EntityIterator anIter = aGraph.Sharings(theAspect); anIter.More(); anIter.Next())
     {
-      continue;
-    }
-    // Skip datum targets
-    if (aSA->IsKind(STANDARD_TYPE(StepDimTol_DatumTarget)))
-    {
-      continue;
-    }
-
-    // Process all connected GISU
-    Interface_EntityIterator anIter = aGraph.Sharings(aSA);
-    for (; anIter.More(); anIter.Next())
-    {
-      occ::handle<StepAP242_GeometricItemSpecificUsage> aGISU =
-        occ::down_cast<StepAP242_GeometricItemSpecificUsage>(anIter.Value());
-      if (aGISU.IsNull())
+      const occ::handle<StepAP242_ItemIdentifiedRepresentationUsage> aUsage =
+        occ::down_cast<StepAP242_ItemIdentifiedRepresentationUsage>(anIter.Value());
+      if (aUsage.IsNull())
       {
         continue;
       }
-      for (int j = 1; j <= aGISU->NbIdentifiedItem(); j++)
+      const occ::handle<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>> anItems =
+        aUsage->IdentifiedItem();
+      if (anItems.IsNull())
       {
-        TDF_Label aShapeL = getShapeLabel(aGISU->IdentifiedItemValue(j), theWS, aSTool);
-        if (!aShapeL.IsNull())
+        continue;
+      }
+      for (const auto& anItem : anItems->Array1())
+      {
+        if (anItem.IsNull())
+        {
+          continue;
+        }
+        const TDF_Label aShapeL = getShapeLabel(anItem, theWS, aSTool);
+        if (!aShapeL.IsNull() && aSeenLabels.Add(aShapeL))
         {
           aShapeLabels.Append(aShapeL);
         }
       }
     }
+  };
+  for (const auto& aSA : aSAs)
+  {
+    if (!aSA.IsNull() && !aSA->IsKind(STANDARD_TYPE(StepDimTol_DatumTarget)))
+    {
+      appendShapeLabels(aSA);
+    }
   }
+  appendShapeLabels(theDat);
 
   // Process datum targets and create objects for them
   bool isExistDatumTarget = false;

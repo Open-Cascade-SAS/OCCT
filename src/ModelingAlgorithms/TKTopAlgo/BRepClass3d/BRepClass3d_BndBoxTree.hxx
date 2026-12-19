@@ -15,7 +15,8 @@
 #ifndef _BRepClass3d_BndBoxTree_HeaderFile
 #define _BRepClass3d_BndBoxTree_HeaderFile
 
-#include <NCollection_Sequence.hxx>
+#include <NCollection_LinearVector.hxx>
+#include <Standard.hxx>
 #include <NCollection_UBTreeFiller.hxx>
 #include <NCollection_UBTree.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -26,6 +27,8 @@
 #include <Bnd_Box.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <Precision.hxx>
+
+#include <utility>
 
 // Typedef to reduce code complexity.
 
@@ -57,21 +60,22 @@ private:
   gp_Pnt myP;
 };
 
-// Class representing tree selector for line object.
+//! Collects edge and vertex parameters along a classification line.
+//! Results keep traversal order and are read after selection.
 class BRepClass3d_BndBoxTreeSelectorLine : public NCollection_UBTree<int, Bnd_Box>::Selector
 {
 public:
   struct EdgeParam
   {
-    TopoDS_Edge myE;
-    double      myParam;  // par on myE
-    double      myLParam; // par on line
+    TopoDS_Edge Edge;          //!< Edge that meets the line within its tolerance.
+    double      Parameter;     //!< Parameter on Edge.
+    double      LineParameter; //!< Parameter on the classification line.
   };
 
   struct VertParam
   {
-    TopoDS_Vertex myV;
-    double        myLParam; // par on line
+    TopoDS_Vertex Vertex;        //!< Vertex within its tolerance of the line.
+    double        LineParameter; //!< Parameter of the vertex projection on the line.
   };
 
 public:
@@ -84,7 +88,7 @@ public:
 
   bool Reject(const Bnd_Box& theBox) const override { return (theBox.IsOut(myL)); }
 
-  bool Accept(const int& theObj) override;
+  Standard_EXPORT bool Accept(const int& theObj) override;
 
   // Sets current line for boxes-line collisions
   void SetCurrentLine(const gp_Lin& theL, const double theMaxParam)
@@ -93,29 +97,19 @@ public:
     myLC.Load(new Geom_Line(theL), -Precision::PConfusion(), theMaxParam);
   }
 
-  void GetEdgeParam(const int i, TopoDS_Edge& theOutE, double& theOutParam, double& outLParam) const
-  {
-    const EdgeParam& EP = myEP.Value(i);
-    theOutE             = EP.myE;
-    theOutParam         = EP.myParam;
-    outLParam           = EP.myLParam;
-  }
+  //! Returns borrowed edge results in traversal order.
+  //! Element references remain valid until Accept or ClearResults.
+  const NCollection_LinearVector<EdgeParam>& EdgeParameters() const { return myEdgeParams; }
 
-  void GetVertParam(const int i, TopoDS_Vertex& theOutV, double& outLParam) const
-  {
-    const VertParam& VP = myVP.Value(i);
-    theOutV             = VP.myV;
-    outLParam           = VP.myLParam;
-  }
+  //! Returns borrowed vertex results in traversal order.
+  //! Element references remain valid until Accept or ClearResults.
+  const NCollection_LinearVector<VertParam>& VertexParameters() const { return myVertexParams; }
 
-  int GetNbEdgeParam() const { return myEP.Length(); }
-
-  int GetNbVertParam() const { return myVP.Length(); }
-
+  //! Clears results and resets validity, retaining capacity.
   void ClearResults()
   {
-    myEP.Clear();
-    myVP.Clear();
+    myEdgeParams.Clear(false);
+    myVertexParams.Clear(false);
     myIsValid = true;
   }
 
@@ -130,10 +124,12 @@ private:
   const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>&
                                   myMapOfShape; // shapes (vertices + edges)
   gp_Lin                          myL;
-  NCollection_Sequence<EdgeParam> myEP; // output result (edge vs line)
-  NCollection_Sequence<VertParam> myVP; // output result (vertex vs line)
+  NCollection_LinearVector<EdgeParam> myEdgeParams;   //!< Edge results in traversal order.
+  NCollection_LinearVector<VertParam> myVertexParams; //!< Vertex results in traversal order.
   GeomAdaptor_Curve               myLC;
-  bool                            myIsValid;
+  NCollection_LinearVector<std::pair<double, double>>
+       myRanges; // scratch: edge ranges near the line
+  bool myIsValid;
 };
 
 #endif

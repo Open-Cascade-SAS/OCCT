@@ -692,3 +692,19 @@ TEST_F(DESTL_ProviderTest, MultipleTriangulatedFaces)
   EXPECT_TRUE(myProvider->Read(aReadStreams2, aReadShape2));
   EXPECT_FALSE(aReadShape2.IsNull());
 }
+
+//==================================================================================================
+
+TEST(DESTL_ProviderBoundaryTest, MissingFileFailsWithoutReplacingOutput)
+{
+  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(1, 2, 3).Shape();
+  for (const bool isBRep : {false, true})
+  {
+    const occ::handle<DESTL_ConfigurationNode> aNode = new DESTL_ConfigurationNode;
+    aNode->InternalParameters.ReadBRep               = isBRep;
+    DESTL_Provider aProvider(aNode);
+    TopoDS_Shape   aResult = aBox;
+    EXPECT_FALSE(aProvider.Read(TCollection_AsciiString(), aResult));
+    EXPECT_TRUE(aResult.IsSame(aBox));
+  }
+}

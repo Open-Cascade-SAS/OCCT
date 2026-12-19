@@ -68,7 +68,7 @@ occ::handle<NCollection_HArray1<StepShape_ValueQualifier>>
 
 int StepShape_MeasureRepresentationItemAndQualifiedRepresentationItem::NbQualifiers() const
 {
-  return theQualifiers->Length();
+  return theQualifiers.IsNull() ? 0 : theQualifiers->Length();
 }
 
 void StepShape_MeasureRepresentationItemAndQualifiedRepresentationItem::SetQualifiers(

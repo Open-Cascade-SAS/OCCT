@@ -15,6 +15,12 @@
 #include <DEVRML_ConfigurationNode.hxx>
 #include <DE_Wrapper.hxx>
 #include <VrmlAPI_Writer.hxx>
+#include <VrmlData_Scene.hxx>
+#include <VrmlData_ShapeConvert.hxx>
+#include <VrmlData_ShapeNode.hxx>
+#include <VrmlData_Group.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_Vec.hxx>
 
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
@@ -32,6 +38,7 @@
 #include <gp_Dir.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Poly_Triangle.hxx>
+#include <Precision.hxx>
 #include <NCollection_Array1.hxx>
 #include <OSD_Timer.hxx>
 #include <BRep_Tool.hxx>
@@ -45,6 +52,7 @@
 #include <regex>
 #include <string>
 #include <gtest/gtest.h>
+#include <string_view>
 
 namespace
 {
@@ -87,6 +95,16 @@ static bool ReadVrmlShape(const std::string& theContent, TopoDS_Shape& theShape)
   DE_Provider::ReadStreamList  aStreams;
   aStreams.Append(DE_Provider::ReadStreamNode("bug.vrml", anInput));
   return aProvider->Read(aStreams, theShape);
+}
+
+TCollection_AsciiString writeDocumentWithRepresentation(const occ::handle<TDocStd_Document>& theDoc,
+                                                        const VrmlAPI_RepresentationOfShape theMode)
+{
+  VrmlAPI_Writer aWriter;
+  aWriter.SetRepresentation(theMode);
+  std::ostringstream aOutput;
+  EXPECT_TRUE(aWriter.WriteDoc(theDoc, aOutput, 1.0));
+  return TCollection_AsciiString(aOutput.str().c_str());
 }
 } // namespace
 
@@ -777,4 +795,132 @@ TEST(DEVRML_Bug_Test, FClassesBug_26922_StreamWritePerformance)
 
   EXPECT_FALSE(aOutput.str().empty());
   EXPECT_LT(aTimer.ElapsedTime(), 0.5);
+}
+
+TEST_F(DEVRML_ProviderTest, WriteDocument_Representation_SelectsFacesAndEdges)
+{
+  BRepMesh_IncrementalMesh aMesher(myBox, 1.0);
+  XCAFDoc_DocumentTool::ShapeTool(myDocument->Main())->AddShape(myBox);
+
+  const TCollection_AsciiString aShaded =
+    writeDocumentWithRepresentation(myDocument, VrmlAPI_ShadedRepresentation);
+  const TCollection_AsciiString aWire =
+    writeDocumentWithRepresentation(myDocument, VrmlAPI_WireFrameRepresentation);
+  const TCollection_AsciiString aBoth =
+    writeDocumentWithRepresentation(myDocument, VrmlAPI_BothRepresentation);
+
+  EXPECT_GT(aShaded.Search("IndexedFaceSet"), 0);
+  EXPECT_LE(aShaded.Search("IndexedLineSet"), 0);
+  EXPECT_LE(aWire.Search("IndexedFaceSet"), 0);
+  EXPECT_GT(aWire.Search("IndexedLineSet"), 0);
+  EXPECT_GT(aBoth.Search("IndexedFaceSet"), 0);
+  EXPECT_GT(aBoth.Search("IndexedLineSet"), 0);
+  const std::string_view aWireText   = static_cast<std::string_view>(aWire);
+  size_t                 aShapeCount = 0;
+  for (size_t aPosition = aWireText.find("Shape {"); aPosition != std::string_view::npos;
+       aPosition        = aWireText.find("Shape {", aPosition + 1))
+  {
+    ++aShapeCount;
+  }
+  EXPECT_EQ(aShapeCount, 12u);
+}
+
+TEST_F(DEVRML_ProviderTest, ReadFile_Missing_ReturnsFalse)
+{
+  occ::handle<DEVRML_ConfigurationNode> aNode  = new DEVRML_ConfigurationNode();
+  aNode->InternalParameters.ReadFillIncomplete = true;
+  DEVRML_Provider aProvider(aNode);
+  EXPECT_FALSE(aProvider.Read(TCollection_AsciiString(), myDocument));
+}
+
+//==================================================================================================
+
+TEST(DEVRML_ShapeConvertTest, LocatedShapeHasOneTransformedGeometryNode)
+{
+  BRepBuilderAPI_MakeFace aFaceBuilder(gp_Pln(gp_Pnt(), gp_Dir(0, 0, 1)), 0, 1, 0, 1);
+  ASSERT_TRUE(aFaceBuilder.IsDone());
+  const TopoDS_Face        aFace = aFaceBuilder.Face();
+  BRepMesh_IncrementalMesh aMesher(aFace, 0.01);
+  ASSERT_TRUE(aMesher.IsDone());
+  gp_Trsf aLocation;
+  aLocation.SetTranslation(gp_Vec(10, 20, 30));
+  const TopoDS_Shape aLocatedFace = aFace.Moved(TopLoc_Location(aLocation));
+  for (const bool isDocument : {false, true})
+  {
+    SCOPED_TRACE(isDocument);
+    VrmlData_Scene        aScene;
+    VrmlData_ShapeConvert aConverter(aScene, 2.0);
+    if (isDocument)
+    {
+      const occ::handle<TDocStd_Document>  aDocument = new TDocStd_Document("BinXCAF");
+      const occ::handle<XCAFDoc_ShapeTool> aShapes =
+        XCAFDoc_DocumentTool::ShapeTool(aDocument->Main());
+      const TDF_Label aLabel = aShapes->NewShape();
+      aShapes->SetShape(aLabel, aLocatedFace);
+      aConverter.ConvertDocument(aDocument, true, false);
+    }
+    else
+    {
+      aConverter.AddShape(aLocatedFace, "face");
+      aConverter.Convert(true, false);
+    }
+    int aRootShapes = 0;
+    int aRootGroups = 0;
+    for (VrmlData_Scene::Iterator anIt = aScene.GetIterator(); anIt.More(); anIt.Next())
+    {
+      if (anIt.Value()->IsKind(STANDARD_TYPE(VrmlData_ShapeNode)))
+      {
+        ++aRootShapes;
+        continue;
+      }
+      occ::handle<VrmlData_Group> aGroup = occ::down_cast<VrmlData_Group>(anIt.Value());
+      if (aGroup.IsNull())
+      {
+        continue;
+      }
+      ++aRootGroups;
+      if (!aGroup->IsTransform())
+      {
+        VrmlData_Group::Iterator aChild = aGroup->NodeIterator();
+        ASSERT_TRUE(aChild.More());
+        aGroup = occ::down_cast<VrmlData_Group>(aChild.Value());
+        aChild.Next();
+        EXPECT_FALSE(aChild.More());
+      }
+      ASSERT_FALSE(aGroup.IsNull());
+      EXPECT_TRUE(aGroup->IsTransform());
+      EXPECT_NEAR(aGroup->GetTransform().TranslationPart().X(), 20.0, Precision::Confusion());
+      EXPECT_NEAR(aGroup->GetTransform().TranslationPart().Y(), 40.0, Precision::Confusion());
+      EXPECT_NEAR(aGroup->GetTransform().TranslationPart().Z(), 60.0, Precision::Confusion());
+      VrmlData_Group::Iterator aGeometry = aGroup->NodeIterator();
+      ASSERT_TRUE(aGeometry.More());
+      EXPECT_TRUE(aGeometry.Value()->IsKind(STANDARD_TYPE(VrmlData_ShapeNode)));
+      aGeometry.Next();
+      EXPECT_FALSE(aGeometry.More());
+    }
+    EXPECT_EQ(aRootShapes, 0);
+    EXPECT_EQ(aRootGroups, 1);
+  }
+}
+
+//==================================================================================================
+
+TEST(DEVRML_ShapeConvertTest, SharedEdgesAreConvertedOnce)
+{
+  const TopoDS_Shape    aBox = BRepPrimAPI_MakeBox(10.0, 20.0, 30.0).Shape();
+  VrmlData_Scene        aScene;
+  VrmlData_ShapeConvert aConverter(aScene);
+  aConverter.AddShape(aBox, "box");
+  aConverter.Convert(false, true);
+
+  std::ostringstream aOutput;
+  aOutput << aScene;
+  const std::string aText       = aOutput.str();
+  size_t            aShapeCount = 0;
+  for (size_t aPosition = aText.find("Shape {"); aPosition != std::string::npos;
+       aPosition        = aText.find("Shape {", aPosition + 1))
+  {
+    ++aShapeCount;
+  }
+  EXPECT_EQ(aShapeCount, 12u);
 }

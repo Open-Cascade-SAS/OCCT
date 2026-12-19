@@ -13,7 +13,21 @@
 
 #include <gtest/gtest.h>
 
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepGProp.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
+#include <BRepOffsetAPI_MakeOffsetShape.hxx>
+#include <BRepOffset_Mode.hxx>
+#include <GProp_GProps.hxx>
+#include <GeomAbs_JoinType.hxx>
+#include <NCollection_DynamicArray.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <Precision.hxx>
+#include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Face.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepOffset_MakeOffset.hxx>
@@ -65,6 +79,145 @@
 #include <cmath>
 #include <array>
 #include <utility>
+
+namespace
+{
+constexpr double THE_TOL = Precision::Confusion();
+
+// Offset properties and face traversal order.
+struct OffsetSignature
+{
+  bool                             IsDone     = false;
+  bool                             IsValid    = false;
+  double                           Volume     = 0.0;
+  double                           Area       = 0.0;
+  size_t                           NbFaces    = 0;
+  size_t                           NbEdges    = 0;
+  size_t                           NbVertices = 0;
+  NCollection_DynamicArray<int>    FaceTypes;
+  NCollection_DynamicArray<double> FaceAreas;
+};
+
+TopoDS_Shape makeBox()
+{
+  return BRepPrimAPI_MakeBox(20.0, 30.0, 40.0).Shape();
+}
+
+// Planar shape with convex and concave edges.
+TopoDS_Shape makeNotchedBox()
+{
+  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(gp_Pnt(0.0, 0.0, 0.0), 20.0, 30.0, 40.0).Shape();
+  const TopoDS_Shape aTool =
+    BRepPrimAPI_MakeBox(gp_Pnt(10.0, 15.0, 20.0), 20.0, 30.0, 40.0).Shape();
+  return BRepAlgoAPI_Cut(aBox, aTool).Shape();
+}
+
+// Shape with convex and concave circular edges.
+TopoDS_Shape makeBoxWithHole()
+{
+  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(gp_Pnt(0.0, 0.0, 0.0), 40.0, 40.0, 20.0).Shape();
+  const TopoDS_Shape aCyl =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20.0, 20.0, -5.0), gp_Dir(0.0, 0.0, 1.0)), 8.0, 30.0)
+      .Shape();
+  return BRepAlgoAPI_Cut(aBox, aCyl).Shape();
+}
+
+OffsetSignature offsetByArc(const TopoDS_Shape& theShape, const double theOffset)
+{
+  OffsetSignature               aSig;
+  BRepOffsetAPI_MakeOffsetShape aMaker;
+  aMaker.PerformByJoin(theShape, theOffset, THE_TOL, BRepOffset_Skin, false, false, GeomAbs_Arc);
+  aSig.IsDone = aMaker.IsDone();
+  if (!aSig.IsDone)
+  {
+    return aSig;
+  }
+  const TopoDS_Shape& aResult = aMaker.Shape();
+  aSig.IsValid                = BRepCheck_Analyzer(aResult).IsValid();
+
+  GProp_GProps aVolume, aArea;
+  BRepGProp::VolumeProperties(aResult, aVolume);
+  BRepGProp::SurfaceProperties(aResult, aArea);
+  aSig.Volume = aVolume.Mass();
+  aSig.Area   = aArea.Mass();
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aFaces, anEdges, aVertices;
+  TopExp::MapShapes(aResult, TopAbs_FACE, aFaces);
+  TopExp::MapShapes(aResult, TopAbs_EDGE, anEdges);
+  TopExp::MapShapes(aResult, TopAbs_VERTEX, aVertices);
+  aSig.NbFaces    = static_cast<size_t>(aFaces.Extent());
+  aSig.NbEdges    = static_cast<size_t>(anEdges.Extent());
+  aSig.NbVertices = static_cast<size_t>(aVertices.Extent());
+
+  for (TopExp_Explorer anExp(aResult, TopAbs_FACE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Face& aFace = TopoDS::Face(anExp.Current());
+    aSig.FaceTypes.Append(static_cast<int>(BRepAdaptor_Surface(aFace).GetType()));
+    GProp_GProps aFaceProps;
+    BRepGProp::SurfaceProperties(aFace, aFaceProps);
+    aSig.FaceAreas.Append(aFaceProps.Mass());
+  }
+  return aSig;
+}
+
+void expectSameSignature(const OffsetSignature& theRef, const OffsetSignature& theOther)
+{
+  ASSERT_TRUE(theRef.IsDone);
+  ASSERT_TRUE(theOther.IsDone);
+  EXPECT_EQ(theRef.Volume, theOther.Volume);
+  EXPECT_EQ(theRef.Area, theOther.Area);
+  EXPECT_EQ(theRef.NbFaces, theOther.NbFaces);
+  EXPECT_EQ(theRef.NbEdges, theOther.NbEdges);
+  EXPECT_EQ(theRef.NbVertices, theOther.NbVertices);
+  ASSERT_EQ(theRef.FaceTypes.Size(), theOther.FaceTypes.Size());
+  for (size_t anIdx = 0; anIdx < theRef.FaceTypes.Size(); ++anIdx)
+  {
+    EXPECT_EQ(theRef.FaceTypes.Value(anIdx), theOther.FaceTypes.Value(anIdx)) << "face " << anIdx;
+    EXPECT_EQ(theRef.FaceAreas.Value(anIdx), theOther.FaceAreas.Value(anIdx)) << "face " << anIdx;
+  }
+}
+
+void checkRepeatable(TopoDS_Shape (*theMake)(), const double theOffset)
+{
+  const OffsetSignature aFirst  = offsetByArc(theMake(), theOffset);
+  const OffsetSignature aSecond = offsetByArc(theMake(), theOffset);
+  ASSERT_TRUE(aFirst.IsDone);
+  EXPECT_TRUE(aFirst.IsValid);
+  // Exact comparison: repeated runs in one process must be bit-identical.
+  expectSameSignature(aFirst, aSecond);
+}
+
+//==================================================================================================
+
+void makeOffsetOfSingleEdge(const occ::handle<Geom_Curve>& theCurve,
+                            const gp_Pln&                  thePlane,
+                            const double                   theFirst,
+                            const double                   theLast,
+                            const bool                     theIsReversed,
+                            const double                   theOffset,
+                            TopoDS_Shape&                  theResult)
+{
+  BRepBuilderAPI_MakeEdge anEdgeMaker(theCurve, theFirst, theLast);
+  ASSERT_TRUE(anEdgeMaker.IsDone());
+
+  TopoDS_Edge anEdge = anEdgeMaker.Edge();
+  if (theIsReversed)
+  {
+    anEdge.Reverse();
+  }
+  BRepBuilderAPI_MakeWire aWireMaker(anEdge);
+  ASSERT_TRUE(aWireMaker.IsDone());
+  BRepBuilderAPI_MakeFace aFaceMaker(thePlane, aWireMaker.Wire());
+  ASSERT_TRUE(aFaceMaker.IsDone());
+
+  BRepOffsetAPI_MakeOffset anOffsetMaker(aFaceMaker.Face(), GeomAbs_Arc, true);
+  anOffsetMaker.Perform(theOffset);
+  ASSERT_TRUE(anOffsetMaker.IsDone());
+  theResult = anOffsetMaker.Shape();
+  ASSERT_FALSE(theResult.IsNull());
+  EXPECT_TRUE(BRepCheck_Analyzer(theResult).IsValid());
+}
+} // namespace
 
 TEST(BRepOffset_AnalyseTest, ConstructionContinuityOfSplineFace)
 {
@@ -1168,6 +1321,36 @@ TEST(BRepOffset_MakeOffsetTest, CollapsedCircularWireOffsetIsNotDone)
   EXPECT_FALSE(isDone);
 }
 
+TEST(BRepOffset_MakeOffsetTest, PerformByJoin_NotchedBoxArc_RepeatableResult)
+{
+  checkRepeatable(makeNotchedBox, 2.0);
+}
+
+TEST(BRepOffset_MakeOffsetTest, PerformByJoin_NotchedBoxArcInward_RepeatableResult)
+{
+  checkRepeatable(makeNotchedBox, -1.0);
+}
+
+TEST(BRepOffset_MakeOffsetTest, PerformByJoin_BoxWithHoleArc_RepeatableResult)
+{
+  checkRepeatable(makeBoxWithHole, 2.0);
+}
+
+TEST(BRepOffset_MakeOffsetTest, PerformByJoin_BoxArc_MatchesSteinerVolume)
+{
+  constexpr double THE_A = 20.0, THE_B = 30.0, THE_C = 40.0, THE_D = 3.0;
+  checkRepeatable(makeBox, THE_D);
+  const OffsetSignature aSig = offsetByArc(makeBox(), THE_D);
+  ASSERT_TRUE(aSig.IsDone);
+  EXPECT_TRUE(aSig.IsValid);
+
+  // Box with rounded edges and spherical corners.
+  const double aVolume =
+    THE_A * THE_B * THE_C + 2.0 * (THE_A * THE_B + THE_B * THE_C + THE_C * THE_A) * THE_D
+    + M_PI * (THE_A + THE_B + THE_C) * THE_D * THE_D + 4.0 / 3.0 * M_PI * THE_D * THE_D * THE_D;
+  EXPECT_NEAR(aSig.Volume, aVolume, Precision::Confusion() * aVolume);
+}
+
 TEST(BRepOffset_MakeOffsetTest, ThickSolidDoesNotReportOpenShellsAsSuccess)
 {
   const occ::handle<Geom_Ellipse> anEllipse = new Geom_Ellipse(gp_Ax2(), 15.0, 10.0);
@@ -1316,40 +1499,6 @@ TEST(BRepOffset_MakeOffsetTest, ArcOffset_SplitSplineConeKeepsSeamAtFirstFace)
 }
 
 //==================================================================================================
-
-namespace
-{
-//==================================================================================================
-
-void makeOffsetOfSingleEdge(const occ::handle<Geom_Curve>& theCurve,
-                            const gp_Pln&                  thePlane,
-                            const double                   theFirst,
-                            const double                   theLast,
-                            const bool                     theIsReversed,
-                            const double                   theOffset,
-                            TopoDS_Shape&                  theResult)
-{
-  BRepBuilderAPI_MakeEdge anEdgeMaker(theCurve, theFirst, theLast);
-  ASSERT_TRUE(anEdgeMaker.IsDone());
-
-  TopoDS_Edge anEdge = anEdgeMaker.Edge();
-  if (theIsReversed)
-  {
-    anEdge.Reverse();
-  }
-  BRepBuilderAPI_MakeWire aWireMaker(anEdge);
-  ASSERT_TRUE(aWireMaker.IsDone());
-  BRepBuilderAPI_MakeFace aFaceMaker(thePlane, aWireMaker.Wire());
-  ASSERT_TRUE(aFaceMaker.IsDone());
-
-  BRepOffsetAPI_MakeOffset anOffsetMaker(aFaceMaker.Face(), GeomAbs_Arc, true);
-  anOffsetMaker.Perform(theOffset);
-  ASSERT_TRUE(anOffsetMaker.IsDone());
-  theResult = anOffsetMaker.Shape();
-  ASSERT_FALSE(theResult.IsNull());
-  EXPECT_TRUE(BRepCheck_Analyzer(theResult).IsValid());
-}
-} // namespace
 
 TEST(BRepOffset_MakeOffsetTest, CircularOffset_UsesRequestedSide)
 {

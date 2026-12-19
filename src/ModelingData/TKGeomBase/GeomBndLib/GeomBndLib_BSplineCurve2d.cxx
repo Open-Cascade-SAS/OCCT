@@ -22,6 +22,7 @@
 
 #include <GeomBndLib_BSplineCurve2d.hxx>
 
+#include <ElCLib.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Geometry.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
@@ -44,7 +45,22 @@ Bnd_Box2d GeomBndLib_BSplineCurve2d::Box(double theU1, double theU2, double theT
   const double                     aU2    = aCurve->LastParameter();
   double                           aTrim1 = std::max(theU1, aU1);
   double                           aTrim2 = std::min(theU2, aU2);
-  if (aTrim2 < aTrim1)
+  if (aCurve->IsPeriodic())
+  {
+    // A reversed range or a range of at least one period covers the whole curve.
+    if (theU2 - theU1 >= aU2 - aU1 - Precision::PConfusion() || theU2 < theU1)
+    {
+      aTrim1 = aU1;
+      aTrim2 = aU2;
+    }
+    else
+    {
+      aTrim1 = theU1;
+      aTrim2 = theU2;
+      ElCLib::AdjustPeriodic(aU1, aU2, Precision::PConfusion(), aTrim1, aTrim2);
+    }
+  }
+  else if (aTrim2 < aTrim1)
   {
     aTrim1 = aU1;
     aTrim2 = aU2;

@@ -52,6 +52,7 @@ public:
 
   Standard_EXPORT occ::handle<NCollection_HArray1<StepShape_ValueQualifier>> Qualifiers() const;
 
+  //! Returns 0 if the qualifier list is absent.
   Standard_EXPORT int NbQualifiers() const;
 
   Standard_EXPORT void SetQualifiers(

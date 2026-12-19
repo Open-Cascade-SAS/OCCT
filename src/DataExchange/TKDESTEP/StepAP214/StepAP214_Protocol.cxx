@@ -661,8 +661,10 @@ static const char* schemaAP242DIS =
 #include <StepRepr_RealRepresentationItem.hxx>
 #include <StepRepr_ValueRepresentationItem.hxx>
 #include <StepAP242_DraughtingModelItemAssociation.hxx>
+#include <StepAP242_DraughtingModelItemAssociationWithPlaceholder.hxx>
 #include <StepDimTol_GeoTolAndGeoTolWthDatRefAndGeoTolWthMaxTol.hxx>
 #include <StepDimTol_GeoTolAndGeoTolWthMaxTol.hxx>
+#include <StepVisual_AnnotationPlaceholderOccurrence.hxx>
 #include <StepVisual_AnnotationPlane.hxx>
 #include <StepVisual_DraughtingCallout.hxx>
 
@@ -1600,6 +1602,8 @@ StepAP214_Protocol::StepAP214_Protocol()
   types.Bind(
     STANDARD_TYPE(StepVisual_CharacterizedDraughtingModelAndTessellatedShapeRepresentation),
     833);
+  types.Bind(STANDARD_TYPE(StepAP242_DraughtingModelItemAssociationWithPlaceholder), 834);
+  types.Bind(STANDARD_TYPE(StepVisual_AnnotationPlaceholderOccurrence), 835);
 }
 
 //=================================================================================================

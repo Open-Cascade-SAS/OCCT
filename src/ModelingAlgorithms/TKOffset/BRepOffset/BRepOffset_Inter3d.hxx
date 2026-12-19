@@ -27,6 +27,7 @@
 #include <TopoDS_Shape.hxx>
 #include <NCollection_List.hxx>
 #include <NCollection_DataMap.hxx>
+#include <NCollection_OrderedDataMap.hxx>
 #include <TopAbs_State.hxx>
 #include <BRepOffset_Offset.hxx>
 class BRepAlgo_AsDes;
@@ -69,26 +70,28 @@ public:
   //! Computes intersection of the offset faces that have to be connected by
   //! sharp edges, i.e. it computes intersection between extended offset faces.
   Standard_EXPORT void ConnexIntByInt(
-    const TopoDS_Shape&                                                                  SI,
-    const NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF,
-    const BRepOffset_Analyse&                                                            A,
-    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            MES,
-    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            Build,
-    NCollection_List<TopoDS_Shape>&                                                      Failed,
-    const Message_ProgressRange&                                                         theRange,
-    const bool bIsPlanar = false);
+    const TopoDS_Shape& SI,
+    const NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>&
+                                                                              MapSF,
+    const BRepOffset_Analyse&                                                 A,
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& MES,
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& Build,
+    NCollection_List<TopoDS_Shape>&                                           Failed,
+    const Message_ProgressRange&                                              theRange,
+    const bool                                                                bIsPlanar = false);
 
   //! Computes intersection with not offset faces .
   Standard_EXPORT void ContextIntByInt(
     const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& ContextFaces,
     const bool                                                           ExtentContext,
-    const NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF,
-    const BRepOffset_Analyse&                                                            A,
-    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            MES,
-    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            Build,
-    NCollection_List<TopoDS_Shape>&                                                      Failed,
-    const Message_ProgressRange&                                                         theRange,
-    const bool bIsPlanar = false);
+    const NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>&
+                                                                              MapSF,
+    const BRepOffset_Analyse&                                                 A,
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& MES,
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& Build,
+    NCollection_List<TopoDS_Shape>&                                           Failed,
+    const Message_ProgressRange&                                              theRange,
+    const bool                                                                bIsPlanar = false);
 
   //! Computes connections of the not offset faces that have to be connected by arcs
   Standard_EXPORT void ContextIntByArc(

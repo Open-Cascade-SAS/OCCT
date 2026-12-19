@@ -35,6 +35,7 @@
 #include <NCollection_Map.hxx>
 #include <BRepOffset_Offset.hxx>
 #include <NCollection_DataMap.hxx>
+#include <NCollection_OrderedDataMap.hxx>
 #include <NCollection_Array1.hxx>
 
 #include <Message_ProgressRange.hxx>
@@ -162,8 +163,8 @@ private:
 
   //! Make Offset faces
   Standard_EXPORT void MakeOffsetFaces(
-    NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
-    const Message_ProgressRange&                                                   theRange);
+    NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
+    const Message_ProgressRange&                                                          theRange);
 
   Standard_EXPORT void SelfInter(NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>& Modif);
 
@@ -195,7 +196,7 @@ private:
   Standard_EXPORT void MakeSolid(const Message_ProgressRange& theRange);
 
   Standard_EXPORT void ToContext(
-    NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF);
+    NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF);
 
   //! Private method use to update the map face<->offset
   Standard_EXPORT void UpdateFaceOffset();
@@ -211,13 +212,13 @@ private:
 
   //! Intersects edges
   Standard_EXPORT void IntersectEdges(
-    const NCollection_List<TopoDS_Shape>&                                          theFaces,
-    NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
-    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theMES,
-    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theBuild,
-    occ::handle<BRepAlgo_AsDes>&                                                   theAsDes,
-    occ::handle<BRepAlgo_AsDes>&                                                   theAsDes2d,
-    const Message_ProgressRange&                                                   theRange);
+    const NCollection_List<TopoDS_Shape>&                                                 theFaces,
+    NCollection_OrderedDataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& theMapSF,
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&             theMES,
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&             theBuild,
+    occ::handle<BRepAlgo_AsDes>&                                                          theAsDes,
+    occ::handle<BRepAlgo_AsDes>& theAsDes2d,
+    const Message_ProgressRange& theRange);
 
   //! Building of the splits of the offset faces for mode Complete
   //! and joint type Intersection. This method is an advanced alternative
