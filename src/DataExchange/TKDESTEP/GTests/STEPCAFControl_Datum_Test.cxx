@@ -18,7 +18,6 @@
 
 #include <IFSelect_ReturnStatus.hxx>
 #include <NCollection_Sequence.hxx>
-#include <NCollection_HArray1.hxx>
 #include <Standard_ArrayStreamBuffer.hxx>
 #include <Standard_Handle.hxx>
 #include <StepAP214.hxx>
@@ -28,7 +27,6 @@
 #include <STEPControl_Reader.hxx>
 #include <StepData_StepModel.hxx>
 #include <StepData_StepWriter.hxx>
-#include <StepRepr_RepresentationItem.hxx>
 #include <TCollection_AsciiString.hxx>
 #include <TCollection_HAsciiString.hxx>
 #include <TDF_Label.hxx>
@@ -195,7 +193,7 @@ TEST(STEPCAFControl_Datum_Test, ItemIdentifiedUsageOnFeature)
 
 //==================================================================================================
 
-TEST(STEPCAFControl_Datum_Test, TypedIdentifiedItemsRoundTrip)
+TEST(STEPCAFControl_Datum_Test, TypedIdentifiedItems_ReadWriteRead_KeepItems)
 {
   STEPCAFControl_Reader aReader;
   ASSERT_EQ(readDatum(aReader,
@@ -209,28 +207,8 @@ TEST(STEPCAFControl_Datum_Test, TypedIdentifiedItemsRoundTrip)
   const occ::handle<StepData_StepModel> aModel = aReader.Reader().StepModel();
   ASSERT_NO_FATAL_FAILURE(checkIdentifiedItems(aModel));
 
-  // Array replacement must not change the STEP select alternative of the entity.
-  for (int anIndex = 37; anIndex <= 39; ++anIndex)
-  {
-    const occ::handle<StepAP242_ItemIdentifiedRepresentationUsage> aUsage =
-      occ::down_cast<StepAP242_ItemIdentifiedRepresentationUsage>(aModel->Value(anIndex));
-    const occ::handle<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>> aCopy =
-      new NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>(
-        aUsage->IdentifiedItem()->Array1());
-    aUsage->SetIdentifiedItem(aCopy);
-  }
-
   StepData_StepWriter aWriter(aModel);
   aWriter.SendModel(StepAP214::Protocol());
-  TCollection_AsciiString aText;
-  for (int i = 1; i <= aWriter.NbLines(); ++i)
-  {
-    aText += aWriter.Line(i)->String();
-  }
-  aText.RemoveAll(' ');
-  EXPECT_GT(aText.Search("SET_REPRESENTATION_ITEM((#12,#13))"), 0);
-  EXPECT_GT(aText.Search("LIST_REPRESENTATION_ITEM((#13,#12))"), 0);
-  EXPECT_GT(aText.Search("LIST_REPRESENTATION_ITEM((#12))"), 0);
   std::stringstream aWritten;
   ASSERT_TRUE(aWriter.Print(aWritten));
   STEPCAFControl_Reader aSecondReader;

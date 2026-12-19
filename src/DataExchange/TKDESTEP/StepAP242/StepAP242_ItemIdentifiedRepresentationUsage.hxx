@@ -34,18 +34,10 @@ class StepAP242_ItemIdentifiedRepresentationUsage : public Standard_Transient
 {
 
 public:
-  //! STEP select alternative used to write identified items.
-  enum class ItemType
-  {
-    Automatic, //!< One entity or an untyped aggregate, according to item count.
-    Set,       //!< SET_REPRESENTATION_ITEM.
-    List       //!< LIST_REPRESENTATION_ITEM.
-  };
-
   //! Returns a ItemIdentifiedRepresentationUsage
   Standard_EXPORT StepAP242_ItemIdentifiedRepresentationUsage();
 
-  //! Initializes all fields and resets IdentifiedItemType to Automatic.
+  //! Initializes all fields.
   Standard_EXPORT void Init(
     const occ::handle<TCollection_HAsciiString>&                 theName,
     const occ::handle<TCollection_HAsciiString>&                 theDescription,
@@ -108,13 +100,7 @@ public:
     return (identifiedItem.IsNull() ? 0 : identifiedItem->Length());
   }
 
-  //! Returns the STEP output alternative.
-  ItemType IdentifiedItemType() const { return myIdentifiedItemType; }
-
-  //! Sets the STEP output alternative. The item array is unchanged.
-  void SetIdentifiedItemType(const ItemType theType) { myIdentifiedItemType = theType; }
-
-  //! Sets the items without changing IdentifiedItemType.
+  //! Set field IdentifiedItem
   inline void SetIdentifiedItem(
     const occ::handle<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>>&
       theIdentifiedItem)
@@ -138,7 +124,6 @@ public:
   DEFINE_STANDARD_RTTIEXT(StepAP242_ItemIdentifiedRepresentationUsage, Standard_Transient)
 
 private:
-  ItemType myIdentifiedItemType = ItemType::Automatic; //!< STEP select alternative for the items.
   occ::handle<TCollection_HAsciiString>                                      name;
   occ::handle<TCollection_HAsciiString>                                      description;
   StepAP242_ItemIdentifiedRepresentationUsageDefinition                      definition;

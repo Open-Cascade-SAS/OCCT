@@ -2375,11 +2375,8 @@ public:
                                          const double                        Tolerance3D,
                                          double&                             UTolerance);
 
-  //! Count or write continuity intervals in the requested parameter range.
-  //! Periodic seams are boundaries even when the seam is smooth.
-  //! Knot and multiplicity arrays correspond by offset.
-  //! @throws Standard_OutOfRange if a turn index or boundary count cannot be represented.
-  //! @throws Standard_ProgramError if the output buffer is too small.
+  //! Splits the given range to BSpline intervals of given continuity.
+  //! A periodic seam is always an interval boundary.
   //! @param[in] theKnots the knots of BSpline
   //! @param[in] theMults the knots' multiplicities
   //! @param[in] theDegree the degree of BSpline
@@ -2387,10 +2384,9 @@ public:
   //! @param[in] theContinuity the target interval's continuity
   //! @param[in] theFirst the begin of the target range
   //! @param[in] theLast the end of the target range
-  //! @param[in] theTolerance parameter tolerance near a range boundary
-  //! @param[in,out] theIntervals output array or nullptr to count only. An empty array
-  //! is allocated with bounds [1, count+1]. A nonempty array must hold count+1 values;
-  //! its bounds and storage are kept.
+  //! @param[in] theTolerance the tolerance
+  //! @param[in,out] theIntervals the array to store intervals if isn't nullptr;
+  //!                an empty array is allocated with bounds [1, count+1]
   //! @return the number of intervals
   Standard_EXPORT static int Intervals(const NCollection_Array1<double>& theKnots,
                                        const NCollection_Array1<int>&    theMults,

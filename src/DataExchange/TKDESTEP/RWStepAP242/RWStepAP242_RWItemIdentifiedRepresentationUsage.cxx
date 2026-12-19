@@ -91,9 +91,6 @@ void RWStepAP242_RWItemIdentifiedRepresentationUsage::ReadFields(
 
   // --- own field : identified_item
 
-  using ItemType      = StepAP242_ItemIdentifiedRepresentationUsage::ItemType;
-  ItemType anItemType = ItemType::Automatic;
-
   occ::handle<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>> anItems;
   occ::handle<StepRepr_RepresentationItem>                                   anEnt;
   int                                                                        nbSub;
@@ -117,15 +114,8 @@ void RWStepAP242_RWItemIdentifiedRepresentationUsage::ReadFields(
   {
     // A typed select member holds the item list in its only parameter.
     const TCollection_AsciiString& aTypeName = data->RecordType(nbSub);
-    if (aTypeName.IsEqual("LIST_REPRESENTATION_ITEM"))
-    {
-      anItemType = ItemType::List;
-    }
-    else if (aTypeName.IsEqual("SET_REPRESENTATION_ITEM"))
-    {
-      anItemType = ItemType::Set;
-    }
-    if (anItemType != ItemType::Automatic)
+    if (aTypeName.IsEqual("SET_REPRESENTATION_ITEM")
+        || aTypeName.IsEqual("LIST_REPRESENTATION_ITEM"))
     {
       int anItemList = 0;
       if (!data->CheckNbParams(nbSub, 1, ach, aTypeName.ToCString())
@@ -159,7 +149,6 @@ void RWStepAP242_RWItemIdentifiedRepresentationUsage::ReadFields(
   //--- Initialisation of the read entity ---
 
   ent->Init(aName, aDescription, aDefinition, aRepresentation, anItems);
-  ent->SetIdentifiedItemType(anItemType);
 }
 
 void RWStepAP242_RWItemIdentifiedRepresentationUsage::WriteStep(
@@ -185,29 +174,18 @@ void RWStepAP242_RWItemIdentifiedRepresentationUsage::WriteStep(
 
   // --- own field : identified_item ---
 
-  using ItemType            = StepAP242_ItemIdentifiedRepresentationUsage::ItemType;
-  const ItemType anItemType = ent->IdentifiedItemType();
-  if (anItemType == ItemType::Automatic && ent->NbIdentifiedItem() == 1)
+  if (ent->NbIdentifiedItem() == 1)
   {
     SW.Send(ent->IdentifiedItemValue(1));
   }
   else
   {
-    if (anItemType != ItemType::Automatic)
-    {
-      SW.OpenTypedSub(anItemType == ItemType::List ? "LIST_REPRESENTATION_ITEM"
-                                                   : "SET_REPRESENTATION_ITEM");
-    }
     SW.OpenSub();
     for (int i = 1; i <= ent->NbIdentifiedItem(); i++)
     {
       SW.Send(ent->IdentifiedItemValue(i));
     }
     SW.CloseSub();
-    if (anItemType != ItemType::Automatic)
-    {
-      SW.CloseSub();
-    }
   }
 }
 

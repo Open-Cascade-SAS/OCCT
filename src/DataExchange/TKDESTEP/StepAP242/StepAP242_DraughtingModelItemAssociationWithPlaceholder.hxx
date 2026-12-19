@@ -28,8 +28,7 @@ public:
   //! Creates an empty association for the STEP reader.
   Standard_EXPORT StepAP242_DraughtingModelItemAssociationWithPlaceholder();
 
-  //! Initializes the inherited fields, resets IdentifiedItemType to Automatic
-  //! and retains the placeholder.
+  //! Initializes the inherited fields and retains the placeholder.
   //! @param[in] theName association name
   //! @param[in] theDescription optional description
   //! @param[in] theDefinition semantic PMI definition

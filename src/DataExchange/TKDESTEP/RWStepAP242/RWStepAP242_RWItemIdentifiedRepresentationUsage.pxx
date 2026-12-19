@@ -50,7 +50,7 @@ public:
     occ::handle<Interface_Check>&                                   ach,
     const occ::handle<StepAP242_ItemIdentifiedRepresentationUsage>& ent) const;
 
-  //! Writes the five fields; the identified items follow IdentifiedItemType.
+  //! Writes the five fields.
   Standard_HIDDEN void WriteStep(
     StepData_StepWriter&                                            SW,
     const occ::handle<StepAP242_ItemIdentifiedRepresentationUsage>& ent) const;
