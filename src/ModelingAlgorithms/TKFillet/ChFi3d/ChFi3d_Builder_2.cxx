@@ -25,6 +25,7 @@
 
 #include <Adaptor2d_Curve2d.hxx>
 #include <Blend_FuncInv.hxx>
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepBlend_Line.hxx>
 #include <BRepLib_MakeFace.hxx>
 #include <BRepLProp_SLProps.hxx>
@@ -51,10 +52,12 @@
 #include <Extrema_ExtPS.hxx>
 #include <Extrema_LocateExtPC.hxx>
 #include <Extrema_POnCurv.hxx>
+#include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_Surface.hxx>
+#include <GeomAdaptor_Curve.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <GeomFill_ConstrainedFilling.hxx>
@@ -101,6 +104,58 @@ static inline occ::handle<Geom2d_Curve> getCurveOnSurface(const TopoDS_Edge& the
   return BRep_Tool::CurveOnSurface(theEdge, theFace, aFirstParam, aLastParam);
 }
 
+// Tells whether the two ends of a fillet section are one point. Ends whose tolerances overlap are
+// one point, as in BOPTools_AlgoTools::ComputeVV. Nothing moves ends on two different arcs onto one
+// point, so their merged point would grow to cover the gap, and they must lie within the 3D
+// tolerance instead. Ends on one arc are also one point when the section collapsed onto it. The
+// fillet pcurves cross the arc at a small angle there, so the crossing is known across the arc to
+// the tolerances of the two points, and along it only to those tolerances divided by the sine of
+// that angle. The sine counts as at least 0.01, so ends more than 100 times the tolerances apart
+// along the arc stay two points
+static bool isCollapsedSection(const ChFiDS_CommonPoint& theFirst,
+                               const ChFiDS_CommonPoint& theSecond,
+                               const double              theTolerance)
+{
+  const bool isOnTwoArcs =
+    theFirst.IsOnArc() && theSecond.IsOnArc() && !theFirst.Arc().IsSame(theSecond.Arc());
+  const double aTolerance =
+    isOnTwoArcs ? theTolerance
+                : std::max(theTolerance, theFirst.Tolerance() + theSecond.Tolerance());
+  if (theFirst.Point().IsEqual(theSecond.Point(), aTolerance))
+  {
+    return true;
+  }
+  if (!theFirst.IsOnArc() || !theSecond.IsOnArc() || !theFirst.Arc().IsSame(theSecond.Arc()))
+  {
+    return false;
+  }
+  if (!theFirst.HasVector() || !theSecond.HasVector()
+      || theFirst.Vector().Magnitude() <= gp::Resolution()
+      || theSecond.Vector().Magnitude() <= gp::Resolution())
+  {
+    return false;
+  }
+  gp_Pnt aPoint;
+  gp_Vec anArcTangent;
+  BRepAdaptor_Curve(theFirst.Arc()).D1(theFirst.ParameterOnArc(), aPoint, anArcTangent);
+  if (anArcTangent.Magnitude() <= gp::Resolution())
+  {
+    return false;
+  }
+  const double anArcSpeed = anArcTangent.Magnitude();
+  anArcTangent.Normalize();
+  const double aSine = std::max(theFirst.Vector().Normalized().Crossed(anArcTangent).Magnitude(),
+                                theSecond.Vector().Normalized().Crossed(anArcTangent).Magnitude());
+  const gp_Vec aGap(theFirst.Point(), theSecond.Point());
+  // The two ends of a closed arc are close in space but a period apart along it, so measure
+  // the gap along the arc by parameter as well
+  const double anAlong =
+    std::max(std::abs(aGap.Dot(anArcTangent)),
+             std::abs(theSecond.ParameterOnArc() - theFirst.ParameterOnArc()) * anArcSpeed);
+  const double anAcross = (aGap - anArcTangent * aGap.Dot(anArcTangent)).Magnitude();
+  return anAcross <= aTolerance && anAlong * std::max(aSine, 0.01) <= aTolerance;
+}
+
 //===================================================================
 //   Definition by a plane
 //
@@ -129,7 +184,7 @@ static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
 {
   // A collapsed section does not define a stable cutting plane.
   // Its boundary is built from the two surface parameters.
-  if (compoint1.Point().IsEqual(compoint2.Point(), tol3d))
+  if (isCollapsedSection(compoint1, compoint2, tol3d))
   {
     plane = false;
     return;
@@ -194,6 +249,20 @@ static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
       {
         Pardeb = C3d->FirstParameter();
         Parfin = C3d->LastParameter();
+        if (const occ::handle<Geom2d_BSplineCurve> aBSpline =
+              occ::down_cast<Geom2d_BSplineCurve>(pcurve))
+        {
+          for (int i = 1; i <= aBSpline->NbPoles(); ++i)
+          {
+            const gp_Pnt2d aPole = aBSpline->Pole(i);
+            if (aPole.X() < HConge->FirstUParameter() || aPole.X() > HConge->LastUParameter()
+                || aPole.Y() < HConge->FirstVParameter() || aPole.Y() > HConge->LastVParameter())
+            {
+              plane = false;
+              break;
+            }
+          }
+        }
       }
       else
       {
@@ -1867,7 +1936,7 @@ static int sectionEndPointIndex(const ChFiDS_CommonPoint&   theFirst,
                                 const double                theTolerance)
 {
   if (!theFirst.IsVertex() && !theSecond.IsVertex()
-      && theFirst.Point().IsEqual(theSecond.Point(), theTolerance))
+      && isCollapsedSection(theFirst, theSecond, theTolerance))
   {
     TopOpeBRepDS_Point& aPoint = theDS.ChangePoint(theFirstIndex);
     aPoint.Tolerance(std::max(aPoint.Tolerance(),
@@ -1875,6 +1944,93 @@ static int sectionEndPointIndex(const ChFiDS_CommonPoint&   theFirst,
     return theFirstIndex;
   }
   return ChFi3d_IndexPointInDS(theSecond, theDS);
+}
+
+//=================================================================================================
+
+// Moves both ends of a collapsed section to one point of their arc, halfway between their
+// parameters on it, and ends each contact curve at its point nearest there. The curves run
+// almost along the arc, so sliding an end along it moves the end off its curve by only the slide
+// times the sine of the crossing. The end point then needs no tolerance for the gap between the
+// two crossings
+static void snapCollapsedSection(const occ::handle<ChFiDS_SurfData>& theData,
+                                 const bool                          theIsFirst,
+                                 const TopOpeBRepDS_DataStructure&   theDS,
+                                 const double                        theTolerance)
+{
+  ChFiDS_CommonPoint& aFirst  = theData->ChangeVertex(theIsFirst, 1);
+  ChFiDS_CommonPoint& aSecond = theData->ChangeVertex(theIsFirst, 2);
+  if (aFirst.IsVertex() || aSecond.IsVertex() || !aFirst.IsOnArc() || !aSecond.IsOnArc()
+      || !aFirst.Arc().IsSame(aSecond.Arc()) || !isCollapsedSection(aFirst, aSecond, theTolerance))
+  {
+    return;
+  }
+  const double aParameter = 0.5 * (aFirst.ParameterOnArc() + aSecond.ParameterOnArc());
+  const gp_Pnt aPoint     = BRepAdaptor_Curve(aFirst.Arc()).Value(aParameter);
+  // Ends a period apart on a closed arc have no point halfway between them. An end can lie off
+  // the arc at its parameter by its tolerance
+  if (aPoint.Distance(aFirst.Point()) > aFirst.Point().Distance(aSecond.Point()) + theTolerance
+                                          + aFirst.Tolerance() + aSecond.Tolerance())
+  {
+    return;
+  }
+  double aCurveParameters[2];
+  gp_Pnt anEnds[2];
+  for (int anOnS = 1; anOnS <= 2; ++anOnS)
+  {
+    const ChFiDS_FaceInterference& anInterference = theData->Interference(anOnS);
+    const occ::handle<Geom_Curve>& aCurve         = theDS.Curve(anInterference.LineIndex()).Curve();
+    if (aCurve.IsNull())
+    {
+      return;
+    }
+    const double        aStart = anInterference.Parameter(theIsFirst);
+    Extrema_LocateExtPC anExtremum(aPoint,
+                                   GeomAdaptor_Curve(aCurve),
+                                   aStart,
+                                   Precision::PConfusion());
+    aCurveParameters[anOnS - 1] = anExtremum.IsDone() ? anExtremum.Point().Parameter() : aStart;
+    anEnds[anOnS - 1]           = aCurve->Value(aCurveParameters[anOnS - 1]);
+  }
+  // ChFi3d_FilDS takes ends at one point for a singular extremity
+  if (anEnds[0].IsEqual(anEnds[1], 0.))
+  {
+    return;
+  }
+  for (int anOnS = 1; anOnS <= 2; ++anOnS)
+  {
+    ChFiDS_CommonPoint& aCommonPoint = theData->ChangeVertex(theIsFirst, anOnS);
+    theData->ChangeInterference(anOnS).SetParameter(aCurveParameters[anOnS - 1], theIsFirst);
+    aCommonPoint.SetPoint(anEnds[anOnS - 1]);
+    aCommonPoint.SetArc(0., aCommonPoint.Arc(), aParameter, aCommonPoint.TransitionOnArc());
+  }
+}
+
+//=================================================================================================
+
+// Sets the tolerance of each end point of a section that is not a vertex from the box of the
+// curve ends and the arc point that meet there. When the section collapses, both ends are one
+// point, and its tolerance has to cover both boxes
+static void setSectionEndTolerances(TopOpeBRepDS_DataStructure& theDS,
+                                    const ChFiDS_CommonPoint&   thePoint1,
+                                    const ChFiDS_CommonPoint&   thePoint2,
+                                    Bnd_Box&                    theBox1,
+                                    Bnd_Box&                    theBox2,
+                                    const int                   theIndex1,
+                                    const int                   theIndex2)
+{
+  if (!thePoint1.IsVertex())
+  {
+    ChFi3d_SetPointTolerance(theDS, theBox1, theIndex1);
+  }
+  if (!thePoint2.IsVertex())
+  {
+    if (!thePoint1.IsVertex() && theIndex2 == theIndex1)
+    {
+      theBox2.Add(theBox1);
+    }
+    ChFi3d_SetPointTolerance(theDS, theBox2, theIndex2);
+  }
 }
 
 } // namespace
@@ -1950,14 +2106,13 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
       }
       ChFi3d_EnlargeBox(DStr, Stripe, SDF, b1, b2, true);
       ChFi3d_EnlargeBox(DStr, Stripe, SDL, b1, b2, false);
-      if (!CV1.IsVertex())
-      {
-        ChFi3d_SetPointTolerance(DStr, b1, Stripe->IndexFirstPointOnS1());
-      }
-      if (!CV2.IsVertex())
-      {
-        ChFi3d_SetPointTolerance(DStr, b2, Stripe->IndexFirstPointOnS2());
-      }
+      setSectionEndTolerances(DStr,
+                              CV1,
+                              CV2,
+                              b1,
+                              b2,
+                              Stripe->IndexFirstPointOnS1(),
+                              Stripe->IndexFirstPointOnS2());
     }
     else
     {
@@ -1991,6 +2146,7 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
     Bnd_Box b1, b2;
     if (!cpdeb1.Point().IsEqual(cpdeb2.Point(), 0))
     {
+      snapCollapsedSection(SDdeb, true, DStr, tol3d);
       bool     plane;
       gp_Pnt2d UV1, UV2;
       UV1 =
@@ -2046,14 +2202,13 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
         ChFi3d_EnlargeBox(cpdeb2.Arc(), EFMap(cpdeb2.Arc()), cpdeb2.ParameterOnArc(), b2);
       }
       ChFi3d_EnlargeBox(DStr, Stripe, SDdeb, b1, b2, true);
-      if (!cpdeb1.IsVertex())
-      {
-        ChFi3d_SetPointTolerance(DStr, b1, Stripe->IndexFirstPointOnS1());
-      }
-      if (!cpdeb2.IsVertex())
-      {
-        ChFi3d_SetPointTolerance(DStr, b2, Stripe->IndexFirstPointOnS2());
-      }
+      setSectionEndTolerances(DStr,
+                              cpdeb1,
+                              cpdeb2,
+                              b1,
+                              b2,
+                              Stripe->IndexFirstPointOnS1(),
+                              Stripe->IndexFirstPointOnS2());
     }
     else
     { // Case of a singular extremity
@@ -2083,6 +2238,7 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
     Bnd_Box b1, b2;
     if (!cpfin1.Point().IsEqual(cpfin2.Point(), 0))
     {
+      snapCollapsedSection(SDfin, false, DStr, tol3d);
       bool     plane;
       gp_Pnt2d UV1, UV2;
       UV1 =
@@ -2138,14 +2294,13 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
         ChFi3d_EnlargeBox(cpfin2.Arc(), EFMap(cpfin2.Arc()), cpfin2.ParameterOnArc(), b2);
       }
       ChFi3d_EnlargeBox(DStr, Stripe, SDfin, b1, b2, false);
-      if (!cpfin1.IsVertex())
-      {
-        ChFi3d_SetPointTolerance(DStr, b1, Stripe->IndexLastPointOnS1());
-      }
-      if (!cpfin2.IsVertex())
-      {
-        ChFi3d_SetPointTolerance(DStr, b2, Stripe->IndexLastPointOnS2());
-      }
+      setSectionEndTolerances(DStr,
+                              cpfin1,
+                              cpfin2,
+                              b1,
+                              b2,
+                              Stripe->IndexLastPointOnS1(),
+                              Stripe->IndexLastPointOnS2());
     }
     else
     { // Case of the single extremity
