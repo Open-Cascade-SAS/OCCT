@@ -31,9 +31,9 @@ TEST(BRepCheck_SolidTest, InitializesAllShellsAfterEnclosedRegion)
   // Pairwise comparisons therefore reach the third and fourth shells.
   for (int aHalfSize = 4; aHalfSize >= 1; --aHalfSize)
   {
-    const gp_Pnt aCorner(-aHalfSize, -aHalfSize, -aHalfSize);
+    const gp_Pnt        aCorner(-aHalfSize, -aHalfSize, -aHalfSize);
     BRepPrimAPI_MakeBox aBox(aCorner, 2.0 * aHalfSize, 2.0 * aHalfSize, 2.0 * aHalfSize);
-    TopExp_Explorer anExplorer(aBox.Solid(), TopAbs_SHELL);
+    TopExp_Explorer     anExplorer(aBox.Solid(), TopAbs_SHELL);
     ASSERT_TRUE(anExplorer.More());
     aBuilder.Add(aSolid, anExplorer.Current());
   }
