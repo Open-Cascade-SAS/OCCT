@@ -136,14 +136,14 @@ private:
                                                 gp_Pnt&       NewPoint,
                                                 double&       NewParam) const;
 
-  Standard_EXPORT int ArcToRecadre(const bool         OnFirst,
+  Standard_EXPORT int ArcToReframe(const bool         OnFirst,
                                    const math_Vector& Sol,
                                    const int          PrevIndex,
                                    gp_Pnt2d&          lpt2d,
                                    gp_Pnt2d&          pt2d,
                                    double&            ponarc);
 
-  Standard_EXPORT bool Recadre(Blend_FuncInv&                  FInv,
+  Standard_EXPORT bool Reframe(Blend_FuncInv&                  FInv,
                                const bool                      OnFirst,
                                const math_Vector&              Sol,
                                math_Vector&                    Solrst,
@@ -171,11 +171,11 @@ private:
 
   Standard_EXPORT Blend_Status CheckDeflection(const bool OnFirst, const Blend_Point& CurPoint);
 
-  Standard_EXPORT Blend_Status TestArret(Blend_Function&    F,
-                                         const Blend_Status State,
-                                         const bool         TestDeflection = true,
-                                         const bool         TestSolution   = true,
-                                         const bool         TestLengthStep = false);
+  Standard_EXPORT Blend_Status TestStop(Blend_Function&    F,
+                                        const Blend_Status State,
+                                        const bool         TestDeflection = true,
+                                        const bool         TestSolution   = true,
+                                        const bool         TestLengthStep = false);
 
   Blend_Point                       previousP;
   occ::handle<BRepBlend_Line>       line;
@@ -185,18 +185,18 @@ private:
   occ::handle<Adaptor3d_Surface>    surf2;
   occ::handle<Adaptor3d_TopolTool>  domain1;
   occ::handle<Adaptor3d_TopolTool>  domain2;
-  occ::handle<Adaptor3d_TopolTool>  recdomain1;
-  occ::handle<Adaptor3d_TopolTool>  recdomain2;
+  occ::handle<Adaptor3d_TopolTool>  myReframeDomain1;
+  occ::handle<Adaptor3d_TopolTool>  myReframeDomain2;
   occ::handle<ChFiDS_ElSpine>       hguide;
   bool                              ToCorrectOnRst1;
   bool                              ToCorrectOnRst2;
   double                            CorrectedParam;
   double                            tolpoint3d;
-  double                            tolgui;
-  double                            pasmax;
+  double                            myTolGuide;
+  double                            myMaxStep;
   double                            fleche;
   double                            param;
-  double                            sens;
+  double                            myDirection;
   bool                              done;
   bool                              rebrou;
   bool                              iscomplete;
