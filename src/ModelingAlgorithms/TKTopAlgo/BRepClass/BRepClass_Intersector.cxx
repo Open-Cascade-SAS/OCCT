@@ -515,38 +515,31 @@ void RefineTolerance(const TopoDS_Face&         aF,
                      const double               aT,
                      double&                    aTolZ)
 {
-  GeomAbs_SurfaceType aTypeS;
-  //
   BRepAdaptor_Surface aBAS(aF, false);
+  double              aURes, aVRes, aTolX;
+  gp_Pnt2d            aP2D;
+  gp_Vec2d            aV2D;
   //
-  aTypeS = aBAS.GetType();
-  if (aTypeS == GeomAbs_Cylinder)
+  aURes = aBAS.UResolution(aTolZ);
+  aVRes = aBAS.VResolution(aTolZ);
+  //
+  aC.D1(aT, aP2D, aV2D);
+  gp_Dir2d aD2D(aV2D);
+  //
+  aTolX = aURes * aD2D.Y() + aVRes * aD2D.X();
+  if (aTolX < 0.)
   {
-    double   aURes, aVRes, aTolX;
-    gp_Pnt2d aP2D;
-    gp_Vec2d aV2D;
-    //
-    aURes = aBAS.UResolution(aTolZ);
-    aVRes = aBAS.VResolution(aTolZ);
-    //
-    aC.D1(aT, aP2D, aV2D);
-    gp_Dir2d aD2D(aV2D);
-    //
-    aTolX = aURes * aD2D.Y() + aVRes * aD2D.X();
-    if (aTolX < 0.)
-    {
-      aTolX = -aTolX;
-    }
-    //
-    if (aTolX < Precision::Confusion())
-    {
-      aTolX = Precision::Confusion();
-    }
-    //
-    if (aTolX < aTolZ)
-    {
-      aTolZ = aTolX;
-    }
+    aTolX = -aTolX;
+  }
+  //
+  if (aTolX < Precision::Confusion())
+  {
+    aTolX = Precision::Confusion();
+  }
+  //
+  if (aTolX < aTolZ)
+  {
+    aTolZ = aTolX;
   }
 }
 
