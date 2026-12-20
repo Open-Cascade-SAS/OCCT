@@ -37,6 +37,7 @@
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
 #include <GeomConvert.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAlgoAPI_Section.hxx>
@@ -811,4 +812,37 @@ TEST_F(CanonicalRecognitionBaseSurfaceTest, PlaneDetectionWithGapValidation_Bug3
 
   // The gap should be consistent between both recognitions
   EXPECT_DOUBLE_EQ(aGap1, aGap2) << "Gap should be the same regardless of tolerance used";
+}
+
+// Test cylinder detection problem with big tolerance
+TEST_F(CanonicalRecognitionBaseSurfaceTest, CylinderDetectionWithBigTolerance)
+{
+  // Create a cylindrical surface, convert it to BSplineSurface,
+  // modify this BSplineSurface to differ from the cylindrical surface
+  gp_Ax2                                 aAxis(gp_Pnt(0, 0, 0), gp_Dir(gp_Dir::D::Z));
+  occ::handle<Geom_CylindricalSurface>   aCylSurf = new Geom_CylindricalSurface(aAxis, 100);
+  Handle(Geom_RectangularTrimmedSurface) aTrimmed =
+    new Geom_RectangularTrimmedSurface(aCylSurf, 0, 2.0 * M_PI, 0.0, 300.0);
+  Handle(Geom_BSplineSurface) aBSpl = GeomConvert::SurfaceToBSplineSurface(aTrimmed);
+
+  gp_Pnt aPole = aBSpl->Pole(4, 1);
+  aPole.SetX(aPole.X() + 1.0);
+  aBSpl->SetPole(4, 1, aPole);
+
+  BRepBuilderAPI_MakeFace aFaceMaker(aBSpl, Precision::Confusion());
+
+  ASSERT_TRUE(aFaceMaker.IsDone()) << "Failed to create face on BSplineSurface";
+  const TopoDS_Face aFace = aFaceMaker.Face();
+
+  // Test with tolerance 1.0
+  myRecognizer->SetShape(aFace);
+  gp_Cylinder aResultCylinder;
+  const bool  aResult = myRecognizer->IsCylinder(1.0, aResultCylinder);
+
+  EXPECT_TRUE(aResult) << "Surface should be recognized as cylinder with tolerance 1.0";
+
+  // Verify gap is within expected range
+  const double aGap = myRecognizer->GetGap();
+  EXPECT_LT(aGap, 1.0) << "Gap should be less than tolerance used";
+  EXPECT_GE(aGap, 0.0) << "Gap should be non-negative";
 }
