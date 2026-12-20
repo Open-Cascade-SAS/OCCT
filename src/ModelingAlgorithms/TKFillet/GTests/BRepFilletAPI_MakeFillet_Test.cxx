@@ -477,8 +477,8 @@ TEST(BRepFilletAPI_MakeFilletTest, ConsumedCylinderPreservesUntouchedCompoundSol
 {
   const TopoDS_Shape aCylinder = BRepPrimAPI_MakeCylinder(30.0, 60.0).Shape();
   const TopoDS_Shape aBox      = BRepPrimAPI_MakeBox(gp_Pnt(120, 0, 0), 30, 30, 30).Shape();
-  BRep_Builder    aBuilder;
-  TopoDS_Compound aCompound;
+  BRep_Builder       aBuilder;
+  TopoDS_Compound    aCompound;
   aBuilder.MakeCompound(aCompound);
   aBuilder.Add(aCompound, aCylinder);
   aBuilder.Add(aCompound, aBox);
