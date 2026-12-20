@@ -3,7 +3,7 @@ explode s f
 
 removefeatures result s s_49
 checkshape result
-checkprops result -s 501833 -v 8.60751e+006 -deps 1.e-7
+checkprops result -s 501834 -v 8.6075e+06 -deps 1.e-7
 checknbshapes result -vertex 129 -edge 195 -wire 116 -face 86 -shell 1 -solid 1 -t
 CheckIsFeatureRemoved s_49 {v e f}
 

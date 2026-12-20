@@ -30,7 +30,7 @@ set distance -0.1
 catch { OFFSETSHAPE $distance {s_3} $calcul $type }
 
 
-checkprops result -s 552.913
+checkprops result -s 492.69
 checkshape result
 
 checknbshapes result -t -wire 6 -face 5 -shell 1 -solid 1

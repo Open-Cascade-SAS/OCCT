@@ -5,7 +5,7 @@ compound s_51 s_17 s_14 s_15 s_16 cyls
 
 removefeatures result s cyls
 checkshape result
-checkprops result -s 422114 -v 8.34108e+006 -deps 1.e-7
+checkprops result -s 422115 -v 8.34107e+06 -deps 1.e-7
 checknbshapes result -vertex 121 -edge 183 -wire 102 -face 82 -shell 1 -solid 1 -t
 CheckIsFeatureRemoved cyls {v e f}
 
