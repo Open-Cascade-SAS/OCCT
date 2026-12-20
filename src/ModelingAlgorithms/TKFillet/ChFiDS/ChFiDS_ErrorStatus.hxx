@@ -24,7 +24,8 @@ enum ChFiDS_ErrorStatus
   ChFiDS_Error,
   ChFiDS_WalkingFailure,
   ChFiDS_StartsolFailure,
-  ChFiDS_TwistedSurface
+  ChFiDS_TwistedSurface,
+  ChFiDS_NonManifoldEdge
 };
 
 #endif // _ChFiDS_ErrorStatus_HeaderFile

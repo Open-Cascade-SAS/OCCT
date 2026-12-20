@@ -333,7 +333,11 @@ bool VrmlAPI_Writer::WriteDoc(const occ::handle<TDocStd_Document>& theDoc,
 {
   VrmlData_Scene        aScene;
   VrmlData_ShapeConvert aConv(aScene, theScale);
-  aConv.ConvertDocument(theDoc);
+  aConv.ConvertDocument(theDoc,
+                        myRepresentation == VrmlAPI_ShadedRepresentation
+                          || myRepresentation == VrmlAPI_BothRepresentation,
+                        myRepresentation == VrmlAPI_WireFrameRepresentation
+                          || myRepresentation == VrmlAPI_BothRepresentation);
 
   theOStream << aScene;
   theOStream.flush();

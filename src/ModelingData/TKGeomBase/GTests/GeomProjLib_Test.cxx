@@ -450,3 +450,41 @@ TEST(GeomProjLibTest, OffsetProjectionTrimNearContinuityKnot)
   EXPECT_EQ(aProjector.GetType(), GeomAbs_BSplineCurve);
   EXPECT_LE(aProjector.EvalD0(0.5).Distance(gp_Pnt(2.5, 1.0, -0.2)), Precision::Approximation());
 }
+
+//==================================================================================================
+
+TEST(GeomProjLibTest, ParabolaProjection_KeepParametrization_FitsQuadraticSpline)
+{
+  // A tilted plane changes both projected axis lengths, so the source chart needs a fitted curve.
+  const occ::handle<Geom_Parabola> aParabola =
+    new Geom_Parabola(gp_Ax2(gp_Pnt(1, 2, 3), gp_Dir(0, -0.6, 0.8), gp::DX()), 0.4);
+  const occ::handle<Geom_TrimmedCurve> aSource = new Geom_TrimmedCurve(aParabola, -9.5, -9.4);
+  const gp_Dir                         aNormal(0, 0.5, std::sqrt(0.75));
+  const occ::handle<Geom_Plane>        aPlane = new Geom_Plane(gp::Origin(), aNormal);
+  const occ::handle<Geom_Curve>        aResult =
+    GeomProjLib::ProjectOnPlane(aSource, aPlane, aNormal, true);
+  ASSERT_FALSE(aResult.IsNull());
+  EXPECT_DOUBLE_EQ(aResult->FirstParameter(), -9.5);
+  EXPECT_DOUBLE_EQ(aResult->LastParameter(), -9.4);
+  for (const double aParameter : {-9.5, -9.47, -9.43, -9.4})
+  {
+    const gp_Pnt aPoint = aSource->EvalD0(aParameter);
+    const gp_Pnt aExpected =
+      aPoint.Translated(-gp_Vec(aNormal).Dot(gp_Vec(gp::Origin(), aPoint)) * gp_Vec(aNormal));
+    EXPECT_LT(aResult->EvalD0(aParameter).Distance(aExpected), Precision::Approximation());
+  }
+}
+
+//==================================================================================================
+
+TEST(ProjLib_ProjectOnPlaneTest, FailedFitReportsOtherCurveWithoutResult)
+{
+  const occ::handle<Geom_Ellipse> anEllipse =
+    new Geom_Ellipse(gp_Ax2(gp::Origin(), gp_Dir(1, 2, 3)), 5, 2);
+  const occ::handle<Geom_Curve> anOffset = new Geom_OffsetCurve(anEllipse, .1, gp::DZ());
+  ProjLib_ProjectOnPlane        aProjection(gp::XOY());
+  // An empty range cannot be fitted.
+  aProjection.Load(new GeomAdaptor_Curve(anOffset, .5, .5), 1.e-7);
+  EXPECT_EQ(aProjection.GetType(), GeomAbs_OtherCurve);
+  EXPECT_TRUE(aProjection.GetResult().IsNull());
+}

@@ -41,6 +41,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <Extrema_ExtPS.hxx>
 #include <NCollection_LinearVector.hxx>
+#include <NCollection_FlatMap.hxx>
 
 // modified by NIZHNY-MKK  Mon Jun 21 15:13:40 2004
 static bool FaceNormal(const TopoDS_Face& aF, const double U, const double V, gp_Dir& aDN);
@@ -242,7 +243,8 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
     mapEF;
   TopExp::MapShapesAndAncestors(SolidExplorer.GetShape(), TopAbs_EDGE, TopAbs_FACE, mapEF);
 
-  BRepClass3d_BndBoxTreeSelectorLine aSelectorLine(aMapEV);
+  BRepClass3d_BndBoxTreeSelectorLine                         aSelectorLine(aMapEV);
+  NCollection_FlatMap<TopoDS_Shape, TopTools_ShapeMapHasher> aVertexIntersections;
 
   myFace.Nullify();
   myState = 0;
@@ -317,31 +319,26 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
     if (SelsEVL > 0)
     {
       // Line and edges / vertices interference.
-      int           VLInterNb = aSelectorLine.GetNbVertParam();
-      TopoDS_Vertex NearIntVert;
-      NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> LVInts;
-      for (int i = 1; i <= VLInterNb; i++)
+      const NCollection_LinearVector<BRepClass3d_BndBoxTreeSelectorLine::VertParam>& aVertices =
+        aSelectorLine.VertexParameters();
+      aVertexIntersections.Clear(false);
+      if (!aVertices.IsEmpty())
       {
-        // Line and vertex.
-        double        LP = 0;
-        TopoDS_Vertex V;
-        aSelectorLine.GetVertParam(i, V, LP);
-
-        LVInts.Add(V);
-        if (std::abs(LP) < std::abs(NearFaultPar))
+        aVertexIntersections.Reserve(aVertices.Size());
+      }
+      for (const auto& aHit : aVertices)
+      {
+        aVertexIntersections.Add(aHit.Vertex);
+        if (std::abs(aHit.LineParameter) < std::abs(NearFaultPar))
         {
-          NearFaultPar = LP;
+          NearFaultPar = aHit.LineParameter;
         }
       }
 
-      double      param = 0.0;
-      TopoDS_Edge EE;
-      double      Lpar = RealLast();
-      for (int i = 1; i <= aSelectorLine.GetNbEdgeParam(); i++)
+      for (const auto& aHit : aSelectorLine.EdgeParameters())
       {
         // Line and edge.
-        aSelectorLine.GetEdgeParam(i, EE, param, Lpar);
-        const NCollection_List<TopoDS_Shape>& ffs = mapEF.FindFromKey(EE); // ffs size == 2
+        const NCollection_List<TopoDS_Shape>& ffs = mapEF.FindFromKey(aHit.Edge); // ffs size == 2
         if (ffs.Extent() != 2)
         {
           continue;
@@ -349,22 +346,22 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
         TopoDS_Face   f1 = TopoDS::Face(ffs.First());
         TopoDS_Face   f2 = TopoDS::Face(ffs.Last());
         TopoDS_Vertex V1, V2;
-        TopExp::Vertices(EE, V1, V2);
-        if (LVInts.Contains(V1) || LVInts.Contains(V2))
+        TopExp::Vertices(aHit.Edge, V1, V2);
+        if (aVertexIntersections.Contains(V1) || aVertexIntersections.Contains(V2))
         {
           continue;
         }
 
         IntCurveSurface_TransitionOnCurve tran = IntCurveSurface_Tangent;
-        int                               Tst  = GetTransi(f1, f2, EE, param, L, tran);
-        if (Tst == 1 && std::abs(Lpar) < std::abs(parmin))
+        int Tst = GetTransi(f1, f2, aHit.Edge, aHit.Parameter, L, tran);
+        if (Tst == 1 && std::abs(aHit.LineParameter) < std::abs(parmin))
         {
-          parmin = Lpar;
+          parmin = aHit.LineParameter;
           Trans(parmin, tran, myState);
         }
-        else if (std::abs(Lpar) < std::abs(NearFaultPar))
+        else if (std::abs(aHit.LineParameter) < std::abs(NearFaultPar))
         {
-          NearFaultPar = Lpar;
+          NearFaultPar = aHit.LineParameter;
         }
       }
     }

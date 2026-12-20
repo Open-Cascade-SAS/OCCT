@@ -23,13 +23,19 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include "RWStepAP242_RWItemIdentifiedRepresentationUsage.pxx"
+#include <Interface_Check.hxx>
 #include <Interface_EntityIterator.hxx>
+#include <Interface_ParamType.hxx>
+#include <NCollection_HArray1.hxx>
 #include <StepData_StepReaderData.hxx>
 #include <StepData_StepWriter.hxx>
 #include <StepAP242_ItemIdentifiedRepresentationUsage.hxx>
 #include <StepAP242_ItemIdentifiedRepresentationUsageDefinition.hxx>
 #include <StepRepr_Representation.hxx>
 #include <StepRepr_RepresentationItem.hxx>
+#include <TCollection_AsciiString.hxx>
+
+//==================================================================================================
 
 RWStepAP242_RWItemIdentifiedRepresentationUsage::RWStepAP242_RWItemIdentifiedRepresentationUsage() =
   default;
@@ -42,11 +48,20 @@ void RWStepAP242_RWItemIdentifiedRepresentationUsage::ReadStep(
 {
   // --- Number of Parameter Control ---
 
-  if (!data->CheckNbParams(num, 5, ach, "item_identified_representation_usage"))
+  if (data->CheckNbParams(num, 5, ach, data->CType(num)))
   {
-    return;
+    ReadFields(data, num, ach, ent);
   }
+}
 
+//==================================================================================================
+
+void RWStepAP242_RWItemIdentifiedRepresentationUsage::ReadFields(
+  const occ::handle<StepData_StepReaderData>&                     data,
+  const int                                                       num,
+  occ::handle<Interface_Check>&                                   ach,
+  const occ::handle<StepAP242_ItemIdentifiedRepresentationUsage>& ent) const
+{
   // --- own field : name ---
 
   occ::handle<TCollection_HAsciiString> aName;
@@ -97,7 +112,25 @@ void RWStepAP242_RWItemIdentifiedRepresentationUsage::ReadStep(
                              ach,
                              nbSub))
   {
-    int nbElements = data->NbParams(nbSub);
+    // A typed select member holds the item list in its only parameter.
+    const TCollection_AsciiString& aTypeName = data->RecordType(nbSub);
+    if (aTypeName.IsEqual("SET_REPRESENTATION_ITEM")
+        || aTypeName.IsEqual("LIST_REPRESENTATION_ITEM"))
+    {
+      int anItemList = 0;
+      if (!data->CheckNbParams(nbSub, 1, ach, aTypeName.ToCString())
+          || !data->ReadSubList(nbSub, 1, "identified_item", ach, anItemList))
+      {
+        return;
+      }
+      nbSub = anItemList;
+    }
+    if (!data->IsUntypedSubList(nbSub))
+    {
+      ach->AddFail("Unsupported identified_item select alternative");
+      return;
+    }
+    const int nbElements = data->NbParams(nbSub);
     anItems = new NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>(1, nbElements);
     for (int i = 1; i <= nbElements; i++)
     {
@@ -161,6 +194,7 @@ void RWStepAP242_RWItemIdentifiedRepresentationUsage::Share(
   Interface_EntityIterator&                                       iter) const
 {
   iter.AddItem(ent->Definition().Value());
+  iter.AddItem(ent->UsedRepresentation());
   int i, nb = ent->NbIdentifiedItem();
   for (i = 1; i <= nb; i++)
   {

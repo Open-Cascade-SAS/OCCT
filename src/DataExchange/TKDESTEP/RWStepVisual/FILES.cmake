@@ -16,6 +16,8 @@ set(OCCT_RWStepVisual_FILES
   RWStepVisual_RWAnnotationFillAreaOccurrence.pxx
   RWStepVisual_RWAnnotationOccurrence.cxx
   RWStepVisual_RWAnnotationOccurrence.pxx
+  RWStepVisual_RWAnnotationPlaceholderOccurrence.cxx
+  RWStepVisual_RWAnnotationPlaceholderOccurrence.pxx
   RWStepVisual_RWAnnotationPlane.cxx
   RWStepVisual_RWAnnotationPlane.pxx
   RWStepVisual_RWAreaInSet.cxx

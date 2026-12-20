@@ -22,12 +22,15 @@
 
 #include <Interface_Static.hxx>
 
+#include <cmath>
+
 #include <DEIGES_Parameters.hxx>
 
 //=================================================================================================
 
 void DEIGES_Parameters::InitFromStatic()
 {
+  // Color, name and layer modes belong to the XDE writer and reader; they have no static.
   ReadBSplineContinuity =
     (ReadMode_BSplineContinuity)Interface_Static::IVal("read.iges.bspline.continuity");
   ReadPrecisionMode    = (ReadMode_Precision)Interface_Static::IVal("read.precision.mode");
@@ -36,29 +39,24 @@ void DEIGES_Parameters::InitFromStatic()
   ReadMaxPrecisionVal  = Interface_Static::RVal("read.maxprecision.val");
   ReadSameParamMode    = Interface_Static::IVal("read.stdsameparameter.mode") == 1;
   ReadSurfaceCurveMode = (ReadMode_SurfaceCurve)Interface_Static::IVal("read.surfacecurve.mode");
-  EncodeRegAngle       = Interface_Static::RVal("read.encoderegularity.angle");
+  // The static is in radians; the parameter is in degrees.
+  EncodeRegAngle = Interface_Static::RVal("read.encoderegularity.angle") * 180.0 / M_PI;
 
-  ReadApproxd1       = Interface_Static::IVal("read.bspline.approxd1.mode") == 1;
-  ReadFaultyEntities = Interface_Static::IVal("read.fau_lty.entities") == 1;
-  ReadOnlyVisible    = Interface_Static::IVal("read.onlyvisible") == 1;
-  ReadColor          = Interface_Static::IVal("read.color") == 1;
-  ReadName           = Interface_Static::IVal("read.name") == 1;
-  ReadLayer          = Interface_Static::IVal("read.layer") == 1;
+  ReadApproxd1       = Interface_Static::IVal("read.iges.bspline.approxd1.mode") == 1;
+  ReadFaultyEntities = Interface_Static::IVal("read.iges.faulty.entities") == 1;
+  ReadOnlyVisible    = Interface_Static::IVal("read.iges.onlyvisible") == 1;
 
-  WriteBRepMode = (WriteMode_BRep)Interface_Static::IVal("write.brep.mode");
+  WriteBRepMode = (WriteMode_BRep)Interface_Static::IVal("write.iges.brep.mode");
   WriteConvertSurfaceMode =
     (WriteMode_ConvertSurface)Interface_Static::IVal("write.convertsurface.mode");
-  WriteHeaderAuthor   = Interface_Static::CVal("write.header.author");
-  WriteHeaderCompany  = Interface_Static::CVal("write.header.company");
-  WriteHeaderProduct  = Interface_Static::CVal("write.header.product");
-  WriteHeaderReciever = Interface_Static::CVal("write.header.receiver");
+  WriteHeaderAuthor   = Interface_Static::CVal("write.iges.header.author");
+  WriteHeaderCompany  = Interface_Static::CVal("write.iges.header.company");
+  WriteHeaderProduct  = Interface_Static::CVal("write.iges.header.product");
+  WriteHeaderReciever = Interface_Static::CVal("write.iges.header.receiver");
   WritePrecisionMode  = (WriteMode_PrecisionMode)Interface_Static::IVal("write.precision.mode");
   WritePrecisionVal   = Interface_Static::RVal("write.precision.val");
-  WritePlaneMode      = (WriteMode_PlaneMode)Interface_Static::IVal("write.plane.mode");
-  WriteOffsetMode     = Interface_Static::IVal("write.offset") == 1;
-  WriteColor          = Interface_Static::IVal("write.color") == 1;
-  WriteName           = Interface_Static::IVal("write.name") == 1;
-  WriteLayer          = Interface_Static::IVal("write.layer") == 1;
+  WritePlaneMode      = (WriteMode_PlaneMode)Interface_Static::IVal("write.iges.plane.mode");
+  WriteOffsetMode     = Interface_Static::IVal("write.iges.offset.mode") == 1;
 }
 
 //=================================================================================================

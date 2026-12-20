@@ -25,6 +25,7 @@
 class Standard_Transient;
 class StepVisual_AnnotationCurveOccurrence;
 class StepVisual_AnnotationFillAreaOccurrence;
+class StepVisual_AnnotationPlaceholderOccurrence;
 class StepVisual_AnnotationTextOccurrence;
 class StepVisual_TessellatedAnnotationOccurrence;
 
@@ -36,11 +37,13 @@ public:
   //! Returns a DraughtingCalloutElement select type
   Standard_EXPORT StepVisual_DraughtingCalloutElement();
 
-  //! Recognizes a IdAttributeSelect Kind Entity that is :
+  //! @param[in] ent candidate draughting callout element
+  //! @return The matching select case
   //! 1 -> AnnotationCurveOccurrence
   //! 2 -> AnnotationTextOccurrence
   //! 3 -> TessellatedAnnotationOccurrence
   //! 4 -> AnnotationFillAreaOccurrence
+  //! 5 -> AnnotationPlaceholderOccurrence
   //! 0 else
   Standard_EXPORT int CaseNum(const occ::handle<Standard_Transient>& ent) const override;
 
@@ -58,5 +61,9 @@ public:
   //! returns Value as a AnnotationFillAreaOccurrence
   Standard_EXPORT occ::handle<StepVisual_AnnotationFillAreaOccurrence>
                   AnnotationFillAreaOccurrence() const;
+
+  //! @return The shared placeholder, or null for other callout elements.
+  Standard_EXPORT occ::handle<StepVisual_AnnotationPlaceholderOccurrence>
+                  AnnotationPlaceholderOccurrence() const;
 };
 #endif // StepVisual_DraughtingCalloutElement

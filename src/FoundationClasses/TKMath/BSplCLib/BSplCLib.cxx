@@ -37,6 +37,9 @@
 //                   in TangExtendToConstraint; Continuity can be equal to 0
 
 #include <BSplCLib.hxx>
+#include <Standard_ProgramError.hxx>
+#include <Standard_Integer.hxx>
+#include <Standard_OutOfRange.hxx>
 #include <BSplCLib_Basis.pxx>
 #include <Standard_Real.hxx>
 #include <ElCLib.hxx>
@@ -4511,156 +4514,139 @@ int BSplCLib::Intervals(const NCollection_Array1<double>& theKnots,
                         double                            theTolerance,
                         NCollection_Array1<double>*       theIntervals)
 {
-  // remove all knots with multiplicity less or equal than (degree - continuity) except first and
-  // last
-  int aFirstIndex = isPeriodic ? 1 : FirstUKnotIndex(theDegree, theMults);
-  int aLastIndex  = isPeriodic ? theKnots.Length() : LastUKnotIndex(theDegree, theMults);
-  NCollection_Array1<double> aNewKnots(1, aLastIndex - aFirstIndex + 1);
-  int                        aNbNewKnots = 0;
-  for (int anIndex = aFirstIndex; anIndex <= aLastIndex; anIndex++)
+  if (theIntervals != nullptr && theIntervals->IsEmpty())
   {
-    if (theMults(anIndex) > (theDegree - theContinuity) || anIndex == aFirstIndex
-        || anIndex == aLastIndex)
+    const int aCount = Intervals(theKnots,
+                                 theMults,
+                                 theDegree,
+                                 isPeriodic,
+                                 theContinuity,
+                                 theFirst,
+                                 theLast,
+                                 theTolerance,
+                                 nullptr);
+    theIntervals->Resize(1, aCount + 1, false);
+  }
+
+  // Domain end knots are implicit. A periodic seam belongs to the next turn.
+  const size_t aFirstKnot =
+    isPeriodic ? 0 : static_cast<size_t>(FirstUKnotIndex(theDegree, theMults) - theMults.Lower());
+  const size_t aLastKnot =
+    isPeriodic ? theKnots.Size() - 1
+               : static_cast<size_t>(LastUKnotIndex(theDegree, theMults) - theMults.Lower());
+  const int                      aMaxMult = theDegree - theContinuity;
+  NCollection_LocalArray<double> aBreaks(aLastKnot - aFirstKnot);
+  size_t                         aNbBreaks = 0;
+  for (size_t i = isPeriodic ? 0 : aFirstKnot + 1; i < aLastKnot; ++i)
+  {
+    if (i == 0 || theMults.At(i) > aMaxMult)
     {
-      aNbNewKnots++;
-      aNewKnots(aNbNewKnots) = theKnots[anIndex];
+      aBreaks[aNbBreaks++] = theKnots.At(i);
     }
   }
-  aNewKnots.Resize(1, aNbNewKnots, true);
 
-  // the range boundaries
-  double aCurFirst    = theFirst;
-  double aCurLast     = theLast;
-  double aPeriod      = 0.0;
-  int    aFirstPeriod = 0;
-  int    aLastPeriod  = 0;
-  // move boundaries into period
-  if (isPeriodic)
+  const double aPeriod = isPeriodic ? theKnots.Last() - theKnots.First() : 0.0;
+  // Adding the period to the first knot can round away from the last knot.
+  const auto aShifted = [&](double theKnot, double theShift) {
+    return isPeriodic && theShift == aPeriod && theKnot == theKnots.First() ? theKnots.Last()
+                                                                            : theKnot + theShift;
+  };
+  const auto aTurn = [&](double theU) {
+    if (!isPeriodic || (theU >= theKnots.First() && theU < theKnots.Last()))
+    {
+      return 0.0;
+    }
+    const double aNumber = std::floor((theU - theKnots.First()) / aPeriod);
+    if (!std::isfinite(aNumber) || aNumber + 1 == aNumber)
+    {
+      throw Standard_OutOfRange("BSplCLib::Intervals: invalid period index");
+    }
+    // Compare in the output parameter space at rounded seams.
+    if (aShifted(theKnots.First(), aNumber * aPeriod) > theU)
+    {
+      return aNumber - 1;
+    }
+    return aShifted(theKnots.First(), (aNumber + 1) * aPeriod) <= theU ? aNumber + 1 : aNumber;
+  };
+  const double aFirstTurn = aTurn(theFirst);
+  const double aLastTurn  = aTurn(theLast);
+  // Callers allocate one more boundary than the number of intervals using signed bounds.
+  if ((aLastTurn - aFirstTurn + 1) * static_cast<double>(aNbBreaks) + 2
+      > static_cast<double>(IntegerLast()))
   {
-    double aLower  = theKnots.First();
-    double anUpper = theKnots.Last();
-    aPeriod        = anUpper - aLower;
+    throw Standard_OutOfRange("BSplCLib::Intervals: too many interval boundaries");
+  }
 
-    while (aCurFirst < aLower)
+  size_t     aCount   = 0;
+  const auto anAppend = [&](double theU) {
+    if (theIntervals != nullptr)
     {
-      aCurFirst += aPeriod;
-      aFirstPeriod--;
+      Standard_ASSERT_RAISE(aCount < theIntervals->Size(),
+                            "BSplCLib::Intervals: insufficient output capacity");
+      theIntervals->ChangeAt(aCount) = theU;
     }
-    while (aCurLast < aLower)
+    ++aCount;
+  };
+
+  // A periodic parameter cannot be told from another one that rounds to the same value
+  // after a one-period shift; such a break coincides with the range end.
+  const auto isSame = [&](double theU, double theEnd) {
+    if (theU == theEnd)
     {
-      aCurLast += aPeriod;
-      aLastPeriod--;
+      return true;
     }
-    while (aCurFirst >= anUpper)
+    const double aSign = theEnd < 0.0 ? -aPeriod : aPeriod;
+    return isPeriodic && theU + aSign == theEnd + aSign;
+  };
+
+  // Break images are increasing but may coincide after rounding; keep strictly increasing ones.
+  // The tolerance removes the first break near theFirst and, unless theLast is a break,
+  // the last break near theLast.
+  anAppend(theFirst);
+  double aPrevious     = theFirst;
+  bool   isFirstBreak  = true;
+  bool   startsOnBreak = false;
+  bool   endsOnBreak   = false;
+  for (double aTurnIndex = aFirstTurn; aTurnIndex <= aLastTurn && !endsOnBreak; aTurnIndex += 1.0)
+  {
+    const double aShift = aTurnIndex * aPeriod;
+    for (size_t i = 0; i < aNbBreaks; ++i)
     {
-      if (aCurFirst == anUpper)
+      const double aU = aShifted(aBreaks[i], aShift);
+      if (aU <= aPrevious || (aCount == 1 && isSame(aU, theFirst)))
       {
-        aCurFirst = aLower;
-        aFirstPeriod += 1;
+        startsOnBreak = startsOnBreak || isSame(aU, theFirst);
+        continue;
+      }
+      if (aU >= theLast || isSame(aU, theLast))
+      {
+        endsOnBreak = isSame(aU, theLast);
         break;
       }
-      aCurFirst -= aPeriod;
-      aFirstPeriod += 1;
-    }
-    while (aCurLast >= anUpper)
-    {
-      if (aCurLast == anUpper)
+      if (isFirstBreak)
       {
-        aCurLast = aLower;
-        aLastPeriod += 1;
-        break;
-      }
-      aCurLast -= aPeriod;
-      aLastPeriod += 1;
-    }
-  }
-  // locate the left and nearest knot for boundaries
-  int    anIndex1 = 0;
-  int    anIndex2 = 0;
-  double aDummyDouble;
-  // we use version of LocateParameter that doesn't need multiplicities
-  LocateParameter(theDegree,
-                  aNewKnots,
-                  NCollection_Array1<int>(),
-                  aCurFirst,
-                  false,
-                  1,
-                  aNbNewKnots,
-                  anIndex1,
-                  aDummyDouble);
-  LocateParameter(theDegree,
-                  aNewKnots,
-                  NCollection_Array1<int>(),
-                  aCurLast,
-                  false,
-                  1,
-                  aNbNewKnots,
-                  anIndex2,
-                  aDummyDouble);
-  // Compare in the caller's parameter space so periodic period-shift rounding
-  // cannot leave an internal knot coinciding with or outside [theFirst, theLast].
-  if (anIndex1 < aNbNewKnots)
-  {
-    const double aNextKnot = aNewKnots[anIndex1 + 1] + aFirstPeriod * aPeriod;
-    if (aNewKnots[anIndex1 + 1] == aCurFirst || aNextKnot <= theFirst
-        || std::abs(aNextKnot - theFirst) < theTolerance)
-    {
-      anIndex1 += 1;
-    }
-  }
-  if (aNbNewKnots)
-  {
-    const double aPrevKnot = aNewKnots[anIndex2] + aLastPeriod * aPeriod;
-    if (aNewKnots[anIndex2] == aCurLast || aPrevKnot >= theLast
-        || std::abs(aPrevKnot - theLast) < theTolerance)
-    {
-      anIndex2 -= 1;
-    }
-  }
-  int aNbIntervals = anIndex2 - anIndex1 + 1 + (aLastPeriod - aFirstPeriod) * (aNbNewKnots - 1);
-
-  // fill the interval array
-  if (theIntervals)
-  {
-    theIntervals->Resize(1, aNbIntervals + 1, false);
-    if (isPeriodic && aLastPeriod != aFirstPeriod)
-    {
-      int anIndex = 1;
-      // part from the begging of range to the end of the first period
-      for (int i = anIndex1; i < aNewKnots.Length(); i++, anIndex++)
-      {
-        theIntervals->ChangeValue(anIndex) = aNewKnots[i] + aFirstPeriod * aPeriod;
-      }
-      // full periods
-      for (int aPeriodNum = aFirstPeriod + 1; aPeriodNum < aLastPeriod; aPeriodNum++)
-      {
-        for (int i = 1; i < aNewKnots.Length(); i++, anIndex++)
+        isFirstBreak = false;
+        if (aU - theFirst < theTolerance)
         {
-          theIntervals->ChangeValue(anIndex) = aNewKnots[i] + aPeriodNum * aPeriod;
+          continue;
         }
       }
-      // part from the begging of the last period to the end of range
-      for (int i = 1; i <= anIndex2; i++, anIndex++)
-      {
-        theIntervals->ChangeValue(anIndex) = aNewKnots[i] + aLastPeriod * aPeriod;
-      }
+      anAppend(aU);
+      aPrevious = aU;
     }
-    else
-    {
-      int anIndex = 1;
-      for (int i = anIndex1; i <= anIndex2; i++, anIndex++)
-      {
-        theIntervals->ChangeValue(anIndex) = aNewKnots[i] + aFirstPeriod * aPeriod;
-      }
-    }
-    // update the first position (the begging of range doesn't coincide with the knot at anIndex1 in
-    // general)
-    theIntervals->ChangeValue(1) = theFirst;
-    // write the ending of the range (we didn't write it at all)
-    theIntervals->ChangeValue(aNbIntervals + 1) = theLast;
   }
-
-  return aNbIntervals;
+  if (theFirst == theLast
+      && (startsOnBreak || theFirst == theKnots.At(aFirstKnot)
+          || theFirst == theKnots.At(aLastKnot)))
+  {
+    return 0;
+  }
+  if (!endsOnBreak && aCount > 1 && theLast - aPrevious < theTolerance)
+  {
+    --aCount;
+  }
+  anAppend(theLast);
+  return static_cast<int>(aCount - 1);
 }
 
 //=================================================================================================

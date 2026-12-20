@@ -25,12 +25,12 @@
 #include <StepFile_ReadData.hxx>
 
 #include <Interface_Check.hxx>
+#include <StepData_StepReaderData.hxx>
 #include <TCollection_AsciiString.hxx>
 
 // Constant litterales
 namespace TextValue
 {
-constexpr char SubList[]        = "/* (SUB) */";
 constexpr char Scope[]          = "SCOPE";
 constexpr char Nil[]            = " ";
 constexpr char Sub1[]           = "$1"; /* optimisation ... */
@@ -142,7 +142,7 @@ StepFile_ReadData::StepFile_ReadData()
       myNumSub(0),
       myErrorArg(false),
       myResText(nullptr),
-      myCurrType(TextValue::SubList),
+      myCurrType(StepData_StepReaderData::THE_SUB_LIST_TYPE),
       mySubArg(nullptr),
       myTypeArg(Interface_ParamSub),
       myCurrArg(nullptr),
@@ -255,7 +255,7 @@ void StepFile_ReadData::RecordListStart()
       }
     }
     aSubRec->myType  = myCurrType;
-    myCurrType       = TextValue::SubList;
+    myCurrType       = StepData_StepReaderData::THE_SUB_LIST_TYPE;
     aSubRec->myNext  = myCurRec;
     aSubRec->myFirst = nullptr;
     aSubRec->myLast  = nullptr;

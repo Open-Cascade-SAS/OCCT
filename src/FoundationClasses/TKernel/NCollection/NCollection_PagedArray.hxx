@@ -34,6 +34,9 @@
 //! immutable pages directly; the first write clones the radix path and the
 //! touched page. This gives retained copies O(1) construction and bounded indexed reads.
 //! Empty arrays allocate no radix nodes or value pages.
+//! The first value page starts at the requested size, with at least eight values
+//! unless the configured page size is smaller. It grows up to the page size.
+//! Growth of that page invalidates references to its values.
 //! The container is dense: extending its visible range initializes every
 //! intervening value and therefore costs O(number of appended values).
 //! Concurrent const access to retained copies is safe. Mutation requires an
@@ -321,7 +324,7 @@ public:
   //! Append a default-constructed value.
   reference Appended()
   {
-    ensurePage(pageIndex(mySize));
+    ensureIndex(mySize);
     reference aValue = ChangeValue(mySize);
     aValue           = TheItemType();
     ++mySize;
@@ -331,7 +334,12 @@ public:
   //! Append a copied value.
   reference Append(const TheItemType& theValue)
   {
-    ensurePage(pageIndex(mySize));
+    if (movesFirstPage(mySize))
+    {
+      // The copy cannot refer to the page that growth relocates.
+      return Append(TheItemType(theValue));
+    }
+    ensureIndex(mySize);
     reference aValue = ChangeValue(mySize);
     aValue           = theValue;
     ++mySize;
@@ -341,7 +349,14 @@ public:
   //! Append a moved value.
   reference Append(TheItemType&& theValue)
   {
-    ensurePage(pageIndex(mySize));
+    if (movesFirstPage(mySize))
+    {
+      // The argument may be a value of the page that growth relocates.
+      TheItemType aStaged(std::move(theValue));
+      ensureIndex(mySize);
+      return Append(std::move(aStaged));
+    }
+    ensureIndex(mySize);
     reference aValue = ChangeValue(mySize);
     aValue           = std::move(theValue);
     ++mySize;
@@ -355,6 +370,10 @@ public:
     {
       Standard_OutOfRange_Raise_if(theIndex == std::numeric_limits<size_t>::max(),
                                    "NCollection_PagedArray::SetValue: index is too large");
+      if (movesFirstPage(theIndex))
+      {
+        return SetValue(theIndex, TheItemType(theValue));
+      }
       Resize(theIndex + 1);
     }
     reference aValue = ChangeValue(theIndex);
@@ -369,6 +388,12 @@ public:
     {
       Standard_OutOfRange_Raise_if(theIndex == std::numeric_limits<size_t>::max(),
                                    "NCollection_PagedArray::SetValue: index is too large");
+      if (movesFirstPage(theIndex))
+      {
+        TheItemType aStaged(std::move(theValue));
+        ensureIndex(theIndex);
+        return SetValue(theIndex, std::move(aStaged));
+      }
       Resize(theIndex + 1);
     }
     reference aValue = ChangeValue(theIndex);
@@ -381,8 +406,15 @@ public:
   {
     if (theSize > mySize)
     {
+      if (movesFirstPage(theSize - 1))
+      {
+        const TheItemType aStaged(theValue);
+        ensureIndex(theSize - 1);
+        Resize(theSize, aStaged);
+        return;
+      }
       const size_t anOldSize = mySize;
-      ensurePage(pageIndex(theSize - 1));
+      ensureIndex(theSize - 1);
       size_t anIndex = anOldSize;
       while (anIndex < theSize)
       {
@@ -501,6 +533,50 @@ private:
     return theIndex % myPageSize;
   }
 
+  //! Whether extending the array must relocate values of its first page.
+  [[nodiscard]] bool movesFirstPage(const size_t theIndex) const noexcept
+  {
+    return myPageCount == 1 && page(0).Values.Size() < myPageSize
+           && theIndex >= page(0).Values.Size();
+  }
+
+  //! Allocate pages and grow the first value page only to the required capacity.
+  void ensureIndex(const size_t theIndex)
+  {
+    if (myPageCount > 1 || (myPageCount == 1 && page(0).Values.Size() > theIndex))
+    {
+      ensurePage(pageIndex(theIndex));
+      return;
+    }
+
+    // A single page implies a leaf root (depth 0), so slot 0 is the first page.
+    const size_t           aRequired = std::min(theIndex + 1, myPageSize);
+    std::shared_ptr<Page>& aSlot     = changePageSlot(0);
+    if (aSlot == nullptr)
+    {
+      aSlot       = std::make_shared<Page>(std::min(myPageSize, std::max(size_t(8), aRequired)));
+      myPageCount = 1;
+    }
+    else if (aSlot->Values.Size() < aRequired)
+    {
+      const size_t          aCapacity = aSlot->Values.Size();
+      const size_t          aDoubled  = aCapacity <= myPageSize / 2 ? aCapacity * 2 : myPageSize;
+      std::shared_ptr<Page> aGrown    = std::make_shared<Page>(std::max(aRequired, aDoubled));
+      TheItemType*          aSource   = aSlot->Values.Data();
+      // Move only from privately owned storage; a throwing move would lose values.
+      if (aSlot.use_count() == 1 && std::is_nothrow_move_assignable_v<TheItemType>)
+      {
+        std::move(aSource, aSource + mySize, aGrown->Values.Data());
+      }
+      else
+      {
+        std::copy(aSource, aSource + mySize, aGrown->Values.Data());
+      }
+      aSlot = std::move(aGrown);
+    }
+    ensurePage(pageIndex(theIndex));
+  }
+
   void ensurePage(const size_t thePageIndex)
   {
     while (myDepth < THE_MAX_DEPTH && (thePageIndex >> ((myDepth + 1) * THE_BRANCH_BITS)) != 0)
@@ -528,7 +604,8 @@ private:
     return *aNode->Pages()[thePageIndex & THE_BRANCH_MASK];
   }
 
-  Page& changePage(const size_t thePageIndex)
+  //! Detach the radix path to a page slot; the page itself may be null or shared.
+  std::shared_ptr<Page>& changePageSlot(const size_t thePageIndex)
   {
     if (myRoot == nullptr)
     {
@@ -555,7 +632,12 @@ private:
       aNode = aChild.get();
     }
 
-    std::shared_ptr<Page>& aPage = aNode->ChangePages()[thePageIndex & THE_BRANCH_MASK];
+    return aNode->ChangePages()[thePageIndex & THE_BRANCH_MASK];
+  }
+
+  Page& changePage(const size_t thePageIndex)
+  {
+    std::shared_ptr<Page>& aPage = changePageSlot(thePageIndex);
     if (aPage == nullptr)
     {
       aPage = std::make_shared<Page>(myPageSize);

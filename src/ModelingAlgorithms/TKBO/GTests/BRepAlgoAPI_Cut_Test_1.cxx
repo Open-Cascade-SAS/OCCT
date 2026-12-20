@@ -28,6 +28,13 @@ TEST_F(BCutSimpleTest1, ComplexProfileReversedReversedVariation3_J1)
   // Create profile p1: "profile p1 p 0 0 -1 1 0 0 o 0 0 40 f 0 -50 y -100 x 150 y 100"
   gp_Pln                                           aPlane1(gp_Pnt(0, 0, 40), gp_Dir(gp_Dir::D::Z));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps1 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -43,6 +50,13 @@ TEST_F(BCutSimpleTest1, ComplexProfileReversedReversedVariation3_J1)
   // Create profile p2: "profile p2 p 0 0 -1 1 0 0 o 0 0 50 f 25 -25 x 75 y -100 x -75"
   gp_Pln                                           aPlane2(gp_Pnt(0, 0, 50), gp_Dir(gp_Dir::D::Z));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps2 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -375,6 +389,13 @@ TEST_F(BCutSimpleTest1, ComplexProfileForwardReversedForwardVariation_J6)
 
   // Create profile p3: "profile p3 p 0 0 -1 1 0 0 o 0 0 50 f 100 -150 y -75 x 50 y 75"
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -449,6 +470,13 @@ TEST_F(BCutSimpleTest1, ComplexProfileReversedReversedForwardVariation_J7)
 
   // Create profile p3: "profile p3 p 0 0 -1 1 0 0 o 0 0 50 f 100 -150 y -75 x 50 y 75"
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -616,6 +644,13 @@ TEST_F(BCutSimpleTest1, SameOrientedProfileForwardReversed_K1)
   // Create profile p3: "profile p3 p 0 0 -1 1 0 0 o 0 0 -10 f 50 -75 y -100 x 75 y 100"
   gp_Pln                                           aPlane3(gp_Pnt(0, 0, -1), gp_Dir(gp_Dir::D::X));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -663,6 +698,13 @@ TEST_F(BCutSimpleTest1, SameOrientedProfileForwardObjectReversedTool_K2)
   // Create profile p3: "profile p3 p 0 0 -1 1 0 0 o 0 0 -10 f 50 -75 x 75 y -100 x -75"
   gp_Pln                                           aPlane3(gp_Pnt(0, 0, -1), gp_Dir(gp_Dir::D::X));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -852,6 +894,13 @@ TEST_F(BCutSimpleTest1, SameOrientedProfileForwardReversedRepeated_K5)
   // Create profile p3: "profile p3 p 0 0 -1 1 0 0 o 0 0 -10 f 50 -75 y -100 x 75 y 100"
   gp_Pln                                           aPlane3(gp_Pnt(0, 0, -1), gp_Dir(gp_Dir::D::X));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -899,6 +948,13 @@ TEST_F(BCutSimpleTest1, SameOrientedProfileForwardObjectReversedToolVar_K6)
   // Create profile p3: "profile p3 p 0 0 -1 1 0 0 o 0 0 -10 f 50 -75 x 75 y -100 x -75"
   gp_Pln                                           aPlane3(gp_Pnt(0, 0, -1), gp_Dir(gp_Dir::D::X));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -946,6 +1002,13 @@ TEST_F(BCutSimpleTest1, ComplexMultiStepProfileAllForward_K7)
   // Create profile p3: "profile p3 p 0 0 -1 1 0 0 o 0 0 20 f 100 -150 y -75 x 50 y 75"
   gp_Pln                                           aPlane3(gp_Pnt(0, 0, -1), gp_Dir(gp_Dir::D::X));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -1015,6 +1078,13 @@ TEST_F(BCutSimpleTest1, DiffOrientedProfileAllForward_K8)
   // Create profile p3: "profile p3 p 0 0 -1 1 0 0 o 0 0 50 f 50 -125 x 75 y -50 x -75"
   gp_Pln                                           aPlane3(gp_Pnt(0, 0, -1), gp_Dir(gp_Dir::D::X));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -1064,6 +1134,13 @@ TEST_F(BCutSimpleTest1, DiffOrientedProfileAllForwardVar_K9)
   // Create profile p3: "profile p3 p 0 0 -1 1 0 0 o 0 0 50 f 25 -125 x 50 y -50 x -50"
   gp_Pln                                           aPlane3(gp_Pnt(0, 0, -1), gp_Dir(gp_Dir::D::X));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -1113,6 +1190,13 @@ TEST_F(BCutSimpleTest1, DiffOrientedProfileAllForward_L1)
   // Create profile p3: "profile p3 p 0 0 -1 1 0 0 o 0 0 50 f 50 25 x 25 y -280 x -25"
   gp_Pln                                           aPlane3(gp_Pnt(0, 0, -1), gp_Dir(gp_Dir::D::X));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,
@@ -1209,6 +1293,13 @@ TEST_F(BCutSimpleTest1, RolexCaseForwardForward_L3)
   // Create profile f3: "profile f3 p 0 0 -1 1 0 0 o 0 0 23 f 50 -10 c -30 360"
   gp_Pln                                           aPlane3(gp_Pnt(0, 0, -1), gp_Dir(gp_Dir::D::X));
   std::vector<BOPTest_Utilities::ProfileOperation> aProfileOps3 = {
+    BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::P,
+                                        0.0,
+                                        0.0,
+                                        -1.0,
+                                        1.0,
+                                        0.0,
+                                        0.0), // p 0 0 -1 1 0 0
     BOPTest_Utilities::ProfileOperation(BOPTest_Utilities::ProfileCmd::O,
                                         0.0,
                                         0.0,

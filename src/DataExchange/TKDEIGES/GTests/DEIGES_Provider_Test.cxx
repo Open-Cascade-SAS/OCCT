@@ -14,9 +14,14 @@
 #include <DEIGES_ConfigurationNode.hxx>
 #include <DE_Wrapper.hxx>
 #include <DEIGES_Provider.hxx>
+#include <DEIGES_Parameters.hxx>
+#include <IGESData.hxx>
+#include <Interface_Static.hxx>
 
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <IGESData_IGESModel.hxx>
+#include <IGESData_GlobalSection.hxx>
+#include <TCollection_HAsciiString.hxx>
 #include <IGESData_Protocol.hxx>
 #include <IGESFile_Read.hxx>
 #include <NCollection_Sequence.hxx>
@@ -30,6 +35,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <mutex>
 #include <sstream>
 
@@ -425,4 +431,105 @@ TEST_F(DEIGES_ProviderTest, WrapperStreamDocumentWriteRead)
   XCAFDoc_DocumentTool::ShapeTool(aReadDocument->Main())->GetFreeShapes(aRoots);
   ASSERT_EQ(aRoots.Size(), 1);
   EXPECT_FALSE(XCAFDoc_ShapeTool::GetShape(aRoots.First()).IsNull());
+}
+
+//==================================================================================================
+
+TEST_F(DEIGES_ProviderTest, HeaderConfigurationIsAppliedToShapeAndDocumentWriters)
+{
+  const occ::handle<DEIGES_ConfigurationNode> aNode = new DEIGES_ConfigurationNode;
+  aNode->InternalParameters.WriteHeaderAuthor       = "Test author";
+  aNode->InternalParameters.WriteHeaderCompany      = "Test company";
+  aNode->InternalParameters.WriteHeaderProduct      = "Test sender";
+  aNode->InternalParameters.WriteHeaderReciever     = "Test receiver";
+  const occ::handle<DEIGES_Provider>  aProvider     = new DEIGES_Provider(aNode);
+  const TopoDS_Shape                  aBox          = createBoxShape();
+  const occ::handle<TDocStd_Document> aDocument     = createDocument();
+  XCAFDoc_DocumentTool::ShapeTool(aDocument->Main())->AddShape(aBox);
+  for (const bool isDocument : {false, true})
+  {
+    std::ostringstream           aOutput;
+    DE_Provider::WriteStreamList aStreams;
+    aStreams.Append(DE_Provider::WriteStreamNode("header.igs", aOutput));
+    ASSERT_TRUE(isDocument ? aProvider->Write(aStreams, aDocument)
+                           : aProvider->Write(aStreams, aBox));
+    const occ::handle<IGESData_IGESModel> aModel =
+      readModel(TCollection_AsciiString(aOutput.str().c_str()));
+    ASSERT_FALSE(aModel.IsNull());
+    const IGESData_GlobalSection& aGlobal = aModel->GlobalSection();
+    ASSERT_FALSE(aGlobal.AuthorName().IsNull());
+    ASSERT_FALSE(aGlobal.CompanyName().IsNull());
+    ASSERT_FALSE(aGlobal.SendName().IsNull());
+    ASSERT_FALSE(aGlobal.ReceiveName().IsNull());
+    EXPECT_STREQ(aGlobal.AuthorName()->ToCString(), "Test author");
+    EXPECT_STREQ(aGlobal.CompanyName()->ToCString(), "Test company");
+    EXPECT_STREQ(aGlobal.SendName()->ToCString(), "Test sender");
+    EXPECT_STREQ(aGlobal.ReceiveName()->ToCString(), "Test receiver");
+  }
+}
+
+//==================================================================================================
+
+TEST_F(DEIGES_ProviderTest, EmptyHeaderConfigurationKeepsDefaultSendName)
+{
+  const occ::handle<DEIGES_ConfigurationNode> aNode     = new DEIGES_ConfigurationNode;
+  const occ::handle<DEIGES_Provider>          aProvider = new DEIGES_Provider(aNode);
+  ASSERT_TRUE(aNode->InternalParameters.WriteHeaderProduct.IsEmpty());
+
+  std::ostringstream           aOutput;
+  DE_Provider::WriteStreamList aStreams;
+  aStreams.Append(DE_Provider::WriteStreamNode("default_header.igs", aOutput));
+  ASSERT_TRUE(aProvider->Write(aStreams, createBoxShape()));
+
+  const occ::handle<IGESData_IGESModel> aModel =
+    readModel(TCollection_AsciiString(aOutput.str().c_str()));
+  ASSERT_FALSE(aModel.IsNull());
+  const occ::handle<TCollection_HAsciiString>& aSendName = aModel->GlobalSection().SendName();
+  ASSERT_FALSE(aSendName.IsNull());
+  EXPECT_FALSE(aSendName->IsEmpty());
+}
+
+TEST_F(DEIGES_ProviderTest, ParametersInitFromStatic_ReadsRegisteredIGESStatics)
+{
+  IGESData::Init();
+  const TCollection_AsciiString anOldAuthor = Interface_Static::CVal("write.iges.header.author");
+  const int                     anOldBRep   = Interface_Static::IVal("write.iges.brep.mode");
+  const int                     anOldOffset = Interface_Static::IVal("write.iges.offset.mode");
+  const int                     anOldPlane  = Interface_Static::IVal("write.iges.plane.mode");
+  const int                     anOldFaulty = Interface_Static::IVal("read.iges.faulty.entities");
+  const double                  anOldAngle  = Interface_Static::RVal("read.encoderegularity.angle");
+
+  Interface_Static::SetCVal("write.iges.header.author", "Test Author");
+  Interface_Static::SetIVal("write.iges.brep.mode", 1);
+  Interface_Static::SetIVal("write.iges.offset.mode", 1);
+  Interface_Static::SetIVal("write.iges.plane.mode", 1);
+  Interface_Static::SetIVal("read.iges.faulty.entities", 1);
+  Interface_Static::SetRVal("read.encoderegularity.angle", M_PI / 6.0);
+
+  // The static keeps its value with limited precision.
+  const double      anAngle = Interface_Static::RVal("read.encoderegularity.angle");
+  DEIGES_Parameters aParameters;
+  aParameters.InitFromStatic();
+
+  Interface_Static::SetCVal("write.iges.header.author", anOldAuthor.ToCString());
+  Interface_Static::SetIVal("write.iges.brep.mode", anOldBRep);
+  Interface_Static::SetIVal("write.iges.offset.mode", anOldOffset);
+  Interface_Static::SetIVal("write.iges.plane.mode", anOldPlane);
+  Interface_Static::SetIVal("read.iges.faulty.entities", anOldFaulty);
+  Interface_Static::SetRVal("read.encoderegularity.angle", anOldAngle);
+
+  EXPECT_STREQ(aParameters.WriteHeaderAuthor.ToCString(), "Test Author");
+  EXPECT_EQ(aParameters.WriteBRepMode, DEIGES_Parameters::WriteMode_BRep_BRep);
+  EXPECT_TRUE(aParameters.WriteOffsetMode);
+  EXPECT_EQ(aParameters.WritePlaneMode, DEIGES_Parameters::WriteMode_PlaneMode_BSpline);
+  EXPECT_TRUE(aParameters.ReadFaultyEntities);
+  EXPECT_DOUBLE_EQ(aParameters.EncodeRegAngle, anAngle * 180.0 / M_PI);
+  EXPECT_NEAR(aParameters.EncodeRegAngle, 30.0, 1.0e-3);
+  // XDE modes have no static and keep their values.
+  EXPECT_TRUE(aParameters.ReadColor);
+  EXPECT_TRUE(aParameters.ReadName);
+  EXPECT_TRUE(aParameters.ReadLayer);
+  EXPECT_TRUE(aParameters.WriteColor);
+  EXPECT_TRUE(aParameters.WriteName);
+  EXPECT_TRUE(aParameters.WriteLayer);
 }

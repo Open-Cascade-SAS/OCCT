@@ -387,6 +387,8 @@ protected:
 
   Standard_EXPORT virtual void SetRegul() = 0;
 
+  //! Builds the contour of the spine. Returns false if the edge cannot be filleted. Returns true
+  //! with status ChFiDS_NonManifoldEdge if the contour is kept only to report that status.
   Standard_EXPORT bool PerformElement(const occ::handle<ChFiDS_Spine>& CElement,
                                       const double                     Offset,
                                       const TopoDS_Face&               theFirstFace);

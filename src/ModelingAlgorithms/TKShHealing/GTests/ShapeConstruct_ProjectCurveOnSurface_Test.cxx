@@ -2591,6 +2591,8 @@ TEST(ShapeConstruct_GlobalProjectionTest, ReversedPeriodicBoundaryWithDifferentK
       aMaxDistance =
         std::max(aMaxDistance, aSurface->EvalD0(aUV.X(), aUV.Y()).Distance(aCurve->EvalD0(t)));
     }
-    EXPECT_LE(aMaxDistance, aTolerance);
+    // Two rational evaluations near Y = 1025 add coordinate rounding to the fit error.
+    const double aRounding = 8.0 * Epsilon(1025.0);
+    EXPECT_LE(aMaxDistance, aTolerance + aRounding);
   }
 }

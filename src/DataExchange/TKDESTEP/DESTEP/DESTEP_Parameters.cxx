@@ -32,6 +32,7 @@ DESTEP_Parameters::DESTEP_Parameters() = default;
 
 void DESTEP_Parameters::InitFromStatic()
 {
+  // Color, name, layer, property and model type modes belong to the writers; they have no static.
   ReadBSplineContinuity = (DESTEP_Parameters::ReadMode_BSplineContinuity)Interface_Static::IVal(
     "read.iges.bspline.continuity");
   ReadPrecisionMode =
@@ -80,12 +81,7 @@ void DESTEP_Parameters::InitFromStatic()
   WriteVertexMode =
     (DESTEP_Parameters::WriteMode_VertexMode)Interface_Static::IVal("write.step.vertex.mode");
   WriteSubshapeNames = Interface_Static::IVal("write.stepcaf.subshapes.name") == 1;
-  WriteColor         = Interface_Static::IVal("write.color") == 1;
   WriteNonmanifold   = Interface_Static::IVal("write.step.nonmanifold") == 1;
-  WriteName          = Interface_Static::IVal("write.name") == 1;
-  WriteLayer         = Interface_Static::IVal("write.layer") == 1;
-  WriteProps         = Interface_Static::IVal("write.props") == 1;
-  WriteModelType     = (STEPControl_StepModelType)Interface_Static::IVal("write.model.type");
 }
 
 //=================================================================================================

@@ -24,6 +24,7 @@
 
 class VrmlData_Scene;
 class VrmlData_Coordinate;
+class VrmlData_ShapeNode;
 class TopoDS_Face;
 class Poly_Polygon3D;
 class Poly_Triangulation;
@@ -90,10 +91,18 @@ public:
   // this value of theDeflAngle is used by default
   // for tessellation while shading (Drawer->HLRAngle())
 
-  /**
-   * Add all shapes start from given document with colors and names to the internal structure
-   */
-  Standard_EXPORT void ConvertDocument(const occ::handle<TDocStd_Document>& theDoc);
+  //! Adds selected document geometry with colors, names and assembly locations.
+  //! By default, only shaded faces are exported.
+  //! @param[in] theDoc source document
+  //! @param[in] theExtractFaces true to export shaded faces
+  //! @param[in] theExtractEdges true to export line sets, once per located edge
+  //! @param[in] theDeflection deflection for edges without a stored polygon
+  //! @param[in] theDeflAngle angular deflection for edges without a stored polygon
+  Standard_EXPORT void ConvertDocument(const occ::handle<TDocStd_Document>& theDoc,
+                                       bool                                 theExtractFaces = true,
+                                       bool                                 theExtractEdges = false,
+                                       double                               theDeflection   = 0.01,
+                                       double theDeflAngle = 20. * M_PI / 180.);
 
 protected:
   // ---------- PROTECTED METHODS ----------
@@ -112,18 +121,36 @@ protected:
                                                 const TopAbs_ShapeEnum theShapeType,
                                                 TopLoc_Location&       theLoc);
 
+  //! Converts an assembly and passes the geometry selection to its children.
   void addAssembly(const occ::handle<VrmlData_Group>&   theParent,
                    const TDF_Label&                     theLabel,
                    const occ::handle<TDocStd_Document>& theDoc,
-                   const bool                           theNeedCreateGroup);
+                   const bool                           theNeedCreateGroup,
+                   const bool                           theExtractFaces,
+                   const bool                           theExtractEdges);
 
+  //! Converts a located document instance with the selected geometry.
   void addInstance(const occ::handle<VrmlData_Group>&   theParent,
                    const TDF_Label&                     theLabel,
-                   const occ::handle<TDocStd_Document>& theDoc);
+                   const occ::handle<TDocStd_Document>& theDoc,
+                   const bool                           theExtractFaces,
+                   const bool                           theExtractEdges);
 
+  //! Converts one document shape with the selected faces and edges.
   void addShape(const occ::handle<VrmlData_Group>&   theParent,
                 const TDF_Label&                     theLabel,
-                const occ::handle<TDocStd_Document>& theDoc);
+                const occ::handle<TDocStd_Document>& theDoc,
+                const bool                           theExtractFaces,
+                const bool                           theExtractEdges);
+
+  //! Adds one geometry node under its location, scaling the translation to scene units.
+  //! A null parent adds the located node at the scene root.
+  void addShapeNode(const occ::handle<VrmlData_Group>&     theParent,
+                    const occ::handle<VrmlData_ShapeNode>& theNode,
+                    const TopLoc_Location&                 theLocation);
+
+  //! Adds edge line sets with the default material under the parent, or at the scene root.
+  void addEdges(const occ::handle<VrmlData_Group>& theParent, const TopoDS_Shape& theShape);
 
   occ::handle<VrmlData_Appearance> makeMaterialFromStyle(const XCAFPrs_Style& theStyle,
                                                          const TDF_Label&     theAttribLab) const;

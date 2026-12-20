@@ -28,6 +28,103 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <Extrema_ExtPC.hxx>
 #include <Extrema_ExtCC.hxx>
+#include <Bnd_Box.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <gp_Lin.hxx>
+#include <gp_Trsf.hxx>
+#include <NCollection_LinearVector.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace
+{
+//==================================================================================================
+
+// Appends ranges whose spline pole boxes can meet the line within theTol.
+// Other curves use the whole range.
+void collectCandidateRanges(const BRepAdaptor_Curve&                             theCurve,
+                            const gp_Lin&                                        theLine,
+                            const double                                         theTol,
+                            const double                                         theFirst,
+                            const double                                         theLast,
+                            NCollection_LinearVector<std::pair<double, double>>& theRanges)
+{
+  if (!theCurve.Is3DCurve() || theCurve.GetType() != GeomAbs_BSplineCurve || !(theFirst < theLast))
+  {
+    theRanges.Append({theFirst, theLast});
+    return;
+  }
+  const occ::handle<Geom_BSplineCurve> aSpline    = theCurve.Curve().BSpline();
+  const NCollection_Array1<double>&    aFlat      = aSpline->KnotSequence();
+  const NCollection_Array1<gp_Pnt>&    aPoles     = aSpline->Poles();
+  const size_t                         aDegree    = static_cast<size_t>(aSpline->Degree());
+  const double                         aDomain    = aSpline->FirstParameter();
+  const double                         aDomainEnd = aSpline->LastParameter();
+  const double                         aPeriod    = aDomainEnd - aDomain;
+  // Keep the full range when turn indices cannot represent individual knot images.
+  const double aFirstShift =
+    aSpline->IsPeriodic() ? std::floor((theFirst - aDomain) / aPeriod) : 0.0;
+  const double aLastShift = aSpline->IsPeriodic() ? std::floor((theLast - aDomain) / aPeriod) : 0.0;
+  if (!std::isfinite(aFirstShift) || !std::isfinite(aLastShift) || aFirstShift + 1.0 == aFirstShift
+      || aLastShift + 1.0 == aLastShift || aLastShift - aFirstShift > 1.0
+      || (!aSpline->IsPeriodic() && (theFirst < aDomain || theLast > aDomainEnd)))
+  {
+    theRanges.Append({theFirst, theLast});
+    return;
+  }
+  const size_t aSpanEnd   = aFlat.Size() - aDegree - 1;
+  const size_t aPoleCount = std::min(aDegree + 1, aPoles.Size());
+  // Test the poles in the curve frame; a location may scale distances.
+  const gp_Trsf& aTrsf      = theCurve.Trsf();
+  const gp_Lin   aLocalLine = theLine.Transformed(aTrsf.Inverted());
+  const double   aLocalTol  = theTol / std::abs(aTrsf.ScaleFactor());
+  for (double aShift = aFirstShift; aShift <= aLastShift; aShift += 1.0)
+  {
+    const double anOffset = aShift * aPeriod;
+    for (size_t aKnot = aDegree; aKnot < aSpanEnd; ++aKnot)
+    {
+      const double aKnotFirst = aFlat.At(aKnot) + anOffset;
+      const double aKnotLast  = aFlat.At(aKnot + 1) + anOffset;
+      if (aFlat.At(aKnot) < aFlat.At(aKnot + 1) && !(aKnotFirst < aKnotLast))
+      {
+        // A nonempty span needs distinct images before it can be excluded.
+        theRanges.Clear();
+        theRanges.Append({theFirst, theLast});
+        return;
+      }
+      const double aSpanFirst = std::max(aKnotFirst, theFirst);
+      const double aSpanLast  = std::min(aKnotLast, theLast);
+      if (aSpanFirst >= aSpanLast)
+      {
+        continue;
+      }
+      // Flat span k uses poles k - degree through k; periodic support wraps.
+      const size_t aFirstPole = aKnot - aDegree;
+      Bnd_Box      aBox;
+      for (size_t aPole = 0; aPole < aPoleCount; ++aPole)
+      {
+        aBox.Add(aPoles.At((aFirstPole + aPole) % aPoles.Size()));
+      }
+      aBox.Enlarge(aLocalTol);
+      if (aBox.IsOut(aLocalLine))
+      {
+        continue;
+      }
+      // Adjacent spans share an exact boundary value.
+      if (!theRanges.IsEmpty() && theRanges.Last().second == aSpanFirst)
+      {
+        theRanges.ChangeLast().second = aSpanLast;
+      }
+      else
+      {
+        theRanges.Append({aSpanFirst, aSpanLast});
+      }
+    }
+  }
+}
+} // namespace
 
 //=================================================================================================
 
@@ -100,38 +197,42 @@ bool BRepClass3d_BndBoxTreeSelectorLine::Accept(const int& theObj)
     BRep_Tool::Range(E, f, l);
 
     // Edge-Line interference.
-    Extrema_ExtCC ExtCC(C, myLC, f, l, myLC.FirstParameter(), myLC.LastParameter());
-    if (ExtCC.IsDone())
+    myRanges.Clear(false);
+    collectCandidateRanges(C, myL, BRep_Tool::Tolerance(E), f, l, myRanges);
+    bool          IsInside = false;
+    Extrema_ExtCC ExtCC;
+    ExtCC.SetCurve(1, C);
+    ExtCC.SetCurve(2, myLC);
+    ExtCC.SetRange(2, myLC.FirstParameter(), myLC.LastParameter());
+    for (const std::pair<double, double>& aRange : myRanges)
     {
+      ExtCC.SetRange(1, aRange.first, aRange.second);
+      ExtCC.Perform();
+      if (!ExtCC.IsDone())
+      {
+        continue;
+      }
       if (ExtCC.IsParallel())
       {
         // Tangent case is invalid for classification
         myIsValid = false;
+        break;
       }
-      else if (ExtCC.NbExt() > 0)
+      for (int i = 1; i <= ExtCC.NbExt(); i++)
       {
-        bool IsInside = false;
-        for (int i = 1; i <= ExtCC.NbExt(); i++)
+        if (ExtCC.SquareDistance(i) < EdgeTSq)
         {
-          if (ExtCC.SquareDistance(i) < EdgeTSq)
-          {
-            Extrema_POnCurv P1, P2;
-            ExtCC.Points(i, P1, P2);
+          Extrema_POnCurv P1, P2;
+          ExtCC.Points(i, P1, P2);
 
-            EdgeParam EP;
-            EP.myE      = E;
-            EP.myParam  = P1.Parameter(); // Original curve is the first parameter.
-            EP.myLParam = P2.Parameter(); // Linear curve is the second parameter.
-
-            myEP.Append(EP);
-            IsInside = true;
-          }
-        }
-        if (IsInside)
-        {
-          return true;
+          myEdgeParams.Append({E, P1.Parameter(), P2.Parameter()});
+          IsInside = true;
         }
       }
+    }
+    if (IsInside)
+    {
+      return true;
     }
   }
   else if (sht == TopAbs_VERTEX)
@@ -149,14 +250,7 @@ bool BRepClass3d_BndBoxTreeSelectorLine::Accept(const int& theObj)
     {
       if (ExtPL.SquareDistance(1) < VertTSq)
       {
-        Extrema_POnCurv PP;
-        double          paramL;
-        PP     = ExtPL.Point(1);
-        paramL = PP.Parameter();
-        VertParam VP;
-        VP.myV      = V;
-        VP.myLParam = paramL;
-        myVP.Append(VP);
+        myVertexParams.Append({V, ExtPL.Point(1).Parameter()});
         return true;
       }
     }

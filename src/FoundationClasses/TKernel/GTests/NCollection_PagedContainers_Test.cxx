@@ -170,6 +170,22 @@ static_assert(std::is_constructible<NCollection_PagedArray<int>::Iterator,
 static_assert(std::is_constructible<NCollection_PagedDataMap<int, int>::Iterator,
                                     const NCollection_PagedDataMap<int, int>&>::value,
               "legacy paged-map iterator must accept a const container");
+
+struct SmallPageTestValue
+{
+  SmallPageTestValue();
+  static size_t NbConstructed; //!< Number of constructed test values.
+};
+
+size_t SmallPageTestValue::NbConstructed = 0;
+
+//==================================================================================================
+
+SmallPageTestValue::SmallPageTestValue()
+{
+  ++NbConstructed;
+}
+
 } // namespace
 
 TEST(NCollection_PersistentRadixMapTest, BuildUpdatesAndRetainedCopiesAreCanonical)
@@ -626,4 +642,61 @@ TEST(NCollection_PagedDataMapTest, SupportsStandardLegacyAndItemIteration)
   EXPECT_THROW((void)anEnd.Key(), Standard_NoSuchObject);
   EXPECT_THROW((void)anEnd.Value(), Standard_NoSuchObject);
 #endif
+}
+
+//==================================================================================================
+
+TEST(NCollection_PagedArrayTest, FirstPageGrowthPreservesAliasedValuesAndRetainedCopy)
+{
+  NCollection_PagedArray<PagedTestValue> anArray(256);
+  for (int i = 0; i < 8; ++i)
+  {
+    anArray.Append(PagedTestValue{std::make_shared<int>(i + 1)});
+  }
+  const NCollection_PagedArray<PagedTestValue> aCopy = anArray;
+  anArray.Append(anArray.Value(0));
+  ASSERT_EQ(anArray.Size(), 9u);
+  ASSERT_NE(anArray.Value(8).Resource, nullptr);
+  EXPECT_EQ(*anArray.Value(8).Resource, 1);
+  EXPECT_EQ(aCopy.Size(), 8u);
+  anArray.Resize(300, anArray.Value(1));
+  ASSERT_EQ(anArray.Size(), 300u);
+  EXPECT_EQ(*anArray.Value(299).Resource, 2);
+  EXPECT_EQ(*aCopy.Value(1).Resource, 2);
+  NCollection_PagedArray<PagedTestValue> aMoved = aCopy;
+  aMoved.SetValue(300, std::move(aMoved.ChangeValue(0)));
+  ASSERT_EQ(aMoved.Size(), 301u);
+  EXPECT_EQ(*aMoved.Value(300).Resource, 1);
+  EXPECT_EQ(*aCopy.Value(0).Resource, 1);
+}
+
+//==================================================================================================
+
+TEST(NCollection_PagedArrayTest, FirstPageFailedGrowthPreservesVisibleValues)
+{
+  NCollection_PagedArray<ThrowingPagedValue> anArray(256);
+  for (size_t i = 0; i < 8; ++i)
+  {
+    anArray.Append(ThrowingPagedValue(i + 1));
+  }
+  anArray.ChangeValue(7).ToThrow = true;
+  EXPECT_THROW(anArray.Append(ThrowingPagedValue(9)), Standard_Failure);
+  ASSERT_EQ(anArray.Size(), 8u);
+  for (size_t i = 0; i < anArray.Size(); ++i)
+  {
+    EXPECT_EQ(anArray.Value(i).Number, i + 1);
+  }
+  EXPECT_TRUE(anArray.Value(7).ToThrow);
+}
+
+//==================================================================================================
+
+TEST(NCollection_PagedArrayTest, SmallArrayDoesNotConstructAFullPage)
+{
+  SmallPageTestValue::NbConstructed = 0;
+  NCollection_PagedArray<SmallPageTestValue> anArray(256);
+  EXPECT_EQ(SmallPageTestValue::NbConstructed, 0u);
+  anArray.Appended();
+  EXPECT_EQ(anArray.Size(), 1u);
+  EXPECT_LT(SmallPageTestValue::NbConstructed, anArray.PageSize());
 }

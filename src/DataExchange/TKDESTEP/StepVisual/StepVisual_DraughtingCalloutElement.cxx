@@ -26,6 +26,7 @@
 #include <MoniTool_Macros.hxx>
 #include <StepVisual_AnnotationCurveOccurrence.hxx>
 #include <StepVisual_AnnotationFillAreaOccurrence.hxx>
+#include <StepVisual_AnnotationPlaceholderOccurrence.hxx>
 #include <StepVisual_AnnotationTextOccurrence.hxx>
 #include <StepVisual_TessellatedAnnotationOccurrence.hxx>
 
@@ -57,6 +58,10 @@ int StepVisual_DraughtingCalloutElement::CaseNum(const occ::handle<Standard_Tran
   {
     return 4;
   }
+  if (ent->IsKind(STANDARD_TYPE(StepVisual_AnnotationPlaceholderOccurrence)))
+  {
+    return 5;
+  }
   return 0;
 }
 
@@ -82,4 +87,12 @@ occ::handle<StepVisual_AnnotationFillAreaOccurrence> StepVisual_DraughtingCallou
   AnnotationFillAreaOccurrence() const
 {
   return GetCasted(StepVisual_AnnotationFillAreaOccurrence, Value());
+}
+
+//==================================================================================================
+
+occ::handle<StepVisual_AnnotationPlaceholderOccurrence> StepVisual_DraughtingCalloutElement::
+  AnnotationPlaceholderOccurrence() const
+{
+  return occ::down_cast<StepVisual_AnnotationPlaceholderOccurrence>(Value());
 }

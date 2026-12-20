@@ -194,6 +194,11 @@ void ChFi3d_Builder::Compute()
 
   for (itel.Initialize(myListStripe); itel.More(); itel.Next())
   {
+    // PerformElement keeps non-manifold stripes in the list only to report them as faulty.
+    if (itel.Value()->Spine()->ErrorStatus() == ChFiDS_NonManifoldEdge)
+    {
+      continue;
+    }
     if ((itel.Value()->Spine()->FirstStatus() <= ChFiDS_BreakPoint))
     {
       myVDataMap.Add(itel.Value()->Spine()->FirstVertex(), itel.Value());
@@ -217,6 +222,11 @@ void ChFi3d_Builder::Compute()
   // Construction of the stripe of fillet on each stripe.
   for (itel.Initialize(myListStripe); itel.More(); itel.Next())
   {
+    if (itel.Value()->Spine()->ErrorStatus() == ChFiDS_NonManifoldEdge)
+    {
+      badstripes.Append(itel.Value());
+      continue;
+    }
     itel.Value()->Spine()->SetErrorStatus(ChFiDS_Ok);
     try
     {

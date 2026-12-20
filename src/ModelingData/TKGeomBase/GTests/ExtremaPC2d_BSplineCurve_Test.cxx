@@ -12,6 +12,10 @@
 // commercial license or contractual agreement.
 
 #include <ExtremaPC2d_BSplineCurve.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <NCollection_Array1.hxx>
+#include <Precision.hxx>
+#include <gp_Pnt2d.hxx>
 
 #include <gtest/gtest.h>
 
@@ -141,4 +145,91 @@ TEST(ExtremaPC2d_BSplineCurveTest, SingletonInvalidNullAndOwnership)
   ExtremaPC2d_BSplineCurve         anOwned(aCurve);
   aCurve.Nullify();
   EXPECT_FALSE(anOwned.Curve().IsNull());
+}
+
+//==================================================================================================
+
+TEST(ExtremaPC2d_BSplineCurveTest, ShortCellsPreserveInteriorMinima)
+{
+  constexpr int                aDegree = 3;
+  NCollection_Array1<gp_Pnt2d> aPoles(1, aDegree + 1);
+  for (size_t i = 0; i < aPoles.Size(); ++i)
+  {
+    aPoles.ChangeAt(i) = gp_Pnt2d(static_cast<double>(i), 0.0);
+  }
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(aDegree + 1);
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots.ChangeAt(0) = 0.0;
+  for (const double aSpan : {4.0e-9, Precision::PConfusion(), 1.2e-8})
+  {
+    aKnots.ChangeAt(1) = aSpan;
+    const occ::handle<Geom2d_BSplineCurve> aCurve =
+      new Geom2d_BSplineCurve(aPoles, aKnots, aMults, aDegree);
+    ExtremaPC2d_BSplineCurve anEvaluator(aCurve);
+    // Check a cell boundary and an interior root near the first endpoint.
+    for (const double anX : {1.5, 0.25, 0.125})
+    {
+      const ExtremaPC2d::Result& aResult = anEvaluator.Perform(gp_Pnt2d(anX, 0.0),
+                                                               Precision::Confusion(),
+                                                               ExtremaPC2d::SearchMode::Min);
+      ASSERT_EQ(aResult.Status, ExtremaPC2d::Status::OK);
+      ASSERT_EQ(aResult.NbExt(), 1);
+      EXPECT_TRUE(aResult[0].IsMinimum);
+      EXPECT_NEAR(aResult[0].Parameter,
+                  aSpan * anX / aDegree,
+                  aSpan * Precision::Confusion() / aDegree);
+      EXPECT_LE(aResult[0].SquareDistance, Precision::SquareConfusion());
+    }
+    EXPECT_EQ(anEvaluator.Perform(gp_Pnt2d(0, 0), Precision::Confusion()).NbExt(), 0);
+    const ExtremaPC2d::Result& aBoth =
+      anEvaluator.PerformWithEndpoints(gp_Pnt2d(1.5, 0),
+                                       Precision::Confusion(),
+                                       ExtremaPC2d::SearchMode::MinMax);
+    ASSERT_EQ(aBoth.Status, ExtremaPC2d::Status::OK);
+    ASSERT_EQ(aBoth.NbExt(), 3u);
+    bool hasFirst = false, hasLast = false, hasMiddle = false;
+    for (const auto& anExt : aBoth.Extrema)
+    {
+      hasFirst |= anExt.IsMaximum && anExt.Parameter == 0.0;
+      hasLast |= anExt.IsMaximum && anExt.Parameter == aSpan;
+      hasMiddle |=
+        anExt.IsMinimum && anExt.SquareDistance <= Precision::SquareConfusion()
+        && std::abs(anExt.Parameter - aSpan / 2) <= aSpan * Precision::Confusion() / aDegree;
+    }
+    EXPECT_TRUE(hasFirst);
+    EXPECT_TRUE(hasLast);
+    EXPECT_TRUE(hasMiddle);
+  }
+}
+
+//==================================================================================================
+
+TEST(ExtremaPC2d_BSplineCurveTest, ShortRationalSpansKeepTheCornerMinimum)
+{
+  constexpr int                aDegree = 2;
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 5);
+  NCollection_Array1<double>   aWeights(1, 5);
+  for (size_t i = 0; i < aPoles.Size(); ++i)
+  {
+    const double anX     = static_cast<double>(i) - aDegree;
+    aPoles.ChangeAt(i)   = gp_Pnt2d(anX, std::abs(anX));
+    aWeights.ChangeAt(i) = i % 2 ? 0.5 : 1.0;
+  }
+  NCollection_Array1<double> aKnots(1, 3);
+  aKnots.ChangeAt(0) = 0.0;
+  aKnots.ChangeAt(1) = Precision::PConfusion();
+  aKnots.ChangeAt(2) = 2 * Precision::PConfusion();
+  NCollection_Array1<int> aMults(1, 3);
+  aMults.Init(aDegree + 1);
+  aMults.ChangeAt(1) = aDegree;
+  const occ::handle<Geom2d_BSplineCurve> aCurve =
+    new Geom2d_BSplineCurve(aPoles, aWeights, aKnots, aMults, aDegree);
+  ExtremaPC2d_BSplineCurve   anEvaluator(aCurve);
+  const ExtremaPC2d::Result& aResult =
+    anEvaluator.Perform(gp_Pnt2d(0, -1), Precision::Confusion(), ExtremaPC2d::SearchMode::Min);
+  ASSERT_EQ(aResult.Status, ExtremaPC2d::Status::OK);
+  ASSERT_EQ(aResult.NbExt(), 1);
+  EXPECT_EQ(aResult[0].Parameter, aKnots.At(1));
+  EXPECT_NEAR(aResult[0].SquareDistance, 1.0, Precision::SquareConfusion());
 }

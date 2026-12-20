@@ -41,6 +41,9 @@
 // #include <NCollection_Sequence<TDF_Label>.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <TopExp.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
@@ -262,16 +265,10 @@ void VrmlData_ShapeConvert::Convert(const bool   theExtractFaces,
   myDeflection = theDeflection < 0.0001 ? 0.0001 : theDeflection;
   myDeflAngle  = theDeflAngle;
 
-  bool             Extract[2]   = {theExtractFaces, theExtractEdges};
-  TopAbs_ShapeEnum ShapeType[2] = {TopAbs_FACE, TopAbs_EDGE};
-  int              i;
-
   const occ::handle<NCollection_IncAllocator> anAlloc = new NCollection_IncAllocator;
 
   // Relocation map for converted shapes. We should distinguish both TShape
   // and Orientation in this map.
-  // NCollection_DataMap <TopoDS_Shape,occ::handle<VrmlData_Geometry>>
-  //  aRelMap (100, anAlloc);
   myRelMap = NCollection_DataMap<TopoDS_Shape, occ::handle<VrmlData_Geometry>>(100, anAlloc);
 
   NCollection_List<ShapeData>::Iterator anIter(myShapes);
@@ -284,52 +281,26 @@ void VrmlData_ShapeConvert::Convert(const bool   theExtractFaces,
     occ::handle<VrmlData_Group> aGroup = new VrmlData_Group(myScene, aGrName.ToCString());
     myScene.AddNode(aGroup);
 
-    for (i = 0; i < 2; ++i)
+    if (theExtractFaces)
     {
-
-      if (!Extract[i])
+      for (TopExp_Explorer anExp(aData.Shape, TopAbs_FACE); anExp.More(); anExp.Next())
       {
-        continue;
-      }
-
-      TopExp_Explorer anExp(aData.Shape, ShapeType[i]);
-      for (; anExp.More(); anExp.Next())
-      {
-        const TopoDS_Shape&            aShape = anExp.Current();
         TopLoc_Location                aLoc;
-        occ::handle<VrmlData_Geometry> aTShapeNode = makeTShapeNode(aShape, ShapeType[i], aLoc);
+        occ::handle<VrmlData_Geometry> aTShapeNode =
+          makeTShapeNode(anExp.Current(), TopAbs_FACE, aLoc);
         if (!aTShapeNode.IsNull())
         {
           const occ::handle<VrmlData_ShapeNode> aShapeNode =
             new VrmlData_ShapeNode(myScene, nullptr);
-          aShapeNode->SetAppearance(ShapeType[i] == TopAbs_FACE ? defaultMaterialFace()
-                                                                : defaultMaterialEdge());
-          myScene.AddNode(aShapeNode, false);
+          aShapeNode->SetAppearance(defaultMaterialFace());
           aShapeNode->SetGeometry(aTShapeNode);
-          if (aLoc.IsIdentity())
-          {
-            // Store the shape node directly into the main Group.
-            aGroup->AddNode(aShapeNode);
-          }
-          else
-          {
-            // Create a Transform grouping node
-            occ::handle<VrmlData_Group> aTrans = new VrmlData_Group(myScene, nullptr, true);
-            gp_Trsf                     aTrsf(aLoc);
-            if (fabs(myScale - 1.) > Precision::Confusion())
-            {
-              const gp_XYZ aTransl = aTrsf.TranslationPart() * myScale;
-              aTrsf.SetTranslationPart(aTransl);
-            }
-            aTrans->SetTransform(aTrsf);
-            myScene.AddNode(aTrans, false);
-            aGroup->AddNode(aTrans);
-
-            // Store the shape node under the transform.
-            aTrans->AddNode(aShapeNode);
-          }
+          addShapeNode(aGroup, aShapeNode, aLoc);
         }
       }
+    }
+    if (theExtractEdges)
+    {
+      addEdges(aGroup, aData.Shape);
     }
   }
   myShapes.Clear();
@@ -606,7 +577,9 @@ occ::handle<VrmlData_Appearance> VrmlData_ShapeConvert::defaultMaterialEdge() co
 //=======================================================================
 void VrmlData_ShapeConvert::addShape(const occ::handle<VrmlData_Group>&   theParent,
                                      const TDF_Label&                     theLabel,
-                                     const occ::handle<TDocStd_Document>& theDoc)
+                                     const occ::handle<TDocStd_Document>& theDoc,
+                                     const bool                           theExtractFaces,
+                                     const bool                           theExtractEdges)
 {
   occ::handle<XCAFDoc_ShapeTool>       aShapeTool = XCAFDoc_DocumentTool::ShapeTool(theDoc->Main());
   occ::handle<XCAFDoc_ColorTool>       aColorTool = XCAFDoc_DocumentTool::ColorTool(theDoc->Main());
@@ -658,7 +631,7 @@ void VrmlData_ShapeConvert::addShape(const occ::handle<VrmlData_Group>&   thePar
   }
 
   anExp.Init(aShape, TopAbs_FACE);
-  for (; anExp.More(); anExp.Next())
+  for (; theExtractFaces && anExp.More(); anExp.Next())
   {
     TopLoc_Location                aLoc;
     occ::handle<VrmlData_Geometry> aTShapeNode = makeTShapeNode(anExp.Current(), TopAbs_FACE, aLoc);
@@ -720,44 +693,70 @@ void VrmlData_ShapeConvert::addShape(const occ::handle<VrmlData_Group>&   thePar
         aShapeNode->SetAppearance(makeMaterialFromStyle(aStyle, anAttribLab));
       }
 
-      myScene.AddNode(aShapeNode, theParent.IsNull() && aGroup.IsNull());
       aShapeNode->SetGeometry(aTShapeNode);
-      if (aLoc.IsIdentity())
-      {
-        // Store the shape node directly into the main Group.
-        if (!aGroup.IsNull())
-        {
-          aGroup->AddNode(aShapeNode);
-        }
-        else if (!theParent.IsNull())
-        {
-          theParent->AddNode(aShapeNode);
-        }
-      }
-      else
-      {
-        // Create a Transform grouping node
-        occ::handle<VrmlData_Group> aTrans = new VrmlData_Group(myScene, nullptr, true);
-        gp_Trsf                     aTrsf(aLoc);
-        if (fabs(myScale - 1.) > Precision::Confusion())
-        {
-          const gp_XYZ aTransl = aTrsf.TranslationPart() * myScale;
-          aTrsf.SetTranslationPart(aTransl);
-        }
-        aTrans->SetTransform(aTrsf);
-        myScene.AddNode(aTrans, theParent.IsNull() && aGroup.IsNull());
-        if (!aGroup.IsNull())
-        {
-          aGroup->AddNode(aTrans);
-        }
-        else if (!theParent.IsNull())
-        {
-          theParent->AddNode(aTrans);
-        }
-        // Store the shape node under the transform.
-        aTrans->AddNode(aShapeNode);
-      }
+      addShapeNode(aGroup.IsNull() ? theParent : aGroup, aShapeNode, aLoc);
     }
+  }
+
+  if (theExtractEdges)
+  {
+    addEdges(aGroup.IsNull() ? theParent : aGroup, aShape);
+  }
+}
+
+//==================================================================================================
+
+void VrmlData_ShapeConvert::addShapeNode(const occ::handle<VrmlData_Group>&     theParent,
+                                         const occ::handle<VrmlData_ShapeNode>& theNode,
+                                         const TopLoc_Location&                 theLocation)
+{
+  if (theLocation.IsIdentity())
+  {
+    myScene.AddNode(theNode, theParent.IsNull());
+    if (!theParent.IsNull())
+    {
+      theParent->AddNode(theNode);
+    }
+    return;
+  }
+
+  // Located geometry belongs only below its transform, including at the scene root.
+  myScene.AddNode(theNode, false);
+  const occ::handle<VrmlData_Group> aTransform = new VrmlData_Group(myScene, nullptr, true);
+  gp_Trsf                           aTrsf(theLocation);
+  if (std::abs(myScale - 1.0) > Precision::Confusion())
+  {
+    aTrsf.SetTranslationPart(aTrsf.TranslationPart() * myScale);
+  }
+  aTransform->SetTransform(aTrsf);
+  myScene.AddNode(aTransform, theParent.IsNull());
+  if (!theParent.IsNull())
+  {
+    theParent->AddNode(aTransform);
+  }
+  aTransform->AddNode(theNode);
+}
+
+//==================================================================================================
+
+void VrmlData_ShapeConvert::addEdges(const occ::handle<VrmlData_Group>& theParent,
+                                     const TopoDS_Shape&                theShape)
+{
+  // An edge shared by two faces is one line set; orientation does not change its display.
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> anEdges;
+  TopExp::MapShapes(theShape, TopAbs_EDGE, anEdges);
+  for (const TopoDS_Shape& anEdge : anEdges)
+  {
+    TopLoc_Location                aLoc;
+    occ::handle<VrmlData_Geometry> aTShapeNode = makeTShapeNode(anEdge, TopAbs_EDGE, aLoc);
+    if (aTShapeNode.IsNull())
+    {
+      continue;
+    }
+    const occ::handle<VrmlData_ShapeNode> aShapeNode = new VrmlData_ShapeNode(myScene, nullptr);
+    aShapeNode->SetAppearance(defaultMaterialEdge());
+    aShapeNode->SetGeometry(aTShapeNode);
+    addShapeNode(theParent, aShapeNode, aLoc);
   }
 }
 
@@ -767,7 +766,9 @@ void VrmlData_ShapeConvert::addShape(const occ::handle<VrmlData_Group>&   thePar
 //=======================================================================
 void VrmlData_ShapeConvert::addInstance(const occ::handle<VrmlData_Group>&   theParent,
                                         const TDF_Label&                     theLabel,
-                                        const occ::handle<TDocStd_Document>& theDoc)
+                                        const occ::handle<TDocStd_Document>& theDoc,
+                                        const bool                           theExtractFaces,
+                                        const bool                           theExtractEdges)
 {
   occ::handle<XCAFDoc_ShapeTool> aShapeTool = XCAFDoc_DocumentTool::ShapeTool(theDoc->Main());
 
@@ -801,11 +802,20 @@ void VrmlData_ShapeConvert::addInstance(const occ::handle<VrmlData_Group>&   the
 
   if (aShapeTool->IsSimpleShape(aRefLabel))
   {
-    addShape((aTrans.IsNull() ? theParent : aTrans), aRefLabel, theDoc);
+    addShape((aTrans.IsNull() ? theParent : aTrans),
+             aRefLabel,
+             theDoc,
+             theExtractFaces,
+             theExtractEdges);
   }
   else if (aShapeTool->IsAssembly(aRefLabel))
   {
-    addAssembly((aTrans.IsNull() ? theParent : aTrans), aRefLabel, theDoc, aTrans.IsNull());
+    addAssembly((aTrans.IsNull() ? theParent : aTrans),
+                aRefLabel,
+                theDoc,
+                aTrans.IsNull(),
+                theExtractFaces,
+                theExtractEdges);
   }
 }
 
@@ -816,7 +826,9 @@ void VrmlData_ShapeConvert::addInstance(const occ::handle<VrmlData_Group>&   the
 void VrmlData_ShapeConvert::addAssembly(const occ::handle<VrmlData_Group>&   theParent,
                                         const TDF_Label&                     theLabel,
                                         const occ::handle<TDocStd_Document>& theDoc,
-                                        const bool                           theNeedCreateGroup)
+                                        const bool                           theNeedCreateGroup,
+                                        const bool                           theExtractFaces,
+                                        const bool                           theExtractEdges)
 {
   occ::handle<XCAFDoc_ShapeTool> aShapeTool = XCAFDoc_DocumentTool::ShapeTool(theDoc->Main());
 
@@ -865,23 +877,40 @@ void VrmlData_ShapeConvert::addAssembly(const occ::handle<VrmlData_Group>&   the
       addAssembly((anAssembly.IsNull() ? theParent : anAssembly),
                   aChildLabel,
                   theDoc,
-                  anAssembly.IsNull());
+                  anAssembly.IsNull(),
+                  theExtractFaces,
+                  theExtractEdges);
     }
     else if (aShapeTool->IsReference(aChildLabel))
     {
-      addInstance((anAssembly.IsNull() ? theParent : anAssembly), aChildLabel, theDoc);
+      addInstance((anAssembly.IsNull() ? theParent : anAssembly),
+                  aChildLabel,
+                  theDoc,
+                  theExtractFaces,
+                  theExtractEdges);
     }
     else if (aShapeTool->IsSimpleShape(aChildLabel))
     {
-      addShape((anAssembly.IsNull() ? theParent : anAssembly), aChildLabel, theDoc);
+      addShape((anAssembly.IsNull() ? theParent : anAssembly),
+               aChildLabel,
+               theDoc,
+               theExtractFaces,
+               theExtractEdges);
     }
   }
 }
 
 //=================================================================================================
 
-void VrmlData_ShapeConvert::ConvertDocument(const occ::handle<TDocStd_Document>& theDoc)
+void VrmlData_ShapeConvert::ConvertDocument(const occ::handle<TDocStd_Document>& theDoc,
+                                            const bool                           theExtractFaces,
+                                            const bool                           theExtractEdges,
+                                            const double                         theDeflection,
+                                            const double                         theDeflAngle)
 {
+  myDeflection = theDeflection < 0.0001 ? 0.0001 : theDeflection;
+  myDeflAngle  = theDeflAngle;
+
   occ::handle<XCAFDoc_ShapeTool> aShapeTool = XCAFDoc_DocumentTool::ShapeTool(theDoc->Main());
 
   NCollection_Sequence<TDF_Label> aFreeShapeLabels;
@@ -900,15 +929,15 @@ void VrmlData_ShapeConvert::ConvertDocument(const occ::handle<TDocStd_Document>&
     const TDF_Label& aFreeShapeLabel = aRootIter.Value();
     if (aShapeTool->IsAssembly(aFreeShapeLabel))
     {
-      addAssembly(aGroup, aFreeShapeLabel, theDoc, true);
+      addAssembly(aGroup, aFreeShapeLabel, theDoc, true, theExtractFaces, theExtractEdges);
     }
     else if (aShapeTool->IsReference(aFreeShapeLabel))
     {
-      addInstance(aGroup, aFreeShapeLabel, theDoc);
+      addInstance(aGroup, aFreeShapeLabel, theDoc, theExtractFaces, theExtractEdges);
     }
     else if (aShapeTool->IsSimpleShape(aFreeShapeLabel))
     {
-      addShape(aGroup, aFreeShapeLabel, theDoc);
+      addShape(aGroup, aFreeShapeLabel, theDoc, theExtractFaces, theExtractEdges);
     }
   }
 }

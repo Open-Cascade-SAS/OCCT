@@ -268,6 +268,10 @@ private:
   //! Cleanup mesh from the free triangles.
   void cleanupMesh();
 
+  //! Deletes triangles not connected through non-frontier links to the inner side
+  //! of a frontier link. Does nothing if the mesh has no frontier links.
+  void removeTrianglesOutsideFrontier();
+
   //! Goes through the neighbour triangles around the given node started
   //! from the given link, returns TRUE if some triangle has a bounding
   //! frontier edge or FALSE elsewhere.
@@ -277,9 +281,9 @@ private:
   void cleanupPolygon(const IMeshData::SequenceOfInteger& thePolygon,
                       const IMeshData::SequenceOfBndB2d&  thePolyBoxes);
 
-  //! Checks is the given vertex lies inside the polygon.
-  bool isVertexInsidePolygon(const int&                        theVertexId,
-                             const IMeshData::VectorOfInteger& thePolygonVertices) const;
+  //! Checks if the given point lies inside the closed polygon of vertices.
+  bool isPointInsidePolygon(const gp_XY&                      thePoint,
+                            const IMeshData::VectorOfInteger& thePolygonVertices) const;
 
   //! Remove all triangles and edges that are placed inside the polygon or crossed it.
   void killTrianglesAroundVertex(const int                           theZombieNodeId,

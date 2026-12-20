@@ -12,6 +12,7 @@
 // commercial license or contractual agreement.
 
 #include <BSplCLib.hxx>
+#include <Standard_OutOfRange.hxx>
 #include <math_Matrix.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_LocalArray.hxx>
@@ -1444,6 +1445,41 @@ TEST(BSplCLibTest, ZeroTolerancePeriodicIntervalsEndAtUpperBound)
   EXPECT_EQ(anIntervals.At(1), aValues[2]);
 }
 
+TEST(BSplCLibTest, PeriodicIntervals_EndUlpsFromSeam_NoDegenerateInterval)
+{
+  // Periodic quadratic with breaks at 0, 1, 2 and period 3.
+  const double                     aValues[] = {0.0, 1.0, 2.0, 3.0};
+  const int                        aCounts[] = {2, 2, 2, 2};
+  const NCollection_Array1<double> aKnots(aValues[0], 1, 4);
+  const NCollection_Array1<int>    aMults(aCounts[0], 1, 4);
+  double                           aBefore = 0.0;
+  double                           anAfter = 0.0;
+  for (int anUlp = 0; anUlp < 4; ++anUlp)
+  {
+    aBefore = std::nextafter(aBefore, -1.0);
+    anAfter = std::nextafter(anAfter, 1.0);
+  }
+
+  // The start is below the seam only by values that a period shift cannot represent.
+  NCollection_Array1<double> anIntervals;
+  ASSERT_EQ(BSplCLib::Intervals(aKnots, aMults, 2, true, 1, aBefore, 3.0, 0.0, &anIntervals), 3);
+  EXPECT_EQ(anIntervals.At(0), aBefore);
+  EXPECT_EQ(anIntervals.At(1), 1.0);
+  EXPECT_EQ(anIntervals.At(2), 2.0);
+  EXPECT_EQ(anIntervals.At(3), 3.0);
+
+  // The end is above the seam only by values that a period shift cannot represent.
+  NCollection_Array1<double> aTrailing;
+  ASSERT_EQ(BSplCLib::Intervals(aKnots, aMults, 2, true, 1, -3.0, anAfter, 0.0, &aTrailing), 3);
+  EXPECT_EQ(aTrailing.At(0), -3.0);
+  EXPECT_EQ(aTrailing.At(1), -2.0);
+  EXPECT_EQ(aTrailing.At(2), -1.0);
+  EXPECT_EQ(aTrailing.At(3), anAfter);
+
+  // A distinguishable offset keeps its own interval.
+  EXPECT_EQ(BSplCLib::Intervals(aKnots, aMults, 2, true, 1, -0.5, 3.0, 0.0, nullptr), 4);
+}
+
 //==================================================================================================
 
 TEST(BSplCLibTest, RequestedBohmDerivativesOfElevatedCubic)
@@ -1467,4 +1503,171 @@ TEST(BSplCLibTest, RequestedBohmDerivativesOfElevatedCubic)
       EXPECT_DOUBLE_EQ(aPoles[i], i < 4 ? anExpected[i] : 0.0) << "order=" << anOrder << " i=" << i;
     }
   }
+}
+
+//==================================================================================================
+
+TEST(BSplCLibTest, IntervalsFilterOnlyInteriorBreaks)
+{
+  constexpr int              aDegree = 3;
+  NCollection_Array1<double> aKnots(1, 7);
+  NCollection_Array1<int>    aMults(1, 7);
+  for (size_t i = 0; i < aKnots.Size(); ++i)
+  {
+    aKnots.ChangeAt(i) = static_cast<double>(i);
+  }
+  aMults.Init(1);
+  aMults.ChangeAt(0) = aMults.ChangeAt(6) = aDegree + 1;
+  aMults.ChangeAt(2)                      = 2;
+  aMults.ChangeAt(3)                      = aDegree;
+
+  NCollection_Array1<double> aResult(-2, 5);
+  const auto                 aCheck = [&](int         theContinuity,
+                          double      theFirst,
+                          double      theLast,
+                          double      theTolerance,
+                          const auto& theExpected) {
+    aResult.Init(-1);
+    const int aCount = BSplCLib::Intervals(aKnots,
+                                           aMults,
+                                           aDegree,
+                                           false,
+                                           theContinuity,
+                                           theFirst,
+                                           theLast,
+                                           theTolerance,
+                                           nullptr);
+    ASSERT_EQ(aCount + 1, theExpected.size());
+    ASSERT_EQ(BSplCLib::Intervals(aKnots,
+                                  aMults,
+                                  aDegree,
+                                  false,
+                                  theContinuity,
+                                  theFirst,
+                                  theLast,
+                                  theTolerance,
+                                  &aResult),
+              aCount);
+    for (size_t i = 0; i < theExpected.size(); ++i)
+    {
+      EXPECT_EQ(aResult.At(i), theExpected[i]);
+    }
+    EXPECT_EQ(aResult.At(theExpected.size()), -1);
+  };
+  aCheck(0, 0, 6, 0, std::array{0., 6.});
+  aCheck(1, 0, 6, 0, std::array{0., 3., 6.});
+  aCheck(2, 1, 5, 0, std::array{1., 2., 3., 5.});
+  aCheck(3, 2, 5, 0, std::array{2., 3., 4., 5.});
+  aCheck(3, 1.75, 3.25, 0.25, std::array{1.75, 2., 3., 3.25});
+  // A single break near both ends cannot consume the whole trim.
+  aCheck(1, 2.875, 3.125, 0.25, std::array{2.875, 3.125});
+  const double aBefore = std::nextafter(3.0, 2.0);
+  const double anAfter = std::nextafter(3.0, 4.0);
+  aCheck(1, aBefore, anAfter, 0, std::array{aBefore, 3., anAfter});
+}
+
+//==================================================================================================
+
+TEST(BSplCLibTest, IntervalsPeriodicImagesKeepSeamsAndDeclaredBounds)
+{
+  constexpr int              aDegree = 2;
+  NCollection_Array1<double> aKnots(-2, 2);
+  NCollection_Array1<int>    aMults(3, 7);
+  for (size_t i = 0; i < aKnots.Size(); ++i)
+  {
+    aKnots.ChangeAt(i) = static_cast<double>(i);
+  }
+  aMults.Init(1);
+  aMults.ChangeAt(2) = aDegree;
+  constexpr std::array       anExpected{-2., 0., 2., 4., 6., 8., 10., 12., 13.};
+  NCollection_Array1<double> aResult(0, static_cast<int>(anExpected.size()) - 1);
+  const int                  aCount = BSplCLib::Intervals(aKnots,
+                                         aMults,
+                                         aDegree,
+                                         true,
+                                         1,
+                                         anExpected.front(),
+                                         anExpected.back(),
+                                         0,
+                                         nullptr);
+  ASSERT_EQ(aCount + 1, anExpected.size());
+  ASSERT_EQ(BSplCLib::Intervals(aKnots,
+                                aMults,
+                                aDegree,
+                                true,
+                                1,
+                                anExpected.front(),
+                                anExpected.back(),
+                                0,
+                                &aResult),
+            aCount);
+  for (size_t i = 0; i < anExpected.size(); ++i)
+  {
+    EXPECT_EQ(aResult.At(i), anExpected[i]);
+  }
+  EXPECT_EQ(BSplCLib::Intervals(aKnots, aMults, aDegree, true, 1, 0, 4, 0, &aResult), 2);
+  EXPECT_EQ(aResult.At(0), 0);
+  EXPECT_EQ(aResult.At(1), 2);
+  EXPECT_EQ(aResult.At(2), 4);
+}
+
+//==================================================================================================
+
+TEST(BSplCLibTest, IntervalsPreserveNativePeriodicEndAfterRounding)
+{
+  NCollection_Array1<double> aKnots(1, 3);
+  aKnots.ChangeAt(0) = -2.0;
+  aKnots.ChangeAt(1) = 0.0;
+  aKnots.ChangeAt(2) = 0.8;
+  NCollection_Array1<int> aMults(1, 3);
+  aMults.Init(1);
+  // The reconstructed seam is below the stored upper knot.
+  ASSERT_LT(aKnots.First() + (aKnots.Last() - aKnots.First()), aKnots.Last());
+  NCollection_Array1<double> aResult(1, 3);
+  ASSERT_EQ(
+    BSplCLib::Intervals(aKnots, aMults, 1, true, 1, aKnots.First(), aKnots.Last(), 0.0, &aResult),
+    2);
+  EXPECT_EQ(aResult.First(), aKnots.First());
+  EXPECT_EQ(aResult.At(1), 0.0);
+  EXPECT_EQ(aResult.Last(), aKnots.Last());
+}
+
+//==================================================================================================
+
+TEST(BSplCLibTest, IntervalsMergeCoincidentPeriodicImages)
+{
+  NCollection_Array1<double> aKnots(1, 3);
+  aKnots.ChangeAt(0) = 0.0;
+  aKnots.ChangeAt(1) = 1.e-12;
+  aKnots.ChangeAt(2) = 1.0;
+  NCollection_Array1<int> aMults(1, 3);
+  aMults.Init(1);
+  constexpr double aFirst = 1000000.0;
+  ASSERT_EQ(aFirst + aKnots.At(1), aFirst);
+  for (const int aTurns : {2, 4})
+  {
+    const double aLast = aFirst + aTurns;
+    ASSERT_EQ(BSplCLib::Intervals(aKnots, aMults, 1, true, 1, aFirst, aLast, 0, nullptr), aTurns);
+    NCollection_Array1<double> aResult(0, aTurns);
+    ASSERT_EQ(BSplCLib::Intervals(aKnots, aMults, 1, true, 1, aFirst, aLast, 0, &aResult), aTurns);
+    for (size_t i = 0; i < aResult.Size(); ++i)
+    {
+      EXPECT_EQ(aResult.At(i), aFirst + static_cast<double>(i));
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(BSplCLibTest, PeriodicIntervalCountRejectsUnrepresentableBoundaryCount)
+{
+  const double                     aValues[] = {0.0, 0.5, 1.0};
+  const int                        aCounts[] = {1, 1, 1};
+  const NCollection_Array1<double> aKnots(aValues[0], 1, 3);
+  const NCollection_Array1<int>    aMults(aCounts[0], 1, 3);
+  EXPECT_EQ(BSplCLib::Intervals(aKnots, aMults, 1, true, 1, 0.0, 10.0, 0.0, nullptr), 20);
+  // Two breaks per unit period give more boundaries than a signed int index can address.
+  const double anEnd = static_cast<double>(std::numeric_limits<int>::max()) * 0.5;
+  EXPECT_THROW(BSplCLib::Intervals(aKnots, aMults, 1, true, 1, 0.0, anEnd, 0.0, nullptr),
+               Standard_OutOfRange);
 }

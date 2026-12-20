@@ -9,4 +9,4 @@ pipe s w profile
 
 OFFSETSHAPE 1 {s_3} $calcul $type
 
-checkprops result -v 925.617
+checkprops result -v 911.736

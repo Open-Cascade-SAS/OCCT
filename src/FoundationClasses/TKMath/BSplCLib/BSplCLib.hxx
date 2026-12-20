@@ -2375,7 +2375,8 @@ public:
                                          const double                        Tolerance3D,
                                          double&                             UTolerance);
 
-  //! Splits the given range to BSpline intervals of given continuity
+  //! Splits the given range to BSpline intervals of given continuity.
+  //! A periodic seam is always an interval boundary.
   //! @param[in] theKnots the knots of BSpline
   //! @param[in] theMults the knots' multiplicities
   //! @param[in] theDegree the degree of BSpline
@@ -2384,7 +2385,8 @@ public:
   //! @param[in] theFirst the begin of the target range
   //! @param[in] theLast the end of the target range
   //! @param[in] theTolerance the tolerance
-  //! @param[in,out] theIntervals the array to store intervals if isn't nullptr
+  //! @param[in,out] theIntervals the array to store intervals if isn't nullptr;
+  //!                an empty array is allocated with bounds [1, count+1]
   //! @return the number of intervals
   Standard_EXPORT static int Intervals(const NCollection_Array1<double>& theKnots,
                                        const NCollection_Array1<int>&    theMults,

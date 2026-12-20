@@ -29,6 +29,7 @@ class TCollection_HAsciiString;
 class StepRepr_Representation;
 class StepRepr_RepresentationItem;
 
+//! Associates semantic data with representation items.
 class StepAP242_ItemIdentifiedRepresentationUsage : public Standard_Transient
 {
 
@@ -36,7 +37,7 @@ public:
   //! Returns a ItemIdentifiedRepresentationUsage
   Standard_EXPORT StepAP242_ItemIdentifiedRepresentationUsage();
 
-  //! Init all fields own and inherited
+  //! Initializes all fields.
   Standard_EXPORT void Init(
     const occ::handle<TCollection_HAsciiString>&                 theName,
     const occ::handle<TCollection_HAsciiString>&                 theDescription,

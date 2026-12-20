@@ -53,6 +53,9 @@
 #include <StdFail_NotDone.hxx>
 #include <Standard_Integer.hxx>
 #include <NCollection_Array2.hxx>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 
 // IMPLEMENT_HARRAY1(Extrema_HArray1OfSphere)
 class Bnd_SphereUBTreeSelector : public NCollection_UBTree<int, Bnd_Sphere>::Selector
@@ -807,31 +810,32 @@ static void CorrectNbSamples(const Adaptor3d_Surface& theS,
                              const double             theV2,
                              int&                     theNbV)
 {
-  double aMinLen = 1.e-3;
-  int    nbp     = std::min(23, theNbV);
-  double aLenU1  = LengthOfIso(theS, GeomAbs_IsoU, theV1, theV2, nbp, theU1);
+  constexpr int    aMaxIsoSamples = 23;
+  constexpr double aMinLen        = 1.e-3;
+  const int        aNbV           = std::min(aMaxIsoSamples, theNbV);
+  double           aLenU1         = LengthOfIso(theS, GeomAbs_IsoU, theV1, theV2, aNbV, theU1);
   if (aLenU1 <= aMinLen)
   {
-    double aL = LengthOfIso(theS, GeomAbs_IsoU, theV1, theV2, nbp, .7 * theU1 + 0.3 * theU2);
+    double aL = LengthOfIso(theS, GeomAbs_IsoU, theV1, theV2, aNbV, .7 * theU1 + 0.3 * theU2);
     aLenU1    = std::max(aL, aLenU1);
   }
-  double aLenU2 = LengthOfIso(theS, GeomAbs_IsoU, theV1, theV2, nbp, theU2);
+  double aLenU2 = LengthOfIso(theS, GeomAbs_IsoU, theV1, theV2, aNbV, theU2);
   if (aLenU2 <= aMinLen)
   {
-    double aL = LengthOfIso(theS, GeomAbs_IsoU, theV1, theV2, nbp, .3 * theU1 + 0.7 * theU2);
+    double aL = LengthOfIso(theS, GeomAbs_IsoU, theV1, theV2, aNbV, .3 * theU1 + 0.7 * theU2);
     aLenU2    = std::max(aL, aLenU2);
   }
-  nbp           = std::min(23, theNbV);
-  double aLenV1 = LengthOfIso(theS, GeomAbs_IsoV, theU1, theU2, nbp, theV1);
+  const int aNbU   = std::min(aMaxIsoSamples, theNbU);
+  double    aLenV1 = LengthOfIso(theS, GeomAbs_IsoV, theU1, theU2, aNbU, theV1);
   if (aLenV1 <= aMinLen)
   {
-    double aL = LengthOfIso(theS, GeomAbs_IsoV, theU1, theU2, nbp, .7 * theV1 + 0.3 * theV2);
+    double aL = LengthOfIso(theS, GeomAbs_IsoV, theU1, theU2, aNbU, .7 * theV1 + 0.3 * theV2);
     aLenV1    = std::max(aL, aLenV1);
   }
-  double aLenV2 = LengthOfIso(theS, GeomAbs_IsoV, theU1, theU2, nbp, theV2);
+  double aLenV2 = LengthOfIso(theS, GeomAbs_IsoV, theU1, theU2, aNbU, theV2);
   if (aLenV2 <= aMinLen)
   {
-    double aL = LengthOfIso(theS, GeomAbs_IsoV, theU1, theU2, nbp, .3 * theV1 + 0.7 * theV2);
+    double aL = LengthOfIso(theS, GeomAbs_IsoV, theU1, theU2, aNbU, .3 * theV1 + 0.7 * theV2);
     aLenV2    = std::max(aL, aLenV2);
   }
   //
@@ -840,25 +844,22 @@ static void CorrectNbSamples(const Adaptor3d_Surface& theS,
   double aStepU1 = aLenV1 / theNbU;
   double aStepU2 = aLenV2 / theNbU;
 
-  double aMaxStepV = std::max(aStepV1, aStepV2);
-  double aMaxStepU = std::max(aStepU1, aStepU2);
-  //
-  double aRatio = aMaxStepV / aMaxStepU;
-  if (aRatio > 10.)
+  const double aMaxStepV = std::max(aStepV1, aStepV2);
+  const double aMaxStepU = std::max(aStepU1, aStepU2);
+  if (!(aMaxStepU > 0.0 && aMaxStepV > 0.0) || !std::isfinite(aMaxStepU)
+      || !std::isfinite(aMaxStepV))
   {
-    int aMult = RealToInt(std::log(aRatio));
-    if (aMult > 1)
-    {
-      theNbV *= aMult;
-    }
+    return;
   }
-  else if (aRatio < 0.1)
+  // Subtract logarithms to avoid overflow and underflow in the step ratio.
+  const double aLogRatio = std::log(aMaxStepV) - std::log(aMaxStepU);
+  if (std::abs(aLogRatio) > std::log(10.0))
   {
-    int aMult = RealToInt(-std::log(aRatio));
-    if (aMult > 1)
-    {
-      theNbV *= aMult;
-    }
+    // Saturate; BuildTree rejects a grid that does not fit the tree indices.
+    int&          aCount = aLogRatio > 0.0 ? theNbV : theNbU;
+    const int64_t aRefined =
+      static_cast<int64_t>(aCount) * static_cast<int64_t>(std::abs(aLogRatio));
+    aCount = static_cast<int>(std::min<int64_t>(aRefined, IntegerLast()));
   }
 }
 
@@ -872,21 +873,27 @@ void Extrema_GenExtPS::BuildTree()
 
   if (myS->GetType() == GeomAbs_BSplineSurface)
   {
-    occ::handle<Geom_BSplineSurface> aBspl   = myS->BSpline();
-    int                              aUValue = aBspl->UDegree() * aBspl->NbUKnots();
-    int                              aVValue = aBspl->VDegree() * aBspl->NbVKnots();
-    // 300 is value, which is used for singular points (see Extrema_ExtPS.cxx::Initialize(...))
+    occ::handle<Geom_BSplineSurface> aBspl = myS->BSpline();
+    const int64_t aUValue = static_cast<int64_t>(aBspl->UDegree()) * aBspl->NbUKnots();
+    const int64_t aVValue = static_cast<int64_t>(aBspl->VDegree()) * aBspl->NbVKnots();
+    // Extrema_ExtPS::Initialize uses 300 samples for singular points.
+    constexpr int64_t THE_SINGULAR_SAMPLES = 300;
     if (aUValue > myusample)
     {
-      myusample = std::min(aUValue, 300);
+      myusample = static_cast<int>(std::min(aUValue, THE_SINGULAR_SAMPLES));
     }
     if (aVValue > myvsample)
     {
-      myvsample = std::min(aVValue, 300);
+      myvsample = static_cast<int>(std::min(aVValue, THE_SINGULAR_SAMPLES));
     }
   }
   //
   CorrectNbSamples(*myS, myumin, myusup, myusample, myvmin, myvsup, myvsample);
+  // Tree and sphere array indices are int.
+  if (static_cast<int64_t>(myusample) * myvsample > IntegerLast())
+  {
+    throw Standard_OutOfRange("Extrema_GenExtPS: sample grid overflow");
+  }
   //
   double PasU = myusup - myumin;
   double PasV = myvsup - myvmin;
@@ -917,7 +924,7 @@ void Extrema_GenExtPS::BuildTree()
   NCollection_UBTreeFiller<int, Bnd_Sphere> aFiller(*mySphereUBTree);
   int                                       i = 0;
 
-  mySphereArray = new NCollection_HArray1<Bnd_Sphere>(0, myusample * myvsample);
+  mySphereArray = new NCollection_HArray1<Bnd_Sphere>(0, myusample * myvsample - 1);
 
   // Use unified grid evaluator for all surface types (optimized for BSpline, Bezier, etc.)
   GeomGridEval_Surface aGridEval(*myS);

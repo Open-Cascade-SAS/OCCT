@@ -71,18 +71,24 @@ public:
 
   Standard_EXPORT int SIntOrder(const double Eps) const;
 
+  //! Returns the number of V integration spans of the surface.
   Standard_EXPORT int SVIntSubs() const;
 
+  //! Returns the number of U integration spans of the surface.
   Standard_EXPORT int SUIntSubs() const;
 
+  //! Fills SUIntSubs() + 1 U span bounds into an array with lower bound 1.
   Standard_EXPORT void UKnots(NCollection_Array1<double>& Knots) const;
 
+  //! Fills SVIntSubs() + 1 V span bounds into an array with lower bound 1.
   Standard_EXPORT void VKnots(NCollection_Array1<double>& Knots) const;
 
   Standard_EXPORT int LIntOrder(const double Eps) const;
 
+  //! Returns the number of integration spans of the current boundary pcurve.
   Standard_EXPORT int LIntSubs() const;
 
+  //! Fills LIntSubs() + 1 pcurve span bounds into an array with lower bound 1.
   Standard_EXPORT void LKnots(NCollection_Array1<double>& Knots) const;
 
   //! Returns the number of points required to do the

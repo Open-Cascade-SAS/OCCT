@@ -30,6 +30,7 @@
 #include <Extrema_POnCurv.hxx>
 #include <Extrema_POnSurf.hxx>
 #include <Precision.hxx>
+#include <Standard_OutOfRange.hxx>
 #include <gp.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Dir.hxx>
@@ -39,7 +40,11 @@
 #include <gp_Vec.hxx>
 #include <math_FunctionSetRoot.hxx>
 #include <math_Vector.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <Geom_BSplineCurve.hxx>
 #include <GeomAdaptor_SurfaceOfLinearExtrusion.hxx>
+
+#include <cmath>
 
 IMPLEMENT_STANDARD_RTTIEXT(Extrema_ExtPExtS, Standard_Transient)
 
@@ -56,6 +61,45 @@ static bool IsCaseAnalyticallyComputable(const GeomAbs_CurveType& theType,
 
 static gp_Pnt GetValue(const double U, const occ::handle<Adaptor3d_Curve>& C);
 
+namespace
+{
+//==================================================================================================
+
+// Returns true only for poles in one plane normal to theDirection.
+// The first pole defines the section plane.
+bool GetPlanarSection(const occ::handle<Adaptor3d_Curve>& theC,
+                      const gp_Dir&                       theDirection,
+                      gp_Pnt&                             theOrigin)
+{
+  const NCollection_Array1<gp_Pnt>* aPoles = nullptr;
+  occ::handle<Geom_BSplineCurve>    aBSpline;
+  occ::handle<Geom_BezierCurve>     aBezier;
+  if (theC->GetType() == GeomAbs_BSplineCurve)
+  {
+    aBSpline = theC->BSpline();
+    aPoles   = &aBSpline->Poles();
+  }
+  else if (theC->GetType() == GeomAbs_BezierCurve)
+  {
+    aBezier = theC->Bezier();
+    aPoles  = &aBezier->Poles();
+  }
+  else
+  {
+    return false;
+  }
+  theOrigin = aPoles->First();
+  for (const gp_Pnt& aPole : *aPoles)
+  {
+    if (gp_Vec(theOrigin, aPole).Dot(gp_Vec(theDirection)) != 0.0)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+} // namespace
+
 //=======================================================================
 // function : Project
 // purpose  : Returns the projection of a point <Point> on a plane
@@ -71,13 +115,13 @@ static gp_Pnt ProjectPnt(const gp_Ax2& ThePlane, const gp_Dir& TheDir, const gp_
   return P;
 }
 
-//=================================================================================================
+//==================================================================================================
 
-static bool IsOriginalPnt(const gp_Pnt& P, const Extrema_POnSurf* Points, const int NbPoints)
+bool Extrema_ExtPExtS::isOriginalPoint(const gp_Pnt& thePoint) const
 {
-  for (int i = 1; i <= NbPoints; i++)
+  for (int i = 0; i < myNbExt; ++i)
   {
-    if (Points[i - 1].Value().IsEqual(P, Precision::Confusion()))
+    if (myResults[i].Point.Value().IsEqual(thePoint, Precision::Confusion()))
     {
       return false;
     }
@@ -166,10 +210,6 @@ Extrema_ExtPExtS::Extrema_ExtPExtS()
       myDone(false),
       myNbExt(0)
 {
-  for (size_t anIdx = 0; anIdx < sizeof(mySqDist) / sizeof(mySqDist[0]); anIdx++)
-  {
-    mySqDist[anIdx] = RealLast();
-  }
 }
 
 //=============================================================================
@@ -193,10 +233,6 @@ Extrema_ExtPExtS::Extrema_ExtPExtS(const gp_Pnt&                                
       myDone(false),
       myNbExt(0)
 {
-  for (size_t anIdx = 0; anIdx < sizeof(mySqDist) / sizeof(mySqDist[0]); anIdx++)
-  {
-    mySqDist[anIdx] = RealLast();
-  }
   Initialize(theS, theUmin, theUsup, theVmin, theVsup, theTolU, theTolV);
 
   Perform(theP);
@@ -219,10 +255,6 @@ Extrema_ExtPExtS::Extrema_ExtPExtS(const gp_Pnt&                                
       myDone(false),
       myNbExt(0)
 {
-  for (size_t anIdx = 0; anIdx < sizeof(mySqDist) / sizeof(mySqDist[0]); anIdx++)
-  {
-    mySqDist[anIdx] = RealLast();
-  }
   Initialize(theS,
              theS->FirstUParameter(),
              theS->LastUParameter(),
@@ -255,6 +287,8 @@ void Extrema_ExtPExtS::Initialize(const occ::handle<GeomAdaptor_SurfaceOfLinearE
   myIsAnalyticallyComputable = false;
   myDone                     = false;
   myNbExt                    = 0;
+  myResults.Deallocate();
+  myResults.Allocate(4);
 
   occ::handle<Adaptor3d_Curve> anACurve = theS->BasisCurve();
 
@@ -266,29 +300,62 @@ void Extrema_ExtPExtS::Initialize(const occ::handle<GeomAdaptor_SurfaceOfLinearE
   myIsAnalyticallyComputable = // false;
     IsCaseAnalyticallyComputable(myC->GetType(), myPosition, myDirection);
 
-  if (!myIsAnalyticallyComputable)
+  gp_Pnt aSectionOrigin;
+  myIsPlanarSection =
+    !myIsAnalyticallyComputable && GetPlanarSection(myC, gp_Dir(myDirection), aSectionOrigin);
+  if (myIsPlanarSection)
+  {
+    myPosition = gp_Ax2(aSectionOrigin, gp_Dir(myDirection));
+    myExtPC.Initialize(*myC, myuinf, myusup, mytolu);
+  }
+  else if (!myIsAnalyticallyComputable)
   {
     myExtPS.Initialize(*theS, 32, 32, theUinf, theUsup, theVinf, theVsup, theTolU, theTolV);
   }
 }
 
-//=================================================================================================
+//==================================================================================================
 
 void Extrema_ExtPExtS::Perform(const gp_Pnt& P)
 {
-  const int NbExtMax = 4; // dimension of arrays
-                          // myPoint[] and mySqDist[]
-                          // For "analytical" case
-  myDone  = false;
-  myNbExt = 0;
+  constexpr int NbExtMax = 4; // Maximum number of conic results.
+  myDone                 = false;
+  myNbExt                = 0;
+
+  if (myIsPlanarSection)
+  {
+    // An exact normal section separates the two stationary equations.
+    const double aV = gp_Vec(myPosition.Location(), P).Dot(myDirection);
+    if (aV < myvinf || aV > myvsup)
+    {
+      myDone = true;
+      return;
+    }
+    myExtPC.Perform(ProjectPnt(myPosition, myDirection, P));
+    if (!myExtPC.IsDone())
+    {
+      return;
+    }
+    const size_t aCount = static_cast<size_t>(myExtPC.NbExt());
+    if (myResults.Size() < aCount)
+    {
+      myResults.Allocate(aCount);
+    }
+    for (int i = 1; i <= myExtPC.NbExt(); ++i)
+    {
+      const Extrema_POnCurv& aPoint        = myExtPC.Point(i);
+      const gp_Pnt           aSurfacePoint = aPoint.Value().Translated(myDirection.Multiplied(aV));
+      myResults[myNbExt].Point             = Extrema_POnSurf(aPoint.Parameter(), aV, aSurfacePoint);
+      myResults[myNbExt++].SquareDistance  = P.SquareDistance(aSurfacePoint);
+    }
+    myDone = true;
+    return;
+  }
 
   if (!myIsAnalyticallyComputable)
   {
     myExtPS.Perform(P);
     myDone = myExtPS.IsDone();
-    //  modified by NIZHNY-EAP Wed Nov 17 12:59:08 1999 ___BEGIN___
-    myNbExt = myExtPS.NbExt();
-    //  modified by NIZHNY-EAP Wed Nov 17 12:59:09 1999 ___END___
     return;
   }
 
@@ -328,23 +395,19 @@ void Extrema_ExtPExtS::Perform(const gp_Pnt& P)
 
     if (isSimpleCase)
     {
-      V = gp_Vec(E, Pe) * gp_Vec(myDirection);
-      // modified by NIZHNY-MKK  Thu Sep 18 14:46:14 2003.BEGIN
-      //       myPoint[++myNbExt] = Extrema_POnSurf(U, V, Pe);
-      //       myValue[myNbExt] = anExt.Value(i);
-      myPoint[myNbExt]  = Extrema_POnSurf(U, V, Pe);
-      mySqDist[myNbExt] = anExt.SquareDistance(i);
+      V                                 = gp_Vec(E, Pe) * gp_Vec(myDirection);
+      myResults[myNbExt].Point          = Extrema_POnSurf(U, V, Pe);
+      myResults[myNbExt].SquareDistance = anExt.SquareDistance(i);
       myNbExt++;
       if (myNbExt == NbExtMax)
       {
         break;
       }
-      // modified by NIZHNY-MKK  Thu Sep 18 14:46:18 2003.END
     }
     else
     {
       myF.SetPoint(P);
-      isMin = anExt.IsMin(i); //( Pp.Distance(GetValue(U+10,myC)) > anExt.Value(i) );
+      isMin = anExt.IsMin(i);
 
       MakePreciser(U, P, isMin, anOrtogSection);
       E  = GetValue(U, myC);
@@ -357,19 +420,15 @@ void Extrema_ExtPExtS::Perform(const gp_Pnt& P)
       int k;
       for (k = 1; k <= myF.NbExt(); k++)
       {
-        if (IsOriginalPnt(myF.Point(k).Value(), myPoint, myNbExt))
+        if (isOriginalPoint(myF.Point(k).Value()))
         {
-          // modified by NIZHNY-MKK  Thu Sep 18 14:46:41 2003.BEGIN
-          // 	  myPoint[++myNbExt] = myF.Point(k);
-          // 	  myValue[myNbExt] = myF.Value(k);
-          myPoint[myNbExt]  = myF.Point(k);
-          mySqDist[myNbExt] = myF.SquareDistance(k);
+          myResults[myNbExt].Point          = myF.Point(k);
+          myResults[myNbExt].SquareDistance = myF.SquareDistance(k);
           myNbExt++;
           if (myNbExt == NbExtMax)
           {
             break;
           }
-          // modified by NIZHNY-MKK  Thu Sep 18 14:46:43 2003.END
         }
       }
       if (myNbExt == NbExtMax)
@@ -422,19 +481,15 @@ void Extrema_ExtPExtS::Perform(const gp_Pnt& P)
             }
           }
         }
-        if (IsOriginalPnt(myF.Point(k).Value(), myPoint, myNbExt))
+        if (isOriginalPoint(myF.Point(k).Value()))
         {
-          // modified by NIZHNY-MKK  Thu Sep 18 14:46:59 2003.BEGIN
-          // 	  myPoint[++myNbExt] = myF.Point(k);
-          // 	  myValue[myNbExt] = myF.Value(k);
-          myPoint[myNbExt]  = myF.Point(k);
-          mySqDist[myNbExt] = myF.SquareDistance(k);
+          myResults[myNbExt].Point          = myF.Point(k);
+          myResults[myNbExt].SquareDistance = myF.SquareDistance(k);
           myNbExt++;
           if (myNbExt == NbExtMax)
           {
             break;
           }
-          // modified by NIZHNY-MKK  Thu Sep 18 14:47:04 2003.END
         }
       }
       if (myNbExt == NbExtMax)
@@ -461,7 +516,7 @@ int Extrema_ExtPExtS::NbExt() const
   {
     throw StdFail_NotDone();
   }
-  if (myIsAnalyticallyComputable)
+  if (myIsAnalyticallyComputable || myIsPlanarSection)
   {
     return myNbExt;
   }
@@ -479,12 +534,9 @@ double Extrema_ExtPExtS::SquareDistance(const int N) const
   {
     throw Standard_OutOfRange();
   }
-  if (myIsAnalyticallyComputable)
+  if (myIsAnalyticallyComputable || myIsPlanarSection)
   {
-    // modified by NIZHNY-MKK  Thu Sep 18 14:48:39 2003.BEGIN
-    //     return myValue[N];
-    return mySqDist[N - 1];
-    // modified by NIZHNY-MKK  Thu Sep 18 14:48:42 2003.END
+    return myResults[N - 1].SquareDistance;
   }
   else
   {
@@ -500,13 +552,10 @@ const Extrema_POnSurf& Extrema_ExtPExtS::Point(const int N) const
   {
     throw Standard_OutOfRange();
   }
-  if (myIsAnalyticallyComputable)
+  if (myIsAnalyticallyComputable || myIsPlanarSection)
   {
-    // modified by NIZHNY-MKK  Thu Sep 18 14:47:40 2003.BEGIN
-    //     return myPoint[N];
-    return myPoint[N - 1];
+    return myResults[N - 1].Point;
   }
-  // modified by NIZHNY-MKK  Thu Sep 18 14:47:43 2003.END
   else
   {
     return myExtPS.Point(N);

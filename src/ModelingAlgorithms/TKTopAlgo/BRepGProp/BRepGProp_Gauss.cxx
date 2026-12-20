@@ -38,6 +38,8 @@ namespace
 static const double EPS_PARAM          = 1.e-12;
 static const double EPS_DIM            = 1.e-30;
 static const double ERROR_ALGEBR_RATIO = 2.0 / 3.0;
+// Ratio of the allowed integral error to the allowed error of one inner U integral.
+static const double ERROR_U_RATIO = 10.0;
 
 // Maximum of GaussPoints on a subinterval and maximum of subintervals
 static const int    GPM        = math::GaussPointsMax();
@@ -46,6 +48,17 @@ static const size_t SM         = static_cast<size_t>(SUBS_POWER * GPM + 1);
 
 static constexpr int THE_GAUSS_INLINE_SIZE = 64;
 static constexpr int THE_KNOT_INLINE_SIZE  = 2;
+
+//==================================================================================================
+
+// Returns the order of the error-estimation rule. It must differ from the main order;
+// otherwise both rules give the same value and the estimated error is always zero.
+static int checkOrder(const int theOrder)
+{
+  return theOrder == 1
+           ? 2
+           : std::min(theOrder - 1, RealToInt(std::ceil(ERROR_ALGEBR_RATIO * theOrder)));
+}
 
 template <int theInlineSize>
 static NCollection_Array1<double> prepareArray(
@@ -570,7 +583,7 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
   iGLEnd = isErrorCalculation ? 2 : 1;
 
   NbUGaussP[0] = theSurface.SIntOrder(anEpsilon);
-  NbUGaussP[1] = RealToInt(std::ceil(ERROR_ALGEBR_RATIO * NbUGaussP[0]));
+  NbUGaussP[1] = checkOrder(NbUGaussP[0]);
 
   initGaussPoints(NbUGaussP[0], UGaussP[0]);
   initGaussWeights(NbUGaussP[0], UGaussW[0]);
@@ -600,7 +613,7 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
       NbLGaussP[0] = theSurface.LIntOrder(anEpsilon);
     }
 
-    NbLGaussP[1] = RealToInt(std::ceil(ERROR_ALGEBR_RATIO * NbLGaussP[0]));
+    NbLGaussP[1] = checkOrder(NbLGaussP[0]);
 
     initGaussPoints(NbLGaussP[0], LGaussP[0]);
     initGaussWeights(NbLGaussP[0], LGaussW[0]);
@@ -682,6 +695,8 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
 
             CIx = CIy = CIz = CIxy = CIxz = CIyz = 0.0;
 
+            ErrUL.ChangeAt(iLS) = 0.0;
+
             for (iGL = 0; iGL < iGLEnd; ++iGL)
             {
               CDim[iGL] = CIxx[iGL] = CIyy[iGL] = CIzz[iGL] = 0.0;
@@ -728,9 +743,8 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
                   }
                 }
 
-                ErrUL.ChangeAt(iLS) = 0.0;
-                kUEnd               = 1;
-                JU                  = 0;
+                kUEnd = 1;
+                JU    = 0;
 
                 if (std::abs(u2 - u1) < EPS_PARAM)
                 {
@@ -748,6 +762,7 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
 
                 ErrU.Init(0.0);
                 ErrorU = 0.0;
+                EpsU   = Eps / (ERROR_U_RATIO * std::abs((u2 - u1) * Dul));
 
                 do
                 { // while: U
@@ -777,7 +792,7 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
                     {
                       --JU;
                       EpsU = ErrorU;
-                      Eps  = 10. * EpsU * std::abs((u2 - u1) * Dul);
+                      Eps  = ERROR_U_RATIO * EpsU * std::abs((u2 - u1) * Dul);
                       EpsL = 0.9 * Eps;
                       break;
                     }
@@ -887,7 +902,10 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
 
                   if (JU == iUSubEnd)
                   {
-                    kUEnd  = 2;
+                    kUEnd = 2;
+                  }
+                  if (kUEnd == 2)
+                  {
                     ErrorU = *std::max_element(ErrU.cbegin(), ErrU.cend());
                   }
                 } while ((ErrorU - EpsU > 0.0 && EpsU != 0.0) || kUEnd == 1);
@@ -907,7 +925,7 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
                   continue;
                 }
 
-                ErrUL.ChangeAt(iLS) = ErrorU * std::abs((u2 - u1) * Dul);
+                ErrUL.ChangeAt(iLS) = std::max(ErrUL.At(iLS), ErrorU * std::abs((u2 - u1) * Dul));
 
                 for (size_t anIndex = 0; anIndex < JU; ++anIndex)
                 {
@@ -933,22 +951,8 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
 
             if (iGLEnd == 2)
             {
-              double aSubDim = std::abs(CDim[1] - CDim[0]);
-
-              if (myType == GaussType::Vinert)
-              {
-                ErrorU = ErrUL.At(iLS);
-
-                CIxx[1] = std::abs(CIxx[1] - CIxx[0]);
-                CIyy[1] = std::abs(CIyy[1] - CIyy[0]);
-                CIzz[1] = std::abs(CIzz[1] - CIzz[0]);
-
-                ErrL.ChangeAt(iLS) = add(mult(aSubDim, lr), ErrorU);
-              }
-              else
-              {
-                ErrL.ChangeAt(iLS) = add(mult(aSubDim, lr), ErrUL.At(iLS));
-              }
+              const double aSubDim = std::abs(CDim[1] - CDim[0]);
+              ErrL.ChangeAt(iLS)   = add(mult(aSubDim, lr), ErrUL.At(iLS));
             }
 
             aLI.Ix = mult(CIx, lr);

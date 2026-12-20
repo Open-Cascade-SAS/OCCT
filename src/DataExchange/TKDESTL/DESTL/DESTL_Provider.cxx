@@ -206,6 +206,12 @@ bool DESTL_Provider::Read(const TCollection_AsciiString& thePath,
   {
     occ::handle<Poly_Triangulation> aTriangulation =
       RWStl::ReadFile(thePath.ToCString(), aMergeAngle, theProgress);
+    if (aTriangulation.IsNull())
+    {
+      Message::SendFail() << "Error in the DESTL_Provider during reading the file " << thePath
+                          << ": Failed to create triangulation";
+      return false;
+    }
 
     TopoDS_Face  aFace;
     BRep_Builder aB;

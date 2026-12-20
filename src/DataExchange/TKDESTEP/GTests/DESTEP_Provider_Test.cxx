@@ -12,6 +12,12 @@
 // commercial license or contractual agreement.
 
 #include <DESTEP_Provider.hxx>
+#include <DESTEP_Parameters.hxx>
+#include <STEPControl_Controller.hxx>
+#include <IFSelect_ReturnStatus.hxx>
+#include <STEPControl_Writer.hxx>
+#include <StepBasic_Product.hxx>
+#include <StepData_StepModel.hxx>
 #include <DESTEP_ConfigurationNode.hxx>
 #include <DE_Wrapper.hxx>
 
@@ -219,6 +225,29 @@ TEST_F(DESTEP_ProviderTest, StreamShapeWriteRead)
       int aReadSolids     = CountShapeElements(aReadShape, TopAbs_SOLID);
       int aOriginalSolids = CountShapeElements(myBox, TopAbs_SOLID);
       EXPECT_EQ(aReadSolids, aOriginalSolids);
+    }
+  }
+}
+
+// Product names are numbered per written model: repeated writes give identical text.
+TEST_F(DESTEP_ProviderTest, StreamShapeWrite_RepeatedWrites_SameProductNames)
+{
+  TCollection_AsciiString aFirst;
+  for (int aWriteIter = 0; aWriteIter < 4; ++aWriteIter)
+  {
+    std::ostringstream           anOStream;
+    DE_Provider::WriteStreamList aWriteStreams;
+    aWriteStreams.Append(DE_Provider::WriteStreamNode("test.step", anOStream));
+    ASSERT_TRUE(myProvider->Write(aWriteStreams, myBox));
+    const TCollection_AsciiString aContent(anOStream.str().c_str());
+    EXPECT_GT(aContent.Search("PRODUCT('Product 1','Product 1'"), 0);
+    if (aWriteIter == 0)
+    {
+      aFirst = aContent;
+    }
+    else
+    {
+      EXPECT_EQ(aContent.Length(), aFirst.Length());
     }
   }
 }
@@ -1058,4 +1087,74 @@ TEST_F(DESTEP_ProviderTest, StepBug_29830_LargeCompoundWriteAndDestruction)
   const std::string aStepContent = aWriteStream.str();
   ASSERT_TRUE(IsValidSTEPContent(aStepContent));
   EXPECT_GT(aStepContent.size(), static_cast<std::size_t>(aShapeCount));
+}
+
+//==================================================================================================
+
+namespace
+{
+//! Returns the trailing numbers of all product names in the model, in entity order,
+//! each followed by ';'.
+TCollection_AsciiString productNumbers(const occ::handle<StepData_StepModel>& theModel)
+{
+  TCollection_AsciiString aNames;
+  for (int anIndex = 1; anIndex <= theModel->NbEntities(); ++anIndex)
+  {
+    const occ::handle<StepBasic_Product> aProduct =
+      occ::down_cast<StepBasic_Product>(theModel->Value(anIndex));
+    if (!aProduct.IsNull())
+    {
+      const TCollection_AsciiString& aName = aProduct->Name()->String();
+      aNames += aName.SubString(aName.SearchFromEnd(" ") + 1, aName.Length());
+      aNames += ";";
+    }
+  }
+  return aNames;
+}
+} // namespace
+
+//==================================================================================================
+
+TEST(STEPControl_WriterTest, ProductNumbering_InterleavedWriters_NumberedPerModel)
+{
+  const TopoDS_Shape aBox1 = BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape();
+  const TopoDS_Shape aBox2 = BRepPrimAPI_MakeBox(2.0, 2.0, 2.0).Shape();
+  STEPControl_Writer aFirst;
+  STEPControl_Writer aSecond;
+
+  ASSERT_EQ(aFirst.Transfer(aBox1, STEPControl_AsIs), IFSelect_RetDone);
+  ASSERT_EQ(aSecond.Transfer(aBox1, STEPControl_AsIs), IFSelect_RetDone);
+  ASSERT_EQ(aFirst.Transfer(aBox2, STEPControl_AsIs), IFSelect_RetDone);
+
+  EXPECT_STREQ(productNumbers(aFirst.Model()).ToCString(), "1;2;");
+  EXPECT_STREQ(productNumbers(aSecond.Model()).ToCString(), "1;");
+}
+
+//==================================================================================================
+
+TEST(STEPControl_WriterTest, Transfer_WriterDestroyed_ModelNotRetained)
+{
+  const TopoDS_Shape              aBox = BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape();
+  occ::handle<StepData_StepModel> aModel;
+  {
+    STEPControl_Writer aWriter;
+    ASSERT_EQ(aWriter.Transfer(aBox, STEPControl_AsIs), IFSelect_RetDone);
+    aModel = aWriter.Model();
+  }
+  ASSERT_FALSE(aModel.IsNull());
+  EXPECT_EQ(aModel->GetRefCount(), 1);
+}
+
+TEST(DESTEP_ParametersTest, InitFromStatic_KeepsModesWithoutStatic)
+{
+  STEPControl_Controller::Init();
+  DESTEP_Parameters aParameters;
+  aParameters.WriteModelType = STEPControl_ManifoldSolidBrep;
+  aParameters.InitFromStatic();
+
+  EXPECT_TRUE(aParameters.WriteColor);
+  EXPECT_TRUE(aParameters.WriteName);
+  EXPECT_TRUE(aParameters.WriteLayer);
+  EXPECT_TRUE(aParameters.WriteProps);
+  EXPECT_EQ(aParameters.WriteModelType, STEPControl_ManifoldSolidBrep);
 }

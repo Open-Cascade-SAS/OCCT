@@ -629,6 +629,8 @@ occ::handle<Transfer_Binder> STEPControl_ActorWrite::Transfer(
   }
   myContext.AddAPD(false); // update APD
   myContext.SetLevel(1);   // set assembly level to 1 (to ensure)
+  // Top-level products are numbered per model; the actor is shared between writers.
+  myContext.SetIndex(model->NextProductIndex());
   if (!model->IsInitializedUnit())
   {
     XSAlgo_ShapeProcessor::PrepareForTransfer(); // update unit info
@@ -665,6 +667,7 @@ occ::handle<Transfer_Binder> STEPControl_ActorWrite::Transfer(
   // bind and exit
   // FP->Bind (mapper,resprod);
   myContext.NextIndex();
+  model->SetNextProductIndex(myContext.Index());
   return resprod;
 }
 
