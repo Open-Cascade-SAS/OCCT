@@ -46,7 +46,7 @@ TopoDS_Wire outerWireOf(const TopoDS_Face& theFace)
 }
 } // namespace
 
-// Test for issue #1409: ShapeUpgrade_WireDivide crashes with null context.
+// Perform() creates its own ReShape context when none is set.
 TEST(ShapeUpgrade_WireDivideTest, Perform_WithoutContext_DoesNotCrash)
 {
   const TopoDS_Face aFace = squareFace();

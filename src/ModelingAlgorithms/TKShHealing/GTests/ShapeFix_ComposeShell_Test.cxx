@@ -42,7 +42,7 @@ TopoDS_Face squareFace()
 }
 } // namespace
 
-// Test for issue #1409: ShapeFix_ComposeShell crashes with null context.
+// Perform() creates its own ReShape context when none is set.
 TEST(ShapeFix_ComposeShellTest, Perform_WithoutContext_DoesNotCrash)
 {
   const TopoDS_Face aFace = squareFace();
@@ -60,7 +60,7 @@ TEST(ShapeFix_ComposeShellTest, Perform_WithoutContext_DoesNotCrash)
   EXPECT_FALSE(aShell->Result().IsNull());
 }
 
-// Test for issue #1409: ShapeFix_ComposeShell::SplitEdges() crashes with null context.
+// SplitEdges() creates its own ReShape context when none is set.
 TEST(ShapeFix_ComposeShellTest, SplitEdges_WithoutContext_DoesNotCrash)
 {
   const TopoDS_Face aFace = squareFace();
