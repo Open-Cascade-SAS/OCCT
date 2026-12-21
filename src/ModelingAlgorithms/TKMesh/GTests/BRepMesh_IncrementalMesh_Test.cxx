@@ -460,7 +460,7 @@ TEST(BRepMesh_IncrementalMeshTest, NaNOptionalParameters_AreReplaced)
   EXPECT_GE(aMesh.Parameters().MinSize, Precision::Confusion());
 }
 
-// Values outside the bounds were already refused and valid ones must still mesh.
+// Out-of-range values are refused and valid values still mesh.
 TEST(BRepMesh_IncrementalMeshTest, OutOfRangeParameters_StayRefused)
 {
   const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
