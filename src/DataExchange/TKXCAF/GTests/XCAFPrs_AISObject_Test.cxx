@@ -58,9 +58,8 @@ TEST(XCAFPrs_AISObjectTest, Driver_Update_KeepsDisplayNames)
   const TDF_Label               aLabel = addBox(aDoc);
   ASSERT_FALSE(aLabel.IsNull());
 
-  const occ::handle<XCAFPrs_AISObject> aPrevObj = new XCAFPrs_AISObject(aLabel);
-  aPrevObj->SetToDisplayNames(true);
-  occ::handle<AIS_InteractiveObject> anAis = aPrevObj;
+  occ::handle<AIS_InteractiveObject> anAis = new XCAFPrs_AISObject(aLabel);
+  occ::down_cast<XCAFPrs_AISObject>(anAis)->SetToDisplayNames(true);
 
   XCAFPrs_Driver aDriver;
   ASSERT_TRUE(aDriver.Update(aLabel, anAis));
