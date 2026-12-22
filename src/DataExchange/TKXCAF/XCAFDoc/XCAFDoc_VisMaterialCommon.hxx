@@ -73,7 +73,8 @@ struct XCAFDoc_VisMaterialCommon
     }
 
     return theOther.DiffuseTexture == DiffuseTexture && theOther.AmbientColor.IsEqual(AmbientColor)
-           && theOther.DiffuseColor.IsEqual(DiffuseColor) && theOther.SpecularColor.IsEqual(SpecularColor)
+           && theOther.DiffuseColor.IsEqual(DiffuseColor)
+           && theOther.SpecularColor.IsEqual(SpecularColor)
            && theOther.EmissiveColor.IsEqual(EmissiveColor) && theOther.Shininess == Shininess
            && theOther.Transparency == Transparency;
   }

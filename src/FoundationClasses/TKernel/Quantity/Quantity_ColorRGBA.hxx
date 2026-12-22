@@ -92,7 +92,10 @@ public:
   }
 
   //! Returns true if any component differs exactly. Consistent with std::hash.
-  bool operator!=(const Quantity_ColorRGBA& theOther) const noexcept { return !(*this == theOther); }
+  bool operator!=(const Quantity_ColorRGBA& theOther) const noexcept
+  {
+    return !(*this == theOther);
+  }
 
   //! Returns true if the RGB distance and the alpha difference are no greater than theTolerance.
   bool IsEqual(const Quantity_ColorRGBA& theOther,

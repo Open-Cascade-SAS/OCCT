@@ -379,8 +379,8 @@ static int projcurve(Draw_Interpretor& di, int argc, const char** argv)
   X = Draw::Atof(argv[2 + i0]);
   Y = Draw::Atof(argv[3 + i0]);
   Z = Draw::Atof(argv[4 + i0]);
-  di << "Precision : " << Precision::Confusion() << "  Projection : " << X
-     << "  " << Y << "  " << Z << "\n";
+  di << "Precision : " << Precision::Confusion() << "  Projection : " << X << "  " << Y << "  " << Z
+     << "\n";
 
   gp_Pnt P3D(X, Y, Z);
   gp_Pnt res;

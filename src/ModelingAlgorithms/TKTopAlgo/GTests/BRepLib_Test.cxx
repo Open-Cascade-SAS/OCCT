@@ -56,7 +56,7 @@ TEST(BRepLibTest, MakeVertex_Default_ToleranceIsConfusion)
 
 TEST(BRepLibTest, MakeEdge_TwoPoints_OpenEdgeWithConfusionTolerance)
 {
-  const double aDist = 10. * Precision::Confusion();
+  const double     aDist = 10. * Precision::Confusion();
   BRepLib_MakeEdge aMakeEdge(gp_Pnt(0., 0., 0.), gp_Pnt(aDist, 0., 0.));
   ASSERT_TRUE(aMakeEdge.IsDone());
 
@@ -96,13 +96,12 @@ TEST(BRepLibTest, MakeEdge2d_TwoEdges_ShareSamePlaneObject)
   double                          aFirst   = 0.;
   double                          aLast    = 0.;
   bool                            isStored = false;
-  const occ::handle<Geom2d_Curve> aPCurve =
-    BRep_Tool::CurveOnSurface(aMakeEdge1.Edge(),
-                              aSurface2,
-                              TopLoc_Location(),
-                              aFirst,
-                              aLast,
-                              &isStored);
+  const occ::handle<Geom2d_Curve> aPCurve  = BRep_Tool::CurveOnSurface(aMakeEdge1.Edge(),
+                                                                      aSurface2,
+                                                                      TopLoc_Location(),
+                                                                      aFirst,
+                                                                      aLast,
+                                                                      &isStored);
   ASSERT_FALSE(aPCurve.IsNull());
   EXPECT_TRUE(isStored);
   EXPECT_NEAR(aLast - aFirst, 3., Precision::Confusion());

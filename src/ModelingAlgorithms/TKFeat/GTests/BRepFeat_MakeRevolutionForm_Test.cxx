@@ -168,7 +168,7 @@ TEST(BRepFeat_MakeRevolutionForm, Modified_TwoRibs_ResultsAreIndependent)
 
   const TopoDS_Shape aFace1 = findModifiedFace(aRib1, aBase1);
   ASSERT_FALSE(aFace1.IsNull());
-  const NCollection_List<TopoDS_Shape>& aMod1 = aRib1.Modified(aFace1);
+  const NCollection_List<TopoDS_Shape>& aMod1      = aRib1.Modified(aFace1);
   const NCollection_List<TopoDS_Shape>  anExpected = aMod1;
 
   const TopoDS_Shape aFace2 = findModifiedFace(aRib2, aBase2);

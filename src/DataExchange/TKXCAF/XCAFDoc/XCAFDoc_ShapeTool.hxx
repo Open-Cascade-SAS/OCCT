@@ -531,7 +531,7 @@ private:
   NCollection_DataMap<TopoDS_Shape, TDF_Label, TopTools_ShapeMapHasher> mySubShapes;
   NCollection_DataMap<TopoDS_Shape, TDF_Label, TopTools_ShapeMapHasher> mySimpleShapes;
   bool                                                                  hasSimpleShapes;
-  bool                                                                  myAutoNaming = true; //!< auto-naming mode
+  bool myAutoNaming = true; //!< auto-naming mode
 };
 
 #endif // _XCAFDoc_ShapeTool_HeaderFile

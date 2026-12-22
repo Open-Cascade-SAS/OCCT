@@ -743,7 +743,7 @@ TEST(BRepMesh_IncrementalMeshTest, Factory_UsesParallelDefault)
     BRepMesh_DiscretAlgoFactory::FindFactory("FastDiscret");
   ASSERT_FALSE(aFactory.IsNull());
 
-  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape();
+  const TopoDS_Shape                          aBox = BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape();
   const occ::handle<BRepMesh_IncrementalMesh> aMesh =
     occ::down_cast<BRepMesh_IncrementalMesh>(aFactory->CreateAlgorithm(aBox, 0.1, 0.5));
   ASSERT_FALSE(aMesh.IsNull());

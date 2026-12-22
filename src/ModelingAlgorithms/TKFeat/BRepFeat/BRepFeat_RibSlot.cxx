@@ -94,10 +94,10 @@ const NCollection_List<TopoDS_Shape>& emptyShapeList()
 //=================================================================================================
 
 // Appends the shapes mapped from theKey, except theExcluded, to theResult.
-void appendDescendants(const ShapeListMap&                theMap,
-                       const TopoDS_Shape&                theKey,
-                       const TopoDS_Shape&                theExcluded,
-                       NCollection_List<TopoDS_Shape>&    theResult)
+void appendDescendants(const ShapeListMap&             theMap,
+                       const TopoDS_Shape&             theKey,
+                       const TopoDS_Shape&             theExcluded,
+                       NCollection_List<TopoDS_Shape>& theResult)
 {
   const NCollection_List<TopoDS_Shape>* aDescendants = theMap.Seek(theKey);
   if (aDescendants == nullptr)
