@@ -83,28 +83,30 @@ public:
     return *reinterpret_cast<const NCollection_Vec4<float>*>(this);
   }
 
-  //! Returns true if the distance between colors is greater than Epsilon().
-  bool IsDifferent(const Quantity_ColorRGBA& theOther) const noexcept
+  //! Returns true if the RGB distance or the alpha difference is greater than theTolerance.
+  bool IsDifferent(const Quantity_ColorRGBA& theOther,
+                   double theTolerance = Quantity_Color::DefaultTolerance()) const noexcept
   {
-    return myRgb.IsDifferent(theOther.GetRGB())
-           || std::abs(myAlpha - theOther.myAlpha) > (float)Quantity_Color::Epsilon();
+    return myRgb.IsDifferent(theOther.GetRGB(), theTolerance)
+           || std::abs(myAlpha - theOther.myAlpha) > (float)theTolerance;
   }
 
-  //! Returns true if the distance between colors is greater than Epsilon().
-  bool operator!=(const Quantity_ColorRGBA& theOther) const noexcept
+  //! Returns true if any component differs exactly. Consistent with std::hash.
+  bool operator!=(const Quantity_ColorRGBA& theOther) const noexcept { return !(*this == theOther); }
+
+  //! Returns true if the RGB distance and the alpha difference are no greater than theTolerance.
+  bool IsEqual(const Quantity_ColorRGBA& theOther,
+               double theTolerance = Quantity_Color::DefaultTolerance()) const noexcept
   {
-    return IsDifferent(theOther);
+    return myRgb.IsEqual(theOther.GetRGB(), theTolerance)
+           && std::abs(myAlpha - theOther.myAlpha) <= (float)theTolerance;
   }
 
-  //! Two colors are considered to be equal if their distance is no greater than Epsilon().
-  bool IsEqual(const Quantity_ColorRGBA& theOther) const noexcept
+  //! Exact component comparison, consistent with std::hash. Use IsEqual() for tolerant comparison.
+  bool operator==(const Quantity_ColorRGBA& theOther) const noexcept
   {
-    return myRgb.IsEqual(theOther.GetRGB())
-           && std::abs(myAlpha - theOther.myAlpha) <= (float)Quantity_Color::Epsilon();
+    return myRgb == theOther.myRgb && myAlpha == theOther.myAlpha;
   }
-
-  //! Two colors are considered to be equal if their distance is no greater than Epsilon().
-  bool operator==(const Quantity_ColorRGBA& theOther) const noexcept { return IsEqual(theOther); }
 
 public:
   //! Finds color from predefined names.

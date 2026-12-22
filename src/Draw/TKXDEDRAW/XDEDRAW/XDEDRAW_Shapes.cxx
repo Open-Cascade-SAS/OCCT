@@ -1672,7 +1672,7 @@ At least one transformation must be specified.
          g);
 
   di.Add("XAutoNaming",
-         "Doc [0|1]\t: Disable/enable autonaming to Document",
+         "Doc [0|1]\t: Get or set auto-naming mode of shape tool of the document",
          __FILE__,
          XAutoNaming,
          g);

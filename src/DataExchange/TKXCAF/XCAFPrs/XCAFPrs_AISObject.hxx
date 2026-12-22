@@ -46,6 +46,13 @@ public:
   //! Re-computation of existing presentation is not required after calling this method.
   Standard_EXPORT void SetMaterial(const Graphic3d_MaterialAspect& theMaterial) override;
 
+  //! Sets whether Compute() shows TDataStd_Name attributes as text.
+  //! @param[in] theToDisplay new mode
+  void SetToDisplayNames(const bool theToDisplay) { myToDisplayNames = theToDisplay; }
+
+  //! Returns the name display mode.
+  bool ToDisplayNames() const { return myToDisplayNames; }
+
 protected:
   //! Redefined method to compute presentation.
   Standard_EXPORT void Compute(const occ::handle<PrsMgr_PresentationManager>& thePrsMgr,
@@ -69,6 +76,7 @@ protected:
   // clang-format off
   bool myToSyncStyles; //!< flag indicating that shape and sub-shapes should be updates within Compute()
   // clang-format on
+  bool myToDisplayNames = false; //!< flag to display names in Compute()
 
 public:
   DEFINE_STANDARD_RTTIEXT(XCAFPrs_AISObject, AIS_ColoredShape)

@@ -32,8 +32,6 @@
 
 namespace
 {
-bool myGlobalRunParallel = false;
-
 // Initialize textual messages for errors and warnings defined in BOPAlgo
 #include "BOPAlgo_BOPAlgo_msg.pxx"
 bool BOPAlgo_InitMessages = false;
@@ -58,7 +56,7 @@ void BOPAlgo_LoadMessages()
 BOPAlgo_Options::BOPAlgo_Options()
     : myAllocator(NCollection_BaseAllocator::CommonBaseAllocator()),
       myReport(new Message_Report),
-      myRunParallel(myGlobalRunParallel),
+      myRunParallel(false),
       myFuzzyValue(Precision::Confusion()),
       myUseOBB(false)
 {
@@ -70,7 +68,7 @@ BOPAlgo_Options::BOPAlgo_Options()
 BOPAlgo_Options::BOPAlgo_Options(const occ::handle<NCollection_BaseAllocator>& theAllocator)
     : myAllocator(theAllocator),
       myReport(new Message_Report),
-      myRunParallel(myGlobalRunParallel),
+      myRunParallel(false),
       myFuzzyValue(Precision::Confusion()),
       myUseOBB(false)
 {
@@ -93,20 +91,6 @@ void BOPAlgo_Options::DumpErrors(Standard_OStream& theOS) const
 void BOPAlgo_Options::DumpWarnings(Standard_OStream& theOS) const
 {
   myReport->Dump(theOS, Message_Warning);
-}
-
-//=================================================================================================
-
-void BOPAlgo_Options::SetParallelMode(const bool theNewMode)
-{
-  myGlobalRunParallel = theNewMode;
-}
-
-//=================================================================================================
-
-bool BOPAlgo_Options::GetParallelMode()
-{
-  return myGlobalRunParallel;
 }
 
 //=================================================================================================

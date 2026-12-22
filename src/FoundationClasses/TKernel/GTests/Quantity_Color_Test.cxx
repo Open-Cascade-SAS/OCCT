@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 #include <cmath>
+#include <functional>
 
 // Test fixture for Quantity_Color tests
 class Quantity_ColorTest : public testing::Test
@@ -178,7 +179,7 @@ TEST_F(Quantity_ColorTest, Lab_to_RGB_RoundTrip)
   EXPECT_TRUE(IsNear(aOriginal.Blue(), aRGB[2], 0.01));
 }
 
-// Test DeltaE2000 color difference (uses Epsilon() function - regression test for bug fix)
+// Test DeltaE2000 color difference (uses the Lab achromatic chroma threshold for hue)
 TEST_F(Quantity_ColorTest, DeltaE2000_Calculation)
 {
   // Same color should have DeltaE = 0
@@ -245,20 +246,6 @@ TEST_F(Quantity_ColorTest, HLS_Extraction)
   EXPECT_TRUE(IsNear(1.0, aSat, 0.01));
 }
 
-// Test thread-safety of Epsilon getter/setter
-TEST_F(Quantity_ColorTest, EpsilonThreadSafety)
-{
-  double aOriginalEpsilon = Quantity_Color::Epsilon();
-
-  // Set new epsilon
-  Quantity_Color::SetEpsilon(0.0002);
-  EXPECT_TRUE(IsNear(0.0002, Quantity_Color::Epsilon()));
-
-  // Restore original
-  Quantity_Color::SetEpsilon(aOriginalEpsilon);
-  EXPECT_TRUE(IsNear(aOriginalEpsilon, Quantity_Color::Epsilon()));
-}
-
 // Test color name string conversion
 TEST_F(Quantity_ColorTest, ColorNameString)
 {
@@ -287,7 +274,67 @@ TEST_F(Quantity_ColorTest, EdgeCases)
   // Test equality with epsilon tolerance
   Quantity_Color aColor1(0.5, 0.5, 0.5, Quantity_TOC_RGB);
   Quantity_Color aColor2(0.50001, 0.50001, 0.50001, Quantity_TOC_RGB);
-  EXPECT_TRUE(aColor1.IsEqual(aColor2)); // Should be equal within epsilon
+  EXPECT_TRUE(aColor1.IsEqual(aColor2)); // Should be equal within tolerance
+  EXPECT_FALSE(aColor1 == aColor2);      // operator== is exact
+}
+
+TEST_F(Quantity_ColorTest, IsEqual_DefaultTolerance_Boundary)
+{
+  const double         aTol = Quantity_Color::DefaultTolerance();
+  const Quantity_Color aBase(0.5, 0.5, 0.5, Quantity_TOC_RGB);
+  const Quantity_Color aNear(0.5 + 0.5 * aTol, 0.5, 0.5, Quantity_TOC_RGB);
+  const Quantity_Color aFar(0.5 + 2.0 * aTol, 0.5, 0.5, Quantity_TOC_RGB);
+  EXPECT_TRUE(aBase.IsEqual(aNear));
+  EXPECT_FALSE(aBase.IsDifferent(aNear));
+  EXPECT_FALSE(aBase.IsEqual(aFar));
+  EXPECT_TRUE(aBase.IsDifferent(aFar));
+}
+
+TEST_F(Quantity_ColorTest, IsEqual_ExplicitTolerance)
+{
+  const Quantity_Color aColor1(0.5, 0.5, 0.5, Quantity_TOC_RGB);
+  const Quantity_Color aColor2(0.51, 0.5, 0.5, Quantity_TOC_RGB);
+  EXPECT_FALSE(aColor1.IsEqual(aColor2));
+  EXPECT_TRUE(aColor1.IsEqual(aColor2, 0.02));
+  EXPECT_FALSE(aColor1.IsDifferent(aColor2, 0.02));
+}
+
+TEST_F(Quantity_ColorTest, OperatorEqual_Exact_ConsistentWithHash)
+{
+  const Quantity_Color aColor1(0.5, 0.6, 0.7, Quantity_TOC_RGB);
+  const Quantity_Color aColor2(0.5, 0.6, 0.7, Quantity_TOC_RGB);
+  EXPECT_TRUE(aColor1 == aColor2);
+  EXPECT_FALSE(aColor1 != aColor2);
+  EXPECT_EQ(std::hash<Quantity_Color>()(aColor1), std::hash<Quantity_Color>()(aColor2));
+
+  const Quantity_Color aColor3(0.50196, 0.5, 0.5, Quantity_TOC_RGB);
+  const Quantity_Color aColor4(0.50195, 0.5, 0.5, Quantity_TOC_RGB);
+  EXPECT_FALSE(aColor3 == aColor4);
+  EXPECT_TRUE(aColor3 != aColor4);
+  EXPECT_TRUE(aColor3.IsEqual(aColor4));
+}
+
+TEST_F(Quantity_ColorTest, ConvertLabToLch_Achromatic_HueZero)
+{
+  const NCollection_Vec3<float> aLch1 =
+    Quantity_Color::Convert_Lab_To_Lch(NCollection_Vec3<float>(50.0f, 0.0f, 0.0f));
+  EXPECT_NEAR(0.0, aLch1[2], 1e-6);
+  EXPECT_LT(aLch1[1], 1e-4);
+
+  const NCollection_Vec3<float> aLch2 =
+    Quantity_Color::Convert_Lab_To_Lch(NCollection_Vec3<float>(50.0f, 5e-5f, 5e-5f));
+  EXPECT_NEAR(0.0, aLch2[2], 1e-6);
+  EXPECT_LT(aLch2[1], 1e-4);
+}
+
+TEST_F(Quantity_ColorTest, DeltaE2000_GrayPair_Finite)
+{
+  const Quantity_Color aGray1(0.2, 0.2, 0.2, Quantity_TOC_RGB);
+  const Quantity_Color aGray2(0.7, 0.7, 0.7, Quantity_TOC_RGB);
+  const double         aDeltaE = aGray1.DeltaE2000(aGray2);
+  EXPECT_TRUE(std::isfinite(aDeltaE));
+  EXPECT_GT(aDeltaE, 0.0);
+  EXPECT_NEAR(0.0, aGray1.DeltaE2000(aGray1), 1e-9);
 }
 
 namespace

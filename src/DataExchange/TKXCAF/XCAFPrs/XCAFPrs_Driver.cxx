@@ -49,7 +49,13 @@ bool XCAFPrs_Driver::Update(const TDF_Label& L, occ::handle<AIS_InteractiveObjec
     return false;
   }
 
-  ais = new XCAFPrs_AISObject(L);
+  const occ::handle<XCAFPrs_AISObject> aPrevObj = occ::down_cast<XCAFPrs_AISObject>(ais);
+  occ::handle<XCAFPrs_AISObject>       aNewObj  = new XCAFPrs_AISObject(L);
+  if (!aPrevObj.IsNull())
+  {
+    aNewObj->SetToDisplayNames(aPrevObj->ToDisplayNames());
+  }
+  ais = aNewObj;
 
   return true;
 }

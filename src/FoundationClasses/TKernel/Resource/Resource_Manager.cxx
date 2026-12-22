@@ -59,8 +59,6 @@ static Resource_KindOfLine WhatKindOfLine(OSD_File&                aFile,
 
 static int GetLine(OSD_File& aFile, TCollection_AsciiString& aLine);
 
-static bool Debug;
-
 //=================================================================================================
 
 Resource_Manager::Resource_Manager(const TCollection_AsciiString& theName,
@@ -113,9 +111,6 @@ Resource_Manager::Resource_Manager(const char* const aName, const bool Verbose)
       myVerbose(Verbose),
       myInitialized(false)
 {
-  OSD_Environment envDebug("ResourceDebug");
-  Debug = (!envDebug.Value().IsEmpty());
-
   TCollection_AsciiString Directory;
 
   OSD_Environment envVerbose("CSF_ResourceVerbose");
@@ -249,11 +244,6 @@ static Resource_KindOfLine WhatKindOfLine(OSD_File&                aFile,
   }
   aToken1 = Line.SubString(Pos1, Pos);
 
-  if (Debug)
-  {
-    std::cout << "Key = '" << aToken1 << std::flush;
-  }
-
   Pos = Line.FirstLocationNotInSet(WhiteSpace, Pos2 + 1, Line.Length());
   if (Pos)
   {
@@ -286,10 +276,6 @@ static Resource_KindOfLine WhatKindOfLine(OSD_File&                aFile,
     }
     Line.Remove(Line.Length());
     aToken2 = Line;
-  }
-  if (Debug)
-  {
-    std::cout << "'\t Value = '" << aToken2 << "'" << '\n' << std::flush;
   }
   return Resource_KOL_Resource;
 }
@@ -439,11 +425,6 @@ bool Resource_Manager::Save() const
         }
       }
       Line = KeyArray(Index) + ":\t" + Value + "\n";
-
-      if (Debug)
-      {
-        std::cout << "Line = '" << Line << "'" << '\n';
-      }
 
       File.Write(Line, Line.Length());
     }

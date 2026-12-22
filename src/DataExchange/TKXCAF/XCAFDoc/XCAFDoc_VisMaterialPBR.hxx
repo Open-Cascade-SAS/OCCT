@@ -75,7 +75,7 @@ struct XCAFDoc_VisMaterialPBR
            && theOther.MetallicRoughnessTexture == MetallicRoughnessTexture
            && theOther.EmissiveTexture == EmissiveTexture
            && theOther.OcclusionTexture == OcclusionTexture
-           && theOther.NormalTexture == NormalTexture && theOther.BaseColor == BaseColor
+           && theOther.NormalTexture == NormalTexture && theOther.BaseColor.IsEqual(BaseColor)
            && theOther.EmissiveFactor == EmissiveFactor && theOther.Metallic == Metallic
            && theOther.Roughness == Roughness && theOther.RefractionIndex == RefractionIndex;
   }

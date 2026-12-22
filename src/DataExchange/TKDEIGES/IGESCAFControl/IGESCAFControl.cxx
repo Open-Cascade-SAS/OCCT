@@ -55,31 +55,21 @@ Quantity_Color IGESCAFControl::DecodeColor(const int color)
 
 int IGESCAFControl::EncodeColor(const Quantity_Color& col)
 {
-  int code = 0;
-  if (std::abs(col.Red() - 1.) <= Quantity_Color::Epsilon())
-  {
-    code |= 0x001;
-  }
-  else if (std::abs(col.Red()) > Quantity_Color::Epsilon())
-  {
-    return 0;
-  }
-  if (std::abs(col.Green() - 1.) <= Quantity_Color::Epsilon())
-  {
-    code |= 0x010;
-  }
-  else if (std::abs(col.Green()) > Quantity_Color::Epsilon())
+  const bool isRed   = col.Red() > 0.5;
+  const bool isGreen = col.Green() > 0.5;
+  const bool isBlue  = col.Blue() > 0.5;
+
+  // Only the eight corners of the RGB cube have an IGES color code.
+  const Quantity_Color aCorner(isRed ? 1. : 0.,
+                               isGreen ? 1. : 0.,
+                               isBlue ? 1. : 0.,
+                               Quantity_TOC_RGB);
+  if (!col.IsEqual(aCorner))
   {
     return 0;
   }
-  if (std::abs(col.Blue() - 1.) <= Quantity_Color::Epsilon())
-  {
-    code |= 0x100;
-  }
-  else if (std::abs(col.Blue()) > Quantity_Color::Epsilon())
-  {
-    return 0;
-  }
+
+  const int code = (isRed ? 0x001 : 0) | (isGreen ? 0x010 : 0) | (isBlue ? 0x100 : 0);
 
   switch (code)
   {

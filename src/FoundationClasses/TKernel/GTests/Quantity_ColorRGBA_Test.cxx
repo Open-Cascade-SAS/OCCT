@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 #include <cmath>
+#include <functional>
 
 // Test fixture for Quantity_ColorRGBA tests
 class Quantity_ColorRGBATest : public testing::Test
@@ -212,6 +213,15 @@ TEST_F(Quantity_ColorRGBATest, EqualityComparison)
 
   EXPECT_TRUE(aColor1.IsEqual(aColor2));
   EXPECT_FALSE(aColor1.IsEqual(aColor3));
+  EXPECT_TRUE(aColor1.IsEqual(aColor3, 0.2));
+
+  Quantity_ColorRGBA aColor4(0.5f, 0.6f, 0.7f, 0.8f + 5e-5f);
+  EXPECT_TRUE(aColor1.IsEqual(aColor4));
+  EXPECT_FALSE(aColor1 == aColor4);
+  EXPECT_TRUE(aColor1 != aColor4);
+
+  EXPECT_TRUE(aColor1 == aColor2);
+  EXPECT_EQ(std::hash<Quantity_ColorRGBA>()(aColor1), std::hash<Quantity_ColorRGBA>()(aColor2));
 }
 
 // Test GetRGB and ChangeRGB
