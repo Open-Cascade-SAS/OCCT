@@ -47,6 +47,7 @@ public:
   Standard_EXPORT void SetMaterial(const Graphic3d_MaterialAspect& theMaterial) override;
 
   //! Sets whether Compute() shows TDataStd_Name attributes as text.
+  //! Re-computation of existing presentation is required.
   //! @param[in] theToDisplay new mode
   void SetToDisplayNames(const bool theToDisplay) { myToDisplayNames = theToDisplay; }
 

@@ -1989,6 +1989,8 @@ Auto naming is a setting of each tool instead of process-wide state.
 - `SetAutoNaming()` and `AutoNaming()` of `XCAFDoc_ShapeTool` and `XCAFDoc_ColorTool` are
   non-static. Default is `true`. The value is transient: `Paste()` does not copy it and
   `Open()` does not restore it.
+- Calls through an object, such as `aShapeTool->SetAutoNaming(false)`, still compile but now
+  affect only that tool. Set the mode on the tool of each document.
 - `XCAFDoc_ShapeTool::AutoNamingScope` sets the value for a block and restores it on exit,
   also after an exception.
 - `XCAFPrs::SetViewNameMode()` and `GetViewNameMode()` are removed. Use
@@ -2012,12 +2014,12 @@ After:
 }
 @endcode
 
-@subsection upgrade_810_parallel_defaults Parallel mode of Boolean operations
+@subsection upgrade_810_parallel_defaults Parallel mode defaults
 
-- `BOPAlgo_Options::SetParallelMode()` and `GetParallelMode()` are removed.
-  Use `SetRunParallel()` on each algorithm; the default is sequential.
-- `BRepMesh_IncrementalMesh::SetParallelDefault()` and `OSD_Parallel::SetUseOcctThreads()`
-  are for application initialization. Running algorithms and loops keep their setting.
+- `BOPAlgo_Options::SetParallelMode()`, `BRepMesh_IncrementalMesh::SetParallelDefault()` and
+  `OSD_Parallel::SetUseOcctThreads()` are for application initialization. Existing algorithms
+  and running loops keep their setting.
+- Use `SetRunParallel()` to set the mode of one Boolean algorithm.
 
 @subsection upgrade_810_debug_statics Debug statics and static result lists removed
 

@@ -30,8 +30,13 @@
 #include <Standard_NotImplemented.hxx>
 #include <BOPAlgo_Alerts.hxx>
 
+#include <atomic>
+
 namespace
 {
+//! Default parallel mode of new algorithms.
+std::atomic<bool> THE_RUN_PARALLEL_DEFAULT{false};
+
 // Initialize textual messages for errors and warnings defined in BOPAlgo
 #include "BOPAlgo_BOPAlgo_msg.pxx"
 bool BOPAlgo_InitMessages = false;
@@ -56,7 +61,7 @@ void BOPAlgo_LoadMessages()
 BOPAlgo_Options::BOPAlgo_Options()
     : myAllocator(NCollection_BaseAllocator::CommonBaseAllocator()),
       myReport(new Message_Report),
-      myRunParallel(false),
+      myRunParallel(GetParallelMode()),
       myFuzzyValue(Precision::Confusion()),
       myUseOBB(false)
 {
@@ -68,7 +73,7 @@ BOPAlgo_Options::BOPAlgo_Options()
 BOPAlgo_Options::BOPAlgo_Options(const occ::handle<NCollection_BaseAllocator>& theAllocator)
     : myAllocator(theAllocator),
       myReport(new Message_Report),
-      myRunParallel(false),
+      myRunParallel(GetParallelMode()),
       myFuzzyValue(Precision::Confusion()),
       myUseOBB(false)
 {
@@ -91,6 +96,20 @@ void BOPAlgo_Options::DumpErrors(Standard_OStream& theOS) const
 void BOPAlgo_Options::DumpWarnings(Standard_OStream& theOS) const
 {
   myReport->Dump(theOS, Message_Warning);
+}
+
+//=================================================================================================
+
+void BOPAlgo_Options::SetParallelMode(const bool theNewMode)
+{
+  THE_RUN_PARALLEL_DEFAULT.store(theNewMode, std::memory_order_relaxed);
+}
+
+//=================================================================================================
+
+bool BOPAlgo_Options::GetParallelMode()
+{
+  return THE_RUN_PARALLEL_DEFAULT.load(std::memory_order_relaxed);
 }
 
 //=================================================================================================

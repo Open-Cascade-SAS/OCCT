@@ -102,10 +102,16 @@ public:
 public:
   //!@name Parallel processing mode
 
+  //! Returns the default parallel mode of new algorithms; FALSE by default.
+  Standard_EXPORT static bool GetParallelMode();
+
+  //! Sets the default parallel mode of new algorithms.
+  //! Call during application initialization.
+  Standard_EXPORT static void SetParallelMode(const bool theNewMode);
+
   //! Set the flag of parallel processing
   //! if <theFlag> is true  the parallel processing is switched on
   //! if <theFlag> is false the parallel processing is switched off
-  //! Default is FALSE.
   void SetRunParallel(const bool theFlag) { myRunParallel = theFlag; }
 
   //! Returns the flag of parallel processing
