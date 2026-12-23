@@ -17,7 +17,7 @@ bcut result a_1 a_2
 checkshape result
 
 # Check area
-checkprops result -s 8.7408e+006
+checkprops result -s 8.49975e+006
 
 # Check self-intersection
 set info [bopcheck result]

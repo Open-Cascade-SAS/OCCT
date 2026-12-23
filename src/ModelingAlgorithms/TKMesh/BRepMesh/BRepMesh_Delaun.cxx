@@ -1290,6 +1290,25 @@ bool BRepMesh_Delaun::meshLeftPolygonOf(const int                       theStart
     return false;
   }
 
+  // Polygon that passes most of frontier backwards is outside of face.
+  double aFrontierLength = 0.0;
+  for (const int aLinkInfo : aPolygon)
+  {
+    const BRepMesh_Edge& aLink = GetEdge(std::abs(aLinkInfo));
+    if (aLink.Movability() == BRepMesh_Frontier)
+    {
+      const double aLength =
+        (GetVertex(aLink.LastNode()).Coord() - GetVertex(aLink.FirstNode()).Coord()).Modulus();
+      aFrontierLength += aLinkInfo > 0 ? aLength : -aLength;
+    }
+  }
+
+  // Clockwise polygon is not on left side of start link.
+  if (aFrontierLength <= 0.0 || polyArea(aPolygon, 1, aPolygon.Length()) <= 0.0)
+  {
+    return false;
+  }
+
   cleanupPolygon(aPolygon, aBoxes);
   meshPolygon(aPolygon, aBoxes, theSkipped);
 
@@ -1480,6 +1499,15 @@ void BRepMesh_Delaun::addTriangle(const int (&theEdgesId)[3],
                                   const bool (&theEdgesOri)[3],
                                   const int (&theNodesId)[3])
 {
+  // Link with two triangles is already covered on both sides.
+  for (const int anEdgeId : theEdgesId)
+  {
+    if (myMeshData->ElementsConnectedTo(anEdgeId).Extent() == 2)
+    {
+      return;
+    }
+  }
+
   int aNewTriangleId =
     myMeshData->AddElement(BRepMesh_Triangle(theEdgesId, theEdgesOri, BRepMesh_Free));
 
@@ -2002,17 +2030,33 @@ void BRepMesh_Delaun::meshPolygon(IMeshData::SequenceOfInteger&   thePolygon,
         aLoopArea += (aVec1 ^ aVec2) / 2.;
         if (std::abs(aLoopArea) > aSmallLoopArea)
         {
-          aNextNodes[1] = aCurNodes[0];
-          aNextPnts[1]  = aCurPnts[0];
+          // Links AB and CD cross. Split polygon by link AC and mesh both parts:
+          //   ...-A-B-...-C-D-...   =>   A-B-...-C-A  and  ...-A-C-D-...
+          const int      aSplitNodes[2] = {aCurNodes[0], aNextNodes[0]};
+          const gp_Pnt2d aSplitPnts[2]  = {aCurPnts[0], aNextPnts[0]};
 
-          aNextEdgeId = std::abs(createAndReplacePolygonLink(aNextNodes,
-                                                             aNextPnts,
-                                                             aNextPolyIt,
+          IMeshData::SequenceOfInteger aLoop;
+          IMeshData::SequenceOfBndB2d  aLoopBoxes;
+          for (int aLinkIt = aPolyIt; aLinkIt < aNextPolyIt; ++aLinkIt)
+          {
+            aLoop.Append(thePolygon(aLinkIt));
+            aLoopBoxes.Append(thePolyBoxes(aLinkIt));
+          }
+
+          const int aSplitLink = createAndReplacePolygonLink(aSplitNodes,
+                                                             aSplitPnts,
+                                                             aPolyIt,
                                                              BRepMesh_Delaun::Replace,
                                                              thePolygon,
-                                                             thePolyBoxes));
+                                                             thePolyBoxes);
+          aLoop.Append(-aSplitLink);
+          aLoopBoxes.Append(thePolyBoxes(aPolyIt));
 
-          processLoop(aPolyIt, aNextPolyIt, thePolygon, thePolyBoxes);
+          thePolygon.Remove(aPolyIt + 1, aNextPolyIt - 1);
+          thePolyBoxes.Remove(aPolyIt + 1, aNextPolyIt - 1);
+
+          meshPolygon(aLoop, aLoopBoxes, theSkipped);
+          meshPolygon(thePolygon, thePolyBoxes, theSkipped);
           return;
         }
 

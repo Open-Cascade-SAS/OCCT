@@ -17,6 +17,8 @@
 #include <VrmlAPI_Writer.hxx>
 #include <VrmlData_Scene.hxx>
 #include <VrmlData_ShapeConvert.hxx>
+#include <VrmlData_Coordinate.hxx>
+#include <VrmlData_IndexedLineSet.hxx>
 #include <VrmlData_ShapeNode.hxx>
 #include <VrmlData_Group.hxx>
 #include <gp_Trsf.hxx>
@@ -36,12 +38,14 @@
 #include <gp_Pnt.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Dir.hxx>
+#include <Poly_Polygon3D.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Poly_Triangle.hxx>
 #include <Precision.hxx>
 #include <NCollection_Array1.hxx>
 #include <OSD_Timer.hxx>
 #include <BRep_Tool.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <TopLoc_Location.hxx>
 #include <TDocStd_Document.hxx>
 #include <TDocStd_Application.hxx>
@@ -923,4 +927,90 @@ TEST(DEVRML_ShapeConvertTest, SharedEdgesAreConvertedOnce)
     ++aShapeCount;
   }
   EXPECT_EQ(aShapeCount, 12u);
+}
+
+//==================================================================================================
+
+TEST(DEVRML_ShapeConvertTest, SameEdgeAtTwoLocations_KeepsBothPositions)
+{
+  const gp_Pnt aFirst(1.0, 0.0, 0.0);
+  const gp_Pnt aLast(3.0, 0.0, 0.0);
+  gp_Trsf      aPolygonTrsf, anEdgeTrsf;
+  aPolygonTrsf.SetTranslation(gp_Vec(0.0, 5.0, 0.0));
+  anEdgeTrsf.SetTranslation(gp_Vec(100.0, 0.0, 0.0));
+
+  // Stored polygon can have own location.
+  for (const bool hasPolygon : {false, true})
+  {
+    SCOPED_TRACE(hasPolygon);
+    const TopoDS_Edge anEdge = BRepBuilderAPI_MakeEdge(aFirst, aLast).Edge();
+    BRep_Builder      aBuilder;
+    if (hasPolygon)
+    {
+      NCollection_Array1<gp_Pnt> aNodes(1, 2);
+      aNodes(1) = aFirst;
+      aNodes(2) = aLast;
+      aBuilder.UpdateEdge(anEdge, new Poly_Polygon3D(aNodes), TopLoc_Location(aPolygonTrsf));
+    }
+    TopoDS_Compound aCompound;
+    aBuilder.MakeCompound(aCompound);
+    aBuilder.Add(aCompound, anEdge);
+    aBuilder.Add(aCompound, anEdge.Moved(TopLoc_Location(anEdgeTrsf)));
+
+    VrmlData_Scene        aScene;
+    VrmlData_ShapeConvert aConverter(aScene, 2.0);
+    aConverter.AddShape(aCompound, "edges");
+    aConverter.Convert(false, true);
+
+    occ::handle<VrmlData_Group> aGroup;
+    for (VrmlData_Scene::Iterator aRoot = aScene.GetIterator(); aRoot.More() && aGroup.IsNull();
+         aRoot.Next())
+    {
+      aGroup = occ::down_cast<VrmlData_Group>(aRoot.Value());
+    }
+    ASSERT_FALSE(aGroup.IsNull());
+
+    const double aY     = hasPolygon ? 10.0 : 0.0;
+    int          aCount = 0;
+    for (VrmlData_Group::Iterator anIt = aGroup->NodeIterator(); anIt.More(); anIt.Next())
+    {
+      gp_Trsf                         aTrsf;
+      occ::handle<VrmlData_ShapeNode> aShape = occ::down_cast<VrmlData_ShapeNode>(anIt.Value());
+      if (aShape.IsNull())
+      {
+        const occ::handle<VrmlData_Group> aTransform = occ::down_cast<VrmlData_Group>(anIt.Value());
+        ASSERT_FALSE(aTransform.IsNull());
+        aTrsf                           = aTransform->GetTransform();
+        VrmlData_Group::Iterator aChild = aTransform->NodeIterator();
+        ASSERT_TRUE(aChild.More());
+        aShape = occ::down_cast<VrmlData_ShapeNode>(aChild.Value());
+      }
+      ASSERT_FALSE(aShape.IsNull());
+      const occ::handle<VrmlData_IndexedLineSet> aLines =
+        occ::down_cast<VrmlData_IndexedLineSet>(aShape->Geometry());
+      ASSERT_FALSE(aLines.IsNull());
+      ASSERT_EQ(aLines->Coordinates()->Length(), 2u);
+      const gp_Pnt aPoint = gp_Pnt(aLines->Coordinates()->Coordinate(0)).Transformed(aTrsf);
+      EXPECT_NEAR(aPoint.X(), aCount == 0 ? 2.0 : 202.0, Precision::Confusion());
+      EXPECT_NEAR(aPoint.Y(), aY, Precision::Confusion());
+      ++aCount;
+    }
+    EXPECT_EQ(aCount, 2);
+  }
+}
+
+//==================================================================================================
+
+TEST_F(DEVRML_ProviderTest, WriteDocument_DefaultConfiguration_WritesFaces)
+{
+  BRepMesh_IncrementalMesh aMesher(myBox, 1.0);
+  XCAFDoc_DocumentTool::ShapeTool(myDocument->Main())->AddShape(myBox);
+
+  std::ostringstream           anOutput;
+  DE_Provider::WriteStreamList aStreams;
+  aStreams.Append(DE_Provider::WriteStreamNode("box.vrml", anOutput));
+  DEVRML_Provider aProvider(new DEVRML_ConfigurationNode());
+  ASSERT_TRUE(aProvider.Write(aStreams, myDocument));
+  EXPECT_NE(anOutput.str().find("IndexedFaceSet"), std::string::npos);
+  EXPECT_EQ(anOutput.str().find("IndexedLineSet"), std::string::npos);
 }

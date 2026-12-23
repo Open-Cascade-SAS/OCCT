@@ -65,8 +65,9 @@ public: //! @name mesher API
   Standard_EXPORT ~BRepMesh_FaceChecker() override;
 
   //! Performs check wires of the face for intersections.
+  //! @param[in] theToAllowThinLoops if true, long loops with small area are ignored
   //! @return True if there is no intersection, False elsewhere.
-  Standard_EXPORT bool Perform();
+  Standard_EXPORT bool Perform(const bool theToAllowThinLoops = false);
 
   //! Returns intersecting edges.
   const Handle(IMeshData::MapOfIEdgePtr)& GetIntersectingEdges() const
@@ -100,8 +101,8 @@ private:
 private:
   IMeshData::IFaceHandle       myDFace;
   const IMeshTools_Parameters& myParameters;
-  //! UV loop area below which a crossing is ignored.
-  double myMaxLoopArea = 0.0;
+  double myMaxLoopSize      = 0.0;   //!< 3D size of loop, below which a crossing is ignored
+  bool   myToAllowThinLoops = false; //!< ignore long loops with small area
 
   occ::handle<ArrayOfSegments>      myWiresSegments;
   occ::handle<ArrayOfBndBoxTree>    myWiresBndBoxTree;

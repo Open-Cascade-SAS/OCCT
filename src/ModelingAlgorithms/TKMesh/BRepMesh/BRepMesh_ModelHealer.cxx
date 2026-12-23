@@ -166,9 +166,14 @@ bool BRepMesh_ModelHealer::performInternal(const occ::handle<IMeshData_Model>& t
   {
     if (!aFaceIt.Value().IsNull())
     {
+      // Thin loop can remain after refinement.
       const IMeshData::IFaceHandle aDFace = aFaceIt.Key();
-      aDFace->SetStatus(IMeshData_SelfIntersectingWire);
-      aDFace->SetStatus(IMeshData_Failure);
+      BRepMesh_FaceChecker         aChecker(aDFace, myParameters);
+      if (!aChecker.Perform(true))
+      {
+        aDFace->SetStatus(IMeshData_SelfIntersectingWire);
+        aDFace->SetStatus(IMeshData_Failure);
+      }
     }
   }
 

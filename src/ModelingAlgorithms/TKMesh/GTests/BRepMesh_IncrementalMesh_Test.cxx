@@ -72,6 +72,7 @@
 
 #include <array>
 #include <cmath>
+#include <utility>
 
 // Test OCC26407: BRepMesh_Delaun must not fail on a planar polygon with frontier edges.
 // The key check is that GetStatusFlags() == 0 (success) after meshing.
@@ -729,4 +730,125 @@ TEST(BRepMesh_IncrementalMeshTest, CrossingWireUsesSurfaceParameterResolution)
     TopLoc_Location aLocation;
     EXPECT_TRUE(BRep_Tool::Triangulation(aFace, aLocation).IsNull());
   }
+}
+
+//==================================================================================================
+
+TEST(BRepMesh_IncrementalMeshTest, InternallyTangentWires_AreTriangulated)
+{
+  // Hole with R=20 touches outer circle with R=30 at (30, 0).
+  // Outer circle is turned, so vertex of hole lies outside of outer polygon near this point.
+  // Small shifts of hole check that result does not depend on rounding.
+  const auto makeWire = [](const gp_Ax2& theAxis, const double theRadius) {
+    const gp_Circ aCircle(theAxis, theRadius);
+    return BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(aCircle, 0.0, M_PI).Edge(),
+                                   BRepBuilderAPI_MakeEdge(aCircle, M_PI, 2.0 * M_PI).Edge())
+      .Wire();
+  };
+  const double anExpectedArea = M_PI * (30.0 * 30.0 - 20.0 * 20.0);
+  for (const auto& [aDeflection, aShift] : std::array<std::pair<double, double>, 5>{
+         {{1.362, 0.0}, {1.0, 0.0}, {0.5, 0.0}, {1.0, 4.0e-15}, {1.0, -1.0e-10}}})
+  {
+    const gp_Ax2 anInnerAxis(gp_Pnt(10.0 + aShift, 0.0, 0.0), gp::DZ(), gp::DX());
+    for (const double aTurnDeg : std::array<double, 9>{0.2, 0.3, 0.9, 1.0, 1.6, 2.0, 3.0, 4.0, 5.0})
+    {
+      SCOPED_TRACE(testing::Message() << aDeflection << " " << aShift << " " << aTurnDeg);
+      gp_Ax2 anOuterAxis(gp::Origin(), gp::DZ(), gp::DX());
+      anOuterAxis.Rotate(gp::OZ(), aTurnDeg * M_PI / 180.0);
+      BRepBuilderAPI_MakeFace aFaceMaker(gp_Pln(gp::XOY()), makeWire(anOuterAxis, 30.0));
+      aFaceMaker.Add(TopoDS::Wire(makeWire(anInnerAxis, 20.0).Reversed()));
+      ASSERT_TRUE(aFaceMaker.IsDone());
+      const TopoDS_Face aFace = aFaceMaker.Face();
+
+      const BRepMesh_IncrementalMesh aMesh(aFace, aDeflection, false, 10.0 * M_PI / 180.0);
+      EXPECT_EQ(aMesh.GetStatusFlags(), IMeshData_NoError);
+      TopLoc_Location                       aLocation;
+      const occ::handle<Poly_Triangulation> aTriangulation =
+        BRep_Tool::Triangulation(aFace, aLocation);
+      ASSERT_FALSE(aTriangulation.IsNull());
+      double anArea = 0.0;
+      for (int aTriangle = 1; aTriangle <= aTriangulation->NbTriangles(); ++aTriangle)
+      {
+        int aN1, aN2, aN3;
+        aTriangulation->Triangle(aTriangle).Get(aN1, aN2, aN3);
+        const gp_Pnt aP1 = aTriangulation->Node(aN1);
+        anArea += 0.5
+                  * gp_Vec(aP1, aTriangulation->Node(aN2))
+                      .CrossMagnitude(gp_Vec(aP1, aTriangulation->Node(aN3)));
+      }
+      // Area error of polygon is below its length multiplied by deflection.
+      EXPECT_NEAR(anArea, anExpectedArea, 2.0 * M_PI * 50.0 * aDeflection);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(BRepMesh_IncrementalMeshTest, SmallLoopOnRationalSurface_IsTriangulated)
+{
+  // Very different weights make derivative bound of surface much larger than real derivatives.
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 2);
+  NCollection_Array2<double> aWeights(1, 3, 1, 2);
+  for (int aRow = 1; aRow <= 3; ++aRow)
+  {
+    for (int aCol = 1; aCol <= 2; ++aCol)
+    {
+      aPoles(aRow, aCol)   = gp_Pnt(50.0 * (aRow - 1), 100.0 * (aCol - 1), 0.0);
+      aWeights(aRow, aCol) = aRow == 1 ? 1.0 : (aRow == 2 ? 0.1 : 0.001);
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  NCollection_Array1<int> aUMults(1, 2), aVMults(1, 2);
+  aUMults.Init(3);
+  aVMults.Init(2);
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aPoles, aWeights, aKnots, aKnots, aUMults, aVMults, 2, 1);
+
+  // Two edges cross near their corner and make loop with area 0.08.
+  // Limit for deflection 0.1 is circle with radius 0.2 and area 0.126.
+  const std::array<gp_Pnt2d, 5> aUV = {gp_Pnt2d(0.1, 0.1),
+                                       gp_Pnt2d(0.4, 0.1),
+                                       gp_Pnt2d(0.4, 0.41),
+                                       gp_Pnt2d(0.41, 0.4),
+                                       gp_Pnt2d(0.1, 0.4)};
+  BRepBuilderAPI_MakeWire       aWire;
+  for (size_t i = 0; i < aUV.size(); ++i)
+  {
+    const occ::handle<Geom2d_TrimmedCurve> aPCurve =
+      GC_MakeSegment2d(aUV[i], aUV[(i + 1) % aUV.size()]).Value();
+    BRepBuilderAPI_MakeEdge anEdge(aPCurve, aSurface);
+    ASSERT_TRUE(anEdge.IsDone());
+    aWire.Add(anEdge.Edge());
+    ASSERT_TRUE(aWire.IsDone());
+  }
+  BRep_Builder aBuilder;
+  TopoDS_Face  aFace;
+  aBuilder.MakeFace(aFace, aSurface, Precision::Confusion());
+  aBuilder.Add(aFace, aWire.Wire());
+  ASSERT_TRUE(BRepLib::BuildCurves3d(aFace));
+
+  const BRepMesh_IncrementalMesh aMesh(aFace, 0.1);
+  EXPECT_EQ(aMesh.GetStatusFlags(), IMeshData_NoError);
+  TopLoc_Location                       aLocation;
+  const occ::handle<Poly_Triangulation> aTriangulation = BRep_Tool::Triangulation(aFace, aLocation);
+  ASSERT_FALSE(aTriangulation.IsNull());
+  const gp_Pnt aP1    = aSurface->EvalD0(0.1, 0.1);
+  const gp_Pnt aP2    = aSurface->EvalD0(0.4, 0.1);
+  const gp_Pnt aP3    = aSurface->EvalD0(0.1, 0.4);
+  const double anArea = gp_Vec(aP1, aP2).CrossMagnitude(gp_Vec(aP1, aP3));
+  gp_Vec       aMeshArea;
+  for (int aTriangle = 1; aTriangle <= aTriangulation->NbTriangles(); ++aTriangle)
+  {
+    int aN1, aN2, aN3;
+    aTriangulation->Triangle(aTriangle).Get(aN1, aN2, aN3);
+    const gp_Pnt aNode = aTriangulation->Node(aN1);
+    aMeshArea +=
+      0.5
+      * gp_Vec(aNode, aTriangulation->Node(aN2)).Crossed(gp_Vec(aNode, aTriangulation->Node(aN3)));
+  }
+  // Signed areas are used because triangle between crossing edges is reversed.
+  // Mesh can differ from face only by ignored loop.
+  EXPECT_NEAR(aMeshArea.Magnitude(), anArea, 0.126);
 }
