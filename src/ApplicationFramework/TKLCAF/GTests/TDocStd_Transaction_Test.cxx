@@ -892,10 +892,10 @@ TEST(TDocStd_Transaction_Test, CafBug_2932_12_UnchangedPatternKeepsRealDelta)
 
 TEST(TDocStd_Transaction_Test, IgnoredAttribute_AddChangeAndForgetOutsideTransaction)
 {
-  occ::handle<TDocStd_Document> aDocument = NewTransactionDocument();
-  const TDF_Label aLabel = aDocument->Main().FindChild(1, true);
-  const TDF_Label anotherLabel = aDocument->Main().FindChild(2, true);
-  occ::handle<TDataStd_Real> aReal = TDataStd_Real::Set(aLabel, 1.0);
+  occ::handle<TDocStd_Document> aDocument    = NewTransactionDocument();
+  const TDF_Label               aLabel       = aDocument->Main().FindChild(1, true);
+  const TDF_Label               anotherLabel = aDocument->Main().FindChild(2, true);
+  occ::handle<TDataStd_Real>    aReal        = TDataStd_Real::Set(aLabel, 1.0);
   ASSERT_FALSE(aReal.IsNull());
 
   aDocument->SetModificationMode(true);
@@ -925,9 +925,9 @@ TEST(TDocStd_Transaction_Test, IgnoredAttribute_AddChangeAndForgetOutsideTransac
 TEST(TDocStd_Transaction_Test, IgnoredAttribute_RemoveAndClearRestoreProtection)
 {
   occ::handle<TDocStd_Document> aDocument = NewTransactionDocument();
-  const TDF_Label aLabel = aDocument->Main();
+  const TDF_Label               aLabel    = aDocument->Main();
   occ::handle<TDataStd_Integer> anInteger = TDataStd_Integer::Set(aLabel, 1);
-  occ::handle<TDataStd_Real> aReal = TDataStd_Real::Set(aLabel, 1.0);
+  occ::handle<TDataStd_Real>    aReal     = TDataStd_Real::Set(aLabel, 1.0);
   ASSERT_FALSE(anInteger.IsNull());
   ASSERT_FALSE(aReal.IsNull());
 
@@ -955,11 +955,11 @@ TEST(TDocStd_Transaction_Test, IgnoredAttribute_RemoveAndClearRestoreProtection)
 
 TEST(TDocStd_Transaction_Test, IgnoredAttribute_CustomIdAndDocumentIsolation)
 {
-  const Standard_GUID aCustomId("90b6c780-38e3-44c9-a697-72a19c1a8ca1");
-  occ::handle<TDocStd_Document> aDocument = NewTransactionDocument();
+  const Standard_GUID           aCustomId("90b6c780-38e3-44c9-a697-72a19c1a8ca1");
+  occ::handle<TDocStd_Document> aDocument       = NewTransactionDocument();
   occ::handle<TDocStd_Document> anotherDocument = NewTransactionDocument();
-  const TDF_Label aLabel = aDocument->Main();
-  const TDF_Label anotherLabel = anotherDocument->Main();
+  const TDF_Label               aLabel          = aDocument->Main();
+  const TDF_Label               anotherLabel    = anotherDocument->Main();
   aDocument->SetModificationMode(true);
   anotherDocument->SetModificationMode(true);
   aDocument->AddIgnoredAttribute(aCustomId);
@@ -979,9 +979,9 @@ TEST(TDocStd_Transaction_Test, IgnoredAttribute_TransactionsStillRecordChanges)
 {
   occ::handle<TDocStd_Document> aDocument = NewTransactionDocument();
   aDocument->SetUndoLimit(10);
-  const TDF_Label aLabel = aDocument->Main();
+  const TDF_Label               aLabel    = aDocument->Main();
   occ::handle<TDataStd_Integer> anInteger = TDataStd_Integer::Set(aLabel, 1);
-  occ::handle<TDataStd_Real> aReal = TDataStd_Real::Set(aLabel, 1.0);
+  occ::handle<TDataStd_Real>    aReal     = TDataStd_Real::Set(aLabel, 1.0);
   ASSERT_FALSE(anInteger.IsNull());
   ASSERT_FALSE(aReal.IsNull());
   aDocument->AddIgnoredAttribute(TDataStd_Integer::GetID());
