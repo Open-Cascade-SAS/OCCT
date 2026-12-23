@@ -214,10 +214,10 @@ bool isLocalMinimum(const Adaptor3d_Curve&   theCurve,
   const gp_Vec              anOffset(aPoint, aSurface.Point);
   // Hessian of half squared distance [[aUU, aUV], [aUV, aVV]], with error of confusion.
   constexpr double aTol = Precision::Confusion();
-  const double     aUU  = aSurface.D1U.SquareMagnitude() + anOffset.Dot(aSurface.D2U)
-                     + aTol * aSurface.D2U.Magnitude();
-  const double aVV = aSurface.D1V.SquareMagnitude() + anOffset.Dot(aSurface.D2V)
-                     + aTol * aSurface.D2V.Magnitude();
+  const double     aUU =
+    aSurface.D1U.SquareMagnitude() + anOffset.Dot(aSurface.D2U) + aTol * aSurface.D2U.Magnitude();
+  const double aVV =
+    aSurface.D1V.SquareMagnitude() + anOffset.Dot(aSurface.D2V) + aTol * aSurface.D2V.Magnitude();
   const double aUV = std::max(0.0,
                               std::abs(aSurface.D1U.Dot(aSurface.D1V) + anOffset.Dot(aSurface.D2UV))
                                 - aTol * aSurface.D2UV.Magnitude());

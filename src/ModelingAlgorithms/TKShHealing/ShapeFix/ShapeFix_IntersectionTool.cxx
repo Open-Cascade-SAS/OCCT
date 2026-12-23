@@ -2002,8 +2002,8 @@ bool ShapeFix_IntersectionTool::FixIntersectingWires(TopoDS_Face& face) const
               // Two crossings within precision are one contact.
               IntRes2d_IntersectionPoint aStartIP = IP;
               IntRes2d_IntersectionPoint anEndIP  = IP;
-              gp_Pnt aStart = GetPointOnEdge(edge1, sas, C1, IP.ParamOnFirst());
-              gp_Pnt anEnd  = aStart;
+              gp_Pnt                     aStart = GetPointOnEdge(edge1, sas, C1, IP.ParamOnFirst());
+              gp_Pnt                     anEnd  = aStart;
               if (Inter.NbPoints() == 2)
               {
                 const gp_Pnt aPnt1 = GetPointOnEdge(edge1, sas, C1, Inter.Point(1).ParamOnFirst());

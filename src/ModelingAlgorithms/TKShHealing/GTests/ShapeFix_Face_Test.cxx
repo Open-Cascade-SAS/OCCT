@@ -585,9 +585,9 @@ TEST(ShapeFix_FaceTest, SplitFaceKeepsInternalWire)
 //    +-----'-'-----+
 TEST(ShapeFix_FaceTest, HoleTangentToOuterEdge_IsConnectedByOneVertex)
 {
-  constexpr double aPrecision = 0.01;
-  constexpr double aRadius    = 5.0;
-  const gp_Ax2     anAxis(gp_Pnt(0.0, aRadius - 1.0e-6, 0.0), -gp::DZ(), gp::DY());
+  constexpr double  aPrecision = 0.01;
+  constexpr double  aRadius    = 5.0;
+  const gp_Ax2      anAxis(gp_Pnt(0.0, aRadius - 1.0e-6, 0.0), -gp::DZ(), gp::DY());
   const TopoDS_Wire anOuter = BRepBuilderAPI_MakePolygon(gp_Pnt(-20.0, 0.0, 0.0),
                                                          gp_Pnt(20.0, 0.0, 0.0),
                                                          gp_Pnt(20.0, 20.0, 0.0),

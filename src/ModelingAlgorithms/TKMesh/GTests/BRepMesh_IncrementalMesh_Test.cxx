@@ -831,19 +831,19 @@ TEST(BRepMesh_IncrementalMeshTest, SmallLoopOnRationalSurface_IsTriangulated)
   TopLoc_Location                       aLocation;
   const occ::handle<Poly_Triangulation> aTriangulation = BRep_Tool::Triangulation(aFace, aLocation);
   ASSERT_FALSE(aTriangulation.IsNull());
-  const gp_Pnt aP1       = aSurface->EvalD0(0.1, 0.1);
-  const gp_Pnt aP2       = aSurface->EvalD0(0.4, 0.1);
-  const gp_Pnt aP3       = aSurface->EvalD0(0.1, 0.4);
-  const double anArea    = gp_Vec(aP1, aP2).CrossMagnitude(gp_Vec(aP1, aP3));
+  const gp_Pnt aP1    = aSurface->EvalD0(0.1, 0.1);
+  const gp_Pnt aP2    = aSurface->EvalD0(0.4, 0.1);
+  const gp_Pnt aP3    = aSurface->EvalD0(0.1, 0.4);
+  const double anArea = gp_Vec(aP1, aP2).CrossMagnitude(gp_Vec(aP1, aP3));
   gp_Vec       aMeshArea;
   for (int aTriangle = 1; aTriangle <= aTriangulation->NbTriangles(); ++aTriangle)
   {
     int aN1, aN2, aN3;
     aTriangulation->Triangle(aTriangle).Get(aN1, aN2, aN3);
     const gp_Pnt aNode = aTriangulation->Node(aN1);
-    aMeshArea += 0.5
-                 * gp_Vec(aNode, aTriangulation->Node(aN2))
-                     .Crossed(gp_Vec(aNode, aTriangulation->Node(aN3)));
+    aMeshArea +=
+      0.5
+      * gp_Vec(aNode, aTriangulation->Node(aN2)).Crossed(gp_Vec(aNode, aTriangulation->Node(aN3)));
   }
   // Signed areas are used because triangle between crossing edges is reversed.
   // Mesh can differ from face only by ignored loop.

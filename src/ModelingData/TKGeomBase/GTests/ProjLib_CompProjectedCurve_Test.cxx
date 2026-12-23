@@ -62,11 +62,10 @@ occ::handle<Geom_BSplineCurve> makeSpiral(const double theRadius,
     const double aRadius = theRadius * (1.0 + aGrowth * i * aStep);
     const double aSpeed  = theRadius * aGrowth;
     const gp_Pnt aPoint(aRadius * std::cos(anAngle), aRadius * std::sin(anAngle), -0.2);
-    const gp_Vec aThird =
-      gp_Vec(aSpeed * std::cos(anAngle) - aRadius * std::sin(anAngle),
-             aSpeed * std::sin(anAngle) + aRadius * std::cos(anAngle),
-             0.0)
-      * (aStep / 3.0);
+    const gp_Vec aThird = gp_Vec(aSpeed * std::cos(anAngle) - aRadius * std::sin(anAngle),
+                                 aSpeed * std::sin(anAngle) + aRadius * std::cos(anAngle),
+                                 0.0)
+                          * (aStep / 3.0);
     if (i > 0)
     {
       aPoles(2 * i + 1) = aPoint.Translated(-aThird);
@@ -78,9 +77,8 @@ occ::handle<Geom_BSplineCurve> makeSpiral(const double theRadius,
     aKnots(i + 1) = i * aStep * theRadius;
     aMults(i + 1) = 2;
   }
-  aPoles.ChangeFirst() = gp_Pnt(theRadius * std::cos(theStartAngle),
-                                theRadius * std::sin(theStartAngle),
-                                -0.2);
+  aPoles.ChangeFirst() =
+    gp_Pnt(theRadius * std::cos(theStartAngle), theRadius * std::sin(theStartAngle), -0.2);
   const double aLastAngle  = theStartAngle + theTurnAngle;
   const double aLastRadius = theRadius * (1.0 + aGrowth * theTurnAngle);
   aPoles.ChangeLast() =
@@ -93,8 +91,7 @@ occ::handle<Geom_BSplineCurve> makeSpiral(const double theRadius,
 //==================================================================================================
 
 // Checks that parts cover whole curve and each sample is nearest cone point.
-void checkProjectionOnFlatCone(const occ::handle<Geom_BSplineCurve>& theCurve,
-                               const int                             theNbParts)
+void checkProjectionOnFlatCone(const occ::handle<Geom_BSplineCurve>& theCurve, const int theNbParts)
 {
   const occ::handle<GeomAdaptor_Surface> aSurface = new GeomAdaptor_Surface(
     new Geom_ConicalSurface(gp_Ax3(gp::Origin(), gp::DZ()), THE_FLAT_CONE_ANGLE, 0.0),
@@ -121,11 +118,10 @@ void checkProjectionOnFlatCone(const occ::handle<Geom_BSplineCurve>& theCurve,
       const gp_Pnt   aPoint  = aCurve->EvalD0(aParam);
       const gp_Pnt2d aUV     = aProjection.EvalD0(aParam);
       const double   aRadius = std::hypot(aPoint.X(), aPoint.Y());
-      const double anExpectedV =
+      const double   anExpectedV =
         aRadius * std::sin(THE_FLAT_CONE_ANGLE) + aPoint.Z() * std::cos(THE_FLAT_CONE_ANGLE);
-      const double anExpectedDistance =
-        std::abs(aRadius * std::cos(THE_FLAT_CONE_ANGLE)
-                 - aPoint.Z() * std::sin(THE_FLAT_CONE_ANGLE));
+      const double anExpectedDistance = std::abs(aRadius * std::cos(THE_FLAT_CONE_ANGLE)
+                                                 - aPoint.Z() * std::sin(THE_FLAT_CONE_ANGLE));
       EXPECT_NEAR(aUV.Y(), anExpectedV, 1.e-5);
       EXPECT_NEAR(aPoint.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), anExpectedDistance, 1.e-5);
     }

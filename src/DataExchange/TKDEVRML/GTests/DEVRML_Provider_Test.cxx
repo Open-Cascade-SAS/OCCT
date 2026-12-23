@@ -978,10 +978,9 @@ TEST(DEVRML_ShapeConvertTest, SameEdgeAtTwoLocations_KeepsBothPositions)
       occ::handle<VrmlData_ShapeNode> aShape = occ::down_cast<VrmlData_ShapeNode>(anIt.Value());
       if (aShape.IsNull())
       {
-        const occ::handle<VrmlData_Group> aTransform =
-          occ::down_cast<VrmlData_Group>(anIt.Value());
+        const occ::handle<VrmlData_Group> aTransform = occ::down_cast<VrmlData_Group>(anIt.Value());
         ASSERT_FALSE(aTransform.IsNull());
-        aTrsf = aTransform->GetTransform();
+        aTrsf                           = aTransform->GetTransform();
         VrmlData_Group::Iterator aChild = aTransform->NodeIterator();
         ASSERT_TRUE(aChild.More());
         aShape = occ::down_cast<VrmlData_ShapeNode>(aChild.Value());
@@ -991,8 +990,7 @@ TEST(DEVRML_ShapeConvertTest, SameEdgeAtTwoLocations_KeepsBothPositions)
         occ::down_cast<VrmlData_IndexedLineSet>(aShape->Geometry());
       ASSERT_FALSE(aLines.IsNull());
       ASSERT_EQ(aLines->Coordinates()->Length(), 2u);
-      const gp_Pnt aPoint =
-        gp_Pnt(aLines->Coordinates()->Coordinate(0)).Transformed(aTrsf);
+      const gp_Pnt aPoint = gp_Pnt(aLines->Coordinates()->Coordinate(0)).Transformed(aTrsf);
       EXPECT_NEAR(aPoint.X(), aCount == 0 ? 2.0 : 202.0, Precision::Confusion());
       EXPECT_NEAR(aPoint.Y(), aY, Precision::Confusion());
       ++aCount;

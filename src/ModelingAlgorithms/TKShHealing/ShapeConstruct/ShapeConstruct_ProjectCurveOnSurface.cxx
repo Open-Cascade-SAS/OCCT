@@ -541,8 +541,8 @@ bool isFold(const GeomAdaptor_Surface& theSurface, const gp_Pnt2d& theJoin, cons
   const gp_Vec2d aStep = Precision::PConfusion() * gp_Vec2d(theIsU ? gp::DX2d() : gp::DY2d());
   const gp_Pnt2d aUV1  = theJoin.Translated(-aStep);
   const gp_Pnt2d aUV2  = theJoin.Translated(aStep);
-  const Geom_Surface::ResD1 aD1    = theSurface.EvalD1(aUV1.X(), aUV1.Y());
-  const Geom_Surface::ResD1 aD2    = theSurface.EvalD1(aUV2.X(), aUV2.Y());
+  const Geom_Surface::ResD1 aD1 = theSurface.EvalD1(aUV1.X(), aUV1.Y());
+  const Geom_Surface::ResD1 aD2 = theSurface.EvalD1(aUV2.X(), aUV2.Y());
   return aD1.D1U.Crossed(aD1.D1V).Dot(aD2.D1U.Crossed(aD2.D1V)) <= 0.0;
 }
 
@@ -1442,7 +1442,7 @@ bool ShapeConstruct_ProjectCurveOnSurface::Perform(const occ::handle<Geom_Curve>
         }
         // Breaks at surface joins can be close, this does not mean noise in curve.
         bool hasCloseBreaks = false;
-        aNbPnt = generateCurvePoints(*aCurve,
+        aNbPnt              = generateCurvePoints(*aCurve,
                                      aFittingIntervals.IsEmpty() ? anIntervals : aFittingIntervals,
                                      THE_NCONTROL,
                                      aPoints,

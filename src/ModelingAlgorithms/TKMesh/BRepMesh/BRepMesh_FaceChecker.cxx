@@ -72,7 +72,7 @@ public:
     {
       // TODO: check 2d wire for consistency.
 
-      const IMeshData::IEdgePtr&      aDEdge = aDWire->GetEdge(aEdgeIt);
+      const IMeshData::IEdgePtr&      aDEdge        = aDWire->GetEdge(aEdgeIt);
       const TopAbs_Orientation        anOrientation = aDWire->GetEdgeOrientation(aEdgeIt);
       const IMeshData::IPCurveHandle& aPCurve = aDEdge->GetPCurve(myDFace.get(), anOrientation);
 

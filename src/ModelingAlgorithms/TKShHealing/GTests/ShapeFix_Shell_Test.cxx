@@ -274,7 +274,7 @@ TEST(ShapeFix_ShellTest, FixFaceOrientation_OverSharedEdge_ManyFaces)
 // Other edges define face orientation.
 TEST(ShapeFix_ShellTest, FixFaceOrientation_EdgeUnlinkedInWires_OneClosedShell)
 {
-  BRep_Builder                  aBuilder;
+  BRep_Builder                 aBuilder;
   std::array<TopoDS_Vertex, 6> aVertices;
   for (size_t anIdx = 0; anIdx < aVertices.size(); ++anIdx)
   {
@@ -289,8 +289,8 @@ TEST(ShapeFix_ShellTest, FixFaceOrientation_EdgeUnlinkedInWires_OneClosedShell)
   };
 
   // Tetrahedron with outward faces. Last two faces have same extra edge 4-5.
-  const int              aTriangles[4][3] = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}};
-  const TopoDS_Edge      anUnlinkedEdge   = aMakeEdge(4, 5);
+  const int                       aTriangles[4][3] = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}};
+  const TopoDS_Edge               anUnlinkedEdge   = aMakeEdge(4, 5);
   NCollection_Array2<TopoDS_Edge> anEdges(0, 3, 0, 3);
   for (int aFirst = 0; aFirst < 4; ++aFirst)
   {
@@ -307,7 +307,7 @@ TEST(ShapeFix_ShellTest, FixFaceOrientation_EdgeUnlinkedInWires_OneClosedShell)
     aBuilder.MakeShell(aShell);
     for (int aFaceIdx = 0; aFaceIdx < 4; ++aFaceIdx)
     {
-      const int(&aNodes)[3] = aTriangles[aFaceIdx];
+      const int (&aNodes)[3] = aTriangles[aFaceIdx];
       TopoDS_Wire aWire;
       aBuilder.MakeWire(aWire);
       for (int aCorner = 0; aCorner < 3; ++aCorner)
