@@ -13,6 +13,7 @@
 
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
@@ -512,6 +513,26 @@ TEST(BRepClass3d_SolidClassifierTest, DegenerateEdgeSphere_PointsMatchReference)
   EXPECT_EQ(aClassifier.State(), TopAbs_OUT);
   aClassifier.Perform(gp_Pnt(0.0, 0.0, 5.0), Precision::Confusion());
   EXPECT_EQ(aClassifier.State(), TopAbs_ON);
+}
+
+TEST(BRepClass3d_SolidClassifierTest, InscribedSphereCavityCenter)
+{
+  const TopoDS_Shape aBox    = BRepPrimAPI_MakeBox(gp_Pnt(0.0, 0.0, 0.0), 10.0, 10.0, 10.0).Shape();
+  const TopoDS_Shape aSphere = BRepPrimAPI_MakeSphere(gp_Pnt(5.0, 5.0, 5.0), 5.0).Shape();
+  BRepAlgoAPI_Cut    aCut(aBox, aSphere);
+  ASSERT_TRUE(aCut.IsDone());
+  BRepClass3d_SolidClassifier aClassifier(aCut.Shape());
+  aClassifier.Perform(gp_Pnt(5.0, 5.0, 5.0), Precision::Confusion());
+  EXPECT_EQ(aClassifier.State(), TopAbs_OUT);
+  aClassifier.Perform(gp_Pnt(0.5, 0.5, 0.5), Precision::Confusion());
+  EXPECT_EQ(aClassifier.State(), TopAbs_IN);
+
+  const TopoDS_Shape aBox11 = BRepPrimAPI_MakeBox(gp_Pnt(0.0, 0.0, 0.0), 11.0, 11.0, 11.0).Shape();
+  BRepAlgoAPI_Cut    aCut11(aBox11, aSphere);
+  ASSERT_TRUE(aCut11.IsDone());
+  BRepClass3d_SolidClassifier aClassifier11(aCut11.Shape());
+  aClassifier11.Perform(gp_Pnt(5.0, 5.0, 5.0), Precision::Confusion());
+  EXPECT_EQ(aClassifier11.State(), TopAbs_OUT);
 }
 
 // Every face of this box has its wires reversed, so each face is its surface minus the
