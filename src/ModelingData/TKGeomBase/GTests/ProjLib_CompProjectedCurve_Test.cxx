@@ -20,18 +20,134 @@
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BezierSurface.hxx>
+#include <Geom_ConicalSurface.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <Precision.hxx>
 #include <ProjLib_CompProjectedCurve.hxx>
+#include <gp.hxx>
+#include <gp_Ax3.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
+#include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 
 #include <cmath>
+
+namespace
+{
+// Flat cone with apex at origin and axis along Z.
+constexpr double THE_FLAT_CONE_ANGLE = 1.5705;
+
+//==================================================================================================
+
+// Makes C1 cubic spiral around Z axis at Z = -0.2.
+// Radius grows by 5 percent of theRadius per radian.
+occ::handle<Geom_BSplineCurve> makeSpiral(const double theRadius,
+                                          const double theStartAngle,
+                                          const double theTurnAngle,
+                                          const int    theNbSpans)
+{
+  constexpr double           aGrowth = 0.05;
+  const double               aStep   = theTurnAngle / theNbSpans;
+  NCollection_Array1<gp_Pnt> aPoles(1, 2 * theNbSpans + 2);
+  NCollection_Array1<double> aKnots(1, theNbSpans + 1);
+  NCollection_Array1<int>    aMults(1, theNbSpans + 1);
+  for (int i = 0; i <= theNbSpans; ++i)
+  {
+    const double anAngle = theStartAngle + i * aStep;
+    const double aRadius = theRadius * (1.0 + aGrowth * i * aStep);
+    const double aSpeed  = theRadius * aGrowth;
+    const gp_Pnt aPoint(aRadius * std::cos(anAngle), aRadius * std::sin(anAngle), -0.2);
+    const gp_Vec aThird =
+      gp_Vec(aSpeed * std::cos(anAngle) - aRadius * std::sin(anAngle),
+             aSpeed * std::sin(anAngle) + aRadius * std::cos(anAngle),
+             0.0)
+      * (aStep / 3.0);
+    if (i > 0)
+    {
+      aPoles(2 * i + 1) = aPoint.Translated(-aThird);
+    }
+    if (i < theNbSpans)
+    {
+      aPoles(2 * i + 2) = aPoint.Translated(aThird);
+    }
+    aKnots(i + 1) = i * aStep * theRadius;
+    aMults(i + 1) = 2;
+  }
+  aPoles.ChangeFirst() = gp_Pnt(theRadius * std::cos(theStartAngle),
+                                theRadius * std::sin(theStartAngle),
+                                -0.2);
+  const double aLastAngle  = theStartAngle + theTurnAngle;
+  const double aLastRadius = theRadius * (1.0 + aGrowth * theTurnAngle);
+  aPoles.ChangeLast() =
+    gp_Pnt(aLastRadius * std::cos(aLastAngle), aLastRadius * std::sin(aLastAngle), -0.2);
+  aMults.ChangeFirst() = 4;
+  aMults.ChangeLast()  = 4;
+  return new Geom_BSplineCurve(aPoles, aKnots, aMults, 3);
+}
+
+//==================================================================================================
+
+// Checks that parts cover whole curve and each sample is nearest cone point.
+void checkProjectionOnFlatCone(const occ::handle<Geom_BSplineCurve>& theCurve,
+                               const int                             theNbParts)
+{
+  const occ::handle<GeomAdaptor_Surface> aSurface = new GeomAdaptor_Surface(
+    new Geom_ConicalSurface(gp_Ax3(gp::Origin(), gp::DZ()), THE_FLAT_CONE_ANGLE, 0.0),
+    0.0,
+    2.0 * M_PI,
+    0.0,
+    2000.0);
+  const occ::handle<GeomAdaptor_Curve> aCurve = new GeomAdaptor_Curve(theCurve);
+  ProjLib_CompProjectedCurve           aProjection(1.e-6, aSurface, aCurve);
+  ASSERT_EQ(aProjection.NbCurves(), theNbParts);
+
+  double aPrevious = aCurve->FirstParameter();
+  for (int aPart = 1; aPart <= theNbParts; ++aPart)
+  {
+    double aFirst = 0.0, aLast = 0.0;
+    aProjection.Bounds(aPart, aFirst, aLast);
+    EXPECT_NEAR(aFirst, aPrevious, Precision::Confusion());
+    aPrevious = aLast;
+
+    constexpr int aNbSamples = 20;
+    for (int i = 0; i <= aNbSamples; ++i)
+    {
+      const double   aParam  = aFirst + (aLast - aFirst) * i / aNbSamples;
+      const gp_Pnt   aPoint  = aCurve->EvalD0(aParam);
+      const gp_Pnt2d aUV     = aProjection.EvalD0(aParam);
+      const double   aRadius = std::hypot(aPoint.X(), aPoint.Y());
+      const double anExpectedV =
+        aRadius * std::sin(THE_FLAT_CONE_ANGLE) + aPoint.Z() * std::cos(THE_FLAT_CONE_ANGLE);
+      const double anExpectedDistance =
+        std::abs(aRadius * std::cos(THE_FLAT_CONE_ANGLE)
+                 - aPoint.Z() * std::sin(THE_FLAT_CONE_ANGLE));
+      EXPECT_NEAR(aUV.Y(), anExpectedV, 1.e-5);
+      EXPECT_NEAR(aPoint.Distance(aSurface->EvalD0(aUV.X(), aUV.Y())), anExpectedDistance, 1.e-5);
+    }
+  }
+  EXPECT_NEAR(aPrevious, aCurve->LastParameter(), Precision::Confusion());
+}
+} // namespace
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, SeamBoundaryIsNotReplacedByConeApex)
+{
+  // Curve crosses seam twice. Apex satisfies equations for V = 0, but it is a saddle point.
+  checkProjectionOnFlatCone(makeSpiral(10.0, -2.6, 12.0, 16), 3);
+}
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, ProjectionDoesNotJumpToConeApex)
+{
+  checkProjectionOnFlatCone(makeSpiral(500.0, -2.6, 6.0, 8), 2);
+}
 
 //==================================================================================================
 

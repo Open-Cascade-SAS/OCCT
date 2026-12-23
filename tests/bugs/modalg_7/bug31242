@@ -8,6 +8,6 @@ restore [locate_data_file bug31242.brep] f
 scalexyz result f 1 1 0.25
 
 checkshape result
-checkprops result -s  685.043
+checkprops result -s  735.315
 
 checkview -display result -2d -path ${imagedir}/${test_image}.png

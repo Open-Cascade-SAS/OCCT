@@ -384,3 +384,49 @@ END-ISO-10303-21;
   EXPECT_NEAR(anObject->GetUpperTolValue(), 0.3, Precision::Confusion());
   EXPECT_EQ(anObject->GetQualifier(), XCAFDimTolObjects_DimensionQualifier_None);
 }
+
+//==================================================================================================
+
+TEST(STEPCAFControl_Placeholder_Test, GraphicsOfSeparateAssociationAreRead)
+{
+  // Placeholder association has no graphics, second association has.
+  TCollection_AsciiString aText = dimensionWithPlaceholder(false);
+  const int               anEnd = aText.Search("#41=CARTESIAN_POINT");
+  ASSERT_GT(anEnd, 0);
+  aText.Insert(anEnd,
+               "#37=TESSELLATED_ANNOTATION_OCCURRENCE('length',(#30),#38);\n"
+               "#38=TESSELLATED_GEOMETRIC_SET('',(#39));\n"
+               "#39=TESSELLATED_CURVE_SET('',#40,((1,2)));\n"
+               "#40=COORDINATES_LIST('',2,((1.,0.,0.),(3.,0.,0.)));\n"
+               "#42=DRAUGHTING_CALLOUT('graphics',(#37));\n"
+               "#43=DRAUGHTING_MODEL_ITEM_ASSOCIATION('graphics','',#20,#25,#42);\n");
+  Standard_ArrayStreamBuffer aBuffer(aText.ToCString(), static_cast<size_t>(aText.Length()));
+  std::istream               aStream(&aBuffer);
+  STEPCAFControl_Reader      aReader;
+  ASSERT_EQ(aReader.ReadStream("placeholder.step", aStream), IFSelect_RetDone);
+  const occ::handle<TDocStd_Document> aDocument = new TDocStd_Document("BinXCAF");
+  ASSERT_TRUE(aReader.Transfer(aDocument));
+
+  NCollection_Sequence<TDF_Label> aLabels;
+  XCAFDoc_DocumentTool::DimTolTool(aDocument->Main())->GetDimensionLabels(aLabels);
+  ASSERT_EQ(aLabels.Size(), 1u);
+  occ::handle<XCAFDoc_Dimension> aDimension;
+  ASSERT_TRUE(aLabels.First().FindAttribute(XCAFDoc_Dimension::GetID(), aDimension));
+  const occ::handle<XCAFDimTolObjects_DimensionObject> anObject = aDimension->GetObject();
+  ASSERT_FALSE(anObject.IsNull());
+
+  // Text point is from placeholder, graphics is from second association.
+  ASSERT_TRUE(anObject->HasTextPoint());
+  EXPECT_NEAR(anObject->GetPointTextAttach().Distance(gp_Pnt(40., -20., 0.)),
+              0.,
+              Precision::Confusion());
+  EXPECT_TRUE(anObject->HasPlane());
+  const TopoDS_Shape aPresentation = anObject->GetPresentation();
+  ASSERT_FALSE(aPresentation.IsNull());
+  Bnd_Box aBox;
+  BRepBndLib::AddClose(aPresentation, aBox);
+  ASSERT_FALSE(aBox.IsVoid());
+  const Bnd_Box::Limits aBounds = aBox.Get();
+  EXPECT_NEAR(aBounds.Xmin, 10., Precision::Confusion());
+  EXPECT_NEAR(aBounds.Xmax, 30., Precision::Confusion());
+}

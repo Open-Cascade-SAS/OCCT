@@ -13,6 +13,7 @@ set(OCCT_TKShHealing_GTests_FILES
   ShapeFix_Shape_Test.cxx
   ShapeFix_Shell_Test.cxx
   ShapeFix_Test.cxx
+  ShapeProcess_ShapeContext_Test.cxx
   ShapeUpgrade_FaceDivide_Test.cxx
   ShapeUpgrade_ShellSewing_Test.cxx
   ShapeUpgrade_UnifySameDomain_Test.cxx

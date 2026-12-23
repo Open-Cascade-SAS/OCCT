@@ -17,4 +17,4 @@ checknbshapes result -solid 1 -shell 1 -face 6 -wire 7 -edge 12 -vertex 7 -shape
 
 checkmaxtol result -min_tol 0.0015
 
-checkprops result -v 1.1845e+006
+checkprops result -v 1.2749e+006

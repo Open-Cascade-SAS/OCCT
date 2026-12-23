@@ -534,6 +534,20 @@ bool hasUnevenParameterization(const occ::handle<Geom_Curve>& theCurve,
 
 //=================================================================================================
 
+// Checks that surface turns by right angle or more at join.
+bool isFold(const GeomAdaptor_Surface& theSurface, const gp_Pnt2d& theJoin, const bool theIsU)
+{
+  // Derivatives at join are defined only from one side, so step aside from it.
+  const gp_Vec2d aStep = Precision::PConfusion() * gp_Vec2d(theIsU ? gp::DX2d() : gp::DY2d());
+  const gp_Pnt2d aUV1  = theJoin.Translated(-aStep);
+  const gp_Pnt2d aUV2  = theJoin.Translated(aStep);
+  const Geom_Surface::ResD1 aD1    = theSurface.EvalD1(aUV1.X(), aUV1.Y());
+  const Geom_Surface::ResD1 aD2    = theSurface.EvalD1(aUV2.X(), aUV2.Y());
+  return aD1.D1U.Crossed(aD1.D1V).Dot(aD2.D1U.Crossed(aD2.D1V)) <= 0.0;
+}
+
+//=================================================================================================
+
 // Find curve parameters where the projection crosses C0 surface joins.
 bool surfaceBreaks(const GeomAdaptor_Curve&            theCurve,
                    ShapeAnalysis_Surface&              theAnalysis,
@@ -615,7 +629,7 @@ bool surfaceBreaks(const GeomAdaptor_Curve&            theCurve,
           {
             return false;
           }
-          // A change of sign can also mark a jump between projections on a folded surface.
+          // A change of sign can also mark a jump between projections on two sides of the join.
           const gp_Pnt2d aProjected = projectedUV(*aRoot.Root);
           gp_Pnt2d       aJoinUV    = aProjected;
           aJoinUV.SetCoord(aCoordinate, aKnot);
@@ -623,7 +637,15 @@ bool surfaceBreaks(const GeomAdaptor_Curve&            theCurve,
                 .Distance(aSurface.EvalD0(aJoinUV.X(), aJoinUV.Y()))
               > thePrecision)
           {
-            return false;
+            if (isFold(aSurface, aJoinUV, isU))
+            {
+              return false;
+            }
+            // Keep projections from both sides of jump.
+            const double aHalfWidth = theCurve.Resolution(thePrecision);
+            theBreaks.Append(std::max(aFirst, *aRoot.Root - aHalfWidth));
+            theBreaks.Append(std::min(aLast, *aRoot.Root + aHalfWidth));
+            continue;
           }
           theBreaks.Append(*aRoot.Root);
         }
@@ -1192,9 +1214,11 @@ int generateCurvePoints(const GeomAdaptor_Curve&                           theCu
   {
     const double aFirst  = anIntervals.At(anInterval);
     const double aLength = anIntervals.At(anInterval + 1) - aFirst;
-    for (int aSample = 0; aSample < aNbSubdivisions; ++aSample)
+    // Interval below curve resolution needs no inner points, they add only noise.
+    const int aNbSamples = aNbIntervals > 1 && aLength < theResolution ? 1 : aNbSubdivisions;
+    for (int aSample = 0; aSample < aNbSamples; ++aSample)
     {
-      const double aParameter = aFirst + aLength * (static_cast<double>(aSample) / aNbSubdivisions);
+      const double aParameter = aFirst + aLength * (static_cast<double>(aSample) / aNbSamples);
       if (aParameter >= anIntervals.At(anInterval + 1)
           || (anIndex > 0
               && aParameter - theParams.At(anIndex - 1)
@@ -1416,13 +1440,15 @@ bool ShapeConstruct_ProjectCurveOnSurface::Perform(const occ::handle<Geom_Curve>
         {
           aFittingIntervals = aFittingBreaks.ToArray1();
         }
+        // Breaks at surface joins can be close, this does not mean noise in curve.
+        bool hasCloseBreaks = false;
         aNbPnt = generateCurvePoints(*aCurve,
                                      aFittingIntervals.IsEmpty() ? anIntervals : aFittingIntervals,
                                      THE_NCONTROL,
                                      aPoints,
                                      aParams,
                                      aResolution,
-                                     hasCloseSamples);
+                                     hasCloseBreaks);
         aPoints2d.Resize(1, aNbPnt, false);
         aPoints2d.Init(gp_Pnt2d(0.0, 0.0));
         approxPCurve(aNbPnt, theC3D, theTolFirst, theTolLast, aPoints, aParams, aPoints2d, theC2D);
@@ -2191,7 +2217,9 @@ bool ShapeConstruct_ProjectCurveOnSurface::approxPCurve(const int               
         }
         else
         {
-          p2d = mySurf->NextValueOfUV(p2d, p3d, myPreci, Precision::Confusion() + 1000 * gap);
+          // Local solution can move away from curve, limit growth of gap.
+          const double aMaxGap = std::min(1000.0 * gap, std::max(myPreci, 2.0 * gap));
+          p2d = mySurf->NextValueOfUV(p2d, p3d, myPreci, Precision::Confusion() + aMaxGap);
         }
         gap = mySurf->Gap();
       }

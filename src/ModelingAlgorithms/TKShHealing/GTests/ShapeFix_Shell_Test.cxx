@@ -15,6 +15,8 @@
 #include <BRep_Tool.hxx>
 #include <BRepBuilderAPI_MakeShapeOnMesh.hxx>
 #include <gp_XYZ.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_DataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <Poly_MergeNodesTool.hxx>
 #include <ShapeAnalysis_Shell.hxx>
@@ -23,14 +25,17 @@
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shell.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <random>
 
 namespace
@@ -261,4 +266,87 @@ TEST(ShapeFix_ShellTest, FixFaceOrientation_OverSharedEdge_ManyFaces)
     }
   }
   EXPECT_EQ(aNbClosed, 1);
+}
+
+//==================================================================================================
+
+// Edge without common vertices with its wire has arbitrary direction there.
+// Other edges define face orientation.
+TEST(ShapeFix_ShellTest, FixFaceOrientation_EdgeUnlinkedInWires_OneClosedShell)
+{
+  BRep_Builder                  aBuilder;
+  std::array<TopoDS_Vertex, 6> aVertices;
+  for (size_t anIdx = 0; anIdx < aVertices.size(); ++anIdx)
+  {
+    aBuilder.MakeVertex(aVertices[anIdx]);
+  }
+  const auto aMakeEdge = [&](const int theFirst, const int theLast) {
+    TopoDS_Edge anEdge;
+    aBuilder.MakeEdge(anEdge);
+    aBuilder.Add(anEdge, aVertices[theFirst].Oriented(TopAbs_FORWARD));
+    aBuilder.Add(anEdge, aVertices[theLast].Oriented(TopAbs_REVERSED));
+    return anEdge;
+  };
+
+  // Tetrahedron with outward faces. Last two faces have same extra edge 4-5.
+  const int              aTriangles[4][3] = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}};
+  const TopoDS_Edge      anUnlinkedEdge   = aMakeEdge(4, 5);
+  NCollection_Array2<TopoDS_Edge> anEdges(0, 3, 0, 3);
+  for (int aFirst = 0; aFirst < 4; ++aFirst)
+  {
+    for (int aLast = aFirst + 1; aLast < 4; ++aLast)
+    {
+      anEdges.SetValue(aFirst, aLast, aMakeEdge(aFirst, aLast));
+      anEdges.SetValue(aLast, aFirst, TopoDS::Edge(anEdges.Value(aFirst, aLast).Reversed()));
+    }
+  }
+
+  for (int aReversedFace = 0; aReversedFace <= 4; ++aReversedFace)
+  {
+    TopoDS_Shell aShell;
+    aBuilder.MakeShell(aShell);
+    for (int aFaceIdx = 0; aFaceIdx < 4; ++aFaceIdx)
+    {
+      const int(&aNodes)[3] = aTriangles[aFaceIdx];
+      TopoDS_Wire aWire;
+      aBuilder.MakeWire(aWire);
+      for (int aCorner = 0; aCorner < 3; ++aCorner)
+      {
+        aBuilder.Add(aWire, anEdges.Value(aNodes[aCorner], aNodes[(aCorner + 1) % 3]));
+      }
+      if (aFaceIdx >= 2)
+      {
+        aBuilder.Add(aWire, anUnlinkedEdge);
+      }
+      TopoDS_Face aFace;
+      aBuilder.MakeFace(aFace);
+      aBuilder.Add(aFace, aWire);
+      aBuilder.Add(aShell, aFaceIdx == aReversedFace ? aFace.Reversed() : aFace);
+    }
+
+    ShapeFix_Shell aFix;
+    aFix.FixFaceOrientation(aShell);
+    EXPECT_EQ(aFix.NbShells(), 1) << "reversed face " << aReversedFace;
+    EXPECT_TRUE(aFix.ErrorFaces().IsNull()) << "reversed face " << aReversedFace;
+
+    NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> aBalance;
+    int                                                             aNbFaces = 0;
+    for (TopExp_Explorer aFaceExp(aFix.Shape(), TopAbs_FACE); aFaceExp.More(); aFaceExp.Next())
+    {
+      ++aNbFaces;
+      for (TopExp_Explorer anExp(aFaceExp.Current(), TopAbs_EDGE); anExp.More(); anExp.Next())
+      {
+        aBalance.TryBound(anExp.Current(), 0) +=
+          anExp.Current().Orientation() == TopAbs_FORWARD ? 1 : -1;
+      }
+    }
+    EXPECT_EQ(aNbFaces, 4);
+    for (const auto& [anEdge, aSum] : aBalance.Items())
+    {
+      if (!anEdge.IsSame(anUnlinkedEdge))
+      {
+        EXPECT_EQ(aSum, 0) << "reversed face " << aReversedFace;
+      }
+    }
+  }
 }

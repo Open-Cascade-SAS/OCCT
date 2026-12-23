@@ -137,7 +137,7 @@ provider.VRML.OCC.read.file.coordinate.system :	 1
 provider.VRML.OCC.read.system.coordinate.system :	 0
 provider.VRML.OCC.read.fill.incomplete :	 1
 provider.VRML.OCC.writer.version :	 2
-provider.VRML.OCC.write.representation.type :	 1
+provider.VRML.OCC.write.representation.type :	 0
 provider.IGES.OCC.read.iges.bspline.continuity :	 1
 provider.IGES.OCC.read.precision.mode :	 0
 provider.IGES.OCC.read.precision.val :	 0.0001

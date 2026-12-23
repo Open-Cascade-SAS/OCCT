@@ -73,13 +73,16 @@ public:
       // TODO: check 2d wire for consistency.
 
       const IMeshData::IEdgePtr&      aDEdge = aDWire->GetEdge(aEdgeIt);
-      const IMeshData::IPCurveHandle& aPCurve =
-        aDEdge->GetPCurve(myDFace.get(), aDWire->GetEdgeOrientation(aEdgeIt));
+      const TopAbs_Orientation        anOrientation = aDWire->GetEdgeOrientation(aEdgeIt);
+      const IMeshData::IPCurveHandle& aPCurve = aDEdge->GetPCurve(myDFace.get(), anOrientation);
 
-      for (int aPointIt = 1; aPointIt < aPCurve->ParametersNb(); ++aPointIt)
+      // Keep segments in wire direction.
+      const bool isReversed = (anOrientation == TopAbs_REVERSED);
+      const int  aLastPoint = aPCurve->ParametersNb() - 1;
+      for (int aPointIt = 1; aPointIt <= aLastPoint; ++aPointIt)
       {
-        gp_Pnt2d& aPnt1 = aPCurve->GetPoint(aPointIt - 1);
-        gp_Pnt2d& aPnt2 = aPCurve->GetPoint(aPointIt);
+        gp_Pnt2d& aPnt1 = aPCurve->GetPoint(isReversed ? aLastPoint - aPointIt + 1 : aPointIt - 1);
+        gp_Pnt2d& aPnt2 = aPCurve->GetPoint(isReversed ? aLastPoint - aPointIt : aPointIt);
 
         Bnd_Box2d aBox;
         aBox.Add(aPnt1);
@@ -111,8 +114,9 @@ class BndBox2dTreeSelector : public IMeshData::BndBox2dTree::Selector
 {
 public:
   //! Constructor.
-  BndBox2dTreeSelector(const double theMaxLoopArea)
-      : myMaxLoopArea(theMaxLoopArea),
+  BndBox2dTreeSelector(const BRepAdaptor_Surface& theSurface, const double theMaxLoopArea)
+      : mySurface(theSurface.ShallowCopy()),
+        myMaxLoopArea(theMaxLoopArea),
         mySelfSegmentIndex(-1),
         mySegment(nullptr),
         myIndices(256, new NCollection_IncAllocator(IMeshData::MEMORY_BLOCK_SIZE_HUGE))
@@ -165,38 +169,22 @@ public:
 
     if (aIntStatus == BRepMesh_GeomTool::Cross)
     {
-      const double aAngle = gp_Vec2d(mySegment->Point1->XY(), mySegment->Point2->XY())
-                              .Angle(gp_Vec2d(aSegment.Point1->XY(), aSegment.Point2->XY()));
-
-      if (std::abs(aAngle) < MaxTangentAngle)
+      // Tangent segments can have opposite directions.
+      const gp_Vec2d aDirection(mySegment->Point1->XY(), mySegment->Point2->XY());
+      if (aDirection.IsParallel(gp_Vec2d(aSegment.Point1->XY(), aSegment.Point2->XY()),
+                                MaxTangentAngle))
       {
         return false;
       }
 
       if (mySelfSegmentIndex != -1)
       {
-        gp_XY        aPrevVec;
-        double       aSumS   = 0.;
-        const gp_XY& aRefPnt = aIntPnt.Coord();
-        for (int i = mySelfSegmentIndex; i < theSegmentIndex; ++i)
-        {
-          const BRepMesh_FaceChecker::Segment& aCurrSegment = mySegments->Value(i);
-          gp_XY                                aCurVec      = aCurrSegment.Point2->XY() - aRefPnt;
-
-          if (aCurVec.SquareModulus() < gp::Resolution())
-          {
-            continue;
-          }
-
-          if (aPrevVec.SquareModulus() > gp::Resolution())
-          {
-            aSumS += aPrevVec ^ aCurVec;
-          }
-
-          aPrevVec = aCurVec;
-        }
-
-        if (std::abs(aSumS / 2.) < myMaxLoopArea)
+        // Crossing splits closed wire into two loops, check smaller one.
+        const gp_XY& aRefPnt   = aIntPnt.Coord();
+        const double aLoopArea = std::min(loopArea(aRefPnt, mySelfSegmentIndex, theSegmentIndex),
+                                          loopArea(aRefPnt, theSegmentIndex, mySelfSegmentIndex));
+        const Geom_Surface::ResD1 aD1 = mySurface->EvalD1(aRefPnt.X(), aRefPnt.Y());
+        if (aLoopArea * aD1.D1U.CrossMagnitude(aD1.D1V) < myMaxLoopArea)
         {
           return false;
         }
@@ -213,6 +201,23 @@ public:
   const IMeshData::VectorOfInteger& Indices() const { return myIndices; }
 
 private:
+  //! Returns UV area of loop between two crossing segments.
+  double loopArea(const gp_XY& theCrossing, const int theFirst, const int theLast) const
+  {
+    gp_XY     aPrevVec;
+    double    aSum        = 0.;
+    const int aNbSegments = mySegments->Length();
+    for (int i = theFirst; i != theLast; i = (i + 1) % aNbSegments)
+    {
+      const gp_XY aCurVec = mySegments->Value(i).Point2->XY() - theCrossing;
+      aSum += aPrevVec ^ aCurVec;
+      aPrevVec = aCurVec;
+    }
+    return std::abs(aSum / 2.);
+  }
+
+private:
+  occ::handle<Adaptor3d_Surface>         mySurface; // own copy, not shared between threads
   double                                 myMaxLoopArea;
   int                                    mySelfSegmentIndex;
   Handle(BRepMesh_FaceChecker::Segments) mySegments;
@@ -242,10 +247,9 @@ bool BRepMesh_FaceChecker::Perform()
   myIntersectingEdges = new IMeshData::MapOfIEdgePtr;
   collectSegments();
 
-  // The crossing loop area is measured in UV. Convert the 3D deflection in both directions.
-  const double               aTolerance = 2.0 * myDFace->GetDeflection();
-  const BRepAdaptor_Surface& aSurface   = *myDFace->GetSurface();
-  myMaxLoopArea = M_PI * aSurface.UResolution(aTolerance) * aSurface.VResolution(aTolerance);
+  // Ignore loops smaller than circle with radius of two deflections.
+  const double aTolerance = 2.0 * myDFace->GetDeflection();
+  myMaxLoopArea           = M_PI * aTolerance * aTolerance;
 
   OSD_Parallel::For(0, myDFace->WiresNb(), *this, !isParallel());
   collectResult();
@@ -274,7 +278,7 @@ void BRepMesh_FaceChecker::perform(const int theWireIndex) const
   Handle(IMeshData::MapOfIEdgePtr)& aIntersections =
     myWiresIntersectingEdges->ChangeValue(theWireIndex);
 
-  BndBox2dTreeSelector aSelector(myMaxLoopArea);
+  BndBox2dTreeSelector aSelector(*myDFace->GetSurface(), myMaxLoopArea);
   for (int aWireIt = theWireIndex; aWireIt < myDFace->WiresNb(); ++aWireIt)
   {
     const Handle(IMeshData::BndBox2dTree)& aBndBoxTree2 = myWiresBndBoxTree->Value(aWireIt);

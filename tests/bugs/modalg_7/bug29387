@@ -18,7 +18,7 @@ bfillds
 bbuild rgf
 checkshape rgf
 checknbshapes rgf -wire 289 -face 288 -shell 14 -solid 14 -t
-checkprops rgf -s 529.587 -v 0.604529
+checkprops rgf -s 529.587 -v 0.6138
 
 # perform CUT operation
 bbop result 2

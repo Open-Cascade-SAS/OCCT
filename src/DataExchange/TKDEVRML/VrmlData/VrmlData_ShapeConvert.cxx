@@ -168,9 +168,11 @@ occ::handle<VrmlData_Geometry> VrmlData_ShapeConvert::makeTShapeNode(
     }
     break;
     case TopAbs_EDGE: {
-      const TopoDS_Edge& aEdge = TopoDS::Edge(theShape);
-      if (!aEdge.IsNull())
+      if (!theShape.IsNull())
       {
+        // Line set is shared between locations, so its points are local.
+        const TopoDS_Edge aEdge = TopoDS::Edge(theShape.Located(TopLoc_Location()));
+        theLoc                  = theShape.Location();
         if (myRelMap.IsBound(aTestedShape))
         {
           aTShapeNode = myRelMap(aTestedShape);
@@ -232,6 +234,14 @@ occ::handle<VrmlData_Geometry> VrmlData_ShapeConvert::makeTShapeNode(
             }
             aPol = new Poly_Polygon3D(arrNodes, arrUVNodes);
             aPol->Deflection(myDeflection);
+          }
+          else if (!aL.IsIdentity())
+          {
+            aPol = aPol->Copy();
+            for (gp_Pnt& aNode : aPol->ChangeNodes())
+            {
+              aNode.Transform(aL.Transformation());
+            }
           }
         }
 

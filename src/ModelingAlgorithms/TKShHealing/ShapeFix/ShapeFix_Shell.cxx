@@ -522,9 +522,8 @@ static bool GetShells(
       continue;
     }
 
-    // if face can not be added to shell it added to sequence of error faces.
-
-    if (aGoodOrientationCount != 0 && aBadOrientationCount != 0)
+    // Most of shared edges define face orientation. Skip face if there is no majority.
+    if (aGoodOrientationCount != 0 && aGoodOrientationCount == aBadOrientationCount)
     {
       theErrFaces.Append(F1);
       aProcessingFaces.Remove(aFaceIdx);
@@ -537,7 +536,7 @@ static bool GetShells(
 
     if ((aGoodOrientationCount != 0 || aBadOrientationCount != 0) || aFacesInShellCount == 1)
     {
-      if (aBadOrientationCount != 0)
+      if (aBadOrientationCount > aGoodOrientationCount)
       {
         F1.Reverse();
 
