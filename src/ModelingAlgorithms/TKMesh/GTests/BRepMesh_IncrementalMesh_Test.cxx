@@ -72,6 +72,7 @@
 
 #include <array>
 #include <cmath>
+#include <utility>
 
 // Test OCC26407: BRepMesh_Delaun must not fail on a planar polygon with frontier edges.
 // The key check is that GetStatusFlags() == 0 (success) after meshing.
@@ -737,19 +738,21 @@ TEST(BRepMesh_IncrementalMeshTest, InternallyTangentWires_AreTriangulated)
 {
   // Hole with R=20 touches outer circle with R=30 at (30, 0).
   // Outer circle is turned, so vertex of hole lies outside of outer polygon near this point.
-  const gp_Ax2 anInnerAxis(gp_Pnt(10.0, 0.0, 0.0), gp::DZ(), gp::DX());
-  const auto   makeWire = [](const gp_Ax2& theAxis, const double theRadius) {
+  // Small shifts of hole check that result does not depend on rounding.
+  const auto makeWire = [](const gp_Ax2& theAxis, const double theRadius) {
     const gp_Circ aCircle(theAxis, theRadius);
     return BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(aCircle, 0.0, M_PI).Edge(),
                                    BRepBuilderAPI_MakeEdge(aCircle, M_PI, 2.0 * M_PI).Edge())
       .Wire();
   };
   const double anExpectedArea = M_PI * (30.0 * 30.0 - 20.0 * 20.0);
-  for (const double aDeflection : std::array<double, 3>{1.362, 1.0, 0.5})
+  for (const auto& [aDeflection, aShift] : std::array<std::pair<double, double>, 5>{
+         {{1.362, 0.0}, {1.0, 0.0}, {0.5, 0.0}, {1.0, 4.0e-15}, {1.0, -1.0e-10}}})
   {
-    for (const double aTurnDeg : std::array<double, 5>{1.0, 2.0, 3.0, 4.0, 5.0})
+    const gp_Ax2 anInnerAxis(gp_Pnt(10.0 + aShift, 0.0, 0.0), gp::DZ(), gp::DX());
+    for (const double aTurnDeg : std::array<double, 9>{0.2, 0.3, 0.9, 1.0, 1.6, 2.0, 3.0, 4.0, 5.0})
     {
-      SCOPED_TRACE(testing::Message() << aDeflection << " " << aTurnDeg);
+      SCOPED_TRACE(testing::Message() << aDeflection << " " << aShift << " " << aTurnDeg);
       gp_Ax2 anOuterAxis(gp::Origin(), gp::DZ(), gp::DX());
       anOuterAxis.Rotate(gp::OZ(), aTurnDeg * M_PI / 180.0);
       BRepBuilderAPI_MakeFace aFaceMaker(gp_Pln(gp::XOY()), makeWire(anOuterAxis, 30.0));

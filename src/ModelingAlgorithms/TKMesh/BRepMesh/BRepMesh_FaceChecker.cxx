@@ -114,9 +114,12 @@ class BndBox2dTreeSelector : public IMeshData::BndBox2dTree::Selector
 {
 public:
   //! Constructor.
-  BndBox2dTreeSelector(const BRepAdaptor_Surface& theSurface, const double theMaxLoopArea)
+  BndBox2dTreeSelector(const BRepAdaptor_Surface& theSurface,
+                       const double               theMaxLoopSize,
+                       const bool                 theToAllowThinLoops)
       : mySurface(theSurface.ShallowCopy()),
-        myMaxLoopArea(theMaxLoopArea),
+        myMaxLoopSize(theMaxLoopSize),
+        myToAllowThinLoops(theToAllowThinLoops),
         mySelfSegmentIndex(-1),
         mySegment(nullptr),
         myIndices(256, new NCollection_IncAllocator(IMeshData::MEMORY_BLOCK_SIZE_HUGE))
@@ -150,7 +153,7 @@ public:
   bool Accept(const int& theSegmentIndex) override
   {
     // For a same-wire pair, only the increasing index order can enclose a loop.
-    if (myMaxLoopArea > 0.0 && theSegmentIndex <= mySelfSegmentIndex)
+    if (myMaxLoopSize > 0.0 && theSegmentIndex <= mySelfSegmentIndex)
     {
       return false;
     }
@@ -169,22 +172,21 @@ public:
 
     if (aIntStatus == BRepMesh_GeomTool::Cross)
     {
-      // Tangent segments can have opposite directions.
-      const gp_Vec2d aDirection(mySegment->Point1->XY(), mySegment->Point2->XY());
-      if (aDirection.IsParallel(gp_Vec2d(aSegment.Point1->XY(), aSegment.Point2->XY()),
-                                MaxTangentAngle))
+      // Tangent wires can have opposite directions.
+      const double anAngle =
+        std::abs(gp_Vec2d(mySegment->Point1->XY(), mySegment->Point2->XY())
+                   .Angle(gp_Vec2d(aSegment.Point1->XY(), aSegment.Point2->XY())));
+      if (anAngle < MaxTangentAngle
+          || (mySelfSegmentIndex == -1 && M_PI - anAngle < MaxTangentAngle))
       {
         return false;
       }
 
       if (mySelfSegmentIndex != -1)
       {
-        // Crossing splits closed wire into two loops, check smaller one.
-        const gp_XY& aRefPnt   = aIntPnt.Coord();
-        const double aLoopArea = std::min(loopArea(aRefPnt, mySelfSegmentIndex, theSegmentIndex),
-                                          loopArea(aRefPnt, theSegmentIndex, mySelfSegmentIndex));
-        const Geom_Surface::ResD1 aD1 = mySurface->EvalD1(aRefPnt.X(), aRefPnt.Y());
-        if (aLoopArea * aD1.D1U.CrossMagnitude(aD1.D1V) < myMaxLoopArea)
+        // Crossing splits wire into two loops.
+        if (isSmallLoop(aIntPnt, mySelfSegmentIndex, theSegmentIndex)
+            || isSmallLoop(aIntPnt, theSegmentIndex, mySelfSegmentIndex))
         {
           return false;
         }
@@ -201,24 +203,30 @@ public:
   const IMeshData::VectorOfInteger& Indices() const { return myIndices; }
 
 private:
-  //! Returns UV area of loop between two crossing segments.
-  double loopArea(const gp_XY& theCrossing, const int theFirst, const int theLast) const
+  //! Returns true if loop between two crossing segments can be ignored.
+  bool isSmallLoop(const gp_Pnt2d& theCrossing, const int theFirst, const int theLast) const
   {
-    gp_XY     aPrevVec;
-    double    aSum        = 0.;
-    const int aNbSegments = mySegments->Length();
+    const gp_Pnt aCenter     = mySurface->EvalD0(theCrossing.X(), theCrossing.Y());
+    const int    aNbSegments = mySegments->Length();
+    double       aSize       = 0.0;
+    gp_Vec       aPrevVec, anArea;
     for (int i = theFirst; i != theLast; i = (i + 1) % aNbSegments)
     {
-      const gp_XY aCurVec = mySegments->Value(i).Point2->XY() - theCrossing;
-      aSum += aPrevVec ^ aCurVec;
+      const gp_Pnt2d& aPoint = *mySegments->Value(i).Point2;
+      const gp_Vec    aCurVec(aCenter, mySurface->EvalD0(aPoint.X(), aPoint.Y()));
+      aSize = std::max(aSize, aCurVec.Magnitude());
+      anArea += aPrevVec.Crossed(aCurVec) / 2.0;
       aPrevVec = aCurVec;
     }
-    return std::abs(aSum / 2.);
+    return aSize <= myMaxLoopSize
+           || (myToAllowThinLoops
+               && anArea.Magnitude() < M_PI * myMaxLoopSize * myMaxLoopSize / 4.0);
   }
 
 private:
   occ::handle<Adaptor3d_Surface>         mySurface; // own copy, not shared between threads
-  double                                 myMaxLoopArea;
+  double                                 myMaxLoopSize;
+  bool                                   myToAllowThinLoops;
   int                                    mySelfSegmentIndex;
   Handle(BRepMesh_FaceChecker::Segments) mySegments;
   const BRepMesh_FaceChecker::Segment*   mySegment;
@@ -242,14 +250,14 @@ BRepMesh_FaceChecker::~BRepMesh_FaceChecker() = default;
 
 //=================================================================================================
 
-bool BRepMesh_FaceChecker::Perform()
+bool BRepMesh_FaceChecker::Perform(const bool theToAllowThinLoops)
 {
+  myToAllowThinLoops  = theToAllowThinLoops;
   myIntersectingEdges = new IMeshData::MapOfIEdgePtr;
   collectSegments();
 
-  // Ignore loops smaller than circle with radius of two deflections.
-  const double aTolerance = 2.0 * myDFace->GetDeflection();
-  myMaxLoopArea           = M_PI * aTolerance * aTolerance;
+  // Ignore loops that fit in circle with radius of two deflections.
+  myMaxLoopSize = 4.0 * myDFace->GetDeflection();
 
   OSD_Parallel::For(0, myDFace->WiresNb(), *this, !isParallel());
   collectResult();
@@ -278,7 +286,7 @@ void BRepMesh_FaceChecker::perform(const int theWireIndex) const
   Handle(IMeshData::MapOfIEdgePtr)& aIntersections =
     myWiresIntersectingEdges->ChangeValue(theWireIndex);
 
-  BndBox2dTreeSelector aSelector(*myDFace->GetSurface(), myMaxLoopArea);
+  BndBox2dTreeSelector aSelector(*myDFace->GetSurface(), myMaxLoopSize, myToAllowThinLoops);
   for (int aWireIt = theWireIndex; aWireIt < myDFace->WiresNb(); ++aWireIt)
   {
     const Handle(IMeshData::BndBox2dTree)& aBndBoxTree2 = myWiresBndBoxTree->Value(aWireIt);

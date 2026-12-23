@@ -1290,8 +1290,21 @@ bool BRepMesh_Delaun::meshLeftPolygonOf(const int                       theStart
     return false;
   }
 
+  // Polygon that passes most of frontier backwards is outside of face.
+  double aFrontierLength = 0.0;
+  for (const int aLinkInfo : aPolygon)
+  {
+    const BRepMesh_Edge& aLink = GetEdge(std::abs(aLinkInfo));
+    if (aLink.Movability() == BRepMesh_Frontier)
+    {
+      const double aLength =
+        (GetVertex(aLink.LastNode()).Coord() - GetVertex(aLink.FirstNode()).Coord()).Modulus();
+      aFrontierLength += aLinkInfo > 0 ? aLength : -aLength;
+    }
+  }
+
   // Clockwise polygon is not on left side of start link.
-  if (polyArea(aPolygon, 1, aPolygon.Length()) <= 0.0)
+  if (aFrontierLength <= 0.0 || polyArea(aPolygon, 1, aPolygon.Length()) <= 0.0)
   {
     return false;
   }

@@ -8,4 +8,4 @@ puts "REQUIRED ALL: Meshing statuses: Failure"
 restore [locate_data_file bug32692.brep] s
 incmesh s 0.01 -parallel
 
-checktrinfo s -nod 7409 -tri 7423 -empty 8 -face 309
+checktrinfo s -nod 7409 -tri 7428 -empty 8 -face 309

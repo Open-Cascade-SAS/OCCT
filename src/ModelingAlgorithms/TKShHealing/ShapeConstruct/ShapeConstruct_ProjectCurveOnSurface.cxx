@@ -2218,7 +2218,8 @@ bool ShapeConstruct_ProjectCurveOnSurface::approxPCurve(const int               
         else
         {
           // Local solution can move away from curve, limit growth of gap.
-          const double aMaxGap = std::min(1000.0 * gap, std::max(myPreci, 2.0 * gap));
+          const double aGapLimit = std::max(myPreci, 2.0 * gap);
+          const double aMaxGap   = std::min(1000.0 * gap, aGapLimit);
           p2d = mySurf->NextValueOfUV(p2d, p3d, myPreci, Precision::Confusion() + aMaxGap);
         }
         gap = mySurf->Gap();

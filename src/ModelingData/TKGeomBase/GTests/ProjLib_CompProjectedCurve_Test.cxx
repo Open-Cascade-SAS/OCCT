@@ -147,6 +147,51 @@ TEST(ProjLib_CompProjectedCurveTest, ProjectionDoesNotJumpToConeApex)
 
 //==================================================================================================
 
+TEST(ProjLib_CompProjectedCurveTest, BranchContinuesAfterMinimumBecomesMaximum)
+{
+  // S(u,v)=(2u-1,(2u-1)^2,v). Point (0,y,z) projects to u=0.5, for y > 0.5 it is not a minimum.
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles.ChangeAt(0)                              = gp_Pnt(-1.0, 1.0, 0.0);
+  aPoles.ChangeAt(1)                              = gp_Pnt(0.0, -1.0, 0.0);
+  aPoles.ChangeAt(2)                              = gp_Pnt(1.0, 1.0, 0.0);
+  const occ::handle<GeomAdaptor_Surface> aSurface = new GeomAdaptor_Surface(
+    new Geom_SurfaceOfLinearExtrusion(new Geom_BezierCurve(aPoles), gp_Dir(0.0, 0.0, 1.0)),
+    0.0,
+    1.0,
+    -1.0,
+    3.0);
+  const occ::handle<GeomAdaptor_Curve> aCurve =
+    new GeomAdaptor_Curve(new Geom_Line(gp_Pnt(0.0, 0.1, 0.0), gp_Dir(0.0, 1.0, 1.0)), 0.0, 1.0);
+  ProjLib_CompProjectedCurve aProjection(aSurface, aCurve, 1.e-7, 1.e-7);
+  ASSERT_EQ(aProjection.NbCurves(), 1);
+  double aFirst = 0.0, aLast = 0.0;
+  aProjection.Bounds(1, aFirst, aLast);
+  EXPECT_NEAR(aFirst, 0.0, Precision::PConfusion());
+  EXPECT_NEAR(aLast, 1.0, Precision::PConfusion());
+  EXPECT_NEAR(aProjection.EvalD0(1.0).X(), 0.5, Precision::Confusion());
+  EXPECT_NEAR(aProjection.EvalD0(1.0).Y(), std::sqrt(0.5), Precision::Confusion());
+}
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, CollapsedSurfaceSideIsNotProjection)
+{
+  // Side U = 0 is collapsed to origin. Offset is normal to one iso line there, but not to surface.
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  aPoles.SetValue(1, 1, gp::Origin());
+  aPoles.SetValue(1, 2, gp::Origin());
+  aPoles.SetValue(2, 1, gp_Pnt(10.0, -5.0, 0.0));
+  aPoles.SetValue(2, 2, gp_Pnt(10.0, 5.0, 0.0));
+  const occ::handle<GeomAdaptor_Surface> aSurface =
+    new GeomAdaptor_Surface(new Geom_BezierSurface(aPoles));
+  const occ::handle<GeomAdaptor_Curve> aCurve =
+    new GeomAdaptor_Curve(new Geom_Line(gp_Pnt(-1.0, 4.0, 1.0), gp_Dir(1.0, 0.0, 0.0)), 0.0, 0.5);
+  const ProjLib_CompProjectedCurve aProjection(aSurface, aCurve, 1.e-7, 1.e-7);
+  EXPECT_EQ(aProjection.NbCurves(), 0);
+}
+
+//==================================================================================================
+
 TEST(ProjLib_CompProjectedCurveTest, CurveCornerLeavesBoundedSurface)
 {
   NCollection_Array2<gp_Pnt> aSurfacePoles(1, 2, 1, 2);

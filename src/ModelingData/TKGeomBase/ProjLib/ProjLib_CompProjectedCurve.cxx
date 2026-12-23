@@ -204,37 +204,20 @@ bool projectionSecondDerivative(const Geom_Surface::ResD3& theSurface,
 
 //==================================================================================================
 
-// Checks that (t, U, V) is local minimum of distance between curve and surface.
-bool isLocalMinimum(const Adaptor3d_Curve&   theCurve,
-                    const Adaptor3d_Surface& theSurface,
-                    const gp_Pnt&            theTriple)
+// Checks if solution is at surface pole, but is not a real projection.
+bool isFalsePole(const Adaptor3d_Curve&   theCurve,
+                 const Adaptor3d_Surface& theSurface,
+                 const gp_Pnt&            theTriple)
 {
-  const gp_Pnt              aPoint   = theCurve.EvalD0(theTriple.X());
+  constexpr double          aTol     = Precision::Confusion();
   const Geom_Surface::ResD2 aSurface = theSurface.EvalD2(theTriple.Y(), theTriple.Z());
-  const gp_Vec              anOffset(aPoint, aSurface.Point);
-  // Hessian of half squared distance [[aUU, aUV], [aUV, aVV]], with error of confusion.
-  constexpr double aTol = Precision::Confusion();
-  const double     aUU =
-    aSurface.D1U.SquareMagnitude() + anOffset.Dot(aSurface.D2U) + aTol * aSurface.D2U.Magnitude();
-  const double aVV =
-    aSurface.D1V.SquareMagnitude() + anOffset.Dot(aSurface.D2V) + aTol * aSurface.D2V.Magnitude();
-  const double aUV = std::max(0.0,
-                              std::abs(aSurface.D1U.Dot(aSurface.D1V) + anOffset.Dot(aSurface.D2UV))
-                                - aTol * aSurface.D2UV.Magnitude());
-  return aUU >= 0.0 && aVV >= 0.0 && aUU * aVV >= aUV * aUV;
-}
-
-//==================================================================================================
-
-// Checks that new solution continues projection. Minimum cannot turn into saddle point or maximum,
-// but solver can find such false solution at surface pole.
-bool isSameBranch(const Adaptor3d_Curve&   theCurve,
-                  const Adaptor3d_Surface& theSurface,
-                  const gp_Pnt&            thePrevious,
-                  const gp_Pnt&            theNew)
-{
-  return isLocalMinimum(theCurve, theSurface, theNew)
-         || !isLocalMinimum(theCurve, theSurface, thePrevious);
+  if ((aSurface.D1U.Magnitude() > aTol || aSurface.D2U.Magnitude() > aTol)
+      && (aSurface.D1V.Magnitude() > aTol || aSurface.D2V.Magnitude() > aTol))
+  {
+    return false;
+  }
+  const gp_Vec anOffset(theCurve.EvalD0(theTriple.X()), aSurface.Point);
+  return std::abs(anOffset.Dot(aSurface.D2UV)) > aTol * aSurface.D2UV.Magnitude();
 }
 } // namespace
 
@@ -385,7 +368,7 @@ static bool ExactBound(gp_Pnt&                               Sol,
       }
       POnS = aPrjPS.Solution();
       const gp_Pnt aCandidate(POnS.X(), P.X(), POnS.Y());
-      if (!isSameBranch(*Curve, *Surface, Sol, aCandidate))
+      if (isFalsePole(*Curve, *Surface, aCandidate))
       {
         continue;
       }
@@ -408,7 +391,7 @@ static bool ExactBound(gp_Pnt&                               Sol,
       }
       POnS = aPrjPS.Solution();
       const gp_Pnt aCandidate(POnS.X(), POnS.Y(), P.X());
-      if (!isSameBranch(*Curve, *Surface, Sol, aCandidate))
+      if (isFalsePole(*Curve, *Surface, aCandidate))
       {
         continue;
       }
@@ -459,7 +442,7 @@ static void DichExactBound(gp_Pnt&                               Sol,
     {
       POnS = aPrjPS.Solution();
       const gp_Pnt aCandidate(t, POnS.X(), POnS.Y());
-      if (isSameBranch(*Curve, *Surface, Sol, aCandidate))
+      if (!isFalsePole(*Curve, *Surface, aCandidate))
       {
         Sol = aCandidate;
         U0  = Sol.Y();
@@ -522,7 +505,8 @@ static bool InitialPoint(const gp_Pnt&                         Point,
                      gp_Pnt2d(S->LastUParameter(), S->LastVParameter()),
                      FuncTol,
                      true);
-      if (aPrjPS.IsDone())
+      if (aPrjPS.IsDone()
+          && !isFalsePole(*C, *S, gp_Pnt(t, aPrjPS.Solution().X(), aPrjPS.Solution().Y())))
       {
         if (argmin == 0 || aExtPS.SquareDistance(i) < aExtPS.SquareDistance(argmin))
         {
@@ -780,7 +764,10 @@ void ProjLib_CompProjectedCurve::Init()
 
           if (aPrjPS.IsDone()
               && P1.Parameter() > std::max(FirstU, t - Step + Precision::PConfusion())
-              && P1.Parameter() <= t)
+              && P1.Parameter() <= t
+              && !isFalsePole(*myCurve,
+                              *mySurface,
+                              gp_Pnt(ParT, aPrjPS.Solution().X(), aPrjPS.Solution().Y())))
           {
             t         = ParT;
             U         = ParU;
@@ -947,7 +934,7 @@ void ProjLib_CompProjectedCurve::Init()
       if (isSolved)
       {
         aNext = gp_Pnt(t, aPrjPS.Solution().X(), aPrjPS.Solution().Y());
-        if (!isSameBranch(*myCurve, *mySurface, Triple, aNext))
+        if (isFalsePole(*myCurve, *mySurface, aNext))
         {
           // Shorter step gives better start point. If step is minimal, search nearest point.
           double aU = 0.0, aV = 0.0;
@@ -963,8 +950,7 @@ void ProjLib_CompProjectedCurve::Init()
                                      myMaxDist);
           if (isSolved)
           {
-            aNext    = gp_Pnt(t, aU, aV);
-            isSolved = isSameBranch(*myCurve, *mySurface, Triple, aNext);
+            aNext = gp_Pnt(t, aU, aV);
           }
         }
       }
