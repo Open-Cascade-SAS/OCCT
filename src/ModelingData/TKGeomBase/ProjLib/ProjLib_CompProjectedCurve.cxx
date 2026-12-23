@@ -207,16 +207,17 @@ bool projectionSecondDerivative(const Geom_Surface::ResD3& theSurface,
 // Checks if solution is at surface pole, but is not a real projection.
 bool isFalsePole(const Adaptor3d_Curve&   theCurve,
                  const Adaptor3d_Surface& theSurface,
-                 const gp_Pnt&            theTriple)
+                 const double             theT,
+                 const gp_Pnt2d&          theUV)
 {
   constexpr double          aTol     = Precision::Confusion();
-  const Geom_Surface::ResD2 aSurface = theSurface.EvalD2(theTriple.Y(), theTriple.Z());
+  const Geom_Surface::ResD2 aSurface = theSurface.EvalD2(theUV.X(), theUV.Y());
   if ((aSurface.D1U.Magnitude() > aTol || aSurface.D2U.Magnitude() > aTol)
       && (aSurface.D1V.Magnitude() > aTol || aSurface.D2V.Magnitude() > aTol))
   {
     return false;
   }
-  const gp_Vec anOffset(theCurve.EvalD0(theTriple.X()), aSurface.Point);
+  const gp_Vec anOffset(theCurve.EvalD0(theT), aSurface.Point);
   return std::abs(anOffset.Dot(aSurface.D2UV)) > aTol * aSurface.D2UV.Magnitude();
 }
 } // namespace
@@ -367,12 +368,11 @@ static bool ExactBound(gp_Pnt&                               Sol,
         continue;
       }
       POnS = aPrjPS.Solution();
-      const gp_Pnt aCandidate(POnS.X(), P.X(), POnS.Y());
-      if (isFalsePole(*Curve, *Surface, aCandidate))
+      if (isFalsePole(*Curve, *Surface, POnS.X(), gp_Pnt2d(P.X(), POnS.Y())))
       {
         continue;
       }
-      Sol    = aCandidate;
+      Sol    = gp_Pnt(POnS.X(), P.X(), POnS.Y());
       isDone = true;
       break;
     }
@@ -390,12 +390,11 @@ static bool ExactBound(gp_Pnt&                               Sol,
         continue;
       }
       POnS = aPrjPS.Solution();
-      const gp_Pnt aCandidate(POnS.X(), POnS.Y(), P.X());
-      if (isFalsePole(*Curve, *Surface, aCandidate))
+      if (isFalsePole(*Curve, *Surface, POnS.X(), gp_Pnt2d(POnS.Y(), P.X())))
       {
         continue;
       }
-      Sol    = aCandidate;
+      Sol    = gp_Pnt(POnS.X(), POnS.Y(), P.X());
       isDone = true;
       break;
     }
@@ -438,19 +437,17 @@ static void DichExactBound(gp_Pnt&                               Sol,
                    FuncTol,
                    true);
 
-    if (aPrjPS.IsDone())
+    if (aPrjPS.IsDone() && !isFalsePole(*Curve, *Surface, t, aPrjPS.Solution()))
     {
       POnS = aPrjPS.Solution();
-      const gp_Pnt aCandidate(t, POnS.X(), POnS.Y());
-      if (!isFalsePole(*Curve, *Surface, aCandidate))
-      {
-        Sol = aCandidate;
-        U0  = Sol.Y();
-        V0  = Sol.Z();
-        continue;
-      }
+      Sol  = gp_Pnt(t, POnS.X(), POnS.Y());
+      U0   = Sol.Y();
+      V0   = Sol.Z();
     }
-    aNotSol = t;
+    else
+    {
+      aNotSol = t;
+    }
   }
 }
 
@@ -505,8 +502,7 @@ static bool InitialPoint(const gp_Pnt&                         Point,
                      gp_Pnt2d(S->LastUParameter(), S->LastVParameter()),
                      FuncTol,
                      true);
-      if (aPrjPS.IsDone()
-          && !isFalsePole(*C, *S, gp_Pnt(t, aPrjPS.Solution().X(), aPrjPS.Solution().Y())))
+      if (aPrjPS.IsDone() && !isFalsePole(*C, *S, t, aPrjPS.Solution()))
       {
         if (argmin == 0 || aExtPS.SquareDistance(i) < aExtPS.SquareDistance(argmin))
         {
@@ -764,10 +760,7 @@ void ProjLib_CompProjectedCurve::Init()
 
           if (aPrjPS.IsDone()
               && P1.Parameter() > std::max(FirstU, t - Step + Precision::PConfusion())
-              && P1.Parameter() <= t
-              && !isFalsePole(*myCurve,
-                              *mySurface,
-                              gp_Pnt(ParT, aPrjPS.Solution().X(), aPrjPS.Solution().Y())))
+              && P1.Parameter() <= t)
           {
             t         = ParT;
             U         = ParU;
@@ -929,32 +922,7 @@ void ProjLib_CompProjectedCurve::Init()
       V0 = std::min(std::max(V0, aLowBorder.Y()), aUppBorder.Y());
 
       aPrjPS.Perform(t, U0, V0, aTol, aLowBorder, aUppBorder, FuncTol, true);
-      bool   isSolved = aPrjPS.IsDone();
-      gp_Pnt aNext;
-      if (isSolved)
-      {
-        aNext = gp_Pnt(t, aPrjPS.Solution().X(), aPrjPS.Solution().Y());
-        if (isFalsePole(*myCurve, *mySurface, aNext))
-        {
-          // Shorter step gives better start point. If step is minimal, search nearest point.
-          double aU = 0.0, aV = 0.0;
-          isSolved = Step <= GlobalMinStep
-                     && InitialPoint(myCurve->EvalD0(t),
-                                     t,
-                                     myCurve,
-                                     mySurface,
-                                     myTolU,
-                                     myTolV,
-                                     aU,
-                                     aV,
-                                     myMaxDist);
-          if (isSolved)
-          {
-            aNext = gp_Pnt(t, aU, aV);
-          }
-        }
-      }
-      if (!isSolved)
+      if (!aPrjPS.IsDone() || isFalsePole(*myCurve, *mySurface, t, aPrjPS.Solution()))
       {
         if (Step <= GlobalMinStep)
         {
@@ -1002,7 +970,7 @@ void ProjLib_CompProjectedCurve::Init()
       {
         prevTriple = Triple;
         prevStep   = Step;
-        Triple     = aNext;
+        Triple     = gp_Pnt(t, aPrjPS.Solution().X(), aPrjPS.Solution().Y());
 
         // Check for possible local traps.
         UpdateTripleByTrapCriteria(Triple);

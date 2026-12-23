@@ -153,7 +153,7 @@ public:
   bool Accept(const int& theSegmentIndex) override
   {
     // For a same-wire pair, only the increasing index order can enclose a loop.
-    if (myMaxLoopSize > 0.0 && theSegmentIndex <= mySelfSegmentIndex)
+    if (theSegmentIndex <= mySelfSegmentIndex)
     {
       return false;
     }
