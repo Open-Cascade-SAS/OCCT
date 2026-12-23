@@ -267,6 +267,12 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
   double parmin       = 0.0;
   while (isFaultyLine)
   {
+    if (myState != 2)
+    {
+      myState = 0;
+      myFace.Nullify();
+    }
+
     if (anIndFace == 0)
     {
       iFlag = SolidExplorer.Segment(P, L, Par);
@@ -366,6 +372,11 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
       }
     }
 
+    TopoDS_Face aNearestFace;
+    gp_Pnt      aNearestPnt;
+    bool        aHasNearestPoint    = false;
+    bool        aHasCoincidentPoint = false;
+
     for (SolidExplorer.InitShell(); SolidExplorer.MoreShell() && !isFaultyLine;
          SolidExplorer.NextShell())
     {
@@ -449,10 +460,19 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
               }
               for (int i = 1; i <= Intersector3d.NbPnt(); i++)
               {
-                if (std::abs(Intersector3d.WParameter(i))
-                    < std::abs(parmin) - Precision::PConfusion())
+                const double aW   = Intersector3d.WParameter(i);
+                const gp_Pnt aPnt = Intersector3d.Pnt(i);
+                const bool   aCoincident =
+                  aHasNearestPoint && !aNearestFace.IsSame(f)
+                  && std::abs(std::abs(aW) - std::abs(parmin)) <= Precision::Confusion()
+                  && aPnt.Distance(aNearestPnt) <= Precision::Confusion();
+                if (std::abs(aW) < std::abs(parmin) - Precision::PConfusion())
                 {
-                  parmin              = Intersector3d.WParameter(i);
+                  parmin              = aW;
+                  aHasNearestPoint    = true;
+                  aHasCoincidentPoint = aCoincident;
+                  aNearestFace        = f;
+                  aNearestPnt         = aPnt;
                   TopAbs_State aState = Intersector3d.State(i);
                   if (std::abs(parmin) <= Tol)
                   {
@@ -486,6 +506,10 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
                     break;
                   }
                 }
+                else if (aCoincident)
+                {
+                  aHasCoincidentPoint = true;
+                }
                 else
                 {
                   //-- No point has been found by the Intersector3d.
@@ -514,6 +538,10 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
       }
     } //-- Exploration of the shells
 
+    if (aHasCoincidentPoint)
+    {
+      isFaultyLine = true;
+    }
     if (NearFaultPar != RealLast()
         && std::abs(parmin) >= std::abs(NearFaultPar) - Precision::PConfusion())
     {
