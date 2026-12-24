@@ -1430,14 +1430,41 @@ gp_Pnt2d ShapeAnalysis_Surface::NextValueOfUV(const gp_Pnt2d& p2dPrev,
         double aUFirst, aULast, aVFirst, aVLast;
         Bounds(aUFirst, aULast, aVFirst, aVLast);
         const gp_Vec2d aMargin(SurfAdapt.UResolution(preci), SurfAdapt.VResolution(preci));
-        sol = p2dPrev;
-        if (projectOnNearSpans(*aBSpline,
-                               P3D,
-                               gp_Pnt2d(aUFirst, aVFirst).Translated(-aMargin),
-                               gp_Pnt2d(aULast, aVLast).Translated(aMargin),
-                               sol))
+        const gp_Pnt2d aLower  = gp_Pnt2d(aUFirst, aVFirst).Translated(-aMargin);
+        const gp_Pnt2d anUpper = gp_Pnt2d(aULast, aVLast).Translated(aMargin);
+        sol                    = p2dPrev;
+        if (projectOnNearSpans(*aBSpline, P3D, aLower, anUpper, sol))
         {
-          const double aGap = P3D.Distance(aBSpline->EvalD0(sol.X(), sol.Y()));
+          double aGap = P3D.Distance(aBSpline->EvalD0(sol.X(), sol.Y()));
+          for (const int aCoord : {1, 2})
+          {
+            if (aGap <= preci
+                || (sol.Coord(aCoord) > aLower.Coord(aCoord)
+                    && sol.Coord(aCoord) < anUpper.Coord(aCoord)))
+            {
+              continue;
+            }
+            const occ::handle<Geom_Curve> anIso = aCoord == 1 ? VIso(sol.Y()) : UIso(sol.X());
+            if (anIso.IsNull())
+            {
+              continue;
+            }
+            gp_Pnt       aProjected;
+            double       aParameter = 0.0;
+            const double aDistance  = ShapeAnalysis_Curve().Project(anIso,
+                                                                   P3D,
+                                                                   preci,
+                                                                   aProjected,
+                                                                   aParameter,
+                                                                   anIso->FirstParameter(),
+                                                                   anIso->LastParameter(),
+                                                                   false);
+            if (aDistance < aGap)
+            {
+              aGap = aDistance;
+              sol.SetCoord(aCoord, aParameter);
+            }
+          }
           if (aGap - maxpreci <= Precision::Confusion())
           {
             myGap = aGap;
