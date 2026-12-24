@@ -25,7 +25,6 @@
 
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
-#include <BRepLib.hxx>
 #include <BRepLib_MakeEdge2d.hxx>
 #include <ElCLib.hxx>
 #include <ElSLib.hxx>
@@ -52,25 +51,34 @@
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Vertex.hxx>
 
+//=================================================================================================
+
+// Shared XOY plane: surfaces of edges are matched by handle.
+static const occ::handle<Geom_Plane>& XOYPlane()
+{
+  static const occ::handle<Geom_Plane> THE_XOY_PLANE = new Geom_Plane(gp::XOY());
+  return THE_XOY_PLANE;
+}
+
 //=======================================================================
 // function : Point
-// purpose  : make a 3d point on the current plane
+// purpose  : make a 3d point on the XOY plane
 //=======================================================================
 static gp_Pnt Point(const gp_Pnt2d& P)
 {
-  return BRepLib::Plane()->Value(P.X(), P.Y());
+  return XOYPlane()->Value(P.X(), P.Y());
 }
 
 //=======================================================================
 // function : Project
-// purpose  : project a vertex on the current plane
+// purpose  : project a vertex on the XOY plane
 //=======================================================================
 
 static gp_Pnt2d Project(const TopoDS_Vertex& Ve)
 {
   gp_Pnt P = BRep_Tool::Pnt(Ve);
   double U, V;
-  ElSLib::Parameters(BRepLib::Plane()->Pln(), P, U, V);
+  ElSLib::Parameters(XOYPlane()->Pln(), P, U, V);
   return gp_Pnt2d(U, V);
 }
 
@@ -627,7 +635,7 @@ void BRepLib_MakeEdge2d::Init(const occ::handle<Geom2d_Curve>& CC,
 
   TopoDS_Edge& E = TopoDS::Edge(myShape);
   B.MakeEdge(E);
-  B.UpdateEdge(E, C, BRepLib::Plane(), TopLoc_Location(), preci);
+  B.UpdateEdge(E, C, XOYPlane(), TopLoc_Location(), preci);
   if (!V1.IsNull())
   {
     B.Add(E, V1);

@@ -1965,3 +1965,73 @@ Outlines with the FreeType overlap flag produce separate faces without a Boolean
 `Font_FTFont::GlyphImage()` returns tightly packed, top-down alpha coverage for bitmap glyphs.
 For custom conversion, pass a `Font_GlyphOutline` through `BRepFont_Regularizer`, then use
 `BRepFont_Builder`.
+
+@subsection upgrade_810_breplib_globals Global precision and plane removed from BRepLib
+
+Removed: `BRepLib::Precision()`, `BRepLib::Plane()` with their setters, class `BRepBuilderAPI`
+(header `BRepBuilderAPI.hxx`) and Draw command `precision`. Other `BRepBuilderAPI_*` classes
+remain.
+
+| Removed | Replacement |
+| --- | --- |
+| `BRepLib::Precision()`, `BRepBuilderAPI::Precision()`, setters | `Precision::Confusion()` |
+| `BRepLib::Plane()`, `BRepBuilderAPI::Plane()`, setters | none; `BRepLib_MakeEdge2d` builds all edges on one XOY plane |
+
+`BRepLib_MakeVertex` and `BRepLib_MakeEdge` use `Precision::Confusion()` as tolerance.
+Raise it after construction with `BRep_Builder::UpdateVertex()` or `UpdateEdge()`.
+`BRepLib_MakeEdge` also compares its end points with `Precision::Confusion()` to detect a
+closed edge.
+
+@subsection upgrade_810_xcaf_naming XCAF auto naming and name display per object
+
+Auto naming is a setting of each tool instead of process-wide state.
+
+- `SetAutoNaming()` and `AutoNaming()` of `XCAFDoc_ShapeTool` and `XCAFDoc_ColorTool` are
+  non-static. Default is `true`. The value is transient: `Paste()` does not copy it and
+  `Open()` does not restore it.
+- Calls through an object, such as `aShapeTool->SetAutoNaming(false)`, still compile but now
+  affect only that tool. Set the mode on the tool of each document.
+- `XCAFDoc_ShapeTool::AutoNamingScope` sets the value for a block and restores it on exit,
+  also after an exception.
+- `XCAFPrs::SetViewNameMode()` and `GetViewNameMode()` are removed. Use
+  `XCAFPrs_AISObject::SetToDisplayNames()` and `ToDisplayNames()` (default `false`) and
+  recompute the presentation. `XCAFPrs_Driver::Update()` copies the value to the new object.
+- Draw: `XSetViewNameMode` affects objects displayed afterwards. `XAutoNaming` affects the
+  given document.
+
+Before:
+@code
+XCAFDoc_ShapeTool::SetAutoNaming(false);
+aShapeTool->AddShape(aShape);
+XCAFDoc_ShapeTool::SetAutoNaming(true);
+@endcode
+
+After:
+@code
+{
+  const XCAFDoc_ShapeTool::AutoNamingScope aNoNames(aShapeTool, false);
+  aShapeTool->AddShape(aShape);
+}
+@endcode
+
+@subsection upgrade_810_parallel_defaults Parallel mode defaults
+
+- `BOPAlgo_Options::SetParallelMode()`, `BRepMesh_IncrementalMesh::SetParallelDefault()` and
+  `OSD_Parallel::SetUseOcctThreads()` are for application initialization. Existing algorithms
+  and running loops keep their setting.
+- Use `SetRunParallel()` to set the mode of one Boolean algorithm.
+
+@subsection upgrade_810_debug_statics Debug statics and static result lists removed
+
+- `Resource_Manager`: environment variable `ResourceDebug` and its trace output are removed.
+- `BRepFeat_RibSlot::Modified()` and `Generated()` return a list owned by the object. It stays
+  valid until the next `Modified()` or `Generated()` call on the same object. Copy it to keep
+  it longer.
+
+@subsection upgrade_810_color_tolerance Color comparison
+
+- `Quantity_Color::Epsilon()` and `SetEpsilon()` are removed. Use `Quantity_Color::DefaultTolerance()`
+  (constexpr, 1e-4) or pass a tolerance to `IsEqual()` and `IsDifferent()` of `Quantity_Color`
+  and `Quantity_ColorRGBA`.
+- `operator==` and `operator!=` of both classes compare components exactly and match
+  `std::hash`. Use `IsEqual()` for tolerant comparison.

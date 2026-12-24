@@ -59,8 +59,6 @@
 
 IMPLEMENT_DERIVED_ATTRIBUTE_WITH_TYPE(XCAFDoc_ShapeTool, TDataStd_GenericEmpty, "xcaf", "ShapeTool")
 
-static bool theAutoNaming = true;
-
 // attribute methods //////////////////////////////////////////////////
 
 //=================================================================================================
@@ -450,7 +448,7 @@ void XCAFDoc_ShapeTool::SetShape(const TDF_Label& L, const TopoDS_Shape& S)
 
 void XCAFDoc_ShapeTool::MakeReference(const TDF_Label&       L,
                                       const TDF_Label&       refL,
-                                      const TopLoc_Location& loc)
+                                      const TopLoc_Location& loc) const
 {
   // store location
   XCAFDoc_Location::Set(L, loc);
@@ -462,7 +460,7 @@ void XCAFDoc_ShapeTool::MakeReference(const TDF_Label&       L,
   refNode->Remove(); // abv: fix against bug in TreeNode::Append()
   mainNode->Append(refNode);
 
-  if (theAutoNaming)
+  if (AutoNaming())
   {
     SetLabelNameByLink(L);
   }
@@ -538,7 +536,7 @@ TDF_Label XCAFDoc_ShapeTool::addShape(const TopoDS_Shape& S, const bool makeAsse
   //  }
   A->SetShape(S);
 
-  if (theAutoNaming)
+  if (AutoNaming())
   {
     SetLabelNameByShape(ShapeLabel);
   }
@@ -549,7 +547,7 @@ TDF_Label XCAFDoc_ShapeTool::addShape(const TopoDS_Shape& S, const bool makeAsse
     // mark assembly by assigning UAttribute
     occ::handle<TDataStd_UAttribute> Uattr;
     Uattr = TDataStd_UAttribute::Set(ShapeLabel, XCAFDoc::AssemblyGUID());
-    if (theAutoNaming)
+    if (AutoNaming())
     {
       TDataStd_Name::Set(ShapeLabel, TCollection_ExtendedString("ASSEMBLY"));
     }
@@ -693,20 +691,6 @@ bool XCAFDoc_ShapeTool::RemoveShape(const TDF_Label& L, const bool removeComplet
 void XCAFDoc_ShapeTool::Init()
 {
   hasSimpleShapes = false;
-}
-
-//=================================================================================================
-
-void XCAFDoc_ShapeTool::SetAutoNaming(const bool V)
-{
-  theAutoNaming = V;
-}
-
-//=================================================================================================
-
-bool XCAFDoc_ShapeTool::AutoNaming()
-{
-  return theAutoNaming;
 }
 
 //=================================================================================================
@@ -1551,7 +1535,7 @@ bool XCAFDoc_ShapeTool::SetSHUO(const NCollection_Sequence<TDF_Label>& labels,
 
   TDF_TagSource aTag;
   TDF_Label     UpperSubL = TDF_TagSource::NewChild(labels(1));
-  if (theAutoNaming)
+  if (AutoNaming())
   {
     TCollection_ExtendedString Entry("SHUO");
     TDataStd_Name::Set(UpperSubL, TCollection_ExtendedString(Entry));
@@ -1564,7 +1548,7 @@ bool XCAFDoc_ShapeTool::SetSHUO(const NCollection_Sequence<TDF_Label>& labels,
   for (i = 2; i <= labels.Length(); i++)
   {
     TDF_Label NextSubL = TDF_TagSource::NewChild(labels(i));
-    if (theAutoNaming)
+    if (AutoNaming())
     {
       TCollection_ExtendedString EntrySub("SHUO-");
       EntrySub += i;

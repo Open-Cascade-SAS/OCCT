@@ -238,22 +238,36 @@ public:
   //! set hasComponents into false
   Standard_EXPORT void Init();
 
-  //! Sets auto-naming mode to <V>. If True then for added
-  //! shapes, links, assemblies and SHUO's, the TDataStd_Name attribute
-  //! is automatically added. For shapes it contains a shape type
-  //! (e.g. "SOLID", "SHELL", etc); for links it has a form
-  //! "=>[0:1:1:2]" (where a tag is a label containing a shape
-  //! without a location); for assemblies it is "ASSEMBLY", and
-  //! "SHUO" for SHUO's.
-  //! This setting is global; it cannot be made a member function
-  //! as it is used by static methods as well.
-  //! By default, auto-naming is enabled.
-  //! See also AutoNaming().
-  Standard_EXPORT static void SetAutoNaming(const bool V);
+  //! Sets the auto-naming mode: if TRUE, a TDataStd_Name is added to new shapes, links,
+  //! assemblies and SHUO's.
+  //! @param[in] theToAutoName new mode
+  void SetAutoNaming(const bool theToAutoName) { myAutoNaming = theToAutoName; }
 
-  //! Returns current auto-naming mode. See SetAutoNaming() for
-  //! description.
-  Standard_EXPORT static bool AutoNaming();
+  //! Returns the auto-naming mode of this tool; TRUE by default.
+  bool AutoNaming() const { return myAutoNaming; }
+
+  //! Sets the auto-naming mode of a shape tool and restores the previous mode on destruction.
+  class AutoNamingScope
+  {
+  public:
+    //! @param[in] theTool       shape tool; must not be null
+    //! @param[in] theToAutoName mode used inside the scope
+    AutoNamingScope(const occ::handle<XCAFDoc_ShapeTool>& theTool, const bool theToAutoName)
+        : myTool(theTool),
+          myPrevMode(theTool->myAutoNaming)
+    {
+      myTool->myAutoNaming = theToAutoName;
+    }
+
+    ~AutoNamingScope() { myTool->myAutoNaming = myPrevMode; }
+
+    AutoNamingScope(const AutoNamingScope&)            = delete;
+    AutoNamingScope& operator=(const AutoNamingScope&) = delete;
+
+  private:
+    occ::handle<XCAFDoc_ShapeTool> myTool;     //!< tool whose mode is changed; kept alive
+    bool                           myPrevMode; //!< mode of the tool before the scope
+  };
 
   //! recursive
   Standard_EXPORT void ComputeShapes(const TDF_Label& L);
@@ -500,9 +514,9 @@ private:
 
   //! Makes a shape on label L to be a reference to shape refL
   //! with location loc
-  Standard_EXPORT static void MakeReference(const TDF_Label&       L,
-                                            const TDF_Label&       refL,
-                                            const TopLoc_Location& loc);
+  Standard_EXPORT void MakeReference(const TDF_Label&       L,
+                                     const TDF_Label&       refL,
+                                     const TopLoc_Location& loc) const;
 
   //! Auxiliary method for Expand
   //! Add declared under expanded theMainShapeL subshapes to new part label thePart
@@ -517,6 +531,7 @@ private:
   NCollection_DataMap<TopoDS_Shape, TDF_Label, TopTools_ShapeMapHasher> mySubShapes;
   NCollection_DataMap<TopoDS_Shape, TDF_Label, TopTools_ShapeMapHasher> mySimpleShapes;
   bool                                                                  hasSimpleShapes;
+  bool myAutoNaming = true; //!< auto-naming mode
 };
 
 #endif // _XCAFDoc_ShapeTool_HeaderFile

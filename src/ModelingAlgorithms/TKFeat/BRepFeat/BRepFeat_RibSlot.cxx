@@ -78,6 +78,42 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <NCollection_Map.hxx>
 
+namespace
+{
+using ShapeListMap =
+  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>;
+
+//=================================================================================================
+
+const NCollection_List<TopoDS_Shape>& emptyShapeList()
+{
+  static const NCollection_List<TopoDS_Shape> THE_EMPTY_LIST;
+  return THE_EMPTY_LIST;
+}
+
+//=================================================================================================
+
+// Appends the shapes mapped from theKey, except theExcluded, to theResult.
+void appendDescendants(const ShapeListMap&             theMap,
+                       const TopoDS_Shape&             theKey,
+                       const TopoDS_Shape&             theExcluded,
+                       NCollection_List<TopoDS_Shape>& theResult)
+{
+  const NCollection_List<TopoDS_Shape>* aDescendants = theMap.Seek(theKey);
+  if (aDescendants == nullptr)
+  {
+    return;
+  }
+  for (NCollection_List<TopoDS_Shape>::Iterator anIt(*aDescendants); anIt.More(); anIt.Next())
+  {
+    if (!anIt.Value().IsSame(theExcluded))
+    {
+      theResult.Append(anIt.Value());
+    }
+  }
+}
+} // namespace
+
 //=======================================================================
 // function : LFPerform
 // purpose  : topological reconstruction of ribs
@@ -263,81 +299,33 @@ bool BRepFeat_RibSlot::IsDeleted(const TopoDS_Shape& F)
 
 const NCollection_List<TopoDS_Shape>& BRepFeat_RibSlot::Modified(const TopoDS_Shape& F)
 {
-  if (myMap.IsBound(F))
-  {
-    static NCollection_List<TopoDS_Shape> list;
-    list.Clear();
-    NCollection_List<TopoDS_Shape>::Iterator ite(myMap(F));
-    for (; ite.More(); ite.Next())
-    {
-      const TopoDS_Shape& sh = ite.Value();
-      if (!sh.IsSame(F))
-      {
-        list.Append(sh);
-      }
-    }
-    return list;
-  }
-  return myGenerated; // empty list
+  myGenerated.Clear();
+  appendDescendants(myMap, F, F, myGenerated);
+  return myGenerated;
 }
 
 //=================================================================================================
 
 const NCollection_List<TopoDS_Shape>& BRepFeat_RibSlot::Generated(const TopoDS_Shape& S)
 {
-  if (S.ShapeType() != TopAbs_FACE)
+  myGenerated.Clear();
+  if (S.ShapeType() == TopAbs_FACE)
   {
-    myGenerated.Clear();
-    if (myLFMap.IsEmpty() || !myLFMap.IsBound(S))
+    return myGenerated;
+  }
+  // Without a face filter the shape itself is the source of descendants.
+  if (const NCollection_List<TopoDS_Shape>* aFaces = myLFMap.Seek(S))
+  {
+    for (NCollection_List<TopoDS_Shape>::Iterator aFaceIt(*aFaces); aFaceIt.More(); aFaceIt.Next())
     {
-      if (myMap.IsBound(S))
-      { // check if filter on face or not
-        static NCollection_List<TopoDS_Shape> list;
-        list.Clear();
-        NCollection_List<TopoDS_Shape>::Iterator ite(myMap(S));
-        for (; ite.More(); ite.Next())
-        {
-          const TopoDS_Shape& sh = ite.Value();
-          if (!sh.IsSame(S))
-          {
-            list.Append(sh);
-          }
-        }
-        return list;
-      }
-      else
-      {
-        return myGenerated;
-      }
-    }
-    else
-    {
-      myGenerated.Clear();
-      NCollection_List<TopoDS_Shape>::Iterator it(myLFMap(S));
-      static NCollection_List<TopoDS_Shape>    list;
-      list.Clear();
-      for (; it.More(); it.Next())
-      {
-        if (myMap.IsBound(it.Value()))
-        {
-          NCollection_List<TopoDS_Shape>::Iterator it1(myMap(it.Value()));
-          for (; it1.More(); it1.Next())
-          {
-            const TopoDS_Shape& sh = it1.Value();
-            if (!sh.IsSame(S))
-            {
-              list.Append(sh);
-            }
-          }
-        }
-      }
-      return list;
+      appendDescendants(myMap, aFaceIt.Value(), S, myGenerated);
     }
   }
   else
   {
-    return myGenerated;
+    appendDescendants(myMap, S, S, myGenerated);
   }
+  return myGenerated;
 }
 
 //=================================================================================================
@@ -377,7 +365,7 @@ const NCollection_List<TopoDS_Shape>& BRepFeat_RibSlot::FirstShape() const
   {
     return myMap(myFShape);
   }
-  return myGenerated; // empty list
+  return emptyShapeList();
 }
 
 //=================================================================================================
@@ -388,7 +376,7 @@ const NCollection_List<TopoDS_Shape>& BRepFeat_RibSlot::LastShape() const
   {
     return myMap(myLShape);
   }
-  return myGenerated; // empty list
+  return emptyShapeList();
 }
 
 //=================================================================================================

@@ -24,6 +24,8 @@
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepMesh_DiscretAlgoFactory.hxx>
+#include <BRepMesh_DiscretRoot.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepLib.hxx>
 #include <BRepTools.hxx>
@@ -730,6 +732,41 @@ TEST(BRepMesh_IncrementalMeshTest, CrossingWireUsesSurfaceParameterResolution)
     TopLoc_Location aLocation;
     EXPECT_TRUE(BRep_Tool::Triangulation(aFace, aLocation).IsNull());
   }
+}
+
+//=================================================================================================
+
+TEST(BRepMesh_IncrementalMeshTest, Factory_UsesParallelDefault)
+{
+  const bool aDefault = BRepMesh_IncrementalMesh::IsParallelDefault();
+
+  const occ::handle<BRepMesh_DiscretAlgoFactory> aFactory =
+    BRepMesh_DiscretAlgoFactory::FindFactory("FastDiscret");
+  ASSERT_FALSE(aFactory.IsNull());
+
+  const TopoDS_Shape                          aBox = BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape();
+  const occ::handle<BRepMesh_IncrementalMesh> aMesh =
+    occ::down_cast<BRepMesh_IncrementalMesh>(aFactory->CreateAlgorithm(aBox, 0.1, 0.5));
+  ASSERT_FALSE(aMesh.IsNull());
+  EXPECT_EQ(aMesh->Parameters().InParallel, aDefault);
+}
+
+//=================================================================================================
+
+TEST(BRepMesh_IncrementalMeshTest, Discret_UsesParallelDefault)
+{
+  const bool aDefault = BRepMesh_IncrementalMesh::IsParallelDefault();
+
+  const TopoDS_Shape    aBox = BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape();
+  BRepMesh_DiscretRoot* aRaw = nullptr;
+  EXPECT_EQ(BRepMesh_IncrementalMesh::Discret(aBox, 0.1, 0.5, aRaw), 0);
+  ASSERT_NE(aRaw, nullptr);
+  const occ::handle<BRepMesh_DiscretRoot> aRoot(aRaw);
+
+  const occ::handle<BRepMesh_IncrementalMesh> aMesh =
+    occ::down_cast<BRepMesh_IncrementalMesh>(aRoot);
+  ASSERT_FALSE(aMesh.IsNull());
+  EXPECT_EQ(aMesh->Parameters().InParallel, aDefault);
 }
 
 //==================================================================================================

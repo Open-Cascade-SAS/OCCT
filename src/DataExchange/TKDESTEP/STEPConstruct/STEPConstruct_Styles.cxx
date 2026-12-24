@@ -784,35 +784,35 @@ occ::handle<StepVisual_Colour> STEPConstruct_Styles::EncodeColor(const Quantity_
 {
   // detect if color corresponds to one of pre-defined colors
   const char* cName = nullptr;
-  if (C == Quantity_Color(Quantity_NOC_GREEN))
+  if (C.IsEqual(Quantity_Color(Quantity_NOC_GREEN)))
   {
     cName = "green";
   }
-  else if (C == Quantity_Color(Quantity_NOC_RED))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_RED)))
   {
     cName = "red";
   }
-  else if (C == Quantity_Color(Quantity_NOC_BLUE1))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_BLUE1)))
   {
     cName = "blue";
   }
-  else if (C == Quantity_Color(Quantity_NOC_YELLOW))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_YELLOW)))
   {
     cName = "yellow";
   }
-  else if (C == Quantity_Color(Quantity_NOC_MAGENTA1))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_MAGENTA1)))
   {
     cName = "magenta";
   }
-  else if (C == Quantity_Color(Quantity_NOC_CYAN1))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_CYAN1)))
   {
     cName = "cyan";
   }
-  else if (C == Quantity_Color(Quantity_NOC_BLACK))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_BLACK)))
   {
     cName = "black";
   }
-  else if (C == Quantity_Color(Quantity_NOC_WHITE))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_WHITE)))
   {
     cName = "white";
   }
@@ -846,35 +846,35 @@ occ::handle<StepVisual_Colour> STEPConstruct_Styles::EncodeColor(
 {
   // detect if color corresponds to one of pre-defined colors
   const char* cName = nullptr;
-  if (C == Quantity_Color(Quantity_NOC_GREEN))
+  if (C.IsEqual(Quantity_Color(Quantity_NOC_GREEN)))
   {
     cName = "green";
   }
-  else if (C == Quantity_Color(Quantity_NOC_RED))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_RED)))
   {
     cName = "red";
   }
-  else if (C == Quantity_Color(Quantity_NOC_BLUE1))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_BLUE1)))
   {
     cName = "blue";
   }
-  else if (C == Quantity_Color(Quantity_NOC_YELLOW))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_YELLOW)))
   {
     cName = "yellow";
   }
-  else if (C == Quantity_Color(Quantity_NOC_MAGENTA1))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_MAGENTA1)))
   {
     cName = "magenta";
   }
-  else if (C == Quantity_Color(Quantity_NOC_CYAN1))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_CYAN1)))
   {
     cName = "cyan";
   }
-  else if (C == Quantity_Color(Quantity_NOC_BLACK))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_BLACK)))
   {
     cName = "black";
   }
-  else if (C == Quantity_Color(Quantity_NOC_WHITE))
+  else if (C.IsEqual(Quantity_Color(Quantity_NOC_WHITE)))
   {
     cName = "white";
   }

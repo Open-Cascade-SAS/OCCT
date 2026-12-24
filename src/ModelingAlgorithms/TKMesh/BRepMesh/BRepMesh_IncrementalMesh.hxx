@@ -119,12 +119,11 @@ public: //! @name plugin API
                                      const double           theAngDeflection,
                                      BRepMesh_DiscretRoot*& theAlgo);
 
-  //! Returns multi-threading usage flag set by default in
-  //! Discret() static method (thus applied only to Mesh Factories).
+  //! Returns the default multi-threading flag of Discret() and the mesh factory.
   Standard_EXPORT static bool IsParallelDefault();
 
-  //! Setup multi-threading usage flag set by default in
-  //! Discret() static method (thus applied only to Mesh Factories).
+  //! Sets the default multi-threading flag of Discret() and the mesh factory.
+  //! Call during application initialization; already created algorithms keep their flag.
   Standard_EXPORT static void SetParallelDefault(const bool isInParallel);
 
   DEFINE_STANDARD_RTTIEXT(BRepMesh_IncrementalMesh, BRepMesh_DiscretRoot)

@@ -5,4 +5,5 @@ set(OCCT_TKXCAF_GTests_FILES
   XCAFDoc_GDT_Test.cxx
   XCAFDoc_NotesTool_Test.cxx
   XCAFDoc_Test.cxx
+  XCAFPrs_AISObject_Test.cxx
 )

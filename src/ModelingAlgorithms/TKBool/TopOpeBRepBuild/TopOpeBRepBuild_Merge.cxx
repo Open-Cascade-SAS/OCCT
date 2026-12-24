@@ -62,11 +62,6 @@ const NCollection_List<TopoDS_Shape>& EmptyShapeList()
 }
 } // namespace
 
-// #include <DBRep.hxx>
-//------------
-// static int ifvNbFace = 0;
-// static char *name = "                 ";
-//-------------
 static void CorrectEdgeOrientation(TopoDS_Shape& aWire)
 {
 
