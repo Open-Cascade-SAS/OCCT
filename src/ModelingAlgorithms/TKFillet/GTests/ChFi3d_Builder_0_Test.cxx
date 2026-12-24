@@ -460,7 +460,7 @@ TEST(ChFi3d_Builder_0Test, ComputeCurves_ArcThroughWalkingStart_ReturnsWholeArc)
   const occ::handle<Geom_BezierSurface> aBump = new Geom_BezierSurface(aPoles);
 
   // Height of bump is 0.025 * (1 - x^2) * (1 - y^2).
-  constexpr double aLevel = 0.98;
+  static constexpr double aLevel = 0.98;
   checkArcsOfLoop(
     aBump,
     gp_Pnt(0.0, 0.0, 0.025 * aLevel),
