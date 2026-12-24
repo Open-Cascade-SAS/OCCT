@@ -603,6 +603,10 @@ bool surfaceBreaks(const GeomAdaptor_Curve&            theCurve,
         {
           const double aFirst = theParameters.At(anIndex);
           const double aLast  = theParameters.At(anIndex + 1);
+          const double aGap =
+            std::max(theCurve.EvalD0(aFirst).Distance(aSurface.EvalD0(aP1.X(), aP1.Y())),
+                     theCurve.EvalD0(aLast).Distance(aSurface.EvalD0(aP2.X(), aP2.Y())));
+          const double aMaxGap = std::max(thePrecision, 2.0 * aGap);
           // Locate the crossing on the sampled projection branch. The tangent at
           // a C0 join can differ on its two sides and can vanish at a surface pole.
           const auto projectedUV = [&](double theParameter) {
@@ -613,10 +617,10 @@ bool surfaceBreaks(const GeomAdaptor_Curve&            theCurve,
             const double   aFraction = (theParameter - aFirst) / (aLast - aFirst);
             const gp_Pnt2d aGuess((1.0 - aFraction) * aP1.X() + aFraction * aP2.X(),
                                   (1.0 - aFraction) * aP1.Y() + aFraction * aP2.Y());
-            gp_Pnt2d       aUV =
-              theAnalysis.NextValueOfUV(aGuess,
-                                        theCurve.EvalD0(theParameter),
-                                        std::min(thePrecision, Precision::Confusion()));
+            gp_Pnt2d       aUV = theAnalysis.NextValueOfUV(aGuess,
+                                                     theCurve.EvalD0(theParameter),
+                                                     std::min(thePrecision, Precision::Confusion()),
+                                                     aMaxGap);
             adjustSecondToFirstPoint(aGuess, aUV, theAnalysis.Surface());
             return aUV;
           };
