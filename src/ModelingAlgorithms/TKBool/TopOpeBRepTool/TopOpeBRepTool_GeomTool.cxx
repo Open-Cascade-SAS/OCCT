@@ -44,47 +44,6 @@ TopOpeBRepTool_GeomTool::TopOpeBRepTool_GeomTool(const TopOpeBRepTool_OutCurveTy
 
 //=================================================================================================
 
-void TopOpeBRepTool_GeomTool::Define(const TopOpeBRepTool_OutCurveType TypeC3D,
-                                     const bool                        CompC3D,
-                                     const bool                        CompPC1,
-                                     const bool                        CompPC2)
-{
-  myTypeC3D = TypeC3D;
-  myCompC3D = CompC3D;
-  myCompPC1 = CompPC1;
-  myCompPC2 = CompPC2;
-}
-
-//=================================================================================================
-
-void TopOpeBRepTool_GeomTool::Define(const TopOpeBRepTool_OutCurveType TypeC3D)
-{
-  myTypeC3D = TypeC3D;
-}
-
-//=================================================================================================
-
-void TopOpeBRepTool_GeomTool::DefineCurves(const bool CompC3D)
-{
-  myCompC3D = CompC3D;
-}
-
-//=================================================================================================
-
-void TopOpeBRepTool_GeomTool::DefinePCurves1(const bool CompPC1)
-{
-  myCompPC1 = CompPC1;
-}
-
-//=================================================================================================
-
-void TopOpeBRepTool_GeomTool::DefinePCurves2(const bool CompPC2)
-{
-  myCompPC2 = CompPC2;
-}
-
-//=================================================================================================
-
 void TopOpeBRepTool_GeomTool::Define(const TopOpeBRepTool_GeomTool& GT)
 {
   *this = GT;
@@ -100,24 +59,9 @@ void TopOpeBRepTool_GeomTool::GetTolerances(double& tol3d, double& tol2d) const
 
 //=================================================================================================
 
-void TopOpeBRepTool_GeomTool::SetTolerances(const double tol3d, const double tol2d)
-{
-  myTol3d = tol3d;
-  myTol2d = tol2d;
-}
-
-//=================================================================================================
-
 int TopOpeBRepTool_GeomTool::NbPntMax() const
 {
   return myNbPntMax;
-}
-
-//=================================================================================================
-
-void TopOpeBRepTool_GeomTool::SetNbPntMax(const int NbPntMax)
-{
-  myNbPntMax = NbPntMax;
 }
 
 //=================================================================================================

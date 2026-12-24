@@ -14,36 +14,23 @@
 #ifndef _MathPoly_Utils_HeaderFile
 #define _MathPoly_Utils_HeaderFile
 
+#include <MathUtils_Core.hxx>
+#include <MathPoly_LowDegree.hxx>
 #include <MathPoly_Types.hxx>
 
 #include <algorithm>
 #include <array>
-#include <cfloat>
 #include <cmath>
-#include <complex>
-#include <cstdint>
 #include <optional>
+#include <utility>
 
 namespace MathPoly
 {
 namespace Utils
 {
 
-//! Residual threshold used to recognize distinct real roots at critical points.
-inline constexpr long double THE_DISTINCT_ROOT_RESIDUAL_TOLERANCE = 64.0L * LDBL_EPSILON;
-
-//! Fixed bisection count providing full long-double refinement for degree <= 4.
-inline constexpr uint32_t THE_DISTINCT_ROOT_BISECTION_ITERATIONS = 200;
-
-//! Residual threshold used to identify repeated roots from successive derivatives.
-inline constexpr long double THE_ROOT_MULTIPLICITY_TOLERANCE = 32768.0L * LDBL_EPSILON;
-
-using LongCoefficients = std::array<long double, THE_MAX_POLY_DEGREE + 1>;
-
-inline bool IsFinite(const std::complex<double>& theValue)
-{
-  return std::isfinite(theValue.real()) && std::isfinite(theValue.imag());
-}
+//! Discriminant of a quadratic, relative to b^2 + |4*a*c|, up to which two roots are one.
+inline constexpr double THE_DOUBLE_ROOT_DISCRIMINANT_TOLERANCE = 3.0 * MathUtils::THE_EPSILON;
 
 inline std::optional<double> ToDouble(long double theValue)
 {
@@ -55,14 +42,15 @@ inline std::optional<double> ToDouble(long double theValue)
   return std::isfinite(aValue) ? std::optional<double>(aValue) : std::nullopt;
 }
 
-inline bool Validate(const double* theCoefficients, int theDegree, double theTolerance = 1.0)
+//! Returns true if coefficients up to that of theDegree exist and are finite.
+template <typename CoefficientArray>
+bool AreFinite(const CoefficientArray& theCoefficients, const size_t theDegree)
 {
-  if (theCoefficients == nullptr || theDegree < 0 || theDegree > THE_MAX_POLY_DEGREE
-      || !std::isfinite(theTolerance) || theTolerance <= 0.0)
+  if (theDegree >= theCoefficients.size())
   {
     return false;
   }
-  for (int anIndex = 0; anIndex <= theDegree; ++anIndex)
+  for (size_t anIndex = 0; anIndex <= theDegree; ++anIndex)
   {
     if (!std::isfinite(theCoefficients[anIndex]))
     {
@@ -72,214 +60,45 @@ inline bool Validate(const double* theCoefficients, int theDegree, double theTol
   return true;
 }
 
-//! Scales x = 2^theVariableExponent*y and normalizes coefficients by a common power of two.
-inline bool ScalePolynomial(const double*     theCoefficients,
-                            int               theDegree,
-                            LongCoefficients& theScaled,
-                            int&              theVariableExponent)
+//! True if quartic term is within rounding at every root of remaining polynomial. Constant term is
+//! first.
+inline bool IsNegligibleQuarticLeading(
+  const std::array<double, LowDegree::THE_MAX_DEGREE + 1>& theCoefficients)
 {
-  if (theCoefficients[theDegree] == 0.0)
+  size_t aDegree = 3;
+  while (aDegree > 0 && theCoefficients[aDegree] == 0.0)
+  {
+    --aDegree;
+  }
+  const auto isNegligible = [&](const double theRootScale) {
+    return std::abs(theCoefficients[4]) * std::pow(theRootScale, 4 - aDegree)
+           <= 4.0 * MathUtils::THE_EPSILON * std::abs(theCoefficients[aDegree]);
+  };
+  // Ratio of two highest remaining terms is a lower limit of root scale. It is tested first,
+  // because most quartic terms are not negligible already there.
+  double aRootScale =
+    aDegree > 0 ? std::abs(theCoefficients[aDegree - 1] / theCoefficients[aDegree]) : 0.0;
+  if (aRootScale > 0.0 && !isNegligible(aRootScale))
   {
     return false;
   }
-
-  const int   aLeadingExponent = std::ilogb(std::abs(theCoefficients[theDegree]));
-  long double aScaleExponent   = -1000.0L;
-  for (int anIndex = 0; anIndex < theDegree; ++anIndex)
+  for (size_t anIndex = 0; anIndex + 1 < aDegree; ++anIndex)
   {
-    if (theCoefficients[anIndex] == 0.0)
-    {
-      continue;
-    }
-    const int anExponent = std::ilogb(std::abs(theCoefficients[anIndex]));
-    aScaleExponent       = std::max(aScaleExponent,
-                              static_cast<long double>(anExponent - aLeadingExponent)
-                                / static_cast<long double>(theDegree - anIndex));
+    const double aRatio = std::abs(theCoefficients[anIndex] / theCoefficients[aDegree]);
+    aRootScale          = std::max(aRootScale, std::pow(aRatio, 1.0 / (aDegree - anIndex)));
   }
-  theVariableExponent =
-    std::max(-1000, std::min(1000, static_cast<int>(std::ceil(aScaleExponent))));
-
-  int aCommonExponent = aLeadingExponent + theDegree * theVariableExponent;
-  for (int anIndex = 0; anIndex <= theDegree; ++anIndex)
-  {
-    if (theCoefficients[anIndex] != 0.0)
-    {
-      aCommonExponent =
-        std::max(aCommonExponent,
-                 std::ilogb(std::abs(theCoefficients[anIndex])) + anIndex * theVariableExponent);
-    }
-  }
-  for (int anIndex = 0; anIndex <= theDegree; ++anIndex)
-  {
-    theScaled[static_cast<size_t>(anIndex)] =
-      std::scalbn(static_cast<long double>(theCoefficients[anIndex]),
-                  anIndex * theVariableExponent - aCommonExponent);
-  }
-  return true;
+  return aRootScale > 0.0 && isNegligible(aRootScale);
 }
 
-inline void Evaluate(const LongCoefficients& theCoefficients,
-                     int                     theDegree,
-                     long double             theX,
-                     long double&            theValue,
-                     long double&            theDerivative,
-                     long double&            theMagnitude)
+//! Shared solver of degree 1 to 4, constant term first.
+inline PolyResult SolveDirect(
+  const std::array<double, LowDegree::THE_MAX_DEGREE + 1>& theCoefficients,
+  size_t                                                   theDegree,
+  RootCriterion theCriterion = RootCriterion::WithinCoefficientRounding)
 {
-  theValue                 = theCoefficients[static_cast<size_t>(theDegree)];
-  theDerivative            = 0.0L;
-  theMagnitude             = std::abs(theCoefficients[static_cast<size_t>(theDegree)]);
-  const long double anAbsX = std::abs(theX);
-  for (int anIndex = theDegree - 1; anIndex >= 0; --anIndex)
-  {
-    theDerivative = theDerivative * theX + theValue;
-    theValue      = theValue * theX + theCoefficients[static_cast<size_t>(anIndex)];
-    theMagnitude  = theMagnitude * anAbsX + std::abs(theCoefficients[static_cast<size_t>(anIndex)]);
-  }
-}
-
-inline bool HasSmallResidual(const LongCoefficients& theCoefficients,
-                             int                     theDegree,
-                             long double             theRoot,
-                             long double             theTolerance)
-{
-  long double aValue = 0.0L, aDerivative = 0.0L, aMagnitude = 0.0L;
-  Evaluate(theCoefficients, theDegree, theRoot, aValue, aDerivative, aMagnitude);
-  return std::isfinite(aValue) && std::abs(aValue) <= theTolerance * std::max(1.0L, aMagnitude);
-}
-
-inline long double RootBound(const LongCoefficients& theCoefficients, int theDegree)
-{
-  const long double aLeading = std::abs(theCoefficients[static_cast<size_t>(theDegree)]);
-  long double       aRatio   = 0.0L;
-  for (int anIndex = 0; anIndex < theDegree; ++anIndex)
-  {
-    aRatio = std::max(aRatio, std::abs(theCoefficients[static_cast<size_t>(anIndex)]) / aLeading);
-  }
-  return 1.0L + aRatio;
-}
-
-inline void AppendUnique(std::array<long double, 4>& theRoots,
-                         size_t&                     theCount,
-                         long double                 theRoot)
-{
-  const long double aTolerance = 128.0L * LDBL_EPSILON * std::max(1.0L, std::abs(theRoot));
-  for (size_t anIndex = 0; anIndex < theCount; ++anIndex)
-  {
-    if (std::abs(theRoots[anIndex] - theRoot) <= aTolerance)
-    {
-      return;
-    }
-  }
-  theRoots[theCount++] = theRoot;
-}
-
-inline bool SolveDistinctReal(const LongCoefficients&     theCoefficients,
-                              int                         theDegree,
-                              std::array<long double, 4>& theRoots,
-                              size_t&                     theCount)
-{
-  if (theDegree == 1)
-  {
-    const long double aRoot = -theCoefficients[0] / theCoefficients[1];
-    if (!std::isfinite(aRoot))
-    {
-      return false;
-    }
-    AppendUnique(theRoots, theCount, aRoot);
-    return true;
-  }
-
-  LongCoefficients aDerivative = {};
-  for (int anIndex = 1; anIndex <= theDegree; ++anIndex)
-  {
-    aDerivative[static_cast<size_t>(anIndex - 1)] =
-      static_cast<long double>(anIndex) * theCoefficients[static_cast<size_t>(anIndex)];
-  }
-  std::array<long double, 4> aCritical      = {};
-  size_t                     aCriticalCount = 0;
-  if (!SolveDistinctReal(aDerivative, theDegree - 1, aCritical, aCriticalCount))
-  {
-    return false;
-  }
-  std::sort(aCritical.begin(), aCritical.begin() + aCriticalCount);
-
-  std::array<long double, 6> aPoints     = {};
-  size_t                     aPointCount = 0;
-  const long double          aBound      = RootBound(theCoefficients, theDegree);
-  aPoints[aPointCount++]                 = -aBound;
-  for (size_t anIndex = 0; anIndex < aCriticalCount; ++anIndex)
-  {
-    if (anIndex == 0 || aCritical[anIndex] != aCritical[anIndex - 1])
-    {
-      if (aPointCount >= aPoints.size())
-      {
-        return false;
-      }
-      aPoints[aPointCount++] = aCritical[anIndex];
-    }
-    if (HasSmallResidual(theCoefficients,
-                         theDegree,
-                         aCritical[anIndex],
-                         THE_DISTINCT_ROOT_RESIDUAL_TOLERANCE))
-    {
-      AppendUnique(theRoots, theCount, aCritical[anIndex]);
-    }
-  }
-  if (aPointCount >= aPoints.size())
-  {
-    return false;
-  }
-  aPoints[aPointCount++] = aBound;
-
-  for (size_t anIndex = 1; anIndex < aPointCount; ++anIndex)
-  {
-    long double aLeft = aPoints[anIndex - 1], aRight = aPoints[anIndex];
-    long double aLeftValue = 0.0L, aDummy = 0.0L, aMagnitude = 0.0L;
-    long double aRightValue = 0.0L;
-    Evaluate(theCoefficients, theDegree, aLeft, aLeftValue, aDummy, aMagnitude);
-    Evaluate(theCoefficients, theDegree, aRight, aRightValue, aDummy, aMagnitude);
-    if ((anIndex > 1
-         && HasSmallResidual(theCoefficients,
-                             theDegree,
-                             aLeft,
-                             THE_DISTINCT_ROOT_RESIDUAL_TOLERANCE))
-        || (anIndex + 1 < aPointCount
-            && HasSmallResidual(theCoefficients,
-                                theDegree,
-                                aRight,
-                                THE_DISTINCT_ROOT_RESIDUAL_TOLERANCE)))
-    {
-      continue;
-    }
-    if ((aLeftValue < 0.0L) == (aRightValue < 0.0L))
-    {
-      continue;
-    }
-    for (uint32_t anIteration = 0; anIteration < THE_DISTINCT_ROOT_BISECTION_ITERATIONS;
-         ++anIteration)
-    {
-      const long double aMiddle      = (aLeft + aRight) / 2.0L;
-      long double       aMiddleValue = 0.0L;
-      Evaluate(theCoefficients, theDegree, aMiddle, aMiddleValue, aDummy, aMagnitude);
-      if ((aLeftValue < 0.0L) == (aMiddleValue < 0.0L))
-      {
-        aLeft      = aMiddle;
-        aLeftValue = aMiddleValue;
-      }
-      else
-      {
-        aRight = aMiddle;
-      }
-    }
-    AppendUnique(theRoots, theCount, (aLeft + aRight) / 2.0L);
-  }
-  return true;
-}
-
-inline PolyResult SolveDirect(const double* theCoefficients, int theDegree)
-{
+  const bool isRounded = theCriterion == RootCriterion::WithinCoefficientRounding;
   PolyResult aResult;
-  if (!Validate(theCoefficients, theDegree))
+  if (!AreFinite(theCoefficients, theDegree))
   {
     aResult.Status = MathUtils::Status::InvalidInput;
     return aResult;
@@ -313,24 +132,43 @@ inline PolyResult SolveDirect(const double* theCoefficients, int theDegree)
 
   if (theDegree == 2)
   {
-    const double aCoefficientScale = std::max(
-      {std::abs(theCoefficients[0]), std::abs(theCoefficients[1]), std::abs(theCoefficients[2])});
-    const int    aScaleExponent = std::ilogb(aCoefficientScale);
-    const double aA             = std::scalbn(theCoefficients[2], -aScaleExponent);
-    const double aB             = std::scalbn(theCoefficients[1], -aScaleExponent);
-    const double aC             = std::scalbn(theCoefficients[0], -aScaleExponent);
-    const double aFourA         = 4.0 * aA;
-    const double aFourAC        = aFourA * aC;
-    const double aProductError  = std::fma(-aFourA, aC, aFourAC);
-    const double aDiscriminant  = std::fma(aB, aB, -aFourAC) + aProductError;
-    aResult.Status              = MathUtils::Status::OK;
-    if (aDiscriminant < 0.0)
+    // Scale by powers of two (exact) so that b^2 and 4ac stay in range.
+    const int anExponentA = LowDegree::Exponent(theCoefficients[2]);
+    const int aRootExponent =
+      theCoefficients[0] != 0.0   ? (LowDegree::Exponent(theCoefficients[0]) - anExponentA) / 2
+      : theCoefficients[1] != 0.0 ? LowDegree::Exponent(theCoefficients[1]) - anExponentA
+                                  : 0;
+    int aScaleExponent = anExponentA + 2 * aRootExponent;
+    for (size_t aPower = 0; aPower < 2; ++aPower)
+    {
+      if (theCoefficients[aPower] != 0.0)
+      {
+        aScaleExponent = std::max(aScaleExponent,
+                                  LowDegree::Exponent(theCoefficients[aPower])
+                                    + static_cast<int>(aPower) * aRootExponent);
+      }
+    }
+    const double aA =
+      LowDegree::ScaleByPowerOfTwo(theCoefficients[2], 2 * aRootExponent - aScaleExponent);
+    const double aB =
+      LowDegree::ScaleByPowerOfTwo(theCoefficients[1], aRootExponent - aScaleExponent);
+    const double aC            = LowDegree::ScaleByPowerOfTwo(theCoefficients[0], -aScaleExponent);
+    const double aFourAC       = 4.0 * aA * aC;
+    const double aDiscriminant = LowDegree::Discriminant(aA, aB, aC);
+    aResult.Status             = MathUtils::Status::OK;
+    const bool isDoubleRoot =
+      aDiscriminant == 0.0
+      || (isRounded
+          && std::abs(aDiscriminant)
+               <= THE_DOUBLE_ROOT_DISCRIMINANT_TOLERANCE * (aB * aB + std::abs(aFourAC)));
+    if (aDiscriminant < 0.0 && !isDoubleRoot)
     {
       return aResult;
     }
-    if (aDiscriminant == 0.0)
+    if (isDoubleRoot)
     {
-      const std::optional<double> aRoot = ToDouble(-aB / (2.0 * aA));
+      const std::optional<double> aRoot =
+        ToDouble(LowDegree::ScaleByPowerOfTwo(-aB / (2.0 * aA), aRootExponent));
       if (!aRoot.has_value())
       {
         aResult.Status = MathUtils::Status::NumericalError;
@@ -341,11 +179,10 @@ inline PolyResult SolveDirect(const double* theCoefficients, int theDegree)
       aResult.NbRoots           = 1;
       return aResult;
     }
-    const double aSquareRoot = std::sqrt(aDiscriminant);
-    const double aQ          = -0.5 * (aB + std::copysign(aSquareRoot, aB));
-    const double aRoots[2]   = {aQ / aA, aC / aQ};
-    for (const double aDoubleRoot : aRoots)
+    const std::array<double, 2> aRoots = LowDegree::QuadraticRoots(aA, aB, aC, aDiscriminant);
+    for (const double aScaledRoot : aRoots)
     {
+      const double aDoubleRoot = LowDegree::ScaleByPowerOfTwo(aScaledRoot, aRootExponent);
       if (!std::isfinite(aDoubleRoot))
       {
         aResult.Status  = MathUtils::Status::NumericalError;
@@ -362,56 +199,7 @@ inline PolyResult SolveDirect(const double* theCoefficients, int theDegree)
     return aResult;
   }
 
-  LongCoefficients aScaled           = {};
-  int              aVariableExponent = 0;
-  ScalePolynomial(theCoefficients, theDegree, aScaled, aVariableExponent);
-  std::array<long double, 4> aRoots     = {};
-  size_t                     aRootCount = 0;
-  if (!SolveDistinctReal(aScaled, theDegree, aRoots, aRootCount))
-  {
-    aResult.Status = MathUtils::Status::NumericalError;
-    return aResult;
-  }
-  std::sort(aRoots.begin(), aRoots.begin() + aRootCount);
-
-  for (size_t aRootIndex = 0; aRootIndex < aRootCount; ++aRootIndex)
-  {
-    LongCoefficients aDerivative       = aScaled;
-    int              aDerivativeDegree = theDegree;
-    size_t           aMultiplicity     = 1;
-    while (aMultiplicity < static_cast<size_t>(theDegree) && aDerivativeDegree > 0)
-    {
-      LongCoefficients aNext = {};
-      for (int anIndex = 1; anIndex <= aDerivativeDegree; ++anIndex)
-      {
-        aNext[static_cast<size_t>(anIndex - 1)] =
-          static_cast<long double>(anIndex) * aDerivative[static_cast<size_t>(anIndex)];
-      }
-      --aDerivativeDegree;
-      if (!HasSmallResidual(aNext,
-                            aDerivativeDegree,
-                            aRoots[aRootIndex],
-                            THE_ROOT_MULTIPLICITY_TOLERANCE))
-      {
-        break;
-      }
-      ++aMultiplicity;
-      aDerivative = aNext;
-    }
-    const std::optional<double> aRoot =
-      ToDouble(std::scalbn(aRoots[aRootIndex], aVariableExponent));
-    if (!HasSmallResidual(aScaled, theDegree, aRoots[aRootIndex], 256.0L * LDBL_EPSILON)
-        || !aRoot.has_value())
-    {
-      aResult.Status = MathUtils::Status::NumericalError;
-      return aResult;
-    }
-    aResult.Roots[aResult.NbRoots]          = *aRoot;
-    aResult.Multiplicities[aResult.NbRoots] = aMultiplicity;
-    ++aResult.NbRoots;
-  }
-  aResult.Status = MathUtils::Status::OK;
-  return aResult;
+  return LowDegree::Solve(theCoefficients, theDegree, theCriterion);
 }
 
 } // namespace Utils

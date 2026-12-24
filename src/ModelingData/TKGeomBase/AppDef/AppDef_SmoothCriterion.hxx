@@ -26,9 +26,7 @@
 #include <Standard_Integer.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_HArray2.hxx>
-#include <math_Vector.hxx>
 class FEmTool_Curve;
-class math_Matrix;
 
 //! defined criterion to smooth points in curve
 class AppDef_SmoothCriterion : public Standard_Transient
@@ -73,16 +71,24 @@ public:
                                            double& QuadraticError,
                                            double& AverageError) = 0;
 
-  Standard_EXPORT virtual void Hessian(const int    Element,
-                                       const int    Dimension1,
-                                       const int    Dimension2,
-                                       math_Matrix& H) = 0;
+  //! Computes Hessian of criterion on one element for two dimensions.
+  //! @param[out] H square array with one row for each coefficient of element; rows and columns have
+  //!   same bounds, which can start at any index
+  Standard_EXPORT virtual void Hessian(const int                   Element,
+                                       const int                   Dimension1,
+                                       const int                   Dimension2,
+                                       NCollection_Array2<double>& H) = 0;
 
-  Standard_EXPORT virtual void Gradient(const int Element, const int Dimension, math_Vector& G) = 0;
+  //! Computes gradient of criterion on one element for one dimension.
+  //! @param[out] G array with one value for each coefficient of element, with any bounds
+  Standard_EXPORT virtual void Gradient(const int                   Element,
+                                        const int                   Dimension,
+                                        NCollection_Array1<double>& G) = 0;
 
   //! Convert the assembly Vector in an Curve;
+  //! @param[in] X value of each global variable, with any bounds
   Standard_EXPORT virtual void InputVector(
-    const math_Vector&                                                             X,
+    const NCollection_Array1<double>&                                              X,
     const occ::handle<NCollection_HArray2<occ::handle<NCollection_HArray1<int>>>>& AssTable) = 0;
 
   Standard_EXPORT virtual void SetWeight(const double QuadraticWeight,

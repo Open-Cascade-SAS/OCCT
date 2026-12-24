@@ -121,23 +121,29 @@ public:
   //! The variation is expressed as a percentage of the current value.
   Standard_EXPORT void ChangeContrast(const double theDelta);
 
-  //! Returns TRUE if the distance between two colors is greater than Epsilon().
-  bool IsDifferent(const Quantity_Color& theOther) const noexcept
+  //! Returns TRUE if the RGB distance between two colors is greater than theTolerance.
+  bool IsDifferent(const Quantity_Color& theOther,
+                   double                theTolerance = DefaultTolerance()) const noexcept
   {
-    return (SquareDistance(theOther) > Epsilon() * Epsilon());
+    return (SquareDistance(theOther) > theTolerance * theTolerance);
   }
 
-  //! Alias to IsDifferent().
-  bool operator!=(const Quantity_Color& theOther) const noexcept { return IsDifferent(theOther); }
+  //! Returns TRUE if any component differs exactly. Consistent with std::hash.
+  bool operator!=(const Quantity_Color& theOther) const noexcept { return !(*this == theOther); }
 
-  //! Returns TRUE if the distance between two colors is no greater than Epsilon().
-  bool IsEqual(const Quantity_Color& theOther) const noexcept
+  //! Returns TRUE if the RGB distance between two colors is no greater than theTolerance.
+  bool IsEqual(const Quantity_Color& theOther,
+               double                theTolerance = DefaultTolerance()) const noexcept
   {
-    return (SquareDistance(theOther) <= Epsilon() * Epsilon());
+    return (SquareDistance(theOther) <= theTolerance * theTolerance);
   }
 
-  //! Alias to IsEqual().
-  bool operator==(const Quantity_Color& theOther) const noexcept { return IsEqual(theOther); }
+  //! Exact component comparison, consistent with std::hash. Use IsEqual() for tolerant comparison.
+  bool operator==(const Quantity_Color& theOther) const noexcept
+  {
+    return myRgb[0] == theOther.myRgb[0] && myRgb[1] == theOther.myRgb[1]
+           && myRgb[2] == theOther.myRgb[2];
+  }
 
   //! Returns the distance between two colors. It's a value between 0 and the square root of 3 (the
   //! black/white distance).
@@ -403,11 +409,8 @@ public:
   }
 
 public:
-  //! Returns the value used to compare two colors for equality; 0.0001 by default.
-  Standard_EXPORT static double Epsilon() noexcept;
-
-  //! Set the value used to compare two colors for equality.
-  Standard_EXPORT static void SetEpsilon(const double theEpsilon) noexcept;
+  //! Default RGB distance tolerance for IsEqual() and IsDifferent(); components are in [0, 1].
+  static constexpr double DefaultTolerance() noexcept { return 1.0e-4; }
 
   //! Dumps the content of me into the stream
   Standard_EXPORT void DumpJson(Standard_OStream& theOStream, int theDepth = -1) const;
@@ -429,6 +432,7 @@ namespace std
 template <>
 struct hash<Quantity_Color>
 {
+  // Consistent with exact Quantity_Color::operator==.
   std::size_t operator()(const Quantity_Color& theColor) const noexcept
   {
     unsigned char aByteArr[3] = {static_cast<unsigned char>(255 * theColor.Red()),

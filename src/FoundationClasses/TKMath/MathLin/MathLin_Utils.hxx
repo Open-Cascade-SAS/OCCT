@@ -14,47 +14,50 @@
 #ifndef _MathLin_Utils_HeaderFile
 #define _MathLin_Utils_HeaderFile
 
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
-#include <Precision.hxx>
+#include <MathUtils_Core.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 namespace MathLin
 {
+
+//! Absolute pivot limit for badly scaled systems, in matrix element units.
+inline constexpr double THE_ABSOLUTE_MIN_PIVOT = 1.0e-20;
+
 namespace Utils
 {
 
-//! Returns true when every matrix element is finite.
-inline bool IsFinite(const math_Matrix& theMatrix)
-{
-  for (size_t i = 0; i < theMatrix.RowSize(); ++i)
-  {
-    for (size_t j = 0; j < theMatrix.ColSize(); ++j)
-    {
-      if (!std::isfinite(theMatrix.At(i, j)))
-      {
-        return false;
-      }
-    }
-  }
-  return true;
-}
+//! Default relative pivot and rank tolerance.
+inline constexpr double THE_PIVOT_TOLERANCE = 1.0e-15;
 
-//! Returns true when every vector element is finite.
-inline bool IsFinite(const math_Vector& theVector)
+//! Default relative singular value cutoff of SolveSVD() and PseudoInverse().
+inline constexpr double THE_SVD_SOLVE_CUTOFF = 1.0e-6;
+
+//! Smallest and largest pivot magnitude of a factorization.
+struct PivotRange
 {
-  for (size_t i = 0; i < theVector.Size(); ++i)
+  double Min = std::numeric_limits<double>::max(); //!< smallest magnitude
+  double Max = 0.0;                                //!< largest magnitude
+
+  //! Adds magnitude of a pivot.
+  void Add(const double theAbsPivot)
   {
-    if (!std::isfinite(theVector[i]))
-    {
-      return false;
-    }
+    Max = std::max(Max, theAbsPivot);
+    Min = std::min(Min, theAbsPivot);
   }
-  return true;
-}
+
+  //! Returns Max / Min, or no value if it is not finite. Needs at least one pivot.
+  std::optional<double> ConditionEstimate() const
+  {
+    const double aRatio = Max / Min;
+    return std::isfinite(aRatio) ? std::optional<double>(aRatio) : std::nullopt;
+  }
+};
 
 //! Accumulates a Euclidean norm without forming overflow-prone squares.
 //! @return false if the value or accumulation state is not finite
@@ -97,9 +100,9 @@ inline std::optional<double> Norm(double theScale, double theSumSquares)
 
 //! Computes ||A*x - b||_2 using scaled norm accumulation.
 //! Returns no value for incompatible dimensions or non-finite arithmetic.
-inline std::optional<double> ResidualNorm(const math_Matrix& theA,
-                                          const math_Vector& theX,
-                                          const math_Vector& theB)
+inline std::optional<double> ResidualNorm(const MathUtils_Matrix& theA,
+                                          const MathUtils_Vector& theX,
+                                          const MathUtils_Vector& theB)
 {
   if (theA.ColSize() != theX.Size() || theA.RowSize() != theB.Size())
   {
@@ -123,16 +126,16 @@ inline std::optional<double> ResidualNorm(const math_Matrix& theA,
   return Norm(aScale, aSumSquares);
 }
 
-//! Converts a user relative tolerance to a valid scale-relative threshold.
-inline double RelativeTolerance(double theTolerance, size_t theDimension)
+//! Returns max(theTolerance, theDimension * machine epsilon).
+//! @return no value if tolerance is negative or not finite
+inline std::optional<double> RelativeTolerance(double theTolerance, size_t theDimension)
 {
   if (!std::isfinite(theTolerance) || theTolerance < 0.0)
   {
-    return -1.0;
+    return std::nullopt;
   }
-  // Retain the existing dimension-scaled floor for accumulated arithmetic error.
   const double anArithmeticFloor =
-    Precision::Computational() * static_cast<double>(std::max<size_t>(1, theDimension));
+    MathUtils::THE_EPSILON * static_cast<double>(std::max<size_t>(1, theDimension));
   return std::max(theTolerance, anArithmeticFloor);
 }
 

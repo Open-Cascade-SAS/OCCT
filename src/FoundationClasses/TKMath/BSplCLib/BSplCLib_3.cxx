@@ -28,7 +28,6 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Matrix.hxx>
 #include <Standard_NotImplemented.hxx>
 
 // BSpline Curve in 3d space
@@ -109,58 +108,6 @@ void BSplCLib::InsertKnots(const int                         Degree,
                                                                       NewMults,
                                                                       Epsilon,
                                                                       Add);
-}
-
-//=================================================================================================
-
-void BSplCLib::InsertKnot(const int,
-                          const double                      U,
-                          const int                         UMult,
-                          const int                         Degree,
-                          const bool                        Periodic,
-                          const NCollection_Array1<gp_Pnt>& Poles,
-                          const NCollection_Array1<double>* Weights,
-                          const NCollection_Array1<double>& Knots,
-                          const NCollection_Array1<int>&    Mults,
-                          NCollection_Array1<gp_Pnt>&       NewPoles,
-                          NCollection_Array1<double>*       NewWeights)
-{
-  BSplCLib_InsertKnot<gp_Pnt, gp_Vec, NCollection_Array1<gp_Pnt>, 3>(0,
-                                                                     U,
-                                                                     UMult,
-                                                                     Degree,
-                                                                     Periodic,
-                                                                     Poles,
-                                                                     Weights,
-                                                                     Knots,
-                                                                     Mults,
-                                                                     NewPoles,
-                                                                     NewWeights);
-}
-
-//=================================================================================================
-
-void BSplCLib::RaiseMultiplicity(const int                         KnotIndex,
-                                 const int                         Mult,
-                                 const int                         Degree,
-                                 const bool                        Periodic,
-                                 const NCollection_Array1<gp_Pnt>& Poles,
-                                 const NCollection_Array1<double>* Weights,
-                                 const NCollection_Array1<double>& Knots,
-                                 const NCollection_Array1<int>&    Mults,
-                                 NCollection_Array1<gp_Pnt>&       NewPoles,
-                                 NCollection_Array1<double>*       NewWeights)
-{
-  BSplCLib_RaiseMultiplicity<gp_Pnt, gp_Vec, NCollection_Array1<gp_Pnt>, 3>(KnotIndex,
-                                                                            Mult,
-                                                                            Degree,
-                                                                            Periodic,
-                                                                            Poles,
-                                                                            Weights,
-                                                                            Knots,
-                                                                            Mults,
-                                                                            NewPoles,
-                                                                            NewWeights);
 }
 
 //=================================================================================================
@@ -388,10 +335,10 @@ void BSplCLib::DN(const double                      U,
 
 //=================================================================================================
 
-int BSplCLib::SolveBandedSystem(const math_Matrix&          Matrix,
-                                const int                   UpperBandWidth,
-                                const int                   LowerBandWidth,
-                                NCollection_Array1<gp_Pnt>& PolesArray)
+int BSplCLib::SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                                const int                         UpperBandWidth,
+                                const int                         LowerBandWidth,
+                                NCollection_Array1<gp_Pnt>&       PolesArray)
 {
   return BSplCLib_SolveBandedSystem<gp_Pnt, gp_Vec, NCollection_Array1<gp_Pnt>, 3>(Matrix,
                                                                                    UpperBandWidth,
@@ -401,12 +348,12 @@ int BSplCLib::SolveBandedSystem(const math_Matrix&          Matrix,
 
 //=================================================================================================
 
-int BSplCLib::SolveBandedSystem(const math_Matrix&          Matrix,
-                                const int                   UpperBandWidth,
-                                const int                   LowerBandWidth,
-                                const bool                  HomogeneousFlag,
-                                NCollection_Array1<gp_Pnt>& PolesArray,
-                                NCollection_Array1<double>& WeightsArray)
+int BSplCLib::SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                                const int                         UpperBandWidth,
+                                const int                         LowerBandWidth,
+                                const bool                        HomogeneousFlag,
+                                NCollection_Array1<gp_Pnt>&       PolesArray,
+                                NCollection_Array1<double>&       WeightsArray)
 {
   return BSplCLib_SolveBandedSystem<gp_Pnt, gp_Vec, NCollection_Array1<gp_Pnt>, 3>(Matrix,
                                                                                    UpperBandWidth,
@@ -439,94 +386,6 @@ void BSplCLib::Eval(const double                      Parameter,
                                                                WeightsArray,
                                                                aPoint,
                                                                aWeight);
-}
-
-//=================================================================================================
-
-void BSplCLib::CacheD0(const double                      Parameter,
-                       const int                         Degree,
-                       const double                      CacheParameter,
-                       const double                      SpanLenght,
-                       const NCollection_Array1<gp_Pnt>& PolesArray,
-                       const NCollection_Array1<double>* WeightsArray,
-                       gp_Pnt&                           aPoint)
-{
-  BSplCLib_CacheD0<gp_Pnt, gp_Vec, NCollection_Array1<gp_Pnt>, 3>(Parameter,
-                                                                  Degree,
-                                                                  CacheParameter,
-                                                                  SpanLenght,
-                                                                  PolesArray,
-                                                                  WeightsArray,
-                                                                  aPoint);
-}
-
-//=================================================================================================
-
-void BSplCLib::CacheD1(const double                      Parameter,
-                       const int                         Degree,
-                       const double                      CacheParameter,
-                       const double                      SpanLenght,
-                       const NCollection_Array1<gp_Pnt>& PolesArray,
-                       const NCollection_Array1<double>* WeightsArray,
-                       gp_Pnt&                           aPoint,
-                       gp_Vec&                           aVector)
-{
-  BSplCLib_CacheD1<gp_Pnt, gp_Vec, NCollection_Array1<gp_Pnt>, 3>(Parameter,
-                                                                  Degree,
-                                                                  CacheParameter,
-                                                                  SpanLenght,
-                                                                  PolesArray,
-                                                                  WeightsArray,
-                                                                  aPoint,
-                                                                  aVector);
-}
-
-//=================================================================================================
-
-void BSplCLib::CacheD2(const double                      Parameter,
-                       const int                         Degree,
-                       const double                      CacheParameter,
-                       const double                      SpanLenght,
-                       const NCollection_Array1<gp_Pnt>& PolesArray,
-                       const NCollection_Array1<double>* WeightsArray,
-                       gp_Pnt&                           aPoint,
-                       gp_Vec&                           aVector1,
-                       gp_Vec&                           aVector2)
-{
-  BSplCLib_CacheD2<gp_Pnt, gp_Vec, NCollection_Array1<gp_Pnt>, 3>(Parameter,
-                                                                  Degree,
-                                                                  CacheParameter,
-                                                                  SpanLenght,
-                                                                  PolesArray,
-                                                                  WeightsArray,
-                                                                  aPoint,
-                                                                  aVector1,
-                                                                  aVector2);
-}
-
-//=================================================================================================
-
-void BSplCLib::CacheD3(const double                      Parameter,
-                       const int                         Degree,
-                       const double                      CacheParameter,
-                       const double                      SpanLenght,
-                       const NCollection_Array1<gp_Pnt>& PolesArray,
-                       const NCollection_Array1<double>* WeightsArray,
-                       gp_Pnt&                           aPoint,
-                       gp_Vec&                           aVector1,
-                       gp_Vec&                           aVector2,
-                       gp_Vec&                           aVector3)
-{
-  BSplCLib_CacheD3<gp_Pnt, gp_Vec, NCollection_Array1<gp_Pnt>, 3>(Parameter,
-                                                                  Degree,
-                                                                  CacheParameter,
-                                                                  SpanLenght,
-                                                                  PolesArray,
-                                                                  WeightsArray,
-                                                                  aPoint,
-                                                                  aVector1,
-                                                                  aVector2,
-                                                                  aVector3);
 }
 
 //=================================================================================================

@@ -246,13 +246,6 @@ void Contap_ContAna::Perform(const gp_Cone& C, const gp_Dir& D)
 
   double norm1 = Coefcos * Coefcos + Coefsin * Coefsin;
   double norm2 = std::sqrt(norm1);
-  //  if (std::abs(std::abs(Coefcst)-norm2) <= Tolpetit) { // tol angulaire 1.e-8
-  //    typL = GeomAbs_Line;
-  //    nbSol = 1;
-  //    pt1 = C.Apex();
-  //    dir1 = D;
-  //  }
-  //  else if (std::abs(Coefcst) < norm2) {
 
   if (std::abs(Coefcst) < norm2)
   {
@@ -414,13 +407,6 @@ void Contap_ContAna::Perform(const gp_Cone& C, const gp_Pnt& Eye)
 
   double norm1 = Coefcos * Coefcos + Coefsin * Coefsin;
   double norm2 = std::sqrt(Coefcos * Coefcos + Coefsin * Coefsin);
-  //  if (std::abs(std::abs(Coefcst)-norm2) <= Tolpetit) { // tol angulaire 1.e-8
-  //    typL = GeomAbs_Line;
-  //    nbSol = 1;
-  //    pt1 = C.Apex();
-  //    dir1.SetXYZ(apexeye);
-  //  }
-  //  else if (std::abs(Coefcst) < norm2) {
 
   if (std::abs(Coefcst) < norm2)
   {

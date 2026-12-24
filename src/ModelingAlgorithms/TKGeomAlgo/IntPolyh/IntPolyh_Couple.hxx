@@ -87,9 +87,6 @@ public:
   //! Returns true if the Couple is equal to <theOther>
   bool operator==(const IntPolyh_Couple& theOther) const { return IsEqual(theOther); }
 
-  // Dump
-  Standard_EXPORT void Dump(const int v) const;
-
 private:
   int    myIndex1;
   int    myIndex2;

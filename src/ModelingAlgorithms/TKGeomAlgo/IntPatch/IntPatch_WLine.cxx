@@ -789,11 +789,6 @@ void IntPatch_WLine::ComputeVertexParameters(const double RTol)
         }
       }
 
-      //--static int deb6nov98=1;    Ne resout rien (a part partiellement BUC60409)
-      //--if(deb6nov98) {
-      //--Substitution=true;
-      //-- }
-
       if (!Substitution)
       {
         //-------------------------------------------------------

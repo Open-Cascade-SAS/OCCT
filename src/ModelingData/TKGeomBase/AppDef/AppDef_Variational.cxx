@@ -64,7 +64,7 @@
 
 #include <FEmTool_Assembly.hxx>
 #include <FEmTool_Curve.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <PLib_HermitJacobi.hxx>
 
 // Add this line:
@@ -575,32 +575,6 @@ void AppDef_Variational::Approximate()
       PolynomialIntervalsPtr->SetValue(ii, 1, debfin[0]);
       PolynomialIntervalsPtr->SetValue(ii, 2, debfin[1]);
     }
-    /*
-    printf("\n =========== Parameters for converting\n");
-    printf("nb_courbes : %d \n", NbElem);
-    printf("tab_option[4] : %d \n", myNivCont);
-    printf("myDimension : %d \n", myDimension);
-    printf("myMaxDegree : %d \n", myMaxDegree);
-    printf("\n NbcoeffPtr :\n");
-    for(ii = 1; ii <= NbElem; ii++)  printf("NbCoeffPtr(%d) = %d \n", ii, NbCoeffPtr->Value(ii));
-    size = NbElem*(myMaxDegree + 1) * myDimension;
-    printf("\n CoeffPtr :\n");
-    for(ii = 1; ii <= size; ii++)  printf("CoeffPtr(%d) = %.8e \n", ii, CoeffPtr->Value(ii));
-    printf("\n PolinimialIntervalsPtr :\n");
-    for (ii = PolynomialIntervalsPtr->LowerRow() ;
-    ii <= PolynomialIntervalsPtr->UpperRow() ;ii++)
-    {
-    printf(" %d : [%f, %f] \n", ii, PolynomialIntervalsPtr->Value(ii,1),
-    PolynomialIntervalsPtr->Value(ii,2)) ;
-    }
-    printf("\n IntervallesPtr :\n");
-    for (ii = IntervallesPtr->Lower();
-    ii <= IntervallesPtr->Upper() - 1; ii++)
-    {
-    printf(" %d : [%f, %f] \n", ii, IntervallesPtr->Value(ii),
-    IntervallesPtr->Value(ii+1)) ;
-    }
-    */
     Convert_CompPolynomialToPoles AConverter(NbElem,
                                              myNivCont,
                                              myDimension,
@@ -622,15 +596,6 @@ void AppDef_Variational::Approximate()
       for (ipole = aPoles.LowerRow(); ipole <= aPoles.UpperRow(); ipole++)
       {
         int index = aPoles.LowerCol();
-        /*	    if(myNbP2d !=0 )
-        {
-        for (jp2d=1;jp2d<=myNbP2d;jp2d++)
-        {
-        P2d.SetX(aPoles.Value(ipole,index++));
-        P2d.SetY(aPoles.Value(ipole,index++));
-        TabP2d.SetValue(jp2d,P2d);
-        }
-        }*/
         if (myNbP3d != 0)
         {
           for (jp3d = 1; jp3d <= myNbP3d; jp3d++)
@@ -753,7 +718,7 @@ double AppDef_Variational::QuadraticError() const
 //
 //=================================================================================================
 //
-void AppDef_Variational::Distance(math_Matrix& mat)
+void AppDef_Variational::Distance(NCollection_Array2<double>& mat)
 
 {
   if (!myIsDone)
@@ -1624,8 +1589,8 @@ void AppDef_Variational::Optimization(occ::handle<AppDef_SmoothCriterion>& J,
 
   occ::handle<NCollection_HArray2<occ::handle<NCollection_HArray1<int>>>> AssTable;
 
-  math_Matrix H(0, MxDeg, 0, MxDeg);
-  math_Vector G(0, MxDeg), Sol(1, A.NbGlobVar());
+  MathUtils_Matrix H(0, MxDeg, 0, MxDeg);
+  MathUtils_Vector G(0, MxDeg), Sol(1, A.NbGlobVar());
 
   int el, dim;
 
@@ -1645,17 +1610,17 @@ void AppDef_Variational::Optimization(occ::handle<AppDef_SmoothCriterion>& J,
   {
     if (ToAssemble)
     {
-      J->Hessian(el, 1, 1, H);
+      J->Hessian(el, 1, 1, H.ChangeArray2());
       for (dim = 1; dim <= NbDim; dim++)
       {
-        A.AddMatrix(el, dim, dim, H);
+        A.AddMatrix(el, dim, dim, H.Array2());
       }
     }
 
     for (dim = 1; dim <= NbDim; dim++)
     {
-      J->Gradient(el, dim, G);
-      A.AddVector(el, dim, G);
+      J->Gradient(el, dim, G.ChangeArray1());
+      A.AddVector(el, dim, G.Array1());
     }
   }
 
@@ -1668,11 +1633,11 @@ void AppDef_Variational::Optimization(occ::handle<AppDef_SmoothCriterion>& J,
     }
     A.Solve();
   }
-  A.Solution(Sol);
+  A.Solution(Sol.ChangeArray1());
 
   // Updating J
   J->SetCurve(Curve);
-  J->InputVector(Sol, AssTable);
+  J->InputVector(Sol.Array1(), AssTable);
 
   // Updating Curve and reduction of degree
 
@@ -2164,13 +2129,6 @@ void AppDef_Variational::InitSmoothCriterion()
   double E1, E2, E3;
 
   InitCriterionEstimations(Length, E1, E2, E3);
-  /*
-  J1 = 1.e-8; J2 = J3 = (E1 + 1.e-8) * 1.e-6;
-
-  if(E1 < J1) E1 = J1;
-  if(E2 < J2) E2 = J2;
-  if(E3 < J3) E3 = J3;
-  */
   mySmoothCriterion->EstLength() = Length;
   mySmoothCriterion->SetEstimation(E1, E2, E3);
 
@@ -2285,7 +2243,7 @@ void AppDef_Variational::InitCriterionEstimations(const double Length,
 
   constexpr double Eps1 = Precision::Confusion() * .01;
 
-  math_Vector VTang1(1, myDimension), VTang2(1, myDimension), VTang3(1, myDimension),
+  MathUtils_Vector VTang1(1, myDimension), VTang2(1, myDimension), VTang3(1, myDimension),
     VScnd1(1, myDimension), VScnd2(1, myDimension), VScnd3(1, myDimension);
 
   // ========== Treatment of first point =================
@@ -2316,7 +2274,7 @@ void AppDef_Variational::InitCriterionEstimations(const double Length,
 
   E2 = VScnd1.Norm2() * Delta;
 
-  E3 = (Delta > Eps1) ? VScnd2.Subtracted(VScnd1).Norm2() / (4. * Delta) : 0.;
+  E3 = (Delta > Eps1) ? (VScnd2 - VScnd1).Norm2() / (4. * Delta) : 0.;
   // ========== Treatment of internal points =================
 
   int CurrPoint = 2;
@@ -2339,7 +2297,7 @@ void AppDef_Variational::InitCriterionEstimations(const double Length,
       }
 
       E2 += VScnd1.Norm2() * Delta;
-      E3 += (Delta > Eps1) ? VScnd2.Subtracted(VScnd3).Norm2() / (4. * Delta) : 0.;
+      E3 += (Delta > Eps1) ? (VScnd2 - VScnd3).Norm2() / (4. * Delta) : 0.;
     }
     else if (CurrPoint == 2)
     {
@@ -2354,7 +2312,7 @@ void AppDef_Variational::InitCriterionEstimations(const double Length,
       }
 
       E2 += VScnd2.Norm2() * Delta;
-      E3 += (Delta > Eps1) ? VScnd3.Subtracted(VScnd1).Norm2() / (4. * Delta) : 0.;
+      E3 += (Delta > Eps1) ? (VScnd3 - VScnd1).Norm2() / (4. * Delta) : 0.;
     }
     else
     {
@@ -2369,7 +2327,7 @@ void AppDef_Variational::InitCriterionEstimations(const double Length,
       }
 
       E2 += VScnd3.Norm2() * Delta;
-      E3 += (Delta > Eps1) ? VScnd1.Subtracted(VScnd2).Norm2() / (4. * Delta) : 0.;
+      E3 += (Delta > Eps1) ? (VScnd1 - VScnd2).Norm2() / (4. * Delta) : 0.;
     }
 
     CurrPoint++;
@@ -2393,21 +2351,21 @@ void AppDef_Variational::InitCriterionEstimations(const double Length,
   {
 
     E2 += VScnd1.Norm2() * Delta;
-    aux = VScnd1.Subtracted(VScnd3).Norm2();
+    aux = (VScnd1 - VScnd3).Norm2();
     E3 += (Delta > Eps1) ? aux / (4. * Delta) : aux;
   }
   else if (CurrPoint == 2)
   {
 
     E2 += VScnd2.Norm2() * Delta;
-    aux = VScnd2.Subtracted(VScnd1).Norm2();
+    aux = (VScnd2 - VScnd1).Norm2();
     E3 += (Delta > Eps1) ? aux / (4. * Delta) : aux;
   }
   else
   {
 
     E2 += VScnd3.Norm2() * Delta;
-    aux = VScnd3.Subtracted(VScnd2).Norm2();
+    aux = (VScnd3 - VScnd2).Norm2();
     E3 += (Delta > Eps1) ? aux / (4. * Delta) : aux;
   }
 
@@ -2421,7 +2379,7 @@ void AppDef_Variational::InitCriterionEstimations(const double Length,
 //=================================================================================================
 //
 
-void AppDef_Variational::EstTangent(const int ipnt, math_Vector& VTang) const
+void AppDef_Variational::EstTangent(const int ipnt, MathUtils_Vector& VTang) const
 
 {
   int              i;
@@ -2442,19 +2400,19 @@ void AppDef_Variational::EstTangent(const int ipnt, math_Vector& VTang) const
 
       int adr1 = 1, adr2 = adr1 + myDimension, adr3 = adr2 + myDimension;
 
-      math_Vector Pnt1((double*)&myTabPoints->Value(adr1), 1, myDimension);
-      math_Vector Pnt2((double*)&myTabPoints->Value(adr2), 1, myDimension);
-      math_Vector Pnt3((double*)&myTabPoints->Value(adr3), 1, myDimension);
+      MathUtils_Vector Pnt1(NCollection_Array1<double>(myTabPoints->Value(adr1), 1, myDimension));
+      MathUtils_Vector Pnt2(NCollection_Array1<double>(myTabPoints->Value(adr2), 1, myDimension));
+      MathUtils_Vector Pnt3(NCollection_Array1<double>(myTabPoints->Value(adr3), 1, myDimension));
 
       // Parabolic interpolation
       // if we have parabolic interpolation: F(t) = A0 + A1*t + A2*t*t,
       // first derivative for t=0 is A1 = ((d2-1)*P1 + P2 - d2*P3)/(d*(1-d))
       //       d= |P2-P1|/(|P2-P1|+|P3-P2|), d2 = d*d
-      double V1 = Pnt2.Subtracted(Pnt1).Norm();
+      double V1 = (Pnt2 - Pnt1).Norm();
       double V2 = 0.;
       if (V1 > Eps1)
       {
-        V2 = Pnt3.Subtracted(Pnt2).Norm();
+        V2 = (Pnt3 - Pnt2).Norm();
       }
       if (V2 > Eps1)
       {
@@ -2484,19 +2442,19 @@ void AppDef_Variational::EstTangent(const int ipnt, math_Vector& VTang) const
       int adr1 = (myLastPoint - 3) * myDimension + 1, adr2 = adr1 + myDimension,
           adr3 = adr2 + myDimension;
 
-      math_Vector Pnt1((double*)&myTabPoints->Value(adr1), 1, myDimension);
-      math_Vector Pnt2((double*)&myTabPoints->Value(adr2), 1, myDimension);
-      math_Vector Pnt3((double*)&myTabPoints->Value(adr3), 1, myDimension);
+      MathUtils_Vector Pnt1(NCollection_Array1<double>(myTabPoints->Value(adr1), 1, myDimension));
+      MathUtils_Vector Pnt2(NCollection_Array1<double>(myTabPoints->Value(adr2), 1, myDimension));
+      MathUtils_Vector Pnt3(NCollection_Array1<double>(myTabPoints->Value(adr3), 1, myDimension));
 
       // Parabolic interpolation
       // if we have parabolic interpolation: F(t) = A0 + A1*t + A2*t*t,
       // first derivative for t=1 is 2*A2 + A1 = ((d2+1)*P1 - P2 - d2*P3)/(d*(1-d))
       //       d= |P2-P1|/(|P2-P1|+|P3-P2|), d2 = d*(d-2)
-      double V1 = Pnt2.Subtracted(Pnt1).Norm();
+      double V1 = (Pnt2 - Pnt1).Norm();
       double V2 = 0.;
       if (V1 > Eps1)
       {
-        V2 = Pnt3.Subtracted(Pnt2).Norm();
+        V2 = (Pnt3 - Pnt2).Norm();
       }
       if (V2 > Eps1)
       {
@@ -2518,8 +2476,8 @@ void AppDef_Variational::EstTangent(const int ipnt, math_Vector& VTang) const
 
     int adr1 = (ipnt - myFirstPoint - 1) * myDimension + 1, adr2 = adr1 + 2 * myDimension;
 
-    math_Vector Pnt1((double*)&myTabPoints->Value(adr1), 1, myDimension);
-    math_Vector Pnt2((double*)&myTabPoints->Value(adr2), 1, myDimension);
+    MathUtils_Vector Pnt1(NCollection_Array1<double>(myTabPoints->Value(adr1), 1, myDimension));
+    MathUtils_Vector Pnt2(NCollection_Array1<double>(myTabPoints->Value(adr2), 1, myDimension));
 
     VTang = Pnt2 - Pnt1;
   }
@@ -2542,8 +2500,8 @@ void AppDef_Variational::EstTangent(const int ipnt, math_Vector& VTang) const
 
   // Warning!! Here it is suppoused that all points are in range [myFirstPoint, myLastPoint]
 
-  int         NbConstr = myNbPassPoints + myNbTangPoints + myNbCurvPoints;
-  math_Vector VCnt(1, myDimension, 0.);
+  int              NbConstr = myNbPassPoints + myNbTangPoints + myNbCurvPoints;
+  MathUtils_Vector VCnt(1, myDimension, 0.);
 
   if (NbConstr > 0)
   {
@@ -2605,11 +2563,11 @@ void AppDef_Variational::EstTangent(const int ipnt, math_Vector& VTang) const
 //
 //=================================================================================================
 //
-void AppDef_Variational::EstSecnd(const int          ipnt,
-                                  const math_Vector& VTang1,
-                                  const math_Vector& VTang2,
-                                  const double       Length,
-                                  math_Vector&       VScnd) const
+void AppDef_Variational::EstSecnd(const int               ipnt,
+                                  const MathUtils_Vector& VTang1,
+                                  const MathUtils_Vector& VTang2,
+                                  const double            Length,
+                                  MathUtils_Vector&       VScnd) const
 {
   int i;
 
@@ -2650,8 +2608,8 @@ void AppDef_Variational::EstSecnd(const int          ipnt,
 
   // Warning!! Here it is suppoused that all points are in range [myFirstPoint, myLastPoint]
 
-  int         NbConstr = myNbPassPoints + myNbTangPoints + myNbCurvPoints;
-  math_Vector VCnt(1, myDimension, 0.);
+  int              NbConstr = myNbPassPoints + myNbTangPoints + myNbCurvPoints;
+  MathUtils_Vector VCnt(1, myDimension, 0.);
 
   if (NbConstr > 0)
   {
@@ -3021,9 +2979,10 @@ void AppDef_Variational::AssemblingConstraints(const occ::handle<FEmTool_Curve>&
 
   int MxDeg = Curve->Base().WorkDegree(), NbElm = Curve->NbElements(), NbDim = Curve->Dimension();
 
-  NCollection_Array1<double> G0(0, MxDeg), G1(0, MxDeg), G2(0, MxDeg);
-  math_Vector                V0((double*)&G0(0), 0, MxDeg), V1((double*)&G1(0), 0, MxDeg),
-    V2((double*)&G2(0), 0, MxDeg);
+  MathUtils_Vector            V0(0, MxDeg), V1(0, MxDeg), V2(0, MxDeg);
+  NCollection_Array1<double>& G0 = V0.ChangeArray1();
+  NCollection_Array1<double>& G1 = V1.ChangeArray1();
+  NCollection_Array1<double>& G2 = V2.ChangeArray1();
 
   int IndexOfConstraint, Ng3d, Ng2d, NBeg2d, NPass, NgPC1, NTang3d, NTang2d, Point, TypOfConstr,
     p0 = Parameters.Lower() - myFirstPoint, curel = 1, el, i, ipnt, ityp, j, k, pnt, curdim, jt,
@@ -3141,7 +3100,7 @@ void AppDef_Variational::AssemblingConstraints(const occ::handle<FEmTool_Curve>&
       for (k = 1; k <= 3; k++)
       {
         curdim++;
-        A.AddConstraint(IndexOfConstraint, curel, curdim, V0, myTabPoints->Value(j + k));
+        A.AddConstraint(IndexOfConstraint, curel, curdim, V0.Array1(), myTabPoints->Value(j + k));
         IndexOfConstraint += NgPC1;
       }
       j += 3;
@@ -3155,38 +3114,13 @@ void AppDef_Variational::AssemblingConstraints(const occ::handle<FEmTool_Curve>&
       for (k = 1; k <= 2; k++)
       {
         curdim++;
-        A.AddConstraint(IndexOfConstraint, curel, curdim, V0, myTabPoints->Value(j + k));
+        A.AddConstraint(IndexOfConstraint, curel, curdim, V0.Array1(), myTabPoints->Value(j + k));
         IndexOfConstraint += NgPC1;
       }
       j += 2;
       n0 += Ng2d;
     }
 
-    /*    if(TypOfConstr == 1) {
-
-    IndexOfConstraint = NTang3d + 1;
-    jt = Ntheta * (i - 1);
-    for(pnt = 1; pnt <= myNbP3d; pnt++) {
-    for(k = 1; k <= 3; k++) {
-    A.AddConstraint(IndexOfConstraint, curel, k, myTtheta->Value(jt + k) *  V1, 0.);
-    A.AddConstraint(IndexOfConstraint + 1, curel, k, myTtheta->Value(jt + 3 + k) *  V1, 0.);
-    }
-    IndexOfConstraint += Ng3d;
-    jt += 6;
-    }
-
-    IndexOfConstraint = NBeg2d + NTang2d + 1;
-    for(pnt = 1; pnt <= myNbP2d; pnt++) {
-    for(k = 1; k <= 2; k++) {
-    A.AddConstraint(IndexOfConstraint, curel, k, myTtheta->Value(jt + k) * V1, 0.);
-    }
-    IndexOfConstraint += Ng2d;
-    jt += 2;
-    }
-
-    NTang3d += 2;
-    NTang2d += 1;
-    } */
     if (TypOfConstr == 1)
     {
 
@@ -3203,7 +3137,7 @@ void AppDef_Variational::AssemblingConstraints(const occ::handle<FEmTool_Curve>&
           A.AddConstraint(IndexOfConstraint,
                           curel,
                           curdim,
-                          V1,
+                          V1.Array1(),
                           CBLONG * myTabConstraints->Value(j + k));
           IndexOfConstraint += NgPC1;
         }
@@ -3221,7 +3155,7 @@ void AppDef_Variational::AssemblingConstraints(const occ::handle<FEmTool_Curve>&
           A.AddConstraint(IndexOfConstraint,
                           curel,
                           curdim,
-                          V1,
+                          V1.Array1(),
                           CBLONG * myTabConstraints->Value(j + k));
           IndexOfConstraint += NgPC1;
         }
@@ -3245,7 +3179,7 @@ void AppDef_Variational::AssemblingConstraints(const occ::handle<FEmTool_Curve>&
           A.AddConstraint(IndexOfConstraint,
                           curel,
                           curdim,
-                          V1,
+                          V1.Array1(),
                           CBLONG * myTabConstraints->Value(j + k));
           IndexOfConstraint += NgPC1;
         }
@@ -3263,7 +3197,7 @@ void AppDef_Variational::AssemblingConstraints(const occ::handle<FEmTool_Curve>&
           A.AddConstraint(IndexOfConstraint,
                           curel,
                           curdim,
-                          V1,
+                          V1.Array1(),
                           CBLONG * myTabConstraints->Value(j + k));
           IndexOfConstraint += NgPC1;
         }
@@ -3293,11 +3227,15 @@ void AppDef_Variational::AssemblingConstraints(const occ::handle<FEmTool_Curve>&
           {
             R1 = R2 = 0.;
           }
-          A.AddConstraint(IndexOfConstraint, curel, curdim, myTfthet->Value(jt + k) * V2, R1);
+          A.AddConstraint(IndexOfConstraint,
+                          curel,
+                          curdim,
+                          (myTfthet->Value(jt + k) * V2).Array1(),
+                          R1);
           A.AddConstraint(IndexOfConstraint + 1,
                           curel,
                           curdim,
-                          myTfthet->Value(jt + 3 + k) * V2,
+                          (myTfthet->Value(jt + 3 + k) * V2).Array1(),
                           R2);
         }
         IndexOfConstraint += Ng3d;
@@ -3322,7 +3260,11 @@ void AppDef_Variational::AssemblingConstraints(const occ::handle<FEmTool_Curve>&
           {
             R1 = 0.;
           }
-          A.AddConstraint(IndexOfConstraint, curel, curdim, myTfthet->Value(jt + k) * V2, R1);
+          A.AddConstraint(IndexOfConstraint,
+                          curel,
+                          curdim,
+                          (myTfthet->Value(jt + k) * V2).Array1(),
+                          R1);
         }
         IndexOfConstraint += Ng2d;
         j += 4;

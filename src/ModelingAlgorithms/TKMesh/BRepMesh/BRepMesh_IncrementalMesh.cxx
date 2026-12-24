@@ -28,14 +28,14 @@
 #include <IMeshData_Face.hxx>
 #include <IMeshData_Wire.hxx>
 #include <IMeshTools_MeshBuilder.hxx>
+#include <atomic>
 
 IMPLEMENT_STANDARD_RTTIEXT(BRepMesh_IncrementalMesh, BRepMesh_DiscretRoot)
 
 namespace
 {
-//! Default flag to control parallelization for BRepMesh_IncrementalMesh
-//! tool returned for Mesh Factory
-static bool IS_IN_PARALLEL = false;
+//! Default multi-threading flag of Discret() and the mesh factory.
+std::atomic<bool> THE_IN_PARALLEL_DEFAULT{false};
 } // namespace
 
 //=================================================================================================
@@ -137,7 +137,7 @@ int BRepMesh_IncrementalMesh::Discret(const TopoDS_Shape&    theShape,
   BRepMesh_IncrementalMesh* anAlgo      = new BRepMesh_IncrementalMesh();
   anAlgo->ChangeParameters().Deflection = theDeflection;
   anAlgo->ChangeParameters().Angle      = theAngle;
-  anAlgo->ChangeParameters().InParallel = IS_IN_PARALLEL;
+  anAlgo->ChangeParameters().InParallel = THE_IN_PARALLEL_DEFAULT.load(std::memory_order_relaxed);
   anAlgo->SetShape(theShape);
   theAlgo = anAlgo;
   return 0; // no error
@@ -147,12 +147,12 @@ int BRepMesh_IncrementalMesh::Discret(const TopoDS_Shape&    theShape,
 
 bool BRepMesh_IncrementalMesh::IsParallelDefault()
 {
-  return IS_IN_PARALLEL;
+  return THE_IN_PARALLEL_DEFAULT.load(std::memory_order_relaxed);
 }
 
 //=================================================================================================
 
 void BRepMesh_IncrementalMesh::SetParallelDefault(const bool theInParallel)
 {
-  IS_IN_PARALLEL = theInParallel;
+  THE_IN_PARALLEL_DEFAULT.store(theInParallel, std::memory_order_relaxed);
 }

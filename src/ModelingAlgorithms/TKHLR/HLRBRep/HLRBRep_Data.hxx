@@ -180,15 +180,6 @@ public:
   //! classification.
   Standard_EXPORT TopAbs_State Compare(const int E, const HLRBRep_EdgeData& ED);
 
-  //! Simple classification of part of edge [p1, p2].
-  //! Returns OUT if at least 1 of Nbp points of edge is out; otherwise returns IN.
-  //! It is used to check "suspicion" hidden part of edge.
-  Standard_EXPORT TopAbs_State SimplClassify(const int               E,
-                                             const HLRBRep_EdgeData& ED,
-                                             const int               Nbp,
-                                             const double            p1,
-                                             const double            p2);
-
   //! Classification of an edge.
   Standard_EXPORT TopAbs_State Classify(const int               E,
                                         const HLRBRep_EdgeData& ED,
@@ -261,7 +252,6 @@ private:
   bool                                                          myLEOutLine;
   bool                                                          myLEInternal;
   bool                                                          myLEDouble;
-  bool                                                          myLEIsoLine;
   HLRBRep_EdgeData*                                             myLEData;
   const HLRBRep_Curve*                                          myLEGeom;
   HLRAlgo_EdgesBlock::MinMaxIndices*                            myLEMinMax;
@@ -275,7 +265,6 @@ private:
   HLRBRep_EdgeData*                                             myFEData;
   HLRBRep_Curve*                                                myFEGeom;
   GeomAbs_CurveType                                             myFEType;
-  float                                                         myFETol;
   HLRBRep_Intersector                                           myIntersector;
   occ::handle<BRepTopAdaptor_TopolTool>                         myClassifier;
   bool                                                          mySameVertex;

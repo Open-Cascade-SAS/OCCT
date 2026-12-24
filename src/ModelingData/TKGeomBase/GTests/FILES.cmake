@@ -2,7 +2,13 @@
 set(OCCT_TKGeomBase_GTests_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 
 set(OCCT_TKGeomBase_GTests_FILES
+  AppDef_BSplineCompute_Test.cxx
+  AppDef_Compute_Test.cxx
   AppDef_ComputeStatus_Test.cxx
+  GeomConvert_CanonicalFit_Test.cxx
+  GeomConvert_SurfToAnaSurf_Test.cxx
+  GeomLib_PolyFunc_Test.cxx
+  GeomLib_Tool_Test.cxx
   GeomTools_Test.cxx
   Approx_FitAndDivide_Test.cxx
   Approx_SameParameter_Test.cxx
@@ -16,6 +22,7 @@ set(OCCT_TKGeomBase_GTests_FILES
   AppCont_LeastSquare_Test.cxx
   AppDef_LeastSquare_Test.cxx
   AppDef_LeastSquare_TwoPoint_Test.cxx
+  AppParCurves_Test.cxx
   BndLib_Test.cxx
   GeomBndLib_Curve_Test.cxx
   GeomBndLib_Curve2d_Test.cxx
@@ -27,9 +34,12 @@ set(OCCT_TKGeomBase_GTests_FILES
   GeomBndLib_SurfaceOfRevolution_Test.cxx
   Extrema_ExtCC_Test.cxx
   Extrema_ExtCS_Test.cxx
+  Extrema_ExtElC_Test.cxx
   Extrema_ExtPC_Test.cxx
   Extrema_GlobOptFuncCC_Test.cxx
+  Extrema_GlobOptFuncCQuadric_Test.cxx
   Extrema_GenLocateExtPS_Test.cxx
+  Extrema_LocateExtPC_Test.cxx
   Extrema_ExtSS_Test.cxx
   ExtremaPC_BezierCurve_Test.cxx
   ExtremaPC_BSplineCurve_Test.cxx
@@ -56,6 +66,7 @@ set(OCCT_TKGeomBase_GTests_FILES
   ExtremaPC2d_OtherCurve_Test.cxx
   ExtremaPC2d_Parabola_Test.cxx
   ExtremaPC2d_Test.cxx
+  FEmTool_Assembly_Test.cxx
   FEmTool_LinearCriteria_Test.cxx
   GC_MakeArcOfCircle_Test.cxx
   GC_MakeCircle2d_Test.cxx
@@ -76,8 +87,15 @@ set(OCCT_TKGeomBase_GTests_FILES
   GeomTools_SurfaceSet_Test.cxx
   GProp_PEquation_Test.cxx
   GProp_PGProps_Test.cxx
+  GProp_SelGProps_Test.cxx
+  GProp_VelGProps_Test.cxx
+  GProp_Test.cxx
   Hermit_Test.cxx
+  IntAna2d_AnaIntersection_Test.cxx
+  IntAna_IntConicQuad_Test.cxx
+  IntAna_IntLinTorus_Test.cxx
   IntAna_IntQuadQuad_Test.cxx
+  IntAna_QuadQuadGeo_Test.cxx
   ProjLib_Cone_Test.cxx
   ProjLib_CompProjectedCurve_Test.cxx
   ProjLib_CompProjectedCurve_Seam_Test.cxx
@@ -93,9 +111,13 @@ set(OCCT_TKGeomBase_GTests_FILES
   GeomConvert_NarrowSpans_Test.cxx
   Approx_MCurvesToBSpCurve_Test.cxx
   ProjLib_ParabolaProjection_Test.cxx
+  ProjLib_PrjResolve_Test.cxx
   AppDef_TwoPointFitting_Test.cxx
   AppDef_Variational_Test.cxx
+  Extrema_ExtPElC_Test.cxx
+  Extrema_ExtPElC2d_Test.cxx
   Extrema_ExtPExtS_Test.cxx
+  Extrema_ExtPRevS_Test.cxx
   Extrema_GenExtPS_Test.cxx
   GeomBndLib_BSplineCurve2d_Test.cxx
 )

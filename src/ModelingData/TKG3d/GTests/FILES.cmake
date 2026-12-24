@@ -3,6 +3,7 @@ set(OCCT_TKG3d_GTests_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 
 set(OCCT_TKG3d_GTests_FILES
   Adaptor3d_TopolTool_Test.cxx
+  AdvApprox_ApproxAFunction_Test.cxx
   Geom_BezierCurve_Test.cxx
   Geom_BezierSurface_Test.cxx
   Geom_BSplineCurve_Test.cxx
@@ -45,6 +46,7 @@ set(OCCT_TKG3d_GTests_FILES
   GeomGridEval_OffsetSurface_Test.cxx
   GeomGridEval_Parabola_Test.cxx
   GeomGridEval_Sphere_Test.cxx
+  GeomGridEval_SplineRows_Test.cxx
   GeomGridEval_Surface_Test.cxx
   GeomGridEval_SurfaceOfExtrusion_Test.cxx
   GeomGridEval_SurfaceOfRevolution_Test.cxx

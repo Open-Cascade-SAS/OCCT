@@ -27,10 +27,8 @@
 #include <NCollection_HArray1.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_HArray2.hxx>
-#include <math_Vector.hxx>
 class FEmTool_ElementaryCriterion;
 class FEmTool_Curve;
-class math_Matrix;
 
 //! defined an Linear Criteria to used in variational
 //! Smoothing of points.
@@ -71,16 +69,18 @@ public:
                                    double& QuadraticError,
                                    double& AverageError) override;
 
-  Standard_EXPORT void Hessian(const int    Element,
-                               const int    Dimension1,
-                               const int    Dimension2,
-                               math_Matrix& H) override;
+  Standard_EXPORT void Hessian(const int                   Element,
+                               const int                   Dimension1,
+                               const int                   Dimension2,
+                               NCollection_Array2<double>& H) override;
 
-  Standard_EXPORT void Gradient(const int Element, const int Dimension, math_Vector& G) override;
+  Standard_EXPORT void Gradient(const int                   Element,
+                                const int                   Dimension,
+                                NCollection_Array1<double>& G) override;
 
   //! Convert the assembly Vector in an Curve;
   Standard_EXPORT void InputVector(
-    const math_Vector&                                                             X,
+    const NCollection_Array1<double>&                                              X,
     const occ::handle<NCollection_HArray2<occ::handle<NCollection_HArray1<int>>>>& AssTable)
     override;
 

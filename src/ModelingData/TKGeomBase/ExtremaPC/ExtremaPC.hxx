@@ -74,9 +74,6 @@ constexpr size_t THE_BEZIER_DEGREE_MULTIPLIER = 3;
 //! Default number of samples for general (other) curves.
 constexpr size_t THE_OTHER_CURVE_NB_SAMPLES = 64;
 
-//! Fallback number of samples for BSpline curves when curve is null.
-constexpr size_t THE_BSPLINE_FALLBACK_SAMPLES = 32;
-
 //! Multiplier for BSpline curve samples per knot span: samples = multiplier * (degree + 1).
 //! For a degree 3 curve: 2*4 = 8 samples per span.
 //! This is higher than the surface counterpart because curves are 1D and require

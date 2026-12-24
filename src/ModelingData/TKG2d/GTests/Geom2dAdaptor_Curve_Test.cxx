@@ -13,7 +13,10 @@
 
 #include <gtest/gtest.h>
 
+#include <Adaptor2d_Curve2d.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <NCollection_Array1.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
@@ -22,6 +25,8 @@
 #include <gp_Pnt2d.hxx>
 #include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
+
+#include <cmath>
 
 //=================================================================================================
 // Test fixture for Geom2dAdaptor_Curve degenerated curve handling
@@ -236,4 +241,98 @@ TEST_F(Geom2dAdaptor_Curve_Test, LoadWithoutParameters_Success)
   EXPECT_NEAR(anAdaptor.FirstParameter(), myCircle->FirstParameter(), Precision::Confusion());
   EXPECT_NEAR(anAdaptor.LastParameter(), myCircle->LastParameter(), Precision::Confusion());
   EXPECT_TRUE(anAdaptor.IsPeriodic());
+}
+
+//==================================================================================================
+
+namespace
+{
+constexpr double THE_EVAL_TOLERANCE = 1.0e-10;
+
+//==================================================================================================
+
+// Cubic curve with knots 0, 1 ... 5. Last spans of a periodic curve also use its first poles.
+occ::handle<Geom2d_BSplineCurve> createSpline(const bool theIsRational, const bool theIsPeriodic)
+{
+  const int                    aNbPoles = theIsPeriodic ? 5 : 8;
+  NCollection_Array1<gp_Pnt2d> aPoles(1, aNbPoles);
+  NCollection_Array1<double>   aWeights(1, aNbPoles);
+  for (int i = 1; i <= aNbPoles; ++i)
+  {
+    aPoles(i)   = gp_Pnt2d(std::cos(1.2 * i) * i, std::sin(1.2 * i));
+    aWeights(i) = theIsRational ? 1.0 + 0.1 * i : 1.0;
+  }
+  NCollection_Array1<double> aKnots(1, 6);
+  NCollection_Array1<int>    aMults(1, 6);
+  aMults.Init(1);
+  for (int i = 1; i <= 6; ++i)
+  {
+    aKnots(i) = i - 1.0;
+  }
+  if (!theIsPeriodic)
+  {
+    aMults.ChangeFirst() = 4;
+    aMults.ChangeLast()  = 4;
+  }
+  return new Geom2d_BSplineCurve(aPoles, aWeights, aKnots, aMults, 3, theIsPeriodic);
+}
+
+//==================================================================================================
+
+// Compares an adaptor with its curve in all spans. First span goes last to test a step back.
+void checkSpans(const Adaptor2d_Curve2d& theAdaptor, const Geom2d_BSplineCurve& theCurve)
+{
+  for (const double aParam : {1.4, 2.4, 3.4, 4.4, 0.4})
+  {
+    EXPECT_LE(theAdaptor.EvalD0(aParam).Distance(theCurve.EvalD0(aParam)), THE_EVAL_TOLERANCE)
+      << "parameter " << aParam;
+  }
+}
+} // namespace
+
+//==================================================================================================
+
+TEST_F(Geom2dAdaptor_Curve_Test, EvalD0_CurveChangedAfterLoad_OtherSpansFollowTheCurve)
+{
+  for (const bool isRational : {false, true})
+  {
+    for (const bool isPeriodic : {false, true})
+    {
+      SCOPED_TRACE(testing::Message() << "rational " << isRational << " periodic " << isPeriodic);
+      const occ::handle<Geom2d_BSplineCurve> aCurve = createSpline(isRational, isPeriodic);
+      const Geom2dAdaptor_Curve              anAdaptor(aCurve);
+      checkSpans(anAdaptor, *aCurve);
+      checkSpans(anAdaptor, *aCurve);
+
+      for (int i = 1; i <= aCurve->NbPoles(); ++i)
+      {
+        aCurve->SetPole(i, gp_Pnt2d(i, 7.0 - i));
+      }
+      checkSpans(anAdaptor, *aCurve);
+
+      if (isRational)
+      {
+        aCurve->SetWeight(3, 4.0);
+        checkSpans(anAdaptor, *aCurve);
+      }
+
+      aCurve->SetKnot(3, 2.2);
+      checkSpans(anAdaptor, *aCurve);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST_F(Geom2dAdaptor_Curve_Test, EvalD0_ShallowCopy_KeepsItsOwnSpans)
+{
+  const occ::handle<Geom2d_BSplineCurve> aCurve = createSpline(true, false);
+  Geom2dAdaptor_Curve                    anAdaptor(aCurve);
+  checkSpans(anAdaptor, *aCurve);
+
+  const occ::handle<Adaptor2d_Curve2d>   aCopy   = anAdaptor.ShallowCopy();
+  const occ::handle<Geom2d_BSplineCurve> anOther = createSpline(false, true);
+  anAdaptor.Load(anOther);
+  checkSpans(anAdaptor, *anOther);
+  checkSpans(*aCopy, *aCurve);
 }

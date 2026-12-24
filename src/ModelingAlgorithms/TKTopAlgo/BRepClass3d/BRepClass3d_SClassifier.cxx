@@ -35,7 +35,7 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <IntCurvesFace_Intersector.hxx>
-#include <math_BullardGenerator.hxx>
+#include <MathUtils_BullardGenerator.hxx>
 #include <TopoDS.hxx>
 #include <TopExp.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -116,7 +116,7 @@ void BRepClass3d_SClassifier::PerformInfinitePoint(BRepClass3d_SolidExplorer& aS
   gp_Pnt aPoint;
   gp_Dir aDN;
 
-  math_BullardGenerator aRandomGenerator;
+  MathUtils_BullardGenerator aRandomGenerator;
   myFace.Nullify();
   myState = 2;
 

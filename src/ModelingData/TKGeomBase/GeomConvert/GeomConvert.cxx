@@ -373,20 +373,6 @@ occ::handle<Geom_BSplineCurve> GeomConvert::CurveToBSplineCurve(
     {
       occ::handle<Geom_Ellipse> TheConic = occ::down_cast<Geom_Ellipse>(C);
       gp_Elips2d                E2d(gp::OX2d(), TheConic->MajorRadius(), TheConic->MinorRadius());
-      /*      if (Parameterisation == Convert_TgtThetaOver2_1 ||
-            Parameterisation == Convert_TgtThetaOver2_2) {
-          throw Standard_DomainError(); }
-
-            else if ( Parameterisation == Convert_QuasiAngular) {
-          Convert_EllipseToBSplineCurve Convert (E2d,
-                                 0.0e0,
-                                 2.0e0 * M_PI,
-                                 Parameterisation);
-
-          TheCurve = BSplineCurveBuilder (TheConic, Convert);
-          TheCurve->SetPeriodic();
-            }
-            else {*/
       Convert_EllipseToBSplineCurve Convert(E2d, Parameterisation);
       TheCurve = BSplineCurveBuilder(TheConic, Convert);
       TheCurve->SetPeriodic(); // for polynomial and quasi angular
@@ -395,21 +381,8 @@ occ::handle<Geom_BSplineCurve> GeomConvert::CurveToBSplineCurve(
 
     else if (C->IsKind(STANDARD_TYPE(Geom_Circle)))
     {
-      occ::handle<Geom_Circle> TheConic = occ::down_cast<Geom_Circle>(C);
-      gp_Circ2d                C2d(gp::OX2d(), TheConic->Radius());
-      /*      if (Parameterisation == Convert_TgtThetaOver2_1 ||
-            Parameterisation == Convert_TgtThetaOver2_2) {
-          throw Standard_DomainError(); }
-
-            else if ( Parameterisation == Convert_QuasiAngular) {
-          Convert_CircleToBSplineCurve Convert (C2d,
-                                0.0e0,
-                                2.0e0 * M_PI,
-                                Parameterisation);
-
-          TheCurve = BSplineCurveBuilder (TheConic, Convert);
-            }
-            else {*/
+      occ::handle<Geom_Circle>     TheConic = occ::down_cast<Geom_Circle>(C);
+      gp_Circ2d                    C2d(gp::OX2d(), TheConic->Radius());
       Convert_CircleToBSplineCurve Convert(C2d, Parameterisation);
       TheCurve = BSplineCurveBuilder(TheConic, Convert);
       TheCurve->SetPeriodic();

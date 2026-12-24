@@ -2,7 +2,6 @@
 set(OCCT_TopOpeBRepTool_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 
 set(OCCT_TopOpeBRepTool_FILES
-  TopOpeBRepTool.cxx
   TopOpeBRepTool.hxx
   TopOpeBRepTool_2d.cxx
   TopOpeBRepTool_2d.hxx
@@ -27,11 +26,7 @@ set(OCCT_TopOpeBRepTool_FILES
   TopOpeBRepTool_GeomTool.cxx
   TopOpeBRepTool_GeomTool.hxx
 
-  TopOpeBRepTool_makeTransition.cxx
-  TopOpeBRepTool_makeTransition.hxx
   TopOpeBRepTool_matter.cxx
-  TopOpeBRepTool_mkTondgE.cxx
-  TopOpeBRepTool_mkTondgE.hxx
   TopOpeBRepTool_OutCurveType.hxx
   TopOpeBRepTool_PROJECT.cxx
   TopOpeBRepTool_PROJECT.hxx
@@ -54,8 +49,6 @@ set(OCCT_TopOpeBRepTool_FILES
   TopOpeBRepTool_ShapeTool.hxx
   TopOpeBRepTool_SolidClassifier.cxx
   TopOpeBRepTool_SolidClassifier.hxx
-  TopOpeBRepTool_STATE.cxx
-  TopOpeBRepTool_STATE.hxx
   TopOpeBRepTool_tol.cxx
   TopOpeBRepTool_tol.hxx
   TopOpeBRepTool_TOOL.cxx

@@ -22,11 +22,10 @@
 #include <Standard_Handle.hxx>
 
 #include <Standard_Real.hxx>
-#include <math_Function.hxx>
 #include <Standard_Boolean.hxx>
 
 //! This class compute the Heigth of an batten
-class FairCurve_BattenLaw : public math_Function
+class FairCurve_BattenLaw
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -50,7 +49,7 @@ public:
 
   //! computes the value of the heigth for the parameter T
   //! on the neutral fibber
-  bool Value(const double T, double& THeigth) override;
+  bool Value(const double T, double& THeigth);
 
 private:
   double MiddleHeigth;

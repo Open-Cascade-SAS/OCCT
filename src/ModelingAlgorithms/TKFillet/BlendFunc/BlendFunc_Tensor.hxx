@@ -22,8 +22,8 @@
 #include <Standard_Handle.hxx>
 
 #include <NCollection_Array1.hxx>
-#include <math_Vector.hxx>
-class math_Matrix;
+#include <MathUtils_Vector.hxx>
+class MathUtils_Matrix;
 
 //! used to store the "gradient of gradient"
 class BlendFunc_Tensor
@@ -58,7 +58,7 @@ public:
     return ChangeValue(Row, Col, Mat);
   }
 
-  Standard_EXPORT void Multiply(const math_Vector& Right, math_Matrix& Product) const;
+  Standard_EXPORT void Multiply(const MathUtils_Vector& Right, MathUtils_Matrix& Product) const;
 
 private:
   NCollection_Array1<double> Tab;

@@ -339,8 +339,6 @@ inline double gp_Elips::Parameter() const
 //=================================================================================================
 
 inline void gp_Elips::Scale(const gp_Pnt& theP, const double theS)
-//  Modified by skv - Fri Apr  8 10:28:10 2005 OCC8559 Begin
-// { pos.Scale(P, S); }
 {
   majorRadius *= theS;
   if (majorRadius < 0)
@@ -354,8 +352,6 @@ inline void gp_Elips::Scale(const gp_Pnt& theP, const double theS)
   }
   pos.Scale(theP, theS);
 }
-
-//  Modified by skv - Fri Apr  8 10:28:10 2005 OCC8559 End
 
 //=================================================================================================
 

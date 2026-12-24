@@ -11,8 +11,15 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepTools.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <gtest/gtest.h>
 
+#include <Geom_BSplineCurve.hxx>
+#include <NCollection_HArray1.hxx>
+#include <GeomAPI_Interpolate.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -421,4 +428,170 @@ TEST(BRepOffsetAPI_MakePipeShell_Test, AuxiliarySpineParallelGuide_GivesPlanarBo
     EXPECT_EQ(BRepAdaptor_Surface(TopoDS::Face(anExp.Current())).GetType(), GeomAbs_Plane);
   }
   EXPECT_EQ(aNbFaces, 6);
+}
+
+namespace
+{
+// Sweeps a unit square along a straight spine of length 10, in contact with a helical guide.
+// Several parts of section are equally near to guide.
+void checkGuidedSweep(const double theSectionAngle,
+                      const double theGuideRadius,
+                      const double theGuideAngle,
+                      const double theArea)
+{
+  const TopoDS_Wire aSpine = BRepBuilderAPI_MakeWire(
+    BRepBuilderAPI_MakeEdge(gp_Pnt(0.0, 0.0, 0.0), gp_Pnt(0.0, 0.0, 10.0)).Edge());
+
+  const int                                aNbPoints = 81;
+  occ::handle<NCollection_HArray1<gp_Pnt>> aPoints = new NCollection_HArray1<gp_Pnt>(1, aNbPoints);
+  for (int i = 0; i < aNbPoints; ++i)
+  {
+    const double aRatio  = static_cast<double>(i) / (aNbPoints - 1);
+    const double anAngle = theGuideAngle * aRatio;
+    aPoints->SetValue(i + 1,
+                      gp_Pnt(theGuideRadius * std::cos(anAngle),
+                             theGuideRadius * std::sin(anAngle),
+                             10.0 * aRatio));
+  }
+  GeomAPI_Interpolate anInterpolation(aPoints, false, Precision::Confusion());
+  anInterpolation.Perform();
+  ASSERT_TRUE(anInterpolation.IsDone());
+  const TopoDS_Wire aGuide =
+    BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(anInterpolation.Curve()).Edge());
+
+  BRepBuilderAPI_MakePolygon aSquare;
+  for (int i = 0; i < 4; ++i)
+  {
+    const double anAngle = theSectionAngle + M_PI_4 + i * M_PI_2;
+    aSquare.Add(
+      gp_Pnt(std::sqrt(0.5) * std::cos(anAngle), std::sqrt(0.5) * std::sin(anAngle), 0.0));
+  }
+  aSquare.Close();
+
+  BRepOffsetAPI_MakePipeShell aPipe(aSpine);
+  aPipe.SetMode(aGuide, false, BRepFill_Contact);
+  aPipe.Add(aSquare.Wire(), true, false);
+  aPipe.Build();
+  ASSERT_TRUE(aPipe.IsDone());
+  EXPECT_TRUE(BRepCheck_Analyzer(aPipe.Shape()).IsValid());
+  EXPECT_LT(aPipe.ErrorOnSurface(), 1.0e-3);
+
+  GProp_GProps aProperties;
+  BRepGProp::SurfaceProperties(aPipe.Shape(), aProperties);
+  EXPECT_NEAR(aProperties.Mass(), theArea, 1.0e-3);
+}
+} // namespace
+
+TEST(BRepOffsetAPI_MakePipeShellTest, GuideWithContact_EqualIntersections_FollowsOne)
+{
+  checkGuidedSweep(0.0, 0.6, M_PI_2, 40.1024);
+}
+
+TEST(BRepOffsetAPI_MakePipeShellTest, GuideWithContact_RotatedSection_FollowsOne)
+{
+  checkGuidedSweep(7.0 * M_PI / 12.0, 0.6, M_PI_2, 40.1024);
+}
+
+TEST(BRepOffsetAPI_MakePipeShellTest, GuideWithContact_MoreThanOneTurn_FollowsOne)
+{
+  checkGuidedSweep(0.0, 0.6, 3.0 * M_PI, 43.3726);
+}
+
+TEST(BRepOffsetAPI_MakePipeShellTest, GuideWithContact_OutOfReachGuide_FollowsOneCorner)
+{
+  checkGuidedSweep(0.0, 1.2, M_PI_2, 40.103);
+}
+
+namespace
+{
+// Sweeps a unit square along a line and a tangent arc, with a guide which follows spine at given
+// distance and angle to side of square.
+void checkTwoEdgeGuidedSweep(const BRepFill_TypeOfContact theContact,
+                             const double                 theDistance,
+                             const double                 theAngle)
+{
+  const double aLength     = 5.0;
+  const double aRadius     = 10.0;
+  const double aTurn       = 0.8;
+  const auto   aSpinePoint = [&](const double theS, gp_Vec& theTangent) {
+    if (theS <= aLength)
+    {
+      theTangent = gp_Vec(0.0, 0.0, 1.0);
+      return gp_Pnt(0.0, 0.0, theS);
+    }
+    const double anAngle = (theS - aLength) / aRadius;
+    theTangent           = gp_Vec(std::sin(anAngle), 0.0, std::cos(anAngle));
+    return gp_Pnt(aRadius * (1.0 - std::cos(anAngle)), 0.0, aLength + aRadius * std::sin(anAngle));
+  };
+  const double aTotal = aLength + aRadius * aTurn;
+
+  gp_Vec                  aTangent;
+  const gp_Pnt            aMiddle = aSpinePoint(aLength + 0.5 * aRadius * aTurn, aTangent);
+  const gp_Pnt            aCorner = aSpinePoint(aLength, aTangent);
+  const gp_Pnt            anEnd   = aSpinePoint(aTotal, aTangent);
+  BRepBuilderAPI_MakeWire aSpine(
+    BRepBuilderAPI_MakeEdge(gp_Pnt(0.0, 0.0, 0.0), aCorner).Edge(),
+    BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(aCorner, aMiddle, anEnd).Value()).Edge());
+
+  const int                                aNbPoints = 61;
+  occ::handle<NCollection_HArray1<gp_Pnt>> aPoints = new NCollection_HArray1<gp_Pnt>(1, aNbPoints);
+  for (int i = 0; i < aNbPoints; ++i)
+  {
+    const gp_Pnt aPoint = aSpinePoint(aTotal * i / (aNbPoints - 1), aTangent);
+    const gp_Vec aSide(0.0, 1.0, 0.0);
+    const gp_Vec aNormal = aSide.Crossed(aTangent);
+    aPoints->SetValue(i + 1,
+                      aPoint.Translated(aSide * (theDistance * std::cos(theAngle))
+                                        + aNormal * (theDistance * std::sin(theAngle))));
+  }
+  GeomAPI_Interpolate anInterpolation(aPoints, false, Precision::Confusion());
+  anInterpolation.Perform();
+  ASSERT_TRUE(anInterpolation.IsDone());
+  const TopoDS_Wire aGuide =
+    BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(anInterpolation.Curve()).Edge());
+
+  BRepBuilderAPI_MakePolygon aSquare(gp_Pnt(-0.5, -0.5, 0.0),
+                                     gp_Pnt(0.5, -0.5, 0.0),
+                                     gp_Pnt(0.5, 0.5, 0.0),
+                                     gp_Pnt(-0.5, 0.5, 0.0),
+                                     true);
+
+  BRepOffsetAPI_MakePipeShell aPipe(aSpine.Wire());
+  aPipe.SetMode(aGuide, false, theContact);
+  aPipe.Add(aSquare.Wire(), false, false);
+  aPipe.Build();
+  ASSERT_TRUE(aPipe.IsDone());
+  ASSERT_TRUE(aPipe.MakeSolid());
+  EXPECT_TRUE(BRepCheck_Analyzer(aPipe.Shape()).IsValid());
+
+  // Unit square is centred on spine and normal to it.
+  GProp_GProps aProps;
+  BRepGProp::VolumeProperties(aPipe.Shape(), aProps);
+  EXPECT_NEAR(aProps.Mass(), aTotal, 1.0e-4);
+
+  // Ends of guide lie on boundary of first and last section.
+  for (const bool isLast : {false, true})
+  {
+    SCOPED_TRACE(isLast ? "last section" : "first section");
+    const TopoDS_Vertex aGuideEnd =
+      BRepBuilderAPI_MakeVertex(aPoints->Value(isLast ? aNbPoints : 1));
+    const BRepExtrema_DistShapeShape aDistance(
+      aGuideEnd,
+      BRepTools::OuterWire(TopoDS::Face(isLast ? aPipe.LastShape() : aPipe.FirstShape())));
+    ASSERT_TRUE(aDistance.IsDone());
+    EXPECT_NEAR(aDistance.Value(), 0.0, 1.0e-4);
+  }
+}
+} // namespace
+
+// Guide meets each side of square twice. Both spine edges have to use same contact.
+TEST(BRepOffsetAPI_MakePipeShellTest, GuideWithContact_TwoSpineEdges_KeepsAngle)
+{
+  checkTwoEdgeGuidedSweep(BRepFill_Contact, 0.55, 0.3);
+}
+
+// Section is scaled by distance to guide, measured in planes of spine.
+TEST(BRepOffsetAPI_MakePipeShellTest, GuideContactOnBorder_PlaneTrihedron_BuildsSolid)
+{
+  checkTwoEdgeGuidedSweep(BRepFill_ContactOnBorder, 0.55, 0.3);
 }

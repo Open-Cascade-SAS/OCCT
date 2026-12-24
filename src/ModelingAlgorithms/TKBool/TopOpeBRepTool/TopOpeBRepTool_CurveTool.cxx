@@ -25,8 +25,6 @@
 
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Surface.hxx>
-#include <BRepApprox_Approx.hxx>
-#include <BRepApprox_ApproxLine.hxx>
 #include <BRepTools.hxx>
 #include <ElSLib.hxx>
 #include <gce_MakeCirc.hxx>
@@ -43,8 +41,10 @@
 #include <Geom_Curve.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_Surface.hxx>
-#include <GeomAbs_SurfaceType.hxx>
 #include <GeomAdaptor_Curve.hxx>
+#include <GeomInt_WLApprox.hxx>
+#include <IntPatch_WLine.hxx>
+#include <IntSurf_LineOn2S.hxx>
 #include <GeomLib_Check2dBSplineCurve.hxx>
 #include <GeomLib_CheckBSplineCurve.hxx>
 #include <GeomTools_Curve2dSet.hxx>
@@ -68,9 +68,6 @@
 // #include <Approx.hxx>
 // #define IFV
 #define CurveImprovement
-//=================================================================================================
-
-TopOpeBRepTool_CurveTool::TopOpeBRepTool_CurveTool() = default;
 
 //=================================================================================================
 
@@ -85,13 +82,6 @@ TopOpeBRepTool_CurveTool::TopOpeBRepTool_CurveTool(const TopOpeBRepTool_OutCurve
 TopOpeBRepTool_CurveTool::TopOpeBRepTool_CurveTool(const TopOpeBRepTool_GeomTool& GT)
 {
   SetGeomTool(GT);
-}
-
-//=================================================================================================
-
-TopOpeBRepTool_GeomTool& TopOpeBRepTool_CurveTool::ChangeGeomTool()
-{
-  return myGeomTool;
 }
 
 //=================================================================================================
@@ -141,7 +131,7 @@ Standard_EXPORT occ::handle<Geom2d_Curve> MakePCurve(const ProjLib_ProjectedCurv
 }
 
 //------------------------------------------------------------------
-static bool CheckApproxResults(const BRepApprox_Approx& Approx)
+static bool CheckApproxResults(const GeomInt_WLApprox& Approx)
 //------------------------------------------------------------------
 {
   const AppParCurves_MultiBSpCurve& amc = Approx.Value(1);
@@ -229,8 +219,7 @@ static bool CheckPCurve(const occ::handle<Geom2d_Curve>& aPC, const TopoDS_Face&
 }
 
 //------------------------------------------------------------------
-static occ::handle<Geom_Curve> MakeCurve3DfromWLineApprox(const BRepApprox_Approx& Approx,
-                                                          const int)
+static occ::handle<Geom_Curve> MakeCurve3DfromWLineApprox(const GeomInt_WLApprox& Approx, const int)
 //------------------------------------------------------------------
 {
   const AppParCurves_MultiBSpCurve& amc = Approx.Value(1);
@@ -252,8 +241,8 @@ static occ::handle<Geom_Curve> MakeCurve3DfromWLineApprox(const BRepApprox_Appro
 }
 
 //------------------------------------------------------------------
-static occ::handle<Geom2d_Curve> MakeCurve2DfromWLineApproxAndPlane(const BRepApprox_Approx& Approx,
-                                                                    const gp_Pln&            Pl)
+static occ::handle<Geom2d_Curve> MakeCurve2DfromWLineApproxAndPlane(const GeomInt_WLApprox& Approx,
+                                                                    const gp_Pln&           Pl)
 //------------------------------------------------------------------
 {
   const AppParCurves_MultiBSpCurve& amc = Approx.Value(1);
@@ -275,8 +264,8 @@ static occ::handle<Geom2d_Curve> MakeCurve2DfromWLineApproxAndPlane(const BRepAp
 }
 
 //------------------------------------------------------------------
-static occ::handle<Geom2d_Curve> MakeCurve2DfromWLineApprox(const BRepApprox_Approx& Approx,
-                                                            const int                CI)
+static occ::handle<Geom2d_Curve> MakeCurve2DfromWLineApprox(const GeomInt_WLApprox& Approx,
+                                                            const int               CI)
 //------------------------------------------------------------------
 {
   const AppParCurves_MultiBSpCurve& amc = Approx.Value(1);
@@ -296,6 +285,28 @@ static occ::handle<Geom2d_Curve> MakeCurve2DfromWLineApprox(const BRepApprox_App
   occ::handle<Geom2d_Curve>         C2D    = new Geom2d_BSplineCurve(poles2d, knots, mults, degree);
   return C2D;
 }
+
+//=================================================================================================
+
+namespace
+{
+// Returns walking line through poles of intersection curve and pcurves. A pcurve may be null.
+occ::handle<IntPatch_WLine> makeWLine(const occ::handle<Geom_BSplineCurve>&   theCurve,
+                                      const occ::handle<Geom2d_BSplineCurve>& thePCurve1,
+                                      const occ::handle<Geom2d_BSplineCurve>& thePCurve2)
+{
+  occ::handle<IntSurf_LineOn2S> aPoints = new IntSurf_LineOn2S();
+  for (int i = 1; i <= theCurve->NbPoles(); ++i)
+  {
+    const gp_Pnt2d  aUV1 = thePCurve1.IsNull() ? gp_Pnt2d() : thePCurve1->Pole(i);
+    const gp_Pnt2d  aUV2 = thePCurve2.IsNull() ? gp_Pnt2d() : thePCurve2->Pole(i);
+    IntSurf_PntOn2S aPoint;
+    aPoint.SetValue(theCurve->Pole(i), aUV1.X(), aUV1.Y(), aUV2.X(), aUV2.Y());
+    aPoints->Add(aPoint);
+  }
+  return new IntPatch_WLine(aPoints, false);
+}
+} // namespace
 
 //=================================================================================================
 
@@ -566,7 +577,7 @@ bool TopOpeBRepTool_CurveTool::MakeCurves(const double                     parmi
 //--------------- IFV - end "improving"
 #endif
 
-  BRepApprox_Approx Approx;
+  GeomInt_WLApprox Approx;
 
   int                        degmin          = 4;
   int                        degmax          = 8;
@@ -701,23 +712,24 @@ bool TopOpeBRepTool_CurveTool::MakeCurves(const double                     parmi
   int  nitmax       = 0; // use projection only
   bool withtangency = true;
 
-  bool                compminmaxUV = true;
-  BRepAdaptor_Surface BAS1(TopoDS::Face(S1), compminmaxUV);
-  BRepAdaptor_Surface BAS2(TopoDS::Face(S2), compminmaxUV);
+  bool                                   compminmaxUV = true;
+  const occ::handle<BRepAdaptor_Surface> BAS1 =
+    new BRepAdaptor_Surface(TopoDS::Face(S1), compminmaxUV);
+  const occ::handle<BRepAdaptor_Surface> BAS2 =
+    new BRepAdaptor_Surface(TopoDS::Face(S2), compminmaxUV);
 
-  occ::handle<BRepApprox_ApproxLine> AL;
-  AL = new BRepApprox_ApproxLine(HC3D, HPC1, HPC2);
+  const occ::handle<IntPatch_WLine> AL = makeWLine(HC3D, HPC1, HPC2);
 
   Approx
     .SetParameters(tol3d, tol2d, degmin, degmax, nitmax, NbPntMax, withtangency, parametrization);
 
-  if (CompC3D && CompPC1 && BAS1.GetType() == GeomAbs_Plane)
+  if (CompC3D && CompPC1 && BAS1->GetType() == GeomAbs_Plane)
   {
     //-- The curve X,Y,Z and U2,V2 is approximated
     Approx.Perform(BAS1, BAS2, AL, CompC3D, false, CompPC2, iparmin, iparmax);
   }
 
-  else if (CompC3D && CompPC2 && BAS2.GetType() == GeomAbs_Plane)
+  else if (CompC3D && CompPC2 && BAS2->GetType() == GeomAbs_Plane)
   {
     //-- The curve X,Y,Z and U1,V1 is approximated
     Approx.Perform(BAS1, BAS2, AL, CompC3D, CompPC1, false, iparmin, iparmax);
@@ -736,23 +748,23 @@ bool TopOpeBRepTool_CurveTool::MakeCurves(const double                     parmi
 
   if (done)
   {
-    if (CompC3D && CompPC1 && BAS1.GetType() == GeomAbs_Plane)
+    if (CompC3D && CompPC1 && BAS1->GetType() == GeomAbs_Plane)
     {
       C3Dnew = ::MakeCurve3DfromWLineApprox(Approx, 1);
-      PC1new = ::MakeCurve2DfromWLineApproxAndPlane(Approx, BAS1.Plane());
+      PC1new = ::MakeCurve2DfromWLineApproxAndPlane(Approx, BAS1->Plane());
       if (CompPC2)
       {
         PC2new = ::MakeCurve2DfromWLineApprox(Approx, 2);
       }
     }
-    else if (CompC3D && CompPC2 && BAS2.GetType() == GeomAbs_Plane)
+    else if (CompC3D && CompPC2 && BAS2->GetType() == GeomAbs_Plane)
     {
       C3Dnew = ::MakeCurve3DfromWLineApprox(Approx, 1);
       if (CompPC1)
       {
         PC1new = ::MakeCurve2DfromWLineApprox(Approx, 2);
       }
-      PC2new = ::MakeCurve2DfromWLineApproxAndPlane(Approx, BAS2.Plane());
+      PC2new = ::MakeCurve2DfromWLineApproxAndPlane(Approx, BAS2->Plane());
     }
     else
     {
@@ -853,137 +865,6 @@ bool TopOpeBRepTool_CurveTool::MakeCurves(const double                     parmi
   //  std::cout << "MakeCurves end" << std::endl;
 
   return true;
-}
-
-//=================================================================================================
-
-occ::handle<Geom_Curve> TopOpeBRepTool_CurveTool::MakeBSpline1fromPnt(
-  const NCollection_Array1<gp_Pnt>& Points)
-{
-  int Degree = 1;
-
-  int i, nbpoints = Points.Length();
-  int nbknots = nbpoints - Degree + 1;
-
-  //  First compute the parameters
-  //  double length = 0.;
-  //  NCollection_Array1<double> parameters(1,nbpoints);
-  //  for (i = 1; i < nbpoints; i++) {
-  //    parameters(i) = length;
-  //    double dist = Points(i).Distance(Points(i+1));
-  //    length += dist;
-  //  }
-  //  parameters(nbpoints) = length;
-
-  // knots and multiplicities
-  NCollection_Array1<double> knots(1, nbknots);
-  NCollection_Array1<int>    mults(1, nbknots);
-  mults.Init(1);
-  mults(1) = mults(nbknots) = Degree + 1;
-
-  //  knots(1) = 0;
-  //  for (i=2;i<nbknots;i++) knots(i) = (parameters(i) + parameters(i+1)) /2.;
-  //  knots(nbknots) = length;
-
-  // take point index as parameter : JYL 01/AUG/94
-  for (i = 1; i <= nbknots; i++)
-  {
-    knots(i) = (double)i;
-  }
-  occ::handle<Geom_Curve> C = new Geom_BSplineCurve(Points, knots, mults, Degree);
-  return C;
-}
-
-//=================================================================================================
-
-occ::handle<Geom2d_Curve> TopOpeBRepTool_CurveTool::MakeBSpline1fromPnt2d(
-  const NCollection_Array1<gp_Pnt2d>& Points)
-{
-  int Degree = 1;
-
-  int i, nbpoints = Points.Length();
-  int nbknots = nbpoints - Degree + 1;
-
-  //  First compute the parameters
-  //  double length = 0;
-  //  NCollection_Array1<double> parameters(1,nbpoints);
-  //  for (i = 1; i < nbpoints; i++) {
-  //    parameters(i) = length;
-  //    double dist = Points(i).Distance(Points(i+1));
-  //    length += dist;
-  //  }
-  //  parameters(nbpoints) = length;
-
-  // knots and multiplicities
-  NCollection_Array1<double> knots(1, nbknots);
-  NCollection_Array1<int>    mults(1, nbknots);
-  mults.Init(1);
-  mults(1) = mults(nbknots) = Degree + 1;
-
-  //  knots(1) = 0;
-  //  for (i=2;i<nbknots;i++) knots(i) = (parameters(i) + parameters(i+1)) /2.;
-  //  knots(nbknots) = length;
-
-  // take point index as parameter : JYL 01/AUG/94
-  for (i = 1; i <= nbknots; i++)
-  {
-    knots(i) = (double)i;
-  }
-  occ::handle<Geom2d_Curve> C = new Geom2d_BSplineCurve(Points, knots, mults, Degree);
-  return C;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_CurveTool::IsProjectable(const TopoDS_Shape&            S,
-                                             const occ::handle<Geom_Curve>& C3D)
-{
-  const TopoDS_Face&  F            = TopoDS::Face(S);
-  bool                compminmaxUV = false;
-  BRepAdaptor_Surface BAS(F, compminmaxUV);
-  GeomAbs_SurfaceType suty = BAS.GetType();
-  GeomAdaptor_Curve   GAC(C3D);
-  GeomAbs_CurveType   cuty = GAC.GetType();
-
-  // --------
-  // avoid projection of 3d curve on surface in case
-  // of a quadric (ellipse,hyperbola,parabola) on a cone.
-  // Projection fails when the curve in not fully inside the UV domain
-  // of the cone : only part of 2d curve is built.
-  // NYI : projection of quadric on cone (crossing cone domain)
-  // --------
-
-  bool projectable = true;
-  if (suty == GeomAbs_Cone)
-  {
-    if ((cuty == GeomAbs_Ellipse) || (cuty == GeomAbs_Hyperbola) || (cuty == GeomAbs_Parabola))
-    {
-      projectable = false;
-    }
-  }
-  else if (suty == GeomAbs_Cylinder)
-  {
-    if (cuty == GeomAbs_Ellipse)
-    {
-      projectable = false;
-    }
-  }
-  else if (suty == GeomAbs_Sphere)
-  {
-    if (cuty == GeomAbs_Circle)
-    {
-      projectable = false;
-    }
-  }
-  else if (suty == GeomAbs_Torus)
-  {
-    if (cuty == GeomAbs_Circle)
-    {
-      projectable = false;
-    }
-  }
-
-  return projectable;
 }
 
 //=================================================================================================

@@ -481,14 +481,10 @@ void GCPnts_AbscissaPoint::advCompute(const double    theTol,
                                       const double    theAbscissa,
                                       const double    theU0)
 {
-  const double aL = GCPnts_AbscissaPoint::Length(theC, theTol);
-  /*if (aL < Precision::Confusion())
-  {
-    throw Standard_ConstructionError ("GCPnts_AbscissaPoint::GCPnts_AbscissaPoint");
-  }*/
-  double anAbscis = theAbscissa;
-  double aUU0     = theU0;
-  double aUUi     = 0.0;
+  const double aL       = GCPnts_AbscissaPoint::Length(theC, theTol);
+  double       anAbscis = theAbscissa;
+  double       aUU0     = theU0;
+  double       aUUi     = 0.0;
   if (aL >= Precision::Confusion())
   {
     aUUi = theU0 + (anAbscis / aL) * (theC.LastParameter() - theC.FirstParameter());

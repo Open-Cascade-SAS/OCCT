@@ -256,7 +256,7 @@ void StepToTopoDS_TranslateEdgeLoop::Init(const occ::handle<StepShape_FaceBound>
   occ::handle<Geom2d_Curve> C2d, C2d1, C2d2, WhichC2d1, WhichC2d2;
   TopoDS_Edge               suspectE; //: f1, degEdge;
 
-  int j, NbEdge = EL->NbEdgeList();
+  const int NbEdge = EL->NbEdgeList();
   if (NbEdge == 0)
   {
     TP->AddWarning(EL, "Wire not done. EdgeLoop does not contain edges.");
@@ -294,7 +294,7 @@ void StepToTopoDS_TranslateEdgeLoop::Init(const occ::handle<StepShape_FaceBound>
   // -----------------------------------------------
   //  int theSame = 1; //gka 15.12.98
 
-  for (j = 1; j <= NbEdge; j++)
+  for (int j = 1; j <= NbEdge; j++)
   {
     OrEdge1 = EL->EdgeListValue(j);
 
@@ -332,21 +332,21 @@ void StepToTopoDS_TranslateEdgeLoop::Init(const occ::handle<StepShape_FaceBound>
     occ::handle<Geom_Curve> C1;
     if (!C.IsNull())
     {
+      C1 = occ::down_cast<Geom_Curve>(TP->FindTransient(C));
+    }
+    if (!C.IsNull() && C1.IsNull())
+    {
       try
       {
         OCC_CATCH_SIGNALS
-        C1 = occ::down_cast<Geom_Curve>(TP->FindTransient(C));
-        if (C1.IsNull())
+        C1 = StepToGeom::MakeCurve(C, theLocalFactors);
+        if (!C1.IsNull())
         {
-          C1 = StepToGeom::MakeCurve(C, theLocalFactors);
-          if (!C1.IsNull())
-          {
-            TP->BindTransient(C, C1);
-          }
-          else
-          {
-            TP->AddWarning(C, "Could not convert a curve. Curve definition is incorrect");
-          }
+          TP->BindTransient(C, C1);
+        }
+        else
+        {
+          TP->AddWarning(C, "Could not convert a curve. Curve definition is incorrect");
         }
       }
       catch (Standard_Failure const& anException)
@@ -416,7 +416,7 @@ void StepToTopoDS_TranslateEdgeLoop::Init(const occ::handle<StepShape_FaceBound>
   // and make it be one vertex
   // NOTE: this is done only for the case if at least one of edges
   // was not yet translated; else nothing will help
-  for (j = 1; j <= NbEdge; j++)
+  for (int j = 1; j <= NbEdge; j++)
   {
     OrEdge1 = EL->EdgeListValue(j);
     OrEdge2 = EL->EdgeListValue(j < NbEdge ? j + 1 : 1);
@@ -503,7 +503,7 @@ void StepToTopoDS_TranslateEdgeLoop::Init(const occ::handle<StepShape_FaceBound>
   // Iteration on each Oriented Edge of the EdgeLoop
   // -----------------------------------------------
 
-  for (j = 1; j <= NbEdge; j++)
+  for (int j = 1; j <= NbEdge; j++)
   {
 
     bool ThereIsLikeSeam = false;

@@ -33,9 +33,7 @@
 class TopoDS_Face;
 class TopoDS_Solid;
 
-//! This package provides services used by the TopOpeBRep
-//! package performing topological operations on the BRep
-//! data structure.
+//! Tools of topological operations for TopOpeBRepDS and TopOpeBRepBuild.
 class TopOpeBRepTool
 {
 public:
@@ -77,17 +75,6 @@ public:
   //! Returns <False> if the face is valid (the UV
   //! representation of the face is a set of pcurves
   //! connexed by points with connexity 2).
-  //! Else, splits <aFace> in order to return a list of valid
-  //! faces.
-  Standard_EXPORT static bool Regularize(
-    const TopoDS_Face&              aFace,
-    NCollection_List<TopoDS_Shape>& aListOfFaces,
-    NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>&
-      ESplits);
-
-  //! Returns <False> if the face is valid (the UV
-  //! representation of the face is a set of pcurves
-  //! connexed by points with connexity 2).
   //! Else, splits wires of the face, these are boundaries of the
   //! new faces to build up; <OldWiresNewWires> describes (wire,
   //! splits of wire); <ESplits> describes (edge, edge's splits)
@@ -117,10 +104,6 @@ public:
       OldSheNewShe,
     NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>&
       FSplits);
-
-  //! Prints <OCT> as string on stream <S>; returns <S>.
-  Standard_EXPORT static Standard_OStream& Print(const TopOpeBRepTool_OutCurveType OCT,
-                                                 Standard_OStream&                 S);
 };
 
 #endif // _TopOpeBRepTool_HeaderFile

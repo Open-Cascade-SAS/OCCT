@@ -17,8 +17,10 @@
 
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2d_Curve.hxx>
+#include <gp.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_FunctionWithDerivative.hxx>
+
+#include <cmath>
 
 //! Function used to find the extremas of curvature in 2d.
 //! Computes the derivative of the curvature function:
@@ -27,7 +29,7 @@
 //! The function value is F = dKC/dU, and its roots correspond
 //! to curvature extrema.
 //! The borrowed adaptor bounds select the endpoint derivative sides.
-class GeomLProp_FuncCurExt2d : public math_FunctionWithDerivative
+class GeomLProp_FuncCurExt2d
 {
 public:
   //! Initializes the function with the curve and the tolerance
@@ -44,7 +46,7 @@ public:
   //! @param theU [in] the curve parameter
   //! @param theF [out] the function value
   //! @return false if the first derivative is degenerate
-  bool Value(const double theU, double& theF) override
+  bool Value(const double theU, double& theF)
   {
     const auto [aPnt, aDeriv1, aDeriv2, aDeriv3] = myCurve.EvalD3(theU);
     const double aCross12                        = aDeriv1.Crossed(aDeriv2);
@@ -68,7 +70,7 @@ public:
   //! @param theU [in] the curve parameter
   //! @param theD [out] the derivative value
   //! @return true on success
-  bool Derivative(const double theU, double& theD) override
+  bool Derivative(const double theU, double& theD)
   {
     double aF;
     return Values(theU, aF, theD);
@@ -80,7 +82,7 @@ public:
   //! @param theF [out] the function value
   //! @param theD [out] the derivative value
   //! @return true on success
-  bool Values(const double theU, double& theF, double& theD) override
+  bool Values(const double theU, double& theF, double& theD)
   {
     double aFNext;
     double aDeltaU = myEpsX / 100.0;

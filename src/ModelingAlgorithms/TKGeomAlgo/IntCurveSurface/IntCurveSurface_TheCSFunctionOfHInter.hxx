@@ -20,14 +20,14 @@
 #include <Adaptor3d_Curve.hxx>
 #include <Adaptor3d_Surface.hxx>
 #include <gp_Pnt.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
+#include <Standard_DefineAlloc.hxx>
 
 class Adaptor3d_HSurfaceTool;
 class IntCurveSurface_TheHCurveTool;
-class math_Matrix;
+class MathUtils_Matrix;
 
-class IntCurveSurface_TheCSFunctionOfHInter : public math_FunctionSetWithDerivatives
+class IntCurveSurface_TheCSFunctionOfHInter
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -35,15 +35,13 @@ public:
   Standard_EXPORT IntCurveSurface_TheCSFunctionOfHInter(const occ::handle<Adaptor3d_Surface>& S,
                                                         const occ::handle<Adaptor3d_Curve>&   C);
 
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
-
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D);
 
   Standard_EXPORT const gp_Pnt& Point() const;
 

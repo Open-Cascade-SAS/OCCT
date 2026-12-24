@@ -56,15 +56,6 @@ Standard_EXPORT void debON2d(const int iF)
 // clang-format off
 Standard_EXPORT TopAbs_State FUN_build_TB(TopOpeBRepBuild_Builder* const& PB,const int rank); // xpu290698
 // clang-format on
-Standard_EXPORT bool FUN_keepEON(const TopOpeBRepBuild_Builder& B,
-                                 const TopoDS_Shape&            sEG,
-                                 const TopoDS_Shape&            sFOR,
-                                 const TopoDS_Shape&            sFS,
-                                 const bool                     EGBoundFOR,
-                                 const TopOpeBRepDS_Transition& TFE,
-                                 const TopAbs_State             TB1,
-                                 const TopAbs_State             TB2);
-Standard_EXPORT void FUN_coutmess(const TCollection_AsciiString& m);
 
 //=================================================================================================
 

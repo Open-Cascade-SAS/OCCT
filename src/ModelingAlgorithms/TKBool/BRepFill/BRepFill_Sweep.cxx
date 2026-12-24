@@ -93,11 +93,7 @@
 
 #include <cstdio>
 
-// #include <BRepFill_TrimCorner.hxx>
 //  modified by NIZHNY-MKK  Wed Oct 22 12:25:45 2003
-// #include <GeomPlate_BuildPlateSurface.hxx>
-// #include <GeomPlate_Surface.hxx>
-// #include <GeomPlate_PointConstraint.hxx>
 // OCC500(apo)
 
 //=================================================================================================
@@ -737,19 +733,6 @@ static void BuildFace(
       UpdateEdgeOnPlane(F, E2, BB);
       UpdateEdgeOnPlane(F, E3, BB);
       UpdateEdgeOnPlane(F, E4, BB);
-      /*OCC500(apo)->
-            TopLoc_Location Loc;
-            occ::handle<Geom2d_Curve> NC;
-            NC.Nullify();
-      //      B.UpdateEdge(E1, NC, S, Loc, BT.Tolerance(E1));
-            BB.UpdateEdge(E1, NC, S, Loc, BRep_Tool::Tolerance(E1));
-      //      B.UpdateEdge(E2, NC, S, Loc, BT.Tolerance(E2));
-            BB.UpdateEdge(E2, NC, S, Loc, BRep_Tool::Tolerance(E2));
-      //      B.UpdateEdge(E3, NC, S, Loc, BT.Tolerance(E3));
-            BB.UpdateEdge(E3, NC, S, Loc, BRep_Tool::Tolerance(E3));
-      //      B.UpdateEdge(E4, NC, S, Loc, BT.Tolerance(E4));
-            BB.UpdateEdge(E4, NC, S, Loc, BRep_Tool::Tolerance(E4));
-      <-OCC500(apo)*/
     }
   }
 
@@ -886,11 +869,7 @@ static bool Filling(const TopoDS_Shape&                                         
                     TopoDS_Face&  Result)
 {
   BRep_Builder B;
-  // Class BRep_Tool without fields and without Constructor :
-  //  BRep_Tool BT;
-  //  int NbInt =0;
-  //  double Tol3d = Tol;
-  bool WithE3, WithE4;
+  bool         WithE3, WithE4;
 
   // Return constraints
   TopoDS_Vertex V1, V2, Vf, Vl;
@@ -999,26 +978,11 @@ static bool Filling(const TopoDS_Shape&                                         
   if (d1u.Angle(TangentOnPart1) > M_PI / 2)
   { // Invert everything
     ToReverseResult = true;
-    /*
-    axe.Reverse();
-    Angle = 2*M_PI - Angle;
-    Rev = new (Geom_SurfaceOfRevolution) (Prof1, axe);
-    Surf = new (Geom_RectangularTrimmedSurface)
-           (Rev, 0, Angle, f1, l1);
-    */
   }
 
   occ::handle<Geom2d_Curve> C1, C2, C3, C4;
-  /*
-  // Deform the surface of revolution.
-    GeomPlate_BuildPlateSurface BPS;
-
-    occ::handle<BRepAdaptor_Surface> AS;
-    occ::handle<BRepAdaptor_Curve2d> AC2d;
-    occ::handle<Adaptor3d_CurveOnSurface> HConS;
-  */
-  occ::handle<Geom2d_Line> L;
-  gp_Pnt2d                 P2d(0., 0.);
+  occ::handle<Geom2d_Line>  L;
+  gp_Pnt2d                  P2d(0., 0.);
 
   L  = new (Geom2d_Line)(P2d, gp::DY2d());
   C1 = new (Geom2d_TrimmedCurve)(L, f1, l1);
@@ -1070,122 +1034,6 @@ static bool Filling(const TopoDS_Shape&                                         
   P2d.SetCoord(0., l1);
   L  = new (Geom2d_Line)(P2d, gp::DX2d());
   C4 = new (Geom2d_TrimmedCurve)(L, 0, Angle);
-  /*
-    // Determine the constraints and
-    // their parametric localisation.
-    if (!E1.IsNull()) {
-       AS = new BRepAdaptor_Surface(TopoDS::Face(F1));
-       AC2d = new BRepAdaptor_Curve2d();
-       AC2d->ChangeCurve2d().Initialize(E1,TopoDS::Face(F1));
-       HConS = new (Adaptor3d_CurveOnSurface)();
-       HConS->ChangeCurve().Load(AC2d);
-       HConS->ChangeCurve().Load(AS);
-
-       occ::handle<BRepFill_CurveConstraint> Cont
-        = new BRepFill_CurveConstraint(HConS, 1, 15);
-       Cont->SetCurve2dOnSurf(C1);
-
-       BPS.Add(Cont);
-       NbInt = HConS->NbIntervals(GeomAbs_CN);
-     }
-
-    if (!E2.IsNull()) {
-      AS = new BRepAdaptor_Surface(TopoDS::Face(F2));
-      AC2d = new BRepAdaptor_Curve2d();
-      AC2d->ChangeCurve2d().Initialize(E2,TopoDS::Face(F2));
-      HConS = new (Adaptor3d_CurveOnSurface);
-
-      HConS->ChangeCurve().Load(AC2d);
-      HConS->ChangeCurve().Load(AS);
-
-      occ::handle<BRepFill_CurveConstraint> Cont
-        = new BRepFill_CurveConstraint(HConS, 1, 15);
-      Cont->SetCurve2dOnSurf(C2);
-      BPS.Add(Cont);
-    }
-
-    if (WithE3) {
-      occ::handle<BRepAdaptor_Curve> AC = new (BRepAdaptor_Curve) (E3);
-      occ::handle<BRepFill_CurveConstraint> Cont
-        = new BRepFill_CurveConstraint(AC, 0);
-      Cont->SetCurve2dOnSurf(C3);
-      BPS.Add(Cont);
-    }
-    else if (pointu_f) {
-      double delta = Angle / 11;
-  //    P = BT.Pnt(Vf);
-      P = BRep_Tool::Pnt(Vf);
-      occ::handle<GeomPlate_PointConstraint> PC;
-      for (ii=1; ii<=10; ii++) {
-        C3->D0(ii*delta, P2d);
-        PC = new (GeomPlate_PointConstraint) (P, 0);
-        PC->SetPnt2dOnSurf(P2d);
-        BPS.Add(PC);
-      }
-    }
-
-    if (WithE4) {
-      occ::handle<BRepAdaptor_Curve> AC = new (BRepAdaptor_Curve) (E4);
-      occ::handle<BRepFill_CurveConstraint> Cont
-        = new BRepFill_CurveConstraint(AC, 0);
-      Cont->SetCurve2dOnSurf(C4);
-      BPS.Add(Cont);
-    }
-    else if (pointu_l) {
-      double delta = Angle / 11;
-  //    P = BT.Pnt(Vl);
-      P = BRep_Tool::Pnt(Vl);
-      occ::handle<GeomPlate_PointConstraint> PC;
-      for (ii=1; ii<=10; ii++) {
-        C4->D0(ii*delta, P2d);
-        PC = new (GeomPlate_PointConstraint) (P, 0);
-        PC->SetPnt2dOnSurf(P2d);
-        BPS.Add(PC);
-      }
-    }
-
-    BPS.LoadInitSurface(Surf);
-    BPS.Perform();
-
-    // Controle s'il y a une deformation effective
-    occ::handle<GeomPlate_Surface> plate;
-    plate = BPS.Surface();
-    plate->SetBounds(0, Angle, f1, l1);
-    bool Ok=true;
-    double u, v;
-    d1 = (l1-f1)/5;
-    d2 = Angle/5;
-    for (ii=0; ii<=5 && Ok; ii++) {
-      u = f1 + ii*d1;
-      for (jj=0; jj<=5 && Ok; jj++) {
-        v = jj*d2;
-        plate->D0(u, v, P1);
-        Surf->D0(u, v, P2);
-        Ok = (P2.IsEqual(P1, Tol));
-      }
-    }
-
-    if (!Ok) {
-      // Approx de la plate surface
-      // Bords naturelles => pas besoin de criteres.
-      GeomConvert_ApproxSurface App(BPS.Surface(),
-                    Tol3d,
-                    GeomAbs_C1, GeomAbs_C1,
-                    8, 8, 2*NbInt, 0);
-      if (!App.HasResult()) {
-  #ifdef OCCT_DEBUG
-        std::cout << "Filling_Approx : Pas de resultat" << std::endl;
-  #endif
-        return false;
-      }
-  #ifdef OCCT_DEBUG
-      std::cout <<  "Filling_Approx Error 3d = " <<
-        App.MaxError() << std::endl;
-  #endif
-      Surf = App.Surface();
-      Tol3d = App.MaxError();
-    }
-  */
 
   // Update des Edges
   TopLoc_Location         Loc;
@@ -1381,39 +1229,6 @@ static void Substitute(BRepTools_Substitution& aSubstitute,
 // Purpose  : Replace an edge of the face by the corresponding edge from
 //           myUEdges
 //=======================================================================
-/*
-static void SetCommonEdgeInFace(BRepTools_Substitution& aSubstitute,
-                const TopoDS_Shape& Face,
-                const TopoDS_Shape& Edge)
-{
-  if (Edge.IsNull())
-    return;
-
-  bool done = false;
-// Class BRep_Tool without fields and without Constructor :
-//  BRep_Tool BT;
-  double f, l;
-  TopExp_Explorer Exp(Face, TopAbs_EDGE);
-  occ::handle<Geom_Curve> Cref, C;
-  TopLoc_Location Lref, L;
-//  Cref = BT.Curve(TopoDS::Edge(Edge), Lref, f, l);
-  const TopoDS_Edge& NewEdge = TopoDS::Edge(Edge);
-  Cref = BRep_Tool::Curve( NewEdge, Lref, f, l );
-
-  for ( ; Exp.More() && !done; Exp.Next()) {
-//    C = BT.Curve(TopoDS::Edge(Exp.Current()), L, f, l);
-    const TopoDS_Edge& OldEdge = TopoDS::Edge(Exp.Current());
-    C = BRep_Tool::Curve(OldEdge, L, f, l);
-    if ((Cref==C) && (Lref == L)) {
-      done = true;
-      Substitute( aSubstitute, OldEdge, NewEdge );
-    }
-  }
-#ifdef OCCT_DEBUG
-  if (!done) std::cout << "Substitution of Edge failed" << std::endl;
-#endif
-}
-*/
 
 //=======================================================================
 // Fonction : KeepEdge
@@ -2812,8 +2627,12 @@ bool BRepFill_Sweep::BuildShell(
 
       if (singu || singv)
       {
-        Degenerated(isec, ipath) =
-          IsDegen(TabS(isec, ipath), std::max(myTol3d, TabErr(isec, ipath)));
+        Degenerated(isec, ipath) = IsDegen(TabS(isec, ipath), myTol3d);
+        // Surface which is narrower than its approximation error is not usable.
+        if (!Degenerated(isec, ipath) && IsDegen(TabS(isec, ipath), TabErr(isec, ipath)))
+        {
+          return false;
+        }
       }
       if (Degenerated(isec, ipath))
       {
@@ -3365,24 +3184,7 @@ void BRepFill_Sweep::Build(NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher
       }
     }
     // Set common Uedges to faces
-    BRepTools_Substitution aSubstitute;
-    /*
-    for (ii = 1; ii <= NbLaw; ii++)
-      for (jj = 1; jj <= NbPath; jj++)
-    {
-      SetCommonEdgeInFace(aSubstitute,
-                  myFaces->Value(ii, jj),
-                  myUEdges->Value(ii, jj));
-      SetCommonEdgeInFace(aSubstitute,
-                  myFaces->Value(ii, jj),
-                  myUEdges->Value(ii+1, jj));
-    }
-    if (mySec->IsUClosed())
-      for (jj = 1; jj <= NbPath; jj++)
-    SetCommonEdgeInFace(aSubstitute,
-                myFaces->Value( 1, jj ),
-                myUEdges->Value( NbLaw+1, jj));
-    */
+    BRepTools_Substitution                                                             aSubstitute;
     NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>::Iterator mapit(
       myVEdgesModified);
     for (; mapit.More(); mapit.Next())
@@ -3611,10 +3413,6 @@ bool BRepFill_Sweep::PerformCorner(const int                                    
   int                      I1, I2, ii; //, jj;
   gp_Pnt                   P1, P2;
   gp_Vec                   T1, T2, Tang, Sortant;
-  //  gp_Mat M;
-  // occ::handle<NCollection_HArray1<TopoDS_Shape>> TheShape =
-  // new NCollection_HArray1<TopoDS_Shape>( 1, mySec->NbLaw() );
-  //  NCollection_List<TopoDS_Shape>::Iterator Iterator;
 
   if (Index > 1)
   {
@@ -3898,20 +3696,7 @@ bool BRepFill_Sweep::PerformCorner(const int                                    
   }
   return true;
   /*
-  #if DRAW
-    if (Affich) {
-      int jj;
-      char name[100];
-      DBRep::Set("TrimmedShell", TheShape);
-      for (jj=1; jj <=myFaces->ColLength(); jj++){
-        Sprintf(name,"Tfaces_%d_%d", jj, I1);
-        DBRep::Set(name, myFaces->Value(jj, I1));
-        Sprintf(name,"Tfaces_%d_%d", jj, I2);
-        DBRep::Set(name, myFaces->Value(jj, I2));
-      }
-    }
-  #endif
-  */
+   */
 }
 
 //=================================================================================================

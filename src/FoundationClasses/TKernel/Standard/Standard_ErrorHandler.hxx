@@ -138,7 +138,17 @@ public:
   Standard_EXPORT void Destroy();
 
   //! Destructor
-  ~Standard_ErrorHandler() { Destroy(); }
+  ~Standard_ErrorHandler()
+  {
+    if (*myTop == this && myCallbackPtr == nullptr)
+    {
+      *myTop = myPrevious;
+    }
+    else
+    {
+      Destroy();
+    }
+  }
 
   //! Throws C++ exception if exception object set,
   //! otherwise prints error and terminates program.
@@ -148,7 +158,7 @@ public:
   jmp_buf& Label() { return myLabel; }
 
   //! Returns the current Error variant.
-  const SignalException& Error() const { return myCaughtError; }
+  const SignalException& Error() const { return ChangeError(); }
 
   //! Test if the code is currently running in a try block
   Standard_EXPORT static bool IsInTryBlock();
@@ -166,6 +176,9 @@ private:
 
   //! Returns the current handler (closest in the stack in the current execution thread)
   Standard_EXPORT static Standard_ErrorHandler* FindHandler();
+
+  //! Returns exception passed through a jump in the current thread.
+  Standard_EXPORT static SignalException& ChangeError();
 
 public:
   //! Defines a base class for callback objects that can be registered
@@ -231,10 +244,10 @@ public:
   };
 
 private:
-  SignalException        myCaughtError;
-  Standard_ErrorHandler* myPrevious    = nullptr;
-  Callback*              myCallbackPtr = nullptr;
-  jmp_buf                myLabel       = {};
+  Standard_ErrorHandler** myTop;                   //!< Closest handler of the thread.
+  Standard_ErrorHandler*  myPrevious;              //!< Next handler in the stack.
+  Callback*               myCallbackPtr = nullptr; //!< List of registered callbacks.
+  jmp_buf                 myLabel;                 //!< Set by setjmp().
 };
 
 //! Template implementation of Abort - stores exception and performs longjmp.
@@ -251,7 +264,7 @@ void Standard_ErrorHandler::Abort(const T& theError)
     std::cerr << "\t... The exception is: " << theError.what() << std::endl;
     exit(1);
   }
-  anActive->myCaughtError = theError;
+  ChangeError() = theError;
   longjmp(anActive->myLabel, true);
 #endif
 }

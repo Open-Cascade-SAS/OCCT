@@ -36,7 +36,6 @@ class gp_Pnt;
 class gp_Pnt2d;
 class gp_Vec;
 class gp_Vec2d;
-class math_Matrix;
 
 //! BSplCLib B-spline curve Library.
 //!
@@ -635,65 +634,6 @@ public:
                                           const double                        Epsilon,
                                           const bool                          Add = true);
 
-  Standard_EXPORT static void InsertKnot(const int                         UIndex,
-                                         const double                      U,
-                                         const int                         UMult,
-                                         const int                         Degree,
-                                         const bool                        Periodic,
-                                         const NCollection_Array1<gp_Pnt>& Poles,
-                                         const NCollection_Array1<double>* Weights,
-                                         const NCollection_Array1<double>& Knots,
-                                         const NCollection_Array1<int>&    Mults,
-                                         NCollection_Array1<gp_Pnt>&       NewPoles,
-                                         NCollection_Array1<double>*       NewWeights);
-
-  //! Insert a new knot U of multiplicity UMult in the knot
-  //! sequence.
-  //!
-  //! The location of the new Knot should be given as an input
-  //! data. UIndex locates the new knot U in the knot sequence
-  //! and Knots (UIndex) < U < Knots (UIndex + 1).
-  //!
-  //! The new control points corresponding to this insertion are
-  //! returned. Knots and Mults are not updated.
-  Standard_EXPORT static void InsertKnot(const int                           UIndex,
-                                         const double                        U,
-                                         const int                           UMult,
-                                         const int                           Degree,
-                                         const bool                          Periodic,
-                                         const NCollection_Array1<gp_Pnt2d>& Poles,
-                                         const NCollection_Array1<double>*   Weights,
-                                         const NCollection_Array1<double>&   Knots,
-                                         const NCollection_Array1<int>&      Mults,
-                                         NCollection_Array1<gp_Pnt2d>&       NewPoles,
-                                         NCollection_Array1<double>*         NewWeights);
-
-  Standard_EXPORT static void RaiseMultiplicity(const int                         KnotIndex,
-                                                const int                         Mult,
-                                                const int                         Degree,
-                                                const bool                        Periodic,
-                                                const NCollection_Array1<gp_Pnt>& Poles,
-                                                const NCollection_Array1<double>* Weights,
-                                                const NCollection_Array1<double>& Knots,
-                                                const NCollection_Array1<int>&    Mults,
-                                                NCollection_Array1<gp_Pnt>&       NewPoles,
-                                                NCollection_Array1<double>*       NewWeights);
-
-  //! Raise the multiplicity of knot to <UMult>.
-  //!
-  //! The new control points are returned. Knots and Mults are
-  //! not updated.
-  Standard_EXPORT static void RaiseMultiplicity(const int                           KnotIndex,
-                                                const int                           Mult,
-                                                const int                           Degree,
-                                                const bool                          Periodic,
-                                                const NCollection_Array1<gp_Pnt2d>& Poles,
-                                                const NCollection_Array1<double>*   Weights,
-                                                const NCollection_Array1<double>&   Knots,
-                                                const NCollection_Array1<int>&      Mults,
-                                                NCollection_Array1<gp_Pnt2d>&       NewPoles,
-                                                NCollection_Array1<double>*         NewWeights);
-
   Standard_EXPORT static bool RemoveKnot(const int                         Index,
                                          const int                         Mult,
                                          const int                         Degree,
@@ -1221,9 +1161,9 @@ public:
                                               const int                         Order,
                                               const NCollection_Array1<double>& FlatKnots,
                                               const double                      Parameter,
-                                              int&         FirstNonZeroBsplineIndex,
-                                              math_Matrix& BsplineBasis,
-                                              const bool   isPeriodic = false);
+                                              int&                        FirstNonZeroBsplineIndex,
+                                              NCollection_Array2<double>& BsplineBasis,
+                                              const bool                  isPeriodic = false);
 
   //! This Builds a fully blown Matrix of
   //! (ni)
@@ -1237,7 +1177,7 @@ public:
                                             const NCollection_Array1<int>&    OrderArray,
                                             const NCollection_Array1<double>& FlatKnots,
                                             const int                         Degree,
-                                            math_Matrix&                      Matrix,
+                                            NCollection_Array2<double>&       Matrix,
                                             int&                              UpperBandWidth,
                                             int&                              LowerBandWidth);
 
@@ -1248,10 +1188,10 @@ public:
   //! totally positive (It is the case for
   //! Bspline matrices build as above with
   //! parameters being the Schoenberg points
-  Standard_EXPORT static int FactorBandedMatrix(math_Matrix& Matrix,
-                                                const int    UpperBandWidth,
-                                                const int    LowerBandWidth,
-                                                int&         PivotIndexProblem);
+  Standard_EXPORT static int FactorBandedMatrix(NCollection_Array2<double>& Matrix,
+                                                const int                   UpperBandWidth,
+                                                const int                   LowerBandWidth,
+                                                int&                        PivotIndexProblem);
 
   //! This solves the system Matrix.X = B
   //! with when Matrix is factored in LU form
@@ -1262,11 +1202,11 @@ public:
   //! coordinate is solved that is B is the
   //! array whose values are
   //! B[i] = Array[i][p] for each p in 1..ArrayDimension
-  Standard_EXPORT static int SolveBandedSystem(const math_Matrix& Matrix,
-                                               const int          UpperBandWidth,
-                                               const int          LowerBandWidth,
-                                               const int          ArrayDimension,
-                                               double&            Array);
+  Standard_EXPORT static int SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                                               const int                         UpperBandWidth,
+                                               const int                         LowerBandWidth,
+                                               const int                         ArrayDimension,
+                                               double&                           Array);
 
   //! This solves the system Matrix.X = B
   //! with when Matrix is factored in LU form
@@ -1276,10 +1216,10 @@ public:
   //! coordinate is solved that is B is the
   //! array whose values are
   //! B[i] = Array[i][p] for each p in 1..ArrayDimension
-  Standard_EXPORT static int SolveBandedSystem(const math_Matrix&            Matrix,
-                                               const int                     UpperBandWidth,
-                                               const int                     LowerBandWidth,
-                                               NCollection_Array1<gp_Pnt2d>& Array);
+  Standard_EXPORT static int SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                                               const int                         UpperBandWidth,
+                                               const int                         LowerBandWidth,
+                                               NCollection_Array1<gp_Pnt2d>&     Array);
 
   //! This solves the system Matrix.X = B
   //! with when Matrix is factored in LU form
@@ -1289,18 +1229,18 @@ public:
   //! coordinate is solved that is B is the
   //! array whose values are
   //! B[i] = Array[i][p] for each p in 1..ArrayDimension
-  Standard_EXPORT static int SolveBandedSystem(const math_Matrix&          Matrix,
-                                               const int                   UpperBandWidth,
-                                               const int                   LowerBandWidth,
-                                               NCollection_Array1<gp_Pnt>& Array);
+  Standard_EXPORT static int SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                                               const int                         UpperBandWidth,
+                                               const int                         LowerBandWidth,
+                                               NCollection_Array1<gp_Pnt>&       Array);
 
-  Standard_EXPORT static int SolveBandedSystem(const math_Matrix& Matrix,
-                                               const int          UpperBandWidth,
-                                               const int          LowerBandWidth,
-                                               const bool         HomogenousFlag,
-                                               const int          ArrayDimension,
-                                               double&            Array,
-                                               double&            Weights);
+  Standard_EXPORT static int SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                                               const int                         UpperBandWidth,
+                                               const int                         LowerBandWidth,
+                                               const bool                        HomogenousFlag,
+                                               const int                         ArrayDimension,
+                                               double&                           Array,
+                                               double&                           Weights);
 
   //! This solves the system Matrix.X = B
   //! with when Matrix is factored in LU form
@@ -1322,12 +1262,12 @@ public:
   //! that is that those are interpolated as they
   //! are and result is returned without division
   //! by the interpolated weights.
-  Standard_EXPORT static int SolveBandedSystem(const math_Matrix&            Matrix,
-                                               const int                     UpperBandWidth,
-                                               const int                     LowerBandWidth,
-                                               const bool                    HomogenousFlag,
-                                               NCollection_Array1<gp_Pnt2d>& Array,
-                                               NCollection_Array1<double>&   Weights);
+  Standard_EXPORT static int SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                                               const int                         UpperBandWidth,
+                                               const int                         LowerBandWidth,
+                                               const bool                        HomogenousFlag,
+                                               NCollection_Array1<gp_Pnt2d>&     Array,
+                                               NCollection_Array1<double>&       Weights);
 
   //! This solves the system Matrix.X = B
   //! with when Matrix is factored in LU form
@@ -1349,12 +1289,12 @@ public:
   //! that is that those are interpolated as they
   //! are and result is returned without division
   //! by the interpolated weights.
-  Standard_EXPORT static int SolveBandedSystem(const math_Matrix&          Matrix,
-                                               const int                   UpperBandWidth,
-                                               const int                   LowerBandWidth,
-                                               const bool                  HomogeneousFlag,
-                                               NCollection_Array1<gp_Pnt>& Array,
-                                               NCollection_Array1<double>& Weights);
+  Standard_EXPORT static int SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                                               const int                         UpperBandWidth,
+                                               const int                         LowerBandWidth,
+                                               const bool                        HomogeneousFlag,
+                                               NCollection_Array1<gp_Pnt>&       Array,
+                                               NCollection_Array1<double>&       Weights);
 
   //! Merges two knot vector by setting the starting and
   //! ending values to StartValue and EndValue
@@ -1704,250 +1644,6 @@ public:
     double&                           KnotsResult,
     double&                           PolesResult);
 
-  //! Perform the evaluation of the of the cache
-  //! the parameter must be normalized between
-  //! the 0 and 1 for the span.
-  //! The Cache must be valid when calling this
-  //! routine. Geom Package will insure that.
-  //! and then multiplies by the weights
-  //! this just evaluates the current point
-  //! the CacheParameter is where the Cache was
-  //! constructed the SpanLength is to normalize
-  //! the polynomial in the cache to avoid bad conditioning
-  //! effects
-  Standard_EXPORT static void CacheD0(const double                      U,
-                                      const int                         Degree,
-                                      const double                      CacheParameter,
-                                      const double                      SpanLenght,
-                                      const NCollection_Array1<gp_Pnt>& Poles,
-                                      const NCollection_Array1<double>* Weights,
-                                      gp_Pnt&                           Point);
-
-  //! Perform the evaluation of the Bspline Basis
-  //! and then multiplies by the weights
-  //! this just evaluates the current point
-  //! the parameter must be normalized between
-  //! the 0 and 1 for the span.
-  //! The Cache must be valid when calling this
-  //! routine. Geom Package will insure that.
-  //! and then multiplies by the weights
-  //! ththe CacheParameter is where the Cache was
-  //! constructed the SpanLength is to normalize
-  //! the polynomial in the cache to avoid bad conditioning
-  //! effectsis just evaluates the current point
-  Standard_EXPORT static void CacheD0(const double                        U,
-                                      const int                           Degree,
-                                      const double                        CacheParameter,
-                                      const double                        SpanLenght,
-                                      const NCollection_Array1<gp_Pnt2d>& Poles,
-                                      const NCollection_Array1<double>*   Weights,
-                                      gp_Pnt2d&                           Point);
-
-  //! Calls CacheD0 for Bezier Curves Arrays computed with
-  //! the method PolesCoefficients.
-  //! Warning: To be used for Beziercurves ONLY!!!
-  static void CoefsD0(const double                      U,
-                      const NCollection_Array1<gp_Pnt>& Poles,
-                      const NCollection_Array1<double>* Weights,
-                      gp_Pnt&                           Point);
-
-  //! Calls CacheD0 for Bezier Curves Arrays computed with
-  //! the method PolesCoefficients.
-  //! Warning: To be used for Beziercurves ONLY!!!
-  static void CoefsD0(const double                        U,
-                      const NCollection_Array1<gp_Pnt2d>& Poles,
-                      const NCollection_Array1<double>*   Weights,
-                      gp_Pnt2d&                           Point);
-
-  //! Perform the evaluation of the of the cache
-  //! the parameter must be normalized between
-  //! the 0 and 1 for the span.
-  //! The Cache must be valid when calling this
-  //! routine. Geom Package will insure that.
-  //! and then multiplies by the weights
-  //! this just evaluates the current point
-  //! the CacheParameter is where the Cache was
-  //! constructed the SpanLength is to normalize
-  //! the polynomial in the cache to avoid bad conditioning
-  //! effects
-  Standard_EXPORT static void CacheD1(const double                      U,
-                                      const int                         Degree,
-                                      const double                      CacheParameter,
-                                      const double                      SpanLenght,
-                                      const NCollection_Array1<gp_Pnt>& Poles,
-                                      const NCollection_Array1<double>* Weights,
-                                      gp_Pnt&                           Point,
-                                      gp_Vec&                           Vec);
-
-  //! Perform the evaluation of the Bspline Basis
-  //! and then multiplies by the weights
-  //! this just evaluates the current point
-  //! the parameter must be normalized between
-  //! the 0 and 1 for the span.
-  //! The Cache must be valid when calling this
-  //! routine. Geom Package will insure that.
-  //! and then multiplies by the weights
-  //! ththe CacheParameter is where the Cache was
-  //! constructed the SpanLength is to normalize
-  //! the polynomial in the cache to avoid bad conditioning
-  //! effectsis just evaluates the current point
-  Standard_EXPORT static void CacheD1(const double                        U,
-                                      const int                           Degree,
-                                      const double                        CacheParameter,
-                                      const double                        SpanLenght,
-                                      const NCollection_Array1<gp_Pnt2d>& Poles,
-                                      const NCollection_Array1<double>*   Weights,
-                                      gp_Pnt2d&                           Point,
-                                      gp_Vec2d&                           Vec);
-
-  //! Calls CacheD1 for Bezier Curves Arrays computed with
-  //! the method PolesCoefficients.
-  //! Warning: To be used for Beziercurves ONLY!!!
-  static void CoefsD1(const double                      U,
-                      const NCollection_Array1<gp_Pnt>& Poles,
-                      const NCollection_Array1<double>* Weights,
-                      gp_Pnt&                           Point,
-                      gp_Vec&                           Vec);
-
-  //! Calls CacheD1 for Bezier Curves Arrays computed with
-  //! the method PolesCoefficients.
-  //! Warning: To be used for Beziercurves ONLY!!!
-  static void CoefsD1(const double                        U,
-                      const NCollection_Array1<gp_Pnt2d>& Poles,
-                      const NCollection_Array1<double>*   Weights,
-                      gp_Pnt2d&                           Point,
-                      gp_Vec2d&                           Vec);
-
-  //! Perform the evaluation of the of the cache
-  //! the parameter must be normalized between
-  //! the 0 and 1 for the span.
-  //! The Cache must be valid when calling this
-  //! routine. Geom Package will insure that.
-  //! and then multiplies by the weights
-  //! this just evaluates the current point
-  //! the CacheParameter is where the Cache was
-  //! constructed the SpanLength is to normalize
-  //! the polynomial in the cache to avoid bad conditioning
-  //! effects
-  Standard_EXPORT static void CacheD2(const double                      U,
-                                      const int                         Degree,
-                                      const double                      CacheParameter,
-                                      const double                      SpanLenght,
-                                      const NCollection_Array1<gp_Pnt>& Poles,
-                                      const NCollection_Array1<double>* Weights,
-                                      gp_Pnt&                           Point,
-                                      gp_Vec&                           Vec1,
-                                      gp_Vec&                           Vec2);
-
-  //! Perform the evaluation of the Bspline Basis
-  //! and then multiplies by the weights
-  //! this just evaluates the current point
-  //! the parameter must be normalized between
-  //! the 0 and 1 for the span.
-  //! The Cache must be valid when calling this
-  //! routine. Geom Package will insure that.
-  //! and then multiplies by the weights
-  //! ththe CacheParameter is where the Cache was
-  //! constructed the SpanLength is to normalize
-  //! the polynomial in the cache to avoid bad conditioning
-  //! effectsis just evaluates the current point
-  Standard_EXPORT static void CacheD2(const double                        U,
-                                      const int                           Degree,
-                                      const double                        CacheParameter,
-                                      const double                        SpanLenght,
-                                      const NCollection_Array1<gp_Pnt2d>& Poles,
-                                      const NCollection_Array1<double>*   Weights,
-                                      gp_Pnt2d&                           Point,
-                                      gp_Vec2d&                           Vec1,
-                                      gp_Vec2d&                           Vec2);
-
-  //! Calls CacheD1 for Bezier Curves Arrays computed with
-  //! the method PolesCoefficients.
-  //! Warning: To be used for Beziercurves ONLY!!!
-  static void CoefsD2(const double                      U,
-                      const NCollection_Array1<gp_Pnt>& Poles,
-                      const NCollection_Array1<double>* Weights,
-                      gp_Pnt&                           Point,
-                      gp_Vec&                           Vec1,
-                      gp_Vec&                           Vec2);
-
-  //! Calls CacheD1 for Bezier Curves Arrays computed with
-  //! the method PolesCoefficients.
-  //! Warning: To be used for Beziercurves ONLY!!!
-  static void CoefsD2(const double                        U,
-                      const NCollection_Array1<gp_Pnt2d>& Poles,
-                      const NCollection_Array1<double>*   Weights,
-                      gp_Pnt2d&                           Point,
-                      gp_Vec2d&                           Vec1,
-                      gp_Vec2d&                           Vec2);
-
-  //! Perform the evaluation of the of the cache
-  //! the parameter must be normalized between
-  //! the 0 and 1 for the span.
-  //! The Cache must be valid when calling this
-  //! routine. Geom Package will insure that.
-  //! and then multiplies by the weights
-  //! this just evaluates the current point
-  //! the CacheParameter is where the Cache was
-  //! constructed the SpanLength is to normalize
-  //! the polynomial in the cache to avoid bad conditioning
-  //! effects
-  Standard_EXPORT static void CacheD3(const double                      U,
-                                      const int                         Degree,
-                                      const double                      CacheParameter,
-                                      const double                      SpanLenght,
-                                      const NCollection_Array1<gp_Pnt>& Poles,
-                                      const NCollection_Array1<double>* Weights,
-                                      gp_Pnt&                           Point,
-                                      gp_Vec&                           Vec1,
-                                      gp_Vec&                           Vec2,
-                                      gp_Vec&                           Vec3);
-
-  //! Perform the evaluation of the Bspline Basis
-  //! and then multiplies by the weights
-  //! this just evaluates the current point
-  //! the parameter must be normalized between
-  //! the 0 and 1 for the span.
-  //! The Cache must be valid when calling this
-  //! routine. Geom Package will insure that.
-  //! and then multiplies by the weights
-  //! ththe CacheParameter is where the Cache was
-  //! constructed the SpanLength is to normalize
-  //! the polynomial in the cache to avoid bad conditioning
-  //! effectsis just evaluates the current point
-  Standard_EXPORT static void CacheD3(const double                        U,
-                                      const int                           Degree,
-                                      const double                        CacheParameter,
-                                      const double                        SpanLenght,
-                                      const NCollection_Array1<gp_Pnt2d>& Poles,
-                                      const NCollection_Array1<double>*   Weights,
-                                      gp_Pnt2d&                           Point,
-                                      gp_Vec2d&                           Vec1,
-                                      gp_Vec2d&                           Vec2,
-                                      gp_Vec2d&                           Vec3);
-
-  //! Calls CacheD1 for Bezier Curves Arrays computed with
-  //! the method PolesCoefficients.
-  //! Warning: To be used for Beziercurves ONLY!!!
-  static void CoefsD3(const double                      U,
-                      const NCollection_Array1<gp_Pnt>& Poles,
-                      const NCollection_Array1<double>* Weights,
-                      gp_Pnt&                           Point,
-                      gp_Vec&                           Vec1,
-                      gp_Vec&                           Vec2,
-                      gp_Vec&                           Vec3);
-
-  //! Calls CacheD1 for Bezier Curves Arrays computed with
-  //! the method PolesCoefficients.
-  //! Warning: To be used for Beziercurves ONLY!!!
-  static void CoefsD3(const double                        U,
-                      const NCollection_Array1<gp_Pnt2d>& Poles,
-                      const NCollection_Array1<double>*   Weights,
-                      gp_Pnt2d&                           Point,
-                      gp_Vec2d&                           Vec1,
-                      gp_Vec2d&                           Vec2,
-                      gp_Vec2d&                           Vec3);
-
   //! Perform the evaluation of the Taylor expansion
   //! of the Bspline normalized between 0 and 1.
   //! If rational computes the homogeneous Taylor expansion
@@ -2001,26 +1697,6 @@ public:
                                          const NCollection_Array1<gp_Pnt2d>& thePoles,
                                          const NCollection_Array1<double>*   theWeights,
                                          NCollection_Array2<double>&         theCacheArray);
-
-  static void PolesCoefficients(const NCollection_Array1<gp_Pnt2d>& Poles,
-                                NCollection_Array1<gp_Pnt2d>&       CachePoles);
-
-  Standard_EXPORT static void PolesCoefficients(const NCollection_Array1<gp_Pnt2d>& Poles,
-                                                const NCollection_Array1<double>*   Weights,
-                                                NCollection_Array1<gp_Pnt2d>&       CachePoles,
-                                                NCollection_Array1<double>*         CacheWeights);
-
-  static void PolesCoefficients(const NCollection_Array1<gp_Pnt>& Poles,
-                                NCollection_Array1<gp_Pnt>&       CachePoles);
-
-  //! Encapsulation of BuildCache to perform the
-  //! evaluation of the Taylor expansion for beziercurves
-  //! at parameter 0.
-  //! Warning: To be used for Beziercurves ONLY!!!
-  Standard_EXPORT static void PolesCoefficients(const NCollection_Array1<gp_Pnt>& Poles,
-                                                const NCollection_Array1<double>* Weights,
-                                                NCollection_Array1<gp_Pnt>&       CachePoles,
-                                                NCollection_Array1<double>*       CacheWeights);
 
   //! Returns pointer to statically allocated array representing
   //! flat knots for bezier curve of the specified degree.

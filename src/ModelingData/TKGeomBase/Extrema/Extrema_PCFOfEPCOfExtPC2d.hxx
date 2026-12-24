@@ -21,16 +21,11 @@
 #include <Extrema_Curve2dTool.hxx>
 #include <Extrema_GFuncExtPC.hxx>
 #include <Extrema_POnCurv2d.hxx>
-#include <NCollection_Sequence.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
 
 //! Type alias for 2D point-curve extremum function.
-using Extrema_PCFOfEPCOfExtPC2d = Extrema_GFuncExtPC<Adaptor2d_Curve2d,
-                                                     Extrema_Curve2dTool,
-                                                     Extrema_POnCurv2d,
-                                                     gp_Pnt2d,
-                                                     gp_Vec2d,
-                                                     NCollection_Sequence<Extrema_POnCurv2d>>;
+using Extrema_PCFOfEPCOfExtPC2d =
+  Extrema_GFuncExtPC<Adaptor2d_Curve2d, Extrema_Curve2dTool, Extrema_POnCurv2d, gp_Pnt2d, gp_Vec2d>;
 
 #endif // _Extrema_PCFOfEPCOfExtPC2d_HeaderFile

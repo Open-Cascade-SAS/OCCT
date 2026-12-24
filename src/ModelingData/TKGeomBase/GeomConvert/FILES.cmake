@@ -17,6 +17,8 @@ set(OCCT_GeomConvert_FILES
   GeomConvert_BSplineSurfaceKnotSplitting.hxx
   GeomConvert_BSplineSurfaceToBezierSurface.cxx
   GeomConvert_BSplineSurfaceToBezierSurface.hxx
+  GeomConvert_CanonicalFit.cxx
+  GeomConvert_CanonicalFit.hxx
   GeomConvert_CompBezierSurfacesToBSplineSurface.cxx
   GeomConvert_CompBezierSurfacesToBSplineSurface.hxx
   GeomConvert_CompBezierSurfacesToBSplineSurface.lxx
@@ -29,10 +31,4 @@ set(OCCT_GeomConvert_FILES
   GeomConvert_SurfToAnaSurf.cxx
   GeomConvert_SurfToAnaSurf.hxx
   GeomConvert_ConvType.hxx
-  GeomConvert_FuncSphereLSDist.cxx
-  GeomConvert_FuncSphereLSDist.hxx
-  GeomConvert_FuncCylinderLSDist.cxx
-  GeomConvert_FuncCylinderLSDist.hxx
-  GeomConvert_FuncConeLSDist.cxx
-  GeomConvert_FuncConeLSDist.hxx
 )

@@ -696,6 +696,18 @@ void BRepFill_Filling::Build()
     return;
   }
 
+  // Each boundary edge needs a curve on surface.
+  const occ::handle<NCollection_HArray1<occ::handle<Geom2d_Curve>>> CurvesOnPlate =
+    myBuilder->Curves2d();
+  for (i = 1; i <= myBoundary.Length(); i++)
+  {
+    if (CurvesOnPlate->Value(i).IsNull())
+    {
+      myIsDone = false;
+      return;
+    }
+  }
+
   occ::handle<GeomPlate_Surface>   GPlate = myBuilder->Surface();
   occ::handle<Geom_BSplineSurface> Surface;
   // Approximation
@@ -725,9 +737,8 @@ void BRepFill_Filling::Build()
   }
 
   // Build the final wire and final face
-  NCollection_List<TopoDS_Shape>                              FinalEdges;
-  occ::handle<NCollection_HArray1<occ::handle<Geom2d_Curve>>> CurvesOnPlate = myBuilder->Curves2d();
-  BRep_Builder                                                BB;
+  NCollection_List<TopoDS_Shape> FinalEdges;
+  BRep_Builder                   BB;
   for (i = 1; i <= myBoundary.Length(); i++)
   {
     const TopoDS_Edge& InitEdge = myBoundary(i).myEdge;

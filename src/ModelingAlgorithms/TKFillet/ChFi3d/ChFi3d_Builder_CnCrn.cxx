@@ -92,7 +92,7 @@
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <PLib.hxx>
 #include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
@@ -358,9 +358,9 @@ static void CurveHermite(const TopOpeBRepDS_DataStructure&                DStr,
   c1->D1(picmoins, p01, d11);
   c2->D1(picplus, p02, d12);
   int                        size = 4;
-  math_Matrix                MatCoefs(1, size, 1, size);
+  MathUtils_Matrix           MatCoefs(1, size, 1, size);
   NCollection_Array1<gp_XYZ> Cont(1, size);
-  PLib::HermiteCoefficients(0, 1, 1, 1, MatCoefs);
+  PLib::HermiteCoefficients(0, 1, 1, 1, MatCoefs.ChangeArray2());
   double L1     = p01.Distance(p02);
   double lambda = ((double)1) / std::max(d11.Magnitude() / L1, 1.e-6);
   Cont(1)       = p01.XYZ();
@@ -521,8 +521,7 @@ static void CurveHermite(const TopOpeBRepDS_DataStructure&                DStr,
         {
           if (ext1.NbExt() != 0)
           {
-            Extrema_POnCurv POnC(ext1.Point(1));
-            param.ChangeValue(nb) = POnC.Parameter();
+            param.ChangeValue(nb) = ChFi3d_NearestParameter(ext1);
           }
         }
       }
@@ -3454,11 +3453,6 @@ void ChFi3d_Builder::PerformMoreThreeCorner(const int Jndex, const int nconges)
 #ifdef OCCT_DEBUG
 //    double ang1=PSurf.G1Error();
 #endif
-    //     gp_Vec n1,n2,du,dv,du1,dv1;
-    //     gp_Pnt pp,pp1;
-    //     double tpar;
-    //     gp_Pnt2d uv;
-    //     double scal;
 
     TopOpeBRepDS_Surface Tsurf(Surf, Mapp.ApproxError());
     int                  Isurf = DStr.AddSurface(Tsurf);

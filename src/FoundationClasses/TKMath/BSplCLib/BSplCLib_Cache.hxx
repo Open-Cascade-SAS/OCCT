@@ -196,28 +196,15 @@ public:
 
   DEFINE_STANDARD_RTTIEXT(BSplCLib_Cache, Standard_Transient)
 
-protected:
-  //! Fills array of derivatives in the selected point of the curve.
-  //! @param[in]  theParameter  parameter of the calculation
-  //! @param[in]  theDerivative maximal derivative to be calculated (computes all derivatives
-  //!                           lesser than specified)
-  //! @param[out] theDerivArray result array of derivatives with size (theDerivative+1)*(PntDim+1),
-  //!                           where PntDim = 2 or 3 is a dimension of the curve
-  void calculateDerivative(double theParameter, int theDerivative, double* theDerivArray) const;
-
-  //! Fills array of derivatives using pre-computed local parameter.
-  //! @param[in]  theLocalParam pre-computed local parameter: (Param - SpanStart) / SpanLength
-  //! @param[in]  theDerivative maximal derivative to be calculated (1, 2, or 3)
-  //! @param[out] theDerivArray result array of derivatives
-  void calculateDerivativeLocal(double  theLocalParam,
-                                int     theDerivative,
-                                double* theDerivArray) const;
+private:
+  //! Evaluates point and derivatives by curve parameter up to theOrder (1, 2 or 3).
+  template <int theOrder, int theDimension>
+  void evaluate(double theLocalParam, double (&theResult)[theDimension * (theOrder + 1)]) const;
 
   // copying is prohibited
   BSplCLib_Cache(const BSplCLib_Cache&) = delete;
   void operator=(const BSplCLib_Cache&) = delete;
 
-private:
   // clang-format off
   bool myIsRational;           //!< identifies the rationality of Bezier/B-spline curve
   BSplCLib_CacheParams myParams;           //!< cache parameters

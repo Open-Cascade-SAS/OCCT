@@ -23,9 +23,7 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <TopoDS_Shape.hxx>
 #include <TopOpeBRepDS_Point.hxx>
-#include <TopOpeBRepTool_ShapeTool.hxx>
 
 //=================================================================================================
 
@@ -45,31 +43,7 @@ TopOpeBRepDS_Point::TopOpeBRepDS_Point(const gp_Pnt& P, const double T)
 
 //=================================================================================================
 
-TopOpeBRepDS_Point::TopOpeBRepDS_Point(const TopoDS_Shape& S)
-{
-  myPoint     = TopOpeBRepTool_ShapeTool::Pnt(S);
-  myTolerance = TopOpeBRepTool_ShapeTool::Tolerance(S);
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_Point::IsEqual(const TopOpeBRepDS_Point& P) const
-{
-  double t = std::max(myTolerance, P.Tolerance());
-  bool   b = myPoint.IsEqual(P.Point(), t);
-  return b;
-}
-
-//=================================================================================================
-
 const gp_Pnt& TopOpeBRepDS_Point::Point() const
-{
-  return myPoint;
-}
-
-//=================================================================================================
-
-gp_Pnt& TopOpeBRepDS_Point::ChangePoint()
 {
   return myPoint;
 }
@@ -86,13 +60,6 @@ double TopOpeBRepDS_Point::Tolerance() const
 void TopOpeBRepDS_Point::Tolerance(const double Tol)
 {
   myTolerance = Tol;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_Point::Keep() const
-{
-  return myKeep;
 }
 
 //=================================================================================================

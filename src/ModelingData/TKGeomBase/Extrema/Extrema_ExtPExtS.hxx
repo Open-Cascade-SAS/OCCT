@@ -20,13 +20,14 @@
 #include <Extrema_ExtPC.hxx>
 #include <Extrema_GenExtPS.hxx>
 #include <NCollection_LocalArray.hxx>
-#include <Extrema_FuncPSNorm.hxx>
 #include <Extrema_POnSurf.hxx>
 #include <GeomAdaptor_SurfaceOfLinearExtrusion.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Vec.hxx>
 
-//! Computes stationary distance extrema between a point and a linear extrusion surface.
+//! Computes distance extrema between a point and a linear extrusion surface.
+//! For extrusion of a line or conic, results are stationary points inside bounds and points on
+//! finite bounds where distance has a local minimum within bounds.
 class Extrema_ExtPExtS : public Standard_Transient
 {
 
@@ -78,7 +79,10 @@ public:
   DEFINE_STANDARD_RTTIEXT(Extrema_ExtPExtS, Standard_Transient)
 
 private:
-  //! One stationary surface point and its squared distance to the query.
+  //! 4 stationary points, 2 minima on each bound of V and 1 on each bound of U.
+  static constexpr size_t THE_MAX_CONIC_RESULTS = 10;
+
+  //! Found extremum.
   struct Result
   {
     Extrema_POnSurf Point;                //!< Surface parameters and evaluated point.
@@ -88,10 +92,15 @@ private:
   //! Returns true if the point differs from all results already accepted.
   bool isOriginalPoint(const gp_Pnt& thePoint) const;
 
-  Standard_EXPORT void MakePreciser(double&       U,
-                                    const gp_Pnt& P,
-                                    const bool    isMin,
-                                    const gp_Ax2& OrtogSection) const;
+  //! Finds extrema on extrusion of a line or conic.
+  template <class TheConic>
+  void performConic(const gp_Pnt& thePoint, const TheConic& theConic);
+
+  //! Adds point of surface at theV over theCurvePoint if it is not listed yet.
+  void addResult(const gp_Pnt& thePoint,
+                 const gp_Pnt& theCurvePoint,
+                 const double  theU,
+                 const double  theV);
 
   double                                            myuinf;
   double                                            myusup;
@@ -99,13 +108,13 @@ private:
   double                                            myvinf;
   double                                            myvsup;
   double                                            mytolv;
-  Extrema_FuncPSNorm                                myF;
   occ::handle<Adaptor3d_Curve>                      myC;
   occ::handle<GeomAdaptor_SurfaceOfLinearExtrusion> myS;
   gp_Vec                                            myDirection;
   gp_Ax2                                            myPosition;
   Extrema_GenExtPS                                  myExtPS;
-  NCollection_LocalArray<Result, 4> myResults{4}; //!< Results with inline storage for conics.
+  //! Found extrema, stored inline for conics.
+  NCollection_LocalArray<Result, THE_MAX_CONIC_RESULTS> myResults{THE_MAX_CONIC_RESULTS};
   Extrema_ExtPC myExtPC;          //!< Extrema on a section normal to the extrusion direction.
   bool myIsPlanarSection = false; //!< Section poles lie in a plane normal to the direction.
   bool myIsAnalyticallyComputable;

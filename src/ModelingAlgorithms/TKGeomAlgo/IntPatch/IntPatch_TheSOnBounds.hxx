@@ -29,7 +29,6 @@ class StdFail_NotDone;
 class Standard_OutOfRange;
 class Standard_ConstructionError;
 class Adaptor3d_HVertex;
-class IntPatch_HCurve2dTool;
 class IntPatch_HInterTool;
 class Adaptor3d_TopolTool;
 class IntPatch_ArcFunction;
@@ -96,8 +95,6 @@ private:
 #define TheVertex_hxx <Adaptor3d_HVertex.hxx>
 #define TheArc occ::handle<Adaptor2d_Curve2d>
 #define TheArc_hxx <Adaptor2d_Curve2d.hxx>
-#define TheArcTool IntPatch_HCurve2dTool
-#define TheArcTool_hxx <IntPatch_HCurve2dTool.hxx>
 #define TheSOBTool IntPatch_HInterTool
 #define TheSOBTool_hxx <IntPatch_HInterTool.hxx>
 #define Handle_TheTopolTool occ::handle<Adaptor3d_TopolTool>
@@ -124,8 +121,6 @@ private:
 #undef TheVertex_hxx
 #undef TheArc
 #undef TheArc_hxx
-#undef TheArcTool
-#undef TheArcTool_hxx
 #undef TheSOBTool
 #undef TheSOBTool_hxx
 #undef Handle_TheTopolTool

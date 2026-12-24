@@ -37,12 +37,6 @@ public:
 
   Standard_EXPORT TopOpeBRepBuild_BuilderON();
 
-  Standard_EXPORT TopOpeBRepBuild_BuilderON(TopOpeBRepBuild_Builder* const&        PB,
-                                            const TopoDS_Shape&                    F,
-                                            TopOpeBRepBuild_GTopo* const&          PG,
-                                            NCollection_List<TopoDS_Shape>* const& PLSclass,
-                                            TopOpeBRepBuild_WireEdgeSet* const&    PWES);
-
   Standard_EXPORT void Perform(TopOpeBRepBuild_Builder* const&        PB,
                                const TopoDS_Shape&                    F,
                                TopOpeBRepBuild_GTopo* const&          PG,
@@ -67,12 +61,11 @@ public:
                                           const TopoDS_Shape&                           EspON);
 
 private:
-  TopOpeBRepBuild_Builder*                                 myPB;
-  TopOpeBRepBuild_GTopo*                                   myPG;
-  NCollection_List<TopoDS_Shape>*                          myPLSclass;
-  TopOpeBRepBuild_WireEdgeSet*                             myPWES;
-  TopoDS_Shape                                             myFace;
-  NCollection_List<occ::handle<TopOpeBRepDS_Interference>> myFEI;
+  TopOpeBRepBuild_Builder*        myPB;
+  TopOpeBRepBuild_GTopo*          myPG;
+  NCollection_List<TopoDS_Shape>* myPLSclass;
+  TopOpeBRepBuild_WireEdgeSet*    myPWES;
+  TopoDS_Shape                    myFace;
 };
 
 #endif // _TopOpeBRepBuild_BuilderON_HeaderFile

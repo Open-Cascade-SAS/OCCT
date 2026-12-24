@@ -32,8 +32,7 @@
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 #include <gp_XYZ.hxx>
-#include <math_BrentMinimum.hxx>
-#include <math_PSO.hxx>
+#include <MathOpt_Brent.hxx>
 #include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <NCollection_Array1.hxx>
@@ -890,13 +889,6 @@ void GCPnts_TangentialDeflection::PerformCurve(const TheCurve& theC)
   }
   // Readjustment of the second to last point:
   i = myPoints.Length() - 1;
-  //  Real d = myPoints (i).Distance (myPoints (i+1));
-  // if (std::abs(myParameters (i) - myParameters (i+1))<= 0.000001 || d < Precision::Confusion()) {
-  //    cout<<"two coincident points"<<endl;
-  //    myParameters.Remove (i+1);
-  //    myPoints.Remove (i+1);
-  //    i--;
-  //  }
   if (i >= 2)
   {
     MiddleU = myParameters(i - 1);
@@ -975,47 +967,25 @@ void GCPnts_TangentialDeflection::EstimDefl(const TheCurve& theC,
                                             double&         theMaxDefl,
                                             double&         theUMax)
 {
-  const double Du = (myLastU - myFirstu);
-  //
   typename GCPnts_TCurveTypes<TheCurve>::DistFunction aFunc(theC, theU1, theU2);
   //
-  const int    aNbIter = 100;
-  const double aRelTol = std::max(1.e-3, 2. * myUTol / (std::abs(theU1) + std::abs(theU2)));
+  const uint32_t aNbIter = 100;
+  const double   aRelTol = std::max(1.e-3, 2. * myUTol / (std::abs(theU1) + std::abs(theU2)));
   //
-  math_BrentMinimum anOptLoc(aRelTol, aNbIter, myUTol);
-  anOptLoc.Perform(aFunc, theU1, (theU1 + theU2) / 2., theU2);
-  if (anOptLoc.IsDone())
+  MathOpt::BrentConfig aBrentConfig;
+  aBrentConfig.XTolerance        = aRelTol;
+  aBrentConfig.AbsoluteTolerance = myUTol;
+  aBrentConfig.MaxIterations     = aNbIter;
+  aBrentConfig.InitialPoint      = (theU1 + theU2) / 2.;
+  const MathUtils::ScalarResult aMinimum =
+    MathOpt::Brent(aFunc, std::min(theU1, theU2), std::max(theU1, theU2), aBrentConfig);
+  if (!aMinimum.IsDone())
   {
-    theMaxDefl = std::sqrt(-anOptLoc.Minimum());
-    theUMax    = anOptLoc.Location();
+    // Curve has a point which is not finite: there is no deflection to refine.
+    theMaxDefl = 0.0;
+    theUMax    = 0.5 * (theU1 + theU2);
     return;
   }
-  //
-  math_Vector aLowBorder(1, 1), aUppBorder(1, 1), aSteps(1, 1);
-  aSteps(1)              = std::max(0.1 * Du, 100. * myUTol);
-  const int aNbParticles = std::max(8, RealToInt(32 * (theU2 - theU1) / Du));
-  aLowBorder(1)          = theU1;
-  aUppBorder(1)          = theU2;
-  //
-  //
-  double                                                aValue = 0.0;
-  math_Vector                                           aT(1, 1);
-  typename GCPnts_TCurveTypes<TheCurve>::DistFunctionMV aFuncMV(aFunc);
-
-  math_PSO aFinder(&aFuncMV, aLowBorder, aUppBorder, aSteps, aNbParticles);
-  aFinder.Perform(aSteps, aValue, aT);
-  //
-  anOptLoc.Perform(aFunc,
-                   std::max(aT(1) - aSteps(1), theU1),
-                   aT(1),
-                   std::min(aT(1) + aSteps(1), theU2));
-  if (anOptLoc.IsDone())
-  {
-    theMaxDefl = std::sqrt(-anOptLoc.Minimum());
-    theUMax    = anOptLoc.Location();
-    return;
-  }
-
-  theMaxDefl = std::sqrt(-aValue);
-  theUMax    = aT(1);
+  theMaxDefl = std::sqrt(-*aMinimum.Value);
+  theUMax    = *aMinimum.Root;
 }

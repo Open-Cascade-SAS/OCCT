@@ -28,7 +28,6 @@
 #include <NCollection_HArray1.hxx>
 #include <NCollection_List.hxx>
 #include <FEmTool_ProfileMatrix.hxx>
-#include <math_Matrix.hxx>
 #include <Standard_DomainError.hxx>
 #include <StdFail_NotDone.hxx>
 
@@ -153,10 +152,10 @@ void FEmTool_Assembly::NullifyMatrix()
 
 //=================================================================================================
 
-void FEmTool_Assembly::AddMatrix(const int          Element,
-                                 const int          Dimension1,
-                                 const int          Dimension2,
-                                 const math_Matrix& Mat)
+void FEmTool_Assembly::AddMatrix(const int                         Element,
+                                 const int                         Dimension1,
+                                 const int                         Dimension2,
+                                 const NCollection_Array2<double>& Mat)
 {
 
   if (myDepTable(Dimension1, Dimension2) == 0)
@@ -167,7 +166,7 @@ void FEmTool_Assembly::AddMatrix(const int          Element,
   const NCollection_Array1<int>& T1 = myRefTable->Value(Dimension1, Element)->Array1();
   const NCollection_Array1<int>& T2 = myRefTable->Value(Dimension2, Element)->Array1();
 
-  int nvarl = T1.Lower(), nvaru = std::min(T1.Upper(), nvarl + Mat.RowNumber() - 1);
+  int nvarl = T1.Lower(), nvaru = std::min(T1.Upper(), nvarl + Mat.NbRows() - 1);
 
   int I, J, I0 = 1 - B.Lower(), i, ii, j,
 
@@ -196,7 +195,9 @@ void FEmTool_Assembly::NullifyVector()
 
 //=================================================================================================
 
-void FEmTool_Assembly::AddVector(const int Element, const int Dimension, const math_Vector& Vec)
+void FEmTool_Assembly::AddVector(const int                         Element,
+                                 const int                         Dimension,
+                                 const NCollection_Array1<double>& Vec)
 {
   const NCollection_Array1<int>& T = myRefTable->Value(Dimension, Element)->Array1();
   int nvarl = T.Lower(), nvaru = std::min(T.Upper(), nvarl + Vec.Length() - 1),
@@ -225,22 +226,11 @@ bool FEmTool_Assembly::Solve()
   }
 #endif
 
-  /* ????
-    while(!IsSolved && count < 5) {
-      int i;
-      for(i = 1; i <= H->RowNumber(); i++) {
-        H->ChangeValue(i,i) *= 2.;
-      }
-      IsSolved = H->Decompose();
-      count++;
-    }
-  */
-
   // int count = 0;
   if (!G.IsEmpty() && IsSolved)
   {
     // calculating H-1 Gt
-    math_Vector gi(B.Lower(), B.Upper()), qi(B.Lower(), B.Upper());
+    MathUtils_Vector gi(B.Lower(), B.Upper()), qi(B.Lower(), B.Upper());
 
     if (GHGt.IsNull() || GHGt->RowNumber() != G.Length())
     {
@@ -332,9 +322,6 @@ bool FEmTool_Assembly::Solve()
         }
       }
       //-----------------------------------------------------------------------
-      //      for(i = FirstIndexes.Lower(); i <= FirstIndexes.Upper(); i++)
-      //	std::cout << "FirstIndexes(" << i << ") = " << FirstIndexes(i) << std::endl;
-      //      FirstIndexes.Init(1); // temporary GHGt is full matrix
       GHGt = new FEmTool_ProfileMatrix(FirstIndexes);
     }
 
@@ -359,7 +346,7 @@ bool FEmTool_Assembly::Solve()
         }
       }
       //                                     -1 t
-      H->Solve(gi, qi); // solving H*qi = gi, qi is column of H  G
+      H->Solve(gi.Array1(), qi.ChangeArray1()); // solving H*qi = gi, qi is column of H  G
 
       //                               -1 t
       // Calculation of product M = G H G
@@ -390,14 +377,6 @@ bool FEmTool_Assembly::Solve()
     }
 
     IsSolved = GHGt->Decompose();
-    /*    count = 0;
-        while(!IsSolved && count < 5) {
-          for(i = 1; i <= GHGt->RowNumber(); i++) {
-        GHGt->ChangeValue(i,i) *= 2.;
-          }
-          IsSolved = GHGt->Decompose();
-          count++;
-        }*/
   }
 
   return IsSolved;
@@ -405,7 +384,7 @@ bool FEmTool_Assembly::Solve()
 
 //=================================================================================================
 
-void FEmTool_Assembly::Solution(math_Vector& Solution) const
+void FEmTool_Assembly::Solution(NCollection_Array1<double>& Solution) const
 {
   if (!IsSolved)
   {
@@ -414,16 +393,16 @@ void FEmTool_Assembly::Solution(math_Vector& Solution) const
 
   if (G.IsEmpty())
   {
-    H->Solve(B, Solution);
+    H->Solve(B.Array1(), Solution);
   }
   else
   {
 
-    math_Vector v1(B.Lower(), B.Upper());
-    H->Solve(B, v1);
+    MathUtils_Vector v1(B.Lower(), B.Upper());
+    H->Solve(B.Array1(), v1.ChangeArray1());
 
-    math_Vector l(1, G.Length()), v2(1, G.Length());
-    int         i, j;
+    MathUtils_Vector l(1, G.Length()), v2(1, G.Length());
+    int              i, j;
     NCollection_List<occ::handle<NCollection_HArray1<double>>>::Iterator Iter;
 
     for (i = 1; i <= G.Length(); i++)
@@ -446,7 +425,7 @@ void FEmTool_Assembly::Solution(math_Vector& Solution) const
       v2(i) = m - C.Value(i);
     }
 
-    GHGt->Solve(v2, l); // Solving M*l = v2
+    GHGt->Solve(v2.Array1(), l.ChangeArray1()); // Solving M*l = v2
 
     v1 = B;
     // Calculation v1 = B-Gt*l
@@ -468,7 +447,7 @@ void FEmTool_Assembly::Solution(math_Vector& Solution) const
       }
     }
 
-    H->Solve(v1, Solution);
+    H->Solve(v1.Array1(), Solution);
   }
 }
 
@@ -509,11 +488,11 @@ void FEmTool_Assembly::NullifyConstraint()
 
 //=================================================================================================
 
-void FEmTool_Assembly::AddConstraint(const int          IndexofConstraint,
-                                     const int          Element,
-                                     const int          Dimension,
-                                     const math_Vector& LinearForm,
-                                     const double       Value)
+void FEmTool_Assembly::AddConstraint(const int                         IndexofConstraint,
+                                     const int                         Element,
+                                     const int                         Dimension,
+                                     const NCollection_Array1<double>& LinearForm,
+                                     const double                      Value)
 {
   while (G.Length() < IndexofConstraint)
   {

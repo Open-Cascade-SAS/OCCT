@@ -758,7 +758,7 @@ TEST_F(ExtremaPC_BezierCurveTest, SmallNonConstantCurveIsNotPromotedToInfinite)
   occ::handle<Geom_BezierCurve> aCurve = new Geom_BezierCurve(aPoles);
   GeomAdaptor_Curve             anAdaptor(aCurve);
   ExtremaPC_GridEvaluator       anEvaluator;
-  anEvaluator.SetParams(ExtremaPC_GridEvaluator::BuildUniformParams(0.0, 1.0, 8));
+  anEvaluator.SetParams(ExtremaPC_GridEvaluator::BuildUniformParams(0.0, 1.0, 8).ToArray1());
 
   const ExtremaPC::Result& aResult = anEvaluator.Perform(anAdaptor,
                                                          gp_Pnt(0.5 * aLength, 1.0, 0.0),

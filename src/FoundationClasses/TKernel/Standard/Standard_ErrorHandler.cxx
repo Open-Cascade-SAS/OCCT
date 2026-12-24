@@ -23,6 +23,8 @@
 
 #include <Standard_ErrorHandler.hxx>
 
+#include <utility>
+
 // During [sig]setjmp()/[sig]longjmp() K_SETJMP is non zero (try)
 // So if there is an abort request and if K_SETJMP is non zero, the abort
 // request will be ignored. If the abort request do a raise during a setjmp
@@ -33,9 +35,18 @@
 static thread_local Standard_ErrorHandler* Top = nullptr;
 
 Standard_ErrorHandler::Standard_ErrorHandler()
+    : myTop(&Top),
+      myPrevious(*myTop)
 {
-  myPrevious = Top;
-  Top        = this;
+  *myTop = this;
+}
+
+//=================================================================================================
+
+Standard_ErrorHandler::SignalException& Standard_ErrorHandler::ChangeError()
+{
+  static thread_local SignalException anError;
+  return anError;
 }
 
 //=================================================================================================
@@ -86,7 +97,8 @@ bool Standard_ErrorHandler::IsInTryBlock()
 
 void Standard_ErrorHandler::Raise()
 {
-  if (std::holds_alternative<std::monostate>(myCaughtError))
+  const SignalException anError = std::exchange(ChangeError(), SignalException());
+  if (std::holds_alternative<std::monostate>(anError))
   {
     std::cerr << "*** Abort *** an exception handler was called, but no exception object is set."
               << '\n';
@@ -102,7 +114,7 @@ void Standard_ErrorHandler::Raise()
         throw theException;
       }
     },
-    myCaughtError);
+    anError);
 }
 
 //=================================================================================================

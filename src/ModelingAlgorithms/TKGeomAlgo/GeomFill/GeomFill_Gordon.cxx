@@ -40,8 +40,8 @@
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_Failure.hxx>
 #include <StdFail_NotDone.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <gp_Vec.hxx>
 
 #include <algorithm>
@@ -414,7 +414,7 @@ double maxCurveDeviation(const occ::handle<Geom_BSplineSurface>& theSurface,
 // Returns the largest profile-to-surface deviation over all profile isoparameters.
 double maxProfileDeviation(const occ::handle<Geom_BSplineSurface>&                   theSurface,
                            const NCollection_Array1<occ::handle<Geom_BSplineCurve>>& theProfiles,
-                           const math_Vector& theProfileParams)
+                           const MathUtils_Vector& theProfileParams)
 {
   double aMaxDeviation = 0.0;
   for (size_t aProfileIdx = 0; aProfileIdx < theProfiles.Size(); ++aProfileIdx)
@@ -432,7 +432,7 @@ double maxProfileDeviation(const occ::handle<Geom_BSplineSurface>&              
 // Returns the largest guide-to-surface deviation over all guide isoparameters.
 double maxGuideDeviation(const occ::handle<Geom_BSplineSurface>&                   theSurface,
                          const NCollection_Array1<occ::handle<Geom_BSplineCurve>>& theGuides,
-                         const math_Vector&                                        theGuideParams)
+                         const MathUtils_Vector&                                   theGuideParams)
 {
   double aMaxDeviation = 0.0;
   for (size_t aGuideIdx = 0; aGuideIdx < theGuides.Size(); ++aGuideIdx)
@@ -527,11 +527,11 @@ void GeomFill_Gordon::Perform()
   }
   myIsUClosed = myIsUClosed || areClosedCurves(myProfiles, myTolerance);
 
-  math_Matrix aProfileParamMatrix = GordonUtilities::toMatrix(myProfileParams);
-  math_Matrix aGuideParamMatrix   = GordonUtilities::toMatrix(myGuideParams);
+  MathUtils_Matrix aProfileParamMatrix = GordonUtilities::toMatrix(myProfileParams);
+  MathUtils_Matrix aGuideParamMatrix   = GordonUtilities::toMatrix(myGuideParams);
 
-  math_Vector aGuideParamValues   = GordonUtilities::columnMeans(aProfileParamMatrix);
-  math_Vector aProfileParamValues = GordonUtilities::rowMeans(aGuideParamMatrix);
+  MathUtils_Vector aGuideParamValues   = GordonUtilities::columnMeans(aProfileParamMatrix);
+  MathUtils_Vector aProfileParamValues = GordonUtilities::rowMeans(aGuideParamMatrix);
 
   GeomFill_NetworkSurface aNetworkSurface;
   aNetworkSurface.Init(myProfiles,

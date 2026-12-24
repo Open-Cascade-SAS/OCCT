@@ -32,15 +32,11 @@ public:
 
   Standard_EXPORT bool Init(const TopoDS_Wire& W, const TopoDS_Face& Fref);
 
-  Standard_EXPORT const TopoDS_Wire& W() const;
-
   Standard_EXPORT bool IsDone() const;
 
   Standard_EXPORT bool Finite() const;
 
   Standard_EXPORT const TopoDS_Face& Ffinite() const;
-
-  Standard_EXPORT TopoDS_Face RealF() const;
 
 private:
   TopoDS_Wire myW;

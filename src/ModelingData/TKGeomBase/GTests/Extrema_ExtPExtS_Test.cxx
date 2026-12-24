@@ -17,6 +17,9 @@
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_Circle.hxx>
+#include <Geom_Ellipse.hxx>
+#include <Geom_Hyperbola.hxx>
+#include <Geom_Parabola.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Vec.hxx>
 #include <NCollection_Array1.hxx>
@@ -201,5 +204,133 @@ TEST(Extrema_ExtPExtSTest, ReinitializeHandlesSplineAndConicResults)
       }
       EXPECT_NEAR(aMinimum, 4.0, Precision::Confusion());
     }
+  }
+}
+
+//==================================================================================================
+
+namespace
+{
+
+// Checks that results are stationary points or local minima inside bounds, without duplicates, and
+// that nearest one is not farther than sampled surface points.
+void checkBoxExtrema(const occ::handle<Geom_Curve>& theCurve,
+                     const gp_Dir&                  theDirection,
+                     const gp_Pnt&                  thePoint,
+                     const double                   theUFirst,
+                     const double                   theULast,
+                     const double                   theV)
+{
+  const occ::handle<GeomAdaptor_SurfaceOfLinearExtrusion> aSurface =
+    new GeomAdaptor_SurfaceOfLinearExtrusion(new GeomAdaptor_Curve(theCurve, theUFirst, theULast),
+                                             theDirection);
+  const Extrema_ExtPExtS anExtrema(thePoint,
+                                   aSurface,
+                                   theUFirst,
+                                   theULast,
+                                   -theV,
+                                   theV,
+                                   Precision::PConfusion(),
+                                   Precision::PConfusion());
+  ASSERT_TRUE(anExtrema.IsDone());
+  ASSERT_GT(anExtrema.NbExt(), 0);
+
+  const double aStepU   = 1.0e-3 * (theULast - theUFirst);
+  const double aStepV   = 1.0e-3 * theV;
+  double       aNearest = Precision::Infinite();
+  for (int anIndex = 1; anIndex <= anExtrema.NbExt(); ++anIndex)
+  {
+    double aU, aV;
+    anExtrema.Point(anIndex).Parameter(aU, aV);
+    const double aSqDistance      = anExtrema.SquareDistance(anIndex);
+    const auto [aValue, aDU, aDV] = aSurface->EvalD1(aU, aV);
+    EXPECT_NEAR(aSqDistance, thePoint.SquareDistance(aValue), Precision::Confusion());
+    aNearest = std::min(aNearest, aSqDistance);
+
+    const gp_Vec aDelta(thePoint, aValue);
+    const bool   isStationary = std::abs(aDelta.Dot(aDU)) < Precision::Confusion()
+                              && std::abs(aDelta.Dot(aDV)) < Precision::Confusion();
+    bool isMinimum = true;
+    for (const double aNearU : {aU - aStepU, aU, aU + aStepU})
+    {
+      for (const double aNearV : {aV - aStepV, aV, aV + aStepV})
+      {
+        const gp_Pnt aNear = aSurface->EvalD0(std::clamp(aNearU, theUFirst, theULast),
+                                              std::clamp(aNearV, -theV, theV));
+        isMinimum          = isMinimum && thePoint.SquareDistance(aNear) > aSqDistance - 1.0e-9;
+      }
+    }
+    EXPECT_TRUE(isStationary || isMinimum) << "U " << aU << " V " << aV;
+    for (int anOther = 1; anOther < anIndex; ++anOther)
+    {
+      EXPECT_FALSE(anExtrema.Point(anOther).Value().IsEqual(aValue, Precision::Confusion()));
+    }
+  }
+
+  for (int anIndexU = 0; anIndexU <= 100; ++anIndexU)
+  {
+    for (int anIndexV = -50; anIndexV <= 50; ++anIndexV)
+    {
+      const gp_Pnt aSample = aSurface->EvalD0(theUFirst + (theULast - theUFirst) * anIndexU / 100.0,
+                                              theV * anIndexV / 50.0);
+      ASSERT_GE(thePoint.SquareDistance(aSample), aNearest - Precision::Confusion());
+    }
+  }
+}
+
+} // namespace
+
+//==================================================================================================
+
+TEST(Extrema_ExtPExtSTest, Conics_AllResultsAreExtremaOfTheBox)
+{
+  const gp_Ax2                  aPosition;
+  const occ::handle<Geom_Curve> aConics[]     = {new Geom_Circle(aPosition, 2.0),
+                                                 new Geom_Ellipse(aPosition, 2.0, 0.5),
+                                                 new Geom_Hyperbola(aPosition, 1.0, 0.5),
+                                                 new Geom_Parabola(aPosition, 0.5)};
+  const gp_Dir                  aDirections[] = {gp_Dir(0.0, 0.0, 1.0),
+                                                 gp_Dir(0.4, -0.3, 1.0),
+                                                 gp_Dir(1.0, 0.2, 0.1)};
+  const gp_Pnt aPoints[] = {gp_Pnt(0.3, 0.4, 0.5), gp_Pnt(3.0, -2.0, 4.0), gp_Pnt(-4.0, 1.0, -0.2)};
+  for (const gp_Dir& aDirection : aDirections)
+  {
+    for (const gp_Pnt& aPoint : aPoints)
+    {
+      for (const occ::handle<Geom_Curve>& aConic : aConics)
+      {
+        checkBoxExtrema(aConic, aDirection, aPoint, -1.0, 1.5, 1.0);
+      }
+      checkBoxExtrema(aConics[0], aDirection, aPoint, 0.0, 2.0 * M_PI, 1.0);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(Extrema_ExtPExtSTest, ParabolaAlmostAlongItsAxis_StationaryPointIsExact)
+{
+  const occ::handle<Geom_Parabola>     aParabola = new Geom_Parabola(gp_Ax2(), 0.5);
+  const occ::handle<GeomAdaptor_Curve> aCurve    = new GeomAdaptor_Curve(aParabola, -3.0, 3.0);
+  for (const double aSlope : {1.0e-3, 1.0e-6, 1.0e-9, 1.0e-12})
+  {
+    const occ::handle<GeomAdaptor_SurfaceOfLinearExtrusion> aSurface =
+      new GeomAdaptor_SurfaceOfLinearExtrusion(aCurve, gp_Dir(1.0, 0.0, aSlope));
+    // Surface is almost plane Z = 0, so point is over its own projection.
+    const gp_Pnt           aPoint(2.0, 1.0, 1.0);
+    const Extrema_ExtPExtS anExtrema(aPoint,
+                                     aSurface,
+                                     -3.0,
+                                     3.0,
+                                     -Precision::Infinite(),
+                                     Precision::Infinite(),
+                                     Precision::PConfusion(),
+                                     Precision::PConfusion());
+    ASSERT_TRUE(anExtrema.IsDone());
+    ASSERT_EQ(anExtrema.NbExt(), 1);
+    double aU, aV;
+    anExtrema.Point(1).Parameter(aU, aV);
+    EXPECT_NEAR(aU, 1.0, 2.0 * aSlope);
+    EXPECT_NEAR(anExtrema.SquareDistance(1), 1.0, 5.0 * aSlope);
   }
 }

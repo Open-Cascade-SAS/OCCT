@@ -571,11 +571,6 @@ void IntPatch_RstInt::PutVertexOnLine(const occ::handle<IntPatch_Line>&       L,
     {
       PLast = myInfinite;
     }
-    // if (Precision::IsNegativeInfinite(PFirst) ||
-    //  Precision::IsPositiveInfinite(PLast)) {
-    //  //-- std::cout<<" IntPatch_RstInt::PutVertexOnLine  ---> Restrictions Infinies
-    //  :"<<std::endl; return;
-    //}
 
     gp_Pnt2d p2dFirst, p2dLast;
     Domain->Initialize(arc);
@@ -1354,25 +1349,6 @@ void IntPatch_RstInt::PutVertexOnLine(const occ::handle<IntPatch_Line>&       L,
         break;
       }
     }
-
-    /*
-        if(pu1==0) {
-          pu1=Surf1->LastUParameter() - Surf1->FirstUParameter();
-          pu1+=pu1;
-        }
-        if(pu2==0) {
-          pu2=Surf2->LastUParameter() - Surf2->FirstUParameter();
-          pu2+=pu2;
-        }
-        if(pv1==0) {
-          pv1=Surf1->LastVParameter() - Surf1->FirstVParameter();
-          pv1+=pv1;
-        }
-        if(pv2==0) {
-          pv2=Surf2->LastVParameter() - Surf2->FirstVParameter();
-          pv2+=pv2;
-        }
-    */
 
     wlin->SetPeriod(pu1, pv1, pu2, pv2);
     wlin->ComputeVertexParameters(Tol);

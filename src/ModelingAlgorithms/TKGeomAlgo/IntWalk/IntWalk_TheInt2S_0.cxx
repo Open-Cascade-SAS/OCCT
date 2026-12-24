@@ -32,17 +32,11 @@
 #include <Adaptor3d_Surface.hxx>
 #include <Adaptor3d_HSurfaceTool.hxx>
 #include <IntWalk_TheFunctionOfTheInt2S.hxx>
-#include <math_FunctionSetRoot.hxx>
 #include <IntSurf_PntOn2S.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Dir2d.hxx>
 
 #define ThePSurface occ::handle<Adaptor3d_Surface>
-#define ThePSurface_hxx <Adaptor3d_Surface.hxx>
 #define ThePSurfaceTool Adaptor3d_HSurfaceTool
-#define ThePSurfaceTool_hxx <Adaptor3d_HSurfaceTool.hxx>
-#define IntImp_TheFunction IntWalk_TheFunctionOfTheInt2S
-#define IntImp_TheFunction_hxx <IntWalk_TheFunctionOfTheInt2S.hxx>
 #define IntImp_Int2S IntWalk_TheInt2S
-#define IntImp_Int2S_hxx <IntWalk_TheInt2S.hxx>
 #include <IntImp_Int2S.gxx>

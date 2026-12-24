@@ -38,28 +38,26 @@
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_Vector.hxx>
+#include <MathPoly_Cubic.hxx>
+#include <MathPoly_General.hxx>
+#include <MathRoot_Trig.hxx>
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <GeomAdaptor_SurfaceOfLinearExtrusion.hxx>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <optional>
+#include <type_traits>
 
 IMPLEMENT_STANDARD_RTTIEXT(Extrema_ExtPExtS, Standard_Transient)
 
 static gp_Ax2 GetPosition(const occ::handle<Adaptor3d_Curve>& C);
 
-static void PerformExtPElC(Extrema_ExtPElC&                    E,
-                           const gp_Pnt&                       P,
-                           const occ::handle<Adaptor3d_Curve>& C,
-                           const double                        Tol);
-
 static bool IsCaseAnalyticallyComputable(const GeomAbs_CurveType& theType,
                                          const gp_Ax2&            theCurvePos,
                                          const gp_Dir&            theSurfaceDirection);
-
-static gp_Pnt GetValue(const double U, const occ::handle<Adaptor3d_Curve>& C);
 
 namespace
 {
@@ -98,6 +96,172 @@ bool GetPlanarSection(const occ::handle<Adaptor3d_Curve>& theC,
   }
   return true;
 }
+
+// Parameters of stationary points on a conic.
+struct Parameters
+{
+  std::array<double, 4> Values = {}; // only first Count values are set
+  size_t                Count  = 0;  // number of stationary points
+};
+
+//==================================================================================================
+
+template <class TheConic>
+constexpr bool isPeriodic(const TheConic&)
+{
+  return std::is_same_v<TheConic, gp_Circ> || std::is_same_v<TheConic, gp_Elips>;
+}
+
+//==================================================================================================
+
+// Calls function with line or conic of curve.
+template <class TheFunction>
+void visitConic(const Adaptor3d_Curve& theCurve, const TheFunction& theFunction)
+{
+  switch (theCurve.GetType())
+  {
+    case GeomAbs_Line:
+      theFunction(theCurve.Line());
+      return;
+    case GeomAbs_Circle:
+      theFunction(theCurve.Circle());
+      return;
+    case GeomAbs_Ellipse:
+      theFunction(theCurve.Ellipse());
+      return;
+    case GeomAbs_Hyperbola:
+      theFunction(theCurve.Hyperbola());
+      return;
+    case GeomAbs_Parabola:
+      theFunction(theCurve.Parabola());
+      return;
+    default:
+      return;
+  }
+}
+
+//==================================================================================================
+
+// Finds extrema of distance to whole conic.
+template <class TheConic>
+void performOnConic(Extrema_ExtPElC& theExtrema,
+                    const gp_Pnt&    thePoint,
+                    const TheConic&  theConic,
+                    const double     theTolerance)
+{
+  if constexpr (isPeriodic(TheConic()))
+  {
+    theExtrema.Perform(thePoint, theConic, theTolerance, 0.0, 2.0 * M_PI);
+  }
+  else
+  {
+    theExtrema.Perform(thePoint,
+                       theConic,
+                       theTolerance,
+                       -Precision::Infinite(),
+                       Precision::Infinite());
+  }
+}
+
+//==================================================================================================
+
+// Finds parameters of stationary points of distance to extrusion of a conic. Returns nothing if all
+// parameters are stationary or equation is not solved.
+template <class TheConic>
+std::optional<Parameters> stationaryParameters(const gp_Pnt&   thePoint,
+                                               const TheConic& theConic,
+                                               const gp_Vec&   theDirection)
+{
+  // Elimination of V gives ((C(U) - P) x D) . (C'(U) x D) = 0, where D is extrusion direction.
+  // Axes of conic and point are therefore replaced by their cross products with D.
+  Parameters aResult;
+  if constexpr (std::is_same_v<TheConic, gp_Lin>)
+  {
+    const gp_Vec aX = gp_Vec(theConic.Direction()).Crossed(theDirection);
+    const gp_Vec aW = gp_Vec(theConic.Location(), thePoint).Crossed(theDirection);
+    if (aX.SquareMagnitude() <= gp::Resolution())
+    {
+      return std::nullopt;
+    }
+    aResult.Values[aResult.Count++] = aW.Dot(aX) / aX.SquareMagnitude();
+  }
+  else
+  {
+    const gp_Vec aX = gp_Vec(theConic.XAxis().Direction()).Crossed(theDirection);
+    const gp_Vec aY = gp_Vec(theConic.YAxis().Direction()).Crossed(theDirection);
+    const gp_Vec aW = gp_Vec(theConic.Location(), thePoint).Crossed(theDirection);
+    if constexpr (isPeriodic(TheConic()))
+    {
+      double aMajor, aMinor;
+      if constexpr (std::is_same_v<TheConic, gp_Circ>)
+      {
+        aMajor = aMinor = theConic.Radius();
+      }
+      else
+      {
+        aMajor = theConic.MajorRadius();
+        aMinor = theConic.MinorRadius();
+      }
+      const gp_Vec               aMajorAxis = aX * aMajor;
+      const gp_Vec               aMinorAxis = aY * aMinor;
+      const double               aMixed     = aMajorAxis.Dot(aMinorAxis);
+      const MathRoot::TrigResult aRoots =
+        MathRoot::Trigonometric(2.0 * aMixed,
+                                0.5 * (aMinorAxis - aMajorAxis).Dot(aMinorAxis + aMajorAxis),
+                                -aW.Dot(aMinorAxis),
+                                aW.Dot(aMajorAxis),
+                                -aMixed,
+                                0.0,
+                                2.0 * M_PI,
+                                MathRoot::THE_TRIG_COEFFICIENT_TOLERANCE,
+                                MathRoot::THE_TRIG_RESIDUE_TOLERANCE);
+      if (!aRoots.IsDone())
+      {
+        return std::nullopt;
+      }
+      aResult.Values = aRoots.Roots;
+      aResult.Count  = aRoots.NbRoots;
+    }
+    else if constexpr (std::is_same_v<TheConic, gp_Hypr>)
+    {
+      // Polynomial in exp(U).
+      const gp_Vec aSum                 = aX * theConic.MajorRadius() + aY * theConic.MinorRadius();
+      const gp_Vec aDifference          = aX * theConic.MajorRadius() - aY * theConic.MinorRadius();
+      const MathPoly::PolyResult aRoots = MathPoly::General({0.5 * aSum.SquareMagnitude(),
+                                                             -aW.Dot(aSum),
+                                                             0.0,
+                                                             aW.Dot(aDifference),
+                                                             -0.5 * aDifference.SquareMagnitude()});
+      if (!aRoots.IsSolved())
+      {
+        return std::nullopt;
+      }
+      for (size_t anIndex = 0; anIndex < aRoots.NbRoots; ++anIndex)
+      {
+        if (aRoots.Roots[anIndex] > 0.0)
+        {
+          aResult.Values[aResult.Count++] = std::log(aRoots.Roots[anIndex]);
+        }
+      }
+    }
+    else
+    {
+      const double               aFocal = theConic.Focal();
+      const MathPoly::PolyResult aRoots =
+        MathPoly::Cubic(aX.SquareMagnitude() / (8.0 * aFocal * aFocal),
+                        3.0 * aX.Dot(aY) / (4.0 * aFocal),
+                        aY.SquareMagnitude() - aW.Dot(aX) / (2.0 * aFocal),
+                        -aW.Dot(aY));
+      if (!aRoots.IsSolved())
+      {
+        return std::nullopt;
+      }
+      std::copy_n(aRoots.Roots.begin(), aRoots.NbRoots, aResult.Values.begin());
+      aResult.Count = aRoots.NbRoots;
+    }
+  }
+  return aResult;
+}
 } // namespace
 
 //=======================================================================
@@ -127,74 +291,6 @@ bool Extrema_ExtPExtS::isOriginalPoint(const gp_Pnt& thePoint) const
     }
   }
   return true;
-}
-
-//=================================================================================================
-
-void Extrema_ExtPExtS::MakePreciser(double&       U,
-                                    const gp_Pnt& P,
-                                    const bool    isMin,
-                                    const gp_Ax2& OrtogSection) const
-{
-  if (U > myusup)
-  {
-    U = myusup;
-  }
-  else if (U < myuinf)
-  {
-    U = myuinf;
-  }
-  else
-  {
-
-    double step  = (myusup - myuinf) / 30, D2e, D2next, D2prev;
-    gp_Pnt Pe    = ProjectPnt(OrtogSection, myDirection, GetValue(U, myC)),
-           Pprev = ProjectPnt(OrtogSection, myDirection, GetValue(U - step, myC)),
-           Pnext = ProjectPnt(OrtogSection, myDirection, GetValue(U + step, myC));
-    D2e = P.SquareDistance(Pe), D2next = P.SquareDistance(Pnext), D2prev = P.SquareDistance(Pprev);
-    bool notFound;
-    if (isMin)
-    {
-      notFound = (D2e > D2prev || D2e > D2next);
-    }
-    else
-    {
-      notFound = (D2e < D2prev || D2e < D2next);
-    }
-
-    if (notFound && (D2e < D2next && isMin))
-    {
-      step   = -step;
-      D2next = D2prev;
-      Pnext  = Pprev;
-    }
-    while (notFound)
-    {
-      U = U + step;
-      if (U > myusup)
-      {
-        U = myusup;
-        break;
-      }
-      if (U < myuinf)
-      {
-        U = myuinf;
-        break;
-      }
-      D2e    = D2next;
-      Pe     = Pnext;
-      Pnext  = ProjectPnt(OrtogSection, myDirection, GetValue(U + step, myC));
-      D2next = P.SquareDistance(Pnext);
-      if (isMin)
-      {
-        notFound = D2e > D2next;
-      }
-      else
-      {
-        notFound = D2e < D2next;
-      }
-    }
-  }
 }
 
 //=============================================================================
@@ -288,11 +384,10 @@ void Extrema_ExtPExtS::Initialize(const occ::handle<GeomAdaptor_SurfaceOfLinearE
   myDone                     = false;
   myNbExt                    = 0;
   myResults.Deallocate();
-  myResults.Allocate(4);
+  myResults.Allocate(THE_MAX_CONIC_RESULTS);
 
   occ::handle<Adaptor3d_Curve> anACurve = theS->BasisCurve();
 
-  myF.Initialize(*theS);
   myC                        = anACurve;
   myS                        = theS;
   myPosition                 = GetPosition(myC);
@@ -318,9 +413,8 @@ void Extrema_ExtPExtS::Initialize(const occ::handle<GeomAdaptor_SurfaceOfLinearE
 
 void Extrema_ExtPExtS::Perform(const gp_Pnt& P)
 {
-  constexpr int NbExtMax = 4; // Maximum number of conic results.
-  myDone                 = false;
-  myNbExt                = 0;
+  myDone  = false;
+  myNbExt = 0;
 
   if (myIsPlanarSection)
   {
@@ -359,146 +453,117 @@ void Extrema_ExtPExtS::Perform(const gp_Pnt& P)
     return;
   }
 
-  gp_Pnt          Pe, Pp = ProjectPnt(myPosition, myDirection, P);
-  Extrema_ExtPElC anExt;
-  PerformExtPElC(anExt, Pp, myC, mytolu);
-  if (!anExt.IsDone())
+  visitConic(*myC, [this, &P](const auto& theConic) { performConic(P, theConic); });
+}
+
+//==================================================================================================
+
+template <class TheConic>
+void Extrema_ExtPExtS::performConic(const gp_Pnt& P, const TheConic& theConic)
+{
+  const bool isClosed = isPeriodic(theConic);
+  // Shifts parameter of a closed conic by its period and returns true if it is in range of U.
+  const auto isInRange = [this, isClosed](double& theU) {
+    if (isClosed)
+    {
+      theU = ElCLib::InPeriod(theU, myuinf, myuinf + 2.0 * M_PI);
+      if (theU > myusup + mytolu && theU - 2.0 * M_PI >= myuinf - mytolu)
+      {
+        theU -= 2.0 * M_PI;
+      }
+    }
+    return theU >= myuinf - mytolu && theU <= myusup + mytolu;
+  };
+
+  const std::optional<Parameters> aStationary = stationaryParameters(P, theConic, myDirection);
+  if (!aStationary)
   {
     return;
   }
-
-  gp_Ax2 anOrtogSection(P, myDirection);
-  double U, V;
-  bool   isMin, isSimpleCase = myDirection.IsParallel(myPosition.Direction(), Precision::Angular());
-  int    i, aNbExt           = anExt.NbExt();
-  math_Vector UV(1, 2), Tol(1, 2), UVinf(1, 2), UVsup(1, 2);
-  Tol(1)   = mytolu;
-  Tol(2)   = mytolv;
-  UVinf(1) = myuinf;
-  UVinf(2) = myvinf;
-  UVsup(1) = myusup;
-  UVsup(2) = myvsup;
-
-  for (i = 1; i <= aNbExt; i++)
+  myDone = true;
+  for (size_t anIndex = 0; anIndex < aStationary->Count; ++anIndex)
   {
-    Extrema_POnCurv POC = anExt.Point(i);
-    U                   = POC.Parameter();
-    //// modified by jgv, 23.12.2008 for OCC17194 ////
-    if (myC->IsPeriodic())
+    double aU = aStationary->Values[anIndex];
+    if (!isInRange(aU))
     {
-      double U2 = U;
-      ElCLib::AdjustPeriodic(myuinf, myuinf + 2. * M_PI, Precision::PConfusion(), U, U2);
+      continue;
     }
-    //////////////////////////////////////////////////
-    gp_Pnt E = POC.Value();
-    Pe       = ProjectPnt(anOrtogSection, myDirection, E);
-
-    if (isSimpleCase)
+    const gp_Pnt aValue = ElCLib::Value(aU, theConic);
+    const double aV     = gp_Vec(aValue, P).Dot(myDirection);
+    if (aV >= myvinf - mytolv && aV <= myvsup + mytolv)
     {
-      V                                 = gp_Vec(E, Pe) * gp_Vec(myDirection);
-      myResults[myNbExt].Point          = Extrema_POnSurf(U, V, Pe);
-      myResults[myNbExt].SquareDistance = anExt.SquareDistance(i);
-      myNbExt++;
-      if (myNbExt == NbExtMax)
-      {
-        break;
-      }
+      addResult(P, aValue, aU, aV);
     }
-    else
+  }
+
+  // If plane of conic is normal to direction, V of projection is constant along conic.
+  // If this V is in range, bounds of V give no minimum.
+  bool isInside = false;
+  if constexpr (!std::is_same_v<TheConic, gp_Lin>)
+  {
+    const double aV = gp_Vec(theConic.Location(), P).Dot(myDirection);
+    isInside        = aV >= myvinf && aV <= myvsup
+               && theConic.Axis().Direction().IsParallel(myDirection, Precision::Angular());
+  }
+
+  // Minima on bounds of V: distance has a minimum along conic and grows inwards.
+  for (const double aV : {myvinf, myvsup})
+  {
+    if (isInside || Precision::IsInfinite(aV))
     {
-      myF.SetPoint(P);
-      isMin = anExt.IsMin(i);
-
-      MakePreciser(U, P, isMin, anOrtogSection);
-      E  = GetValue(U, myC);
-      Pe = ProjectPnt(anOrtogSection, myDirection, E), V = gp_Vec(E, Pe) * gp_Vec(myDirection);
-      UV(1) = U;
-      UV(2) = V;
-      math_FunctionSetRoot aFSR(myF, Tol);
-      aFSR.Perform(myF, UV, UVinf, UVsup);
-      //      for (int k=1 ; k <= myF.NbExt();
-      int k;
-      for (k = 1; k <= myF.NbExt(); k++)
+      continue;
+    }
+    const double    anInward = aV == myvinf ? 1.0 : -1.0;
+    const gp_Pnt    aShifted = P.Translated(myDirection.Multiplied(-aV));
+    Extrema_ExtPElC anExtrema;
+    performOnConic(anExtrema, aShifted, theConic, mytolu);
+    for (int anIndex = 1; anExtrema.IsDone() && anIndex <= anExtrema.NbExt(); ++anIndex)
+    {
+      double       aU     = anExtrema.Point(anIndex).Parameter();
+      const gp_Pnt aValue = anExtrema.Point(anIndex).Value();
+      if (gp_Vec(aShifted, aValue).Dot(myDirection) * anInward > 0.0 && anExtrema.IsMin(anIndex)
+          && isInRange(aU))
       {
-        if (isOriginalPoint(myF.Point(k).Value()))
-        {
-          myResults[myNbExt].Point          = myF.Point(k);
-          myResults[myNbExt].SquareDistance = myF.SquareDistance(k);
-          myNbExt++;
-          if (myNbExt == NbExtMax)
-          {
-            break;
-          }
-        }
-      }
-      if (myNbExt == NbExtMax)
-      {
-        break;
-      }
-      // try symmetric point
-      myF.SetPoint(P); // To clear previous solutions
-      U *= -1;
-      MakePreciser(U, P, isMin, anOrtogSection);
-      E  = GetValue(U, myC);
-      Pe = ProjectPnt(anOrtogSection, myDirection, E), V = gp_Vec(E, Pe) * gp_Vec(myDirection);
-      UV(1) = U;
-      UV(2) = V;
-
-      aFSR.Perform(myF, UV, UVinf, UVsup);
-
-      for (k = 1; k <= myF.NbExt(); k++)
-      {
-        if (myF.SquareDistance(k) > Precision::Confusion() * Precision::Confusion())
-        {
-          // Additional checking solution: FSR sometimes is wrong
-          // when starting point is far from solution.
-          double                 dist = std::sqrt(myF.SquareDistance(k));
-          math_Vector            Vals(1, 2);
-          const Extrema_POnSurf& PonS = myF.Point(k);
-          double                 u, v;
-          PonS.Parameter(u, v);
-          UV(1) = u;
-          UV(2) = v;
-          myF.Value(UV, Vals);
-          gp_Vec du, dv;
-          myS->D1(u, v, Pe, du, dv);
-          double mdu = du.Magnitude();
-          double mdv = dv.Magnitude();
-          u          = std::abs(Vals(1));
-          v          = std::abs(Vals(2));
-          if (mdu > Precision::PConfusion())
-          {
-            if (u / dist / mdu > Precision::PConfusion())
-            {
-              continue;
-            }
-          }
-          if (mdv > Precision::PConfusion())
-          {
-            if (v / dist / mdv > Precision::PConfusion())
-            {
-              continue;
-            }
-          }
-        }
-        if (isOriginalPoint(myF.Point(k).Value()))
-        {
-          myResults[myNbExt].Point          = myF.Point(k);
-          myResults[myNbExt].SquareDistance = myF.SquareDistance(k);
-          myNbExt++;
-          if (myNbExt == NbExtMax)
-          {
-            break;
-          }
-        }
-      }
-      if (myNbExt == NbExtMax)
-      {
-        break;
+        addResult(P, aValue, aU, aV);
       }
     }
   }
-  myDone = true;
+
+  // Minima on bounds of U, including corners.
+  if (isClosed && myusup - myuinf >= 2.0 * M_PI - mytolu)
+  {
+    return;
+  }
+  for (const double aU : {myuinf, myusup})
+  {
+    if (Precision::IsInfinite(aU))
+    {
+      continue;
+    }
+    const double anInward = aU == myuinf ? 1.0 : -1.0;
+    const gp_Pnt aValue   = ElCLib::Value(aU, theConic);
+    const double aV       = std::clamp(gp_Vec(aValue, P).Dot(myDirection), myvinf, myvsup);
+    const gp_Vec aDelta(P, aValue.Translated(myDirection.Multiplied(aV)));
+    if (aDelta.Dot(ElCLib::DN(aU, theConic, 1)) * anInward > 0.0)
+    {
+      addResult(P, aValue, aU, aV);
+    }
+  }
+}
+
+//==================================================================================================
+
+void Extrema_ExtPExtS::addResult(const gp_Pnt& thePoint,
+                                 const gp_Pnt& theCurvePoint,
+                                 const double  theU,
+                                 const double  theV)
+{
+  const gp_Pnt aSurfacePoint = theCurvePoint.Translated(myDirection.Multiplied(theV));
+  if (isOriginalPoint(aSurfacePoint))
+  {
+    myResults[myNbExt].Point            = Extrema_POnSurf(theU, theV, aSurfacePoint);
+    myResults[myNbExt++].SquareDistance = thePoint.SquareDistance(aSurfacePoint);
+  }
 }
 
 //=============================================================================
@@ -591,35 +656,6 @@ static gp_Ax2 GetPosition(const occ::handle<Adaptor3d_Curve>& C)
   }
 }
 
-//=============================================================================
-
-static void PerformExtPElC(Extrema_ExtPElC&                    E,
-                           const gp_Pnt&                       P,
-                           const occ::handle<Adaptor3d_Curve>& C,
-                           const double                        Tol)
-{
-  switch (C->GetType())
-  {
-    case GeomAbs_Hyperbola:
-      E.Perform(P, C->Hyperbola(), Tol, -Precision::Infinite(), Precision::Infinite());
-      return;
-    case GeomAbs_Line:
-      E.Perform(P, C->Line(), Tol, -Precision::Infinite(), Precision::Infinite());
-      return;
-    case GeomAbs_Circle:
-      E.Perform(P, C->Circle(), Tol, 0.0, 2.0 * M_PI);
-      return;
-    case GeomAbs_Ellipse:
-      E.Perform(P, C->Ellipse(), Tol, 0.0, 2.0 * M_PI);
-      return;
-    case GeomAbs_Parabola:
-      E.Perform(P, C->Parabola(), Tol, -Precision::Infinite(), Precision::Infinite());
-      return;
-    default:
-      return;
-  }
-}
-
 //=================================================================================================
 
 static bool IsCaseAnalyticallyComputable(const GeomAbs_CurveType& theType,
@@ -641,48 +677,3 @@ static bool IsCaseAnalyticallyComputable(const GeomAbs_CurveType& theType,
   // check if it is a plane
   return std::abs(theCurvePos.Direction() * theSurfaceDirection) > gp::Resolution();
 }
-
-//=================================================================================================
-
-static gp_Pnt GetValue(const double U, const occ::handle<Adaptor3d_Curve>& C)
-{
-  switch (C->GetType())
-  {
-    case GeomAbs_Line:
-      return ElCLib::Value(U, C->Line());
-    case GeomAbs_Circle:
-      return ElCLib::Value(U, C->Circle());
-    case GeomAbs_Ellipse:
-      return ElCLib::Value(U, C->Ellipse());
-    case GeomAbs_Hyperbola:
-      return ElCLib::Value(U, C->Hyperbola());
-    case GeomAbs_Parabola:
-      return ElCLib::Value(U, C->Parabola());
-    default:
-      return gp_Pnt();
-  }
-}
-
-//=================================================================================================
-
-// #ifdef OCCT_DEBUG
-// static double GetU(const gp_Vec& vec,
-//			  const gp_Pnt& P,
-//			  const occ::handle<Adaptor3d_Curve>& C)
-//{
-//  switch (C->GetType()) {
-//  case GeomAbs_Line:
-//    return ElCLib::Parameter(C->Line().Translated(vec), P);
-//  case GeomAbs_Circle:
-//    return ElCLib::Parameter(C->Circle().Translated(vec), P);
-//  case GeomAbs_Ellipse:
-//    return ElCLib::Parameter(C->Ellipse().Translated(vec), P);
-//  case GeomAbs_Hyperbola:
-//    return ElCLib::Parameter(C->Hyperbola().Translated(vec), P);
-//  case GeomAbs_Parabola:
-//    return ElCLib::Parameter(C->Parabola().Translated(vec), P);
-//  default:
-//    return 0;
-//  }
-//}
-// #endif

@@ -50,9 +50,10 @@ void ExtremaPC2d_OffsetCurve::buildParams() const
     return;
   }
 
-  math_Vector aParams = ExtremaPC2d_GridEvaluator::BuildCurveAwareParams(*myCurve, myDomain);
+  const NCollection_LinearVector<double> aParams =
+    ExtremaPC2d_GridEvaluator::BuildCurveAwareParams(*myCurve, myDomain);
 
-  myEvaluator.SetParams(aParams);
+  myEvaluator.SetParams(aParams.ToArray1());
 }
 
 //==================================================================================================

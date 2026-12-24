@@ -13,7 +13,10 @@
 
 #include <gtest/gtest.h>
 
+#include <Adaptor3d_Curve.hxx>
 #include <GeomAdaptor_Curve.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <NCollection_Array1.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_TrimmedCurve.hxx>
@@ -22,6 +25,8 @@
 #include <gp_Pnt.hxx>
 #include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
+
+#include <cmath>
 
 //=================================================================================================
 // Test fixture for GeomAdaptor_Curve degenerated curve handling
@@ -285,4 +290,98 @@ TEST_F(GeomAdaptor_Curve_Test, Constructor_WithValidRange_Success)
   EXPECT_DOUBLE_EQ(anAdaptor.FirstParameter(), aFirst);
   EXPECT_DOUBLE_EQ(anAdaptor.LastParameter(), aLast);
   EXPECT_EQ(anAdaptor.GetType(), GeomAbs_Circle);
+}
+
+//==================================================================================================
+
+namespace
+{
+constexpr double THE_EVAL_TOLERANCE = 1.0e-10;
+
+//==================================================================================================
+
+// Cubic curve with knots 0, 1 ... 5. Last spans of a periodic curve also use its first poles.
+occ::handle<Geom_BSplineCurve> createSpline(const bool theIsRational, const bool theIsPeriodic)
+{
+  const int                  aNbPoles = theIsPeriodic ? 5 : 8;
+  NCollection_Array1<gp_Pnt> aPoles(1, aNbPoles);
+  NCollection_Array1<double> aWeights(1, aNbPoles);
+  for (int i = 1; i <= aNbPoles; ++i)
+  {
+    aPoles(i)   = gp_Pnt(std::cos(1.2 * i) * i, std::sin(1.2 * i), 0.3 * i);
+    aWeights(i) = theIsRational ? 1.0 + 0.1 * i : 1.0;
+  }
+  NCollection_Array1<double> aKnots(1, 6);
+  NCollection_Array1<int>    aMults(1, 6);
+  aMults.Init(1);
+  for (int i = 1; i <= 6; ++i)
+  {
+    aKnots(i) = i - 1.0;
+  }
+  if (!theIsPeriodic)
+  {
+    aMults.ChangeFirst() = 4;
+    aMults.ChangeLast()  = 4;
+  }
+  return new Geom_BSplineCurve(aPoles, aWeights, aKnots, aMults, 3, theIsPeriodic);
+}
+
+//==================================================================================================
+
+// Compares an adaptor with its curve in all spans. First span goes last to test a step back.
+void checkSpans(const Adaptor3d_Curve& theAdaptor, const Geom_BSplineCurve& theCurve)
+{
+  for (const double aParam : {1.4, 2.4, 3.4, 4.4, 0.4})
+  {
+    EXPECT_LE(theAdaptor.EvalD0(aParam).Distance(theCurve.EvalD0(aParam)), THE_EVAL_TOLERANCE)
+      << "parameter " << aParam;
+  }
+}
+} // namespace
+
+//==================================================================================================
+
+TEST_F(GeomAdaptor_Curve_Test, EvalD0_CurveChangedAfterLoad_OtherSpansFollowTheCurve)
+{
+  for (const bool isRational : {false, true})
+  {
+    for (const bool isPeriodic : {false, true})
+    {
+      SCOPED_TRACE(testing::Message() << "rational " << isRational << " periodic " << isPeriodic);
+      const occ::handle<Geom_BSplineCurve> aCurve = createSpline(isRational, isPeriodic);
+      const GeomAdaptor_Curve              anAdaptor(aCurve);
+      checkSpans(anAdaptor, *aCurve);
+      checkSpans(anAdaptor, *aCurve);
+
+      for (int i = 1; i <= aCurve->NbPoles(); ++i)
+      {
+        aCurve->SetPole(i, gp_Pnt(i, 7.0 - i, 2.0 * i));
+      }
+      checkSpans(anAdaptor, *aCurve);
+
+      if (isRational)
+      {
+        aCurve->SetWeight(3, 4.0);
+        checkSpans(anAdaptor, *aCurve);
+      }
+
+      aCurve->SetKnot(3, 2.2);
+      checkSpans(anAdaptor, *aCurve);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST_F(GeomAdaptor_Curve_Test, EvalD0_ShallowCopy_KeepsItsOwnSpans)
+{
+  const occ::handle<Geom_BSplineCurve> aCurve = createSpline(true, false);
+  GeomAdaptor_Curve                    anAdaptor(aCurve);
+  checkSpans(anAdaptor, *aCurve);
+
+  const occ::handle<Adaptor3d_Curve>   aCopy   = anAdaptor.ShallowCopy();
+  const occ::handle<Geom_BSplineCurve> anOther = createSpline(false, true);
+  anAdaptor.Load(anOther);
+  checkSpans(anAdaptor, *anOther);
+  checkSpans(*aCopy, *aCurve);
 }

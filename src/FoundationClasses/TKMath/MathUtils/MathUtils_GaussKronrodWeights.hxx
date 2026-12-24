@@ -15,34 +15,38 @@
 #define _MathUtils_GaussKronrodWeights_HeaderFile
 
 //! @file MathUtils_GaussKronrodWeights.hxx
-//! Wrapper for accessing Gauss-Kronrod quadrature weights.
-//! This header isolates the old class math from the new namespace MathUtils.
-//! Implementation is in MathUtils_GaussKronrodWeights.cxx to avoid conflicts.
+//! Points and weights of Gauss-Kronrod rules.
 
 #include <Standard_Macro.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_Vector.hxx>
 
-//! Core utilities for modern math solvers.
 namespace MathUtils
 {
 
-//! Get Gauss-Kronrod points and weights.
-//! @param theNbKronrod number of Kronrod points (should be 2n+1)
-//! @param thePoints output vector for points
-//! @param theWeights output vector for weights
-//! @return true if successful
-Standard_EXPORT bool GetKronrodPointsAndWeights(int          theNbKronrod,
-                                                math_Vector& thePoints,
-                                                math_Vector& theWeights);
+//! Largest number of points of tabulated Kronrod rules.
+inline constexpr size_t THE_KRONROD_TABLE_MAX_NB_POINTS = 61;
 
-//! Get ordered Gauss points and weights.
-//! @param theNbGauss number of Gauss points
-//! @param thePoints output vector for points
-//! @param theWeights output vector for weights
+//! Tabulated Kronrod rule, odd indices are Gauss points; empty for an unsupported size.
+Standard_EXPORT QuadratureHalfRule GetKronrodHalfRule(size_t theNbKronrod);
+
+//! Gauss-Kronrod points (ascending) and weights; odd zero-based indices are Gauss points.
+//! @param[in] theNbKronrod number of Kronrod points, 2n+1 with n >= 1
+//! @param[out] thePoints points array of size theNbKronrod
+//! @param[out] theWeights weights array of size theNbKronrod
 //! @return true if successful
-Standard_EXPORT bool GetOrderedGaussPointsAndWeights(int          theNbGauss,
-                                                     math_Vector& thePoints,
-                                                     math_Vector& theWeights);
+Standard_EXPORT bool GetKronrodPointsAndWeights(size_t            theNbKronrod,
+                                                MathUtils_Vector& thePoints,
+                                                MathUtils_Vector& theWeights);
+
+//! Computes a Gauss-Kronrod rule by algorithm of D. Laurie, without table.
+//! @param[in] theNbGauss number n of points of embedded Gauss rule (>= 1)
+//! @param[out] thePoints points array of size 2n+1, ascending on [-1, 1]
+//! @param[out] theWeights weights array of size 2n+1
+//! @return false for invalid arguments or if eigenvalue iteration failed
+Standard_EXPORT bool ComputeKronrodPointsAndWeights(size_t            theNbGauss,
+                                                    MathUtils_Vector& thePoints,
+                                                    MathUtils_Vector& theWeights);
 
 } // namespace MathUtils
 

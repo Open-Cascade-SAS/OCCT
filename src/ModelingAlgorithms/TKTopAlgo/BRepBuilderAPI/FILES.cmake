@@ -2,10 +2,7 @@
 set(OCCT_BRepBuilderAPI_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 
 set(OCCT_BRepBuilderAPI_FILES
-  BRepBuilderAPI.cxx
-  BRepBuilderAPI.hxx
   BRepBuilderAPI_BndBoxTreeSelector.hxx
-
   BRepBuilderAPI_Collect.cxx
   BRepBuilderAPI_Collect.hxx
   BRepBuilderAPI_Command.cxx

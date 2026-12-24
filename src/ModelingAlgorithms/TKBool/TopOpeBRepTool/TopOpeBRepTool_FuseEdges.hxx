@@ -75,9 +75,6 @@ public:
   //! edges removed from it.
   Standard_EXPORT TopoDS_Shape& Shape();
 
-  //! returns the number of vertices candidate to be removed
-  Standard_EXPORT int NbVertices();
-
   //! Using map of list of connex edges, fuse each list to
   //! one edge and then update myShape
   Standard_EXPORT void Perform();

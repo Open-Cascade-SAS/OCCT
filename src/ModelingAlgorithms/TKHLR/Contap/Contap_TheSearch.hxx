@@ -31,7 +31,6 @@ class StdFail_NotDone;
 class Standard_OutOfRange;
 class Standard_ConstructionError;
 class Adaptor3d_HVertex;
-class Contap_HCurve2dTool;
 class Contap_HContTool;
 class Adaptor3d_TopolTool;
 class Contap_ArcFunction;
@@ -98,8 +97,6 @@ private:
 #define TheVertex_hxx <Adaptor3d_HVertex.hxx>
 #define TheArc occ::handle<Adaptor2d_Curve2d>
 #define TheArc_hxx <Adaptor2d_Curve2d.hxx>
-#define TheArcTool Contap_HCurve2dTool
-#define TheArcTool_hxx <Contap_HCurve2dTool.hxx>
 #define TheSOBTool Contap_HContTool
 #define TheSOBTool_hxx <Contap_HContTool.hxx>
 #define Handle_TheTopolTool occ::handle<Adaptor3d_TopolTool>
@@ -124,8 +121,6 @@ private:
 #undef TheVertex_hxx
 #undef TheArc
 #undef TheArc_hxx
-#undef TheArcTool
-#undef TheArcTool_hxx
 #undef TheSOBTool
 #undef TheSOBTool_hxx
 #undef Handle_TheTopolTool

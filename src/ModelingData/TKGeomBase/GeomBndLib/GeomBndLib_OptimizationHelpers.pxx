@@ -18,16 +18,15 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <Adaptor3d_Surface.hxx>
 
-#include <type_traits>
 #include <Precision.hxx>
 #include <MathOpt_Brent.hxx>
 #include <MathOpt_PSO.hxx>
+#include <MathOpt_SampledBrent.hxx>
 #include <MathOpt_Powell.hxx>
-#include <math_Vector.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
 //! @file GeomBndLib_OptimizationHelpers.pxx
-//! PSO+Brent and PSO+Powell optimization wrappers for precise bounding box computation.
+//! Sampling+Brent and PSO+Powell optimization wrappers for precise bounding box computation.
 
 namespace GeomBndLib_OptimizationHelpers
 {
@@ -36,15 +35,17 @@ namespace GeomBndLib_OptimizationHelpers
 // Internal function objects for optimization
 // ============================================================
 
-//! 1D function object for coordinate minimization/maximization along a 3D curve.
+//! 1D function object for coordinate minimization/maximization along a curve.
+//! @tparam TheAdaptor Adaptor3d_Curve or Adaptor2d_Curve2d
+template <typename TheAdaptor>
 class CurveCoordFunc
 {
 public:
-  CurveCoordFunc(const Adaptor3d_Curve& theCurve,
-                 const double           theUMin,
-                 const double           theUMax,
-                 const int              theCoordIdx,
-                 const double           theSign)
+  CurveCoordFunc(const TheAdaptor& theCurve,
+                 const double      theUMin,
+                 const double      theUMax,
+                 const int         theCoordIdx,
+                 const double      theSign)
       : myCurve(theCurve),
         myUMin(theUMin),
         myUMax(theUMax),
@@ -59,137 +60,18 @@ public:
     {
       return false;
     }
-    gp_Pnt aP = myCurve.Value(theX);
-    theF      = mySign * aP.Coord(myCoordIdx);
+    theF = mySign * myCurve.EvalD0(theX).Coord(myCoordIdx);
     return true;
   }
 
 private:
   CurveCoordFunc& operator=(const CurveCoordFunc&) = delete;
 
-  const Adaptor3d_Curve& myCurve;
-  double                 myUMin;
-  double                 myUMax;
-  int                    myCoordIdx;
-  double                 mySign;
-};
-
-//! Multi-variable function for PSO on a 3D curve.
-class CurveCoordMVarFunc
-{
-public:
-  CurveCoordMVarFunc(const Adaptor3d_Curve& theCurve,
-                     const double           theUMin,
-                     const double           theUMax,
-                     const int              theCoordIdx,
-                     const double           theSign)
-      : myCurve(theCurve),
-        myUMin(theUMin),
-        myUMax(theUMax),
-        myCoordIdx(theCoordIdx),
-        mySign(theSign)
-  {
-  }
-
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    if (theX.At(0) < myUMin || theX.At(0) > myUMax)
-    {
-      return false;
-    }
-    gp_Pnt aP = myCurve.Value(theX.At(0));
-    theF      = mySign * aP.Coord(myCoordIdx);
-    return true;
-  }
-
-  int NbVariables() const { return 1; }
-
-private:
-  CurveCoordMVarFunc& operator=(const CurveCoordMVarFunc&) = delete;
-
-  const Adaptor3d_Curve& myCurve;
-  double                 myUMin;
-  double                 myUMax;
-  int                    myCoordIdx;
-  double                 mySign;
-};
-
-//! 1D function object for coordinate minimization/maximization along a 2D curve.
-class Curve2dCoordFunc
-{
-public:
-  Curve2dCoordFunc(const Adaptor2d_Curve2d& theCurve,
-                   const double             theUMin,
-                   const double             theUMax,
-                   const int                theCoordIdx,
-                   const double             theSign)
-      : myCurve(theCurve),
-        myUMin(theUMin),
-        myUMax(theUMax),
-        myCoordIdx(theCoordIdx),
-        mySign(theSign)
-  {
-  }
-
-  bool Value(const double theX, double& theF)
-  {
-    if (theX < myUMin || theX > myUMax)
-    {
-      return false;
-    }
-    const gp_Pnt2d aP = myCurve.Value(theX);
-    theF              = mySign * aP.Coord(myCoordIdx);
-    return true;
-  }
-
-private:
-  Curve2dCoordFunc& operator=(const Curve2dCoordFunc&) = delete;
-
-  const Adaptor2d_Curve2d& myCurve;
-  double                   myUMin;
-  double                   myUMax;
-  int                      myCoordIdx;
-  double                   mySign;
-};
-
-//! Multi-variable function for PSO on a 2D curve.
-class Curve2dCoordMVarFunc
-{
-public:
-  Curve2dCoordMVarFunc(const Adaptor2d_Curve2d& theCurve,
-                       const double             theUMin,
-                       const double             theUMax,
-                       const int                theCoordIdx,
-                       const double             theSign)
-      : myCurve(theCurve),
-        myUMin(theUMin),
-        myUMax(theUMax),
-        myCoordIdx(theCoordIdx),
-        mySign(theSign)
-  {
-  }
-
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    if (theX.At(0) < myUMin || theX.At(0) > myUMax)
-    {
-      return false;
-    }
-    const gp_Pnt2d aP = myCurve.Value(theX.At(0));
-    theF              = mySign * aP.Coord(myCoordIdx);
-    return true;
-  }
-
-  int NbVariables() const { return 1; }
-
-private:
-  Curve2dCoordMVarFunc& operator=(const Curve2dCoordMVarFunc&) = delete;
-
-  const Adaptor2d_Curve2d& myCurve;
-  double                   myUMin;
-  double                   myUMax;
-  int                      myCoordIdx;
-  double                   mySign;
+  const TheAdaptor& myCurve;
+  double            myUMin;
+  double            myUMax;
+  int               myCoordIdx;
+  double            mySign;
 };
 
 //! Multi-variable function for PSO+Powell on a surface.
@@ -212,7 +94,7 @@ public:
         mySign(theSign),
         myPenalty(0.)
   {
-    math_Vector aX(size_t{2});
+    MathUtils_Vector aX(size_t{2});
     aX.ChangeAt(0) = theUMin;
     aX.ChangeAt(1) = (theVMin + theVMax) / 2.;
     double aF1, aF2;
@@ -230,7 +112,7 @@ public:
     myPenalty  = std::max(myPenalty, 1.);
   }
 
-  bool Value(const math_Vector& theX, double& theF)
+  bool Value(const MathUtils_Vector& theX, double& theF)
   {
     if (theX.At(0) >= myUMin && theX.At(0) <= myUMax && theX.At(1) >= myVMin
         && theX.At(1) <= myVMax)
@@ -275,8 +157,6 @@ public:
     return true;
   }
 
-  int NbVariables() const { return 2; }
-
 private:
   SurfCoordFunc& operator=(const SurfCoordFunc&) = delete;
 
@@ -294,7 +174,8 @@ private:
 // Public helper functions
 // ============================================================
 
-//! Adjust coordinate extremum using PSO + Brent for 1D parameter curves.
+//! Adjust coordinate extremum of a curve using sampling and Brent.
+//! @tparam TheAdaptor Adaptor3d_Curve or Adaptor2d_Curve2d
 //! @param[in] theCurve    the adaptor curve
 //! @param[in] theUMin     lower parameter bound for search
 //! @param[in] theUMax     upper parameter bound for search
@@ -303,109 +184,14 @@ private:
 //! @param[in] theTol      tolerance
 //! @param[in] theIsMin    true if looking for minimum, false for maximum
 //! @return adjusted extremum value
-inline double AdjustExtrCurve(const Adaptor3d_Curve& theCurve,
-                              const double           theUMin,
-                              const double           theUMax,
-                              const double           theExtr0,
-                              const int              theCoordIdx,
-                              const double           theTol,
-                              const bool             theIsMin)
-{
-  double aSign = theIsMin ? 1. : -1.;
-  double extr  = aSign * theExtr0;
-
-  double uTol = std::max(theCurve.Resolution(theTol), Precision::PConfusion());
-  double Du   = (theCurve.LastParameter() - theCurve.FirstParameter());
-
-  double          reltol = uTol / std::max(std::abs(theUMin), std::abs(theUMax));
-  MathOpt::Config aBrentCfg;
-  aBrentCfg.XTolerance    = reltol;
-  aBrentCfg.FTolerance    = uTol;
-  aBrentCfg.MaxIterations = 100;
-
-  if (theUMax - theUMin < 0.01 * Du)
-  {
-    CurveCoordFunc        aFunc(theCurve, theUMin, theUMax, theCoordIdx, aSign);
-    MathOpt::ScalarResult anOptLoc = MathOpt::Brent(aFunc, theUMin, theUMax, aBrentCfg);
-    if (anOptLoc.Status == MathOpt::Status::OK || anOptLoc.Status == MathOpt::Status::MaxIterations)
-    {
-      if (anOptLoc.Value.has_value())
-      {
-        extr = anOptLoc.Value.value();
-      }
-      return aSign * extr;
-    }
-  }
-
-  int         aNbParticles = std::max(8, RealToInt(32 * (theUMax - theUMin) / Du));
-  math_Vector aLowBorder(size_t{1}, theUMin);
-  math_Vector aUppBorder(size_t{1}, theUMax);
-
-  CurveCoordMVarFunc    aFunc(theCurve, theUMin, theUMax, theCoordIdx, aSign);
-  MathOpt::PSOConfig    aPsoCfg(aNbParticles);
-  MathOpt::VectorResult aPsoRes = MathOpt::PSO(aFunc, aLowBorder, aUppBorder, aPsoCfg);
-
-  math_Vector aT(size_t{1});
-  if (aPsoRes.Status == MathOpt::Status::OK || aPsoRes.Status == MathOpt::Status::MaxIterations)
-  {
-    if (aPsoRes.Solution.has_value())
-    {
-      aT.ChangeAt(0) = aPsoRes.Solution->At(0);
-    }
-    else
-    {
-      aT.ChangeAt(0) = (theUMin + theUMax) / 2.0;
-    }
-    if (aPsoRes.Value.has_value())
-    {
-      extr = aPsoRes.Value.value();
-    }
-  }
-  else
-  {
-    aT.ChangeAt(0) = (theUMin + theUMax) / 2.0;
-  }
-
-  CurveCoordFunc        aFunc1(theCurve, theUMin, theUMax, theCoordIdx, aSign);
-  double                aStep    = std::min(0.1 * Du, (theUMax - theUMin) / (aNbParticles + 1));
-  MathOpt::ScalarResult anOptLoc = MathOpt::Brent(aFunc1,
-                                                  std::max(aT.At(0) - aStep, theUMin),
-                                                  std::min(aT.At(0) + aStep, theUMax),
-                                                  aBrentCfg);
-
-  if (anOptLoc.Status == MathOpt::Status::OK || anOptLoc.Status == MathOpt::Status::MaxIterations)
-  {
-    if (anOptLoc.Value.has_value())
-    {
-      extr = anOptLoc.Value.value();
-      if (aPsoRes.Value.has_value() && aPsoRes.Solution.has_value()
-          && aT.At(0) == aPsoRes.Solution->At(0))
-      {
-        extr = std::min(extr, aPsoRes.Value.value());
-      }
-      return aSign * extr;
-    }
-  }
-
-  return aSign * extr;
-}
-
-//! Adjust coordinate extremum using PSO + Brent for 1D parameter 2D curves.
-//! @param[in] theCurve    the adaptor curve
-//! @param[in] theUMin     lower parameter bound for search
-//! @param[in] theUMax     upper parameter bound for search
-//! @param[in] theExtr0    current extremum value
-//! @param[in] theCoordIdx coordinate index (1=X, 2=Y)
-//! @param[in] theTol      tolerance
-//! @param[in] theIsMin    true if looking for minimum, false for maximum
-//! @return adjusted extremum value
-inline double AdjustExtrCurve2d(const Adaptor2d_Curve2d& theCurve,
-                                const double             theUMin,
-                                const double             theUMax,
-                                const double             theExtr0,
-                                const int                theCoordIdx,
-                                const double             theTol,
-                                const bool               theIsMin)
+template <typename TheAdaptor>
+double AdjustExtrCurve(const TheAdaptor& theCurve,
+                       const double      theUMin,
+                       const double      theUMax,
+                       const double      theExtr0,
+                       const int         theCoordIdx,
+                       const double      theTol,
+                       const bool        theIsMin)
 {
   double aSign = theIsMin ? 1. : -1.;
   double extr  = aSign * theExtr0;
@@ -416,14 +202,12 @@ inline double AdjustExtrCurve2d(const Adaptor2d_Curve2d& theCurve,
   const double reltol = uTol / std::max(std::abs(theUMin), std::abs(theUMax));
 
   MathOpt::Config aBrentCfg;
-  aBrentCfg.XTolerance    = reltol;
-  aBrentCfg.FTolerance    = uTol;
-  aBrentCfg.MaxIterations = 100;
+  aBrentCfg.XTolerance = reltol;
 
   if (theUMax - theUMin < 0.01 * Du)
   {
-    Curve2dCoordFunc      aFunc(theCurve, theUMin, theUMax, theCoordIdx, aSign);
-    MathOpt::ScalarResult anOptLoc = MathOpt::Brent(aFunc, theUMin, theUMax, aBrentCfg);
+    CurveCoordFunc<TheAdaptor> aFunc(theCurve, theUMin, theUMax, theCoordIdx, aSign);
+    MathOpt::ScalarResult      anOptLoc = MathOpt::Brent(aFunc, theUMin, theUMax, aBrentCfg);
     if (anOptLoc.Status == MathOpt::Status::OK || anOptLoc.Status == MathOpt::Status::MaxIterations)
     {
       if (anOptLoc.Value.has_value())
@@ -434,54 +218,14 @@ inline double AdjustExtrCurve2d(const Adaptor2d_Curve2d& theCurve,
     }
   }
 
-  const int   aNbParticles = std::max(8, RealToInt(32 * (theUMax - theUMin) / Du));
-  math_Vector aLowBorder(size_t{1}, theUMin);
-  math_Vector aUppBorder(size_t{1}, theUMax);
-
-  Curve2dCoordMVarFunc  aFunc(theCurve, theUMin, theUMax, theCoordIdx, aSign);
-  MathOpt::PSOConfig    aPsoCfg(aNbParticles);
-  MathOpt::VectorResult aPsoRes = MathOpt::PSO(aFunc, aLowBorder, aUppBorder, aPsoCfg);
-
-  math_Vector aT(size_t{1});
-  if (aPsoRes.Status == MathOpt::Status::OK || aPsoRes.Status == MathOpt::Status::MaxIterations)
+  // An offset curve has narrow extrema near small curvature radii, so samples are dense.
+  constexpr size_t            THE_NB_SAMPLES = 32;
+  CurveCoordFunc<TheAdaptor>  aFunc(theCurve, theUMin, theUMax, theCoordIdx, aSign);
+  const MathOpt::ScalarResult aResult =
+    MathOpt::SampledBrent(aFunc, theUMin, theUMax, THE_NB_SAMPLES, aBrentCfg);
+  if (aResult.IsDone())
   {
-    if (aPsoRes.Solution.has_value())
-    {
-      aT.ChangeAt(0) = aPsoRes.Solution->At(0);
-    }
-    else
-    {
-      aT.ChangeAt(0) = (theUMin + theUMax) / 2.0;
-    }
-    if (aPsoRes.Value.has_value())
-    {
-      extr = aPsoRes.Value.value();
-    }
-  }
-  else
-  {
-    aT.ChangeAt(0) = (theUMin + theUMax) / 2.0;
-  }
-
-  const double          aStep = std::min(0.1 * Du, (theUMax - theUMin) / (aNbParticles + 1));
-  Curve2dCoordFunc      aFunc1(theCurve, theUMin, theUMax, theCoordIdx, aSign);
-  MathOpt::ScalarResult anOptLoc = MathOpt::Brent(aFunc1,
-                                                  std::max(aT.At(0) - aStep, theUMin),
-                                                  std::min(aT.At(0) + aStep, theUMax),
-                                                  aBrentCfg);
-
-  if (anOptLoc.Status == MathOpt::Status::OK || anOptLoc.Status == MathOpt::Status::MaxIterations)
-  {
-    if (anOptLoc.Value.has_value())
-    {
-      extr = anOptLoc.Value.value();
-      if (aPsoRes.Value.has_value() && aPsoRes.Solution.has_value()
-          && aT.At(0) == aPsoRes.Solution->At(0))
-      {
-        extr = std::min(extr, aPsoRes.Value.value());
-      }
-      return aSign * extr;
-    }
+    extr = aResult.Value.value();
   }
 
   return aSign * extr;
@@ -518,8 +262,8 @@ inline double AdjustExtrSurf(const Adaptor3d_Surface& theSurf,
   double Du = (theSurf.LastUParameter() - theSurf.FirstUParameter());
   double Dv = (theSurf.LastVParameter() - theSurf.FirstVParameter());
 
-  math_Vector aLowBorder(size_t{2});
-  math_Vector aUppBorder(size_t{2});
+  MathUtils_Vector aLowBorder(size_t{2});
+  MathUtils_Vector aUppBorder(size_t{2});
   aLowBorder.ChangeAt(0) = theUMin;
   aUppBorder.ChangeAt(0) = theUMax;
   aLowBorder.ChangeAt(1) = theVMin;
@@ -533,7 +277,7 @@ inline double AdjustExtrSurf(const Adaptor3d_Surface& theSurf,
   MathOpt::PSOConfig    aPsoCfg(aNbParticles);
   MathOpt::VectorResult aPsoRes = MathOpt::PSO(aFunc, aLowBorder, aUppBorder, aPsoCfg);
 
-  math_Vector aT(size_t{2});
+  MathUtils_Vector aT(size_t{2});
   if (aPsoRes.Status == MathOpt::Status::OK || aPsoRes.Status == MathOpt::Status::MaxIterations)
   {
     if (aPsoRes.Solution.has_value())
@@ -557,16 +301,12 @@ inline double AdjustExtrSurf(const Adaptor3d_Surface& theSurf,
     aT.ChangeAt(1) = (theVMin + theVMax) / 2.0;
   }
 
-  math_Matrix aDir(size_t{2}, size_t{2}, 0.0);
-  aDir.ChangeAt(0, 0) = 1.;
-  aDir.ChangeAt(1, 1) = 1.;
-
-  MathOpt::Config aPowellCfg;
+  MathOpt::PowellConfig aPowellCfg;
   aPowellCfg.XTolerance    = relTol;
   aPowellCfg.FTolerance    = theTol;
   aPowellCfg.MaxIterations = 200;
 
-  MathOpt::VectorResult powell = MathOpt::PowellWithDirections(aFunc, aT, aDir, aPowellCfg);
+  MathOpt::VectorResult powell = MathOpt::Powell(aFunc, aT, aPowellCfg);
 
   if (powell.Status == MathOpt::Status::OK || powell.Status == MathOpt::Status::MaxIterations)
   {
@@ -577,22 +317,6 @@ inline double AdjustExtrSurf(const Adaptor3d_Surface& theSurf,
   }
 
   return aSign * extr;
-}
-
-//! Dispatch to AdjustExtrCurve or AdjustExtrCurve2d based on adaptor type.
-template <typename TAdaptor>
-inline double AdjustExtrT(const TAdaptor& theCurve,
-                          const double    theUMin,
-                          const double    theUMax,
-                          const double    theExtr0,
-                          const int       theCoordIdx,
-                          const double    theTol,
-                          const bool      theIsMin)
-{
-  if constexpr (std::is_base_of_v<Adaptor3d_Curve, TAdaptor>)
-    return AdjustExtrCurve(theCurve, theUMin, theUMax, theExtr0, theCoordIdx, theTol, theIsMin);
-  else
-    return AdjustExtrCurve2d(theCurve, theUMin, theUMax, theExtr0, theCoordIdx, theTol, theIsMin);
 }
 
 } // namespace GeomBndLib_OptimizationHelpers

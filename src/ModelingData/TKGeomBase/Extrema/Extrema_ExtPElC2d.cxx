@@ -24,6 +24,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <ElCLib.hxx>
+#include <Extrema_ConicMinimum.pxx>
 #include <Extrema_ExtPElC2d.hxx>
 #include <Extrema_POnCurv2d.hxx>
 #include <gp_Circ2d.hxx>
@@ -32,8 +33,9 @@
 #include <gp_Lin2d.hxx>
 #include <gp_Parab2d.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_DirectPolynomialRoots.hxx>
-#include <math_TrigonometricFunctionRoots.hxx>
+#include <MathPoly_Cubic.hxx>
+#include <MathPoly_General.hxx>
+#include <MathRoot_Trig.hxx>
 #include <Precision.hxx>
 #include <Standard_NotImplemented.hxx>
 #include <Standard_OutOfRange.hxx>
@@ -147,7 +149,7 @@ void Extrema_ExtPElC2d::Perform(const gp_Pnt2d&  P,
       Extrema_POnCurv2d MyPOnCurve(U1, P1);
       mySqDist[0] = P.SquareDistance(P1);
       myPoint[0]  = MyPOnCurve;
-      myIsMin[0]  = true;
+      myIsMin[0]  = false; // point on far side of center
       myNbExt++;
     }
 
@@ -199,22 +201,32 @@ void Extrema_ExtPElC2d::Perform(const gp_Pnt2d&   P,
     double X = V.Dot(gp_Vec2d(E.XAxis().Direction()));
     double Y = V.Dot(gp_Vec2d(E.YAxis().Direction()));
 
-    math_TrigonometricFunctionRoots Sol(0., (B * B - A * A) / 2., -B * Y, A * X, 0., Uinf, Usup);
+    const MathRoot::TrigResult Sol =
+      MathRoot::Trigonometric(0.,
+                              (B * B - A * A) / 2.,
+                              -B * Y,
+                              A * X,
+                              0.,
+                              Uinf,
+                              Usup,
+                              MathRoot::THE_TRIG_COEFFICIENT_TOLERANCE,
+                              MathRoot::THE_TRIG_RESIDUE_TOLERANCE);
 
-    if (!Sol.IsDone())
+    // If every angle is a solution, all points have same distance and no extremum is listed.
+    if (!Sol.IsDone() && Sol.Status != MathUtils::Status::InfiniteSolutions)
     {
       return;
     }
     gp_Pnt2d Cu;
     double   Us;
-    NbSol   = Sol.NbSolutions();
+    NbSol   = static_cast<int>(Sol.NbRootsWithMultiplicity());
     myNbExt = 0;
     for (NoSol = 1; NoSol <= NbSol; NoSol++)
     {
-      Us                = Sol.Value(NoSol);
+      Us                = Sol.RootWithMultiplicity(NoSol - 1);
       Cu                = ElCLib::Value(Us, E);
       mySqDist[myNbExt] = Cu.SquareDistance(P);
-      myIsMin[myNbExt]  = (NoSol == 0);
+      myIsMin[myNbExt]  = Extrema_ConicMinimum::IsMinimum(P, E, Us);
       myPoint[myNbExt]  = Extrema_POnCurv2d(Us, Cu);
       myNbExt++;
     }
@@ -250,20 +262,21 @@ void Extrema_ExtPElC2d::Perform(const gp_Pnt2d&  P,
   double                     X    = OPp.Dot(gp_Vec2d(H.XAxis().Direction()));
   double                     Y    = OPp.Dot(gp_Vec2d(H.YAxis().Direction()));
   double                     C1   = (R * R + r * r) / 4.;
-  math_DirectPolynomialRoots Sol(C1, -(X * R + Y * r) / 2., 0., (X * R - Y * r) / 2., -C1);
-  if (!Sol.IsDone())
+  const MathPoly::PolyResult Sol =
+    MathPoly::General({C1, -(X * R + Y * r) / 2., 0., (X * R - Y * r) / 2., -C1});
+  if (!Sol.IsSolved())
   {
     return;
   }
   gp_Pnt2d Cu;
   double   Us, Vs;
-  int      NbSol = Sol.NbSolutions();
+  int      NbSol = static_cast<int>(Sol.NbRoots);
   bool     DejaEnr;
   int      NoExt;
   gp_Pnt2d TbExt[4];
   for (int NoSol = 1; NoSol <= NbSol; NoSol++)
   {
-    Vs = Sol.Value(NoSol);
+    Vs = Sol.Roots[NoSol - 1];
     if (Vs > 0.)
     {
       Us = std::log(Vs);
@@ -283,7 +296,7 @@ void Extrema_ExtPElC2d::Perform(const gp_Pnt2d&  P,
         {
           TbExt[myNbExt]    = Cu;
           mySqDist[myNbExt] = Cu.SquareDistance(P);
-          myIsMin[myNbExt]  = (NoSol == 0);
+          myIsMin[myNbExt]  = Extrema_ConicMinimum::IsMinimum(P, H, Us);
           myPoint[myNbExt]  = Extrema_POnCurv2d(Us, Cu);
           myNbExt++;
         }
@@ -320,20 +333,20 @@ void Extrema_ExtPElC2d::Perform(const gp_Pnt2d&   P,
   double   X = OPp.Dot(gp_Vec2d(C.MirrorAxis().Direction()));
   double   Y = OPp.Dot(gp_Vec2d(C.Axis().YAxis().Direction()));
 
-  math_DirectPolynomialRoots Sol(1. / (4. * F), 0., 2. * F - X, -2. * F * Y);
-  if (!Sol.IsDone())
+  const MathPoly::PolyResult Sol = MathPoly::Cubic(1. / (4. * F), 0., 2. * F - X, -2. * F * Y);
+  if (!Sol.IsSolved())
   {
     return;
   }
   gp_Pnt2d Cu;
   double   Us;
-  int      NbSol = Sol.NbSolutions();
+  int      NbSol = static_cast<int>(Sol.NbRoots);
   bool     DejaEnr;
   int      NoExt;
   gp_Pnt2d TbExt[3];
   for (int NoSol = 1; NoSol <= NbSol; NoSol++)
   {
-    Us = Sol.Value(NoSol);
+    Us = Sol.Roots[NoSol - 1];
     if ((Us >= Uinf) && (Us <= Usup))
     {
       Cu      = ElCLib::Value(Us, C);
@@ -350,7 +363,7 @@ void Extrema_ExtPElC2d::Perform(const gp_Pnt2d&   P,
       {
         TbExt[myNbExt]    = Cu;
         mySqDist[myNbExt] = Cu.SquareDistance(P);
-        myIsMin[myNbExt]  = (NoSol == 0);
+        myIsMin[myNbExt]  = Extrema_ConicMinimum::IsMinimum(P, C, Us);
         myPoint[myNbExt]  = Extrema_POnCurv2d(Us, Cu);
         myNbExt++;
       }

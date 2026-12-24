@@ -17,8 +17,8 @@
 
 TEST(MathSys_LinearAlgebraTest, FailedUnscalingHasNoDirection)
 {
-  const math_Matrix                aMatrix(size_t(1), size_t(1), 1.0e-308);
-  const math_Vector                aRight(size_t(1), 10.0);
+  const MathUtils_Matrix           aMatrix(size_t(1), size_t(1), 1.0e-308);
+  const MathUtils_Vector           aRight(size_t(1), 10.0);
   const MathSys::Utils::LinearStep aResult = MathSys::Utils::SolveLinearized(aMatrix, aRight);
   EXPECT_EQ(aResult.Status, MathUtils::Status::NumericalError);
   EXPECT_FALSE(aResult.Solution.has_value());
@@ -28,10 +28,29 @@ TEST(MathSys_LinearAlgebraTest, FailedUnscalingHasNoDirection)
 
 TEST(MathSys_LinearAlgebraTest, FiniteUnscalingKeepsDirection)
 {
-  const math_Matrix                aMatrix(size_t(1), size_t(1), 1.0e-200);
-  const math_Vector                aRight(size_t(1), 2.0);
+  const MathUtils_Matrix           aMatrix(size_t(1), size_t(1), 1.0e-200);
+  const MathUtils_Vector           aRight(size_t(1), 2.0);
   const MathSys::Utils::LinearStep aResult = MathSys::Utils::SolveLinearized(aMatrix, aRight);
   ASSERT_EQ(aResult.Status, MathUtils::Status::OK);
   ASSERT_TRUE(aResult.Solution.has_value());
   EXPECT_NEAR(aResult.Solution->At(0) / 2.0e200, 1.0, 1.0e-14);
+}
+
+//==================================================================================================
+
+TEST(MathSys_LinearAlgebraTest, SolveLinearized_SmallColumnOfFullRankMatrix_IsKept)
+{
+  // Second column is small but independent, so rank is full.
+  MathUtils_Matrix aMatrix(size_t(3), size_t(2), 0.0);
+  aMatrix.ChangeAt(0, 0) = 1.0;
+  aMatrix.ChangeAt(1, 1) = 1.0e-20;
+  aMatrix.ChangeAt(2, 1) = 1.0e-20;
+  MathUtils_Vector aRight(size_t(3), 2.0e-20);
+  aRight.ChangeAt(0) = 3.0;
+
+  const MathSys::Utils::LinearStep aResult = MathSys::Utils::SolveLinearized(aMatrix, aRight);
+  ASSERT_EQ(aResult.Status, MathUtils::Status::OK);
+  EXPECT_EQ(aResult.Rank, 2u);
+  EXPECT_NEAR(aResult.Solution->At(0), 3.0, 1.0e-14);
+  EXPECT_NEAR(aResult.Solution->At(1), 2.0, 1.0e-14);
 }

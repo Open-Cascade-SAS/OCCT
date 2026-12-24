@@ -11,6 +11,7 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <BRepPrimAPI_MakeTorus.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
@@ -73,6 +74,7 @@
 #include <Standard_Failure.hxx>
 #include <Precision.hxx>
 
+#include <gp.hxx>
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cmath>
@@ -1455,4 +1457,139 @@ TEST(BRepFilletAPI_MakeFilletTest, Build_SecondRunOnAllBoxEdges_DoesNotCrash)
   // No Reset() between the two runs.
   ASSERT_NO_THROW(aFilletMaker.Build());
   EXPECT_TRUE(aFilletMaker.IsDone());
+}
+
+//==================================================================================================
+
+// Walking reaches a fold, where residual of section equations has a non-zero minimum.
+TEST(BRepFilletAPI_MakeFilletTest, Build_WalkReachingFold_GivesValidShape)
+{
+  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
+  const TopoDS_Shape aCylinder =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(5.0, 5.0, 0.0), gp_Dir(0.0, 1.0, 1.0)), 3.0, 8.0)
+      .Shape();
+  BRepAlgoAPI_Fuse aFuse(aBox, aCylinder);
+  ASSERT_TRUE(aFuse.IsDone());
+
+  // Half of ellipse on side y = 10 of box with x above 5.
+  TopoDS_Edge anEdge;
+  for (TopExp_Explorer anExp(aFuse.Shape(), TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const BRepAdaptor_Curve aCurve(TopoDS::Edge(anExp.Current()));
+    if (aCurve.GetType() != GeomAbs_Ellipse)
+    {
+      continue;
+    }
+    const gp_Pnt aMiddle = aCurve.EvalD0(0.5 * (aCurve.FirstParameter() + aCurve.LastParameter()));
+    if (std::abs(aMiddle.Y() - 10.0) < Precision::Confusion() && aMiddle.X() > 5.0)
+    {
+      anEdge = TopoDS::Edge(anExp.Current());
+    }
+  }
+  ASSERT_FALSE(anEdge.IsNull());
+
+  BRepFilletAPI_MakeFillet aFilletMaker(aFuse.Shape());
+  aFilletMaker.Add(0.3, anEdge);
+  aFilletMaker.Build();
+
+  ASSERT_TRUE(aFilletMaker.IsDone());
+  EXPECT_TRUE(BRepCheck_Analyzer(aFilletMaker.Shape()).IsValid());
+  GProp_GProps aVolume, anArea;
+  BRepGProp::VolumeProperties(aFilletMaker.Shape(), aVolume, 1.0e-7);
+  BRepGProp::SurfaceProperties(aFilletMaker.Shape(), anArea);
+  // Reference values are taken from built shape, because there is no closed form.
+  EXPECT_NEAR(aVolume.Mass(), 1051.83579, 1.0e-3);
+  EXPECT_NEAR(anArea.Mass(), 630.77046, 1.0e-2);
+}
+
+//==================================================================================================
+
+// First section is at pole of sphere. A point with a residual there is not a section.
+TEST(BRepFilletAPI_MakeFilletTest, Build_FirstSectionAtSpherePole_GivesValidShape)
+{
+  const TopoDS_Shape aSphere = BRepPrimAPI_MakeSphere(5.5).Shape();
+  const TopoDS_Shape aBox =
+    BRepPrimAPI_MakeBox(gp_Pnt(1.0, -10.0, -10.0), gp_Pnt(20.0, 10.0, 10.0)).Shape();
+  BRepAlgoAPI_Cut aCut(aSphere, aBox);
+  ASSERT_TRUE(aCut.IsDone());
+
+  // A half of circle in which plane x = 1 cuts sphere.
+  TopoDS_Edge anEdge;
+  for (TopExp_Explorer anExp(aCut.Shape(), TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Edge aCurrent = TopoDS::Edge(anExp.Current());
+    if (BRep_Tool::Degenerated(aCurrent))
+    {
+      continue;
+    }
+    const BRepAdaptor_Curve aCurve(aCurrent);
+    if (aCurve.GetType() == GeomAbs_Circle
+        && std::abs(aCurve.Circle().Location().X() - 1.0) < Precision::Confusion()
+        && aCurve.Circle().Axis().Direction().IsParallel(gp::DX(), Precision::Angular()))
+    {
+      anEdge = aCurrent;
+    }
+  }
+  ASSERT_FALSE(anEdge.IsNull());
+
+  BRepFilletAPI_MakeFillet aFilletMaker(aCut.Shape());
+  aFilletMaker.Add(2.0, anEdge);
+  aFilletMaker.Build();
+
+  ASSERT_TRUE(aFilletMaker.IsDone());
+  EXPECT_TRUE(BRepCheck_Analyzer(aFilletMaker.Shape()).IsValid());
+
+  // Result is a solid of revolution about X. Blend ball of radius 2 has its centre at x = -1 and
+  // at distance aHeight from axis.
+  const double aHeight     = std::sqrt(3.5 * 3.5 - 1.0);
+  const double aTangentX   = -5.5 / 3.5;
+  const auto   aSpherePart = [](const double theX) {
+    return 5.5 * 5.5 * theX - theX * theX * theX / 3.0;
+  };
+  const auto aBlendPart = [aHeight](const double theU) {
+    return aHeight * aHeight * theU
+           + 2.0 * aHeight
+               * (0.5 * theU * std::sqrt(4.0 - theU * theU) + 2.0 * std::asin(0.5 * theU))
+           + 4.0 * theU - theU * theU * theU / 3.0;
+  };
+  const double anExpectedVolume =
+    M_PI
+    * (aSpherePart(aTangentX) - aSpherePart(-5.5) + aBlendPart(2.0) - aBlendPart(aTangentX + 1.0));
+  const double aBlendAngle = std::acos(-1.0 / 3.5);
+  const double anExpectedArea =
+    2.0 * M_PI * 5.5 * (aTangentX + 5.5)
+    + 2.0 * M_PI * 2.0 * (aHeight * aBlendAngle + 2.0 * (1.0 - std::cos(aBlendAngle)))
+    + M_PI * aHeight * aHeight;
+  GProp_GProps aVolume, anArea;
+  BRepGProp::VolumeProperties(aFilletMaker.Shape(), aVolume, 1.0e-7);
+  BRepGProp::SurfaceProperties(aFilletMaker.Shape(), anArea);
+  EXPECT_NEAR(aVolume.Mass(), anExpectedVolume, 1.0e-2);
+  EXPECT_NEAR(anArea.Mass(), anExpectedArea, 1.0e-2);
+}
+
+// Tangent field of a corner boundary vanishes at corner of this blend.
+TEST(BRepFilletAPI_MakeFilletTest, ThreeEdgeCorner_TorusSector_KeepsCornerShape)
+{
+  const TopoDS_Shape aTorus =
+    BRepPrimAPI_MakeTorus(10.0, 10.0, 0.0, M_PI / 4.0, M_PI / 2.0).Shape();
+  gp_Trsf aScale;
+  aScale.SetScale(gp_Pnt(0.0, 0.0, 0.0), 10.0);
+  const TopoDS_Shape aShape = BRepBuilderAPI_Transform(aTorus, aScale, true).Shape();
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> anEdges;
+  TopExp::MapShapes(aShape, TopAbs_EDGE, anEdges);
+  ASSERT_GE(anEdges.Extent(), 8);
+
+  BRepFilletAPI_MakeFillet aFillet(aShape);
+  for (const int anIndex : {4, 8, 3})
+  {
+    aFillet.Add(10.0, TopoDS::Edge(anEdges.FindKey(anIndex)));
+  }
+  aFillet.Build();
+  ASSERT_TRUE(aFillet.IsDone());
+  EXPECT_TRUE(BRepCheck_Analyzer(aFillet.Shape()).IsValid());
+
+  GProp_GProps aProps;
+  BRepGProp::SurfaceProperties(aFillet.Shape(), aProps, 1.e-6);
+  EXPECT_NEAR(aProps.Mass(), 101890.0, 1.0);
 }

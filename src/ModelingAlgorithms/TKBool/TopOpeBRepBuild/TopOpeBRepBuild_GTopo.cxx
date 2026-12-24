@@ -151,16 +151,6 @@ bool TopOpeBRepBuild_GTopo::Value(const TopAbs_State s1, const TopAbs_State s2) 
 
 //=================================================================================================
 
-bool TopOpeBRepBuild_GTopo::Value(const int II) const
-{
-  int i1 = 0, i2 = 0;
-  Index(II, i1, i2);
-  bool b = Value(i1, i2);
-  return b;
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_GTopo::ChangeValue(const int i1, const int i2, const bool b)
 {
   mycases[i1][i2] = b;
@@ -199,73 +189,6 @@ int TopOpeBRepBuild_GTopo::GIndex(const TopAbs_State s) const
 
 //=================================================================================================
 
-TopAbs_State TopOpeBRepBuild_GTopo::GState(const int i) const
-{
-  if (i == 0)
-  {
-    return TopAbs_IN;
-  }
-  else if (i == 1)
-  {
-    return TopAbs_ON;
-  }
-  else if (i == 2)
-  {
-    return TopAbs_OUT;
-  }
-  else
-  {
-    throw Standard_ProgramError("GState : bad input");
-  }
-}
-
-//=================================================================================================
-
-void TopOpeBRepBuild_GTopo::Index(const int II, int& i1, int& i2) const
-{
-  switch (II)
-  {
-    case 0:
-      i1 = 0;
-      i2 = 0;
-      break;
-    case 1:
-      i1 = 0;
-      i2 = 1;
-      break;
-    case 2:
-      i1 = 0;
-      i2 = 2;
-      break;
-    case 3:
-      i1 = 1;
-      i2 = 0;
-      break;
-    case 4:
-      i1 = 1;
-      i2 = 1;
-      break;
-    case 5:
-      i1 = 1;
-      i2 = 2;
-      break;
-    case 6:
-      i1 = 2;
-      i2 = 0;
-      break;
-    case 7:
-      i1 = 2;
-      i2 = 1;
-      break;
-    case 8:
-      i1 = 2;
-      i2 = 2;
-      break;
-  }
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_GTopo::DumpVal(Standard_OStream&  OS,
                                     const TopAbs_State s1,
                                     const TopAbs_State s2) const
@@ -280,19 +203,6 @@ void TopOpeBRepBuild_GTopo::DumpType(Standard_OStream& OS) const
   TopAbs::Print(myt1, OS);
   OS << "/";
   TopAbs::Print(myt2, OS);
-}
-
-//=================================================================================================
-
-void TopOpeBRepBuild_GTopo::DumpSSB(Standard_OStream&  OS,
-                                    const TopAbs_State s1,
-                                    const TopAbs_State s2,
-                                    const bool         b)
-{
-  TopAbs::Print(s1, OS);
-  OS << " ";
-  TopAbs::Print(s2, OS);
-  OS << " : " << b;
 }
 
 //=================================================================================================
@@ -416,46 +326,10 @@ bool TopOpeBRepBuild_GTopo::IsToReverse1() const
 
 //=================================================================================================
 
-bool TopOpeBRepBuild_GTopo::IsToReverse2() const
-{
-  if (myReverseForce)
-  {
-    return myReverseValue;
-  }
-  else
-  {
-    TopAbs_State s1, s2;
-    StatesON(s1, s2);
-    bool IsToRev;
-    if (s1 == TopAbs_IN && s2 == TopAbs_IN)
-    {
-      IsToRev = false;
-    }
-    else
-    {
-      IsToRev = (s2 == TopAbs_IN);
-    }
-    return IsToRev;
-  }
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_GTopo::SetReverse(const bool rev)
 {
   myReverseForce = true;
   myReverseValue = rev;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepBuild_GTopo::Reverse() const
-{
-  if (myReverseForce)
-  {
-    return myReverseValue;
-  }
-  throw Standard_ProgramError("GTopo::ReverseValue undefined");
 }
 
 //=================================================================================================

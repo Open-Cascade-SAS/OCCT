@@ -9,12 +9,6 @@ set(OCCT_GccAna_FILES
   GccAna_Circ2d2TanOn_3.cxx
   GccAna_Circ2d2TanOn_4.cxx
   GccAna_Circ2d2TanOn_5.cxx
-  GccAna_Circ2d2TanOn_6.cxx
-  GccAna_Circ2d2TanOn_7.cxx
-  GccAna_Circ2d2TanOn_8.cxx
-  GccAna_Circ2d2TanOn_9.cxx
-  GccAna_Circ2d2TanOn_10.cxx
-  GccAna_Circ2d2TanOn_11.cxx
   GccAna_Circ2d2TanRad.cxx
   GccAna_Circ2d2TanRad.hxx
   GccAna_Circ2d2TanRad_1.cxx
@@ -35,6 +29,8 @@ set(OCCT_GccAna_FILES
   GccAna_Circ2d3Tan_9.cxx
   GccAna_Circ2dBisec.cxx
   GccAna_Circ2dBisec.hxx
+  GccAna_Circ2dTangency.pxx
+  GccAna_Circ2dTangencyRad.pxx
   GccAna_Circ2dTanCen.cxx
   GccAna_Circ2dTanCen.hxx
   GccAna_Circ2dTanOnRad.cxx

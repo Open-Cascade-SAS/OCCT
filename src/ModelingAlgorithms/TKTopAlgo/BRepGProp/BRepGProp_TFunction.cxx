@@ -22,11 +22,10 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <BRepGProp_Kronrod.pxx>
 #include <BRepGProp_TFunction.hxx>
 #include <gp_Pnt.hxx>
-#include <math_KronrodSingleIntegration.hxx>
 #include <Precision.hxx>
-#include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 
 //=================================================================================================
@@ -78,15 +77,13 @@ bool BRepGProp_TFunction::Value(const double X, double& F)
     return true;
   }
 
-  occ::handle<NCollection_HArray1<double>> aUKnots = mySurface.GetUKnots(myUMin, aUMax);
+  const occ::handle<NCollection_HArray1<double>> aUKnots = mySurface.GetUKnots(myUMin, aUMax);
   myUFunction.SetVParam(aP2d.Y());
 
   // Compute the integral from myUMin to aUMax of myUFunction.
   int    i;
   double aCoeff = aV2d.Y();
-  // int aNbUIntervals = aUKnots->Length() - 1;
-  // double    aTol          = myTolerance/aNbUIntervals;
-  double aTol = myTolerance;
+  double aTol   = myTolerance;
 
   // aTol /= myNbPntOuter;
 
@@ -127,16 +124,11 @@ bool BRepGProp_TFunction::Value(const double X, double& F)
     F = 0.;
     return true;
   }
-  // else if (aAbsCoeff > 10.*aTol)
-  //   aTol /= aAbsCoeff;
-  // else
-  //   aTol = 0.1;
 
-  int                           iU = aUKnots->Upper();
-  int                           aNbPntsStart;
-  int                           aNbMaxIter = 1000;
-  math_KronrodSingleIntegration anIntegral;
-  double                        aLocalErr = 0.;
+  int            iU = aUKnots->Upper();
+  int            aNbPntsStart;
+  const uint32_t aNbMaxIter = 1000;
+  double         aLocalErr  = 0.;
 
   i = aUKnots->Lower();
   F = 0.;
@@ -155,17 +147,17 @@ bool BRepGProp_TFunction::Value(const double X, double& F)
       continue;
     }
 
-    anIntegral.Perform(myUFunction, aU1, aU2, aNbPntsStart, aTol, aNbMaxIter);
-
-    if (!anIntegral.IsDone())
+    if (!BRepGProp_AddKronrodIntegral(myUFunction,
+                                      aU1,
+                                      aU2,
+                                      aNbPntsStart,
+                                      aTol,
+                                      aNbMaxIter,
+                                      F,
+                                      aLocalErr))
     {
       return false;
     }
-
-    F += anIntegral.Value();
-    aLocalErr += anIntegral.AbsolutError();
-    // std::cout << " TFunction : " << anIntegral.NbIterReached() << " " <<
-    // anIntegral.AbsolutError() << std::endl;
   }
 
   F *= aCoeff;
@@ -182,18 +174,4 @@ bool BRepGProp_TFunction::Value(const double X, double& F)
   myErrReached = std::max(myErrReached, aLocalErr);
 
   return true;
-}
-
-//=================================================================================================
-
-int BRepGProp_TFunction::GetStateNumber()
-{
-  // myErrReached  = myTolReached;
-  // myTolReached  = 0.;
-  // myNbPntOuter += RealToInt(0.5*myNbPntOuter);
-
-  // if (myNbPntOuter%2 == 0)
-  // myNbPntOuter++;
-
-  return 0;
 }

@@ -39,10 +39,6 @@ public:
 
   Standard_EXPORT Intf_Tool();
 
-  Standard_EXPORT void Lin2dBox(const gp_Lin2d&  theLin2d,
-                                const Bnd_Box2d& bounding,
-                                Bnd_Box2d&       boxLin);
-
   Standard_EXPORT void Hypr2dBox(const gp_Hypr2d& theHypr2d,
                                  const Bnd_Box2d& bounding,
                                  Bnd_Box2d&       boxHypr);

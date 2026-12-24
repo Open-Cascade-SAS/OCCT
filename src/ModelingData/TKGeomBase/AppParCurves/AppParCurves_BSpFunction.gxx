@@ -12,6 +12,7 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <AppParCurves_GradientSettings.pxx>
 #include <AppParCurves_MultiBSpCurve.hxx>
 #include <AppParCurves_MultiPoint.hxx>
 #include <NCollection_Array1.hxx>
@@ -21,7 +22,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
 
 AppParCurves_BSpFunction::AppParCurves_BSpFunction(
@@ -29,7 +30,7 @@ AppParCurves_BSpFunction::AppParCurves_BSpFunction(
   const int                                                              FirstPoint,
   const int                                                              LastPoint,
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-  const math_Vector&                                                     Parameters,
+  const MathUtils_Vector&                                                Parameters,
   const NCollection_Array1<double>&                                      Knots,
   const NCollection_Array1<int>&                                         Mults,
   const int                                                              NbPol)
@@ -61,7 +62,6 @@ AppParCurves_BSpFunction::AppParCurves_BSpFunction(
   FirstP        = FirstPoint;
   LastP         = LastPoint;
   myConstraints = TheConstraints;
-  NbP           = LastP - FirstP + 1;
   Adeb          = FirstP;
   Afin          = LastP;
   nbpoles       = NbPol;
@@ -186,7 +186,7 @@ AppParCurves_Constraint AppParCurves_BSpFunction::LastConstraint(
   return Cons;
 }
 
-bool AppParCurves_BSpFunction::Value(const math_Vector& X, double& F)
+bool AppParCurves_BSpFunction::Value(const MathUtils_Vector& X, double& F)
 {
   Done = false;
 
@@ -215,7 +215,7 @@ bool AppParCurves_BSpFunction::Value(const math_Vector& X, double& F)
   return true;
 }
 
-void AppParCurves_BSpFunction::Perform(const math_Vector& X)
+void AppParCurves_BSpFunction::Perform(const MathUtils_Vector& X)
 {
   Done = false;
   int j;
@@ -256,12 +256,7 @@ void AppParCurves_BSpFunction::SetLastLambda(const double l2)
   mylambda2 = l2;
 }
 
-int AppParCurves_BSpFunction::NbVariables() const
-{
-  return NbP;
-}
-
-bool AppParCurves_BSpFunction::Gradient(const math_Vector& X, math_Vector& G)
+bool AppParCurves_BSpFunction::Gradient(const MathUtils_Vector& X, MathUtils_Vector& G)
 {
 
   Perform(X);
@@ -274,7 +269,7 @@ bool AppParCurves_BSpFunction::Gradient(const math_Vector& X, math_Vector& G)
   return true;
 }
 
-bool AppParCurves_BSpFunction::Values(const math_Vector& X, double& F, math_Vector& G)
+bool AppParCurves_BSpFunction::Values(const MathUtils_Vector& X, double& F, MathUtils_Vector& G)
 {
 
   Perform(X);
@@ -285,22 +280,6 @@ bool AppParCurves_BSpFunction::Values(const math_Vector& X, double& F, math_Vect
   F = FVal;
   G = ValGrad_F;
 
-  /*
-    math_Vector mygradient = G;
-    math_Vector myx = X;
-    double myf = FVal;
-    double F2 = FVal;
-    math_Vector G2 = ValGrad_F;
-    for (int i = 1; i <= X.Length(); i++) {
-      myx = X;
-      myx(i) = X(i) + 1.0e-10;
-      Value(myx, F2);
-      mygradient(i) = (F2 - myf)/(1.0e-10);
-    }
-
-  cout << " Gradient calcule : " << G2 << endl;
-  cout << " Gradient interpole : " <<  mygradient << endl;
-  */
   return true;
 }
 
@@ -313,8 +292,8 @@ AppParCurves_MultiBSpCurve AppParCurves_BSpFunction::CurveValue()
 
 double AppParCurves_BSpFunction::Error(const int IPoint, const int CurveIndex)
 {
-  const math_Matrix& DD = MyLeastSquare.Distance();
-  double             d  = DD.Value(IPoint, CurveIndex);
+  const MathUtils_Matrix& DD = MyLeastSquare.Distance();
+  double                  d  = DD.Value(IPoint, CurveIndex);
   if (!Contraintes)
     return d;
   else
@@ -331,22 +310,40 @@ double AppParCurves_BSpFunction::MaxError2d() const
   return ERR2d;
 }
 
-const math_Vector& AppParCurves_BSpFunction::NewParameters() const
+const MathUtils_Vector& AppParCurves_BSpFunction::NewParameters() const
 {
   return myParameters;
 }
 
-const math_Matrix& AppParCurves_BSpFunction::FunctionMatrix() const
+const MathUtils_Matrix& AppParCurves_BSpFunction::FunctionMatrix() const
 {
   return MyLeastSquare.FunctionMatrix();
 }
 
-const math_Matrix& AppParCurves_BSpFunction::DerivativeFunctionMatrix() const
+const MathUtils_Matrix& AppParCurves_BSpFunction::DerivativeFunctionMatrix() const
 {
   return MyLeastSquare.DerivativeFunctionMatrix();
 }
 
-const math_IntegerVector& AppParCurves_BSpFunction::Index() const
+const MathUtils_IntegerVector& AppParCurves_BSpFunction::Index() const
 {
   return MyLeastSquare.KIndex();
+}
+
+//==================================================================================================
+
+bool AppParCurves_BSpFunction::InitialInverseHessian(const MathUtils_Vector&,
+                                                     MathUtils_Vector& theDiagonal)
+{
+  if (!Done)
+  {
+    return false;
+  }
+  const AppParCurves_MultiBSpCurve& aCurve = MyLeastSquare.BSplineValue();
+  return AppParCurves_InverseHessianDiagonal(aCurve,
+                                             MyLeastSquare.DerivativeFunctionMatrix(),
+                                             MyLeastSquare.KIndex(),
+                                             aCurve.Degree(),
+                                             FirstP,
+                                             theDiagonal);
 }

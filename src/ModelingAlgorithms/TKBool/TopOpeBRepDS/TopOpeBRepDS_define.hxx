@@ -73,7 +73,6 @@
 #define MDScux TopOpeBRepDS_CurveExplorer
 #define MDScud TopOpeBRepDS_CurveData
 #define MDScu TopOpeBRepDS_Curve
-#define MDSpox TopOpeBRepDS_PointExplorer
 #define MDSpod TopOpeBRepDS_PointData
 #define MDSpo TopOpeBRepDS_Point
 #define MDSii TopOpeBRepDS_InterferenceIterator

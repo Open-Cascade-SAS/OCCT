@@ -26,7 +26,6 @@
 #include <TopOpeBRepDS_BuildTool.hxx>
 
 #include <BRep_Tool.hxx>
-#include <BRepAdaptor_Surface.hxx>
 #include <ElCLib.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Conic.hxx>
@@ -120,19 +119,9 @@ TopOpeBRepDS_BuildTool::TopOpeBRepDS_BuildTool(const TopOpeBRepTool_GeomTool& GT
 {
 }
 
-bool TopOpeBRepDS_BuildTool::OverWrite() const
-{
-  return myOverWrite;
-}
-
 void TopOpeBRepDS_BuildTool::OverWrite(const bool O)
 {
   myOverWrite = O;
-}
-
-bool TopOpeBRepDS_BuildTool::Translate() const
-{
-  return myTranslate;
 }
 
 void TopOpeBRepDS_BuildTool::Translate(const bool T)
@@ -142,82 +131,9 @@ void TopOpeBRepDS_BuildTool::Translate(const bool T)
 
 //=================================================================================================
 
-const TopOpeBRepTool_GeomTool& TopOpeBRepDS_BuildTool::GetGeomTool() const
-{
-  const TopOpeBRepTool_GeomTool& GT = myCurveTool.GetGeomTool();
-  return GT;
-}
-
-//=================================================================================================
-
-TopOpeBRepTool_GeomTool& TopOpeBRepDS_BuildTool::ChangeGeomTool()
-{
-  TopOpeBRepTool_GeomTool& GT = myCurveTool.ChangeGeomTool();
-  return GT;
-}
-
-//=================================================================================================
-
 void TopOpeBRepDS_BuildTool::MakeVertex(TopoDS_Shape& V, const TopOpeBRepDS_Point& P) const
 {
   myBuilder.MakeVertex(TopoDS::Vertex(V), P.Point(), P.Tolerance());
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_BuildTool::MakeEdge(TopoDS_Shape& E, const TopOpeBRepDS_Curve& C) const
-{
-  // Gestion des courbes nulles pour carreaux pointus
-  // RLE 28-6-94
-
-  if (C.Curve().IsNull())
-  {
-    myBuilder.MakeEdge(TopoDS::Edge(E));
-    myBuilder.Degenerated(TopoDS::Edge(E), true);
-    return;
-  }
-
-  const occ::handle<Geom_Curve>& GC = C.Curve();
-  myBuilder.MakeEdge(TopoDS::Edge(E), GC, C.Tolerance());
-
-  bool addorigin = false;
-  bool setrange  = false;
-
-  if (addorigin)
-  {
-    if (GC->IsClosed())
-    {
-      // in case of a closed curve, insert in E a vertex located at the origin
-      // of the curve C.
-      TopoDS_Vertex V;
-      double        first = GC->FirstParameter();
-      gp_Pnt        P     = GC->Value(first);
-      myBuilder.MakeVertex(V, P, C.Tolerance());
-      myBuilder.Add(E, V);
-      V.Reverse();
-      myBuilder.Add(E, V);
-
-      // If the curve is a degree 1 bspline set the range to 1 .. NbPoles
-      occ::handle<Geom_BSplineCurve> BSC = occ::down_cast<Geom_BSplineCurve>(GC);
-      if (!BSC.IsNull())
-      {
-        if (BSC->Degree() == 1)
-        {
-          myBuilder.Range(TopoDS::Edge(E), 1, BSC->NbPoles());
-        }
-      }
-    }
-  }
-
-  if (setrange)
-  {
-    double first, last;
-    bool   rangedef = C.Range(first, last);
-    if (rangedef)
-    {
-      Range(E, first, last);
-    }
-  }
 }
 
 //=================================================================================================
@@ -253,22 +169,6 @@ void TopOpeBRepDS_BuildTool::MakeEdge(TopoDS_Shape&                     E,
     const occ::handle<Geom_Curve>& GC = C.Curve();
     myBuilder.MakeEdge(EE, GC, C.Tolerance());
   }
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_BuildTool::MakeEdge(TopoDS_Shape&                  E,
-                                      const occ::handle<Geom_Curve>& C,
-                                      const double                   Tol) const
-{
-  myBuilder.MakeEdge(TopoDS::Edge(E), C, Tol);
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_BuildTool::MakeEdge(TopoDS_Shape& E) const
-{
-  myBuilder.MakeEdge(TopoDS::Edge(E));
 }
 
 //=================================================================================================
@@ -582,34 +482,6 @@ bool FUN_getUV(const occ::handle<Geom_Surface>& surf,
   return true;
 }
 
-bool FUN_reversePC(const occ::handle<Geom2d_Curve>& PCnew,
-                   const TopoDS_Face&               F,
-                   const gp_Pnt&                    P3DC3D,
-                   const double                     par2d,
-                   const double                     tol)
-{
-  gp_Pnt2d P2D;
-  PCnew->D0(par2d, P2D);
-  BRepAdaptor_Surface BAS(F, false);
-  gp_Pnt              P3D        = BAS.Value(P2D.X(), P2D.Y());
-  bool                PCreversed = false;
-  bool                sam        = P3D.IsEqual(P3DC3D, tol);
-  PCreversed                     = !sam;
-
-  if (PCreversed)
-  {
-    occ::handle<Geom2d_Curve> PC = ::BASISCURVE2D(PCnew);
-    if (!PC.IsNull())
-    {
-      occ::handle<Geom2d_Line> L = occ::down_cast<Geom2d_Line>(PC);
-      gp_Dir2d                 d = L->Direction();
-      d.Reverse();
-      L->SetDirection(d);
-    }
-  }
-  return PCreversed;
-}
-
 bool FUN_makeUisoLineOnSphe(const TopoDS_Face&             F, // with geometry the spherical surface
                             const occ::handle<Geom_Curve>& C3D,
                             const occ::handle<Geom2d_Curve>& PCnew,
@@ -767,7 +639,6 @@ void TopOpeBRepDS_BuildTool::ComputePCurves(const TopOpeBRepDS_Curve& C,
   // xpu : 17-06-97
   // Rmq : C1.Curve<i>() ne sert plus qu'a determiner si la courbe
   //       est une isos de la sphere
-  // NYI : enlever FUN_reversePC
   bool UisoLineOnSphe1 = false;
   UisoLineOnSphe1      = ::FUN_UisoLineOnSphe(F1, PC1new);
   if (UisoLineOnSphe1)
@@ -1041,44 +912,6 @@ void TopOpeBRepDS_BuildTool::UpdateEdge(const TopoDS_Shape& Ein, TopoDS_Shape& E
       Range(Eou, f2n, l2n);
     }
   }
-}
-
-//=================================================================================================
-
-static bool Project(const occ::handle<Geom_Curve>& C, const TopoDS_Vertex& V, double& p)
-{
-  gp_Pnt            P   = BRep_Tool::Pnt(V);
-  double            tol = BRep_Tool::Tolerance(V);
-  GeomAdaptor_Curve GAC(C);
-  Extrema_ExtPC     extrema(P, GAC);
-  if (extrema.IsDone())
-  {
-    int i, n = extrema.NbExt();
-    for (i = 1; i <= n; i++)
-    {
-      if (extrema.IsMin(i))
-      {
-        Extrema_POnCurv EPOC = extrema.Point(i);
-        if (P.Distance(EPOC.Value()) <= tol)
-        {
-          p = EPOC.Parameter();
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_BuildTool::Parameter(const TopOpeBRepDS_Curve& C,
-                                       TopoDS_Shape&             E,
-                                       TopoDS_Shape&             V) const
-{
-  double newparam;
-  Project(C.Curve(), TopoDS::Vertex(V), newparam);
-  Parameter(E, V, newparam);
 }
 
 //=================================================================================================
@@ -1534,41 +1367,14 @@ void  TopOpeBRepDS_BuildTool::RecomputeCurveOnCone
   if (comppc1) PC1new = myCurveTool.MakePCurveOnFace(F1,C3Dnew,tolreached2d1);
   if (comppc2) PC2new = myCurveTool.MakePCurveOnFace(F2,C3Dnew,tolreached2d2);
 
-
   double newtol,newparmin,newparmax;
   FUN_updateEDGECURVETOL
   (*this,F1,F2,E,C3Dnew,tolreached3d,tolreached2d1,tolreached2d2,
    newtol,newparmin,newparmax);
 
-//   jyl : 16-06-97
-//  double fac = 0.3798123578771;
-//  double tol = newtol;
-//  double par3d = (1-fac)*newparmin + (fac)*newparmax;
-//  double par2d = par3d - newparmin;
-//
-//  gp_Pnt P3DC3D;       C3D->D0(par3d,P3DC3D);
-//
-//  bool UisoLineOnSphe1 = false;
-//  UisoLineOnSphe1 = ::FUN_UisoLineOnSphe(F1,PC1new);
-//  if (UisoLineOnSphe1) {
-//    double isrev1 =
-//      ::FUN_reversePC(PC1new,F1,P3DC3D,par2d,tol);
-//
-//
-//  }
-//
-//  bool UisoLineOnSphe2 = false;
-//  UisoLineOnSphe2 = ::FUN_UisoLineOnSphe(F2,PC2new);
-//  if (UisoLineOnSphe2) {
-//    double isrev2 =
-//     ::FUN_reversePC(PC2new,F2,P3DC3D,par2d,tol);
-//
-//  }
-
   // xpu : 17-06-97
   // Rmq : C1.Curve<i>() ne sert plus qu'a determiner si la courbe
   //       est une isos de la sphere
-  // NYI : enlever FUN_reversePC
   bool UisoLineOnSphe1 = false;
   UisoLineOnSphe1 = ::FUN_UisoLineOnSphe(F1,PC1new);
   if (UisoLineOnSphe1) {

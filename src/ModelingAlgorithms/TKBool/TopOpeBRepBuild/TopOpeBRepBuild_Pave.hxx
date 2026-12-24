@@ -47,8 +47,6 @@ public:
 
   Standard_EXPORT double Parameter() const;
 
-  Standard_EXPORT void Parameter(const double Par);
-
   Standard_EXPORT TopOpeBRepDS_Kind& InterferenceType();
 
   Standard_EXPORT bool IsShape() const override;

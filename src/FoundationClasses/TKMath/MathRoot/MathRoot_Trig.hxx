@@ -16,127 +16,59 @@
 
 #include <MathUtils_Types.hxx>
 #include <MathUtils_Config.hxx>
+#include <MathPoly_Types.hxx>
 #include <MathUtils_Core.hxx>
-#include <MathRoot_Utils.hxx>
-#include <MathPoly_Quartic.hxx>
-#include <Precision.hxx>
 
-#include <cmath>
+#include <Standard_Macro.hxx>
+
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
 
 namespace MathRoot
 {
-using namespace MathUtils;
 
 //! Result for trigonometric equation solver.
 struct TrigResult
 {
-  MathUtils::Status     Status        = MathUtils::Status::NotConverged;
-  std::array<double, 4> Roots         = {0.0, 0.0, 0.0, 0.0};
-  size_t                NbRoots       = 0;
-  bool                  InfiniteRoots = false;
+  MathUtils::Status     Status  = MathUtils::Status::NotConverged;
+  std::array<double, 4> Roots   = {0.0, 0.0, 0.0, 0.0};
+  size_t                NbRoots = 0;
+  //! Multiplicity of each root; at least 2 where left side of equation only touches zero.
+  std::array<size_t, 4> Multiplicities = {0, 0, 0, 0};
 
   bool IsDone() const { return Status == MathUtils::Status::OK; }
 
   explicit operator bool() const { return IsDone(); }
+
+  //! Returns number of roots including multiplicity, at most 4.
+  size_t NbRootsWithMultiplicity() const
+  {
+    size_t aCount = 0;
+    for (size_t anIndex = 0; anIndex < NbRoots; ++anIndex)
+    {
+      aCount += Multiplicities[anIndex];
+    }
+    return std::min(aCount, Roots.size());
+  }
+
+  //! Returns root with given index when each root is repeated by its multiplicity.
+  //! @param[in] theIndex from 0 to NbRootsWithMultiplicity() - 1
+  double RootWithMultiplicity(size_t theIndex) const
+  {
+    return MathPoly::RootWithMultiplicity(Roots, Multiplicities, NbRoots, theIndex);
+  }
 };
 
-namespace Utils
-{
+//! Value of theZeroTolerance of Trigonometric() for coefficients computed by geometric algorithms.
+inline constexpr double THE_TRIG_RESIDUE_TOLERANCE = 1.5e-12;
 
-//! Iteration cap preventing unbounded trigonometric root refinement.
-inline constexpr uint32_t THE_TRIG_REFINEMENT_MAX_ITERATIONS = 20;
+//! Default theEps of Trigonometric().
+inline constexpr double THE_TRIG_COEFFICIENT_TOLERANCE = 1.5e-12;
 
-//! Step tolerance terminating trigonometric root refinement.
-inline constexpr double THE_TRIG_REFINEMENT_STEP_TOLERANCE = 1.0e-14;
-
-//! Maximum Newton or Halley step used to prevent refinement overshoot.
-inline constexpr double THE_TRIG_REFINEMENT_MAX_STEP = 0.5;
-
-//! Inserts a root in ascending order unless an equivalent root is already present.
-inline void AddDistinctTrigRoot(TrigResult& theResult, double theRoot, double theTolerance)
-{
-  size_t aPosition = 0;
-  while (aPosition < theResult.NbRoots && theResult.Roots[aPosition] < theRoot)
-  {
-    if (std::abs(theRoot - theResult.Roots[aPosition]) <= theTolerance)
-    {
-      return;
-    }
-    ++aPosition;
-  }
-  if ((aPosition < theResult.NbRoots
-       && std::abs(theRoot - theResult.Roots[aPosition]) <= theTolerance)
-      || theResult.NbRoots == theResult.Roots.size())
-  {
-    return;
-  }
-  for (size_t anIndex = theResult.NbRoots; anIndex > aPosition; --anIndex)
-  {
-    theResult.Roots[anIndex] = theResult.Roots[anIndex - 1];
-  }
-  theResult.Roots[aPosition] = theRoot;
-  ++theResult.NbRoots;
-}
-
-//! Maps a periodic root into the interval.
-inline bool MapPeriodicTrigRoot(double  theRoot,
-                                double  theLower,
-                                double  theUpper,
-                                double  theTolerance,
-                                double& theMappedRoot)
-{
-  theRoot += std::floor((theLower - theRoot) / THE_2PI) * THE_2PI;
-  if (theRoot < theLower - theTolerance)
-  {
-    theRoot += THE_2PI;
-  }
-  if (theRoot < theLower)
-  {
-    theRoot = theLower;
-  }
-  if (theRoot > theUpper + theTolerance)
-  {
-    return false;
-  }
-  if (theRoot > theUpper)
-  {
-    theRoot = theUpper;
-  }
-  size_t aNbRepresentatives = 0;
-  if (!ComputePeriodicRootCount(theRoot, theUpper, THE_2PI, theTolerance, false, aNbRepresentatives)
-      || aNbRepresentatives == 0)
-  {
-    return false;
-  }
-  theMappedRoot = theRoot;
-  return true;
-}
-
-//! Maps a periodic root into the interval and appends it when present.
-inline void AddPeriodicTrigRoot(TrigResult& theResult,
-                                double      theRoot,
-                                double      theLower,
-                                double      theUpper,
-                                double      theTolerance)
-{
-  double aMappedRoot = 0.0;
-  if (MapPeriodicTrigRoot(theRoot, theLower, theUpper, theTolerance, aMappedRoot))
-  {
-    AddDistinctTrigRoot(theResult, aMappedRoot, theTolerance);
-  }
-}
-
-} // namespace Utils
-
-//! Solve trigonometric equation: a*cos^2(x) + 2*b*cos(x)*sin(x) + c*cos(x) + d*sin(x) + e = 0.
-//!
-//! Uses half-angle substitution t = tan(x/2) to convert to polynomial:
-//! - cos(x) = (1-t^2)/(1+t^2)
-//! - sin(x) = 2t/(1+t^2)
-//!
-//! Resulting polynomial is of degree 4, 3, or 2 depending on coefficients.
-//! Roots are filtered to lie within [theInfBound, theSupBound].
+//! Solves a*cos^2(x) + 2*b*cos(x)*sin(x) + c*cos(x) + d*sin(x) + e = 0 in an interval.
+//! A stationary point with a value within rounding error is a repeated root.
 //!
 //! @param theA coefficient of cos^2(x)
 //! @param theB coefficient of cos(x)*sin(x) (equation uses 2*b)
@@ -145,389 +77,21 @@ inline void AddPeriodicTrigRoot(TrigResult& theResult,
 //! @param theE constant term
 //! @param theInfBound lower bound for roots (default 0)
 //! @param theSupBound upper bound for roots (default 2*PI)
-//! @param theEps relative tolerance for coefficient classification after common scaling
-//! @return TrigResult containing roots in specified interval
-inline TrigResult Trigonometric(double theA,
-                                double theB,
-                                double theC,
-                                double theD,
-                                double theE,
-                                double theInfBound = 0.0,
-                                double theSupBound = THE_2PI,
-                                double theEps      = 1.5e-12)
-{
-  TrigResult aResult;
-  const bool isLowerInfinite = Precision::IsNegativeInfinite(theInfBound);
-  const bool isUpperInfinite = Precision::IsPositiveInfinite(theSupBound);
-  if (!std::isfinite(theA) || !std::isfinite(theB) || !std::isfinite(theC) || !std::isfinite(theD)
-      || !std::isfinite(theE) || !Utils::IsValidBounds(theInfBound, theSupBound)
-      || Precision::IsPositiveInfinite(theInfBound) || Precision::IsNegativeInfinite(theSupBound)
-      || !std::isfinite(theEps) || theEps <= 0.0)
-  {
-    aResult.Status = MathUtils::Status::InvalidInput;
-    return aResult;
-  }
-  aResult.Status = MathUtils::Status::OK;
-
-  const double aCoefficientScale =
-    std::max({std::abs(theA), std::abs(theB), std::abs(theC), std::abs(theD), std::abs(theE)});
-  if (aCoefficientScale > 0.0)
-  {
-    theA /= aCoefficientScale;
-    theB /= aCoefficientScale;
-    theC /= aCoefficientScale;
-    theD /= aCoefficientScale;
-    theE /= aCoefficientScale;
-  }
-
-  // Compute working interval
-  double aMyBorneInf, aDelta;
-  if (isLowerInfinite && isUpperInfinite)
-  {
-    aMyBorneInf = 0.0;
-    aDelta      = THE_2PI;
-  }
-  else if (isUpperInfinite)
-  {
-    aMyBorneInf = theInfBound;
-    aDelta      = THE_2PI;
-  }
-  else if (isLowerInfinite)
-  {
-    aMyBorneInf = theSupBound - THE_2PI;
-    aDelta      = THE_2PI;
-  }
-  else
-  {
-    aMyBorneInf = theInfBound;
-    aDelta      = theSupBound - theInfBound;
-    if (aDelta > THE_2PI)
-    {
-      aDelta = THE_2PI;
-    }
-  }
-
-  std::array<double, 4> aZer       = {0.0, 0.0, 0.0, 0.0};
-  size_t                aNZer      = 0;
-  const double          aDeltaEps  = Precision::Computational() * std::abs(aDelta);
-  const double          anUpper    = aMyBorneInf + aDelta;
-  const double          anAngleTol = std::max(theEps, aDeltaEps);
-
-  // Case: A = B = 0 (degree <= 2 in cos/sin)
-  if (std::abs(theA) <= theEps && std::abs(theB) <= theEps)
-  {
-    if (std::abs(theC) <= theEps)
-    {
-      if (std::abs(theD) <= theEps)
-      {
-        if (std::abs(theE) <= theEps)
-        {
-          aResult.InfiniteRoots = true;
-          return aResult;
-        }
-        else
-        {
-          aResult.NbRoots = 0;
-          return aResult;
-        }
-      }
-      else
-      {
-        // d*sin(x) + e = 0  =>  sin(x) = -e/d
-        double aVal = -theE / theD;
-        if (std::abs(aVal) > 1.0)
-        {
-          aResult.NbRoots = 0;
-          return aResult;
-        }
-
-        aZer[0] = std::asin(aVal);
-        aZer[1] = THE_PI - aZer[0];
-        aNZer   = 2;
-
-        for (size_t i = 0; i < aNZer; ++i)
-        {
-          Utils::AddPeriodicTrigRoot(aResult, aZer[i], aMyBorneInf, anUpper, anAngleTol);
-        }
-        return aResult;
-      }
-    }
-    else if (std::abs(theD) <= theEps)
-    {
-      // c*cos(x) + e = 0  =>  cos(x) = -e/c
-      double aVal = -theE / theC;
-      if (std::abs(aVal) > 1.0)
-      {
-        aResult.NbRoots = 0;
-        return aResult;
-      }
-
-      double aPrincipal = std::acos(aVal);
-      aZer[0]           = aPrincipal;  // acos gives [0, PI]
-      aZer[1]           = -aPrincipal; // Negative angle
-      aNZer             = 2;
-
-      // For each solution, find the representative in or near the given bounds
-      for (size_t i = 0; i < aNZer; ++i)
-      {
-        Utils::AddPeriodicTrigRoot(aResult, aZer[i], aMyBorneInf, anUpper, anAngleTol);
-      }
-      return aResult;
-    }
-    else
-    {
-      // c*cos(x) + d*sin(x) = r*cos(x - phase)
-      const double aRadius = std::hypot(theC, theD);
-      double       aRatio  = -theE / aRadius;
-      if (std::abs(aRatio) > 1.0 + theEps)
-      {
-        aResult.NbRoots = 0;
-        return aResult;
-      }
-      aRatio                = std::max(-1.0, std::min(1.0, aRatio));
-      const double aPhase   = std::atan2(theD, theC);
-      const double anOffset = std::acos(aRatio);
-      aZer[0]               = aPhase + anOffset;
-      aZer[1]               = aPhase - anOffset;
-      for (size_t anIndex = 0; anIndex < 2; ++anIndex)
-      {
-        Utils::AddPeriodicTrigRoot(aResult, aZer[anIndex], aMyBorneInf, anUpper, anAngleTol);
-      }
-      return aResult;
-    }
-  }
-  else
-  {
-    // Special case: A = E = 0
-    if (std::abs(theA) <= theEps && std::abs(theE) <= theEps)
-    {
-      if (std::abs(theC) <= theEps)
-      {
-        // 2*B*sin*cos + D*sin = 0  =>  sin(x)*(2*B*cos(x) + D) = 0
-        aZer[0] = 0.0;
-        aZer[1] = THE_PI;
-        aNZer   = 2;
-
-        double aVal = -theD / (theB * 2.0);
-        if (std::abs(aVal) <= 1.0 + 1.0e-10)
-        {
-          if (aVal >= 1.0)
-          {
-            aZer[2] = 0.0;
-            aZer[3] = 0.0;
-          }
-          else if (aVal <= -1.0)
-          {
-            aZer[2] = THE_PI;
-            aZer[3] = THE_PI;
-          }
-          else
-          {
-            aZer[2] = std::acos(aVal);
-            aZer[3] = THE_2PI - aZer[2];
-          }
-          aNZer = 4;
-        }
-
-        for (size_t i = 0; i < aNZer; ++i)
-        {
-          Utils::AddPeriodicTrigRoot(aResult, aZer[i], aMyBorneInf, anUpper, anAngleTol);
-        }
-        return aResult;
-      }
-      if (std::abs(theD) <= theEps)
-      {
-        // 2*B*sin*cos + C*cos = 0  =>  cos(x)*(2*B*sin(x) + C) = 0
-        aZer[0] = THE_PI / 2.0;
-        aZer[1] = THE_PI * 3.0 / 2.0;
-        aNZer   = 2;
-
-        double aVal = -theC / (theB * 2.0);
-        if (std::abs(aVal) <= 1.0 + 1.0e-10)
-        {
-          if (aVal >= 1.0)
-          {
-            aZer[2] = THE_PI / 2.0;
-            aZer[3] = THE_PI / 2.0;
-          }
-          else if (aVal <= -1.0)
-          {
-            aZer[2] = THE_PI * 3.0 / 2.0;
-            aZer[3] = THE_PI * 3.0 / 2.0;
-          }
-          else
-          {
-            aZer[2] = std::asin(aVal);
-            aZer[3] = THE_PI - aZer[2];
-          }
-          aNZer = 4;
-        }
-
-        for (size_t i = 0; i < aNZer; ++i)
-        {
-          Utils::AddPeriodicTrigRoot(aResult, aZer[i], aMyBorneInf, anUpper, anAngleTol);
-        }
-        return aResult;
-      }
-    }
-
-    // General case: degree 4 polynomial
-    // t = tan(x/2), then:
-    // ko[0]*t^4 + ko[1]*t^3 + ko[2]*t^2 + ko[3]*t + ko[4] = 0
-    double ko0 = theA - theC + theE;
-    double ko1 = 2.0 * theD - 4.0 * theB;
-    double ko2 = 2.0 * theE - 2.0 * theA;
-    double ko3 = 4.0 * theB + 2.0 * theD;
-    double ko4 = theA + theC + theE;
-
-    MathPoly::PolyResult aPoly = MathPoly::Quartic(ko0, ko1, ko2, ko3, ko4);
-    if (!aPoly.IsDone())
-    {
-      if (aPoly.Status == MathUtils::Status::InfiniteSolutions)
-      {
-        aResult.InfiniteRoots = true;
-      }
-      else
-      {
-        aResult.Status = aPoly.Status;
-      }
-      return aResult;
-    }
-
-    // NbRoots is bounded by the fixed storage capacity; clamp defensively.
-    aNZer = std::min<size_t>(aPoly.NbRoots, aZer.size());
-    for (size_t i = 0; i < aNZer; ++i)
-    {
-      aZer[i] = aPoly.Roots[i];
-    }
-
-    // Sort roots
-    std::sort(aZer.begin(), aZer.begin() + aNZer);
-  }
-
-  // Convert t values to angles and filter by bounds
-  for (size_t i = 0; i < aNZer; ++i)
-  {
-    double aTeta = 2.0 * std::atan(aZer[i]);
-    if (aZer[i] <= -theEps)
-    {
-      aTeta = THE_2PI - std::abs(aTeta);
-    }
-    double aMappedTeta = 0.0;
-    if (Utils::MapPeriodicTrigRoot(aTeta, aMyBorneInf, anUpper, anAngleTol, aMappedTeta))
-    {
-      aTeta = aMappedTeta;
-      // Newton refinement with Halley's method fallback for double roots
-      auto aRefineRoot = [&](double theX) -> double {
-        for (uint32_t anIter = 0; anIter < Utils::THE_TRIG_REFINEMENT_MAX_ITERATIONS; ++anIter)
-        {
-          double aCos  = std::cos(theX);
-          double aSin  = std::sin(theX);
-          double aCos2 = aCos * aCos;
-          double aSin2 = aSin * aSin;
-          double aCS   = aCos * aSin;
-
-          double aF  = theA * aCos2 + 2.0 * theB * aCS + theC * aCos + theD * aSin + theE;
-          double aDF = -2.0 * theA * aCS + 2.0 * theB * (aCos2 - aSin2) - theC * aSin + theD * aCos;
-
-          // Check if already converged
-          if (std::abs(aF) < 1.0e-15)
-          {
-            break;
-          }
-
-          double aDelta;
-          if (std::abs(aDF) < 1.0e-10 * (std::abs(aF) + 1.0))
-          {
-            // Near double root: use Halley's method for better convergence
-            // F'' = -2*a*(cos^2-sin^2) - 4*b*cos*sin - c*cos - d*sin
-            double aD2F =
-              -2.0 * theA * (aCos2 - aSin2) - 4.0 * theB * aCS - theC * aCos - theD * aSin;
-            double aDenom = 2.0 * aDF * aDF - aF * aD2F;
-            if (std::abs(aDenom) < 1.0e-30)
-            {
-              // Can't improve further
-              break;
-            }
-            aDelta = 2.0 * aF * aDF / aDenom;
-          }
-          else
-          {
-            // Standard Newton step
-            aDelta = aF / aDF;
-          }
-
-          // Limit step size to avoid overshooting
-          if (std::abs(aDelta) > Utils::THE_TRIG_REFINEMENT_MAX_STEP)
-          {
-            aDelta = (aDelta > 0) ? Utils::THE_TRIG_REFINEMENT_MAX_STEP
-                                  : -Utils::THE_TRIG_REFINEMENT_MAX_STEP;
-          }
-
-          theX -= aDelta;
-
-          if (std::abs(aDelta) < Utils::THE_TRIG_REFINEMENT_STEP_TOLERANCE)
-          {
-            break;
-          }
-        }
-        return theX;
-      };
-
-      double aTetaRefined = aRefineRoot(aTeta);
-
-      // Check if Newton didn't diverge too far
-      double aDeltaNewton = std::abs(aTetaRefined - aTeta);
-      double aSupmInfs100 = aDelta * 0.01;
-      if (aDeltaNewton <= aSupmInfs100)
-      {
-        aTeta = aTetaRefined;
-      }
-
-      Utils::AddPeriodicTrigRoot(aResult, aTeta, aMyBorneInf, anUpper, anAngleTol);
-    }
-  }
-
-  // Special case: check if PI is a root (when A - C + E = 0)
-  if (aResult.NbRoots < 4 && std::abs(theA - theC + theE) <= theEps)
-  {
-    Utils::AddPeriodicTrigRoot(aResult, THE_PI, aMyBorneInf, anUpper, anAngleTol);
-  }
-
-  return aResult;
-}
-
-//! Solve linear trigonometric equation: d*sin(x) + e = 0.
-//!
-//! @param theD coefficient of sin(x)
-//! @param theE constant term
-//! @param theInfBound lower bound for roots
-//! @param theSupBound upper bound for roots
-//! @return TrigResult containing roots
-inline TrigResult TrigonometricLinear(double theD,
-                                      double theE,
-                                      double theInfBound = 0.0,
-                                      double theSupBound = THE_2PI)
-{
-  return Trigonometric(0.0, 0.0, 0.0, theD, theE, theInfBound, theSupBound);
-}
-
-//! Solve trigonometric equation: c*cos(x) + d*sin(x) + e = 0.
-//!
-//! @param theC coefficient of cos(x)
-//! @param theD coefficient of sin(x)
-//! @param theE constant term
-//! @param theInfBound lower bound for roots
-//! @param theSupBound upper bound for roots
-//! @return TrigResult containing roots
-inline TrigResult TrigonometricCDE(double theC,
-                                   double theD,
-                                   double theE,
-                                   double theInfBound = 0.0,
-                                   double theSupBound = THE_2PI)
-{
-  return Trigonometric(0.0, 0.0, theC, theD, theE, theInfBound, theSupBound);
-}
+//! @param theEps coefficients up to theEps * largest one are taken as zero; it is also an angle
+//!   within which roots are merged or moved onto a bound
+//! @param theZeroTolerance equation is an identity if no coefficient is above this absolute value;
+//!   pass THE_TRIG_RESIDUE_TOLERANCE if coefficients can be residues of cancelled terms
+//! @return roots in interval, status is OK also without roots; InfiniteSolutions if every angle is
+//!   a root
+Standard_EXPORT TrigResult Trigonometric(double theA,
+                                         double theB,
+                                         double theC,
+                                         double theD,
+                                         double theE,
+                                         double theInfBound      = 0.0,
+                                         double theSupBound      = MathUtils::THE_2PI,
+                                         double theEps           = THE_TRIG_COEFFICIENT_TOLERANCE,
+                                         double theZeroTolerance = 0.0);
 
 } // namespace MathRoot
 

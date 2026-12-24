@@ -24,16 +24,8 @@ TEST(TopOpeBRepDS_DataStructureTest, MissingMutableEntriesAreNotWritable)
 
   EXPECT_THROW(aDataStructure.ChangeSurfaceInterferences(1), Standard_NoSuchObject);
   EXPECT_THROW(aDataStructure.ChangeCurveInterferences(1), Standard_NoSuchObject);
-  EXPECT_THROW(aDataStructure.ChangePointInterferences(1), Standard_NoSuchObject);
   EXPECT_THROW(aDataStructure.ChangeShapeInterferences(TopoDS_Shape()), Standard_NoSuchObject);
   EXPECT_THROW(aDataStructure.ChangeSurface(1), Standard_NoSuchObject);
   EXPECT_THROW(aDataStructure.ChangeCurve(1), Standard_NoSuchObject);
   EXPECT_THROW(aDataStructure.ChangePoint(1), Standard_ProgramError);
-}
-
-TEST(TopOpeBRepDS_DataStructureTest, MissingShapeStateMapIsReportedExplicitly)
-{
-  TopOpeBRepDS_DataStructure aDataStructure;
-
-  EXPECT_EQ(aDataStructure.ChangeMapOfShapeWithState(TopoDS_Shape()), nullptr);
 }

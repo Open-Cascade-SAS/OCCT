@@ -1,0 +1,131 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _GccTest_Argument_HeaderFile
+#define _GccTest_Argument_HeaderFile
+
+#include <GccEnt_Position.hxx>
+#include <GeomAbs_CurveType.hxx>
+#include <gp_Ax2d.hxx>
+#include <gp_Circ2d.hxx>
+#include <gp_Dir2d.hxx>
+#include <gp_Lin2d.hxx>
+#include <gp_Pnt2d.hxx>
+#include <NCollection_DynamicArray.hxx>
+
+#include <algorithm>
+#include <cmath>
+
+//! Arguments and solutions of tangent circle constructions in tests.
+namespace GccTest
+{
+//! Distance below which points are equal.
+constexpr double THE_TOLERANCE = 1.e-6;
+
+//! An argument of construction: a circle, a line or a point.
+struct Argument
+{
+  GeomAbs_CurveType Type = GeomAbs_OtherCurve; //!< Circle, line, or other for a point.
+  gp_Circ2d         Circle;                    //!< Set if Type is GeomAbs_Circle.
+  gp_Lin2d          Line;                      //!< Set if Type is GeomAbs_Line.
+  gp_Pnt2d          Point;                     //!< Set if Type is GeomAbs_OtherCurve.
+  bool              IsGeneral = false;         //!< Passed to solver as a curve.
+};
+
+//! A solution: its centre and positions with respect to arguments.
+struct Found
+{
+  gp_Pnt2d        Center;
+  GccEnt_Position Position1;
+  GccEnt_Position Position2;
+};
+
+//! Returns a circle whose X axis is parallel to X axis of plane.
+inline gp_Circ2d MakeCircle(const gp_Pnt2d& theCenter, const double theRadius)
+{
+  return gp_Circ2d(gp_Ax2d(theCenter, gp_Dir2d(1.0, 0.0)), theRadius);
+}
+
+inline gp_Circ2d MakeCircle(const double theX, const double theY, const double theRadius)
+{
+  return MakeCircle(gp_Pnt2d(theX, theY), theRadius);
+}
+
+//! Returns distance by which circles miss tangency, zero if they are tangent.
+inline double TangencyGap(const gp_Circ2d& theFirst, const gp_Circ2d& theSecond)
+{
+  const double aDistance = theFirst.Location().Distance(theSecond.Location());
+  return std::min(std::abs(aDistance - theFirst.Radius() - theSecond.Radius()),
+                  std::abs(aDistance - std::abs(theFirst.Radius() - theSecond.Radius())));
+}
+
+inline Argument Circle(const double theX, const double theY, const double theRadius)
+{
+  Argument anArgument;
+  anArgument.Type   = GeomAbs_Circle;
+  anArgument.Circle = MakeCircle(theX, theY, theRadius);
+  return anArgument;
+}
+
+inline Argument Line(const double theX, const double theY, const double theDx, const double theDy)
+{
+  Argument anArgument;
+  anArgument.Type = GeomAbs_Line;
+  anArgument.Line = gp_Lin2d(gp_Pnt2d(theX, theY), gp_Dir2d(theDx, theDy));
+  return anArgument;
+}
+
+inline Argument Point(const double theX, const double theY)
+{
+  Argument anArgument;
+  anArgument.Point = gp_Pnt2d(theX, theY);
+  return anArgument;
+}
+
+//! Returns positions which theRequested admits for this argument.
+inline NCollection_DynamicArray<GccEnt_Position> Expand(const Argument&       theArgument,
+                                                        const GccEnt_Position theRequested)
+{
+  NCollection_DynamicArray<GccEnt_Position> aPositions;
+  if (theArgument.Type == GeomAbs_OtherCurve)
+  {
+    aPositions.Append(GccEnt_noqualifier);
+    return aPositions;
+  }
+  for (const GccEnt_Position aPosition : {GccEnt_enclosing, GccEnt_enclosed, GccEnt_outside})
+  {
+    if ((theRequested == GccEnt_unqualified || theRequested == aPosition)
+        && (aPosition != GccEnt_enclosing || theArgument.Type == GeomAbs_Circle))
+    {
+      aPositions.Append(aPosition);
+    }
+  }
+  return aPositions;
+}
+
+//! Appends solution unless one with same centre is known.
+inline void AddUnique(NCollection_DynamicArray<Found>& theFound, const Found& theSolution)
+{
+  for (const Found& aFound : theFound)
+  {
+    if (aFound.Center.Distance(theSolution.Center) <= THE_TOLERANCE)
+    {
+      return;
+    }
+  }
+  theFound.Append(theSolution);
+}
+
+} // namespace GccTest
+
+#endif // _GccTest_Argument_HeaderFile

@@ -17,9 +17,9 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <BlendFunc_ConstThroatInv.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
-class math_Matrix;
+class MathUtils_Matrix;
 
 //! Class for a function used to compute a ConstThroatWithPenetration chamfer
 //! on a surface's boundary
@@ -32,19 +32,16 @@ public:
                                                           const occ::handle<Adaptor3d_Surface>& S2,
                                                           const occ::handle<Adaptor3d_Curve>&   C);
 
-  Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
+  Standard_EXPORT bool IsSolution(const MathUtils_Vector& Sol, const double Tol) override;
 
-  //! computes the values <F> of the Functions for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+protected:
+  //! Fills values from current points on surfaces.
+  Standard_EXPORT void fillValues(MathUtils_Vector& F) const override;
 
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  //! Fills derivatives from current points on surfaces and their tangents.
+  Standard_EXPORT void fillDerivatives(const gp_Vec2d&   theTangent2d,
+                                       const gp_Vec&     theDNPlan,
+                                       MathUtils_Matrix& D) const override;
 };
 
 #endif // _BlendFunc_ConstThroatWithPenetrationInv_HeaderFile

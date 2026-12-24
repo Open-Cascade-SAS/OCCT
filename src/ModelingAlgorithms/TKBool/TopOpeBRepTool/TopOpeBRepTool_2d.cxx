@@ -23,21 +23,14 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <gp_Vec2d.hxx>
 #include <TopOpeBRepTool_2d.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom_Curve.hxx>
 #include <ProjLib_ProjectedCurve.hxx>
-#include <Geom_Surface.hxx>
 #include <TopOpeBRepTool_CurveTool.hxx>
 #include <TopOpeBRepTool_GEOMETRY.hxx>
 #include <TopOpeBRepTool_PROJECT.hxx>
 #include <TopOpeBRepTool_TOPOLOGY.hxx>
-#include <TopOpeBRepTool_TOOL.hxx>
-
-#ifdef OCCT_DEBUG
-void debc2dnull(void) {}
-#endif
 
 Standard_EXPORT occ::handle<Geom2d_Curve> MakePCurve(const ProjLib_ProjectedCurve& PC);
 
@@ -191,119 +184,3 @@ Standard_EXPORT occ::handle<Geom2d_Curve> FC2D_EditableCurveOnSurface(const Topo
 }
 
 // ------------------------------------------------------------------------------------
-static void FC2D_translate(const occ::handle<Geom2d_Curve>& C2D,
-                           //                           const TopoDS_Edge& E,
-                           const TopoDS_Edge&,
-                           const TopoDS_Face& F,
-                           const TopoDS_Edge& EF)
-{
-  TopLoc_Location                  sloc;
-  const occ::handle<Geom_Surface>& S1      = BRep_Tool::Surface(F, sloc);
-  bool                             isperio = S1->IsUPeriodic() || S1->IsVPeriodic();
-  gp_Dir2d                         d2d;
-  gp_Pnt2d                         O2d;
-  bool                             isuiso, isviso;
-  bool uviso  = TopOpeBRepTool_TOOL::UVISO(C2D, isuiso, isviso, d2d, O2d);
-  bool EFnull = EF.IsNull();
-
-  if (isperio && uviso && !EFnull)
-  {
-    // C2D prend comme origine dans F l'origine de la pcurve de EF dans F
-    TopoDS_Face FFOR = F;
-    FFOR.Orientation(TopAbs_FORWARD);
-    gp_Pnt2d p1, p2;
-    BRep_Tool::UVPoints(EF, FFOR, p1, p2);
-    double pEF    = isuiso ? p1.X() : p1.Y();
-    double pC2D   = isuiso ? O2d.X() : O2d.Y();
-    double factor = pEF - pC2D;
-    bool   b      = (std::abs(factor) > 1.e-6);
-    if (b)
-    {
-      gp_Vec2d transl(1., 0.);
-      if (isviso)
-      {
-        transl = gp_Vec2d(0., 1.);
-      }
-      transl.Multiply(factor);
-      C2D->Translate(transl);
-    }
-  }
-}
-
-// ------------------------------------------------------------------------------------
-static occ::handle<Geom2d_Curve> FC2D_make2d(const TopoDS_Edge& E,
-                                             const TopoDS_Face& F,
-                                             const TopoDS_Edge& EF,
-                                             double&            f2d,
-                                             double&            l2d,
-                                             double&            tol,
-                                             const bool         trim3d = false);
-
-static occ::handle<Geom2d_Curve> FC2D_make2d(const TopoDS_Edge& E,
-                                             const TopoDS_Face& F,
-                                             const TopoDS_Edge& EF,
-                                             double&            f2d,
-                                             double&            l2d,
-                                             double&            tol,
-                                             const bool         trim3d)
-{
-  occ::handle<Geom2d_Curve> C2D = BRep_Tool::CurveOnSurface(E, F, f2d, l2d);
-  if (!C2D.IsNull())
-  {
-    return C2D;
-  }
-
-  // pas de 2D
-  double                  f3d, l3d;
-  TopLoc_Location         eloc;
-  occ::handle<Geom_Curve> C1     = BRep_Tool::Curve(E, eloc, f3d, l3d);
-  bool                    hasC3D = (!C1.IsNull());
-
-  if (hasC3D)
-  {
-    bool                    elocid = eloc.IsIdentity();
-    occ::handle<Geom_Curve> C2;
-    if (elocid)
-    {
-      C2 = C1;
-    }
-    else
-    {
-      C2 = occ::down_cast<Geom_Curve>(C1->Transformed(eloc.Transformation()));
-    }
-    double f = 0., l = 0.;
-    if (trim3d)
-    {
-      f = f3d;
-      l = l3d;
-    }
-    C2D = TopOpeBRepTool_CurveTool::MakePCurveOnFace(F, C2, tol, f, l);
-    f2d = f3d;
-    l2d = l3d;
-    FC2D_translate(C2D, E, F, EF);
-    return C2D;
-  }
-
-  return C2D;
-} // make2d2
-
-// ------------------------------------------------------------------------------------
-Standard_EXPORT occ::handle<Geom2d_Curve> FC2D_CurveOnSurface(const TopoDS_Edge& E,
-                                                              const TopoDS_Face& F,
-                                                              const TopoDS_Edge& EF,
-                                                              double&            f2d,
-                                                              double&            l2d,
-                                                              double&            tol,
-                                                              const bool         trim3d)
-{
-  occ::handle<Geom2d_Curve> C2D;
-
-  bool hasold = FC2D_HasOldCurveOnSurface(E, F, C2D, f2d, l2d, tol);
-  if (hasold)
-  {
-    return C2D;
-  }
-
-  C2D = FC2D_make2d(E, F, EF, f2d, l2d, tol, trim3d);
-  return C2D;
-}

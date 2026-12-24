@@ -16,7 +16,6 @@ set(OCCT_AdvApp2Var_FILES
   AdvApp2Var_Data.cxx
   AdvApp2Var_Data.pxx
   AdvApp2Var_Data_Mlgdrtl.pxx
-  AdvApp2Var_Data_Mmcmcnp.pxx
   AdvApp2Var_Data_Mmjcobi.pxx
   AdvApp2Var_Data_Mmapgs0.pxx
   AdvApp2Var_Data_Mmapgs1.pxx

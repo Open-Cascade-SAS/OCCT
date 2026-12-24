@@ -28,19 +28,14 @@
 #include <HLRBRep_SurfaceTool.hxx>
 #include <gp_Lin.hxx>
 #include <HLRBRep_LineTool.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <gp_Pnt.hxx>
 #include <HLRBRep_Surface.hxx>
 
 // Use typedef instead of #define for correct const semantics with pointers
 typedef HLRBRep_Surface* ThePSurface;
-#define ThePSurface_hxx <HLRBRep_Surface.hxx>
 #define ThePSurfaceTool HLRBRep_SurfaceTool
-#define ThePSurfaceTool_hxx <HLRBRep_SurfaceTool.hxx>
 #define TheCurve gp_Lin
-#define TheCurve_hxx <gp_Lin.hxx>
 #define TheCurveTool HLRBRep_LineTool
-#define TheCurveTool_hxx <HLRBRep_LineTool.hxx>
 #define IntImp_ZerCSParFunc HLRBRep_TheCSFunctionOfInterCSurf
-#define IntImp_ZerCSParFunc_hxx <HLRBRep_TheCSFunctionOfInterCSurf.hxx>
 #include <IntImp_ZerCSParFunc.gxx>

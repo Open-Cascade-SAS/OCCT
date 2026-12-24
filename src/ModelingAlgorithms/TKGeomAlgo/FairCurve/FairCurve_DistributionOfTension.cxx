@@ -31,8 +31,8 @@
 #include <FairCurve_DistributionOfTension.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_XY.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
 FairCurve_DistributionOfTension::FairCurve_DistributionOfTension(
   const int                                         BSplOrder,
@@ -57,7 +57,8 @@ FairCurve_DistributionOfTension::FairCurve_DistributionOfTension(
   }
 }
 
-bool FairCurve_DistributionOfTension::Value(const math_Vector& TParam, math_Vector& FTension)
+bool FairCurve_DistributionOfTension::Value(const MathUtils_Vector& TParam,
+                                            MathUtils_Vector&       FTension)
 {
   bool  Ok = true;
   int   ier, ii, jj, kk;
@@ -66,19 +67,19 @@ bool FairCurve_DistributionOfTension::Value(const math_Vector& TParam, math_Vect
 
   // (0.0) initialisations generales
   FTension.Init(0.0);
-  math_Matrix Base(1,
-                   3,
-                   1,
-                   MyBSplOrder); // On shouhaite utiliser la derive premieres
-                                 // Dans EvalBsplineBasis C' <=> DerivOrder = 2
-                                 // et il faut ajouter 1 rang dans la matrice Base => 3 rang
+  MathUtils_Matrix Base(1,
+                        3,
+                        1,
+                        MyBSplOrder); // On shouhaite utiliser la derive premieres
+                                      // Dans EvalBsplineBasis C' <=> DerivOrder = 2
+                                      // et il faut ajouter 1 rang dans la matrice Base => 3 rang
 
   ier = BSplCLib::EvalBsplineBasis(1,
                                    MyBSplOrder,
                                    MyFlatKnots->Array1(),
                                    TParam(TParam.Lower()),
                                    FirstNonZero,
-                                   Base);
+                                   Base.ChangeArray2());
   if (ier != 0)
   {
     return false;
@@ -115,8 +116,8 @@ bool FairCurve_DistributionOfTension::Value(const math_Vector& TParam, math_Vect
   if (MyDerivativeOrder >= 1)
   {
     // (2) Evaluation du gradient de la tension locale ----------------------
-    math_Vector GradDifference(1, 2 * MyBSplOrder + MyNbValAux);
-    double      Xaux, Yaux, Facteur;
+    MathUtils_Vector GradDifference(1, 2 * MyBSplOrder + MyNbValAux);
+    double           Xaux, Yaux, Facteur;
 
     Xaux    = CPrim.X() / NormeCPrim;
     Yaux    = CPrim.Y() / NormeCPrim;

@@ -23,7 +23,6 @@
 
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_FunctionWithDerivative.hxx>
 #include <Standard_Boolean.hxx>
 #include <Standard_Real.hxx>
 class Geom2d_Curve;
@@ -44,7 +43,7 @@ class Geom2dAdaptor_Curve;
 //!   // Use the residual within the selected search interval.
 //! }
 //! @endcode
-class Bisector_FunctionH : public math_FunctionWithDerivative
+class Bisector_FunctionH
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -81,20 +80,20 @@ public:
   //! @param[in] X parameter on C2 within the selected search interval
   //! @param[out] F signed projection of the chord onto the tangent-bisector normal
   //! @return false if a source or reference tangent is unresolved
-  Standard_EXPORT bool Value(const double X, double& F) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
   //! Evaluates the residual derivative with respect to the parameter on C2.
   //! @param[in] X parameter on C2 within the selected search interval
   //! @param[out] D derivative of the residual
   //! @return false if a source or reference tangent is unresolved
-  Standard_EXPORT bool Derivative(const double X, double& D) override;
+  Standard_EXPORT bool Derivative(const double X, double& D);
 
   //! Evaluates the residual and its derivative with respect to the parameter on C2.
   //! @param[in] X parameter on C2 within the selected search interval
   //! @param[out] F residual in length units
   //! @param[out] D derivative of the residual
   //! @return false if a source or reference tangent is unresolved
-  Standard_EXPORT bool Values(const double X, double& F, double& D) override;
+  Standard_EXPORT bool Values(const double X, double& F, double& D);
 
 private:
   occ::handle<Geom2d_Curve>  curve2;      //!< Shared source curve.

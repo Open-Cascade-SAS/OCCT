@@ -1087,9 +1087,7 @@ void IntPatch_Intersection::Perform(const occ::handle<Adaptor3d_Surface>&   theS
                                     const occ::handle<Adaptor3d_TopolTool>& theD2,
                                     const double                            TolArc,
                                     const double                            TolTang,
-                                    const bool                              isGeomInt,
-                                    const bool                              theIsReqToKeepRLine,
-                                    const bool                              theIsReqToPostWLProc)
+                                    const bool                              isGeomInt)
 {
   myTolArc  = TolArc;
   myTolTang = TolTang;
@@ -1324,16 +1322,7 @@ void IntPatch_Intersection::Perform(const occ::handle<Adaptor3d_Surface>&   theS
     ListOfPnts.Clear();
     if (isGeomInt)
     {
-      GeomGeomPerfom(theS1,
-                     theD1,
-                     theS2,
-                     theD2,
-                     TolArc,
-                     TolTang,
-                     ListOfPnts,
-                     typs1,
-                     typs2,
-                     theIsReqToKeepRLine);
+      GeomGeomPerfom(theS1, theD1, theS2, theD2, TolArc, TolTang, ListOfPnts, typs1, typs2);
     }
     else
     {
@@ -1354,11 +1343,6 @@ void IntPatch_Intersection::Perform(const occ::handle<Adaptor3d_Surface>&   theS
     ListOfPnts.Clear();
 
     ParamParamPerfom(theS1, theD1, theS2, theD2, TolArc, TolTang, ListOfPnts, typs1, typs2);
-  }
-
-  if (!theIsReqToPostWLProc)
-  {
-    return;
   }
 
   for (int i = NCollection_Sequence<opencascade::handle<IntPatch_Line>>::Lower(); i <= slin.Upper();
@@ -1398,9 +1382,7 @@ void IntPatch_Intersection::Perform(const occ::handle<Adaptor3d_Surface>&   theS
                                     const double                            TolArc,
                                     const double                            TolTang,
                                     NCollection_List<IntSurf_PntOn2S>&      ListOfPnts,
-                                    const bool                              isGeomInt,
-                                    const bool                              theIsReqToKeepRLine,
-                                    const bool                              theIsReqToPostWLProc)
+                                    const bool                              isGeomInt)
 {
   myTolArc  = TolArc;
   myTolTang = TolTang;
@@ -1627,21 +1609,7 @@ void IntPatch_Intersection::Perform(const occ::handle<Adaptor3d_Surface>&   theS
   }
   else if (ts1 == 1)
   {
-    GeomGeomPerfom(theS1,
-                   theD1,
-                   theS2,
-                   theD2,
-                   TolArc,
-                   TolTang,
-                   ListOfPnts,
-                   typs1,
-                   typs2,
-                   theIsReqToKeepRLine);
-  }
-
-  if (!theIsReqToPostWLProc)
-  {
-    return;
+    GeomGeomPerfom(theS1, theD1, theS2, theD2, TolArc, TolTang, ListOfPnts, typs1, typs2);
   }
 
   for (int i = NCollection_Sequence<opencascade::handle<IntPatch_Line>>::Lower(); i <= slin.Upper();
@@ -1801,11 +1769,9 @@ void IntPatch_Intersection::GeomGeomPerfom(const occ::handle<Adaptor3d_Surface>&
                                            const double                            TolTang,
                                            NCollection_List<IntSurf_PntOn2S>&      ListOfPnts,
                                            const GeomAbs_SurfaceType               theTyps1,
-                                           const GeomAbs_SurfaceType               theTyps2,
-                                           const bool theIsReqToKeepRLine)
+                                           const GeomAbs_SurfaceType               theTyps2)
 {
-  IntPatch_ImpImpIntersection
-    interii(theS1, theD1, theS2, theD2, myTolArc, myTolTang, theIsReqToKeepRLine);
+  IntPatch_ImpImpIntersection interii(theS1, theD1, theS2, theD2, myTolArc, myTolTang);
 
   if (!interii.IsDone())
   {
@@ -1848,7 +1814,7 @@ void IntPatch_Intersection::GeomGeomPerfom(const occ::handle<Adaptor3d_Surface>&
         occ::down_cast<IntPatch_WLine>(line)->EnablePurging(false);
       }
 
-      if ((line->ArcType() != IntPatch_Restriction) || theIsReqToKeepRLine)
+      if (line->ArcType() != IntPatch_Restriction)
       {
         slin.Append(line);
       }

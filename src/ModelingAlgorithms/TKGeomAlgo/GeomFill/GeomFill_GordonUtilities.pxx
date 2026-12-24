@@ -125,13 +125,13 @@ NCollection_Array1<T> toOneBasedArrayView(NCollection_LinearVector<T>& theValues
 }
 
 //! Wraps a parameter table into a math matrix without copying its storage.
-math_Matrix toMatrix(NCollection_Array2<double>& theParams)
+MathUtils_Matrix toMatrix(NCollection_Array2<double>& theParams)
 {
-  return math_Matrix(&theParams.ChangeFirst(),
-                     1,
-                     static_cast<int>(theParams.ColLength()),
-                     1,
-                     static_cast<int>(theParams.RowLength()));
+  return MathUtils_Matrix(NCollection_Array2<double>(theParams.ChangeFirst(),
+                                                     1,
+                                                     theParams.ColLength(),
+                                                     1,
+                                                     theParams.RowLength()));
 }
 
 //! Expands a periodic B-spline period into explicit non-periodic storage.
@@ -192,19 +192,19 @@ struct OrderedCurve
 };
 
 //! Returns average values of matrix columns.
-math_Vector columnMeans(const math_Matrix& theParams)
+MathUtils_Vector columnMeans(const MathUtils_Matrix& theParams)
 {
-  const math_Vector aOnes(theParams.LowerRow(), theParams.UpperRow(), 1.0);
-  math_Vector       aSums = theParams.Transposed() * aOnes;
+  const MathUtils_Vector aOnes(theParams.LowerRow(), theParams.UpperRow(), 1.0);
+  MathUtils_Vector       aSums = theParams.Transposed() * aOnes;
   aSums /= static_cast<double>(theParams.RowNumber());
   return aSums;
 }
 
 //! Returns average values of matrix rows.
-math_Vector rowMeans(const math_Matrix& theParams)
+MathUtils_Vector rowMeans(const MathUtils_Matrix& theParams)
 {
-  const math_Vector aOnes(theParams.LowerCol(), theParams.UpperCol(), 1.0);
-  math_Vector       aSums = theParams * aOnes;
+  const MathUtils_Vector aOnes(theParams.LowerCol(), theParams.UpperCol(), 1.0);
+  MathUtils_Vector       aSums = theParams * aOnes;
   aSums /= static_cast<double>(theParams.ColNumber());
   return aSums;
 }
@@ -616,7 +616,7 @@ bool normalizeContactTable(const NCollection_Array1<occ::handle<Geom_BSplineCurv
 }
 
 //! Orders curves by their mean position in the opposite parameter family.
-NCollection_LinearVector<OrderedCurve> orderedCurves(const math_Vector& theRanks)
+NCollection_LinearVector<OrderedCurve> orderedCurves(const MathUtils_Vector& theRanks)
 {
   NCollection_LinearVector<OrderedCurve> anOrder;
   for (int aRankIdx = theRanks.Lower(); aRankIdx <= theRanks.Upper(); ++aRankIdx)
@@ -657,7 +657,8 @@ NCollection_LinearVector<OrderedCurve> orderedCurves(const math_Vector& theRanks
 }
 
 //! Checks that every row and column advances in its own curve parameter direction.
-bool isMonotoneLayout(const math_Matrix& theProfileParams, const math_Matrix& theGuideParams)
+bool isMonotoneLayout(const MathUtils_Matrix& theProfileParams,
+                      const MathUtils_Matrix& theGuideParams)
 {
   const double aTol = parameterResolution(0.0, 1.0);
 
@@ -943,8 +944,8 @@ bool reorderNetwork(NCollection_Array1<occ::handle<Geom_BSplineCurve>>& theProfi
     return false;
   }
 
-  math_Matrix aProfileParamMatrix = toMatrix(theProfileParams);
-  math_Matrix aGuideParamMatrix   = toMatrix(theGuideParams);
+  MathUtils_Matrix aProfileParamMatrix = toMatrix(theProfileParams);
+  MathUtils_Matrix aGuideParamMatrix   = toMatrix(theGuideParams);
 
   const NCollection_LinearVector<OrderedCurve> aProfileOrder =
     orderedCurves(rowMeans(aGuideParamMatrix));
@@ -963,8 +964,8 @@ bool reorderNetwork(NCollection_Array1<occ::handle<Geom_BSplineCurve>>& theProfi
                                           theGuideParams.UpperRow(),
                                           theGuideParams.LowerCol(),
                                           theGuideParams.UpperCol());
-  math_Matrix                                        aProfileParamResult = toMatrix(aProfileParams);
-  math_Matrix                                        aGuideParamResult   = toMatrix(aGuideParams);
+  MathUtils_Matrix                                   aProfileParamResult = toMatrix(aProfileParams);
+  MathUtils_Matrix                                   aGuideParamResult   = toMatrix(aGuideParams);
 
   NCollection_LinearVector<bool> aProfileForward;
   for (size_t aProfileIdx = 0; aProfileIdx < aProfileOrder.Size(); ++aProfileIdx)
@@ -1071,7 +1072,9 @@ class ScalarLaw : public BSplCLib_EvaluatorFunction
 {
 public:
   //! Stores a strictly increasing piecewise-linear parameter map.
-  bool Init(const math_Vector& theSource, const math_Vector& theTarget, const int theNbValues)
+  bool Init(const MathUtils_Vector& theSource,
+            const MathUtils_Vector& theTarget,
+            const int               theNbValues)
   {
     if (theNbValues < 2)
     {
@@ -1162,8 +1165,8 @@ private:
 
 //! Reparametrizes a polynomial B-spline exactly using a piecewise-linear parameter law.
 bool reparametrizeExactly(const occ::handle<Geom_BSplineCurve>& theCurve,
-                          const math_Vector&                    theSourceParams,
-                          const math_Vector&                    theTargetParams,
+                          const MathUtils_Vector&               theSourceParams,
+                          const MathUtils_Vector&               theTargetParams,
                           const int                             theNbConstraints,
                           const ScalarLaw&                      theLaw,
                           occ::handle<Geom_BSplineCurve>&       theResult)
@@ -1294,13 +1297,13 @@ bool reparametrizeExactly(const occ::handle<Geom_BSplineCurve>& theCurve,
 }
 
 //! Appends a monotone source/target pair.
-void pushConstraint(math_Vector& theSource,
-                    math_Vector& theTarget,
-                    int&         theNbConstraints,
-                    const double theSourceParam,
-                    const double theTargetParam,
-                    const double theSourceTol,
-                    const double theTargetTol)
+void pushConstraint(MathUtils_Vector& theSource,
+                    MathUtils_Vector& theTarget,
+                    int&              theNbConstraints,
+                    const double      theSourceParam,
+                    const double      theTargetParam,
+                    const double      theSourceTol,
+                    const double      theTargetTol)
 {
   if (theNbConstraints > 0
       && (std::abs(theSourceParam - theSource(theNbConstraints)) <= theSourceTol
@@ -1315,8 +1318,8 @@ void pushConstraint(math_Vector& theSource,
 }
 
 //! Builds target-space samples from constraints and deterministic interval subdivision.
-NCollection_LinearVector<double> samplingParameters(const math_Vector& theTargets,
-                                                    const size_t       theNbSourcePoles)
+NCollection_LinearVector<double> samplingParameters(const MathUtils_Vector& theTargets,
+                                                    const size_t            theNbSourcePoles)
 {
   NCollection_LinearVector<double> aSamples;
   appendUnitParameter(aSamples, 0.0);
@@ -1338,16 +1341,16 @@ NCollection_LinearVector<double> samplingParameters(const math_Vector& theTarget
 
 //! Rebuilds one curve through target-parameter samples.
 bool rebuildCurve(occ::handle<Geom_BSplineCurve>& theCurve,
-                  const math_Vector&              theSourceParams,
-                  const math_Vector&              theTargetParams,
+                  const MathUtils_Vector&         theSourceParams,
+                  const MathUtils_Vector&         theTargetParams,
                   const bool                      theAllowApproximateRational,
                   bool&                           theDidApproximate,
                   double&                         theMaxDeviation)
 {
-  math_Vector  aSource(1, theSourceParams.Length() + 2);
-  math_Vector  aTarget(1, theTargetParams.Length() + 2);
-  int          aNbConstraints = 0;
-  const double aSourceTol =
+  MathUtils_Vector aSource(1, theSourceParams.Length() + 2);
+  MathUtils_Vector aTarget(1, theTargetParams.Length() + 2);
+  int              aNbConstraints = 0;
+  const double     aSourceTol =
     parameterResolution(theCurve->FirstParameter(), theCurve->LastParameter());
   const double aTargetTol = parameterResolution(0.0, 1.0);
 
@@ -1391,8 +1394,8 @@ bool rebuildCurve(occ::handle<Geom_BSplineCurve>& theCurve,
   }
 
   occ::handle<Geom_BSplineCurve> anExactCurve;
-  math_Vector                    aExactSource(1, aNbConstraints);
-  math_Vector                    aExactTarget(1, aNbConstraints);
+  MathUtils_Vector               aExactSource(1, aNbConstraints);
+  MathUtils_Vector               aExactTarget(1, aNbConstraints);
   for (int aConstraintIdx = 1; aConstraintIdx <= aNbConstraints; ++aConstraintIdx)
   {
     aExactSource(aConstraintIdx) = aSource(aConstraintIdx);
@@ -1477,13 +1480,13 @@ bool equalizeParameters(NCollection_Array1<occ::handle<Geom_BSplineCurve>>& theP
                         bool&      theDidApproximate,
                         double&    theMaxDeviation)
 {
-  math_Matrix aProfileParams = toMatrix(theProfileParams);
-  math_Matrix aGuideParams   = toMatrix(theGuideParams);
+  MathUtils_Matrix aProfileParams = toMatrix(theProfileParams);
+  MathUtils_Matrix aGuideParams   = toMatrix(theGuideParams);
 
-  math_Vector aProfileTargets = columnMeans(aProfileParams);
-  math_Vector aGuideTargets   = rowMeans(aGuideParams);
+  MathUtils_Vector aProfileTargets = columnMeans(aProfileParams);
+  MathUtils_Vector aGuideTargets   = rowMeans(aGuideParams);
 
-  math_Vector anOldProfileParams(1, static_cast<int>(theGuides.Size()));
+  MathUtils_Vector anOldProfileParams(1, static_cast<int>(theGuides.Size()));
   for (size_t aProfileIdx = 0; aProfileIdx < theProfiles.Size(); ++aProfileIdx)
   {
     const int aProfileRow     = static_cast<int>(aProfileIdx) + 1;
@@ -1514,7 +1517,7 @@ bool equalizeParameters(NCollection_Array1<occ::handle<Geom_BSplineCurve>>& theP
     }
   }
 
-  math_Vector anOldGuideParams(1, static_cast<int>(theProfiles.Size()));
+  MathUtils_Vector anOldGuideParams(1, static_cast<int>(theProfiles.Size()));
   for (size_t aGuideIdx = 0; aGuideIdx < theGuides.Size(); ++aGuideIdx)
   {
     const int aGuideCol       = static_cast<int>(aGuideIdx) + 1;

@@ -1480,16 +1480,6 @@ void Draft_Modification::Perform()
           GeomAPI_ProjectPointOnCurve Projector(vtori, Einf1.Geometry()); // patch
           pvt = Projector.NearestPoint();
 
-#ifdef OCCT_DEBUG
-          static int VertexRecomp = 1;
-          if (VertexRecomp != 0)
-          {
-            std::cout << "pori :" << vtori.X() << " " << vtori.Y() << " " << vtori.Z() << std::endl;
-            std::cout << "  Edg 1 :" << Vinf.Parameter(Edg1) << std::endl;
-            std::cout << "pvt :" << pvt.X() << " " << pvt.Y() << " " << pvt.Z() << std::endl;
-          }
-#endif
-
           double dion = pvt.SquareDistance(vtori);
           Vinf.NextEdge();
           if (Vinf.MoreEdge())
@@ -1500,14 +1490,6 @@ void Draft_Modification::Perform()
             //	    double f;
             gp_Pnt opvt;
             Einf2.Geometry()->D0(Vinf.Parameter(Edg2), opvt);
-
-#ifdef OCCT_DEBUG
-            if (VertexRecomp != 0)
-            {
-              std::cout << "  Edg 2 :" << Vinf.Parameter(Vinf.Edge()) << std::endl;
-              std::cout << "opvt " << opvt.X() << " " << opvt.Y() << " " << opvt.Z() << std::endl;
-            }
-#endif
 
             if (opvt.SquareDistance(vtori) < dion)
             {

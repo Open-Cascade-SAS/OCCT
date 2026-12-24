@@ -61,11 +61,6 @@ Standard_EXPORT void debwesmf(const int i)
   std::cout << "++ debwesmf " << i << std::endl;
 }
 
-Standard_EXPORT void debcorriso(const int i)
-{
-  std::cout << "++ debcorriso " << i << std::endl;
-}
-
 #endif
 
 Standard_EXPORT bool FUN_tool_ClosedW(const TopoDS_Wire& W);

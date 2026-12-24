@@ -29,18 +29,14 @@
 #include <Adaptor3d_Surface.hxx>
 #include <IntSurf_Quadric.hxx>
 #include <IntSurf_QuadricTool.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Dir2d.hxx>
 
 #define ThePSurface occ::handle<Adaptor3d_Surface>
-#define ThePSurface_hxx <Adaptor3d_Surface.hxx>
 #define SURF (*PSurface())
 #define TheISurface IntSurf_Quadric
-#define TheISurface_hxx <IntSurf_Quadric.hxx>
 #define TheISurfaceTool IntSurf_QuadricTool
-#define TheISurfaceTool_hxx <IntSurf_QuadricTool.hxx>
 #define IntImp_ZerImpFunc IntPatch_TheSurfFunction
-#define IntImp_ZerImpFunc_hxx <IntPatch_TheSurfFunction.hxx>
 #include <IntImp_ZerImpFunc.gxx>

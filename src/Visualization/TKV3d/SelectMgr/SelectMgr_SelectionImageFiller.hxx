@@ -15,7 +15,7 @@
 #define _SelectMgr_SelectionImageFiller_HeaderFile
 
 #include <Image_PixMap.hxx>
-#include <math_BullardGenerator.hxx>
+#include <MathUtils_BullardGenerator.hxx>
 #include <NCollection_Map.hxx>
 #include <StdSelect_TypeOfSelectionImage.hxx>
 
@@ -72,7 +72,7 @@ protected:
 protected:
   Image_PixMap*                   myImage;
   SelectMgr_ViewerSelector*       myMainSel;
-  math_BullardGenerator           myBullardGenerator;
+  MathUtils_BullardGenerator      myBullardGenerator;
   NCollection_Map<Quantity_Color> myUniqueColors;
 };
 

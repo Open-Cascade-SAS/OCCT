@@ -61,8 +61,8 @@
 #include <gp_Pln.hxx>
 #include <gp_Sphere.hxx>
 #include <MathRoot_Brent.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <algorithm>
 
@@ -129,8 +129,7 @@ static void ProcessSegments(const NCollection_Sequence<IntPatch_TheSegmentOfTheS
 static void ProcessRLine(NCollection_Sequence<occ::handle<IntPatch_Line>>&,
                          const IntSurf_Quadric&,
                          const IntSurf_Quadric&,
-                         const double,
-                         const bool theIsReqToKeepRLine);
+                         const double);
 
 //-- le calcul de dist est completement faux ds la routine ci dessous a revoir (lbr le 18 nov 97)
 bool IntersectionWithAnArc(gp_Pnt&                               PSurf,
@@ -2040,8 +2039,7 @@ void ProcessRLine(NCollection_Sequence<occ::handle<IntPatch_Line>>& slin,
                   //		   const occ::handle<Adaptor3d_Surface>& Surf2,
                   const IntSurf_Quadric& Quad1,
                   const IntSurf_Quadric& Quad2,
-                  const double           _TolArc,
-                  const bool             theIsReqToKeepRLine)
+                  const double           _TolArc)
 {
   // On cherche a placer sur les restrictions solutions les points "multiples"
   // des autres lignes d intersection
@@ -2322,20 +2320,17 @@ void ProcessRLine(NCollection_Sequence<occ::handle<IntPatch_Line>>& slin,
             } //-- if ((OnFirst && !Ptvtx.IsOnDomS1())||(!OnFirst && !Ptvtx.IsOnDomS2()))
           } //-- boucle sur les vertex
 
-          if (!theIsReqToKeepRLine)
+          occ::handle<IntPatch_GLine> aGL = occ::down_cast<IntPatch_GLine>(slinj);
+
+          if (!aGL.IsNull())
           {
-            occ::handle<IntPatch_GLine> aGL = occ::down_cast<IntPatch_GLine>(slinj);
+            HasToDeleteRLine =
+              !IsRLineGood(Quad1, Quad2, aGL, occ::down_cast<IntPatch_RLine>(slini), TolArc);
+          }
 
-            if (!aGL.IsNull())
-            {
-              HasToDeleteRLine =
-                !IsRLineGood(Quad1, Quad2, aGL, occ::down_cast<IntPatch_RLine>(slini), TolArc);
-            }
-
-            if (HasToDeleteRLine)
-            {
-              break;
-            }
+          if (HasToDeleteRLine)
+          {
+            break;
           }
         } //-- if (typ2 != IntPatch_Restriction)
       } //-- for (j=1; j<=Nblin; j++)
@@ -2515,10 +2510,9 @@ IntPatch_ImpImpIntersection::IntPatch_ImpImpIntersection(const occ::handle<Adapt
                                                          const occ::handle<Adaptor3d_Surface>&   S2,
                                                          const occ::handle<Adaptor3d_TopolTool>& D2,
                                                          const double TolArc,
-                                                         const double TolTang,
-                                                         const bool   theIsReqToKeepRLine)
+                                                         const double TolTang)
 {
-  Perform(S1, D1, S2, D2, TolArc, TolTang, theIsReqToKeepRLine);
+  Perform(S1, D1, S2, D2, TolArc, TolTang);
 }
 
 //=================================================================================================
@@ -2528,8 +2522,7 @@ void IntPatch_ImpImpIntersection::Perform(const occ::handle<Adaptor3d_Surface>& 
                                           const occ::handle<Adaptor3d_Surface>&   S2,
                                           const occ::handle<Adaptor3d_TopolTool>& D2,
                                           const double                            TolArc,
-                                          const double                            TolTang,
-                                          const bool theIsReqToKeepRLine)
+                                          const double                            TolTang)
 {
   myDone = IntStatus_Fail;
   spnt.Clear();
@@ -2933,7 +2926,7 @@ void IntPatch_ImpImpIntersection::Perform(const occ::handle<Adaptor3d_Surface>& 
       if (edg1.Length() != 0 || edg2.Length() != 0)
       {
         //      ProcessRLine(slin,S1,S2,TolArc);
-        ProcessRLine(slin, quad1, quad2, TolArc, theIsReqToKeepRLine);
+        ProcessRLine(slin, quad1, quad2, TolArc);
       }
     } // if (!nosolonS1 || !nosolonS2) {
     else
@@ -4003,13 +3996,13 @@ public:
   {
     stCoeffsValue(const gp_Cylinder&, const gp_Cylinder&);
 
-    math_Vector mVecA1;
-    math_Vector mVecA2;
-    math_Vector mVecB1;
-    math_Vector mVecB2;
-    math_Vector mVecC1;
-    math_Vector mVecC2;
-    math_Vector mVecD;
+    MathUtils_Vector mVecA1;
+    MathUtils_Vector mVecA2;
+    MathUtils_Vector mVecB1;
+    MathUtils_Vector mVecB2;
+    MathUtils_Vector mVecC1;
+    MathUtils_Vector mVecC2;
+    MathUtils_Vector mVecD;
 
     double mK21; // sinU2
     double mK11; // sinU1
@@ -4139,7 +4132,7 @@ ComputationMethods::stCoeffsValue::stCoeffsValue(const gp_Cylinder& theCyl1,
     case COE12:
       break;
     case COE23: {
-      math_Vector aVTemp(mVecA1);
+      MathUtils_Vector aVTemp(mVecA1);
       mVecA1(1) = aVTemp(2);
       mVecA1(2) = aVTemp(3);
       mVecA1(3) = aVTemp(1);
@@ -4177,9 +4170,9 @@ ComputationMethods::stCoeffsValue::stCoeffsValue(const gp_Cylinder& theCyl1,
       break;
     }
     case COE13: {
-      math_Vector aVTemp = mVecA1;
-      mVecA1(2)          = aVTemp(3);
-      mVecA1(3)          = aVTemp(2);
+      MathUtils_Vector aVTemp = mVecA1;
+      mVecA1(2)               = aVTemp(3);
+      mVecA1(3)               = aVTemp(2);
 
       aVTemp    = mVecA2;
       mVecA2(2) = aVTemp(3);
@@ -4449,16 +4442,16 @@ static inline void ExtremaLineLine(const gp_Ax1& theC1,
 //            must be computed as [V1current - DeltaV1] (analogically
 //            for V2). This function processes this case.
 //=======================================================================
-static void VBoundaryPrecise(const math_Matrix& theMatr,
-                             const double       theV1AfterDecrByDelta,
-                             const double       theV2AfterDecrByDelta,
-                             double&            theV1Set,
-                             double&            theV2Set)
+static void VBoundaryPrecise(const MathUtils_Matrix& theMatr,
+                             const double            theV1AfterDecrByDelta,
+                             const double            theV2AfterDecrByDelta,
+                             double&                 theV1Set,
+                             double&                 theV2Set)
 {
   // Now we are going to define if V1 (and V2) increases
   //(or decreases) when U1 will increase.
-  const int   aNbDim = 3;
-  math_Matrix aSyst(1, aNbDim, 1, aNbDim);
+  const int        aNbDim = 3;
+  MathUtils_Matrix aSyst(1, aNbDim, 1, aNbDim);
 
   aSyst.SetCol(1, theMatr.Col(1));
   aSyst.SetCol(2, theMatr.Col(2));
@@ -4504,15 +4497,15 @@ static void VBoundaryPrecise(const math_Matrix& theMatr,
 // function : DeltaU1Computing
 // purpose  : Computes new step for U1 parameter.
 //=======================================================================
-static inline bool DeltaU1Computing(const math_Matrix& theSyst,
-                                    const math_Vector& theFree,
-                                    double&            theDeltaU1Found)
+static inline bool DeltaU1Computing(const MathUtils_Matrix& theSyst,
+                                    const MathUtils_Vector& theFree,
+                                    double&                 theDeltaU1Found)
 {
   double aDet = theSyst.Determinant();
 
   if (std::abs(aDet) > aNulValue)
   {
-    math_Matrix aSyst1(theSyst);
+    MathUtils_Matrix aSyst1(theSyst);
     aSyst1.SetCol(2, theFree);
 
     theDeltaU1Found = std::abs(aSyst1.Determinant() / aDet);
@@ -4537,7 +4530,7 @@ static inline bool DeltaU1Computing(const math_Matrix& theSyst,
 //                (a21 a22 a23 a24 b2)
 //                (a31 a32 a33 a34 b3)
 //=======================================================================
-static bool StepComputing(const math_Matrix& theMatr,
+static bool StepComputing(const MathUtils_Matrix& theMatr,
                                       const double theV1Cur,
                                       const double theV2Cur,
                                       const double theDeltaV1,
@@ -4547,40 +4540,14 @@ static bool StepComputing(const math_Matrix& theMatr,
                                       double& theV1Found,
                                       double& theV2Found*/)
 {
-#ifdef INTPATCH_IMPIMPINTERSECTION_DEBUG
-  bool flShow = false;
-
-  if (flShow)
-  {
-    printf("{%+10.20f*V1 + %+10.20f*V2 + %+10.20f*dU1 + %+10.20f*dU2 = %+10.20f\n",
-           theMatr(1, 1),
-           theMatr(1, 2),
-           theMatr(1, 3),
-           theMatr(1, 4),
-           theMatr(1, 5));
-    printf("{%+10.20f*V1 + %+10.20f*V2 + %+10.20f*dU1 + %+10.20f*dU2 = %+10.20f\n",
-           theMatr(2, 1),
-           theMatr(2, 2),
-           theMatr(2, 3),
-           theMatr(2, 4),
-           theMatr(2, 5));
-    printf("{%+10.20f*V1 + %+10.20f*V2 + %+10.20f*dU1 + %+10.20f*dU2 = %+10.20f\n",
-           theMatr(3, 1),
-           theMatr(3, 2),
-           theMatr(3, 3),
-           theMatr(3, 4),
-           theMatr(3, 5));
-  }
-#endif
-
   bool isSuccess                         = false;
   theDeltaU1Found /* = theDeltaU2Found*/ = RealLast();
   // theV1Found = theV1set;
   // theV2Found = theV2Set;
   const int aNbDim = 3;
 
-  math_Matrix aSyst(1, aNbDim, 1, aNbDim);
-  math_Vector aFree(1, aNbDim);
+  MathUtils_Matrix aSyst(1, aNbDim, 1, aNbDim);
+  MathUtils_Vector aFree(1, aNbDim);
 
   // By default, increasing V1(U1) and V2(U1) functions is
   // considered
@@ -4619,7 +4586,7 @@ static bool StepComputing(const math_Matrix& theMatr,
   if (!isSuccess)
   {
     aFree = theMatr.Col(5) - aV1Set * theMatr.Col(1) - aV2Set * theMatr.Col(2);
-    math_Matrix aSyst1(1, aNbDim, 1, 2);
+    MathUtils_Matrix aSyst1(1, aNbDim, 1, 2);
     aSyst1.SetCol(1, aSyst.Col(2));
     aSyst1.SetCol(2, aSyst.Col(3));
 
@@ -6139,11 +6106,6 @@ static void SeekAdditionalPoints(const IntSurf_Quadric&                   theQua
       const gp_Pnt aP1(theQuad1.Value(U1prec, V1prec)), aP2(theQuad2.Value(U2prec, V2prec));
       const gp_Pnt aPInt(0.5 * (aP1.XYZ() + aP2.XYZ()));
 
-#ifdef INTPATCH_IMPIMPINTERSECTION_DEBUG
-      std::cout << "|P1Pi| = " << aP1.SquareDistance(aPInt)
-                << "; |P2Pi| = " << aP2.SquareDistance(aPInt) << std::endl;
-#endif
-
       IntSurf_PntOn2S anIP;
       if (isTheReverse)
       {
@@ -6548,12 +6510,6 @@ void WorkWithBoundaries::BoundaryEstimation(const gp_Cylinder& theCy1,
   const double aSinA     = sqrt(aSqSinA);
   const double anAbsCosA = std::abs(aCosA);
   const double aHDV1 = (aR1 * anAbsCosA + aR2) / aSinA, aHDV2 = (aR2 * anAbsCosA + aR1) / aSinA;
-
-#ifdef INTPATCH_IMPIMPINTERSECTION_DEBUG
-  // The code in this block is created for test only.It is stupidly to create
-  // OCCT-test for the method, which will be changed possibly never.
-  std::cout << "Reference values: aHDV1 = " << aHDV1 << "; aHDV2 = " << aHDV2 << std::endl;
-#endif
 
   // V-parameters of intersection point of the axes (in case of skewed axes,
   // see comment above).
@@ -7376,7 +7332,7 @@ static IntPatch_ImpImpIntersection::IntStatus CyCyNoGeometric(
           const double aDeltaV1 = aRangeS1.Delta() / IntToReal(aNbPoints),
                        aDeltaV2 = aRangeS2.Delta() / IntToReal(aNbPoints);
 
-          math_Matrix aMatr(1, 3, 1, 5);
+          MathUtils_Matrix aMatr(1, 3, 1, 5);
 
           double aMinUexp = RealLast();
 
@@ -7636,10 +7592,6 @@ static IntPatch_ImpImpIntersection::IntStatus CyCyNoGeometric(
         {
           isAddedIntoWL[i] = false;
         }
-
-#ifdef INTPATCH_IMPIMPINTERSECTION_DEBUG
-        aWLine[i]->Dump(0);
-#endif
       }
     }
   }

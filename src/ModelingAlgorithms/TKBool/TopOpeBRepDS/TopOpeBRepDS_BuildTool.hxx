@@ -55,23 +55,11 @@ public:
 
   Standard_EXPORT TopOpeBRepDS_BuildTool(const TopOpeBRepTool_GeomTool& GT);
 
-  Standard_EXPORT const TopOpeBRepTool_GeomTool& GetGeomTool() const;
-
-  Standard_EXPORT TopOpeBRepTool_GeomTool& ChangeGeomTool();
-
   Standard_EXPORT void MakeVertex(TopoDS_Shape& V, const TopOpeBRepDS_Point& P) const;
-
-  Standard_EXPORT void MakeEdge(TopoDS_Shape& E, const TopOpeBRepDS_Curve& C) const;
 
   Standard_EXPORT void MakeEdge(TopoDS_Shape&                     E,
                                 const TopOpeBRepDS_Curve&         C,
                                 const TopOpeBRepDS_DataStructure& DS) const;
-
-  Standard_EXPORT void MakeEdge(TopoDS_Shape&                  E,
-                                const occ::handle<Geom_Curve>& C,
-                                const double                   Tol) const;
-
-  Standard_EXPORT void MakeEdge(TopoDS_Shape& E) const;
 
   Standard_EXPORT void MakeWire(TopoDS_Shape& W) const;
 
@@ -154,12 +142,6 @@ public:
   //! only when <Ein> has a closed geometry.
   Standard_EXPORT void UpdateEdge(const TopoDS_Shape& Ein, TopoDS_Shape& Eou) const;
 
-  //! Compute the parameter of the vertex <V>, supported
-  //! by the edge <E>, on the curve <C>.
-  Standard_EXPORT void Parameter(const TopOpeBRepDS_Curve& C,
-                                 TopoDS_Shape&             E,
-                                 TopoDS_Shape&             V) const;
-
   //! Sets the curve <C> for the edge <E>
   Standard_EXPORT void Curve3D(TopoDS_Shape&                  E,
                                const occ::handle<Geom_Curve>& C,
@@ -193,11 +175,7 @@ public:
                                      const TopoDS_Shape& oldF,
                                      const TopoDS_Shape& newF) const;
 
-  Standard_EXPORT bool OverWrite() const;
-
   Standard_EXPORT void OverWrite(const bool O);
-
-  Standard_EXPORT bool Translate() const;
 
   Standard_EXPORT void Translate(const bool T);
 

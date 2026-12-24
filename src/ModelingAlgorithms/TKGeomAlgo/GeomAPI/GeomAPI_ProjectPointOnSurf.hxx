@@ -31,6 +31,8 @@ class Geom_Surface;
 
 //! This class implements methods for computing all the orthogonal
 //! projections of a point onto a surface.
+//! Solutions also include nearest points on boundary of surface domain, where segment to point is
+//! in general not orthogonal to surface.
 class GeomAPI_ProjectPointOnSurf
 {
 public:
@@ -135,7 +137,7 @@ public:
 
   Standard_EXPORT bool IsDone() const;
 
-  //! Returns the number of computed orthogonal projection points.
+  //! Returns number of computed orthogonal projection points and nearest boundary points.
   //! Note: if projection fails, NbPoints returns 0.
   Standard_EXPORT int NbPoints() const;
   Standard_EXPORT     operator int() const;

@@ -15,11 +15,13 @@
 
 #include <MathPoly_Quadratic.hxx>
 #include <MathPoly_Cubic.hxx>
+#include <MathPoly_General.hxx>
 #include <MathPoly_Laguerre.hxx>
 #include <MathPoly_Quartic.hxx>
 
 #include <cmath>
 #include <limits>
+#include <random>
 
 namespace
 {
@@ -559,8 +561,9 @@ TEST(MathPoly_QuarticTest, FourUnevenRealRoots)
 TEST(MathPoly_ComplexRootsTest, QuarticWithRealAndComplexRoots)
 {
   // 1.3*x^4 - 0.4*x^3 + 0.7*x^2 - 2.2*x - 1.1 = 0
-  const double               aCoefficients[] = {-1.1, -2.2, 0.7, -0.4, 1.3};
-  const MathPoly::PolyResult aResult         = MathPoly::Laguerre(aCoefficients, 4);
+  const double                      aCoefficients[] = {-1.1, -2.2, 0.7, -0.4, 1.3};
+  const MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoefficients[0], 0, 4));
 
   ASSERT_EQ(aResult.Status, MathUtils::Status::OK);
   ASSERT_EQ(aResult.NbRoots, size_t{2});
@@ -605,4 +608,551 @@ TEST(MathPoly_IndexingTest, BracketOperator)
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult[0], aResult.Roots[0]);
   EXPECT_EQ(aResult[1], aResult.Roots[1]);
+}
+
+TEST(MathPoly_QuadraticTest, RoundingCriterionReportsTangentRoot)
+{
+  // (x - 1)^2 with constant term one unit in last place above 1.
+  const double aConstant = std::nextafter(1.0, 2.0);
+
+  const MathPoly::PolyResult aResult =
+    MathPoly::Quadratic(1.0, -2.0, aConstant, MathPoly::RootCriterion::WithinCoefficientRounding);
+
+  ASSERT_EQ(aResult.Status, MathUtils::Status::OK);
+  ASSERT_EQ(aResult.NbRoots, 1u);
+  EXPECT_EQ(aResult.Multiplicities[0], 2u);
+  EXPECT_DOUBLE_EQ(aResult.Roots[0], 1.0);
+}
+
+TEST(MathPoly_QuarticTest, RoundingCriterionReportsTangentRoot)
+{
+  // (x - 0.1)^2 * (x - 1) * (x + 1) with coefficients rounded to double.
+  const MathPoly::PolyResult aResult =
+    MathPoly::Quartic(1.0,
+                      -0.2,
+                      -0.99,
+                      0.2,
+                      -0.01,
+                      MathPoly::RootCriterion::WithinCoefficientRounding);
+
+  ASSERT_EQ(aResult.Status, MathUtils::Status::OK);
+  ASSERT_EQ(aResult.NbRoots, 3u);
+  EXPECT_NEAR(aResult.Roots[1], 0.1, 1.0e-7);
+  EXPECT_EQ(aResult.Multiplicities[1], 2u);
+}
+
+TEST(MathPoly_QuarticTest, RoundingCriterionKeepsDistinctRootsNearZero)
+{
+  // x^4 - x^2 + 1e-20 has two roots close to +-1e-10.
+  const MathPoly::PolyResult aResult =
+    MathPoly::Quartic(1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      1.0e-20,
+                      MathPoly::RootCriterion::WithinCoefficientRounding);
+
+  ASSERT_EQ(aResult.Status, MathUtils::Status::OK);
+  ASSERT_EQ(aResult.NbRoots, 4u);
+  EXPECT_NEAR(aResult.Roots[1], -1.0e-10, 1.0e-20);
+  EXPECT_NEAR(aResult.Roots[2], 1.0e-10, 1.0e-20);
+}
+
+TEST(MathPoly_QuarticTest, RootsOfWidelyDifferentSizesStayDistinct)
+{
+  // (x - 1e-9) * (x - 2e-9) * (x - 1) * (x - 1e8).
+  const double aRoots[4]        = {1.0e-9, 2.0e-9, 1.0, 1.0e8};
+  double       aCoefficients[5] = {1.0, 0.0, 0.0, 0.0, 0.0};
+  for (int aRoot = 0; aRoot < 4; ++aRoot)
+  {
+    for (int anIndex = aRoot + 1; anIndex >= 1; --anIndex)
+    {
+      aCoefficients[anIndex] -= aRoots[aRoot] * aCoefficients[anIndex - 1];
+    }
+  }
+
+  const MathPoly::PolyResult aResult = MathPoly::Quartic(aCoefficients[0],
+                                                         aCoefficients[1],
+                                                         aCoefficients[2],
+                                                         aCoefficients[3],
+                                                         aCoefficients[4]);
+
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 4u);
+  for (size_t anIndex = 0; anIndex < 4; ++anIndex)
+  {
+    EXPECT_NEAR(aResult.Roots[anIndex], aRoots[anIndex], 1.0e-6 * aRoots[anIndex]);
+  }
+}
+
+TEST(MathPoly_ReductionTest, RoundingNoiseLeadingCoefficient_ReducesDegree)
+{
+  // 1.0e-17 * x^4 is within rounding of x^3 - 6x^2 + 11x - 6 at its roots.
+  const MathPoly::PolyResult aResult = MathPoly::General({1.0e-17, 1.0, -6.0, 11.0, -6.0});
+
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 3u);
+  EXPECT_NEAR(aResult.Roots[0], 1.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[2], 3.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_ReductionTest, QuadrupleRoot_IsKeptAtAnyScale)
+{
+  // factor * (s * x - 3000 - shift)^4: all terms are of equal size at root.
+  for (const double aFactor : {-8.0 / 9.0, 1.0e10, 1.0e-10})
+  {
+    for (const double aScale : {1.0, 1.0e-3, 1.0e3})
+    {
+      for (const double aShift : {0.0, 7.0})
+      {
+        const double               aRoot = (3000.0 + aShift) / aScale;
+        const double               aLead = aFactor * aScale * aScale * aScale * aScale;
+        const MathPoly::PolyResult aResult =
+          MathPoly::General({aLead,
+                             -4.0 * aLead * aRoot,
+                             6.0 * aLead * aRoot * aRoot,
+                             -4.0 * aLead * aRoot * aRoot * aRoot,
+                             aLead * aRoot * aRoot * aRoot * aRoot});
+
+        ASSERT_TRUE(aResult.IsDone());
+        ASSERT_GE(aResult.NbRoots, 1u) << aFactor << " " << aScale << " " << aShift;
+        // Error of a quadruple root is about fourth root of rounding error.
+        for (size_t anIndex = 0; anIndex < aResult.NbRoots; ++anIndex)
+        {
+          EXPECT_NEAR(aResult.Roots[anIndex], aRoot, 1.0e-3 * aRoot)
+            << aFactor << " " << aScale << " " << aShift;
+        }
+      }
+    }
+  }
+}
+
+TEST(MathPoly_ReductionTest, LeadingCoefficientAtRoundingLimit)
+{
+  // Cubic has root scale 6, so limit of a4 is 4 * DBL_EPSILON / 6.
+  const double aLimit = 4.0 * std::numeric_limits<double>::epsilon() / 6.0;
+
+  const MathPoly::PolyResult aBelow = MathPoly::General({0.5 * aLimit, 1.0, -6.0, 11.0, -6.0});
+  ASSERT_TRUE(aBelow.IsDone());
+  ASSERT_EQ(aBelow.NbRoots, 3u);
+  EXPECT_NEAR(aBelow.Roots[2], 3.0, THE_TOLERANCE);
+
+  const MathPoly::PolyResult anAbove = MathPoly::General({2.0 * aLimit, 1.0, -6.0, 11.0, -6.0});
+  ASSERT_TRUE(anAbove.IsDone());
+  ASSERT_EQ(anAbove.NbRoots, 4u);
+  EXPECT_NEAR(anAbove.Roots[0], -0.5 / aLimit, 1.0e-6 / aLimit);
+  EXPECT_NEAR(anAbove.Roots[3], 3.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_ReductionTest, BinomialAndLeadingPair_AreNotReduced)
+{
+  const MathPoly::PolyResult aBinomial = MathPoly::General({1.0e-20, 0.0, 0.0, 0.0, -1.0});
+  ASSERT_TRUE(aBinomial.IsDone());
+  ASSERT_EQ(aBinomial.NbRoots, 2u);
+  EXPECT_NEAR(aBinomial.Roots[1], 1.0e5, 1.0e-4);
+
+  // x^3 * (1.0e-20 * x + 1): only non-zero root comes from leading term.
+  const MathPoly::PolyResult aPair = MathPoly::General({1.0e-20, 1.0, 0.0, 0.0, 0.0});
+  ASSERT_TRUE(aPair.IsDone());
+  ASSERT_EQ(aPair.NbRoots, 2u);
+  EXPECT_NEAR(aPair.Roots[0], -1.0e20, 1.0e6);
+}
+
+TEST(MathPoly_ReductionTest, LowerDegrees_KeepSmallLeadingCoefficient)
+{
+  const MathPoly::PolyResult aResult = MathPoly::General({1.0e-17, 1.0, -1.0});
+
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 2u);
+  EXPECT_NEAR(aResult.Roots[0], -1.0e17, 1.0e3);
+  EXPECT_NEAR(aResult.Roots[1], 1.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_ReductionTest, AllZeroAndConstantEquations)
+{
+  EXPECT_EQ(MathPoly::General({0.0, 0.0, 0.0, 0.0, 0.0}).Status,
+            MathUtils::Status::InfiniteSolutions);
+  EXPECT_EQ(MathPoly::General({0.0, 0.0, 0.0, 0.0, 1.0}).Status, MathUtils::Status::NoSolution);
+  EXPECT_EQ(MathPoly::General({0.0, 2.0, -4.0}).NbRoots, 1u);
+  EXPECT_EQ(MathPoly::General({1.0, std::numeric_limits<double>::infinity()}).Status,
+            MathUtils::Status::InvalidInput);
+}
+
+TEST(MathPoly_ReductionTest, RootWithMultiplicity_RepeatsRoots)
+{
+  // (x - 1)^2 * (x - 3)
+  const MathPoly::PolyResult aResult = MathPoly::Cubic(1.0, -5.0, 7.0, -3.0);
+
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRealRootsWithMultiplicity(), 3u);
+  EXPECT_NEAR(aResult.RootWithMultiplicity(0), 1.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.RootWithMultiplicity(1), 1.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.RootWithMultiplicity(2), 3.0, THE_TOLERANCE);
+}
+
+// ============================================================================
+// Equations with given coefficients and known roots
+// ============================================================================
+
+TEST(MathPoly_LinearTest, PositiveRoot)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Linear(2.0, -6.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 1u);
+  EXPECT_NEAR(aResult.Roots[0], 3.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_QuadraticTest, NegativeDiscriminantWithLinearTerm)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Quadratic(1.0, 1.0, 1.0);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_EQ(aResult.NbRoots, 0u);
+}
+
+TEST(MathPoly_QuadraticTest, DoubleRootAtOne)
+{
+  // (x - 1)^2 = 0
+  const MathPoly::PolyResult aResult = MathPoly::Quadratic(1.0, -2.0, 1.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 1u);
+  EXPECT_EQ(aResult.Multiplicities[0], 2u);
+  EXPECT_NEAR(aResult.Roots[0], 1.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_QuadraticTest, RootsOneAndTwo)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Quadratic(1.0, -3.0, 2.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 2u);
+  EXPECT_NEAR(aResult.Roots[0], 1.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[1], 2.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_QuadraticTest, TinyLeadingCoefficient)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Quadratic(1.0e-15, 1.0, -2.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 2u);
+  EXPECT_NEAR(aResult.Roots[0] / -1.0e15, 1.0, 1.0e-12);
+  EXPECT_NEAR(aResult.Roots[1], 2.0, 1.0e-6);
+}
+
+TEST(MathPoly_QuadraticTest, CoefficientsOfOrderThousand)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Quadratic(1000.0, -3000.0, 2000.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 2u);
+  EXPECT_NEAR(aResult.Roots[0], 1.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[1], 2.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_QuadraticTest, CloseRoots)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Quadratic(1.0, -2.0, 0.9999);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 2u);
+  EXPECT_NEAR(aResult.Roots[0], 0.99, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[1], 1.01, THE_TOLERANCE);
+}
+
+TEST(MathPoly_QuadraticTest, RootsOfOrderTenToPlusMinusEight)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Quadratic(1.0, -1.0e8, 1.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 2u);
+  EXPECT_NEAR(aResult.Roots[0], 1.0e-8, 1.0e-14);
+  EXPECT_NEAR(aResult.Roots[1] / 1.0e8, 1.0, 1.0e-8);
+}
+
+TEST(MathPoly_CubicTest, IntegerRootsWithTightResiduals)
+{
+  // (x - 1)(x - 2)(x - 3) = 0
+  const MathPoly::PolyResult aResult = MathPoly::Cubic(1.0, -6.0, 11.0, -6.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 3u);
+  for (size_t anIndex = 0; anIndex < aResult.NbRoots; ++anIndex)
+  {
+    EXPECT_NEAR(aResult.Roots[anIndex], static_cast<double>(anIndex + 1), 1.0e-12);
+    EXPECT_NEAR(EvalCubic(1.0, -6.0, 11.0, -6.0, aResult.Roots[anIndex]), 0.0, 1.0e-12);
+  }
+}
+
+TEST(MathPoly_CubicTest, OneIntegerRealRoot)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Cubic(1.0, 0.0, 1.0, 2.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 1u);
+  EXPECT_NEAR(aResult.Roots[0], -1.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_CubicTest, NegativeLeadingCoefficient)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Cubic(-1.0, 6.0, -11.0, 6.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 3u);
+  EXPECT_NEAR(aResult.Roots[0], 1.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[1], 2.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[2], 3.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_CubicTest, SmallCoefficients)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Cubic(0.001, -0.006, 0.011, -0.006);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 3u);
+  EXPECT_NEAR(aResult.Roots[0], 1.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[1], 2.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[2], 3.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_QuarticTest, RootsPlusMinusOne)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Quartic(1.0, 0.0, 0.0, 0.0, -1.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 2u);
+  EXPECT_NEAR(aResult.Roots[0], -1.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[1], 1.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_QuarticTest, BiquadraticRootsOneAndThree)
+{
+  // (x^2 - 1)(x^2 - 9) = x^4 - 10x^2 + 9 = 0
+  const MathPoly::PolyResult aResult = MathPoly::Quartic(1.0, 0.0, -10.0, 0.0, 9.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 4u);
+  const double anExpected[] = {-3.0, -1.0, 1.0, 3.0};
+  for (size_t anIndex = 0; anIndex < aResult.NbRoots; ++anIndex)
+  {
+    EXPECT_NEAR(aResult.Roots[anIndex], anExpected[anIndex], 1.0e-8);
+    EXPECT_NEAR(EvalQuartic(1.0, 0.0, -10.0, 0.0, 9.0, aResult.Roots[anIndex]), 0.0, 1.0e-8);
+  }
+}
+
+TEST(MathPoly_QuarticTest, BiquadraticTightTolerance)
+{
+  const MathPoly::PolyResult aResult = MathPoly::Quartic(1.0, 0.0, -5.0, 0.0, 4.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 4u);
+  EXPECT_NEAR(aResult.Roots[0], -2.0, 1.0e-12);
+  EXPECT_NEAR(aResult.Roots[1], -1.0, 1.0e-12);
+  EXPECT_NEAR(aResult.Roots[2], 1.0, 1.0e-12);
+  EXPECT_NEAR(aResult.Roots[3], 2.0, 1.0e-12);
+}
+
+TEST(MathPoly_QuarticTest, ZeroConstantTerm)
+{
+  // x^4 + x^3 - 4x^2 - 4x = x(x + 2)(x - 2)(x + 1) = 0
+  const MathPoly::PolyResult aResult = MathPoly::Quartic(1.0, 1.0, -4.0, -4.0, 0.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 4u);
+  EXPECT_NEAR(aResult.Roots[0], -2.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[1], -1.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[2], 0.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[3], 2.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_QuarticTest, TwoPairsOfNearRootsOfLargeSize)
+{
+  const double aA = 1.0000000000000004;
+  const double aB = -2.2737367544323211e-13;
+  const double aC = -17361733.368892364;
+  const double aD = 28.998342463569099;
+  const double aE = 75357446168894.516;
+
+  const MathPoly::PolyResult aResult = MathPoly::Quartic(aA, aB, aC, aD, aE);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 4u);
+  const double anExpected[] = {-2946.425490, -2946.236617, 2946.267830, 2946.394276};
+  for (size_t anIndex = 0; anIndex < aResult.NbRoots; ++anIndex)
+  {
+    EXPECT_NEAR(aResult.Roots[anIndex], anExpected[anIndex], 1.0e-3);
+    EXPECT_LT(std::abs(EvalQuartic(aA, aB, aC, aD, aE, aResult.Roots[anIndex])), 1.0);
+  }
+}
+
+TEST(MathPoly_QuarticTest, LargeQuadraticCoefficient)
+{
+  // x^4 - 1e6*x^2 + 999999 = (x^2 - 1)(x^2 - 999999) = 0
+  const MathPoly::PolyResult aResult = MathPoly::Quartic(1.0, 0.0, -1000000.0, 0.0, 999999.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 4u);
+  for (size_t anIndex = 0; anIndex < aResult.NbRoots; ++anIndex)
+  {
+    EXPECT_LT(std::abs(EvalQuartic(1.0, 0.0, -1000000.0, 0.0, 999999.0, aResult.Roots[anIndex])),
+              1.0e-3);
+  }
+}
+
+TEST(MathPoly_QuarticTest, ExtremeCoefficientRange)
+{
+  // x^2 is near (1e8 +- sqrt(6e15)) / 2, both positive, so that there are four real roots.
+  const MathPoly::PolyResult aResult = MathPoly::Quartic(1.0, 1.0e-15, -1.0e8, 1.0e-10, 1.0e15);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 4u);
+  for (size_t anIndex = 0; anIndex < aResult.NbRoots; ++anIndex)
+  {
+    EXPECT_LT(std::abs(EvalQuartic(1.0, 1.0e-15, -1.0e8, 1.0e-10, 1.0e15, aResult.Roots[anIndex])),
+              1.0e6);
+  }
+}
+
+TEST(MathPoly_QuarticTest, NearZeroInnerCoefficients)
+{
+  constexpr double           THE_SMALL = 1.0e-14;
+  const MathPoly::PolyResult aResult =
+    MathPoly::Quartic(1.0, THE_SMALL, THE_SMALL, THE_SMALL, -16.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 2u);
+  EXPECT_NEAR(aResult.Roots[0], -2.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Roots[1], 2.0, THE_TOLERANCE);
+}
+
+TEST(MathPoly_ResultTest, LowDegreeResultIsSmall)
+{
+  // Status, count, four roots and four multiplicities.
+  EXPECT_LE(sizeof(MathPoly::PolyResult), 48u);
+}
+
+//==================================================================================================
+
+TEST(MathPoly_GeneralTest, CoefficientErrors_LiftedContact_IsDoubleRoot)
+{
+  // (x - 1)^2 * (x^2 + 1) + 1.e-14 has no root, but touches zero within errors of 1.e-14.
+  const double               aCoefficients[5] = {1.0, -2.0, 2.0, -2.0, 1.0 + 1.0e-14};
+  const MathPoly::PolyResult aRoots =
+    MathPoly::General(aCoefficients, {0.0, 0.0, 0.0, 0.0, 2.0e-14});
+
+  ASSERT_TRUE(aRoots.IsDone());
+  ASSERT_EQ(aRoots.NbRoots, 1u);
+  EXPECT_NEAR(aRoots.Roots[0], 1.0, 1.0e-6);
+  EXPECT_EQ(aRoots.NbRealRootsWithMultiplicity(), 2u);
+}
+
+//==================================================================================================
+
+TEST(MathPoly_GeneralTest, CoefficientErrors_LeadingResidue_IsZero)
+{
+  // 1.e-17 * x^2 + x - 2 has a root at -1.e17 without errors.
+  const MathPoly::PolyResult aRoots =
+    MathPoly::General({1.0e-17, 1.0, -2.0}, {1.0e-16, 1.0e-16, 1.0e-16});
+
+  ASSERT_TRUE(aRoots.IsDone());
+  ASSERT_EQ(aRoots.NbRealRootsWithMultiplicity(), 1u);
+  EXPECT_DOUBLE_EQ(aRoots.Roots[0], 2.0);
+}
+
+//==================================================================================================
+
+TEST(MathPoly_GeneralTest, CoefficientErrors_AllWithinErrors_HasInfiniteSolutions)
+{
+  const MathPoly::PolyResult aRoots =
+    MathPoly::General({1.0e-17, -1.0e-17, 1.0e-17}, {1.0e-16, 1.0e-16, 1.0e-16});
+
+  EXPECT_EQ(aRoots.Status, MathUtils::Status::InfiniteSolutions);
+}
+
+//==================================================================================================
+
+TEST(MathPoly_GeneralTest, CoefficientErrors_GapAboveError_HasNoRoot)
+{
+  const MathPoly::PolyResult aRoots =
+    MathPoly::General({1.0, -2.0, 1.0 + 1.0e-10}, {0.0, 0.0, 1.0e-14});
+
+  EXPECT_EQ(aRoots.NbRoots, 0u);
+}
+
+//==================================================================================================
+
+TEST(MathPoly_GeneralTest, ClusteredCubic_SumOfMultiplicitiesIsTheDegree)
+{
+  const double r1 = 2.7134897327026462;
+  const double r2 = 2.7135145582520166;
+  const double r3 = 2.7135315883777613;
+
+  const MathPoly::PolyResult aRoots =
+    MathPoly::General({1.0, -(r1 + r2 + r3), r1 * r2 + r1 * r3 + r2 * r3, -r1 * r2 * r3});
+
+  ASSERT_TRUE(aRoots.IsDone());
+  EXPECT_EQ(aRoots.NbRealRootsWithMultiplicity(), 3u);
+  for (size_t anIndex = 0; anIndex < aRoots.NbRoots; ++anIndex)
+  {
+    EXPECT_NEAR(aRoots.Roots[anIndex], r2, 3.0e-5);
+  }
+}
+
+//==================================================================================================
+
+TEST(MathPoly_GeneralTest, ClusteredRoots_MultiplicitiesFitTheDegree)
+{
+  std::mt19937_64                        aGenerator(7);
+  std::uniform_real_distribution<double> aCenter(-3.0, 3.0), anExponent(-14.0, 1.0);
+
+  // Number of real roots with multiplicity is at most degree and has its parity.
+  const auto isValid = [](const MathPoly::PolyResult& theRoots, const size_t theDegree) {
+    const size_t aCount = theRoots.NbRealRootsWithMultiplicity();
+    return theRoots.IsDone() && aCount <= theDegree && (theDegree - aCount) % 2 == 0;
+  };
+  for (int anIteration = 0; anIteration < 20000; ++anIteration)
+  {
+    const size_t aDegree  = anIteration % 2 == 0 ? 3 : 4;
+    double       aRoot[4] = {aCenter(aGenerator), 0.0, 0.0, 0.0};
+    const double aWidth   = std::pow(10.0, anExponent(aGenerator));
+    for (size_t anIndex = 1; anIndex < aDegree; ++anIndex)
+    {
+      aRoot[anIndex] =
+        aGenerator() % 4 != 0 ? aRoot[0] + aWidth * aCenter(aGenerator) : aCenter(aGenerator);
+    }
+    double a[5] = {1.0, 0.0, 0.0, 0.0, 0.0};
+    for (size_t anIndex = 0; anIndex < aDegree; ++anIndex)
+    {
+      for (size_t aPower = anIndex + 1; aPower > 0; --aPower)
+      {
+        a[aPower] -= aRoot[anIndex] * a[aPower - 1];
+      }
+    }
+    // Coefficient errors are at rounding level.
+    const double e = 1.0e-15;
+    if (aDegree == 3)
+    {
+      ASSERT_TRUE(isValid(MathPoly::General({a[0], a[1], a[2], a[3]}), 3)) << anIteration;
+      ASSERT_TRUE(isValid(MathPoly::General({a[0], a[1], a[2], a[3]}, {e, e, e, e}), 3))
+        << anIteration;
+    }
+    else
+    {
+      ASSERT_TRUE(isValid(MathPoly::General({a[0], a[1], a[2], a[3], a[4]}), 4)) << anIteration;
+      ASSERT_TRUE(isValid(MathPoly::General({a[0], a[1], a[2], a[3], a[4]}, {e, e, e, e, e}), 4))
+        << anIteration;
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(MathPoly_QuadraticTest, CoefficientsOfVeryDifferentMagnitude)
+{
+  for (const double aBig : {1.0e200, 1.0e160})
+  {
+    const MathPoly::PolyResult aResult = MathPoly::Quadratic(1.0 / aBig, 0.0, -aBig);
+    ASSERT_TRUE(aResult.IsDone()) << aBig;
+    ASSERT_EQ(aResult.NbRoots, 2u) << aBig;
+    EXPECT_DOUBLE_EQ(aResult.Roots[0], -aBig);
+    EXPECT_DOUBLE_EQ(aResult.Roots[1], aBig);
+  }
+
+  const MathPoly::PolyResult aResult = MathPoly::Quadratic(1.0, -3.0e-170, 0.0);
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_EQ(aResult.NbRoots, 2u);
+  EXPECT_EQ(aResult.Roots[0], 0.0);
+  EXPECT_DOUBLE_EQ(aResult.Roots[1], 3.0e-170);
+}
+
+//==================================================================================================
+
+TEST(MathPoly_ResultTest, IsSolved)
+{
+  EXPECT_TRUE(MathPoly::Linear(1.0, -1.0).IsSolved());
+  EXPECT_TRUE(MathPoly::Linear(0.0, 1.0).IsSolved());
+  EXPECT_FALSE(MathPoly::Linear(0.0, 1.0).IsDone());
+  EXPECT_FALSE(MathPoly::Linear(0.0, 0.0).IsSolved());
 }

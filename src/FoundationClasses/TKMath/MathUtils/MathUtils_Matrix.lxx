@@ -1,0 +1,500 @@
+// Copyright (c) 1997-1999 Matra Datavision
+// Copyright (c) 1999-2014 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#include <Standard_DimensionError.hxx>
+#include <Standard_DivideByZero.hxx>
+#include <Standard_RangeError.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+//==================================================================================================
+
+inline size_t MathUtils_Matrix::sizeOfBounds(const int theLower, const int theUpper)
+{
+  Standard_RangeError_Raise_if(theUpper < theLower - 1, "MathUtils_Matrix - invalid bounds");
+  return NCollection_Array2<double>::RangeSize(theLower, theUpper);
+}
+
+//==================================================================================================
+
+inline NCollection_Array2<double> MathUtils_Matrix::makeArray(const int    theLowerRow,
+                                                              const size_t theNbRows,
+                                                              const int    theLowerCol,
+                                                              const size_t theNbColumns)
+{
+  // First two tests exclude an overflow of product.
+  const bool isSmall = theNbRows <= THE_BUFFER_SIZE && theNbColumns <= THE_BUFFER_SIZE
+                       && theNbRows * theNbColumns <= THE_BUFFER_SIZE;
+  NCollection_Array2<double> anArray =
+    isSmall ? NCollection_Array2<double>(myBuffer.data(), theNbRows, theNbColumns)
+            : NCollection_Array2<double>(theNbRows, theNbColumns);
+  anArray.UpdateLowerRow(theLowerRow);
+  anArray.UpdateLowerCol(theLowerCol);
+  return anArray;
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix::MathUtils_Matrix(const size_t theNbRows, const size_t theNbColumns)
+    : myArray(makeArray(0, theNbRows, 0, theNbColumns))
+{
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix::MathUtils_Matrix(const size_t theNbRows,
+                                          const size_t theNbColumns,
+                                          const double theInitialValue)
+    : myArray(makeArray(0, theNbRows, 0, theNbColumns))
+{
+  myArray.Init(theInitialValue);
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix::MathUtils_Matrix(const int theLowerRow,
+                                          const int theUpperRow,
+                                          const int theLowerCol,
+                                          const int theUpperCol)
+    : myArray(makeArray(theLowerRow,
+                        sizeOfBounds(theLowerRow, theUpperRow),
+                        theLowerCol,
+                        sizeOfBounds(theLowerCol, theUpperCol)))
+{
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix::MathUtils_Matrix(const int    theLowerRow,
+                                          const int    theUpperRow,
+                                          const int    theLowerCol,
+                                          const int    theUpperCol,
+                                          const double theInitialValue)
+    : myArray(makeArray(theLowerRow,
+                        sizeOfBounds(theLowerRow, theUpperRow),
+                        theLowerCol,
+                        sizeOfBounds(theLowerCol, theUpperCol)))
+{
+  myArray.Init(theInitialValue);
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix::MathUtils_Matrix(NCollection_Array2<double>&& theArray) noexcept
+    : myArray(std::move(theArray))
+{
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix::MathUtils_Matrix(const MathUtils_Matrix& theOther)
+    : myArray(theOther.myArray.Size() <= THE_BUFFER_SIZE ? makeArray(theOther.LowerRow(),
+                                                                     theOther.RowSize(),
+                                                                     theOther.LowerCol(),
+                                                                     theOther.ColSize())
+                                                         : theOther.myArray)
+{
+  if (theOther.myArray.Size() <= THE_BUFFER_SIZE && !theOther.myArray.IsEmpty())
+  {
+    myArray.Assign(theOther.myArray);
+  }
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix::MathUtils_Matrix(MathUtils_Matrix&& theOther) noexcept
+    : myArray(theOther.myArray.IsDeletable() ? std::move(theOther.myArray)
+                                             : makeArray(theOther.LowerRow(),
+                                                         theOther.RowSize(),
+                                                         theOther.LowerCol(),
+                                                         theOther.ColSize()))
+{
+  if (!theOther.myArray.IsEmpty())
+  {
+    myArray.Assign(theOther.myArray);
+    return;
+  }
+  // Array was taken over; theOther keeps its lower bounds for a later assignment.
+  theOther.myArray.UpdateLowerRow(LowerRow());
+  theOther.myArray.UpdateLowerCol(LowerCol());
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::operator*=(const double theRight) noexcept
+{
+  for (double& aValue : myArray)
+  {
+    aValue *= theRight;
+  }
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix MathUtils_Matrix::operator*(const double theRight) const
+{
+  MathUtils_Matrix aResult(*this);
+  aResult *= theRight;
+  return aResult;
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::operator/=(const double theRight)
+{
+  Standard_DivideByZero_Raise_if(std::abs(theRight) <= RealEpsilon(),
+                                 "MathUtils_Matrix::operator/=() - zero divisor");
+  for (double& aValue : myArray)
+  {
+    aValue /= theRight;
+  }
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix MathUtils_Matrix::operator/(const double theRight) const
+{
+  MathUtils_Matrix aResult(*this);
+  aResult /= theRight;
+  return aResult;
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::operator+=(const MathUtils_Matrix& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    RowSize() != theRight.RowSize() || ColSize() != theRight.ColSize(),
+    "MathUtils_Matrix::operator+=() - input matrix has different dimensions");
+  const double* aRight = theRight.Array2().Data();
+  for (double& aValue : myArray)
+  {
+    aValue += *aRight++;
+  }
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix MathUtils_Matrix::operator+(const MathUtils_Matrix& theRight) const
+{
+  MathUtils_Matrix aResult(LowerRow(), UpperRow(), LowerCol(), UpperCol());
+  aResult.Add(*this, theRight);
+  return aResult;
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::Add(const MathUtils_Matrix& theLeft, const MathUtils_Matrix& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    RowSize() != theRight.RowSize() || ColSize() != theRight.ColSize()
+      || theRight.RowSize() != theLeft.RowSize() || theRight.ColSize() != theLeft.ColSize(),
+    "MathUtils_Matrix::Add() - matrices have incompatible dimensions");
+  const double* aLeft  = theLeft.Array2().Data();
+  const double* aRight = theRight.Array2().Data();
+  for (double& aValue : myArray)
+  {
+    aValue = *aLeft++ + *aRight++;
+  }
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::operator-=(const MathUtils_Matrix& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    RowSize() != theRight.RowSize() || ColSize() != theRight.ColSize(),
+    "MathUtils_Matrix::operator-=() - input matrix has different dimensions");
+  const double* aRight = theRight.Array2().Data();
+  for (double& aValue : myArray)
+  {
+    aValue -= *aRight++;
+  }
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix MathUtils_Matrix::operator-(const MathUtils_Matrix& theRight) const
+{
+  MathUtils_Matrix aResult(LowerRow(), UpperRow(), LowerCol(), UpperCol());
+  aResult.Subtract(*this, theRight);
+  return aResult;
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::Subtract(const MathUtils_Matrix& theLeft,
+                                       const MathUtils_Matrix& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    RowSize() != theRight.RowSize() || ColSize() != theRight.ColSize()
+      || theRight.RowSize() != theLeft.RowSize() || theRight.ColSize() != theLeft.ColSize(),
+    "MathUtils_Matrix::Subtract() - matrices have incompatible dimensions");
+  const double* aLeft  = theLeft.Array2().Data();
+  const double* aRight = theRight.Array2().Data();
+  for (double& aValue : myArray)
+  {
+    aValue = *aLeft++ - *aRight++;
+  }
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix MathUtils_Matrix::operator-() const
+{
+  MathUtils_Matrix aResult(*this);
+  for (double& aValue : aResult.myArray)
+  {
+    aValue = -aValue;
+  }
+  return aResult;
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::Set(const int               theI1,
+                                  const int               theI2,
+                                  const int               theJ1,
+                                  const int               theJ2,
+                                  const MathUtils_Matrix& theMatrix)
+{
+  Standard_DimensionError_Raise_if((theI1 > theI2) || (theJ1 > theJ2)
+                                     || (theI2 - theI1 + 1 != theMatrix.RowNumber())
+                                     || (theJ2 - theJ1 + 1 != theMatrix.ColNumber()),
+                                   "MathUtils_Matrix::Set() - invalid indices");
+
+  // myArray checks its bounds, and block has dimensions of theMatrix.
+  const double* aValue = theMatrix.Array2().Data();
+  for (int aRow = theI1; aRow <= theI2; ++aRow)
+  {
+    for (int aCol = theJ1; aCol <= theJ2; ++aCol)
+    {
+      myArray(aRow, aCol) = *aValue++;
+    }
+  }
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::SetDiag(const double theValue)
+{
+  Standard_DimensionError_Raise_if(RowSize() != ColSize(),
+                                   "MathUtils_Matrix::SetDiag() - matrix is not square");
+  for (size_t i = 0; i < RowSize(); ++i)
+  {
+    myArray.ChangeAt(i, i) = theValue;
+  }
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix MathUtils_Matrix::Transposed() const
+{
+  MathUtils_Matrix aResult(LowerCol(), UpperCol(), LowerRow(), UpperRow());
+
+  for (size_t aRow = 0; aRow < RowSize(); ++aRow)
+  {
+    for (size_t aCol = 0; aCol < ColSize(); ++aCol)
+    {
+      aResult.ChangeAt(aCol, aRow) = At(aRow, aCol);
+    }
+  }
+  return aResult;
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::Multiply(const MathUtils_Matrix& theLeft,
+                                       const MathUtils_Matrix& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    theLeft.ColSize() != theRight.RowSize() || RowSize() != theLeft.RowSize()
+      || ColSize() != theRight.ColSize(),
+    "MathUtils_Matrix::Multiply() - matrices have incompatible dimensions");
+
+  if (this == &theLeft || this == &theRight)
+  {
+    const MathUtils_Matrix aCopy(*this);
+    Multiply(this == &theLeft ? aCopy : theLeft, this == &theRight ? aCopy : theRight);
+    return;
+  }
+
+  Init(0.0);
+
+  // Order row, inner index, column reads both matrices by rows.
+  const size_t  aNbRows  = RowSize();
+  const size_t  aNbCols  = ColSize();
+  const size_t  aNbInner = theLeft.ColSize();
+  const double* aLeft    = theLeft.Array2().Data();
+  double*       aResult  = myArray.Data();
+  for (size_t aRow = 0; aRow < aNbRows; ++aRow, aResult += aNbCols)
+  {
+    const double* aRight = theRight.Array2().Data();
+    for (size_t anInner = 0; anInner < aNbInner; ++anInner, aRight += aNbCols)
+    {
+      const double aFactor = *aLeft++;
+      for (size_t aCol = 0; aCol < aNbCols; ++aCol)
+      {
+        aResult[aCol] += aFactor * aRight[aCol];
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::operator*=(const MathUtils_Matrix& theRight)
+{
+  Multiply(*this, theRight);
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix MathUtils_Matrix::operator*(const MathUtils_Matrix& theRight) const
+{
+  MathUtils_Matrix aResult(LowerRow(), UpperRow(), theRight.LowerCol(), theRight.UpperCol());
+  aResult.Multiply(*this, theRight);
+  return aResult;
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix MathUtils_Matrix::TMultiply(const MathUtils_Matrix& theRight) const
+{
+  MathUtils_Matrix aResult(LowerCol(), UpperCol(), theRight.LowerCol(), theRight.UpperCol());
+  aResult.TMultiply(*this, theRight);
+  return aResult;
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::TMultiply(const MathUtils_Matrix& theTLeft,
+                                        const MathUtils_Matrix& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    theTLeft.RowSize() != theRight.RowSize() || RowSize() != theTLeft.ColSize()
+      || ColSize() != theRight.ColSize(),
+    "MathUtils_Matrix::TMultiply() - matrices have incompatible dimensions");
+
+  if (this == &theTLeft || this == &theRight)
+  {
+    const MathUtils_Matrix aCopy(*this);
+    TMultiply(this == &theTLeft ? aCopy : theTLeft, this == &theRight ? aCopy : theRight);
+    return;
+  }
+
+  Init(0.0);
+
+  // Order inner index, row, column reads both matrices by rows.
+  const size_t  aNbRows  = RowSize();
+  const size_t  aNbCols  = ColSize();
+  const size_t  aNbInner = theRight.RowSize();
+  const double* aLeft    = theTLeft.Array2().Data();
+  const double* aRight   = theRight.Array2().Data();
+  for (size_t anInner = 0; anInner < aNbInner; ++anInner, aRight += aNbCols)
+  {
+    double* aResult = myArray.Data();
+    for (size_t aRow = 0; aRow < aNbRows; ++aRow, aResult += aNbCols)
+    {
+      const double aFactor = *aLeft++;
+      for (size_t aCol = 0; aCol < aNbCols; ++aCol)
+      {
+        aResult[aCol] += aFactor * aRight[aCol];
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix& MathUtils_Matrix::operator=(const MathUtils_Matrix& theOther)
+{
+  myArray.CopyValues(theOther.myArray);
+  return *this;
+}
+
+//==================================================================================================
+
+inline MathUtils_Matrix& MathUtils_Matrix::operator=(MathUtils_Matrix&& theOther)
+{
+  if (this == &theOther)
+  {
+    return *this;
+  }
+
+  const int aLowerRow = LowerRow();
+  const int aLowerCol = LowerCol();
+  if (theOther.myArray.IsDeletable()
+      && (myArray.IsEmpty()
+          || (myArray.IsDeletable() && RowSize() == theOther.RowSize()
+              && ColSize() == theOther.ColSize())))
+  {
+    const int aLowerRowOther = theOther.LowerRow();
+    const int aLowerColOther = theOther.LowerCol();
+    myArray.Move(theOther.myArray);
+    myArray.UpdateLowerRow(aLowerRow);
+    myArray.UpdateLowerCol(aLowerCol);
+    theOther.myArray.UpdateLowerRow(aLowerRowOther);
+    theOther.myArray.UpdateLowerCol(aLowerColOther);
+    return *this;
+  }
+
+  if (myArray.IsEmpty() && !theOther.myArray.IsEmpty())
+  {
+    myArray = makeArray(aLowerRow, theOther.RowSize(), aLowerCol, theOther.ColSize());
+  }
+  myArray.CopyValues(theOther.myArray);
+  return *this;
+}
+
+//==================================================================================================
+
+inline void MathUtils_Matrix::Transpose()
+{
+  Standard_DimensionError_Raise_if(RowSize() != ColSize(),
+                                   "MathUtils_Matrix::Transpose() - matrix is not square");
+
+  const size_t aSize = myArray.RowSize();
+  for (size_t aRow = 0; aRow < aSize; ++aRow)
+  {
+    for (size_t aCol = aRow + 1; aCol < aSize; ++aCol)
+    {
+      std::swap(myArray.ChangeAt(aRow, aCol), myArray.ChangeAt(aCol, aRow));
+    }
+  }
+
+  // Lower bounds of rows and columns are swapped too.
+  const int aLowerRow = myArray.LowerRow();
+  myArray.UpdateLowerRow(myArray.LowerCol());
+  myArray.UpdateLowerCol(aLowerRow);
+}
+
+//==================================================================================================
+
+inline Standard_OStream& operator<<(Standard_OStream& theStream, const MathUtils_Matrix& theMatrix)
+{
+  theStream << "MathUtils_Matrix of RowNumber = " << theMatrix.RowNumber();
+  theStream << " and ColNumber = " << theMatrix.ColNumber() << "\n";
+  for (int aRow = theMatrix.LowerRow(); aRow <= theMatrix.UpperRow(); ++aRow)
+  {
+    for (int aCol = theMatrix.LowerCol(); aCol <= theMatrix.UpperCol(); ++aCol)
+    {
+      theStream << "MathUtils_Matrix ( " << aRow << ", " << aCol << " ) = ";
+      theStream << theMatrix(aRow, aCol) << "\n";
+    }
+  }
+  return theStream;
+}

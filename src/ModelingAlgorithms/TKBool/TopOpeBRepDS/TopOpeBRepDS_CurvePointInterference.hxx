@@ -40,8 +40,6 @@ public:
 
   Standard_EXPORT double Parameter() const;
 
-  Standard_EXPORT void Parameter(const double P);
-
   DEFINE_STANDARD_RTTIEXT(TopOpeBRepDS_CurvePointInterference, TopOpeBRepDS_Interference)
 
 private:

@@ -27,7 +27,7 @@
 #include <BlendFunc.hxx>
 #include <BlendFunc_EvolRadInv.hxx>
 #include <Law_Function.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Precision.hxx>
 
 #include <Adaptor3d_CurveOnSurface.hxx>
@@ -91,108 +91,108 @@ int BlendFunc_EvolRadInv::NbEquations() const
   return 4;
 }
 
-void BlendFunc_EvolRadInv::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BlendFunc_EvolRadInv::GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const
 {
   const occ::handle<Adaptor3d_Surface>& aSurface = first ? surf1 : surf2;
-  Tolerance(1) = Adaptor3d_CurveOnSurface::Resolution(*csurf, *aSurface, Tol);
-  Tolerance(2) = curv->Resolution(Tol);
+  Tolerance.ChangeAt(0) = Adaptor3d_CurveOnSurface::Resolution(*csurf, *aSurface, Tol);
+  Tolerance.ChangeAt(1) = curv->Resolution(Tol);
   if (first)
   {
-    Tolerance(3) = surf2->UResolution(Tol);
-    Tolerance(4) = surf2->VResolution(Tol);
+    Tolerance.ChangeAt(2) = surf2->UResolution(Tol);
+    Tolerance.ChangeAt(3) = surf2->VResolution(Tol);
   }
   else
   {
-    Tolerance(3) = surf1->UResolution(Tol);
-    Tolerance(4) = surf1->VResolution(Tol);
+    Tolerance.ChangeAt(2) = surf1->UResolution(Tol);
+    Tolerance.ChangeAt(3) = surf1->VResolution(Tol);
   }
 }
 
-void BlendFunc_EvolRadInv::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BlendFunc_EvolRadInv::GetBounds(MathUtils_Vector& InfBound, MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = csurf->FirstParameter();
-  InfBound(2) = curv->FirstParameter();
-  SupBound(1) = csurf->LastParameter();
-  SupBound(2) = curv->LastParameter();
+  InfBound.ChangeAt(0) = csurf->FirstParameter();
+  InfBound.ChangeAt(1) = curv->FirstParameter();
+  SupBound.ChangeAt(0) = csurf->LastParameter();
+  SupBound.ChangeAt(1) = curv->LastParameter();
 
   if (first)
   {
-    InfBound(3) = surf2->FirstUParameter();
-    InfBound(4) = surf2->FirstVParameter();
-    SupBound(3) = surf2->LastUParameter();
-    SupBound(4) = surf2->LastVParameter();
-    if (!Precision::IsInfinite(InfBound(3)) && !Precision::IsInfinite(SupBound(3)))
+    InfBound.ChangeAt(2) = surf2->FirstUParameter();
+    InfBound.ChangeAt(3) = surf2->FirstVParameter();
+    SupBound.ChangeAt(2) = surf2->LastUParameter();
+    SupBound.ChangeAt(3) = surf2->LastVParameter();
+    if (!Precision::IsInfinite(InfBound.At(2)) && !Precision::IsInfinite(SupBound.At(2)))
     {
-      const double range = (SupBound(3) - InfBound(3));
-      InfBound(3) -= range;
-      SupBound(3) += range;
+      const double range = (SupBound.At(2) - InfBound.At(2));
+      InfBound.ChangeAt(2) -= range;
+      SupBound.ChangeAt(2) += range;
     }
-    if (!Precision::IsInfinite(InfBound(4)) && !Precision::IsInfinite(SupBound(4)))
+    if (!Precision::IsInfinite(InfBound.At(3)) && !Precision::IsInfinite(SupBound.At(3)))
     {
-      const double range = (SupBound(4) - InfBound(4));
-      InfBound(4) -= range;
-      SupBound(4) += range;
+      const double range = (SupBound.At(3) - InfBound.At(3));
+      InfBound.ChangeAt(3) -= range;
+      SupBound.ChangeAt(3) += range;
     }
   }
   else
   {
-    InfBound(3) = surf1->FirstUParameter();
-    InfBound(4) = surf1->FirstVParameter();
-    SupBound(3) = surf1->LastUParameter();
-    SupBound(4) = surf1->LastVParameter();
-    if (!Precision::IsInfinite(InfBound(3)) && !Precision::IsInfinite(SupBound(3)))
+    InfBound.ChangeAt(2) = surf1->FirstUParameter();
+    InfBound.ChangeAt(3) = surf1->FirstVParameter();
+    SupBound.ChangeAt(2) = surf1->LastUParameter();
+    SupBound.ChangeAt(3) = surf1->LastVParameter();
+    if (!Precision::IsInfinite(InfBound.At(2)) && !Precision::IsInfinite(SupBound.At(2)))
     {
-      const double range = (SupBound(3) - InfBound(3));
-      InfBound(3) -= range;
-      SupBound(3) += range;
+      const double range = (SupBound.At(2) - InfBound.At(2));
+      InfBound.ChangeAt(2) -= range;
+      SupBound.ChangeAt(2) += range;
     }
-    if (!Precision::IsInfinite(InfBound(4)) && !Precision::IsInfinite(SupBound(4)))
+    if (!Precision::IsInfinite(InfBound.At(3)) && !Precision::IsInfinite(SupBound.At(3)))
     {
-      const double range = (SupBound(4) - InfBound(4));
-      InfBound(4) -= range;
-      SupBound(4) += range;
+      const double range = (SupBound.At(3) - InfBound.At(3));
+      InfBound.ChangeAt(3) -= range;
+      SupBound.ChangeAt(3) += range;
     }
   }
 }
 
-bool BlendFunc_EvolRadInv::IsSolution(const math_Vector& Sol, const double Tol)
+bool BlendFunc_EvolRadInv::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
-  math_Vector valsol(1, 4);
+  MathUtils_Vector valsol(1, 4);
   Value(Sol, valsol);
   return std::abs(valsol(1)) <= Tol
          && (valsol(2) * valsol(2) + valsol(3) * valsol(3) + valsol(4) * valsol(4)) <= Tol * Tol;
 }
 
-bool BlendFunc_EvolRadInv::Value(const math_Vector& X, math_Vector& F)
+bool BlendFunc_EvolRadInv::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
-  const double ray = fevol->Value(X(2));
+  const double ray = fevol->Value(X.At(1));
 
   gp_Pnt ptcur;
   gp_Vec d1cur;
-  curv->D1(X(2), ptcur, d1cur);
+  curv->D1(X.At(1), ptcur, d1cur);
 
   const gp_Vec nplan = d1cur.Normalized();
   const double theD  = -(nplan.XYZ().Dot(ptcur.XYZ()));
 
-  const gp_Pnt2d pt2d(csurf->Value(X(1)));
+  const gp_Pnt2d pt2d(csurf->Value(X.At(0)));
 
   gp_Pnt pts1, pts2;
   gp_Vec d1u1, d1v1, d1u2, d1v2;
   if (first)
   {
     surf1->D1(pt2d.X(), pt2d.Y(), pts1, d1u1, d1v1);
-    surf2->D1(X(3), X(4), pts2, d1u2, d1v2);
+    surf2->D1(X.At(2), X.At(3), pts2, d1u2, d1v2);
   }
   else
   {
-    surf1->D1(X(3), X(4), pts1, d1u1, d1v1);
+    surf1->D1(X.At(2), X.At(3), pts1, d1u1, d1v1);
     surf2->D1(pt2d.X(), pt2d.Y(), pts2, d1u2, d1v2);
   }
 
-  F(1) = (nplan.X() * (pts1.X() + pts2.X()) + nplan.Y() * (pts1.Y() + pts2.Y())
-          + nplan.Z() * (pts1.Z() + pts2.Z()))
-           / 2.
-         + theD;
+  F.ChangeAt(0) = (nplan.X() * (pts1.X() + pts2.X()) + nplan.Y() * (pts1.Y() + pts2.Y())
+                   + nplan.Z() * (pts1.Z() + pts2.Z()))
+                    / 2.
+                  + theD;
 
   gp_Vec ns1 = d1u1.Crossed(d1v1);
   if (ns1.Magnitude() < Eps)
@@ -203,7 +203,7 @@ bool BlendFunc_EvolRadInv::Value(const math_Vector& X, math_Vector& F)
     }
     else
     {
-      gp_Pnt2d P(X(3), X(4));
+      gp_Pnt2d P(X.At(2), X.At(3));
       BlendFunc::ComputeNormal(surf1, P, ns1);
     }
   }
@@ -217,7 +217,7 @@ bool BlendFunc_EvolRadInv::Value(const math_Vector& X, math_Vector& F)
     }
     else
     {
-      gp_Pnt2d P(X(3), X(4));
+      gp_Pnt2d P(X.At(2), X.At(3));
       BlendFunc::ComputeNormal(surf2, P, ns2);
     }
   }
@@ -242,27 +242,23 @@ bool BlendFunc_EvolRadInv::Value(const math_Vector& X, math_Vector& F)
   ns1.SetLinearForm(ndotns1 / norm1, nplan, -1. / norm1, ns1);
   ns2.SetLinearForm(ndotns2 / norm2, nplan, -1. / norm2, ns2);
   resul.SetLinearForm(sg1 * ray, ns1, -1., pts2.XYZ(), -sg2 * ray, ns2, pts1.XYZ());
-  F(2) = resul.X();
-  F(3) = resul.Y();
-  F(4) = resul.Z();
+  F.ChangeAt(1) = resul.X();
+  F.ChangeAt(2) = resul.Y();
+  F.ChangeAt(3) = resul.Z();
 
   return true;
 }
 
-bool BlendFunc_EvolRadInv::Derivatives(const math_Vector& X, math_Matrix& D)
-{
-  math_Vector F(1, 4);
-  return Values(X, F, D);
-}
-
-bool BlendFunc_EvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool BlendFunc_EvolRadInv::Values(const MathUtils_Vector& X,
+                                  MathUtils_Vector&       F,
+                                  MathUtils_Matrix&       D)
 {
   double ray, dray;
-  fevol->D1(X(2), ray, dray);
+  fevol->D1(X.At(1), ray, dray);
 
   gp_Pnt ptcur;
   gp_Vec d1cur, d2cur;
-  curv->D2(X(2), ptcur, d1cur, d2cur);
+  curv->D2(X.At(1), ptcur, d1cur, d2cur);
 
   const double normtgcur = d1cur.Magnitude();
   const gp_Vec nplan     = d1cur.Normalized();
@@ -274,7 +270,7 @@ bool BlendFunc_EvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Mat
 
   gp_Pnt2d p2d;
   gp_Vec2d v2d;
-  csurf->D1(X(1), p2d, v2d);
+  csurf->D1(X.At(0), p2d, v2d);
 
   gp_Pnt pts1, pts2;
   gp_Vec d1u1, d1v1, d1u2, d1v2;
@@ -283,32 +279,32 @@ bool BlendFunc_EvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Mat
   if (first)
   {
     surf1->D2(p2d.X(), p2d.Y(), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
-    surf2->D2(X(3), X(4), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2);
+    surf2->D2(X.At(2), X.At(3), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2);
 
     temp.SetLinearForm(v2d.X(), d1u1, v2d.Y(), d1v1);
-    D(1, 1) = nplan.Dot(temp) / 2.;
+    D.ChangeAt(0, 0) = nplan.Dot(temp) / 2.;
     temp.SetXYZ(0.5 * (pts1.XYZ() + pts2.XYZ()) - ptcur.XYZ());
-    D(1, 2) = dnplan.Dot(temp) - normtgcur;
-    D(1, 3) = nplan.Dot(d1u2) / 2.;
-    D(1, 4) = nplan.Dot(d1v2) / 2.;
+    D.ChangeAt(0, 1) = dnplan.Dot(temp) - normtgcur;
+    D.ChangeAt(0, 2) = nplan.Dot(d1u2) / 2.;
+    D.ChangeAt(0, 3) = nplan.Dot(d1v2) / 2.;
   }
   else
   {
-    surf1->D2(X(3), X(4), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
+    surf1->D2(X.At(2), X.At(3), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
     surf2->D2(p2d.X(), p2d.Y(), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2);
 
     temp.SetLinearForm(v2d.X(), d1u2, v2d.Y(), d1v2);
-    D(1, 1) = nplan.Dot(temp) / 2.;
+    D.ChangeAt(0, 0) = nplan.Dot(temp) / 2.;
     temp.SetXYZ(0.5 * (pts1.XYZ() + pts2.XYZ()) - ptcur.XYZ());
-    D(1, 2) = dnplan.Dot(temp) - normtgcur;
-    D(1, 3) = nplan.Dot(d1u1) / 2.;
-    D(1, 4) = nplan.Dot(d1v1) / 2.;
+    D.ChangeAt(0, 1) = dnplan.Dot(temp) - normtgcur;
+    D.ChangeAt(0, 2) = nplan.Dot(d1u1) / 2.;
+    D.ChangeAt(0, 3) = nplan.Dot(d1v1) / 2.;
   }
 
-  F(1) = (nplan.X() * (pts1.X() + pts2.X()) + nplan.Y() * (pts1.Y() + pts2.Y())
-          + nplan.Z() * (pts1.Z() + pts2.Z()))
-           / 2.
-         + theD;
+  F.ChangeAt(0) = (nplan.X() * (pts1.X() + pts2.X()) + nplan.Y() * (pts1.Y() + pts2.Y())
+                   + nplan.Z() * (pts1.Z() + pts2.Z()))
+                    / 2.
+                  + theD;
 
   gp_Vec ns1 = d1u1.Crossed(d1v1);
   if (ns1.Magnitude() < Eps)
@@ -319,7 +315,7 @@ bool BlendFunc_EvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Mat
     }
     else
     {
-      gp_Pnt2d P(X(3), X(4));
+      gp_Pnt2d P(X.At(2), X.At(3));
       BlendFunc::ComputeNormal(surf1, P, ns1);
     }
   }
@@ -333,7 +329,7 @@ bool BlendFunc_EvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Mat
     }
     else
     {
-      gp_Pnt2d P(X(3), X(4));
+      gp_Pnt2d P(X.At(2), X.At(3));
       BlendFunc::ComputeNormal(surf2, P, ns2);
     }
   }
@@ -361,9 +357,9 @@ bool BlendFunc_EvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Mat
   temp.SetLinearForm(ndotns2 / norm2, nplan, -1. / norm2, ns2);
   resul1.Subtract(sg2 * ray * temp);
 
-  F(2) = resul1.X();
-  F(3) = resul1.Y();
-  F(4) = resul1.Z();
+  F.ChangeAt(1) = resul1.X();
+  F.ChangeAt(2) = resul1.Y();
+  F.ChangeAt(3) = resul1.Z();
 
   // Derivee par rapport a u1
 
@@ -391,19 +387,19 @@ bool BlendFunc_EvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Mat
 
   if (first)
   {
-    D(2, 1) = v2d.X() * resul1.X() + v2d.Y() * resul2.X();
-    D(3, 1) = v2d.X() * resul1.Y() + v2d.Y() * resul2.Y();
-    D(4, 1) = v2d.X() * resul1.Z() + v2d.Y() * resul2.Z();
+    D.ChangeAt(1, 0) = v2d.X() * resul1.X() + v2d.Y() * resul2.X();
+    D.ChangeAt(2, 0) = v2d.X() * resul1.Y() + v2d.Y() * resul2.Y();
+    D.ChangeAt(3, 0) = v2d.X() * resul1.Z() + v2d.Y() * resul2.Z();
   }
   else
   {
-    D(2, 3) = resul1.X();
-    D(3, 3) = resul1.Y();
-    D(4, 3) = resul1.Z();
+    D.ChangeAt(1, 2) = resul1.X();
+    D.ChangeAt(2, 2) = resul1.Y();
+    D.ChangeAt(3, 2) = resul1.Z();
 
-    D(2, 4) = resul2.X();
-    D(3, 4) = resul2.Y();
-    D(4, 4) = resul2.Z();
+    D.ChangeAt(1, 3) = resul2.X();
+    D.ChangeAt(2, 3) = resul2.Y();
+    D.ChangeAt(3, 3) = resul2.Z();
   }
 
   // derivee par rapport a w (parametre sur ligne guide)
@@ -424,9 +420,9 @@ bool BlendFunc_EvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Mat
                        -sg2 * grosterme / norm2,
                        ns2);
 
-  D(2, 2) = ray * (resul1.X() + resul2.X());
-  D(3, 2) = ray * (resul1.Y() + resul2.Y());
-  D(4, 2) = ray * (resul1.Z() + resul2.Z());
+  D.ChangeAt(1, 1) = ray * (resul1.X() + resul2.X());
+  D.ChangeAt(2, 1) = ray * (resul1.Y() + resul2.Y());
+  D.ChangeAt(3, 1) = ray * (resul1.Z() + resul2.Z());
 
   temp.SetLinearForm(sg1 * ndotns1 / norm1 - sg2 * ndotns2 / norm2,
                      nplan,
@@ -435,9 +431,9 @@ bool BlendFunc_EvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Mat
                      sg2 / norm2,
                      ns2);
 
-  D(2, 2) += dray * temp.X();
-  D(3, 2) += dray * temp.Y();
-  D(4, 2) += dray * temp.Z();
+  D.ChangeAt(1, 1) += dray * temp.X();
+  D.ChangeAt(2, 1) += dray * temp.Y();
+  D.ChangeAt(3, 1) += dray * temp.Z();
 
   // Derivee par rapport a u2
   temp      = d2u2.Crossed(d1v2).Added(d1u2.Crossed(d2uv2));
@@ -463,19 +459,19 @@ bool BlendFunc_EvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Mat
 
   if (!first)
   {
-    D(2, 1) = v2d.X() * resul1.X() + v2d.Y() * resul2.X();
-    D(3, 1) = v2d.X() * resul1.Y() + v2d.Y() * resul2.Y();
-    D(4, 1) = v2d.X() * resul1.Z() + v2d.Y() * resul2.Z();
+    D.ChangeAt(1, 0) = v2d.X() * resul1.X() + v2d.Y() * resul2.X();
+    D.ChangeAt(2, 0) = v2d.X() * resul1.Y() + v2d.Y() * resul2.Y();
+    D.ChangeAt(3, 0) = v2d.X() * resul1.Z() + v2d.Y() * resul2.Z();
   }
   else
   {
-    D(2, 3) = resul1.X();
-    D(3, 3) = resul1.Y();
-    D(4, 3) = resul1.Z();
+    D.ChangeAt(1, 2) = resul1.X();
+    D.ChangeAt(2, 2) = resul1.Y();
+    D.ChangeAt(3, 2) = resul1.Z();
 
-    D(2, 4) = resul2.X();
-    D(3, 4) = resul2.Y();
-    D(4, 4) = resul2.Z();
+    D.ChangeAt(1, 3) = resul2.X();
+    D.ChangeAt(2, 3) = resul2.Y();
+    D.ChangeAt(3, 3) = resul2.Z();
   }
 
   return true;

@@ -21,7 +21,6 @@
 #include <Extrema_CurveTool.hxx>
 #include <Extrema_GFuncExtCC.hxx>
 #include <Extrema_POnCurv.hxx>
-#include <NCollection_Sequence.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
@@ -32,7 +31,6 @@ using Extrema_CCLocFOfLocECC = Extrema_GFuncExtCC<Adaptor3d_Curve,
                                                   Extrema_CurveTool,
                                                   Extrema_POnCurv,
                                                   gp_Pnt,
-                                                  gp_Vec,
-                                                  NCollection_Sequence<Extrema_POnCurv>>;
+                                                  gp_Vec>;
 
 #endif // _Extrema_CCLocFOfLocECC_HeaderFile

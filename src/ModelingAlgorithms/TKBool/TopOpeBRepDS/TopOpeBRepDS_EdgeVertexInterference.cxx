@@ -24,25 +24,9 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <TopOpeBRepDS_EdgeVertexInterference.hxx>
-#include <TopOpeBRepDS_Kind.hxx>
 #include <TopOpeBRepDS_Transition.hxx>
 
 IMPLEMENT_STANDARD_RTTIEXT(TopOpeBRepDS_EdgeVertexInterference, TopOpeBRepDS_ShapeShapeInterference)
-
-//=================================================================================================
-
-TopOpeBRepDS_EdgeVertexInterference::TopOpeBRepDS_EdgeVertexInterference(
-  const TopOpeBRepDS_Transition& T,
-  const TopOpeBRepDS_Kind        ST,
-  const int                      S,
-  const int                      G,
-  const bool                     GIsBound,
-  const TopOpeBRepDS_Config      C,
-  const double                   P)
-    : TopOpeBRepDS_ShapeShapeInterference(T, ST, S, TopOpeBRepDS_VERTEX, G, GIsBound, C),
-      myParam(P)
-{
-}
 
 //=================================================================================================
 
@@ -69,11 +53,4 @@ TopOpeBRepDS_EdgeVertexInterference::TopOpeBRepDS_EdgeVertexInterference(
 double TopOpeBRepDS_EdgeVertexInterference::Parameter() const
 {
   return myParam;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_EdgeVertexInterference::Parameter(const double P)
-{
-  myParam = P;
 }

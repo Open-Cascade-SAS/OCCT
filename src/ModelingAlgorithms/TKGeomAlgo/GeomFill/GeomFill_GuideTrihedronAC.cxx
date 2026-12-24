@@ -48,9 +48,9 @@ GeomFill_GuideTrihedronAC::GeomFill_GuideTrihedronAC(const occ::handle<Adaptor3d
   myTrimG   = guide;
   myGuideAC = new (Approx_CurvlinFunc)(myGuide, 1.e-7);
   Lguide    = myGuideAC->GetLength();
-  UTol = STol = Precision::PConfusion();
-  Orig1       = 0; // origines pour le cas path multi-edges
-  Orig2       = 1;
+  UTol      = Precision::PConfusion();
+  Orig1     = 0; // origines pour le cas path multi-edges
+  Orig2     = 1;
 }
 
 //=================================================================================================
@@ -233,9 +233,6 @@ bool GeomFill_GuideTrihedronAC::D2(const double Param,
   //  Tangent.Normalize();
 
   // derivee premiere du triedre
-  //  gp_Vec DTN = DTo.Crossed(Normal);
-  //  gp_Vec TDN = To.Crossed(DNormal);
-  //  gp_Vec DT = DTN + TDN;
 
   ndn = n.Dot(dn);
   DNormal.SetLinearForm(-ndn, n, dn);

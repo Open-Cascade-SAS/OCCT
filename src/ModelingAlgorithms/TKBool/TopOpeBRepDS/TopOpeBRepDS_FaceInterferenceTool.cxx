@@ -392,16 +392,6 @@ void TopOpeBRepDS_FaceInterferenceTool::Add(const TopoDS_Shape&                 
 
 //=================================================================================================
 
-void TopOpeBRepDS_FaceInterferenceTool::Add
-  //(const TopoDS_Shape& F,const TopOpeBRepDS_Curve& C,const occ::handle<TopOpeBRepDS_Interference>&
-  // I)
-  (const TopoDS_Shape&, const TopOpeBRepDS_Curve&, const occ::handle<TopOpeBRepDS_Interference>&)
-{
-  // NYI
-}
-
-//=================================================================================================
-
 void TopOpeBRepDS_FaceInterferenceTool::Transition(
   const occ::handle<TopOpeBRepDS_Interference>& I) const
 {
@@ -440,23 +430,4 @@ void TopOpeBRepDS_FaceInterferenceTool::SetEdgePntPar(const gp_Pnt& P, const dou
   myPntOnEd = P;
   myParOnEd = p;
   myOnEdDef = true;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_FaceInterferenceTool::GetEdgePntPar(gp_Pnt& P, double& p) const
-{
-  if (!myOnEdDef)
-  {
-    throw Standard_ProgramError("GetEdgePntPar");
-  }
-  P = myPntOnEd;
-  p = myParOnEd;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_FaceInterferenceTool::IsEdgePntParDef() const
-{
-  return myOnEdDef;
 }

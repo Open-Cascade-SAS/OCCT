@@ -69,13 +69,6 @@ void TopOpeBRepBuild_ShellFaceSet::AddElement(const TopoDS_Shape& S)
 
 //=================================================================================================
 
-const TopoDS_Solid& TopOpeBRepBuild_ShellFaceSet::Solid() const
-{
-  return mySolid;
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_ShellFaceSet::DumpSS()
 {
 #ifdef OCCT_DEBUG

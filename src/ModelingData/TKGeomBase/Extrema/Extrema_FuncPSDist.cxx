@@ -26,7 +26,7 @@
 #include <Extrema_FuncPSDist.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
-#include <math_Vector.hxx>
+#include <Precision.hxx>
 
 //=================================================================================================
 
@@ -38,50 +38,29 @@ Extrema_FuncPSDist::Extrema_FuncPSDist(const Adaptor3d_Surface& theS, const gp_P
 
 //=================================================================================================
 
-int Extrema_FuncPSDist::NbVariables() const
-{
-  return 2;
-}
-
-//=================================================================================================
-
-bool Extrema_FuncPSDist::Value(const math_Vector& X, double& F)
+bool Extrema_FuncPSDist::Value(const MathUtils_Vector& X, double& F)
 {
   if (!IsInside(X))
   {
     return false;
   }
 
-  F = mySurf.Value(X(1), X(2)).SquareDistance(myP);
+  F = mySurf.Value(X.At(0), X.At(1)).SquareDistance(myP);
 
   return true;
 }
 
 //=================================================================================================
 
-bool Extrema_FuncPSDist::Gradient(const math_Vector& X, math_Vector& G)
-
+bool Extrema_FuncPSDist::Gradient(const MathUtils_Vector& X, MathUtils_Vector& G)
 {
-  if (!IsInside(X))
-  {
-    return false;
-  }
-
-  gp_Pnt aP;
-  gp_Vec Du1s, Dv1s;
-  mySurf.D1(X(1), X(2), aP, Du1s, Dv1s);
-
-  gp_Vec P1P2(aP, myP);
-
-  G(1) = P1P2.Dot(Du1s);
-  G(2) = P1P2.Dot(Dv1s);
-
-  return true;
+  double aValue = 0.0;
+  return Values(X, aValue, G);
 }
 
 //=================================================================================================
 
-bool Extrema_FuncPSDist::Values(const math_Vector& X, double& F, math_Vector& G)
+bool Extrema_FuncPSDist::Values(const MathUtils_Vector& X, double& F, MathUtils_Vector& G)
 {
   if (!IsInside(X))
   {
@@ -90,22 +69,40 @@ bool Extrema_FuncPSDist::Values(const math_Vector& X, double& F, math_Vector& G)
 
   gp_Pnt aP;
   gp_Vec Du1s, Dv1s;
-  mySurf.D1(X(1), X(2), aP, Du1s, Dv1s);
+  mySurf.D1(X.At(0), X.At(1), aP, Du1s, Dv1s);
 
-  gp_Vec P1P2(aP, myP);
+  const gp_Vec aVec(myP, aP);
 
-  G(1) = P1P2.Dot(Du1s);
-  G(2) = P1P2.Dot(Dv1s);
+  G.ChangeAt(0) = 2.0 * aVec.Dot(Du1s);
+  G.ChangeAt(1) = 2.0 * aVec.Dot(Dv1s);
 
-  F = mySurf.Value(X(1), X(2)).SquareDistance(myP);
+  F       = aVec.SquareMagnitude();
+  mySqD1U = Du1s.SquareMagnitude();
+  mySqD1V = Dv1s.SquareMagnitude();
 
   return true;
 }
 
 //=================================================================================================
 
-bool Extrema_FuncPSDist::IsInside(const math_Vector& X)
+bool Extrema_FuncPSDist::InitialInverseHessian(const MathUtils_Vector&,
+                                               MathUtils_Vector& theDiagonal)
 {
-  return X(1) >= mySurf.FirstUParameter() && X(1) <= mySurf.LastUParameter()
-         && X(2) >= mySurf.FirstVParameter() && X(2) <= mySurf.LastVParameter();
+  if (mySqD1U > Precision::SquareConfusion())
+  {
+    theDiagonal.ChangeAt(0) = 0.5 / mySqD1U;
+  }
+  if (mySqD1V > Precision::SquareConfusion())
+  {
+    theDiagonal.ChangeAt(1) = 0.5 / mySqD1V;
+  }
+  return true;
+}
+
+//=================================================================================================
+
+bool Extrema_FuncPSDist::IsInside(const MathUtils_Vector& X)
+{
+  return X.At(0) >= mySurf.FirstUParameter() && X.At(0) <= mySurf.LastUParameter()
+         && X.At(1) >= mySurf.FirstVParameter() && X.At(1) <= mySurf.LastVParameter();
 }

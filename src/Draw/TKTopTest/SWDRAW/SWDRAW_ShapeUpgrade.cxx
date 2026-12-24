@@ -29,7 +29,6 @@
 
 #include <BRep_Tool.hxx>
 #include <BRep_Builder.hxx>
-#include <BRepBuilderAPI.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepTest_Objects.hxx>
 #include <BRepTools.hxx>
@@ -2089,8 +2088,6 @@ void SWDRAW_ShapeUpgrade::InitCommands(Draw_Interpretor& theCommands)
   //  theCommands.Add("DT_SplitFace", "DT_SplitFace Result Face Tol",
   //		  __FILE__, DT_SplitFace,g);
 
-  //  theCommands.Add("DT_Debug", "DT_Debug 0/1 : activation/deactivation of the debug messages",
-  //		  __FILE__, DT_Debug,g);
   //  theCommands.Add ("shellsolid","option[a-b-c-f] shape result",
   //		   __FILE__,shellsolid,g);
   theCommands.Add("offset2dcurve", "result curve offset", __FILE__, offset2dcurve, g);

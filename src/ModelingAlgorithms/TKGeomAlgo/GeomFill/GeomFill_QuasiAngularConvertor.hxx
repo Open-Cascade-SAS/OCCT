@@ -20,8 +20,8 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
 #include <gp_Vec.hxx>
@@ -82,14 +82,14 @@ public:
                                NCollection_Array1<double>& D2Weights);
 
 private:
-  bool        myinit;
-  math_Matrix B;
-  math_Vector Px;
-  math_Vector Py;
-  math_Vector W;
-  math_Vector Vx;
-  math_Vector Vy;
-  math_Vector Vw;
+  bool             myinit;
+  MathUtils_Matrix B;
+  MathUtils_Vector Px;
+  MathUtils_Vector Py;
+  MathUtils_Vector W;
+  MathUtils_Vector Vx;
+  MathUtils_Vector Vy;
+  MathUtils_Vector Vw;
 };
 
 #endif // _GeomFill_QuasiAngularConvertor_HeaderFile

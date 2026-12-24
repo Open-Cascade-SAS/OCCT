@@ -253,7 +253,7 @@ private:
     MathRoot::TrigResult aTrigRes =
       MathRoot::Trigonometric(0.0, aKo2, aKo3, aKo4, 0.0, 0.0, 2.0 * M_PI);
 
-    if (aTrigRes.InfiniteRoots)
+    if (aTrigRes.Status == MathUtils::Status::InfiniteSolutions)
     {
       myResult.Status                 = ExtremaPC::Status::InfiniteSolutions;
       const gp_Pnt aPtOnCurve         = ElCLib::Value(0.0, myEllipse);

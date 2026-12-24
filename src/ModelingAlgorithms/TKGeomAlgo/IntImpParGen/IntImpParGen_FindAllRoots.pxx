@@ -1,0 +1,85 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _IntImpParGen_FindAllRoots_HeaderFile
+#define _IntImpParGen_FindAllRoots_HeaderFile
+
+#include <MathRoot_All.hxx>
+#include <MathUtils_Vector.hxx>
+
+#include <algorithm>
+
+//! Search of roots of a function on parameter range of an arc.
+namespace IntImpParGen_FindAllRoots
+{
+
+//! Finds roots on uniform samples of arc. A range too short for distinct samples is one point.
+//! @param[in] theEpsX tolerance of root parameter
+//! @param[in] theEpsF tolerance of function value at root
+//! @param[in] theEpsNul tolerance of function value on a null interval
+template <typename TheFunction>
+MathRoot::AllRootsResult Perform(TheFunction& theFunc,
+                                 const double theFirst,
+                                 const double theLast,
+                                 const int    theNbSamples,
+                                 const double theEpsX,
+                                 const double theEpsF,
+                                 const double theEpsNul)
+{
+  MathRoot::AllRootsResult aResult;
+  if (theNbSamples <= 0)
+  {
+    aResult.Status = MathUtils::Status::InvalidInput;
+    return aResult;
+  }
+
+  const auto [aFirst, aLast] = std::minmax(theFirst, theLast);
+  if (theNbSamples > 1)
+  {
+    const int        aNbSteps = theNbSamples - 1;
+    MathUtils_Vector aSamples(static_cast<size_t>(theNbSamples));
+    bool             areDistinct = true;
+    for (int i = 0; i < theNbSamples; ++i)
+    {
+      const double aSample = ((aNbSteps - i) * aFirst + i * aLast) / aNbSteps;
+      areDistinct          = areDistinct && (i == 0 || aSample > aSamples.At(i - 1));
+      aSamples.ChangeAt(i) = aSample;
+    }
+    if (areDistinct)
+    {
+      return MathRoot::FindAllRootsWithIntervals(theFunc, aSamples, theEpsX, theEpsF, theEpsNul);
+    }
+  }
+
+  MathRoot::NullInterval anInterval;
+  anInterval.A = aFirst;
+  anInterval.B = aLast;
+
+  double aValue  = 0.0;
+  aResult.Status = MathRoot::Utils::EvaluateShiftedValue(theFunc, aFirst, 0.0, aValue);
+  if (aResult.Status != MathUtils::Status::OK || std::abs(aValue) > theEpsNul)
+  {
+    return aResult;
+  }
+  aResult.Status = MathRoot::Utils::EvaluateShiftedValue(theFunc, aLast, 0.0, aValue);
+  if (aResult.Status != MathUtils::Status::OK)
+  {
+    return aResult;
+  }
+  aResult.NullIntervals.Append(anInterval);
+  return aResult;
+}
+
+} // namespace IntImpParGen_FindAllRoots
+
+#endif // _IntImpParGen_FindAllRoots_HeaderFile

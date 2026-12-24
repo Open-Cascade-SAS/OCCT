@@ -137,13 +137,6 @@ void IntPolyh_Point::Cross(const IntPolyh_Point& a, const IntPolyh_Point& b)
 
 //=================================================================================================
 
-void IntPolyh_Point::Dump() const
-{
-  printf("\nPoint : x=%+8.3eg y=%+8.3eg z=%+8.3eg u=%+8.3eg v=%+8.3eg\n", myX, myY, myZ, myU, myV);
-}
-
-//=================================================================================================
-
 void IntPolyh_Point::Dump(const int i) const
 {
   printf("\nPoint(%3d) : x=%+8.3eg y=%+8.3eg z=%+8.3eg u=%+8.3eg v=%+8.3eg poc=%3d\n",

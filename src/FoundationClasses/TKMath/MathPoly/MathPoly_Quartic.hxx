@@ -16,15 +16,33 @@
 
 #include <MathPoly_Cubic.hxx>
 
+#include <array>
+
 namespace MathPoly
 {
 
-//! Solves a*x^4 + b*x^3 + c*x^2 + d*x + e = 0 for all distinct real roots.
-//! Multiplicities are reported explicitly in PolyResult::Multiplicities.
-inline PolyResult Quartic(double theA, double theB, double theC, double theD, double theE)
+//! Distinct real roots of a*x^4 + b*x^3 + c*x^2 + d*x + e = 0 with their multiplicities.
+//! @param theA coefficient of x^4
+//! @param theB coefficient of x^3
+//! @param theC coefficient of x^2
+//! @param theD coefficient of x
+//! @param theE constant term
+//! @param theCriterion decides when nearly equal roots are one repeated root; pass
+//! RootCriterion::Exact only if coefficients have no rounding errors
+//! @return result containing distinct real roots in ascending order
+inline PolyResult Quartic(double        theA,
+                          double        theB,
+                          double        theC,
+                          double        theD,
+                          double        theE,
+                          RootCriterion theCriterion = RootCriterion::WithinCoefficientRounding)
 {
-  const double aCoefficients[5] = {theE, theD, theC, theB, theA};
-  return Utils::SolveDirect(aCoefficients, 4);
+  const std::array<double, LowDegree::THE_MAX_DEGREE + 1> aCoefficients = {theE,
+                                                                           theD,
+                                                                           theC,
+                                                                           theB,
+                                                                           theA};
+  return Utils::SolveDirect(aCoefficients, 4, theCriterion);
 }
 
 } // namespace MathPoly

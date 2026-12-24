@@ -1,0 +1,726 @@
+// Copyright (c) 1997-1999 Matra Datavision
+// Copyright (c) 1999-2023 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#include <Standard_DimensionError.hxx>
+#include <Standard_DivideByZero.hxx>
+#include <Standard_RangeError.hxx>
+#include <Standard_NullValue.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <utility>
+
+template <typename TheItemType>
+size_t MathUtils_VectorBase<TheItemType>::sizeOfBounds(const int theLower, const int theUpper)
+{
+  Standard_RangeError_Raise_if(theUpper < theLower - 1,
+                               "MathUtils_VectorBase::MathUtils_VectorBase() - invalid bounds");
+  // Invalid bounds give a size which is too large for buffer.
+  return NCollection_Array1<TheItemType>::RangeSize(theLower, theUpper);
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>::MathUtils_VectorBase(const size_t theSize)
+    : myArray(theSize <= THE_BUFFER_SIZE ? NCollection_Array1<TheItemType>(myBuffer, theSize)
+                                         : NCollection_Array1<TheItemType>(theSize))
+{
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>::MathUtils_VectorBase(const size_t      theSize,
+                                                        const TheItemType theInitialValue)
+    : MathUtils_VectorBase(theSize)
+{
+  myArray.Init(theInitialValue);
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>::MathUtils_VectorBase(const int theLower, const int theUpper)
+    : myArray(sizeOfBounds(theLower, theUpper) <= THE_BUFFER_SIZE
+                ? NCollection_Array1<TheItemType>(myBuffer[0], theLower, theUpper)
+                : NCollection_Array1<TheItemType>(theLower, theUpper))
+{
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>::MathUtils_VectorBase(const int         theLower,
+                                                        const int         theUpper,
+                                                        const TheItemType theInitialValue)
+    : MathUtils_VectorBase(theLower, theUpper)
+{
+  myArray.Init(theInitialValue);
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>::MathUtils_VectorBase(
+  NCollection_Array1<TheItemType>&& theArray) noexcept
+    : myArray(std::move(theArray))
+{
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>::MathUtils_VectorBase(const gp_XY& theOther)
+    : myArray(myBuffer[0], 1, 2)
+{
+  myArray(1) = static_cast<TheItemType>(theOther.X());
+  myArray(2) = static_cast<TheItemType>(theOther.Y());
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>::MathUtils_VectorBase(const gp_XYZ& theOther)
+    : myArray(myBuffer[0], 1, 3)
+{
+  myArray(1) = static_cast<TheItemType>(theOther.X());
+  myArray(2) = static_cast<TheItemType>(theOther.Y());
+  myArray(3) = static_cast<TheItemType>(theOther.Z());
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Init(const TheItemType theInitialValue)
+{
+  myArray.Init(theInitialValue);
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>::MathUtils_VectorBase(
+  const MathUtils_VectorBase<TheItemType>& theOther)
+    : myArray(theOther.Size() <= THE_BUFFER_SIZE
+                ? NCollection_Array1<TheItemType>(myBuffer[0], theOther.Lower(), theOther.Upper())
+                : NCollection_Array1<TheItemType>(theOther.myArray))
+{
+  if (theOther.Size() <= THE_BUFFER_SIZE && !theOther.myArray.IsEmpty())
+  {
+    myArray.Assign(theOther.myArray);
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>::MathUtils_VectorBase(
+  MathUtils_VectorBase<TheItemType>&& theOther) noexcept
+    : myArray(
+        theOther.myArray.IsDeletable()
+          ? std::move(theOther.myArray)
+          : (theOther.Size() <= THE_BUFFER_SIZE
+               ? NCollection_Array1<TheItemType>(myBuffer[0], theOther.Lower(), theOther.Upper())
+               : NCollection_Array1<TheItemType>(theOther.Lower(), theOther.Upper())))
+{
+  if (!theOther.myArray.IsEmpty())
+  {
+    myArray.Assign(theOther.myArray);
+    return;
+  }
+  // Array was taken over; theOther keeps its lower bound for a later assignment.
+  theOther.myArray.UpdateLowerBound(Lower());
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+double MathUtils_VectorBase<TheItemType>::Norm() const
+{
+  const double aSquare = Norm2();
+  if (std::isnormal(aSquare))
+  {
+    return std::sqrt(aSquare);
+  }
+
+  // Squares are out of range of double: scale by largest modulus.
+  double aMax = 0.0;
+  for (size_t i = 0; i < Size(); ++i)
+  {
+    aMax = std::max(aMax, std::abs(static_cast<double>(myArray.At(i))));
+  }
+  if (!(aMax > 0.0) || !std::isfinite(aMax))
+  {
+    return std::sqrt(aSquare);
+  }
+  double aSum = 0.0;
+  for (size_t i = 0; i < Size(); ++i)
+  {
+    const double aValue = static_cast<double>(myArray.At(i)) / aMax;
+    aSum += aValue * aValue;
+  }
+  return aMax * std::sqrt(aSum);
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+double MathUtils_VectorBase<TheItemType>::Norm2() const
+{
+  const TheItemType* aPtr  = myArray.Data();
+  const size_t       aSize = Size();
+  double             aSum1 = 0.0, aSum2 = 0.0, aSum3 = 0.0, aSum4 = 0.0;
+  size_t             i = 0;
+  for (; i + 4 <= aSize; i += 4)
+  {
+    const double aVal0 = static_cast<double>(aPtr[i]);
+    const double aVal1 = static_cast<double>(aPtr[i + 1]);
+    const double aVal2 = static_cast<double>(aPtr[i + 2]);
+    const double aVal3 = static_cast<double>(aPtr[i + 3]);
+    aSum1 += aVal0 * aVal0;
+    aSum2 += aVal1 * aVal1;
+    aSum3 += aVal2 * aVal2;
+    aSum4 += aVal3 * aVal3;
+  }
+  for (; i < aSize; ++i)
+  {
+    const double aVal = static_cast<double>(aPtr[i]);
+    aSum1 += aVal * aVal;
+  }
+  return (aSum1 + aSum2) + (aSum3 + aSum4);
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+size_t MathUtils_VectorBase<TheItemType>::firstNumber() const
+{
+  size_t anIndex = 0;
+  while (anIndex + 1 < Size() && std::isnan(static_cast<double>(myArray.At(anIndex))))
+  {
+    ++anIndex;
+  }
+  return anIndex;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+int MathUtils_VectorBase<TheItemType>::Max() const
+{
+  size_t aBest = firstNumber();
+  for (size_t i = aBest + 1; i < Size(); ++i)
+  {
+    if (myArray.At(i) > myArray.At(aBest))
+    {
+      aBest = i;
+    }
+  }
+  return Lower() + static_cast<int>(aBest);
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+int MathUtils_VectorBase<TheItemType>::Min() const
+{
+  size_t aBest = firstNumber();
+  for (size_t i = aBest + 1; i < Size(); ++i)
+  {
+    if (myArray.At(i) < myArray.At(aBest))
+    {
+      aBest = i;
+    }
+  }
+  return Lower() + static_cast<int>(aBest);
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Set(const int                                theI1,
+                                            const int                                theI2,
+                                            const MathUtils_VectorBase<TheItemType>& theV)
+{
+  Standard_RangeError_Raise_if((theI1 < Lower()) || (theI2 > Upper()) || (theI1 > theI2)
+                                 || (theI2 - theI1 + 1 != theV.Length()),
+                               "MathUtils_VectorBase::Set() - invalid indices");
+  std::copy_n(theV.myArray.begin(), theI2 - theI1 + 1, myArray.begin() + (theI1 - Lower()));
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Normalize()
+{
+  const double aNorm = Norm();
+  Standard_NullValue_Raise_if(aNorm < std::numeric_limits<double>::min(),
+                              "MathUtils_VectorBase::Normalize() - vector has zero norm");
+  for (TheItemType& aValue : myArray)
+  {
+    aValue = static_cast<TheItemType>(aValue / aNorm);
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType> MathUtils_VectorBase<TheItemType>::Normalized() const
+{
+  MathUtils_VectorBase aResult(*this);
+  aResult.Normalize();
+  return aResult;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Invert()
+{
+  std::reverse(myArray.begin(), myArray.end());
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType> MathUtils_VectorBase<TheItemType>::Inverse() const
+{
+  MathUtils_VectorBase aResult(*this);
+  aResult.Invert();
+  return aResult;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType> MathUtils_VectorBase<TheItemType>::operator*(
+  const TheItemType theRight) const
+{
+  MathUtils_VectorBase aResult(Lower(), Upper());
+  aResult.Multiply(theRight, *this);
+  return aResult;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::operator*=(const TheItemType theRight)
+{
+  for (TheItemType& aValue : myArray)
+  {
+    aValue *= theRight;
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::operator/=(const TheItemType theRight)
+{
+  Standard_DivideByZero_Raise_if(std::abs(theRight) <= RealEpsilon(),
+                                 "MathUtils_VectorBase::operator/=() - divisor is zero");
+  for (TheItemType& aValue : myArray)
+  {
+    aValue /= theRight;
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType> MathUtils_VectorBase<TheItemType>::operator/(
+  const TheItemType theRight) const
+{
+  MathUtils_VectorBase aResult(*this);
+  aResult /= theRight;
+  return aResult;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::operator+=(
+  const MathUtils_VectorBase<TheItemType>& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    Size() != theRight.Size(),
+    "MathUtils_VectorBase::operator+=() - input vector has wrong dimensions");
+  const TheItemType* aRight = theRight.myArray.Data();
+  for (TheItemType& aValue : myArray)
+  {
+    aValue += *aRight++;
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType> MathUtils_VectorBase<TheItemType>::operator+(
+  const MathUtils_VectorBase<TheItemType>& theRight) const
+{
+  MathUtils_VectorBase aResult(Lower(), Upper());
+  aResult.Add(*this, theRight);
+  return aResult;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::operator-=(
+  const MathUtils_VectorBase<TheItemType>& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    Size() != theRight.Size(),
+    "MathUtils_VectorBase::operator-=() - input vector has wrong dimensions");
+  const TheItemType* aRight = theRight.myArray.Data();
+  for (TheItemType& aValue : myArray)
+  {
+    aValue -= *aRight++;
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType> MathUtils_VectorBase<TheItemType>::operator-(
+  const MathUtils_VectorBase<TheItemType>& theRight) const
+{
+  MathUtils_VectorBase aResult(Lower(), Upper());
+  aResult.Subtract(*this, theRight);
+  return aResult;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType> MathUtils_VectorBase<TheItemType>::Slice(const int theI1,
+                                                                           const int theI2) const
+{
+  Standard_RangeError_Raise_if((theI1 < Lower()) || (theI1 > Upper()) || (theI2 < Lower())
+                                 || (theI2 > Upper()),
+                               "MathUtils_VectorBase::Slice() - invalid indices");
+  const int            aFirst = std::min(theI1, theI2);
+  MathUtils_VectorBase aResult(aFirst, std::max(theI1, theI2));
+  std::copy_n(myArray.begin() + (aFirst - Lower()), aResult.Size(), aResult.myArray.begin());
+  return aResult;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Add(const MathUtils_VectorBase<TheItemType>& theLeft,
+                                            const MathUtils_VectorBase<TheItemType>& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    Size() != theRight.Size() || theRight.Size() != theLeft.Size(),
+    "MathUtils_VectorBase::Add() - input vectors have wrong dimensions");
+  const TheItemType* aLeft  = theLeft.myArray.Data();
+  const TheItemType* aRight = theRight.myArray.Data();
+  for (TheItemType& aValue : myArray)
+  {
+    aValue = *aLeft++ + *aRight++;
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Subtract(const MathUtils_VectorBase<TheItemType>& theLeft,
+                                                 const MathUtils_VectorBase<TheItemType>& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    Size() != theRight.Size() || theRight.Size() != theLeft.Size(),
+    "MathUtils_VectorBase::Subtract() - input vectors have wrong dimensions");
+  const TheItemType* aLeft  = theLeft.myArray.Data();
+  const TheItemType* aRight = theRight.myArray.Data();
+  for (TheItemType& aValue : myArray)
+  {
+    aValue = *aLeft++ - *aRight++;
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Multiply(const MathUtils_Matrix&                  theLeft,
+                                                 const MathUtils_VectorBase<TheItemType>& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    (Size() != theLeft.RowSize()) || (theLeft.ColSize() != theRight.Size()),
+    "MathUtils_VectorBase::Multiply() - input matrix and /or vector have wrong dimensions");
+
+  if (&theRight == this)
+  {
+    const MathUtils_VectorBase aCopy(theRight);
+    Multiply(theLeft, aCopy);
+    return;
+  }
+
+  // result[r] = sum_c theLeft(r, c) * theRight[c]
+  const size_t       aNRows    = theLeft.RowSize();
+  const size_t       aNCols    = theLeft.ColSize();
+  const double*      aMatData  = theLeft.Array2().Data();
+  const TheItemType* aRightPtr = theRight.myArray.Data();
+  TheItemType*       aResPtr   = myArray.Data();
+
+  for (size_t r = 0; r < aNRows; ++r)
+  {
+    double        aSum     = 0.0;
+    const double* aRowData = aMatData + r * aNCols;
+    for (size_t c = 0; c < aNCols; ++c)
+    {
+      aSum += aRowData[c] * aRightPtr[c];
+    }
+    aResPtr[r] = static_cast<TheItemType>(aSum);
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Multiply(const MathUtils_VectorBase<TheItemType>& theLeft,
+                                                 const MathUtils_Matrix&                  theRight)
+{
+  Standard_DimensionError_Raise_if(
+    (Size() != theRight.ColSize()) || (theLeft.Size() != theRight.RowSize()),
+    "MathUtils_VectorBase::Multiply() - input matrix and /or vector have wrong dimensions");
+
+  // result[c] = sum_r theLeft[r] * theRight(r, c)
+  const size_t  aNCols   = theRight.ColSize();
+  const size_t  aNRows   = theRight.RowSize();
+  const double* aMatData = theRight.Array2().Data();
+  // Sums are gathered row by row, which reads matrix in storage order.
+  NCollection_LocalArray<double, 32> aSums(aNCols);
+  std::fill_n(&aSums[0], aNCols, 0.0);
+  for (size_t r = 0; r < aNRows; ++r, aMatData += aNCols)
+  {
+    const double aFactor = theLeft.At(r);
+    for (size_t c = 0; c < aNCols; ++c)
+    {
+      aSums[c] += aFactor * aMatData[c];
+    }
+  }
+  for (size_t c = 0; c < aNCols; ++c)
+  {
+    ChangeAt(c) = static_cast<TheItemType>(aSums[c]);
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::TMultiply(const MathUtils_Matrix&                  theTLeft,
+                                                  const MathUtils_VectorBase<TheItemType>& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    (Size() != theTLeft.ColSize()) || (theTLeft.RowSize() != theRight.Size()),
+    "MathUtils_VectorBase::TMultiply() - input matrix and /or vector have wrong dimensions");
+
+  // result[c] = sum_r theTLeft(r, c) * theRight[r]  (transpose-multiply)
+  const size_t  aNCols   = theTLeft.ColSize();
+  const size_t  aNRows   = theTLeft.RowSize();
+  const double* aMatData = theTLeft.Array2().Data();
+  // Sums are gathered row by row, which reads matrix in storage order.
+  NCollection_LocalArray<double, 32> aSums(aNCols);
+  std::fill_n(&aSums[0], aNCols, 0.0);
+  for (size_t r = 0; r < aNRows; ++r, aMatData += aNCols)
+  {
+    const double aFactor = theRight.At(r);
+    for (size_t c = 0; c < aNCols; ++c)
+    {
+      aSums[c] += aFactor * aMatData[c];
+    }
+  }
+  for (size_t c = 0; c < aNCols; ++c)
+  {
+    ChangeAt(c) = static_cast<TheItemType>(aSums[c]);
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::TMultiply(const MathUtils_VectorBase<TheItemType>& theLeft,
+                                                  const MathUtils_Matrix& theTRight)
+{
+  Standard_DimensionError_Raise_if(
+    (Size() != theTRight.RowSize()) || (theLeft.Size() != theTRight.ColSize()),
+    "MathUtils_VectorBase::TMultiply() - input matrix and /or vector have wrong dimensions");
+
+  if (&theLeft == this)
+  {
+    const MathUtils_VectorBase aCopy(theLeft);
+    TMultiply(aCopy, theTRight);
+    return;
+  }
+
+  // result[r] = sum_c theLeft[c] * theTRight(r, c)
+  const size_t       aNCols   = theTRight.ColSize();
+  const size_t       aNRows   = theTRight.RowSize();
+  const double*      aMatData = theTRight.Array2().Data();
+  const TheItemType* aLeftPtr = theLeft.myArray.Data();
+  TheItemType*       aResPtr  = myArray.Data();
+
+  for (size_t r = 0; r < aNRows; ++r)
+  {
+    double        aSum     = 0.0;
+    const double* aRowData = aMatData + r * aNCols;
+    for (size_t c = 0; c < aNCols; ++c)
+    {
+      aSum += aLeftPtr[c] * aRowData[c];
+    }
+    aResPtr[r] = static_cast<TheItemType>(aSum);
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+TheItemType MathUtils_VectorBase<TheItemType>::operator*(
+  const MathUtils_VectorBase<TheItemType>& theRight) const
+{
+  Standard_DimensionError_Raise_if(
+    Size() != theRight.Size(),
+    "MathUtils_VectorBase::operator*() - input vector has wrong dimensions");
+
+  const size_t       aSize     = Size();
+  const TheItemType* aLeftPtr  = myArray.Data();
+  const TheItemType* aRightPtr = theRight.myArray.Data();
+  TheItemType        aResult   = 0;
+  for (size_t i = 0; i < aSize; ++i)
+  {
+    aResult += aLeftPtr[i] * aRightPtr[i];
+  }
+  return aResult;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType> MathUtils_VectorBase<TheItemType>::operator-() const
+{
+  MathUtils_VectorBase aResult(Lower(), Upper());
+  std::transform(myArray.begin(), myArray.end(), aResult.myArray.begin(), std::negate<>());
+  return aResult;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType> MathUtils_VectorBase<TheItemType>::operator*(
+  const MathUtils_Matrix& theRight) const
+{
+  MathUtils_VectorBase aResult(theRight.LowerCol(), theRight.UpperCol());
+  aResult.Multiply(*this, theRight);
+  return aResult;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Multiply(const TheItemType                        theLeft,
+                                                 const MathUtils_VectorBase<TheItemType>& theRight)
+{
+  Standard_DimensionError_Raise_if(
+    (Size() != theRight.Size()),
+    "MathUtils_VectorBase::Multiply() - input vector has wrong dimensions");
+  for (size_t i = 0; i < Size(); ++i)
+  {
+    myArray.ChangeAt(i) = theLeft * theRight.myArray.At(i);
+  }
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>& MathUtils_VectorBase<TheItemType>::operator=(
+  const MathUtils_VectorBase<TheItemType>& theOther)
+{
+  myArray.CopyValues(theOther.myArray);
+  return *this;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+MathUtils_VectorBase<TheItemType>& MathUtils_VectorBase<TheItemType>::operator=(
+  MathUtils_VectorBase<TheItemType>&& theOther)
+{
+  if (this == &theOther)
+  {
+    return *this;
+  }
+
+  if (theOther.myArray.IsDeletable()
+      && (myArray.IsEmpty() || (myArray.IsDeletable() && Size() == theOther.Size())))
+  {
+    const int aLower      = Lower();
+    const int aLowerOther = theOther.Lower();
+    myArray.Move(theOther.myArray);
+    myArray.UpdateLowerBound(aLower);
+    theOther.myArray.UpdateLowerBound(aLowerOther);
+    return *this;
+  }
+
+  if (myArray.IsEmpty() && !theOther.myArray.IsEmpty())
+  {
+    Resize(Lower(), Lower() + (theOther.Length() - 1), false);
+  }
+  myArray.CopyValues(theOther.myArray);
+  return *this;
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Resize(const size_t theSize)
+{
+  Standard_RangeError_Raise_if(theSize > static_cast<size_t>(std::numeric_limits<int>::max()),
+                               "MathUtils_VectorBase::Resize() - the size is too large");
+  Resize(myArray.Lower(), myArray.Lower() + (static_cast<int>(theSize) - 1), true);
+}
+
+//==================================================================================================
+
+template <typename TheItemType>
+void MathUtils_VectorBase<TheItemType>::Resize(const int  theLower,
+                                               const int  theUpper,
+                                               const bool theToCopyData)
+{
+  const size_t aNewSize = NCollection_Array1<TheItemType>::RangeSize(theLower, theUpper);
+  if (aNewSize == myArray.Size())
+  {
+    myArray.UpdateLowerBound(theLower);
+    return;
+  }
+  if (aNewSize <= THE_BUFFER_SIZE)
+  {
+    if (theToCopyData && myArray.Data() != myBuffer)
+    {
+      const size_t aCopySize = std::min(myArray.Size(), aNewSize);
+      for (size_t anIndex = 0; anIndex < aCopySize; ++anIndex)
+      {
+        myBuffer[anIndex] = myArray.At(anIndex);
+      }
+    }
+    myArray = NCollection_Array1<TheItemType>(myBuffer[0], theLower, theUpper);
+  }
+  else
+  {
+    myArray.Resize(theLower, theUpper, theToCopyData);
+  }
+}

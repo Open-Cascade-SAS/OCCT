@@ -26,7 +26,7 @@
 #include <BRepBlend_SurfPointEvolRadInv.hxx>
 #include <gp_Pnt.hxx>
 #include <Law_Function.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 
 //=================================================================================================
 
@@ -70,128 +70,60 @@ int BRepBlend_SurfPointEvolRadInv::NbEquations() const
 
 //=================================================================================================
 
-bool BRepBlend_SurfPointEvolRadInv::Value(const math_Vector& X, math_Vector& F)
+bool BRepBlend_SurfPointEvolRadInv::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   double theD, norm, unsurnorm;
   gp_Pnt ptcur, pts;
   gp_Vec d1cur, d1u, d1v;
   gp_XYZ nplan(0., 0., 0.), ns(0., 0., 0.), ref(0., 0., 0.);
-  curv->D1(X(1), ptcur, d1cur);
-  ray   = sg1 * tevol->Value(X(1));
+  curv->D1(X.At(0), ptcur, d1cur);
+  ray   = sg1 * tevol->Value(X.At(0));
   nplan = d1cur.Normalized().XYZ();
   theD  = -(nplan.Dot(ptcur.XYZ()));
-  surf->D1(X(2), X(3), pts, d1u, d1v);
-  F(1)      = nplan.Dot(point.XYZ()) + theD;
-  F(2)      = nplan.Dot(pts.XYZ()) + theD;
-  ns        = d1u.Crossed(d1v).XYZ();
-  norm      = nplan.Crossed(ns).Modulus();
-  unsurnorm = 1. / norm;
+  surf->D1(X.At(1), X.At(2), pts, d1u, d1v);
+  F.ChangeAt(0) = nplan.Dot(point.XYZ()) + theD;
+  F.ChangeAt(1) = nplan.Dot(pts.XYZ()) + theD;
+  ns            = d1u.Crossed(d1v).XYZ();
+  norm          = nplan.Crossed(ns).Modulus();
+  unsurnorm     = 1. / norm;
   ns.SetLinearForm(nplan.Dot(ns), nplan, -1., ns);
   ns.Multiply(unsurnorm);
   ref = pts.XYZ() - point.XYZ();
   ref.SetLinearForm(ray, ns, ref);
-  F(3) = ref.SquareModulus() - ray * ray;
+  F.ChangeAt(2) = ref.SquareModulus() - ray * ray;
   return true;
 }
 
 //=================================================================================================
 
-bool BRepBlend_SurfPointEvolRadInv::Derivatives(const math_Vector& X, math_Matrix& D)
-{
-  gp_Pnt ptcur, pts;
-  gp_Vec d1cur, d2cur, nplan, dnplan, d1u, d1v, d2u, d2v, duv;
-  double dtheD, normd1cur, unsurnormd1cur, dray;
-
-  curv->D2(X(1), ptcur, d1cur, d2cur);
-  tevol->D1(X(1), ray, dray);
-  ray            = sg1 * ray;
-  dray           = sg1 * dray;
-  normd1cur      = d1cur.Magnitude();
-  unsurnormd1cur = 1. / normd1cur;
-  nplan          = unsurnormd1cur * d1cur;
-  dnplan.SetLinearForm(-nplan.Dot(d2cur), nplan, d2cur);
-  dnplan.Multiply(unsurnormd1cur);
-  dtheD   = -nplan.XYZ().Dot(d1cur.XYZ()) - dnplan.XYZ().Dot(ptcur.XYZ());
-  D(1, 1) = dnplan.XYZ().Dot(point.XYZ()) + dtheD;
-  D(1, 2) = D(1, 3) = 0.;
-  surf->D2(X(2), X(3), pts, d1u, d1v, d2u, d2v, duv);
-  D(2, 1) = dnplan.XYZ().Dot(pts.XYZ()) + dtheD;
-  D(2, 2) = nplan.Dot(d1u);
-  D(2, 3) = nplan.Dot(d1v);
-
-  gp_Vec nsurf   = d1u.Crossed(d1v);
-  gp_Vec dunsurf = d2u.Crossed(d1v).Added(d1u.Crossed(duv));
-  gp_Vec dvnsurf = d1u.Crossed(d2v).Added(duv.Crossed(d1v));
-
-  gp_Vec nplancrosnsurf   = nplan.Crossed(nsurf);
-  gp_Vec dwnplancrosnsurf = dnplan.Crossed(nsurf);
-  gp_Vec dunplancrosnsurf = nplan.Crossed(dunsurf);
-  gp_Vec dvnplancrosnsurf = nplan.Crossed(dvnsurf);
-
-  double norm2       = nplancrosnsurf.SquareMagnitude();
-  double norm        = sqrt(norm2);
-  double unsurnorm   = 1. / norm;
-  double raysurnorm  = ray * unsurnorm;
-  double unsurnorm2  = unsurnorm * unsurnorm;
-  double raysurnorm2 = ray * unsurnorm2;
-  double dwnorm      = unsurnorm * nplancrosnsurf.Dot(dwnplancrosnsurf);
-  double dunorm      = unsurnorm * nplancrosnsurf.Dot(dunplancrosnsurf);
-  double dvnorm      = unsurnorm * nplancrosnsurf.Dot(dvnplancrosnsurf);
-
-  double nplandotnsurf   = nplan.Dot(nsurf);
-  double dwnplandotnsurf = dnplan.Dot(nsurf);
-  double dunplandotnsurf = nplan.Dot(dunsurf);
-  double dvnplandotnsurf = nplan.Dot(dvnsurf);
-
-  gp_Vec temp, dwtemp, dutemp, dvtemp;
-  temp.SetLinearForm(nplandotnsurf, nplan, -1., nsurf);
-  dwtemp.SetLinearForm(nplandotnsurf, dnplan, dwnplandotnsurf, nplan);
-  dutemp.SetLinearForm(dunplandotnsurf, nplan, -1., dunsurf);
-  dvtemp.SetLinearForm(dvnplandotnsurf, nplan, -1., dvnsurf);
-
-  gp_Vec ref, dwref, duref, dvref, corde(point, pts);
-  ref.SetLinearForm(raysurnorm, temp, corde);
-  dwref.SetLinearForm(raysurnorm, dwtemp, -raysurnorm2 * dwnorm, temp);
-  dwref.SetLinearForm(1., dwref, dray * unsurnorm, temp);
-  duref.SetLinearForm(raysurnorm, dutemp, -raysurnorm2 * dunorm, temp, d1u);
-  dvref.SetLinearForm(raysurnorm, dvtemp, -raysurnorm2 * dvnorm, temp, d1v);
-
-  ref.Add(ref);
-  D(3, 1) = ref.Dot(dwref) - 2. * dray * ray;
-  D(3, 2) = ref.Dot(duref);
-  D(3, 3) = ref.Dot(dvref);
-
-  return true;
-}
-
-//=================================================================================================
-
-bool BRepBlend_SurfPointEvolRadInv::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool BRepBlend_SurfPointEvolRadInv::Values(const MathUtils_Vector& X,
+                                           MathUtils_Vector&       F,
+                                           MathUtils_Matrix&       D)
 {
   gp_Pnt ptcur, pts;
   gp_Vec d1cur, d2cur, nplan, dnplan, d1u, d1v, d2u, d2v, duv;
   double theD, dtheD, normd1cur, unsurnormd1cur, dray;
 
-  curv->D2(X(1), ptcur, d1cur, d2cur);
-  tevol->D1(X(1), ray, dray);
+  curv->D2(X.At(0), ptcur, d1cur, d2cur);
+  tevol->D1(X.At(0), ray, dray);
   ray  = sg1 * ray;
   dray = sg1 * dray;
-  surf->D2(X(2), X(3), pts, d1u, d1v, d2u, d2v, duv);
+  surf->D2(X.At(1), X.At(2), pts, d1u, d1v, d2u, d2v, duv);
   normd1cur      = d1cur.Magnitude();
   unsurnormd1cur = 1. / normd1cur;
   nplan          = unsurnormd1cur * d1cur;
   theD           = -(nplan.XYZ().Dot(ptcur.XYZ()));
-  F(1)           = nplan.XYZ().Dot(point.XYZ()) + theD;
-  F(2)           = nplan.XYZ().Dot(pts.XYZ()) + theD;
+  F.ChangeAt(0)  = nplan.XYZ().Dot(point.XYZ()) + theD;
+  F.ChangeAt(1)  = nplan.XYZ().Dot(pts.XYZ()) + theD;
 
   dnplan.SetLinearForm(-nplan.Dot(d2cur), nplan, d2cur);
   dnplan.Multiply(unsurnormd1cur);
-  dtheD   = -nplan.XYZ().Dot(d1cur.XYZ()) - dnplan.XYZ().Dot(ptcur.XYZ());
-  D(1, 1) = dnplan.XYZ().Dot(point.XYZ()) + dtheD;
-  D(1, 2) = D(1, 3) = 0.;
-  D(2, 1)           = dnplan.XYZ().Dot(pts.XYZ()) + dtheD;
-  D(2, 2)           = nplan.Dot(d1u);
-  D(2, 3)           = nplan.Dot(d1v);
+  dtheD            = -nplan.XYZ().Dot(d1cur.XYZ()) - dnplan.XYZ().Dot(ptcur.XYZ());
+  D.ChangeAt(0, 0) = dnplan.XYZ().Dot(point.XYZ()) + dtheD;
+  D.ChangeAt(0, 1) = D.ChangeAt(0, 2) = 0.;
+  D.ChangeAt(1, 0)                    = dnplan.XYZ().Dot(pts.XYZ()) + dtheD;
+  D.ChangeAt(1, 1)                    = nplan.Dot(d1u);
+  D.ChangeAt(1, 2)                    = nplan.Dot(d1v);
 
   gp_Vec nsurf   = d1u.Crossed(d1v);
   gp_Vec dunsurf = d2u.Crossed(d1v).Added(d1u.Crossed(duv));
@@ -225,16 +157,16 @@ bool BRepBlend_SurfPointEvolRadInv::Values(const math_Vector& X, math_Vector& F,
 
   gp_Vec ref, dwref, duref, dvref, corde(point, pts);
   ref.SetLinearForm(raysurnorm, temp, corde);
-  F(3) = ref.SquareMagnitude() - ray * ray;
+  F.ChangeAt(2) = ref.SquareMagnitude() - ray * ray;
   dwref.SetLinearForm(raysurnorm, dwtemp, -raysurnorm2 * dwnorm, temp);
   dwref.SetLinearForm(1., dwref, dray * unsurnorm, temp);
   duref.SetLinearForm(raysurnorm, dutemp, -raysurnorm2 * dunorm, temp, d1u);
   dvref.SetLinearForm(raysurnorm, dvtemp, -raysurnorm2 * dvnorm, temp, d1v);
 
   ref.Add(ref);
-  D(3, 1) = ref.Dot(dwref) - 2. * dray * ray;
-  D(3, 2) = ref.Dot(duref);
-  D(3, 3) = ref.Dot(dvref);
+  D.ChangeAt(2, 0) = ref.Dot(dwref) - 2. * dray * ray;
+  D.ChangeAt(2, 1) = ref.Dot(duref);
+  D.ChangeAt(2, 2) = ref.Dot(dvref);
 
   return true;
 }
@@ -248,30 +180,32 @@ void BRepBlend_SurfPointEvolRadInv::Set(const gp_Pnt& P)
 
 //=================================================================================================
 
-void BRepBlend_SurfPointEvolRadInv::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BRepBlend_SurfPointEvolRadInv::GetTolerance(MathUtils_Vector& Tolerance,
+                                                 const double      Tol) const
 {
-  Tolerance(1) = curv->Resolution(Tol);
-  Tolerance(2) = surf->UResolution(Tol);
-  Tolerance(3) = surf->VResolution(Tol);
+  Tolerance.ChangeAt(0) = curv->Resolution(Tol);
+  Tolerance.ChangeAt(1) = surf->UResolution(Tol);
+  Tolerance.ChangeAt(2) = surf->VResolution(Tol);
 }
 
 //=================================================================================================
 
-void BRepBlend_SurfPointEvolRadInv::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BRepBlend_SurfPointEvolRadInv::GetBounds(MathUtils_Vector& InfBound,
+                                              MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = curv->FirstParameter();
-  SupBound(1) = curv->LastParameter();
-  InfBound(2) = surf->FirstUParameter();
-  SupBound(2) = surf->LastUParameter();
-  InfBound(3) = surf->FirstVParameter();
-  SupBound(3) = surf->LastVParameter();
+  InfBound.ChangeAt(0) = curv->FirstParameter();
+  SupBound.ChangeAt(0) = curv->LastParameter();
+  InfBound.ChangeAt(1) = surf->FirstUParameter();
+  SupBound.ChangeAt(1) = surf->LastUParameter();
+  InfBound.ChangeAt(2) = surf->FirstVParameter();
+  SupBound.ChangeAt(2) = surf->LastVParameter();
 }
 
 //=================================================================================================
 
-bool BRepBlend_SurfPointEvolRadInv::IsSolution(const math_Vector& Sol, const double Tol)
+bool BRepBlend_SurfPointEvolRadInv::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
-  math_Vector valsol(1, 3);
+  MathUtils_Vector valsol(1, 3);
   Value(Sol, valsol);
   return std::abs(valsol(1)) <= Tol && std::abs(valsol(2)) <= Tol
          && std::abs(valsol(3)) <= 2 * Tol * std::abs(ray);

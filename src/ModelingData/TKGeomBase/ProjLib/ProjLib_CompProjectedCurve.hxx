@@ -31,6 +31,8 @@
 #include <GeomAbs_Shape.hxx>
 #include <GeomAbs_CurveType.hxx>
 
+#include <optional>
+
 class gp_Pnt2d;
 class gp_Vec2d;
 
@@ -262,9 +264,10 @@ private:
   int                                                                            myMaxSeg;
   bool                                                                           myProj2d;
   bool                                                                           myProj3d;
-  double                                                                         myMaxDist;
-  double                                                                         myTolU;
-  double                                                                         myTolV;
+  //! Largest distance of a point to its projection, without a value if it is not limited.
+  std::optional<double> myMaxDist;
+  double                myTolU;
+  double                myTolV;
 
   occ::handle<NCollection_HArray1<bool>>                      myResultIsPoint;
   occ::handle<NCollection_HArray1<double>>                    myResult2dUApproxError;

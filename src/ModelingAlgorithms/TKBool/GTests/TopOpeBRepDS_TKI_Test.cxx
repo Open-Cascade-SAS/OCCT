@@ -21,8 +21,4 @@ TEST(TopOpeBRepDS_TKITest, MissingInterferencesAreNotWritable)
   TopOpeBRepDS_TKI aTable;
 
   EXPECT_THROW(aTable.ChangeInterferences(TopOpeBRepDS_POINT, 1), Standard_NoSuchObject);
-
-  TopOpeBRepDS_Kind aKind     = TopOpeBRepDS_UNKNOWN;
-  int               aGeometry = 0;
-  EXPECT_THROW(aTable.ChangeValue(aKind, aGeometry), Standard_NoSuchObject);
 }

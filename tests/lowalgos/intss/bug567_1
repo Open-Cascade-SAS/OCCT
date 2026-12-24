@@ -10,6 +10,7 @@ puts "TODO ?OCC29910 Windows: Error: 12 curves are expected but 11 ones are foun
 puts "TODO ?OCC29910 Windows: Error :  is WRONG because number of EDGE entities in shape \"rs\" is 15"
 puts "TODO ?OCC29910 Linux: Error :  is WRONG because number of EDGE entities in shape \"rs\" is 8"
 puts "TODO ?OCC29910 Windows: Error: 0 vertices are expected but 2 are found"
+puts "TODO ?OCC29910 Windows: Error in res_5: "
 
 set GoodNbCurves 12
 

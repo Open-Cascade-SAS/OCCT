@@ -26,7 +26,7 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <BlendFunc.hxx>
 #include <BlendFunc_ConstRadInv.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Precision.hxx>
 
 #include <Adaptor3d_CurveOnSurface.hxx>
@@ -92,106 +92,106 @@ int BlendFunc_ConstRadInv::NbEquations() const
   return 4;
 }
 
-void BlendFunc_ConstRadInv::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BlendFunc_ConstRadInv::GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const
 {
   const occ::handle<Adaptor3d_Surface>& aSurface = first ? surf1 : surf2;
-  Tolerance(1) = Adaptor3d_CurveOnSurface::Resolution(*csurf, *aSurface, Tol);
-  Tolerance(2) = curv->Resolution(Tol);
+  Tolerance.ChangeAt(0) = Adaptor3d_CurveOnSurface::Resolution(*csurf, *aSurface, Tol);
+  Tolerance.ChangeAt(1) = curv->Resolution(Tol);
   if (first)
   {
-    Tolerance(3) = surf2->UResolution(Tol);
-    Tolerance(4) = surf2->VResolution(Tol);
+    Tolerance.ChangeAt(2) = surf2->UResolution(Tol);
+    Tolerance.ChangeAt(3) = surf2->VResolution(Tol);
   }
   else
   {
-    Tolerance(3) = surf1->UResolution(Tol);
-    Tolerance(4) = surf1->VResolution(Tol);
+    Tolerance.ChangeAt(2) = surf1->UResolution(Tol);
+    Tolerance.ChangeAt(3) = surf1->VResolution(Tol);
   }
 }
 
-void BlendFunc_ConstRadInv::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BlendFunc_ConstRadInv::GetBounds(MathUtils_Vector& InfBound, MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = csurf->FirstParameter();
-  InfBound(2) = curv->FirstParameter();
-  SupBound(1) = csurf->LastParameter();
-  SupBound(2) = curv->LastParameter();
+  InfBound.ChangeAt(0) = csurf->FirstParameter();
+  InfBound.ChangeAt(1) = curv->FirstParameter();
+  SupBound.ChangeAt(0) = csurf->LastParameter();
+  SupBound.ChangeAt(1) = curv->LastParameter();
 
   if (first)
   {
-    InfBound(3) = surf2->FirstUParameter();
-    InfBound(4) = surf2->FirstVParameter();
-    SupBound(3) = surf2->LastUParameter();
-    SupBound(4) = surf2->LastVParameter();
-    if (!Precision::IsInfinite(InfBound(3)) && !Precision::IsInfinite(SupBound(3)))
+    InfBound.ChangeAt(2) = surf2->FirstUParameter();
+    InfBound.ChangeAt(3) = surf2->FirstVParameter();
+    SupBound.ChangeAt(2) = surf2->LastUParameter();
+    SupBound.ChangeAt(3) = surf2->LastVParameter();
+    if (!Precision::IsInfinite(InfBound.At(2)) && !Precision::IsInfinite(SupBound.At(2)))
     {
-      double range = (SupBound(3) - InfBound(3));
-      InfBound(3) -= range;
-      SupBound(3) += range;
+      double range = (SupBound.At(2) - InfBound.At(2));
+      InfBound.ChangeAt(2) -= range;
+      SupBound.ChangeAt(2) += range;
     }
-    if (!Precision::IsInfinite(InfBound(4)) && !Precision::IsInfinite(SupBound(4)))
+    if (!Precision::IsInfinite(InfBound.At(3)) && !Precision::IsInfinite(SupBound.At(3)))
     {
-      double range = (SupBound(4) - InfBound(4));
-      InfBound(4) -= range;
-      SupBound(4) += range;
+      double range = (SupBound.At(3) - InfBound.At(3));
+      InfBound.ChangeAt(3) -= range;
+      SupBound.ChangeAt(3) += range;
     }
   }
   else
   {
-    InfBound(3) = surf1->FirstUParameter();
-    InfBound(4) = surf1->FirstVParameter();
-    SupBound(3) = surf1->LastUParameter();
-    SupBound(4) = surf1->LastVParameter();
-    if (!Precision::IsInfinite(InfBound(3)) && !Precision::IsInfinite(SupBound(3)))
+    InfBound.ChangeAt(2) = surf1->FirstUParameter();
+    InfBound.ChangeAt(3) = surf1->FirstVParameter();
+    SupBound.ChangeAt(2) = surf1->LastUParameter();
+    SupBound.ChangeAt(3) = surf1->LastVParameter();
+    if (!Precision::IsInfinite(InfBound.At(2)) && !Precision::IsInfinite(SupBound.At(2)))
     {
-      double range = (SupBound(3) - InfBound(3));
-      InfBound(3) -= range;
-      SupBound(3) += range;
+      double range = (SupBound.At(2) - InfBound.At(2));
+      InfBound.ChangeAt(2) -= range;
+      SupBound.ChangeAt(2) += range;
     }
-    if (!Precision::IsInfinite(InfBound(4)) && !Precision::IsInfinite(SupBound(4)))
+    if (!Precision::IsInfinite(InfBound.At(3)) && !Precision::IsInfinite(SupBound.At(3)))
     {
-      double range = (SupBound(4) - InfBound(4));
-      InfBound(4) -= range;
-      SupBound(4) += range;
+      double range = (SupBound.At(3) - InfBound.At(3));
+      InfBound.ChangeAt(3) -= range;
+      SupBound.ChangeAt(3) += range;
     }
   }
 }
 
-bool BlendFunc_ConstRadInv::IsSolution(const math_Vector& Sol, const double Tol)
+bool BlendFunc_ConstRadInv::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
-  math_Vector valsol(1, 4);
+  MathUtils_Vector valsol(1, 4);
   Value(Sol, valsol);
   return std::abs(valsol(1)) <= Tol
          && valsol(2) * valsol(2) + valsol(3) * valsol(3) + valsol(4) * valsol(4) <= Tol * Tol;
 }
 
-bool BlendFunc_ConstRadInv::Value(const math_Vector& X, math_Vector& F)
+bool BlendFunc_ConstRadInv::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   gp_Pnt ptcur;
   gp_Vec d1cur;
-  curv->D1(X(2), ptcur, d1cur);
+  curv->D1(X.At(1), ptcur, d1cur);
 
   const gp_Vec nplan = d1cur.Normalized();
   const double theD  = -(nplan.XYZ().Dot(ptcur.XYZ()));
 
-  const gp_Pnt2d pt2d(csurf->Value(X(1)));
+  const gp_Pnt2d pt2d(csurf->Value(X.At(0)));
 
   gp_Pnt pts1, pts2;
   gp_Vec d1u1, d1v1, d1u2, d1v2;
   if (first)
   {
     surf1->D1(pt2d.X(), pt2d.Y(), pts1, d1u1, d1v1);
-    surf2->D1(X(3), X(4), pts2, d1u2, d1v2);
+    surf2->D1(X.At(2), X.At(3), pts2, d1u2, d1v2);
   }
   else
   {
-    surf1->D1(X(3), X(4), pts1, d1u1, d1v1);
+    surf1->D1(X.At(2), X.At(3), pts1, d1u1, d1v1);
     surf2->D1(pt2d.X(), pt2d.Y(), pts2, d1u2, d1v2);
   }
 
-  F(1) = (nplan.X() * (pts1.X() + pts2.X()) + nplan.Y() * (pts1.Y() + pts2.Y())
-          + nplan.Z() * (pts1.Z() + pts2.Z()))
-           / 2.
-         + theD;
+  F.ChangeAt(0) = (nplan.X() * (pts1.X() + pts2.X()) + nplan.Y() * (pts1.Y() + pts2.Y())
+                   + nplan.Z() * (pts1.Z() + pts2.Z()))
+                    / 2.
+                  + theD;
 
   gp_Vec ns1 = d1u1.Crossed(d1v1);
   if (ns1.Magnitude() < Eps)
@@ -202,7 +202,7 @@ bool BlendFunc_ConstRadInv::Value(const math_Vector& X, math_Vector& F)
     }
     else
     {
-      gp_Pnt2d P(X(3), X(4));
+      gp_Pnt2d P(X.At(2), X.At(3));
       BlendFunc::ComputeNormal(surf1, P, ns1);
     }
   }
@@ -216,7 +216,7 @@ bool BlendFunc_ConstRadInv::Value(const math_Vector& X, math_Vector& F)
     }
     else
     {
-      gp_Pnt2d P(X(3), X(4));
+      gp_Pnt2d P(X.At(2), X.At(3));
       BlendFunc::ComputeNormal(surf2, P, ns2);
     }
   }
@@ -236,214 +236,16 @@ bool BlendFunc_ConstRadInv::Value(const math_Vector& X, math_Vector& F)
   ns1.SetLinearForm(nplan.Dot(ns1) / norm1, nplan, -1. / norm1, ns1);
   ns2.SetLinearForm(nplan.Dot(ns2) / norm2, nplan, -1. / norm2, ns2);
   resul.SetLinearForm(ray1, ns1, -1., pts2.XYZ(), -ray2, ns2, pts1.XYZ());
-  F(2) = resul.X();
-  F(3) = resul.Y();
-  F(4) = resul.Z();
+  F.ChangeAt(1) = resul.X();
+  F.ChangeAt(2) = resul.Y();
+  F.ChangeAt(3) = resul.Z();
 
   return true;
 }
 
-bool BlendFunc_ConstRadInv::Derivatives(const math_Vector& X, math_Matrix& D)
-{
-  gp_Vec   d1u1, d1v1, d1u2, d1v2;
-  gp_Vec   d2u1, d2v1, d2uv1, d2u2, d2v2, d2uv2;
-  gp_Vec   d1cur, d2cur;
-  gp_Vec   ns1, ns2, nplan, dnplan, ncrossns1, ncrossns2, resul1, resul2, temp;
-  gp_Pnt   pts1, pts2, ptcur;
-  gp_Pnt2d p2d;
-  gp_Vec2d v2d;
-  double   norm1, norm2, ndotns1, ndotns2, normtgcur;
-  double   grosterme, theD;
-
-  curv->D2(X(2), ptcur, d1cur, d2cur);
-  normtgcur = d1cur.Magnitude();
-  nplan     = d1cur.Normalized();
-  theD      = -(nplan.XYZ().Dot(ptcur.XYZ()));
-
-  dnplan.SetLinearForm(theD, nplan, d2cur);
-  dnplan /= normtgcur;
-
-  csurf->D1(X(1), p2d, v2d);
-  if (first)
-  {
-    surf1->D2(p2d.X(), p2d.Y(), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
-    surf2->D2(X(3), X(4), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2);
-    temp.SetLinearForm(v2d.X(), d1u1, v2d.Y(), d1v1);
-    D(1, 1) = nplan.Dot(temp) / 2.;
-    temp.SetXYZ(0.5 * (pts1.XYZ() + pts2.XYZ()) - ptcur.XYZ());
-    D(1, 2) = dnplan.Dot(temp) - normtgcur;
-    D(1, 3) = nplan.Dot(d1u2) / 2.;
-    D(1, 4) = nplan.Dot(d1v2) / 2.;
-  }
-  else
-  {
-    surf1->D2(X(3), X(4), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
-    surf2->D2(p2d.X(), p2d.Y(), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2);
-    temp.SetLinearForm(v2d.X(), d1u2, v2d.Y(), d1v2);
-    D(1, 1) = nplan.Dot(temp) / 2.;
-    temp.SetXYZ(0.5 * (pts1.XYZ() + pts2.XYZ()) - ptcur.XYZ());
-    D(1, 2) = dnplan.Dot(temp) - normtgcur;
-    D(1, 3) = nplan.Dot(d1u1) / 2.;
-    D(1, 4) = nplan.Dot(d1v1) / 2.;
-  }
-
-  ns1 = d1u1.Crossed(d1v1);
-  if (ns1.Magnitude() < Eps)
-  {
-    if (first)
-    {
-      BlendFunc::ComputeNormal(surf1, p2d, ns1);
-    }
-    else
-    {
-      gp_Pnt2d P(X(3), X(4));
-      BlendFunc::ComputeNormal(surf1, P, ns1);
-    }
-  }
-
-  ns2 = d1u2.Crossed(d1v2);
-  if (ns2.Magnitude() < Eps)
-  {
-    if (!first)
-    {
-      BlendFunc::ComputeNormal(surf2, p2d, ns2);
-    }
-    else
-    {
-      gp_Pnt2d P(X(3), X(4));
-      BlendFunc::ComputeNormal(surf2, P, ns2);
-    }
-  }
-
-  ncrossns1 = nplan.Crossed(ns1);
-  ncrossns2 = nplan.Crossed(ns2);
-  norm1     = ncrossns1.Magnitude();
-  norm2     = ncrossns2.Magnitude();
-  if (norm1 < Eps)
-  {
-    norm1 = 1; // Unsatisfactory, but it is not necessary to stop
-#ifdef OCCT_DEBUG
-    std::cout << " ConstRadInv : Surface singuliere " << std::endl;
-#endif
-  }
-  if (norm2 < Eps)
-  {
-    norm2 = 1; // Unsatisfactory, but it is not necessary to stop
-#ifdef OCCT_DEBUG
-    std::cout << " ConstRadInv : Surface singuliere " << std::endl;
-#endif
-  }
-
-  ndotns1 = nplan.Dot(ns1);
-  ndotns2 = nplan.Dot(ns2);
-
-  // Derived compared to u1
-
-  temp      = d2u1.Crossed(d1v1).Added(d1u1.Crossed(d2uv1));
-  grosterme = ncrossns1.Dot(nplan.Crossed(temp)) / norm1 / norm1;
-  resul1.SetLinearForm(-ray1 / norm1 * (grosterme * ndotns1 - nplan.Dot(temp)),
-                       nplan,
-                       ray1 * grosterme / norm1,
-                       ns1,
-                       -ray1 / norm1,
-                       temp,
-                       d1u1);
-
-  // Derived compared to v1
-
-  temp      = d2uv1.Crossed(d1v1).Added(d1u1.Crossed(d2v1));
-  grosterme = ncrossns1.Dot(nplan.Crossed(temp)) / norm1 / norm1;
-  resul2.SetLinearForm(-ray1 / norm1 * (grosterme * ndotns1 - nplan.Dot(temp)),
-                       nplan,
-                       ray1 * grosterme / norm1,
-                       ns1,
-                       -ray1 / norm1,
-                       temp,
-                       d1v1);
-
-  if (first)
-  {
-    D(2, 1) = v2d.X() * resul1.X() + v2d.Y() * resul2.X();
-    D(3, 1) = v2d.X() * resul1.Y() + v2d.Y() * resul2.Y();
-    D(4, 1) = v2d.X() * resul1.Z() + v2d.Y() * resul2.Z();
-  }
-  else
-  {
-    D(2, 3) = resul1.X();
-    D(3, 3) = resul1.Y();
-    D(4, 3) = resul1.Z();
-
-    D(2, 4) = resul2.X();
-    D(3, 4) = resul2.Y();
-    D(4, 4) = resul2.Z();
-  }
-
-  // derived compared to w (parameter on guideline)
-  // It is assumed that the radius is constant
-
-  grosterme = ncrossns1.Dot(dnplan.Crossed(ns1)) / norm1 / norm1;
-  resul1.SetLinearForm(-ray1 / norm1 * (grosterme * ndotns1 - dnplan.Dot(ns1)),
-                       nplan,
-                       ray1 * ndotns1 / norm1,
-                       dnplan,
-                       ray1 * grosterme / norm1,
-                       ns1);
-
-  grosterme = ncrossns2.Dot(dnplan.Crossed(ns2)) / norm2 / norm2;
-  resul2.SetLinearForm(ray2 / norm2 * (grosterme * ndotns2 - dnplan.Dot(ns2)),
-                       nplan,
-                       -ray2 * ndotns2 / norm2,
-                       dnplan,
-                       -ray2 * grosterme / norm2,
-                       ns2);
-
-  D(2, 2) = resul1.X() + resul2.X();
-  D(3, 2) = resul1.Y() + resul2.Y();
-  D(4, 2) = resul1.Z() + resul2.Z();
-
-  // Derived compared to u2
-  temp      = d2u2.Crossed(d1v2).Added(d1u2.Crossed(d2uv2));
-  grosterme = ncrossns2.Dot(nplan.Crossed(temp)) / norm2 / norm2;
-  resul1.SetLinearForm(ray2 / norm2 * (grosterme * ndotns2 - nplan.Dot(temp)),
-                       nplan,
-                       -ray2 * grosterme / norm2,
-                       ns2,
-                       ray2 / norm2,
-                       temp);
-  resul1.Subtract(d1u2);
-
-  // Derived compared to v2
-  temp      = d2uv2.Crossed(d1v2).Added(d1u2.Crossed(d2v2));
-  grosterme = ncrossns2.Dot(nplan.Crossed(temp)) / norm2 / norm2;
-  resul2.SetLinearForm(ray2 / norm2 * (grosterme * ndotns2 - nplan.Dot(temp)),
-                       nplan,
-                       -ray2 * grosterme / norm2,
-                       ns2,
-                       ray2 / norm2,
-                       temp);
-  resul2.Subtract(d1v2);
-
-  if (!first)
-  {
-    D(2, 1) = v2d.X() * resul1.X() + v2d.Y() * resul2.X();
-    D(3, 1) = v2d.X() * resul1.Y() + v2d.Y() * resul2.Y();
-    D(4, 1) = v2d.X() * resul1.Z() + v2d.Y() * resul2.Z();
-  }
-  else
-  {
-    D(2, 3) = resul1.X();
-    D(3, 3) = resul1.Y();
-    D(4, 3) = resul1.Z();
-
-    D(2, 4) = resul2.X();
-    D(3, 4) = resul2.Y();
-    D(4, 4) = resul2.Z();
-  }
-
-  return true;
-}
-
-bool BlendFunc_ConstRadInv::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool BlendFunc_ConstRadInv::Values(const MathUtils_Vector& X,
+                                   MathUtils_Vector&       F,
+                                   MathUtils_Matrix&       D)
 {
   gp_Vec   d1u1, d1v1, d1u2, d1v2, d1cur;
   gp_Vec   d2u1, d2v1, d2uv1, d2u2, d2v2, d2uv2, d2cur;
@@ -454,44 +256,44 @@ bool BlendFunc_ConstRadInv::Values(const math_Vector& X, math_Vector& F, math_Ma
   double   norm1, norm2, ndotns1, ndotns2, normtgcur;
   double   grosterme, theD;
 
-  curv->D2(X(2), ptcur, d1cur, d2cur);
+  curv->D2(X.At(1), ptcur, d1cur, d2cur);
   normtgcur = d1cur.Magnitude();
   nplan     = d1cur.Normalized();
   theD      = -(nplan.XYZ().Dot(ptcur.XYZ()));
   dnplan.SetLinearForm(-nplan.Dot(d2cur), nplan, d2cur);
   dnplan /= normtgcur;
 
-  csurf->D1(X(1), p2d, v2d);
+  csurf->D1(X.At(0), p2d, v2d);
 
   if (first)
   {
     surf1->D2(p2d.X(), p2d.Y(), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
-    surf2->D2(X(3), X(4), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2);
+    surf2->D2(X.At(2), X.At(3), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2);
 
     temp.SetLinearForm(v2d.X(), d1u1, v2d.Y(), d1v1);
-    D(1, 1) = nplan.Dot(temp) / 2.;
+    D.ChangeAt(0, 0) = nplan.Dot(temp) / 2.;
     temp.SetXYZ(0.5 * (pts1.XYZ() + pts2.XYZ()) - ptcur.XYZ());
-    D(1, 2) = dnplan.Dot(temp) - normtgcur;
-    D(1, 3) = nplan.Dot(d1u2) / 2.;
-    D(1, 4) = nplan.Dot(d1v2) / 2.;
+    D.ChangeAt(0, 1) = dnplan.Dot(temp) - normtgcur;
+    D.ChangeAt(0, 2) = nplan.Dot(d1u2) / 2.;
+    D.ChangeAt(0, 3) = nplan.Dot(d1v2) / 2.;
   }
   else
   {
-    surf1->D2(X(3), X(4), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
+    surf1->D2(X.At(2), X.At(3), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
     surf2->D2(p2d.X(), p2d.Y(), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2);
 
     temp.SetLinearForm(v2d.X(), d1u2, v2d.Y(), d1v2);
-    D(1, 1) = nplan.Dot(temp) / 2.;
+    D.ChangeAt(0, 0) = nplan.Dot(temp) / 2.;
     temp.SetXYZ(0.5 * (pts1.XYZ() + pts2.XYZ()) - ptcur.XYZ());
-    D(1, 2) = dnplan.Dot(temp) - normtgcur;
-    D(1, 3) = nplan.Dot(d1u1) / 2.;
-    D(1, 4) = nplan.Dot(d1v1) / 2.;
+    D.ChangeAt(0, 1) = dnplan.Dot(temp) - normtgcur;
+    D.ChangeAt(0, 2) = nplan.Dot(d1u1) / 2.;
+    D.ChangeAt(0, 3) = nplan.Dot(d1v1) / 2.;
   }
 
-  F(1) = (nplan.X() * (pts1.X() + pts2.X()) + nplan.Y() * (pts1.Y() + pts2.Y())
-          + nplan.Z() * (pts1.Z() + pts2.Z()))
-           / 2.
-         + theD;
+  F.ChangeAt(0) = (nplan.X() * (pts1.X() + pts2.X()) + nplan.Y() * (pts1.Y() + pts2.Y())
+                   + nplan.Z() * (pts1.Z() + pts2.Z()))
+                    / 2.
+                  + theD;
 
   ns1 = d1u1.Crossed(d1v1);
   if (ns1.Magnitude() < Eps)
@@ -502,7 +304,7 @@ bool BlendFunc_ConstRadInv::Values(const math_Vector& X, math_Vector& F, math_Ma
     }
     else
     {
-      gp_Pnt2d P(X(3), X(4));
+      gp_Pnt2d P(X.At(2), X.At(3));
       BlendFunc::ComputeNormal(surf1, P, ns1);
     }
   }
@@ -516,7 +318,7 @@ bool BlendFunc_ConstRadInv::Values(const math_Vector& X, math_Vector& F, math_Ma
     }
     else
     {
-      gp_Pnt2d P(X(3), X(4));
+      gp_Pnt2d P(X.At(2), X.At(3));
       BlendFunc::ComputeNormal(surf2, P, ns2);
     }
   }
@@ -548,9 +350,9 @@ bool BlendFunc_ConstRadInv::Values(const math_Vector& X, math_Vector& F, math_Ma
   temp.SetLinearForm(ndotns2 / norm2, nplan, -1. / norm2, ns2);
   resul1.Subtract(ray2 * temp);
 
-  F(2) = resul1.X();
-  F(3) = resul1.Y();
-  F(4) = resul1.Z();
+  F.ChangeAt(1) = resul1.X();
+  F.ChangeAt(2) = resul1.Y();
+  F.ChangeAt(3) = resul1.Z();
 
   // Derived compared to u1
 
@@ -578,19 +380,19 @@ bool BlendFunc_ConstRadInv::Values(const math_Vector& X, math_Vector& F, math_Ma
 
   if (first)
   {
-    D(2, 1) = v2d.X() * resul1.X() + v2d.Y() * resul2.X();
-    D(3, 1) = v2d.X() * resul1.Y() + v2d.Y() * resul2.Y();
-    D(4, 1) = v2d.X() * resul1.Z() + v2d.Y() * resul2.Z();
+    D.ChangeAt(1, 0) = v2d.X() * resul1.X() + v2d.Y() * resul2.X();
+    D.ChangeAt(2, 0) = v2d.X() * resul1.Y() + v2d.Y() * resul2.Y();
+    D.ChangeAt(3, 0) = v2d.X() * resul1.Z() + v2d.Y() * resul2.Z();
   }
   else
   {
-    D(2, 3) = resul1.X();
-    D(3, 3) = resul1.Y();
-    D(4, 3) = resul1.Z();
+    D.ChangeAt(1, 2) = resul1.X();
+    D.ChangeAt(2, 2) = resul1.Y();
+    D.ChangeAt(3, 2) = resul1.Z();
 
-    D(2, 4) = resul2.X();
-    D(3, 4) = resul2.Y();
-    D(4, 4) = resul2.Z();
+    D.ChangeAt(1, 3) = resul2.X();
+    D.ChangeAt(2, 3) = resul2.Y();
+    D.ChangeAt(3, 3) = resul2.Z();
   }
 
   // derived compared to w (parameter on guideline)
@@ -612,9 +414,9 @@ bool BlendFunc_ConstRadInv::Values(const math_Vector& X, math_Vector& F, math_Ma
                        -ray2 * grosterme / norm2,
                        ns2);
 
-  D(2, 2) = resul1.X() + resul2.X();
-  D(3, 2) = resul1.Y() + resul2.Y();
-  D(4, 2) = resul1.Z() + resul2.Z();
+  D.ChangeAt(1, 1) = resul1.X() + resul2.X();
+  D.ChangeAt(2, 1) = resul1.Y() + resul2.Y();
+  D.ChangeAt(3, 1) = resul1.Z() + resul2.Z();
 
   // Derived compared to u2
   temp      = d2u2.Crossed(d1v2).Added(d1u2.Crossed(d2uv2));
@@ -640,19 +442,19 @@ bool BlendFunc_ConstRadInv::Values(const math_Vector& X, math_Vector& F, math_Ma
 
   if (!first)
   {
-    D(2, 1) = v2d.X() * resul1.X() + v2d.Y() * resul2.X();
-    D(3, 1) = v2d.X() * resul1.Y() + v2d.Y() * resul2.Y();
-    D(4, 1) = v2d.X() * resul1.Z() + v2d.Y() * resul2.Z();
+    D.ChangeAt(1, 0) = v2d.X() * resul1.X() + v2d.Y() * resul2.X();
+    D.ChangeAt(2, 0) = v2d.X() * resul1.Y() + v2d.Y() * resul2.Y();
+    D.ChangeAt(3, 0) = v2d.X() * resul1.Z() + v2d.Y() * resul2.Z();
   }
   else
   {
-    D(2, 3) = resul1.X();
-    D(3, 3) = resul1.Y();
-    D(4, 3) = resul1.Z();
+    D.ChangeAt(1, 2) = resul1.X();
+    D.ChangeAt(2, 2) = resul1.Y();
+    D.ChangeAt(3, 2) = resul1.Z();
 
-    D(2, 4) = resul2.X();
-    D(3, 4) = resul2.Y();
-    D(4, 4) = resul2.Z();
+    D.ChangeAt(1, 3) = resul2.X();
+    D.ChangeAt(2, 3) = resul2.Y();
+    D.ChangeAt(3, 3) = resul2.Z();
   }
   return true;
 }

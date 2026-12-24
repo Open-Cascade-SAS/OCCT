@@ -81,8 +81,6 @@ set(OCCT_GeomFill_FILES
   GeomFill_LocationGuide.hxx
   GeomFill_LocationLaw.cxx
   GeomFill_LocationLaw.hxx
-  GeomFill_LocFunction.cxx
-  GeomFill_LocFunction.hxx
   GeomFill_NSections.cxx
   GeomFill_NSections.hxx
   GeomFill_Pipe.cxx

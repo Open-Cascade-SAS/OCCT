@@ -366,7 +366,7 @@ bool FilletSurf_InternalBuilder::PerformSurf(
   const bool                                          Forward,
   const bool                                          RecOnS1,
   const bool                                          RecOnS2,
-  const math_Vector&                                  Soldep,
+  const NCollection_Array1<double>&                   Soldep,
   int&                                                Intf,
   int&                                                Intl)
 {
@@ -536,7 +536,7 @@ void FilletSurf_InternalBuilder::PerformSurf(NCollection_Sequence<occ::handle<Ch
                                              const bool,
                                              const bool,
                                              const bool,
-                                             const math_Vector&)
+                                             const NCollection_Array1<double>&)
 {
   throw Standard_DomainError("BlendFunc_CSConstRad::Section : Not implemented");
 }
@@ -565,7 +565,7 @@ void FilletSurf_InternalBuilder::PerformSurf(NCollection_Sequence<occ::handle<Ch
                                              const bool,
                                              const bool,
                                              const bool,
-                                             const math_Vector&)
+                                             const NCollection_Array1<double>&)
 {
   throw Standard_DomainError("BlendFunc_CSConstRad::Section : Not implemented");
 }
@@ -600,7 +600,7 @@ void FilletSurf_InternalBuilder::PerformSurf(NCollection_Sequence<occ::handle<Ch
                                              const bool,
                                              const bool,
                                              const bool,
-                                             const math_Vector&)
+                                             const NCollection_Array1<double>&)
 {
   throw Standard_DomainError("BlendFunc_CSConstRad::Section : Not implemented");
 }

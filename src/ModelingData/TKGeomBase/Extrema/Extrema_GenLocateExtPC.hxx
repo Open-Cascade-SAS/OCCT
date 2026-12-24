@@ -20,10 +20,13 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 
-#include <math_FunctionRoot.hxx>
+#include <MathRoot_Newton.hxx>
+#include <Precision.hxx>
 #include <StdFail_NotDone.hxx>
 
+#include <algorithm>
 #include <cmath>
+#include <GeomLib_SolverSettings.hxx>
 
 //! Template class for local extremum search between a point and a curve.
 //! Searches for a local extremum of distance between a point and a curve
@@ -96,11 +99,17 @@ public:
                   const double    theUsup,
                   const double    theTolU)
   {
-    myDone = false;
     myF.Initialize(theC);
+    mytolU = theTolU;
+    SetInterval(theUmin, theUsup);
+  }
+
+  //! Sets search interval, curve and tolerance are kept.
+  void SetInterval(const double theUmin, const double theUsup)
+  {
+    myDone = false;
     myumin = theUmin;
     myusup = theUsup;
-    mytolU = theTolU;
   }
 
   //! The algorithm is done with the point P.
@@ -108,20 +117,23 @@ public:
   void Perform(const ThePnt& theP, const double theU0)
   {
     myF.SetPoint(theP);
-    math_FunctionRoot S(myF, theU0, mytolU, myumin, myusup);
-    myDone = S.IsDone();
+
+    const double aLower  = std::min(myumin, myusup);
+    const double anUpper = std::max(myumin, myusup);
+
+    MathRoot::NewtonInBoundsConfig aConfig;
+    aConfig.XTolerance        = std::abs(mytolU);
+    aConfig.ResidualTolerance = Precision::Confusion();
+    aConfig.MaxStep           = GeomLib_SolverSettings::StepLimit(aLower, anUpper);
+    const MathUtils::ScalarResult aResult =
+      MathRoot::NewtonInBounds(myF, theU0, aLower, anUpper, aConfig);
+    myDone = aResult.IsDone();
     if (myDone)
     {
-      double         uu, ff;
-      const ThePOnC& PP = Point();
-      uu                = PP.Parameter();
-      if (myF.Value(uu, ff))
-      {
-        if (std::abs(ff) >= 1.e-07)
-          myDone = false;
-      }
-      else
-        myDone = false;
+      // Last evaluation of solver is at root.
+      myPoint  = myF.Point();
+      mySqDist = myF.SquareDistance();
+      myIsMin  = aResult.Derivative.value_or(0.0) > 0.0;
     }
   }
 
@@ -135,7 +147,7 @@ public:
     {
       throw StdFail_NotDone();
     }
-    return myF.SquareDistance(1);
+    return mySqDist;
   }
 
   //! Returns True if the extremum distance is a minimum.
@@ -145,7 +157,7 @@ public:
     {
       throw StdFail_NotDone();
     }
-    return myF.IsMin(1);
+    return myIsMin;
   }
 
   //! Returns the point of the extremum distance.
@@ -155,7 +167,7 @@ public:
     {
       throw StdFail_NotDone();
     }
-    return myF.Point(1);
+    return myPoint;
   }
 
 private:
@@ -163,6 +175,9 @@ private:
   double    mytolU;
   double    myumin;
   double    myusup;
+  double    mySqDist = 0.0;   //!< Square distance to found point.
+  bool      myIsMin  = false; //!< True if found distance is a minimum.
+  ThePOnC   myPoint;          //!< Found point with its parameter.
   ThePCLocF myF;
 };
 

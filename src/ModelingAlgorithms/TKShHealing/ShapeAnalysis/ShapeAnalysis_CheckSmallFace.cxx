@@ -1257,24 +1257,6 @@ bool ShapeAnalysis_CheckSmallFace::CheckPinEdges(const TopoDS_Edge& theFirstEdge
   {
     paramc2 = cl2;
   }
-  // Computing first derivative vectors and compare angle
-  //   gp_Vec V11, V12, V21, V22;
-  //   gp_Pnt tmp;
-  //   C1->D2(paramc1, tmp, V11, V21);
-  //   C2->D2(paramc2, tmp, V12, V22);
-  //   double angle1, angle2;
-  //   try{
-  //     angle1 = V11.Angle(V12);
-  //     angle2 = V21.Angle(V22);
-  //   }
-  //   catch (Standard_Failure)
-  //     {
-  //       std::cout << "Couldn't compute angle between derivative vectors"  <<std::endl;
-  //       return false;
-  //     }
-  //   std::cout << "angle1 "   << angle1<< std::endl;
-  //   std::cout << "angle2 "   << angle2<< std::endl;
-  //   if (angle1<=0.0001) return true;
   gp_Pnt proj;
   if (p1.Distance(p2) < pp1.Distance(pp2))
   {

@@ -41,12 +41,11 @@
 #include <MathOpt_Brent.hxx>
 #include <MathUtils_FunctorScalar.hxx>
 
-#include <math_Vector.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_NewtonFunctionSetRoot.hxx>
 #include <NCollection_Handle.hxx>
 #include <Bnd_Box2d.hxx>
 #include <Precision.hxx>
+
+#include <algorithm>
 
 //======================================================================
 
@@ -113,6 +112,33 @@ bool isZoneSeparated(const TheCurve&              theC1,
     }
   }
   return isSeparatedUpTo(theULast);
+}
+
+// Returns true if theC1 stays within theTolConf of theC2 along [theUFrom, theUTo].
+bool isCoincident(const TheCurve&        theC1,
+                  const TheCurve&        theC2,
+                  const IntRes2d_Domain& theD2,
+                  const double           theUFrom,
+                  const double           theUTo,
+                  const double           theTolConf)
+{
+  constexpr int THE_NB_STEPS = 8;
+  for (int i = 0; i <= THE_NB_STEPS; ++i)
+  {
+    gp_Pnt2d aP1, aP2;
+    TheCurveTool::D0(theC1, theUFrom + (theUTo - theUFrom) * i / THE_NB_STEPS, aP1);
+    const double aV = TheProjPCur::FindParameter(theC2,
+                                                 aP1,
+                                                 theD2.FirstParameter(),
+                                                 theD2.LastParameter(),
+                                                 TheCurveTool::EpsX(theC2));
+    TheCurveTool::D0(theC2, aV, aP2);
+    if (aP1.Distance(aP2) > theTolConf)
+    {
+      return false;
+    }
+  }
+  return true;
 }
 
 } // namespace
@@ -354,6 +380,40 @@ void IntCurve_IntPolyPolyGen::Perform(const TheCurve&        C1,
                        EndOn2,
                        PosSegment))
       this->Insert(IntPt);
+  }
+
+  // Remove a point if curves coincide between it and nearest segment.
+  for (i = this->NbPoints(); i > 0; --i)
+  {
+    const double aU          = this->Point(i).ParamOnFirst();
+    const double aV          = this->Point(i).ParamOnSecond();
+    double       aNearestGap = Precision::Infinite(), aNearestU = 0.0, aNearestV = 0.0;
+    for (int aSegIter = 1; aSegIter <= this->NbSegments(); ++aSegIter)
+    {
+      const IntRes2d_IntersectionSegment& aSeg = this->Segment(aSegIter);
+      if (!aSeg.HasFirstPoint() || !aSeg.HasLastPoint())
+      {
+        continue;
+      }
+      const auto [aUMin, aUMax] =
+        std::minmax({aSeg.FirstPoint().ParamOnFirst(), aSeg.LastPoint().ParamOnFirst()});
+      const auto [aVMin, aVMax] =
+        std::minmax({aSeg.FirstPoint().ParamOnSecond(), aSeg.LastPoint().ParamOnSecond()});
+      const double aSegU = std::clamp(aU, aUMin, aUMax);
+      const double aSegV = std::clamp(aV, aVMin, aVMax);
+      const double aGap  = std::abs(aU - aSegU) + std::abs(aV - aSegV);
+      if (aGap < aNearestGap)
+      {
+        aNearestGap = aGap;
+        aNearestU   = aSegU;
+        aNearestV   = aSegV;
+      }
+    }
+    if (!Precision::IsInfinite(aNearestGap) && isCoincident(C1, C2, D2, aNearestU, aU, TlConf)
+        && isCoincident(C2, C1, D1, aNearestV, aV, TlConf))
+    {
+      lpnt.Remove(i);
+    }
   }
 }
 

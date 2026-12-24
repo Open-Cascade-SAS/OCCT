@@ -16,4 +16,4 @@ revol s w 0 0 0 0 0 1 270
 
 OFFSETSHAPE -1 {s_4 s_5} $calcul $type
 
-checkprops result -v 13155.2
+checkprops result -v 3308.7

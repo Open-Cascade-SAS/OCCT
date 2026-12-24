@@ -507,11 +507,12 @@ void RWGltf_CafReader::fillDocument()
     Message::SendWarning("Warning: Length unit of document not equal to the system length unit");
   }
 
-  const bool wasAutoNaming = XCAFDoc_ShapeTool::AutoNaming();
-  XCAFDoc_ShapeTool::SetAutoNaming(false);
-  const TCollection_AsciiString aRootName; // = generateRootName (theFile);
-  CafDocumentTools              aTools;
-  aTools.ShapeTool       = XCAFDoc_DocumentTool::ShapeTool(myXdeDoc->Main());
+  const occ::handle<XCAFDoc_ShapeTool> aShapeTool =
+    XCAFDoc_DocumentTool::ShapeTool(myXdeDoc->Main());
+  const XCAFDoc_ShapeTool::AutoNamingScope aNoAutoNames(aShapeTool, false);
+  const TCollection_AsciiString            aRootName; // = generateRootName (theFile);
+  CafDocumentTools                         aTools;
+  aTools.ShapeTool       = aShapeTool;
   aTools.ColorTool       = XCAFDoc_DocumentTool::ColorTool(myXdeDoc->Main());
   aTools.VisMaterialTool = XCAFDoc_DocumentTool::VisMaterialTool(myXdeDoc->Main());
   for (NCollection_Sequence<TopoDS_Shape>::Iterator aRootIter(myRootShapes); aRootIter.More();
@@ -519,8 +520,7 @@ void RWGltf_CafReader::fillDocument()
   {
     addShapeIntoDoc(aTools, aRootIter.Value(), TDF_Label(), aRootName);
   }
-  XCAFDoc_DocumentTool::ShapeTool(myXdeDoc->Main())->UpdateAssemblies();
-  XCAFDoc_ShapeTool::SetAutoNaming(wasAutoNaming);
+  aShapeTool->UpdateAssemblies();
 }
 
 //=================================================================================================

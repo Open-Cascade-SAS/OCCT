@@ -26,7 +26,6 @@ public:
   //
   Standard_EXPORT int mainial_();
 
-  Standard_EXPORT static int macinit_(int*, int*);
   //
   Standard_EXPORT int mcrdelt_(int* iunit, int* isize, void* t, intptr_t* iofset, int* iercod);
 
@@ -34,49 +33,21 @@ public:
 
   Standard_EXPORT int mcrrqst_(int* iunit, int* isize, void* t, intptr_t* iofset, int* iercod);
   Standard_EXPORT static int mnfndeb_();
-  Standard_EXPORT int        macrai4_(int*      nbelem,
-                                      int*      maxelm,
-                                      int*      itablo,
-                                      intptr_t* iofset,
-                                      int*      iercod);
-  Standard_EXPORT int        macrar8_(int*      nbelem,
-                                      int*      maxelm,
-                                      double*   xtablo,
-                                      intptr_t* iofset,
-                                      int*      iercod);
-  Standard_EXPORT int        macrdi4_(int*      nbelem,
-                                      int*      maxelm,
-                                      int*      itablo,
-                                      intptr_t* iofset,
-                                      int*      iercod);
 
-  Standard_EXPORT int        macrdr8_(int*      nbelem,
-                                      int*      maxelm,
-                                      double*   xtablo,
-                                      intptr_t* iofset,
-                                      int*      iercod);
   Standard_EXPORT static int maermsg_(const char* cnompg, int* icoder, long cnompg_len);
-  Standard_EXPORT static int maitbr8_(int* itaill, double* xtab, double* xval);
-  Standard_EXPORT static int maovsr8_(int* ivalcs);
   Standard_EXPORT static int mgenmsg_(const char* nomprg, long nomprg_len);
 
   Standard_EXPORT static int  mgsomsg_(const char* nomprg, long nomprg_len);
   Standard_EXPORT static void miraz_(int* taille, void* adt);
-  Standard_EXPORT static int  msifill_(int* nbintg, int* ivecin, int* ivecou);
-  Standard_EXPORT static int  msrfill_(int* nbreel, double* vecent, double* vecsor);
-  Standard_EXPORT static int  mswrdbg_(const char* ctexte, long ctexte_len);
   Standard_EXPORT static void mvriraz_(int* taille, void* adt);
 
 private:
   int macrchk_();
   int mcrlist_(int* ier) const;
 
-  /* Maximum number of allowed allocation requests.
-     Currently the maximum known number of requests is 7 - see
-     AdvApp2Var_MathBase::mmresol_(). So the current value is a safe margin and
-     a reasonable balance to not provoke stack overflow (especially in
-     multi-threaded execution). Previous number of 1000 was excessive but
-     tolerable when used for static memory.
+  /* Maximum number of simultaneous allocation requests.
+     It exceeds the need of every routine and is small enough
+     to keep an instance on stack in multi-threaded execution.
   */
   static const int MAX_ALLOC_NB = 32;
 

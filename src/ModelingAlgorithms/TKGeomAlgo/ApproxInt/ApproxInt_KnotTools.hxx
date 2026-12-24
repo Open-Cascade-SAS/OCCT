@@ -27,13 +27,8 @@
 #include <NCollection_Array1.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_Vector.hxx>
 
 class IntPatch_WLine;
-
-// Corresponds for debug information output.
-// Debug information is also printed when OCCT_DEBUG defined.
-// #define APPROXINT_KNOTTOOLS_DEBUG
 
 //! This class intended to build knots sequence on discrete set of points for further approximation
 //! into bspline curve.
@@ -55,7 +50,8 @@ public:
   //! @param thePntsXYZ - Set of 3d points.
   //! @param thePntsU1V1 - Set of 2d points.
   //! @param thePntsU2V2 - Set of 2d points.
-  //! @param thePars - Expected parameters associated with set.
+  //! @param thePars - Expected parameters associated with set. Its bounds are indices of points in
+  //!                  sets which exist.
   //! @param theApproxXYZ - Flag, existence of 3d set.
   //! @param theApproxU1V1 - Flag existence of first 2d set.
   //! @param theApproxU2V2 - Flag existence of second 2d set.
@@ -64,7 +60,7 @@ public:
   Standard_EXPORT static void BuildKnots(const NCollection_Array1<gp_Pnt>&   thePntsXYZ,
                                          const NCollection_Array1<gp_Pnt2d>& thePntsU1V1,
                                          const NCollection_Array1<gp_Pnt2d>& thePntsU2V2,
-                                         const math_Vector&                  thePars,
+                                         const NCollection_Array1<double>&   thePars,
                                          const bool                          theApproxXYZ,
                                          const bool                          theApproxU1V1,
                                          const bool                          theApproxU2V2,
@@ -72,9 +68,14 @@ public:
                                          NCollection_DynamicArray<int>&      theKnots);
 
   //! Builds discrete curvature
+  //! @param[in] theCoords coordinates of points, theDim values for each point
+  //! @param[in] theDim number of coordinates of a point, at most 7
+  //! @param[in] thePars parameter of each point, with bounds of theCurv
+  //! @param[out] theCurv curvature at each point, with any bounds
+  //! @param[out] theMaxCurv largest curvature
   Standard_EXPORT static void BuildCurvature(const NCollection_LocalArray<double>& theCoords,
                                              const int                             theDim,
-                                             const math_Vector&                    thePars,
+                                             const NCollection_Array1<double>&     thePars,
                                              NCollection_Array1<double>&           theCurv,
                                              double&                               theMaxCurv);
 
@@ -100,7 +101,7 @@ private:
   //! IV: Put additional knots near extrema points.
   static void ComputeKnotInds(const NCollection_LocalArray<double>& theCoords,
                               const int                             theDim,
-                              const math_Vector&                    thePars,
+                              const NCollection_Array1<double>&     thePars,
                               NCollection_Sequence<int>&            theInds);
 
   //! Insert knots before index I.

@@ -91,7 +91,6 @@ private:
   //! be a sequence of wires.
   Standard_EXPORT void SearchOrigin();
 
-  NCollection_Sequence<TopoDS_Shape> myInit;
   NCollection_Sequence<TopoDS_Shape> myWork;
   double                             myPercent;
   bool                               myDegen1;

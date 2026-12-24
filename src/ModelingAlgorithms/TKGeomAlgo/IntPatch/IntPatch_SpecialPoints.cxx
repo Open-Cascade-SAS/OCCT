@@ -26,19 +26,18 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <ElCLib.hxx>
+#include <GeomLib_SystemSolver.hxx>
 #include <Extrema_ExtPS.hxx>
 #include <Extrema_GenLocateExtPS.hxx>
 #include <IntPatch_Point.hxx>
 #include <IntSurf.hxx>
 #include <IntSurf_PntOn2S.hxx>
 #include <Standard_TypeMismatch.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 
 // The function for searching intersection point, which
 // lies in the seam-edge of the quadric definitely.
-class FuncPreciseSeam : public math_FunctionSetWithDerivatives
+class FuncPreciseSeam
 {
 public:
   FuncPreciseSeam(const occ::handle<Adaptor3d_Surface>& theQSurf, // quadric
@@ -50,21 +49,20 @@ public:
         mySeamCoordInd(isTheUSeam ? 1 : 0), // Defines, U- or V-seam is used
         myIsoParameter(theIsoParameter) {};
 
-  int NbVariables() const override { return 3; };
+  int NbVariables() const { return 3; };
 
-  int NbEquations() const override { return 3; }
+  int NbEquations() const { return 3; }
 
-  bool Value(const math_Vector& theX, math_Vector& theF) override
+  bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
   {
     try
     {
-      const int anIndX = theX.Lower(), anIndF = theF.Lower();
-      double    aUV[]     = {myIsoParameter, myIsoParameter};
-      aUV[mySeamCoordInd] = theX(anIndX + 2);
-      const gp_Pnt aP1(myPSurf->Value(theX(anIndX), theX(anIndX + 1)));
+      double aUV[]        = {myIsoParameter, myIsoParameter};
+      aUV[mySeamCoordInd] = theX.At(2);
+      const gp_Pnt aP1(myPSurf->Value(theX.At(0), theX.At(1)));
       const gp_Pnt aP2(myQSurf->Value(aUV[0], aUV[1]));
 
-      (aP1.XYZ() - aP2.XYZ()).Coord(theF(anIndF), theF(anIndF + 1), theF(anIndF + 2));
+      (aP1.XYZ() - aP2.XYZ()).Coord(theF.ChangeAt(0), theF.ChangeAt(1), theF.ChangeAt(2));
     }
     catch (Standard_Failure const&)
     {
@@ -74,50 +72,33 @@ public:
     return true;
   };
 
-  bool Derivatives(const math_Vector& theX, math_Matrix& theD) override
+  bool Values(const MathUtils_Vector& theX, MathUtils_Vector& theF, MathUtils_Matrix& theD)
   {
     try
     {
-      const int anIndX = theX.Lower(), anIndRD = theD.LowerRow(), anIndCD = theD.LowerCol();
-      double    aUV[]     = {myIsoParameter, myIsoParameter};
-      aUV[mySeamCoordInd] = theX(anIndX + 2);
+      double aUV[]        = {myIsoParameter, myIsoParameter};
+      aUV[mySeamCoordInd] = theX.At(2);
 
-      gp_Pnt aPt;
-
+      gp_Pnt aP1, aP2;
       // 0 for U-coordinate, 1 - for V one
       gp_Vec aD1[2], aD2[2];
-      myPSurf->D1(theX(anIndX), theX(anIndX + 1), aPt, aD1[0], aD1[1]);
-      myQSurf->D1(aUV[0], aUV[1], aPt, aD2[0], aD2[1]);
+      myPSurf->D1(theX.At(0), theX.At(1), aP1, aD1[0], aD1[1]);
+      myQSurf->D1(aUV[0], aUV[1], aP2, aD2[0], aD2[1]);
+
+      (aP1.XYZ() - aP2.XYZ()).Coord(theF.ChangeAt(0), theF.ChangeAt(1), theF.ChangeAt(2));
 
       // d/dX1
-      aD1[0].Coord(theD(anIndRD, anIndCD), theD(anIndRD + 1, anIndCD), theD(anIndRD + 2, anIndCD));
+      aD1[0].Coord(theD.ChangeAt(0, 0), theD.ChangeAt(1, 0), theD.ChangeAt(2, 0));
 
       // d/dX2
-      aD1[1].Coord(theD(anIndRD, anIndCD + 1),
-                   theD(anIndRD + 1, anIndCD + 1),
-                   theD(anIndRD + 2, anIndCD + 1));
+      aD1[1].Coord(theD.ChangeAt(0, 1), theD.ChangeAt(1, 1), theD.ChangeAt(2, 1));
 
       // d/dX3
-      aD2[mySeamCoordInd].Reversed().Coord(theD(anIndRD, anIndCD + 2),
-                                           theD(anIndRD + 1, anIndCD + 2),
-                                           theD(anIndRD + 2, anIndCD + 2));
+      aD2[mySeamCoordInd].Reversed().Coord(theD.ChangeAt(0, 2),
+                                           theD.ChangeAt(1, 2),
+                                           theD.ChangeAt(2, 2));
     }
     catch (Standard_Failure const&)
-    {
-      return false;
-    }
-
-    return true;
-  };
-
-  bool Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD) override
-  {
-    if (!Value(theX, theF))
-    {
-      return false;
-    }
-
-    if (!Derivatives(theX, theD))
     {
       return false;
     }
@@ -309,14 +290,15 @@ bool IntPatch_SpecialPoints::AddCrossUVIsoPoint(const occ::handle<Adaptor3d_Surf
 bool IntPatch_SpecialPoints::AddPointOnUorVIso(const occ::handle<Adaptor3d_Surface>& theQSurf,
                                                const occ::handle<Adaptor3d_Surface>& thePSurf,
                                                const IntSurf_PntOn2S&                theRefPt,
+                                               const double                          theTol3d,
                                                const bool                            theIsU,
-                                               const double       theIsoParameter,
-                                               const math_Vector& theToler,
-                                               const math_Vector& theInitPoint,
-                                               const math_Vector& theInfBound,
-                                               const math_Vector& theSupBound,
-                                               IntSurf_PntOn2S&   theAddedPoint,
-                                               const bool         theIsReversed)
+                                               const double                      theIsoParameter,
+                                               const NCollection_Array1<double>& theToler,
+                                               const NCollection_Array1<double>& theInitPoint,
+                                               const NCollection_Array1<double>& theInfBound,
+                                               const NCollection_Array1<double>& theSupBound,
+                                               IntSurf_PntOn2S&                  theAddedPoint,
+                                               const bool                        theIsReversed)
 {
   double anArrOfPeriod[4] = {0.0, 0.0, 0.0, 0.0};
   IntSurf::SetPeriod(theIsReversed ? thePSurf : theQSurf,
@@ -325,23 +307,31 @@ bool IntPatch_SpecialPoints::AddPointOnUorVIso(const occ::handle<Adaptor3d_Surfa
 
   FuncPreciseSeam aF(theQSurf, thePSurf, theIsU, theIsoParameter);
 
-  math_FunctionSetRoot aSRF(aF, theToler);
-  aSRF.Perform(aF, theInitPoint, theInfBound, theSupBound);
+  const MathUtils_Vector aInitPoint(
+    NCollection_Array1<double>(theInitPoint.First(), theInitPoint.Lower(), theInitPoint.Upper()));
+  const MathUtils_Vector aToler(
+    NCollection_Array1<double>(theToler.First(), theToler.Lower(), theToler.Upper()));
+  const MathUtils_Vector aInfBound(
+    NCollection_Array1<double>(theInfBound.First(), theInfBound.Lower(), theInfBound.Upper()));
+  const MathUtils_Vector aSupBound(
+    NCollection_Array1<double>(theSupBound.First(), theSupBound.Lower(), theSupBound.Upper()));
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(aF, aInitPoint, aToler, aInfBound, aSupBound);
 
-  if (!aSRF.IsDone())
+  // Residual is vector between surfaces; a non-zero minimum is not an intersection.
+  if (!aResult.IsDone() || *aResult.ResidualNorm > theTol3d)
   {
     return false;
   }
 
-  math_Vector aRoots(theInitPoint.Lower(), theInitPoint.Upper());
-  aSRF.Root(aRoots);
+  const MathUtils_Vector& aRoots = *aResult.Solution;
 
   // On parametric
-  double aU0 = aRoots(1), aV0 = aRoots(2);
+  double aU0 = aRoots.At(0), aV0 = aRoots.At(1);
 
   // On quadric
-  double       aUquad = theIsU ? 0.0 : aRoots(3);
-  double       aVquad = theIsU ? aRoots(3) : 0.0;
+  double       aUquad = theIsU ? 0.0 : aRoots.At(2);
+  double       aVquad = theIsU ? aRoots.At(2) : 0.0;
   const gp_Pnt aPQuad(theQSurf->Value(aUquad, aVquad));
   const gp_Pnt aP0(thePSurf->Value(aU0, aV0));
 
@@ -470,12 +460,6 @@ bool IntPatch_SpecialPoints::ProcessSphere(const IntSurf_PntOn2S& thePtIso,
     // the intersection line goes along some isoline in neighborhood
     // of the pole.
 
-#ifdef INTPATCH_ADDSPECIALPOINTS_DEBUG
-    std::cout << "Cannot find UV-coordinate for quadric in the pole."
-                 " See considered comment above. IntPatch_SpecialPoints.cxx,"
-                 " ProcessSphere(...)"
-              << std::endl;
-#endif
     double aUIso = 0.0, aVIso = 0.0;
     if (theIsReversed)
     {
@@ -699,11 +683,6 @@ bool IntPatch_SpecialPoints::ProcessCone(const IntSurf_PntOn2S& thePtIso,
 
   if (theIsIsoChoosen)
   {
-#ifdef INTPATCH_ADDSPECIALPOINTS_DEBUG
-    std::cout << "Cannot find UV-coordinate for quadric in the pole."
-                 " IntPatch_AddSpecialPoints.cxx, ProcessCone(...)"
-              << std::endl;
-#endif
     theIsIsoChoosen = true;
 
     double aUIso = 0.0, aVIso = 0.0;

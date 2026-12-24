@@ -24,7 +24,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <FEmTool_ElementaryCriterion.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Standard_Type.hxx>
 
 IMPLEMENT_STANDARD_RTTIEXT(FEmTool_ElementaryCriterion, Standard_Transient)

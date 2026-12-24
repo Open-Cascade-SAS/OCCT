@@ -4,7 +4,8 @@ puts "========"
 puts ""
 
 pload QAcommands
-puts "TODO OCC26510 ALL: Error: 1 curve is expected but 0 ones are found"
+puts "TODO OCC26510 ALL: Error: The curve res_1 is possible to have a bend"
+puts "TODO OCC26510 ALL: Error in aCurve"
 
 set aGoodNbCurves 1
 

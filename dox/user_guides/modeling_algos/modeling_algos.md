@@ -1257,7 +1257,7 @@ return MW.Wire();
 
 @subsection occt_modalg_3_3 Edge 2D
 
-Use *BRepBuilderAPI_MakeEdge2d* class to make  edges on a working plane from 2d curves. The working plane is a default value  of the *BRepBuilderAPI* package (see the *Plane* methods). 
+Use *BRepBuilderAPI_MakeEdge2d* class to make edges on a fixed XOY plane from 2d curves.
 
 *BRepBuilderAPI_MakeEdge2d* class is strictly similar to BRepBuilderAPI_MakeEdge, but it uses 2D geometry from gp and Geom2d instead of  3D geometry. 
 

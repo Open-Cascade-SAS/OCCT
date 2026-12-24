@@ -3501,55 +3501,6 @@ void HLRBRep_PolyAlgo::CheckFrBackTriangles(
 
 //=================================================================================================
 
-void HLRBRep_PolyAlgo::FindEdgeOnTriangle(const HLRAlgo_TriangleData& theTriangle,
-                                          const int                   theIp1,
-                                          const int                   theIp2,
-                                          int&                        theJtrouv,
-                                          bool&                       theIsDirect) const
-{
-  int n1 = theTriangle.Node1;
-  int n2 = theTriangle.Node2;
-  int n3 = theTriangle.Node3;
-  if (theIp1 == n1 && theIp2 == n2)
-  {
-    theJtrouv   = 0;
-    theIsDirect = true;
-    return;
-  }
-  else if (theIp2 == n1 && theIp1 == n2)
-  {
-    theJtrouv   = 0;
-    theIsDirect = false;
-    return;
-  }
-  else if (theIp1 == n2 && theIp2 == n3)
-  {
-    theJtrouv   = 1;
-    theIsDirect = true;
-    return;
-  }
-  else if (theIp2 == n2 && theIp1 == n3)
-  {
-    theJtrouv   = 1;
-    theIsDirect = false;
-    return;
-  }
-  else if (theIp1 == n3 && theIp2 == n1)
-  {
-    theJtrouv   = 2;
-    theIsDirect = true;
-    return;
-  }
-  else if (theIp2 == n3 && theIp1 == n1)
-  {
-    theJtrouv   = 2;
-    theIsDirect = false;
-    return;
-  }
-}
-
-//=================================================================================================
-
 void HLRBRep_PolyAlgo::ChangeNode(
   const int                                                  theIp1,
   const int                                                  theIp2,

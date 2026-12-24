@@ -44,6 +44,8 @@
 #include <TopoDS_Shell.hxx>
 #include <GeomConvert_SurfToAnaSurf.hxx>
 #include <GeomConvert_CurveToAnaCurve.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Vec.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Cone.hxx>
@@ -53,6 +55,7 @@
 #include <gp_Elips.hxx>
 #include <GeomConvert_ConvType.hxx>
 #include <GeomAbs_SurfaceType.hxx>
+#include <GeomConvert_CanonicalFit.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <NCollection_DynamicArray.hxx>
 #include <GeomAdaptor_Curve.hxx>
@@ -61,15 +64,9 @@
 #include <gp_XYZ.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
-#include <math_Vector.hxx>
-#include <GeomConvert_FuncSphereLSDist.hxx>
-#include <GeomConvert_FuncCylinderLSDist.hxx>
-#include <GeomConvert_FuncConeLSDist.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GCPnts_QuasiUniformAbscissa.hxx>
-#include <math_PSO.hxx>
-#include <math_Powell.hxx>
 #include <ElSLib.hxx>
 
 // Declaration of static functions
@@ -108,17 +105,6 @@ static double GetLSGap(const occ::handle<NCollection_HArray1<gp_XYZ>>& thePoints
                        const GeomAbs_SurfaceType                       theTarget,
                        const gp_Ax3&                                   thePos,
                        const NCollection_Array1<double>&               theParams);
-static void   FillSolverData(const GeomAbs_SurfaceType         theTarget,
-                             const gp_Ax3&                     thePos,
-                             const NCollection_Array1<double>& theParams,
-                             math_Vector&                      theStartPoint,
-                             math_Vector&                      theFBnd,
-                             math_Vector&                      theLBnd,
-                             const double                      theRelDev = 0.2);
-static void   SetCanonicParameters(const GeomAbs_SurfaceType   theTarget,
-                                   const math_Vector&          theSol,
-                                   gp_Ax3&                     thePos,
-                                   NCollection_Array1<double>& theParams);
 
 //=================================================================================================
 
@@ -146,7 +132,9 @@ void ShapeAnalysis_CanonicalRecognition::SetShape(const TopoDS_Shape& theShape)
 
 void ShapeAnalysis_CanonicalRecognition::Init(const TopoDS_Shape& theShape)
 {
-  TopAbs_ShapeEnum aT = theShape.ShapeType();
+  // theShape can be a reference to myShape.
+  const TopAbs_ShapeEnum aT = theShape.IsNull() ? TopAbs_SHAPE : theShape.ShapeType();
+  myGap                     = -1.;
   switch (aT)
   {
     case TopAbs_SHELL:
@@ -158,7 +146,9 @@ void ShapeAnalysis_CanonicalRecognition::Init(const TopoDS_Shape& theShape)
       myStatus = 0;
       break;
     default:
-      myStatus = 1;
+      myStatus = theShape.IsNull() ? -1 : 1;
+      myShape.Nullify();
+      mySType = TopAbs_SHAPE;
       break;
   }
 }
@@ -170,6 +160,7 @@ bool ShapeAnalysis_CanonicalRecognition::IsElementarySurf(const GeomAbs_SurfaceT
                                                           gp_Ax3&                     thePos,
                                                           NCollection_Array1<double>& theParams)
 {
+  myGap = -1.;
   if (myStatus != 0)
   {
     return false;
@@ -246,6 +237,7 @@ bool ShapeAnalysis_CanonicalRecognition::IsElementarySurf(const GeomAbs_SurfaceT
     }
     return true;
   }
+  myStatus = 1;
   return false;
 }
 
@@ -303,11 +295,11 @@ bool ShapeAnalysis_CanonicalRecognition::IsCylinder(const double theTol, gp_Cyli
     // Sample cylinder does not seem to be set, least square method is not applicable.
     return false;
   }
-  if (myShape.ShapeType() == TopAbs_EDGE || myShape.ShapeType() == TopAbs_WIRE)
+  if (mySType == TopAbs_EDGE || mySType == TopAbs_WIRE)
   {
     // Try to build surface by least square method;
     TopoDS_Wire aWire;
-    if (myShape.ShapeType() == TopAbs_EDGE)
+    if (mySType == TopAbs_EDGE)
     {
       BRep_Builder aBB;
       aBB.MakeWire(aWire);
@@ -351,11 +343,11 @@ bool ShapeAnalysis_CanonicalRecognition::IsCone(const double theTol, gp_Cone& th
     // Sample cone does not seem to be set, least square method is not applicable.
     return false;
   }
-  if (myShape.ShapeType() == TopAbs_EDGE || myShape.ShapeType() == TopAbs_WIRE)
+  if (mySType == TopAbs_EDGE || mySType == TopAbs_WIRE)
   {
     // Try to build surface by least square method;
     TopoDS_Wire aWire;
-    if (myShape.ShapeType() == TopAbs_EDGE)
+    if (mySType == TopAbs_EDGE)
     {
       BRep_Builder aBB;
       aBB.MakeWire(aWire);
@@ -398,11 +390,11 @@ bool ShapeAnalysis_CanonicalRecognition::IsSphere(const double theTol, gp_Sphere
     // Sample sphere does not seem to be set, least square method is not applicable.
     return false;
   }
-  if (myShape.ShapeType() == TopAbs_EDGE || myShape.ShapeType() == TopAbs_WIRE)
+  if (mySType == TopAbs_EDGE || mySType == TopAbs_WIRE)
   {
     // Try to build surface by least square method;
     TopoDS_Wire aWire;
-    if (myShape.ShapeType() == TopAbs_EDGE)
+    if (mySType == TopAbs_EDGE)
     {
       BRep_Builder aBB;
       aBB.MakeWire(aWire);
@@ -430,6 +422,7 @@ bool ShapeAnalysis_CanonicalRecognition::IsConic(const GeomAbs_CurveType     the
                                                  gp_Ax2&                     thePos,
                                                  NCollection_Array1<double>& theParams)
 {
+  myGap = -1.;
   if (myStatus != 0)
   {
     return false;
@@ -498,8 +491,8 @@ bool ShapeAnalysis_CanonicalRecognition::IsConic(const GeomAbs_CurveType     the
       {
         return false;
       }
-      isOK = SetConicParameters(theTarget, aConic, aPos, aParams);
-      isOK = CompareConicParams(theTarget, theTol, thePos, theParams, aPos, aParams);
+      isOK = SetConicParameters(theTarget, aConic, aPos, aParams)
+             && CompareConicParams(theTarget, theTol, thePos, theParams, aPos, aParams);
 
       if (!isOK)
       {
@@ -625,15 +618,12 @@ occ::handle<Geom_Surface> ShapeAnalysis_CanonicalRecognition::GetSurface(
   {
     return anElemSurf;
   }
-  SetSurfParams(theTarget, anElemSurf, aPos1, aParams1);
-  if (!anIter.More())
+  if (!SetSurfParams(theTarget, anElemSurf, aPos1, aParams1))
   {
+    // Elementary surface of another type, caller rejects it.
     return anElemSurf;
   }
-  else
-  {
-    anIter.Next();
-  }
+  anIter.Next();
   gp_Ax3                     aPos;
   NCollection_Array1<double> aParams(1, std::max(1, GetNbPars(theTarget)));
   bool                       isOK;
@@ -645,8 +635,8 @@ occ::handle<Geom_Surface> ShapeAnalysis_CanonicalRecognition::GetSurface(
     {
       return anElemSurf1;
     }
-    SetSurfParams(theTarget, anElemSurf, aPos, aParams);
-    isOK = CompareSurfParams(theTarget, theTol, aPos1, aParams1, aPos, aParams);
+    isOK = SetSurfParams(theTarget, anElemSurf1, aPos, aParams)
+           && CompareSurfParams(theTarget, theTol, aPos1, aParams1, aPos, aParams);
 
     if (!isOK)
     {
@@ -672,6 +662,8 @@ occ::handle<Geom_Surface> ShapeAnalysis_CanonicalRecognition::GetSurface(
   // Get surface list
   NCollection_DynamicArray<occ::handle<Geom_Surface>> aSurfs;
   NCollection_DynamicArray<double>                    aGaps;
+  gp_Ax3                                              aPos;
+  NCollection_Array1<double>                          aParams(1, std::max(1, GetNbPars(theTarget)));
   int                                                 j = 0;
   for (;;)
   {
@@ -698,7 +690,11 @@ occ::handle<Geom_Surface> ShapeAnalysis_CanonicalRecognition::GetSurface(
     {
       anAnaSurf->Transform(aLoc.Transformation());
     }
-    //
+    // An elementary surface is returned as is, also when its type is not target one.
+    if (!SetSurfParams(theTarget, anAnaSurf, aPos, aParams))
+    {
+      continue;
+    }
     aGaps.Append(aConv.Gap());
     aSurfs.Append(anAnaSurf);
   }
@@ -708,10 +704,6 @@ occ::handle<Geom_Surface> ShapeAnalysis_CanonicalRecognition::GetSurface(
     theStatus = 1;
     return nullptr;
   }
-
-  gp_Ax3                     aPos;
-  int                        aNbPars = std::max(1, GetNbPars(theTarget));
-  NCollection_Array1<double> aParams(1, aNbPars);
 
   int    ifit    = -1, i;
   double aMinDev = RealLast();
@@ -839,117 +831,64 @@ bool ShapeAnalysis_CanonicalRecognition::GetSurfaceByLS(const TopoDS_Wire&      
     return true;
   }
 
-  int aNbVar = 0;
-  if (theTarget == GeomAbs_Sphere)
+  GeomConvert_CanonicalFit::Shape aShape = GeomConvert_CanonicalFit::Shape::Sphere;
+  if (theTarget == GeomAbs_Cylinder)
   {
-    aNbVar = 4;
-  }
-  else if (theTarget == GeomAbs_Cylinder)
-  {
-    aNbVar = 4;
+    aShape = GeomConvert_CanonicalFit::Shape::Cylinder;
   }
   else if (theTarget == GeomAbs_Cone)
   {
-    aNbVar = 5;
+    aShape = GeomConvert_CanonicalFit::Shape::Cone;
   }
-  else
+  else if (theTarget != GeomAbs_Sphere)
   {
     return false;
   }
 
-  math_Vector aFBnd(1, aNbVar), aLBnd(1, aNbVar), aStartPoint(1, aNbVar);
-
-  double aRelDev = 0.2; // Customer can set parameters of sample surface
-                        //  with relative precision about aRelDev.
-                        //  For example, if radius of sample surface is R,
-                        //  it means, that "exact" value is in interav
-                        //[R - aRelDev*R, R + aRelDev*R]. This interval is set
-                        //  for R as boundary values for optimization algo.
-  FillSolverData(theTarget, thePos, theParams, aStartPoint, aFBnd, aLBnd, aRelDev);
-
-  //
-  constexpr double               aTol = Precision::Confusion();
-  math_MultipleVarFunction*      aPFunc;
-  GeomConvert_FuncSphereLSDist   aFuncSph(aPoints);
-  GeomConvert_FuncCylinderLSDist aFuncCyl(aPoints, thePos.Direction());
-  GeomConvert_FuncConeLSDist     aFuncCon(aPoints, thePos.Direction());
-  if (theTarget == GeomAbs_Sphere)
+  // Try stages in this order until gap is within tolerance.
+  const bool                       isCone        = theTarget == GeomAbs_Cone;
+  const int                        aRadiusIndex  = isCone ? 2 : 1;
+  const gp_Ax3                     anEstimatePos = thePos;
+  const NCollection_Array1<double> anEstimate    = theParams;
+  theStatus                                      = 1;
+  for (const GeomConvert_CanonicalFit::Stage aStage :
+       {GeomConvert_CanonicalFit::Stage::FromEstimate,
+        GeomConvert_CanonicalFit::Stage::FromPoints,
+        GeomConvert_CanonicalFit::Stage::FreeAxis,
+        GeomConvert_CanonicalFit::Stage::MaxDistance})
   {
-    aPFunc = (math_MultipleVarFunction*)&aFuncSph;
-  }
-  else if (theTarget == GeomAbs_Cylinder)
-  {
-    aPFunc = (math_MultipleVarFunction*)&aFuncCyl;
-  }
-  else if (theTarget == GeomAbs_Cone)
-  {
-    aPFunc = (math_MultipleVarFunction*)&aFuncCon;
-  }
-  else
-  {
-    aPFunc = nullptr;
-  }
-  //
-  math_Vector aSteps(1, aNbVar);
-  int         aNbInt = 10;
-  int         i;
-  for (i = 1; i <= aNbVar; ++i)
-  {
-    aSteps(i) = (aLBnd(i) - aFBnd(i)) / aNbInt;
-  }
-  math_PSO aGlobSolver(aPFunc, aFBnd, aLBnd, aSteps);
-  double   aLSDist;
-  aGlobSolver.Perform(aSteps, aLSDist, aStartPoint);
-  SetCanonicParameters(theTarget, aStartPoint, thePos, theParams);
-
-  theGap = GetLSGap(aPoints, theTarget, thePos, theParams);
-  if (theGap <= theTol)
-  {
-    theStatus = 0;
-    return true;
-  }
-  //
-  math_Matrix aDirMatrix(1, aNbVar, 1, aNbVar, 0.0);
-  for (i = 1; i <= aNbVar; i++)
-  {
-    aDirMatrix(i, i) = 1.0;
-  }
-
-  if (theTarget == GeomAbs_Cylinder || theTarget == GeomAbs_Cone)
-  {
-    // Set search direction for location to be perpendicular to axis to avoid
-    // searching along axis
-    const gp_Dir aDir = thePos.Direction();
-    gp_Pln       aPln(thePos.Location(), aDir);
-    gp_Dir       aUDir = aPln.Position().XDirection();
-    gp_Dir       aVDir = aPln.Position().YDirection();
-    for (i = 1; i <= 3; ++i)
+    const bool isFromBest = aStage == GeomConvert_CanonicalFit::Stage::FreeAxis
+                            || aStage == GeomConvert_CanonicalFit::Stage::MaxDistance;
+    gp_Ax3                     aPos    = isFromBest ? thePos : anEstimatePos;
+    NCollection_Array1<double> aParams = isFromBest ? theParams : anEstimate;
+    double                     aRadius = aParams(aRadiusIndex);
+    double                     anAngle = isCone ? aParams(1) : 0.0;
+    if (!GeomConvert_CanonicalFit::Perform(aShape,
+                                           aStage,
+                                           aPoints->Array1(),
+                                           aPos,
+                                           aRadius,
+                                           anAngle))
     {
-      aDirMatrix(i, 1) = aUDir.Coord(i);
-      aDirMatrix(i, 2) = aVDir.Coord(i);
-      gp_Dir aUVDir(aUDir.XYZ() + aVDir.XYZ());
-      aDirMatrix(i, 3) = aUVDir.Coord(i);
+      continue;
     }
-  }
-
-  math_Powell aSolver(*aPFunc, aTol);
-  aSolver.Perform(*aPFunc, aStartPoint, aDirMatrix);
-
-  if (aSolver.IsDone())
-  {
-    aSolver.Location(aStartPoint);
-    theStatus = 0;
-    SetCanonicParameters(theTarget, aStartPoint, thePos, theParams);
-    theGap    = GetLSGap(aPoints, theTarget, thePos, theParams);
-    theStatus = 0;
+    theStatus             = 0;
+    aParams(aRadiusIndex) = aRadius;
+    if (isCone)
+    {
+      aParams(1) = anAngle;
+    }
+    const double aGap = GetLSGap(aPoints, theTarget, aPos, aParams);
+    if (aGap < theGap)
+    {
+      theGap    = aGap;
+      thePos    = aPos;
+      theParams = aParams;
+    }
     if (theGap <= theTol)
     {
       return true;
     }
-  }
-  else
-  {
-    theStatus = 1;
   }
 
   return false;
@@ -1104,6 +1043,16 @@ bool CompareConicParams(const GeomAbs_CurveType           theTarget,
     }
   }
 
+  if (theTarget == GeomAbs_Ellipse)
+  {
+    // Estimated distance between two ellipses which differ by direction of major axis.
+    const double anAngle = theRefPos.XDirection().Angle(thePos.XDirection());
+    if ((theRefParams(1) - theRefParams(2)) * std::sin(anAngle) > theTol)
+    {
+      return false;
+    }
+  }
+
   double anAngTol = theTol / (2. * M_PI);
   double aTol     = theTol;
   if (theTarget == GeomAbs_Line)
@@ -1182,7 +1131,15 @@ bool CompareSurfParams(const GeomAbs_SurfaceType         theTarget,
                        const gp_Ax3&                     thePos,
                        const NCollection_Array1<double>& theParams)
 {
-  if (theTarget != GeomAbs_Plane)
+  if (theTarget == GeomAbs_Cone)
+  {
+    // Same cone has opposite semi-angle when its axis is reversed.
+    if (std::abs(std::abs(theRefParams(1)) - std::abs(theParams(1))) > theTol)
+    {
+      return false;
+    }
+  }
+  else if (theTarget != GeomAbs_Plane)
   {
     if (std::abs(theRefParams(1) - theParams(1)) > theTol)
     {
@@ -1198,14 +1155,22 @@ bool CompareSurfParams(const GeomAbs_SurfaceType         theTarget,
   //
   double anAngTol = theTol / (2. * M_PI);
   double aTol     = theTol;
-  if (theTarget == GeomAbs_Cylinder || theTarget == GeomAbs_Cone)
+  if (theTarget == GeomAbs_Cone)
   {
+    // Position of a cone is checked by its apex.
     aTol = Precision::Infinite();
   }
 
   const gp_Ax1& aRef     = theRefPos.Axis();
   const gp_Ax1& anAx1    = thePos.Axis();
   gp_Ax1        anAx1Rev = anAx1.Reversed();
+  if (theTarget == GeomAbs_Plane)
+  {
+    // Origins can be any points of plane.
+    const gp_Vec anOffset(aRef.Location(), anAx1.Location());
+    return aRef.IsParallel(anAx1, anAngTol)
+           && std::abs(anOffset.Dot(gp_Vec(aRef.Direction()))) <= theTol;
+  }
   if (!(aRef.IsCoaxial(anAx1, anAngTol, aTol) || aRef.IsCoaxial(anAx1Rev, anAngTol, aTol)))
   {
     return false;
@@ -1370,86 +1335,4 @@ static double GetLSGap(const occ::handle<NCollection_HArray1<gp_XYZ>>& thePoints
   }
 
   return aGap;
-}
-
-//=================================================================================================
-
-void FillSolverData(const GeomAbs_SurfaceType         theTarget,
-                    const gp_Ax3&                     thePos,
-                    const NCollection_Array1<double>& theParams,
-                    math_Vector&                      theStartPoint,
-                    math_Vector&                      theFBnd,
-                    math_Vector&                      theLBnd,
-                    const double                      theRelDev)
-{
-  if (theTarget == GeomAbs_Sphere || theTarget == GeomAbs_Cylinder)
-  {
-    theStartPoint(1) = thePos.Location().X();
-    theStartPoint(2) = thePos.Location().Y();
-    theStartPoint(3) = thePos.Location().Z();
-    theStartPoint(4) = theParams(1);
-    double aDR       = theRelDev * theParams(1);
-    double aDXYZ     = aDR;
-    int    i;
-    for (i = 1; i <= 3; ++i)
-    {
-      theFBnd(i) = theStartPoint(i) - aDXYZ;
-      theLBnd(i) = theStartPoint(i) + aDXYZ;
-    }
-    theFBnd(4) = theStartPoint(4) - aDR;
-    theLBnd(4) = theStartPoint(4) + aDR;
-  }
-  if (theTarget == GeomAbs_Cone)
-  {
-    theStartPoint(1) = thePos.Location().X();
-    theStartPoint(2) = thePos.Location().Y();
-    theStartPoint(3) = thePos.Location().Z();
-    theStartPoint(4) = theParams(1); // SemiAngle
-    theStartPoint(5) = theParams(2); // Radius
-    double aDR       = theRelDev * theParams(2);
-    if (aDR < Precision::Confusion())
-    {
-      aDR = 0.1;
-    }
-    double aDXYZ = aDR;
-    double aDAng = theRelDev * std::abs(theParams(1));
-    int    i;
-    for (i = 1; i <= 3; ++i)
-    {
-      theFBnd(i) = theStartPoint(i) - aDXYZ;
-      theLBnd(i) = theStartPoint(i) + aDXYZ;
-    }
-    if (theParams(1) >= 0.)
-    {
-      theFBnd(4) = theStartPoint(4) - aDAng;
-      theLBnd(4) = std::min(M_PI_2, theStartPoint(4) + aDR);
-    }
-    else
-    {
-      theFBnd(4) = std::max(-M_PI_2, theStartPoint(4) - aDAng);
-      theLBnd(4) = theStartPoint(4) + aDAng;
-    }
-    theFBnd(5) = theStartPoint(5) - aDR;
-    theLBnd(5) = theStartPoint(5) + aDR;
-  }
-}
-
-//=================================================================================================
-
-void SetCanonicParameters(const GeomAbs_SurfaceType   theTarget,
-                          const math_Vector&          theSol,
-                          gp_Ax3&                     thePos,
-                          NCollection_Array1<double>& theParams)
-{
-  gp_Pnt aLoc(theSol(1), theSol(2), theSol(3));
-  thePos.SetLocation(aLoc);
-  if (theTarget == GeomAbs_Sphere || theTarget == GeomAbs_Cylinder)
-  {
-    theParams(1) = theSol(4); // radius
-  }
-  else if (theTarget == GeomAbs_Cone)
-  {
-    theParams(1) = theSol(4); // semiangle
-    theParams(2) = theSol(5); // radius
-  }
 }

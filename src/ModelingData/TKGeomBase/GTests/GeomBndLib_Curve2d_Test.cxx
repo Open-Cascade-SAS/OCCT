@@ -33,6 +33,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 namespace
 {
 
@@ -271,6 +273,22 @@ TEST(GeomBndLib_Curve2dTest, Parabola_FiniteArc)
   EXPECT_GE(aXmax, aXEnd - Precision::Confusion());
   EXPECT_LE(aYmin, -aU + Precision::Confusion());
   EXPECT_GE(aYmax, aU - Precision::Confusion());
+}
+
+TEST(GeomBndLib_Curve2dTest, Parabola_InclinedAxis_BoxContainsExtrema)
+{
+  const occ::handle<Geom2d_Parabola> aParab =
+    new Geom2d_Parabola(gp_Ax2d(gp_Pnt2d(0.0, 0.0), gp_Dir2d(1.0, 1.0)), 1.0);
+  Bnd_Box2d aBox;
+  GeomBndLib_Curve2d(aParab).Add(-6.0, 4.0, 0.0, aBox);
+
+  // Coordinates are (U * U / 4 -+ U) / sqrt(2), they are smallest at U = 2 and U = -2.
+  const double aScale                     = 1.0 / std::sqrt(2.0);
+  const auto [aXmin, aXmax, aYmin, aYmax] = aBox.Get();
+  EXPECT_NEAR(aXmin, -aScale, Precision::Confusion());
+  EXPECT_NEAR(aXmax, 15.0 * aScale, Precision::Confusion());
+  EXPECT_NEAR(aYmin, -aScale, Precision::Confusion());
+  EXPECT_NEAR(aYmax, 8.0 * aScale, Precision::Confusion());
 }
 
 TEST(GeomBndLib_Curve2dTest, Parabola_CompareWithBndLib)

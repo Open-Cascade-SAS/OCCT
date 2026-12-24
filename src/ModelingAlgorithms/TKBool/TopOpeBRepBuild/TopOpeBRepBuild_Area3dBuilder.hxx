@@ -41,12 +41,6 @@ public:
 
   Standard_EXPORT TopOpeBRepBuild_Area3dBuilder();
 
-  //! Creates a Area3dBuilder to build Solids on
-  //! the (shells,blocks of face) of <LS>, using the classifier <LC>.
-  Standard_EXPORT TopOpeBRepBuild_Area3dBuilder(TopOpeBRepBuild_LoopSet&        LS,
-                                                TopOpeBRepBuild_LoopClassifier& LC,
-                                                const bool                      ForceClass = false);
-
   //! Sets a Area1dBuilder to find the areas of
   //! the shapes described by <LS> using the classifier <LC>.
   Standard_EXPORT void InitAreaBuilder(TopOpeBRepBuild_LoopSet&        LS,

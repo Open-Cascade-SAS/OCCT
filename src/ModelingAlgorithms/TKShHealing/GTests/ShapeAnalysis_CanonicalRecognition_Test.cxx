@@ -13,6 +13,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <initializer_list>
 #include <memory>
 #include <ShapeAnalysis_CanonicalRecognition.hxx>
 #include <Precision.hxx>
@@ -23,6 +25,7 @@
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepBuilderAPI_NurbsConvert.hxx>
 #include <GC_MakeSegment.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Wire.hxx>
 #include <TopoDS_Face.hxx>
@@ -38,6 +41,9 @@
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <GeomConvert.hxx>
+#include <BRepLib.hxx>
+#include <Geom2d_Line.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <TopoDS.hxx>
@@ -60,6 +66,7 @@
 #include <gp_Sphere.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Ax3.hxx>
 #include <NCollection_Array1.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <GeomAbs_CurveType.hxx>
@@ -811,4 +818,331 @@ TEST_F(CanonicalRecognitionBaseSurfaceTest, PlaneDetectionWithGapValidation_Bug3
 
   // The gap should be consistent between both recognitions
   EXPECT_DOUBLE_EQ(aGap1, aGap2) << "Gap should be the same regardless of tolerance used";
+}
+
+//=================================================================================================
+
+namespace
+{
+constexpr double THE_RADIUS = 4.0;
+
+TopoDS_Wire makeCircleWire()
+{
+  const gp_Circ aCircle(gp_Ax2(), THE_RADIUS);
+  return BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(aCircle).Edge()).Wire();
+}
+
+TopoDS_Compound makeCompound(const TopoDS_Shape& theShape)
+{
+  BRep_Builder    aBuilder;
+  TopoDS_Compound aCompound;
+  aBuilder.MakeCompound(aCompound);
+  aBuilder.Add(aCompound, theShape);
+  return aCompound;
+}
+
+//! Checks that each query fails with given status and does not change its argument.
+void checkAllQueriesFail(ShapeAnalysis_CanonicalRecognition& theRecognizer,
+                         const int                           theStatus,
+                         const bool                          theToClear)
+{
+  constexpr double aTolerance = 1.0e-3;
+  gp_Pln           aPlane(gp_Pnt(1.0, 2.0, 3.0), gp::DX());
+  gp_Cylinder      aCylinder(gp_Ax3(), THE_RADIUS);
+  gp_Sphere        aSphere(gp_Ax3(), THE_RADIUS);
+  gp_Cone          aCone(gp_Ax3(), 0.2, THE_RADIUS);
+  gp_Lin           aLine(gp::Origin(), gp::DX());
+  gp_Circ          aCircle(gp_Ax2(), 1.0);
+  gp_Elips         anEllipse(gp_Ax2(), 2.0, 1.0);
+  for (int aQuery = 0; aQuery < 7; ++aQuery)
+  {
+    SCOPED_TRACE(aQuery);
+    if (theToClear)
+    {
+      theRecognizer.ClearStatus();
+    }
+    const bool isFound = aQuery == 0   ? theRecognizer.IsPlane(aTolerance, aPlane)
+                         : aQuery == 1 ? theRecognizer.IsCylinder(aTolerance, aCylinder)
+                         : aQuery == 2 ? theRecognizer.IsSphere(aTolerance, aSphere)
+                         : aQuery == 3 ? theRecognizer.IsCone(aTolerance, aCone)
+                         : aQuery == 4 ? theRecognizer.IsLine(aTolerance, aLine)
+                         : aQuery == 5 ? theRecognizer.IsCircle(aTolerance, aCircle)
+                                       : theRecognizer.IsEllipse(aTolerance, anEllipse);
+    EXPECT_FALSE(isFound);
+    EXPECT_EQ(theRecognizer.GetStatus(), theStatus);
+    EXPECT_EQ(theRecognizer.GetGap(), -1.0);
+  }
+  EXPECT_TRUE(theRecognizer.GetShape().IsNull());
+  EXPECT_EQ(aPlane.Location().X(), 1.0);
+  EXPECT_EQ(aCylinder.Radius(), THE_RADIUS);
+  EXPECT_EQ(aSphere.Radius(), THE_RADIUS);
+  EXPECT_EQ(aCone.RefRadius(), THE_RADIUS);
+  EXPECT_EQ(aCircle.Radius(), 1.0);
+  EXPECT_EQ(anEllipse.MajorRadius(), 2.0);
+}
+
+void checkCircle(ShapeAnalysis_CanonicalRecognition& theRecognizer)
+{
+  ASSERT_EQ(theRecognizer.GetStatus(), 0);
+  EXPECT_EQ(theRecognizer.GetGap(), -1.0);
+  gp_Circ aCircle(gp_Ax2(), 1.0);
+  EXPECT_TRUE(theRecognizer.IsCircle(1.0e-3, aCircle));
+  EXPECT_NEAR(aCircle.Radius(), THE_RADIUS, Precision::Confusion());
+  gp_Cylinder aCylinder(gp_Ax3(), THE_RADIUS);
+  EXPECT_TRUE(theRecognizer.IsCylinder(1.0e-3, aCylinder));
+  EXPECT_EQ(theRecognizer.GetStatus(), 0);
+  EXPECT_GE(theRecognizer.GetGap(), 0.0);
+}
+} // namespace
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, SetShape_CompoundAfterWire_ForgetsWire)
+{
+  const TopoDS_Wire                  aWire = makeCircleWire();
+  ShapeAnalysis_CanonicalRecognition aRecognizer(aWire);
+  checkCircle(aRecognizer);
+
+  aRecognizer.SetShape(makeCompound(aWire));
+  EXPECT_EQ(aRecognizer.GetStatus(), 1);
+  checkAllQueriesFail(aRecognizer, 1, false);
+  checkAllQueriesFail(aRecognizer, 1, true);
+
+  aRecognizer.SetShape(aWire);
+  checkCircle(aRecognizer);
+}
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, SetShape_NullAfterWire_ForgetsWire)
+{
+  const TopoDS_Wire                  aWire = makeCircleWire();
+  ShapeAnalysis_CanonicalRecognition aRecognizer(aWire);
+  checkCircle(aRecognizer);
+
+  aRecognizer.SetShape(TopoDS_Shape());
+  EXPECT_EQ(aRecognizer.GetStatus(), -1);
+  checkAllQueriesFail(aRecognizer, -1, false);
+  checkAllQueriesFail(aRecognizer, 1, true);
+
+  aRecognizer.SetShape(aWire);
+  checkCircle(aRecognizer);
+}
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, Constructor_WithoutUsableShape_AllQueriesFail)
+{
+  ShapeAnalysis_CanonicalRecognition anEmpty;
+  checkAllQueriesFail(anEmpty, -1, false);
+  ShapeAnalysis_CanonicalRecognition aNull((TopoDS_Shape()));
+  checkAllQueriesFail(aNull, -1, false);
+  ShapeAnalysis_CanonicalRecognition aCompound(makeCompound(makeCircleWire()));
+  checkAllQueriesFail(aCompound, 1, false);
+}
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, SetShape_OwnShape_KeepsShape)
+{
+  ShapeAnalysis_CanonicalRecognition aRecognizer(makeCircleWire());
+  checkCircle(aRecognizer);
+  aRecognizer.SetShape(aRecognizer.GetShape());
+  EXPECT_FALSE(aRecognizer.GetShape().IsNull());
+  checkCircle(aRecognizer);
+}
+
+//=================================================================================================
+
+namespace
+{
+constexpr double THE_TOLERANCE = 1.0e-3;
+
+TopoDS_Shell makeShell(std::initializer_list<TopoDS_Shape> theFaces)
+{
+  BRep_Builder aBuilder;
+  TopoDS_Shell aShell;
+  aBuilder.MakeShell(aShell);
+  for (const TopoDS_Shape& aFace : theFaces)
+  {
+    aBuilder.Add(aShell, aFace);
+  }
+  return aShell;
+}
+
+TopoDS_Wire makeWire(std::initializer_list<TopoDS_Edge> theEdges)
+{
+  BRep_Builder aBuilder;
+  TopoDS_Wire  aWire;
+  aBuilder.MakeWire(aWire);
+  for (const TopoDS_Edge& anEdge : theEdges)
+  {
+    aBuilder.Add(aWire, anEdge);
+  }
+  return aWire;
+}
+
+TopoDS_Face makePlaneFace(const gp_Pnt& theOrigin, const gp_Dir& theNormal)
+{
+  return BRepBuilderAPI_MakeFace(gp_Pln(theOrigin, theNormal), 0.0, 1.0, 0.0, 1.0).Face();
+}
+
+TopoDS_Face makeCylinderFace(const gp_Ax3& thePosition, const double theRadius, const double theV1)
+{
+  return BRepBuilderAPI_MakeFace(gp_Cylinder(thePosition, theRadius), 0.0, 1.0, theV1, theV1 + 1.0)
+    .Face();
+}
+
+TopoDS_Face makeConeFace(const gp_Ax3& thePosition, const double theAngle, const double theRadius)
+{
+  return BRepBuilderAPI_MakeFace(gp_Cone(thePosition, theAngle, theRadius), 0.0, 1.0, 0.1, 1.0)
+    .Face();
+}
+
+TopoDS_Face makeSphereFace(const gp_Pnt& theCenter, const double theRadius)
+{
+  const gp_Sphere aSphere(gp_Ax3(theCenter, gp::DZ()), theRadius);
+  return BRepBuilderAPI_MakeFace(aSphere, 0.0, 1.0, 0.0, 1.0).Face();
+}
+
+TopoDS_Edge makeEdgeOnSurface(const occ::handle<Geom_Surface>& theSurface)
+{
+  const occ::handle<Geom2d_Line> aLine = new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(1.0, 0.3));
+  TopoDS_Edge anEdge = BRepBuilderAPI_MakeEdge(aLine, theSurface, 0.0, 1.0).Edge();
+  BRepLib::BuildCurves3d(anEdge);
+  return anEdge;
+}
+
+bool isPlane(const TopoDS_Shape& theShape)
+{
+  gp_Pln aPlane;
+  return ShapeAnalysis_CanonicalRecognition(theShape).IsPlane(THE_TOLERANCE, aPlane);
+}
+
+bool isCylinder(const TopoDS_Shape& theShape, const double theRadius)
+{
+  gp_Cylinder aCylinder(gp_Ax3(), 1.0);
+  return ShapeAnalysis_CanonicalRecognition(theShape).IsCylinder(THE_TOLERANCE, aCylinder)
+         && std::abs(aCylinder.Radius() - theRadius) <= THE_TOLERANCE;
+}
+
+bool isCone(const TopoDS_Shape& theShape)
+{
+  gp_Cone aCone(gp_Ax3(), 0.1, 1.0);
+  return ShapeAnalysis_CanonicalRecognition(theShape).IsCone(THE_TOLERANCE, aCone);
+}
+
+bool isSphere(const TopoDS_Shape& theShape)
+{
+  gp_Sphere aSphere(gp_Ax3(), 1.0);
+  return ShapeAnalysis_CanonicalRecognition(theShape).IsSphere(THE_TOLERANCE, aSphere);
+}
+
+const gp_Ax3 THE_SHIFTED_AXIS(gp_Pnt(5.0, 0.0, 0.0), gp::DZ());
+const gp_Ax3 THE_REVERSED_AXIS(gp_Pnt(0.0, 0.0, 7.0), gp::DZ().Reversed(), gp::DY());
+} // namespace
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, ShellOfDifferentSurfaces_IsNotRecognized)
+{
+  const TopoDS_Face aPlane    = makePlaneFace(gp::Origin(), gp::DZ());
+  const TopoDS_Face aCylinder = makeCylinderFace(gp_Ax3(), 2.0, 0.0);
+  EXPECT_FALSE(isPlane(makeShell({aPlane, makePlaneFace(gp::Origin(), gp::DX())})));
+  EXPECT_FALSE(isPlane(makeShell({aPlane, makePlaneFace(gp_Pnt(0.0, 0.0, 3.0), gp::DZ())})));
+  EXPECT_FALSE(isPlane(makeShell({aPlane, aCylinder})));
+
+  EXPECT_FALSE(isCylinder(makeShell({aCylinder, makeCylinderFace(gp_Ax3(), 5.0, 0.0)}), 2.0));
+  EXPECT_FALSE(
+    isCylinder(makeShell({aCylinder, makeCylinderFace(THE_SHIFTED_AXIS, 2.0, 0.0)}), 2.0));
+  EXPECT_FALSE(isCylinder(makeShell({aCylinder, aPlane}), 2.0));
+  EXPECT_FALSE(isCylinder(makeShell({aPlane, aCylinder}), 2.0));
+
+  EXPECT_FALSE(
+    isCone(makeShell({makeConeFace(gp_Ax3(), 0.3, 2.0), makeConeFace(gp_Ax3(), 0.3, 3.0)})));
+  EXPECT_FALSE(
+    isSphere(makeShell({makeSphereFace(gp::Origin(), 2.0), makeSphereFace(gp::Origin(), 5.0)})));
+  EXPECT_FALSE(isSphere(
+    makeShell({makeSphereFace(gp::Origin(), 2.0), makeSphereFace(gp_Pnt(3.0, 0.0, 0.0), 2.0)})));
+}
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, ShellDifferentThirdFace_IsNotRecognized)
+{
+  const TopoDS_Face aFace = makeCylinderFace(gp_Ax3(), 2.0, 0.0);
+  EXPECT_FALSE(isCylinder(
+    makeShell({aFace, makeCylinderFace(gp_Ax3(), 2.0, 1.0), makeCylinderFace(gp_Ax3(), 5.0, 0.0)}),
+    2.0));
+}
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, ShellOfEqualSurfaces_IsRecognized)
+{
+  const TopoDS_Face aPlane    = makePlaneFace(gp::Origin(), gp::DZ());
+  const gp_Pnt      anOrigin  = gp_Pnt(4.0, 3.0, 0.0);
+  const TopoDS_Face aCylinder = makeCylinderFace(gp_Ax3(), 2.0, 0.0);
+  EXPECT_TRUE(isPlane(makeShell({aPlane, makePlaneFace(anOrigin, gp::DZ())})));
+  EXPECT_TRUE(isPlane(makeShell({aPlane, makePlaneFace(anOrigin, gp::DZ().Reversed())})));
+
+  EXPECT_TRUE(isCylinder(makeShell({aCylinder, makeCylinderFace(gp_Ax3(), 2.0, 4.0)}), 2.0));
+  EXPECT_TRUE(isCylinder(makeShell({aCylinder, aCylinder.Reversed()}), 2.0));
+  EXPECT_TRUE(
+    isCylinder(makeShell({aCylinder, makeCylinderFace(THE_REVERSED_AXIS, 2.0, 0.0)}), 2.0));
+  EXPECT_TRUE(isCylinder(makeShell({aCylinder}), 2.0));
+
+  // Same cone with another origin and with reversed axis.
+  const TopoDS_Face aCone = makeConeFace(gp_Ax3(), 0.3, 2.0);
+  const gp_Ax3      anUpperAxis(gp_Pnt(0.0, 0.0, 1.0), gp::DZ());
+  const gp_Ax3      aReversedAxis(gp::Origin(), gp::DZ().Reversed());
+  EXPECT_TRUE(isCone(makeShell({aCone, makeConeFace(anUpperAxis, 0.3, 2.0 + std::tan(0.3))})));
+  EXPECT_TRUE(isCone(makeShell({aCone, makeConeFace(aReversedAxis, -0.3, 2.0)})));
+  EXPECT_TRUE(isSphere(makeShell({makeSphereFace(gp::Origin(), 2.0)})));
+}
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, ShellOfBSplineFaces_IsComparedByFace)
+{
+  const TopoDS_Shape          aFace = makeCylinderFace(gp_Ax3(), 2.0, 0.0);
+  const TopoDS_Shape          aSame = makeCylinderFace(THE_REVERSED_AXIS, 2.0, 0.0);
+  const TopoDS_Shape          aWide = makeCylinderFace(gp_Ax3(), 5.0, 0.0);
+  BRepBuilderAPI_NurbsConvert aConvert(makeShell({aFace, aSame}));
+  EXPECT_TRUE(isCylinder(aConvert.Shape(), 2.0));
+  aConvert.Perform(makeShell({aFace, aWide}));
+  EXPECT_FALSE(isCylinder(aConvert.Shape(), 2.0));
+}
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, WireOnDifferentSurfaces_IsNotRecognized)
+{
+  const occ::handle<Geom_Surface> aCylinder = new Geom_CylindricalSurface(gp_Ax3(), 2.0);
+  const occ::handle<Geom_Surface> aShifted  = new Geom_CylindricalSurface(THE_SHIFTED_AXIS, 2.0);
+  const occ::handle<Geom_Surface> aReversed = new Geom_CylindricalSurface(THE_REVERSED_AXIS, 2.0);
+  const occ::handle<Geom_Surface> aPlane    = new Geom_Plane(gp_Pnt(0.0, 0.0, 9.0), gp::DZ());
+  const TopoDS_Edge               anEdge    = makeEdgeOnSurface(aCylinder);
+  EXPECT_FALSE(isCylinder(makeWire({anEdge, makeEdgeOnSurface(aShifted)}), 2.0));
+  EXPECT_FALSE(isCylinder(makeWire({anEdge, makeEdgeOnSurface(aPlane)}), 2.0));
+  EXPECT_TRUE(isCylinder(makeWire({anEdge, makeEdgeOnSurface(aReversed)}), 2.0));
+}
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, WireOfEllipses_MajorAxisIsCompared)
+{
+  const gp_Elips    anEllipse(gp_Ax2(), 2.0, 1.0);
+  const gp_Elips    aCrossed(gp_Ax2(gp::Origin(), gp::DZ(), gp::DY()), 2.0, 1.0);
+  const TopoDS_Edge anEdge = BRepBuilderAPI_MakeEdge(anEllipse, 0.0, 1.0).Edge();
+  gp_Elips          aResult(gp_Ax2(), 5.0, 1.0);
+
+  ShapeAnalysis_CanonicalRecognition aRecognizer(
+    makeWire({anEdge, BRepBuilderAPI_MakeEdge(aCrossed, 0.0, 1.0).Edge()}));
+  EXPECT_FALSE(aRecognizer.IsEllipse(THE_TOLERANCE, aResult));
+
+  const gp_Elips anOpposite(gp_Ax2(gp::Origin(), gp::DZ().Reversed(), gp::DX().Reversed()),
+                            2.0,
+                            1.0);
+  aRecognizer.SetShape(makeWire({anEdge, BRepBuilderAPI_MakeEdge(anOpposite, 0.0, 1.0).Edge()}));
+  EXPECT_TRUE(aRecognizer.IsEllipse(THE_TOLERANCE, aResult));
+  EXPECT_NEAR(aResult.MajorRadius(), 2.0, Precision::Confusion());
+}
+
+TEST(ShapeAnalysis_CanonicalRecognitionTest, FailedQuery_ForgetsGapOfEarlierQuery)
+{
+  ShapeAnalysis_CanonicalRecognition aRecognizer(makeCylinderFace(gp_Ax3(), 2.0, 0.0));
+  gp_Cylinder                        aCylinder;
+  gp_Sphere                          aSphere;
+  ASSERT_TRUE(aRecognizer.IsCylinder(THE_TOLERANCE, aCylinder));
+  EXPECT_GE(aRecognizer.GetGap(), 0.0);
+
+  // First query runs and fails, second one is refused by status.
+  ASSERT_TRUE(aRecognizer.IsCylinder(THE_TOLERANCE, aCylinder));
+  gp_Circ aCircle;
+  EXPECT_FALSE(aRecognizer.IsCircle(THE_TOLERANCE, aCircle));
+  EXPECT_EQ(aRecognizer.GetGap(), -1.0);
+  EXPECT_NE(aRecognizer.GetStatus(), 0);
+  EXPECT_FALSE(aRecognizer.IsSphere(THE_TOLERANCE, aSphere));
+  EXPECT_EQ(aRecognizer.GetGap(), -1.0);
 }

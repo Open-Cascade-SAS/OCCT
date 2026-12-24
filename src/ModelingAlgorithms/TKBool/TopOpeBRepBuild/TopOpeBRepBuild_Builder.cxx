@@ -82,10 +82,6 @@ Standard_EXPORT void debchangesplit(const int i)
   std::cout << "++ debchangesplit " << i << std::endl;
 }
 
-Standard_EXPORT void debspf(const int i)
-{
-  std::cout << "++  debspf" << i << std::endl;
-}
 #endif
 
 //=================================================================================================
@@ -157,13 +153,6 @@ TopOpeBRepBuild_Builder::TopOpeBRepBuild_Builder(const TopOpeBRepDS_BuildTool& B
 //=================================================================================================
 
 TopOpeBRepBuild_Builder::~TopOpeBRepBuild_Builder() = default;
-
-//=================================================================================================
-
-TopOpeBRepDS_BuildTool& TopOpeBRepBuild_Builder::ChangeBuildTool()
-{
-  return myBuildTool;
-}
 
 //=================================================================================================
 
@@ -720,7 +709,6 @@ TopAbs_State TopOpeBRepBuild_Builder::ShapePosition(const TopoDS_Shape&         
   {
     PLOS = &myEdgeAvoid;
   }
-  // NYI : idem with myFaceAvoid if (tS == TopAbs_SOLID)
 
   for (NCollection_List<TopoDS_Shape>::Iterator Iti(LS); Iti.More(); Iti.Next())
   {
@@ -921,59 +909,6 @@ void TopOpeBRepBuild_Builder::FindSameDomain(NCollection_List<TopoDS_Shape>& L1,
 
 //=================================================================================================
 
-void TopOpeBRepBuild_Builder::FindSameDomainSameOrientation(
-  NCollection_List<TopoDS_Shape>& L1,
-  NCollection_List<TopoDS_Shape>& L2) const
-{
-  FindSameDomain(L1, L2);
-  NCollection_List<TopoDS_Shape>::Iterator it(L1);
-  if (!it.More())
-  {
-    return;
-  }
-
-  const TopoDS_Shape& sref = it.Value();
-#ifdef OCCT_DEBUG
-//  int  iref = myDataStructure->SameDomainReference(sref);
-#endif
-  TopOpeBRepDS_Config oref = myDataStructure->SameDomainOrientation(sref);
-
-  NCollection_List<TopoDS_Shape> LL1, LL2;
-
-  for (it.Initialize(L1); it.More(); it.Next())
-  {
-    const TopoDS_Shape& s = it.Value();
-    TopOpeBRepDS_Config o = myDataStructure->SameDomainOrientation(s);
-    if (o == oref && !Contains(s, LL1))
-    {
-      LL1.Append(s);
-    }
-    else if (o != oref && !Contains(s, LL2))
-    {
-      LL2.Append(s);
-    }
-  }
-
-  for (it.Initialize(L2); it.More(); it.Next())
-  {
-    const TopoDS_Shape& s = it.Value();
-    TopOpeBRepDS_Config o = myDataStructure->SameDomainOrientation(s);
-    if (o == oref && !Contains(s, LL1))
-    {
-      LL1.Append(s);
-    }
-    else if (o != oref && !Contains(s, LL2))
-    {
-      LL2.Append(s);
-    }
-  }
-
-  L1 = LL1;
-  L2 = LL2;
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_Builder::MapShapes(const TopoDS_Shape& S1, const TopoDS_Shape& S2)
 {
   bool S1null = S1.IsNull();
@@ -995,23 +930,6 @@ void TopOpeBRepBuild_Builder::ClearMaps()
 {
   myMAP1.Clear();
   myMAP2.Clear();
-}
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::FindSameRank(const NCollection_List<TopoDS_Shape>& L1,
-                                           const int                             rank,
-                                           NCollection_List<TopoDS_Shape>&       L2) const
-{
-  for (NCollection_List<TopoDS_Shape>::Iterator it1(L1); it1.More(); it1.Next())
-  {
-    const TopoDS_Shape& s = it1.Value();
-    int                 r = ShapeRank(s);
-    if (r == rank && !Contains(s, L2))
-    {
-      L2.Append(s);
-    }
-  }
 }
 
 //=================================================================================================
@@ -1095,26 +1013,6 @@ bool TopOpeBRepBuild_Builder::Opefus() const
 
 const NCollection_DataMap<TopoDS_Shape, TopOpeBRepDS_ListOfShapeOn1State, TopTools_ShapeMapHasher>&
   TopOpeBRepBuild_Builder::MSplit(const TopAbs_State s) const
-{
-  if (s == TopAbs_IN)
-  {
-    return mySplitIN;
-  }
-  else if (s == TopAbs_OUT)
-  {
-    return mySplitOUT;
-  }
-  else if (s == TopAbs_ON)
-  {
-    return mySplitON;
-  }
-  return mySplitIN;
-}
-
-//=================================================================================================
-
-NCollection_DataMap<TopoDS_Shape, TopOpeBRepDS_ListOfShapeOn1State, TopTools_ShapeMapHasher>&
-  TopOpeBRepBuild_Builder::ChangeMSplit(const TopAbs_State s)
 {
   if (s == TopAbs_IN)
   {
@@ -1284,78 +1182,6 @@ void TopOpeBRepBuild_Builder::SplitEdge1(const TopoDS_Shape& Eoriented,
 
 //=================================================================================================
 
-void TopOpeBRepBuild_Builder::SplitEdge2(const TopoDS_Shape& Eoriented,
-                                         const TopAbs_State  ToBuild1,
-                                         const TopAbs_State /*ToBuild2*/)
-{
-  bool tosplit = ToSplit(Eoriented, ToBuild1);
-  if (!tosplit)
-  {
-    return;
-  }
-
-  // work on a FORWARD edge <Eforward>
-  TopoDS_Shape Eforward = Eoriented;
-  myBuildTool.Orientation(Eforward, TopAbs_FORWARD);
-
-#ifdef OCCT_DEBUG
-  int  iEdge;
-  bool tSPS = GtraceSPS(Eoriented, iEdge);
-  if (tSPS)
-  {
-    std::cout << std::endl;
-  }
-  if (tSPS)
-  {
-    GdumpSHASTA(Eoriented, ToBuild1, "--- SplitEdge2 ");
-  }
-#endif
-
-  // Make a PaveSet <PVS> on edge <Eforward>
-  // Add the points/vertices found on edge <Eforward> in <PVS>
-  TopOpeBRepBuild_PaveSet PVS(Eforward);
-
-  TopOpeBRepDS_PointIterator EPIT(myDataStructure->EdgePoints(Eforward));
-  FillVertexSet(EPIT, ToBuild1, PVS);
-
-  TopOpeBRepBuild_PaveClassifier VCL(Eforward);
-  bool                           equalpar = PVS.HasEqualParameters();
-  if (equalpar)
-  {
-    VCL.SetFirstParameter(PVS.EqualParameters());
-  }
-
-  // ------------------------------------------
-  // before return if PVS has no vertices,
-  // mark <Eforward> as split <ToBuild1>
-  // ------------------------------------------
-  MarkSplit(Eforward, ToBuild1);
-
-  PVS.InitLoop();
-  if (!PVS.MoreLoop())
-  {
-#ifdef OCCT_DEBUG
-    if (tSPS)
-    {
-      std::cout << "NO VERTEX split ";
-      TopAbs::Print(ToBuild1, std::cout);
-      std::cout << std::endl;
-    }
-#endif
-    return;
-  }
-
-  // build the new edges
-  TopOpeBRepBuild_EdgeBuilder EBU(PVS, VCL);
-
-  // connect the new edges as split parts <ToBuild1> built on <Eforward>
-  NCollection_List<TopoDS_Shape>& EL = ChangeSplit(Eforward, ToBuild1);
-  MakeEdges(Eforward, EBU, EL);
-
-} // SplitEdge2
-
-//=================================================================================================
-
 void TopOpeBRepBuild_Builder::SplitFace(const TopoDS_Shape& Foriented,
                                         const TopAbs_State  ToBuild1,
                                         const TopAbs_State  ToBuild2)
@@ -1481,221 +1307,6 @@ void TopOpeBRepBuild_Builder::SplitFace1(const TopoDS_Shape& Foriented,
   }
 
 } // SplitFace1
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::SplitFace2(const TopoDS_Shape& Foriented,
-                                         const TopAbs_State  ToBuild1,
-                                         const TopAbs_State  ToBuild2)
-{
-  //                              process  connect  connect
-  // operation tobuild1 tobuild2  face F   to 1     to 2
-  // --------- -------- --------  -------  -------  -------
-  // common    IN       IN        yes      yes      yes
-  // fuse      OUT      OUT       yes      yes      yes
-  // cut 1-2   OUT      IN        yes      yes      no
-  // cut 2-1   IN       OUT       yes      yes      no
-  //
-  bool tosplit = ToSplit(Foriented, ToBuild1);
-  if (!tosplit)
-  {
-    return;
-  }
-
-  bool RevOri1    = Reverse(ToBuild1, ToBuild2);
-  bool RevOri2    = Reverse(ToBuild2, ToBuild1);
-  bool ConnectTo1 = true;
-  bool ConnectTo2 = false;
-
-  // work on a FORWARD face <Fforward>
-  TopoDS_Shape Fforward = Foriented;
-  myBuildTool.Orientation(Fforward, TopAbs_FORWARD);
-
-  NCollection_List<TopoDS_Shape> LF1; // liste des faces de 1   samedomain
-  NCollection_List<TopoDS_Shape> LF2; // liste des faces de   2 samedomain
-  LF1.Append(Fforward);
-  FindSameDomain(LF1, LF2);
-  int n1 = LF1.Extent();
-  int n2 = LF2.Extent();
-
-  // SplitFace on a face having other same domained faces on the
-  // other shape : do not reverse orientation of faces in FillFace
-  if (!n2)
-  {
-    RevOri1 = false;
-  }
-  if (!n1)
-  {
-    RevOri2 = false;
-  }
-
-  NCollection_List<TopoDS_Shape> LFSO; // liste des faces de 1,2 samedomainsameorientation
-  NCollection_List<TopoDS_Shape> LFOO; // liste des faces de 1,2 samedomainoppositeorient
-
-  // LFSO : faces des shapes 1 ou 2, de meme orientation que Fforward.
-  // LFOO : faces des shapes 1 ou 2, d'orientation contraire que Fforward.
-  LFSO.Append(Fforward);
-  FindSameDomainSameOrientation(LFSO, LFOO);
-
-  NCollection_List<TopoDS_Shape> LFSO1, LFOO1; // same domain, same orientation, et du shape de F
-  NCollection_List<TopoDS_Shape> LFSO2, LFOO2; // "" "",du shape autre que celui de F
-
-  // on construit les parties ToBuild1 de F
-  int rankF = ShapeRank(Foriented);
-  int rankX = (rankF) ? ((rankF == 1) ? 2 : 1) : 0;
-
-  FindSameRank(LFSO, rankF, LFSO1);
-  FindSameRank(LFOO, rankF, LFOO1);
-  FindSameRank(LFSO, rankX, LFSO2);
-  FindSameRank(LFOO, rankX, LFOO2);
-
-  TopAbs_State tob1     = ToBuild1;
-  TopAbs_State tob2     = ToBuild2;
-  TopAbs_State tob1comp = (ToBuild1 == TopAbs_IN) ? TopAbs_OUT : TopAbs_IN;
-  TopAbs_State tob2comp = (ToBuild2 == TopAbs_IN) ? TopAbs_OUT : TopAbs_IN;
-  NCollection_List<TopoDS_Shape>::Iterator itLF;
-
-  // --------------------------------------------------------------------
-  // traitement des faces de meme orientation que Fforward dans WireEdgeSet WES1
-  // --------------------------------------------------------------------
-  TopOpeBRepBuild_WireEdgeSet WES1(Fforward, this);
-
-  // traitement des faces de 1 same domain, same orientation que F : LFSO1
-  for (itLF.Initialize(LFSO1); itLF.More(); itLF.Next())
-  {
-    const TopoDS_Shape& Fcur = itLF.Value();
-    //                            myDataStructure->Shape(Fcur);//DEB
-    // les wires de Fcur sont a comparer avec les faces de 2
-    FillFace(Fcur, tob1, LF2, tob2, WES1, RevOri1);
-  }
-
-  // traitement des faces de 2 same domain, same orientation que F : LFSO2
-  for (itLF.Initialize(LFSO2); itLF.More(); itLF.Next())
-  {
-    const TopoDS_Shape& Fcur = itLF.Value();
-    //                            myDataStructure->Shape(Fcur);//DEB
-    // les wires de Fcur sont a comparer avec les faces de 1
-    FillFace(Fcur, tob2, LF1, tob1, WES1, RevOri2);
-  }
-
-  // traitement des faces de 1 same domain, oppo orientation que F : LFOO1
-  for (itLF.Initialize(LFOO1); itLF.More(); itLF.Next())
-  {
-    const TopoDS_Shape& Fcur = itLF.Value();
-    //                            myDataStructure->Shape(Fcur);//DEB
-    // les wires de Fcur sont a comparer avec les faces de 2
-    FillFace(Fcur, tob1comp, LF2, ToBuild2, WES1, !RevOri1);
-  }
-
-  // traitement des faces de 2 same domain, oppo orientation que F : LFOO2
-  for (itLF.Initialize(LFOO2); itLF.More(); itLF.Next())
-  {
-    const TopoDS_Shape& Fcur = itLF.Value();
-    //                      myDataStructure->Shape(Fcur);//DEB
-    // les wires de Fcur sont a comparer avec les faces de 1
-    FillFace(Fcur, tob2comp, LF1, ToBuild1, WES1, !RevOri2);
-  }
-
-  // Add the intersection edges to edge set WES1
-  // ------------------------------------------
-  AddIntersectionEdges(Fforward, ToBuild1, RevOri1, WES1);
-
-  // Create a Face Builder FBU1
-  // ------------------------
-  TopOpeBRepBuild_FaceBuilder FBU1(WES1, Fforward);
-
-  // Build the new faces
-  // -------------------
-  NCollection_List<TopoDS_Shape>& FaceList1 = ChangeMerged(Fforward, ToBuild1);
-  if (!myConsumedFaces.IsBound(Fforward))
-  {
-    MakeFaces(Fforward, FBU1, FaceList1);
-  }
-
-  // connect new faces as faces built <ToBuild1> on LF1 faces
-  // --------------------------------------------------------
-  for (itLF.Initialize(LF1); itLF.More(); itLF.Next())
-  {
-    TopoDS_Shape Fcur = itLF.Value();
-    MarkSplit(Fcur, ToBuild1);
-    NCollection_List<TopoDS_Shape>& FL = ChangeSplit(Fcur, ToBuild1);
-    if (ConnectTo1)
-    {
-      FL = FaceList1;
-    }
-  }
-
-  // --------------------------------------------------------------------
-  // traitement des faces de meme orientation que Fforward dans WireEdgeSet WES2
-  // --------------------------------------------------------------------
-  TopOpeBRepBuild_WireEdgeSet WES2(Fforward, this);
-
-  // traitement des faces de 1 same domain, same orientation que F : LFSO1
-  for (itLF.Initialize(LFSO1); itLF.More(); itLF.Next())
-  {
-    const TopoDS_Shape& Fcur = itLF.Value();
-    //                            myDataStructure->Shape(Fcur);//DEB
-    // les wires de Fcur sont a comparer avec les faces de 2
-    FillFace(Fcur, tob1comp, LF2, tob2, WES2, !RevOri1);
-  }
-
-  // traitement des faces de 2 same domain, same orientation que F : LFSO2
-  for (itLF.Initialize(LFSO2); itLF.More(); itLF.Next())
-  {
-    const TopoDS_Shape& Fcur = itLF.Value();
-    //                            myDataStructure->Shape(Fcur);//DEB
-    // les wires de Fcur sont a comparer avec les faces de 1
-    FillFace(Fcur, tob2comp, LF1, tob1, WES2, !RevOri2);
-  }
-
-  // traitement des faces de 1 same domain, oppo orientation que F : LFOO1
-  for (itLF.Initialize(LFOO1); itLF.More(); itLF.Next())
-  {
-    const TopoDS_Shape& Fcur = itLF.Value();
-    //                            myDataStructure->Shape(Fcur);//DEB
-    // les wires de Fcur sont a comparer avec les faces de 2
-    FillFace(Fcur, tob1, LF2, ToBuild2, WES2, RevOri1);
-  }
-
-  // traitement des faces de 2 same domain, oppo orientation que F : LFOO2
-  for (itLF.Initialize(LFOO2); itLF.More(); itLF.Next())
-  {
-    const TopoDS_Shape& Fcur = itLF.Value();
-    //                            myDataStructure->Shape(Fcur);//DEB
-    // les wires de Fcur sont a comparer avec les faces de 1
-    FillFace(Fcur, tob2, LF1, ToBuild1, WES2, RevOri2);
-  }
-
-  // Add the intersection edges to edge set WES2
-  // ------------------------------------------
-  AddIntersectionEdges(Fforward, ToBuild2, RevOri2, WES2);
-
-  // Create a Face Builder FBU2
-  // -------------------------
-  TopOpeBRepBuild_FaceBuilder FBU2(WES2, Fforward);
-
-  // Build the new faces
-  // -------------------
-  NCollection_List<TopoDS_Shape>& FaceList2 = ChangeMerged(Fforward, ToBuild2);
-  if (!myConsumedFaces.IsBound(Fforward))
-  {
-    MakeFaces(Fforward, FBU2, FaceList2);
-  }
-
-  // connect new faces as faces built <ToBuild2> on LF2 faces
-  // --------------------------------------------------------
-  for (itLF.Initialize(LF2); itLF.More(); itLF.Next())
-  {
-    TopoDS_Shape Fcur = itLF.Value();
-    MarkSplit(Fcur, ToBuild2);
-    NCollection_List<TopoDS_Shape>& FL = ChangeSplit(Fcur, ToBuild2);
-    if (ConnectTo2)
-    {
-      FL = FaceList2;
-    }
-  }
-
-} // SplitFace2
 
 //=================================================================================================
 

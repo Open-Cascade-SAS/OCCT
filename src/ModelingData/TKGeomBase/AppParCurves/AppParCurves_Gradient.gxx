@@ -16,8 +16,6 @@
 
 // Application of the corrected gradient method to minimize
 // F  = sum(||C(ui, Poles(ui)) - ptli||2.
-// The conjugate gradient method is implemented in the mathematical
-// library: math_BFGS.
 // This algorithm must be called only when dealing with a set
 // of constrained points (other than at extremities). Indeed, the call to the
 // function F to minimize implies a call to ParLeastSquare and ResConstraint.
@@ -28,7 +26,7 @@
 #define No_Standard_OutOfRange
 
 #include <AppParCurves_Constraint.hxx>
-#include <math_BFGS.hxx>
+#include <AppParCurves_GradientSettings.pxx>
 #include <StdFail_NotDone.hxx>
 #include <AppParCurves_MultiPoint.hxx>
 #include <gp_Pnt.hxx>
@@ -36,6 +34,8 @@
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_LocalArray.hxx>
 #include <BSplCLib.hxx>
 #include <PLib.hxx>
 
@@ -46,7 +46,7 @@ AppParCurves_Gradient::AppParCurves_Gradient(
   const int                                                              FirstPoint,
   const int                                                              LastPoint,
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-  math_Vector&                                                           Parameters,
+  MathUtils_Vector&                                                      Parameters,
   const int                                                              Deg,
   const double                                                           Tol3d,
   const double                                                           Tol2d,
@@ -58,7 +58,7 @@ AppParCurves_Gradient::AppParCurves_Gradient(
 {
 
   //  bool grad = true;
-  int    j, k, i2, l;
+  int    j, k, i2;
   double UF, DU, Fval = 0.0, FU, DFU;
   int    nbP3d   = ToolLine::NbP3d(SSP);
   int    nbP2d   = ToolLine::NbP2d(SSP);
@@ -78,10 +78,10 @@ AppParCurves_Gradient::AppParCurves_Gradient(
     mynbP3d = 1;
   if (nbP2d == 0)
     mynbP2d = 1;
-  NCollection_Array1<gp_Pnt>   TabP(1, mynbP3d);
-  NCollection_Array1<gp_Pnt2d> TabP2d(1, mynbP2d);
-  NCollection_Array1<gp_Vec>   TabV(1, mynbP3d);
-  NCollection_Array1<gp_Vec2d> TabV2d(1, mynbP2d);
+  NCollection_LocalArray<gp_Pnt, 4>   aTabPBuffer(mynbP3d);
+  NCollection_Array1<gp_Pnt>          TabP(aTabPBuffer[0], 1, mynbP3d);
+  NCollection_LocalArray<gp_Pnt2d, 4> aTabP2dBuffer(mynbP2d);
+  NCollection_Array1<gp_Pnt2d>        TabP2d(aTabP2dBuffer[0], 1, mynbP2d);
 
   // Calculation of the function F= sum(||C(ui)-Ptli||2):
   // Call to a function inheriting from MultipleVarFunctionWithGradient
@@ -98,30 +98,37 @@ AppParCurves_Gradient::AppParCurves_Gradient(
 
   SCU                              = MyF.CurveValue();
   int                          deg = SCU.NbPoles() - 1;
-  NCollection_Array1<gp_Pnt>   TabPole(1, deg + 1), TabCoef(1, deg + 1);
-  NCollection_Array1<gp_Pnt2d> TabPole2d(1, deg + 1), TabCoef2d(1, deg + 1);
-  NCollection_Array1<gp_Pnt>   TheCoef(1, (deg + 1) * mynbP3d);
-  NCollection_Array1<gp_Pnt2d> TheCoef2d(1, (deg + 1) * mynbP2d);
+  NCollection_Array1<gp_Pnt>   TabPole(1, deg + 1);
+  NCollection_Array1<gp_Pnt2d> TabPole2d(1, deg + 1);
 
-  // Storage of curve poles for projection:
-  // ============================================
+  // Polynomial coefficients of all 3D curves, then of all 2D curves.
+  // Coordinates of each power are stored together.
+  const int                        aNbCoefs3d = 3 * (deg + 1);
+  const int                        aNbCoefs2d = 2 * (deg + 1);
+  const NCollection_Array1<double> aFlatKnots(BSplCLib::FlatBezierKnots(deg), 1, 2 * (deg + 1));
+  NCollection_LocalArray<double>   aCoefs(nbP3d * aNbCoefs3d + nbP2d * aNbCoefs2d);
+  const auto storeCoefs = [&](const auto& thePoles, const int theDimension, const int theFirst) {
+    NCollection_Array2<double> aCurveCoefs(aCoefs[theFirst], 1, deg + 1, 1, theDimension);
+    BSplCLib::BuildCache(0.,
+                         1.,
+                         false,
+                         deg,
+                         deg + 1,
+                         aFlatKnots,
+                         thePoles,
+                         BSplCLib::NoWeights(),
+                         aCurveCoefs);
+  };
   i2 = 0;
-  for (k = 1; k <= nbP3d; k++)
+  for (k = 1; k <= nbP3d; k++, i2 += aNbCoefs3d)
   {
     SCU.Curve(k, TabPole);
-    BSplCLib::PolesCoefficients(TabPole, PLib::NoWeights(), TabCoef, PLib::NoWeights());
-    for (j = 1; j <= deg + 1; j++)
-      TheCoef(j + i2) = TabCoef(j);
-    i2 += deg + 1;
+    storeCoefs(TabPole, 3, i2);
   }
-  i2 = 0;
-  for (k = 1; k <= nbP2d; k++)
+  for (k = 1; k <= nbP2d; k++, i2 += aNbCoefs2d)
   {
     SCU.Curve(nbP3d + k, TabPole2d);
-    BSplCLib::PolesCoefficients(TabPole2d, PLib::NoWeights(), TabCoef2d, PLib::NoWeights());
-    for (j = 1; j <= deg + 1; j++)
-      TheCoef2d(j + i2) = TabCoef2d(j);
-    i2 += deg + 1;
+    storeCoefs(TabPole2d, 2, i2);
   }
 
   //  Une iteration rapide de projection est faite par la methode de
@@ -143,23 +150,21 @@ AppParCurves_Gradient::AppParCurves_Gradient(
     FU  = 0.0;
     DFU = 0.0;
     i2  = 0;
-    for (k = 1; k <= nbP3d; k++)
+    double aValues[6]; // point and first derivative
+    for (k = 1; k <= nbP3d; k++, i2 += aNbCoefs3d)
     {
-      for (l = 1; l <= deg + 1; l++)
-        TabCoef(l) = TheCoef(l + i2);
-      i2 += deg + 1;
-      BSplCLib::CoefsD1(UF, TabCoef, BSplCLib::NoWeights(), Pt, V1);
+      PLib::EvalPolynomial(UF, 1, deg, 3, aCoefs[i2], aValues[0]);
+      Pt.SetCoord(aValues[0], aValues[1], aValues[2]);
+      V1.SetCoord(aValues[3], aValues[4], aValues[5]);
       MyV = gp_Vec(Pt, TabP(k));
       FU += MyV * V1;
       DFU += V1.SquareMagnitude();
     }
-    i2 = 0;
-    for (k = 1; k <= nbP2d; k++)
+    for (k = 1; k <= nbP2d; k++, i2 += aNbCoefs2d)
     {
-      for (l = 1; l <= deg + 1; l++)
-        TabCoef2d(l) = TheCoef2d(l + i2);
-      i2 += deg + 1;
-      BSplCLib::CoefsD1(UF, TabCoef2d, BSplCLib::NoWeights(), Pt2d, V12d);
+      PLib::EvalPolynomial(UF, 1, deg, 2, aCoefs[i2], aValues[0]);
+      Pt2d.SetCoord(aValues[0], aValues[1]);
+      V12d.SetCoord(aValues[2], aValues[3]);
       MyV2d = gp_Vec2d(Pt2d, TabP2d(k));
       FU += MyV2d * V12d;
       DFU += V12d.SquareMagnitude();
@@ -190,13 +195,12 @@ AppParCurves_Gradient::AppParCurves_Gradient(
   }
   else if (NbIterations != 0)
   {
-    // NbIterations de gradient conjugue:
-    // =================================
-    double                     Eps = 1.e-07;
-    AppParCurves_Gradient_BFGS FResol(MyF, Parameters, Tol3d, Tol2d, Eps, NbIterations);
+    const AppParCurves_StopCondition<AppParCurves_ParFunction> aStop{MyF, Tol3d, Tol2d};
+    const MathOpt::BFGSConfig     aConfig = AppParCurves_BFGSConfig(NbIterations);
+    const MathUtils::VectorResult aResult = MathOpt::BFGS(MyF, Parameters, aConfig, aStop);
     // A line search can leave the function at a rejected trial parameter.
-    const math_Vector& aResultParameters =
-      FResol.IsDone() ? FResol.Location() : MyF.NewParameters();
+    const MathUtils_Vector& aResultParameters =
+      aResult.Solution ? *aResult.Solution : MyF.NewParameters();
     if (!MyF.Value(aResultParameters, Fval))
     {
       Done    = false;

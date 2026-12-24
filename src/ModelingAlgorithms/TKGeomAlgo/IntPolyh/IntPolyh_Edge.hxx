@@ -73,8 +73,6 @@ public:
   //! Sets the second triangle
   void SetSecondTriangle(const int theTriangle) { myTriangle2 = theTriangle; }
 
-  Standard_EXPORT void Dump(const int v) const;
-
 private:
   int myPoint1;
   int myPoint2;

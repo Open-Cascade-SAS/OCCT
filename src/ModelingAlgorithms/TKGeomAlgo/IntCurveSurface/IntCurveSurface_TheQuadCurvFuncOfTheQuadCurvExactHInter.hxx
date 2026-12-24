@@ -17,14 +17,16 @@
 #ifndef _IntCurveSurface_TheQuadCurvFuncOfTheQuadCurvExactHInter_HeaderFile
 #define _IntCurveSurface_TheQuadCurvFuncOfTheQuadCurvExactHInter_HeaderFile
 
+#include <Standard_DefineAlloc.hxx>
+#include <Standard_Handle.hxx>
+
 #include <Adaptor3d_Curve.hxx>
 #include <IntSurf_Quadric.hxx>
-#include <math_FunctionWithDerivative.hxx>
 
 class IntSurf_Quadric;
 class IntCurveSurface_TheHCurveTool;
 
-class IntCurveSurface_TheQuadCurvFuncOfTheQuadCurvExactHInter : public math_FunctionWithDerivative
+class IntCurveSurface_TheQuadCurvFuncOfTheQuadCurvExactHInter
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -38,16 +40,16 @@ public:
   //! the implicit surface and the point at parameter
   //! Param on the parametrised curve.
   //! Value always returns True.
-  Standard_EXPORT bool Value(const double Param, double& F) override;
+  Standard_EXPORT bool Value(const double Param, double& F);
 
   //! Computes the derivative of the previous function at
   //! parameter Param.
   //! Derivative always returns True.
-  Standard_EXPORT bool Derivative(const double Param, double& D) override;
+  Standard_EXPORT bool Derivative(const double Param, double& D);
 
   //! Computes the value and the derivative of the function.
   //! returns True.
-  Standard_EXPORT bool Values(const double Param, double& F, double& D) override;
+  Standard_EXPORT bool Values(const double Param, double& F, double& D);
 
 private:
   IntSurf_Quadric              myQuadric;

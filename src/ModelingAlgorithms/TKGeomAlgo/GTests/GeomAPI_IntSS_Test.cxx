@@ -27,6 +27,8 @@
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Dir.hxx>
+#include <gp_Lin.hxx>
+#include <gp_Vec.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
@@ -3584,7 +3586,7 @@ TEST(GeomAPI_IntSSTest, OCC26675_IntersectionCurveRangeNonDegenerate)
 //! and that sampled points on each intersection curve lie on both conical surfaces.
 TEST(GeomAPI_IntSSTest, OCC23972_TwoConesIntersection)
 {
-  // Specific cone parameters that previously triggered an exception in math_FunctionRoots.
+  // Cone parameters for which root search is sensitive to rounding.
   // Cannot read these from files: slight rounding would hide the bug.
   const occ::handle<Geom_ConicalSurface> aCone1 =
     new Geom_ConicalSurface(gp_Ax3(gp_Pnt(123.694345356663, 789.9, 68.15),
@@ -3748,5 +3750,48 @@ TEST(GeomAPI_IntSSTest, OCC24418_2_AnalyticalSurfaceIntersection)
     ASSERT_GT(aConeProjection.NbPoints(), 0);
     EXPECT_LE(aConeProjection.LowerDistance(), 2.0e-7)
       << "Intersection curve is off the cone at sample " << anIndex;
+  }
+}
+
+// A torus and a cylinder which touch: every point of a line has to lie on both surfaces.
+TEST(GeomAPI_IntSSTest, TorusTouchingCylinder_CurvesLieOnBothSurfaces)
+{
+  const gp_Ax3 aTorusAxes(gp_Pnt(-2.9315231588640502, 1.7630457604557721, 2.5809552055470082),
+                          gp_Dir(-0.50958541269887925, -0.051123229797660923, 0.8588999490857876),
+                          gp_Dir(0.86002455786234511, 0.0, 0.51025264318147134));
+  const gp_Ax3 aCylinderAxes(
+    gp_Pnt(-6.7317892702232225, 0.22100939639335149, -0.63074577053668412),
+    gp_Dir(0.648073916812274, -0.40355466729646539, 0.64586672684915192),
+    gp_Dir(-0.00054199475768418326, 0.84781980441068872, 0.53028415542113283));
+  const double                    aMajorRadius    = 4.8188790098230569;
+  const double                    aMinorRadius    = 1.8017525244163251;
+  const double                    aCylinderRadius = 1.2146446312342161;
+  const occ::handle<Geom_Surface> aTorus =
+    new Geom_ToroidalSurface(aTorusAxes, aMajorRadius, aMinorRadius);
+  const occ::handle<Geom_Surface> aCylinder =
+    new Geom_RectangularTrimmedSurface(new Geom_CylindricalSurface(aCylinderAxes, aCylinderRadius),
+                                       0.0,
+                                       2.0 * M_PI,
+                                       -8.0,
+                                       8.0);
+
+  const GeomAPI_IntSS anIntersection(aTorus, aCylinder, Precision::Confusion());
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_GT(anIntersection.NbLines(), 0);
+  for (int aLine = 1; aLine <= anIntersection.NbLines(); ++aLine)
+  {
+    const occ::handle<Geom_Curve>& aCurve = anIntersection.Line(aLine);
+    const double                   aFirst = aCurve->FirstParameter();
+    const double                   aStep  = (aCurve->LastParameter() - aFirst) / 100.0;
+    for (int aSample = 0; aSample <= 100; ++aSample)
+    {
+      const gp_Pnt aPoint  = aCurve->EvalD0(aFirst + aSample * aStep);
+      const double aRho    = gp_Lin(aTorusAxes.Axis()).Distance(aPoint);
+      const double aHeight = gp_Vec(aTorusAxes.Location(), aPoint).Dot(aTorusAxes.Direction());
+      EXPECT_NEAR(std::hypot(aRho - aMajorRadius, aHeight), aMinorRadius, 1.0e-5)
+        << "line " << aLine << ", sample " << aSample;
+      EXPECT_NEAR(gp_Lin(aCylinderAxes.Axis()).Distance(aPoint), aCylinderRadius, 1.0e-5)
+        << "line " << aLine << ", sample " << aSample;
+    }
   }
 }

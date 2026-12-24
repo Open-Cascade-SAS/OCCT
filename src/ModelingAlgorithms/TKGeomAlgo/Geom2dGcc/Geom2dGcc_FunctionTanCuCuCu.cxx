@@ -31,60 +31,61 @@
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
 
-void Geom2dGcc_FunctionTanCuCuCu::InitDerivative(const math_Vector& X,
-                                                 gp_Pnt2d&          Point1,
-                                                 gp_Pnt2d&          Point2,
-                                                 gp_Pnt2d&          Point3,
-                                                 gp_Vec2d&          Tan1,
-                                                 gp_Vec2d&          Tan2,
-                                                 gp_Vec2d&          Tan3,
-                                                 gp_Vec2d&          D21,
-                                                 gp_Vec2d&          D22,
-                                                 gp_Vec2d&          D23)
+void Geom2dGcc_FunctionTanCuCuCu::InitDerivative(const MathUtils_Vector& X,
+                                                 gp_Pnt2d&               Point1,
+                                                 gp_Pnt2d&               Point2,
+                                                 gp_Pnt2d&               Point3,
+                                                 gp_Vec2d&               Tan1,
+                                                 gp_Vec2d&               Tan2,
+                                                 gp_Vec2d&               Tan3,
+                                                 gp_Vec2d&               D21,
+                                                 gp_Vec2d&               D22,
+                                                 gp_Vec2d&               D23)
 {
   switch (TheType)
   {
     case Geom2dGcc_CiCuCu: {
-      ElCLib::D2(X(1), Circ1, Point1, Tan1, D21);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      Geom2dGcc_CurveTool::D2(Curv3, X(3), Point3, Tan3, D23);
+      ElCLib::D2(X.At(0), Circ1, Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      Geom2dGcc_CurveTool::D2(Curv3, X.At(2), Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_CiCiCu: {
-      ElCLib::D2(X(1), Circ1, Point1, Tan1, D21);
-      ElCLib::D2(X(2), Circ2, Point2, Tan2, D22);
-      Geom2dGcc_CurveTool::D2(Curv3, X(3), Point3, Tan3, D23);
+      ElCLib::D2(X.At(0), Circ1, Point1, Tan1, D21);
+      ElCLib::D2(X.At(1), Circ2, Point2, Tan2, D22);
+      Geom2dGcc_CurveTool::D2(Curv3, X.At(2), Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_CiLiCu: {
-      ElCLib::D2(X(1), Circ1, Point1, Tan1, D21);
-      ElCLib::D1(X(2), Lin2, Point2, Tan2);
+      ElCLib::D2(X.At(0), Circ1, Point1, Tan1, D21);
+      ElCLib::D1(X.At(1), Lin2, Point2, Tan2);
       D22 = gp_Vec2d(0., 0.);
-      Geom2dGcc_CurveTool::D2(Curv3, X(3), Point3, Tan3, D23);
+      Geom2dGcc_CurveTool::D2(Curv3, X.At(2), Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_LiCuCu: {
-      ElCLib::D1(X(1), Lin1, Point1, Tan1);
+      ElCLib::D1(X.At(0), Lin1, Point1, Tan1);
       D21 = gp_Vec2d(0., 0.);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      Geom2dGcc_CurveTool::D2(Curv3, X(3), Point3, Tan3, D23);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      Geom2dGcc_CurveTool::D2(Curv3, X.At(2), Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_LiLiCu: {
-      ElCLib::D1(X(1), Lin1, Point1, Tan1);
+      ElCLib::D1(X.At(0), Lin1, Point1, Tan1);
       D21 = gp_Vec2d(0., 0.);
-      ElCLib::D1(X(2), Lin2, Point2, Tan2);
+      ElCLib::D1(X.At(1), Lin2, Point2, Tan2);
       D22 = gp_Vec2d(0., 0.);
-      Geom2dGcc_CurveTool::D2(Curv3, X(3), Point3, Tan3, D23);
+      Geom2dGcc_CurveTool::D2(Curv3, X.At(2), Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_CuCuCu: {
-      Geom2dGcc_CurveTool::D2(Curv1, X(1), Point1, Tan1, D21);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      Geom2dGcc_CurveTool::D2(Curv3, X(3), Point3, Tan3, D23);
+      Geom2dGcc_CurveTool::D2(Curv1, X.At(0), Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      Geom2dGcc_CurveTool::D2(Curv3, X.At(2), Point3, Tan3, D23);
     }
     break;
     default: {
@@ -165,123 +166,121 @@ int Geom2dGcc_FunctionTanCuCuCu::NbEquations() const
   return 3;
 }
 
-bool Geom2dGcc_FunctionTanCuCuCu::Value(const math_Vector& X, math_Vector& Fval)
+bool Geom2dGcc_FunctionTanCuCuCu::Value(const MathUtils_Vector& X, MathUtils_Vector& Fval)
 {
-  gp_Pnt2d Point1;
-  gp_Pnt2d Point2;
-  gp_Pnt2d Point3;
-  gp_Vec2d Tan1;
-  gp_Vec2d Tan2;
-  gp_Vec2d Tan3;
-  gp_Vec2d D21;
-  gp_Vec2d D22;
-  gp_Vec2d D23;
-  InitDerivative(X, Point1, Point2, Point3, Tan1, Tan2, Tan3, D21, D22, D23);
-  // pipj (normes) et PiPj (non Normes).
-  gp_XY  P1P2(gp_Vec2d(Point1, Point2).XY());
-  gp_XY  P2P3(gp_Vec2d(Point2, Point3).XY());
-  gp_XY  P3P1(gp_Vec2d(Point3, Point1).XY());
-  double NorP1P2 = P1P2.Modulus();
-  double NorP2P3 = P2P3.Modulus();
-  double NorP3P1 = P3P1.Modulus();
-  gp_XY  p1p2, p2p3, p3p1;
-  if (NorP1P2 >= gp::Resolution())
-  {
-    p1p2 = P1P2 / NorP1P2;
-  }
-  else
-  {
-    p1p2 = gp_XY(0., 0.);
-  }
-  if (NorP2P3 >= gp::Resolution())
-  {
-    p2p3 = P2P3 / NorP2P3;
-  }
-  else
-  {
-    p2p3 = gp_XY(0., 0.);
-  }
-  if (NorP3P1 >= gp::Resolution())
-  {
-    p3p1 = P3P1 / NorP3P1;
-  }
-  else
-  {
-    p3p1 = gp_XY(0., 0.);
-  }
-  // derivees premieres non normees Deriv1ui.
-  gp_XY Deriv1u1(Tan1.XY());
-  gp_XY Deriv1u2(Tan2.XY());
-  gp_XY Deriv1u3(Tan3.XY());
-  // normales aux courbes.
-  double nnor1 = Deriv1u1.Modulus();
-  double nnor2 = Deriv1u2.Modulus();
-  double nnor3 = Deriv1u3.Modulus();
-  gp_XY  Nor1(-Deriv1u1.Y(), Deriv1u1.X());
-  gp_XY  Nor2(-Deriv1u2.Y(), Deriv1u2.X());
-  gp_XY  Nor3(-Deriv1u3.Y(), Deriv1u3.X());
-  gp_XY  nor1, nor2, nor3;
-  if (nnor1 >= gp::Resolution())
-  {
-    nor1 = Nor1 / nnor1;
-  }
-  else
-  {
-    nor1 = gp_XY(0., 0.);
-  }
-  if (nnor2 >= gp::Resolution())
-  {
-    nor2 = Nor2 / nnor2;
-  }
-  else
-  {
-    nor2 = gp_XY(0., 0.);
-  }
-  if (nnor3 >= gp::Resolution())
-  {
-    nor3 = Nor3 / nnor3;
-  }
-  else
-  {
-    nor3 = gp_XY(0., 0.);
-  }
-  // determination des signes pour les produits scalaires.
-  double   signe1 = 1.;
-  double   signe2 = 1.;
-  double   signe3 = 1.;
-  gp_Pnt2d Pcenter(gp_XY(Point1.XY() + Point2.XY() + Point3.XY()) / 3.);
-  gp_XY    fic1(Pcenter.XY() - Point1.XY());
-  gp_XY    fic2(Pcenter.XY() - Point2.XY());
-  gp_XY    fic3(Pcenter.XY() - Point3.XY());
-  double   pscal11 = nor1.Dot(fic1);
-  double   pscal22 = nor2.Dot(fic2);
-  double   pscal33 = nor3.Dot(fic3);
-  if (pscal11 <= 0.)
-  {
-    signe1 = -1;
-  }
-  if (pscal22 <= 0.)
-  {
-    signe2 = -1;
-  }
-  if (pscal33 <= 0.)
-  {
-    signe3 = -1;
-  }
-  // Fonctions Fui.
-  // ==============
-  Fval(1) = signe1 * nor1.Dot(p1p2) + signe2 * nor2.Dot(p1p2);
-  Fval(2) = signe2 * nor2.Dot(p2p3) + signe3 * nor3.Dot(p2p3);
-  Fval(3) = signe3 * nor3.Dot(p3p1) + signe1 * nor1.Dot(p3p1);
+  evaluate(X, Fval, nullptr);
   return true;
 }
 
-bool Geom2dGcc_FunctionTanCuCuCu::Derivatives(const math_Vector&, math_Matrix&)
+//==================================================================================================
+
+bool Geom2dGcc_FunctionTanCuCuCu::Values(const MathUtils_Vector& X,
+                                         MathUtils_Vector&       Fval,
+                                         MathUtils_Matrix&       Deriv)
 {
+  evaluate(X, Fval, &Deriv);
   return true;
 }
 
-bool Geom2dGcc_FunctionTanCuCuCu::Values(const math_Vector&, math_Vector&, math_Matrix&)
+//==================================================================================================
+
+void Geom2dGcc_FunctionTanCuCuCu::evaluate(const MathUtils_Vector& X,
+                                           MathUtils_Vector&       theValues,
+                                           MathUtils_Matrix*       theDerivatives)
 {
-  return true;
+  gp_Pnt2d aPoints[3];
+  gp_Vec2d aVelocities[3];
+  gp_Vec2d anAccelerations[3];
+  InitDerivative(X,
+                 aPoints[0],
+                 aPoints[1],
+                 aPoints[2],
+                 aVelocities[0],
+                 aVelocities[1],
+                 aVelocities[2],
+                 anAccelerations[0],
+                 anAccelerations[1],
+                 anAccelerations[2]);
+
+  // Normal is computed on unit circle, because an argument of zero radius represents a point.
+  gp_Vec2d aDirections[3]      = {aVelocities[0], aVelocities[1], aVelocities[2]};
+  gp_Vec2d aDirectionDerivs[3] = {anAccelerations[0], anAccelerations[1], anAccelerations[2]};
+  if (TheType == Geom2dGcc_CiCuCu || TheType == Geom2dGcc_CiCiCu || TheType == Geom2dGcc_CiLiCu)
+  {
+    gp_Pnt2d aPoint;
+    ElCLib::D2(X.At(0),
+               gp_Circ2d(Circ1.Position(), 1.0),
+               aPoint,
+               aDirections[0],
+               aDirectionDerivs[0]);
+    if (TheType == Geom2dGcc_CiCiCu)
+    {
+      ElCLib::D2(X.At(1),
+                 gp_Circ2d(Circ2.Position(), 1.0),
+                 aPoint,
+                 aDirections[1],
+                 aDirectionDerivs[1]);
+    }
+  }
+
+  const gp_XY aCentroid = (aPoints[0].XY() + aPoints[1].XY() + aPoints[2].XY()) / 3.;
+
+  // Unit normals directed towards centroid of three points, and their derivatives. At a solution
+  // centroid and centre of circle are on same side.
+  gp_XY aNormals[3];
+  gp_XY aNormalDerivs[3];
+  for (size_t i = 0; i < 3; ++i)
+  {
+    const double aLength = aDirections[i].Magnitude();
+    if (aLength < gp::Resolution())
+    {
+      continue;
+    }
+    const gp_XY  aTangent = aDirections[i].XY() / aLength;
+    const gp_XY  aNormal(-aTangent.Y(), aTangent.X());
+    const double aSign = aNormal.Dot(aCentroid - aPoints[i].XY()) <= 0. ? -1. : 1.;
+    const gp_XY  aTangentDeriv =
+      (aDirectionDerivs[i].XY() - aTangent * aTangent.Dot(aDirectionDerivs[i].XY())) / aLength;
+    aNormals[i]      = aNormal * aSign;
+    aNormalDerivs[i] = gp_XY(-aTangentDeriv.Y(), aTangentDeriv.X()) * aSign;
+  }
+
+  // Normals of two parallel lines are always opposite, so their equation is zero for all points.
+  // Chord perpendicular to lines is required instead.
+  const bool isParallelPair =
+    TheType == Geom2dGcc_LiLiCu
+    && Lin1.Direction().IsParallel(Lin2.Direction(), Precision::Angular());
+
+  // Equation k: normals at ends of chord (k, k + 1) make opposite angles with it.
+  for (size_t k = 0; k < 3; ++k)
+  {
+    const size_t aNext   = (k + 1) % 3;
+    const gp_XY  aChord  = aPoints[aNext].XY() - aPoints[k].XY();
+    const double aLength = aChord.Modulus();
+    gp_XY        aUnit;
+    if (aLength >= gp::Resolution())
+    {
+      aUnit = aChord / aLength;
+    }
+
+    const bool  isPerpendicularChord = k == 0 && isParallelPair;
+    const gp_XY aSum = isPerpendicularChord ? Lin1.Direction().XY() : aNormals[k] + aNormals[aNext];
+    theValues.ChangeAt(k) = aSum.Dot(aUnit);
+    if (theDerivatives == nullptr)
+    {
+      continue;
+    }
+
+    // Derivative of aSum.Dot(aUnit) by motion of chord end.
+    gp_XY aChordTerm;
+    if (aLength >= gp::Resolution())
+    {
+      aChordTerm = (aSum - aUnit * aUnit.Dot(aSum)) / aLength;
+    }
+    const double aTurn             = isPerpendicularChord ? 0. : aNormalDerivs[k].Dot(aUnit);
+    const double aNextTurn         = isPerpendicularChord ? 0. : aNormalDerivs[aNext].Dot(aUnit);
+    theDerivatives->ChangeAt(k, k) = aTurn - aChordTerm.Dot(aVelocities[k].XY());
+    theDerivatives->ChangeAt(k, aNext)       = aNextTurn + aChordTerm.Dot(aVelocities[aNext].XY());
+    theDerivatives->ChangeAt(k, (k + 2) % 3) = 0.;
+  }
 }

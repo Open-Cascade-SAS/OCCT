@@ -95,42 +95,10 @@ void GeomConvert_ApproxSurface_Eval::Evaluate(int* Dimension,
     *ErrorCode = 1;
   }
 
-  // Incorrect parameters
-  /* if (*FavorIso==1) {
-      Upar = *ConstParam;
-      if (( Upar < UStartEnd[0] ) || ( Upar > UStartEnd[1] )) {
-        *ErrorCode = 2;
-      }
-      for (jpar=1;jpar<=*NbParams;jpar++) {
-        Vpar = Parameters[jpar-1];
-        if (( Vpar < VStartEnd[0] ) || ( Vpar > VStartEnd[1] )) {
-          *ErrorCode = 2;
-        }
-      }
-   }
-   else {
-      Vpar = *ConstParam;
-      if (( Vpar < VStartEnd[0] ) || ( Vpar > VStartEnd[1] )) {
-        *ErrorCode = 2;
-      }
-      for (jpar=1;jpar<=*NbParams;jpar++) {
-        Upar = Parameters[jpar-1];
-        if (( Upar < UStartEnd[0] ) || ( Upar > UStartEnd[1] )) {
-          *ErrorCode = 2;
-        }
-      }
-   }*/
-
   // Initialisation
 
   myAdaptor = myAdaptor->UTrim(UStartEnd[0], UStartEnd[1], Precision::PConfusion());
   myAdaptor = myAdaptor->VTrim(VStartEnd[0], VStartEnd[1], Precision::PConfusion());
-  /*
-    for (idim=1;idim<=*Dimension;idim++) {
-      for (jpar=1;jpar<=*NbParams;jpar++) {
-        Result[idim-1+(jpar-1)*(*Dimension)] = 0.;
-      }
-    }*/
 
   int    Order = *UOrder + *VOrder;
   gp_Pnt pnt;

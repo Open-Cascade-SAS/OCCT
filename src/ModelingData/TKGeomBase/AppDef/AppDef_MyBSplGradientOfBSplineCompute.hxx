@@ -21,7 +21,7 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 #include <AppParCurves_MultiBSpCurve.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_Real.hxx>
 #include <Standard_Integer.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
@@ -32,9 +32,8 @@ class Standard_OutOfRange;
 class StdFail_NotDone;
 class AppDef_MultiLine;
 class AppDef_MyLineTool;
-class AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute;
+class AppDef_ParLeastSquareOfMyGradientOfCompute;
 class AppDef_BSpParFunctionOfMyBSplGradientOfBSplineCompute;
-class AppDef_BSpGradient_BFGSOfMyBSplGradientOfBSplineCompute;
 class AppParCurves_MultiBSpCurve;
 
 class AppDef_MyBSplGradientOfBSplineCompute
@@ -53,7 +52,7 @@ public:
     const int                                                              FirstPoint,
     const int                                                              LastPoint,
     const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-    math_Vector&                                                           Parameters,
+    MathUtils_Vector&                                                      Parameters,
     const NCollection_Array1<double>&                                      Knots,
     const NCollection_Array1<int>&                                         Mults,
     const int                                                              Deg,
@@ -72,7 +71,7 @@ public:
     const int                                                              FirstPoint,
     const int                                                              LastPoint,
     const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-    math_Vector&                                                           Parameters,
+    MathUtils_Vector&                                                      Parameters,
     const NCollection_Array1<double>&                                      Knots,
     const NCollection_Array1<int>&                                         Mults,
     const int                                                              Deg,
@@ -113,7 +112,7 @@ protected:
     const int                                                              FirstPoint,
     const int                                                              LastPoint,
     const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-    math_Vector&                                                           Parameters,
+    MathUtils_Vector&                                                      Parameters,
     const NCollection_Array1<double>&                                      Knots,
     const NCollection_Array1<int>&                                         Mults,
     const int                                                              Deg,
@@ -123,7 +122,7 @@ protected:
 
 private:
   AppParCurves_MultiBSpCurve SCU;
-  math_Vector                ParError; //!< Per-point fitting errors.
+  MathUtils_Vector           ParError; //!< Per-point fitting errors.
   double                     AvError;
   double                     MError3d;
   double                     MError2d;

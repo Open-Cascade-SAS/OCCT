@@ -51,8 +51,6 @@ class TopOpeBRepTool_CORRISO
 public:
   DEFINE_STANDARD_ALLOC
 
-  Standard_EXPORT TopOpeBRepTool_CORRISO();
-
   Standard_EXPORT TopOpeBRepTool_CORRISO(const TopoDS_Face& FRef);
 
   Standard_EXPORT const TopoDS_Face& Fref() const;
@@ -105,9 +103,6 @@ public:
   Standard_EXPORT bool SetUVRep(const TopoDS_Edge& E, const TopOpeBRepTool_C2DF& C2DF);
 
   Standard_EXPORT bool Connexity(const TopoDS_Vertex& V, NCollection_List<TopoDS_Shape>& Eds) const;
-
-  Standard_EXPORT bool SetConnexity(const TopoDS_Vertex&                  V,
-                                    const NCollection_List<TopoDS_Shape>& Eds);
 
   Standard_EXPORT bool AddNewConnexity(const TopoDS_Vertex& V, const TopoDS_Edge& E);
 

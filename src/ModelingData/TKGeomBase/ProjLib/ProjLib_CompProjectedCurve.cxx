@@ -63,6 +63,7 @@
 #include <NCollection_DynamicArray.hxx>
 
 #include <algorithm>
+#include <optional>
 #include <cmath>
 
 #define FuncTol 1.e-10
@@ -204,21 +205,97 @@ bool projectionSecondDerivative(const Geom_Surface::ResD3& theSurface,
 
 //==================================================================================================
 
-// Checks if solution is at surface pole, but is not a real projection.
-bool isFalsePole(const Adaptor3d_Curve&   theCurve,
-                 const Adaptor3d_Surface& theSurface,
-                 const double             theT,
-                 const gp_Pnt2d&          theUV)
+// Checks if surface pole is not a projection.
+bool isFalsePole(const Geom_Surface::ResD2& theSurface, const gp_Vec& theOffset)
 {
-  constexpr double          aTol     = Precision::Confusion();
-  const Geom_Surface::ResD2 aSurface = theSurface.EvalD2(theUV.X(), theUV.Y());
-  if ((aSurface.D1U.Magnitude() > aTol || aSurface.D2U.Magnitude() > aTol)
-      && (aSurface.D1V.Magnitude() > aTol || aSurface.D2V.Magnitude() > aTol))
+  constexpr double aTol = Precision::Confusion();
+  if ((theSurface.D1U.Magnitude() > aTol || theSurface.D2U.Magnitude() > aTol)
+      && (theSurface.D1V.Magnitude() > aTol || theSurface.D2V.Magnitude() > aTol))
   {
     return false;
   }
-  const gp_Vec anOffset(theCurve.EvalD0(theT), aSurface.Point);
-  return std::abs(anOffset.Dot(aSurface.D2UV)) > aTol * aSurface.D2UV.Magnitude();
+  return std::abs(theOffset.Dot(theSurface.D2UV)) > aTol * theSurface.D2UV.Magnitude();
+}
+
+//==================================================================================================
+
+// Smallest step of walk along curve.
+constexpr double THE_MIN_WALK_STEP = 1.0e-4;
+
+// Smallest difference between curve parameters of two points of a part.
+constexpr double THE_MIN_POINT_DISTANCE = 1.0e-10;
+
+// Point of projected curve with data which distinguish branches of projections.
+struct ProjectionPoint
+{
+  gp_Pnt Triple;              // parameter of curve, then U and V of surface
+  gp_Pnt Value;               // point of surface
+  double Determinant = 0.0;   // Gram determinant, which changes its sign where two branches meet
+  gp_Vec Velocity;            // derivative of Value by curve parameter, 0 if not regular
+  double CurveSpeed  = 0.0;   // length of first derivative of curve
+  bool   IsRegular   = false; // false where projection has no derivative
+  bool   IsMinimum   = false; // true if distance to curve point has a local minimum
+  bool   IsFalsePole = false; // true if surface pole is not a projection
+};
+
+//==================================================================================================
+
+ProjectionPoint makeProjectionPoint(const gp_Pnt&            theTriple,
+                                    const Adaptor3d_Curve&   theCurve,
+                                    const Adaptor3d_Surface& theSurface)
+{
+  const Geom_Surface::ResD2 aSurface = theSurface.EvalD2(theTriple.Y(), theTriple.Z());
+  const Geom_Curve::ResD1   aCurve   = theCurve.EvalD1(theTriple.X());
+  ProjectionPoint           aPoint;
+  aPoint.Triple     = theTriple;
+  aPoint.Value      = aSurface.Point;
+  aPoint.CurveSpeed = aCurve.D1.Magnitude();
+  const gp_Vec anOffset(aCurve.Point, aSurface.Point);
+  aPoint.IsFalsePole = isFalsePole(aSurface, anOffset);
+  gp_Vec2d aD1;
+  aPoint.IsRegular = projectionDerivative(aCurve.D1,
+                                          aSurface.D1U,
+                                          aSurface.D1V,
+                                          aSurface.D2U,
+                                          aSurface.D2V,
+                                          aSurface.D2UV,
+                                          anOffset,
+                                          aPoint.Determinant,
+                                          aD1);
+  aPoint.IsMinimum =
+    aPoint.Determinant > 0.0 && aSurface.D1U.SquareMagnitude() + anOffset.Dot(aSurface.D2U) > 0.0;
+  if (aPoint.IsRegular)
+  {
+    aPoint.Velocity = aSurface.D1U * aD1.X() + aSurface.D1V * aD1.Y();
+  }
+  return aPoint;
+}
+
+//==================================================================================================
+
+// Checks if points are on one branch.
+bool isSameBranch(const ProjectionPoint& theFirst, const ProjectionPoint& theSecond)
+{
+  if (!theFirst.IsRegular || !theSecond.IsRegular)
+  {
+    return true;
+  }
+  const double aStep = std::abs(theFirst.Triple.X() - theSecond.Triple.X());
+  if ((theFirst.Determinant > 0.0) != (theSecond.Determinant > 0.0))
+  {
+    // Velocities are opposite where two branches meet.
+    if (aStep > THE_MIN_WALK_STEP || theFirst.Velocity.Dot(theSecond.Velocity) < 0.0)
+    {
+      return false;
+    }
+  }
+  // Projection speed is unbounded near a branch end: take smaller one, but at least curve speed.
+  constexpr double aSpeedFactor = 2.0;
+  const double     aSpeed =
+    std::max(std::min(theFirst.Velocity.Magnitude(), theSecond.Velocity.Magnitude()),
+             std::max(theFirst.CurveSpeed, theSecond.CurveSpeed));
+  return theFirst.Value.Distance(theSecond.Value)
+         <= aSpeedFactor * aSpeed * aStep + Precision::Confusion();
 }
 } // namespace
 
@@ -276,6 +353,50 @@ static void d2CurvOnSurf(const double                          t,
   V2 = DS2_u * V12d.X() * V12d.X() + DS1_u * V22d.X() + 2 * DS2_uv * V12d.X() * V12d.Y()
        + DS2_v * V12d.Y() * V12d.Y() + DS1_v * V22d.Y();
 }
+
+//=================================================================================================
+
+namespace
+{
+// Returns true if points are on one branch. A long step is also checked at middle parameter.
+bool isConnected(const ProjectionPoint&   theFirst,
+                 const ProjectionPoint&   theSecond,
+                 const double             theTolU,
+                 const double             theTolV,
+                 const Adaptor3d_Curve&   theCurve,
+                 const Adaptor3d_Surface& theSurface)
+{
+  if (theSecond.IsFalsePole || !isSameBranch(theFirst, theSecond))
+  {
+    return false;
+  }
+  const double aStep = std::abs(theSecond.Triple.X() - theFirst.Triple.X());
+  if (aStep <= Precision::PConfusion()
+      || theFirst.Value.Distance(theSecond.Value)
+           <= 2.0 * std::max(theFirst.CurveSpeed, theSecond.CurveSpeed) * aStep)
+  {
+    return true;
+  }
+  const gp_XYZ       aMiddle = 0.5 * (theFirst.Triple.XYZ() + theSecond.Triple.XYZ());
+  ProjLib_PrjResolve aSolver(theCurve, theSurface, 1);
+  aSolver.Perform(aMiddle.X(),
+                  aMiddle.Y(),
+                  aMiddle.Z(),
+                  gp_Pnt2d(theTolU, theTolV),
+                  gp_Pnt2d(theSurface.FirstUParameter(), theSurface.FirstVParameter()),
+                  gp_Pnt2d(theSurface.LastUParameter(), theSurface.LastVParameter()),
+                  FuncTol,
+                  true);
+  if (!aSolver.IsDone())
+  {
+    return false;
+  }
+  const gp_Pnt2d        aSolution = aSolver.Solution();
+  const ProjectionPoint aPoint =
+    makeProjectionPoint(gp_Pnt(aMiddle.X(), aSolution.X(), aSolution.Y()), theCurve, theSurface);
+  return !aPoint.IsFalsePole && isSameBranch(theFirst, aPoint) && isSameBranch(aPoint, theSecond);
+}
+} // namespace
 
 //=================================================================================================
 
@@ -347,12 +468,13 @@ static bool ExactBound(gp_Pnt&                               Sol,
   t1 = std::min(Sol.X(), NotSol);
   t2 = std::max(Sol.X(), NotSol);
 
-  bool isDone = false;
+  const ProjectionPoint aStart = makeProjectionPoint(Sol, *Curve, *Surface);
   while (!Seq.IsEmpty())
   {
     gp_Pnt P;
     P = Seq.Last();
     Seq.Remove(Seq.Length());
+    gp_Pnt             aBound;
     ProjLib_PrjResolve aPrjPS(*Curve, *Surface, int(P.Z()));
     if (int(P.Z()) == 2)
     {
@@ -367,14 +489,8 @@ static bool ExactBound(gp_Pnt&                               Sol,
       {
         continue;
       }
-      POnS = aPrjPS.Solution();
-      if (isFalsePole(*Curve, *Surface, POnS.X(), gp_Pnt2d(P.X(), POnS.Y())))
-      {
-        continue;
-      }
-      Sol    = gp_Pnt(POnS.X(), P.X(), POnS.Y());
-      isDone = true;
-      break;
+      POnS   = aPrjPS.Solution();
+      aBound = gp_Pnt(POnS.X(), P.X(), POnS.Y());
     }
     else
     {
@@ -389,67 +505,85 @@ static bool ExactBound(gp_Pnt&                               Sol,
       {
         continue;
       }
-      POnS = aPrjPS.Solution();
-      if (isFalsePole(*Curve, *Surface, POnS.X(), gp_Pnt2d(POnS.Y(), P.X())))
-      {
-        continue;
-      }
-      Sol    = gp_Pnt(POnS.X(), POnS.Y(), P.X());
-      isDone = true;
-      break;
+      POnS   = aPrjPS.Solution();
+      aBound = gp_Pnt(POnS.X(), POnS.Y(), P.X());
+    }
+    if (isConnected(aStart,
+                    makeProjectionPoint(aBound, *Curve, *Surface),
+                    TolU,
+                    TolV,
+                    *Curve,
+                    *Surface))
+    {
+      Sol = aBound;
+      return true;
     }
   }
 
-  return isDone;
+  return false;
 }
 
 //=================================================================================================
 
-static void DichExactBound(gp_Pnt&                               Sol,
-                           const double                          NotSol,
-                           const double                          Tol,
-                           const double                          TolU,
-                           const double                          TolV,
-                           const occ::handle<Adaptor3d_Curve>&   Curve,
-                           const occ::handle<Adaptor3d_Surface>& Surface)
+namespace
 {
-  double   U0, V0, t;
-  gp_Pnt2d POnS;
-  U0 = Sol.Y();
-  V0 = Sol.Z();
-  ProjLib_PrjResolve aPrjPS(*Curve, *Surface, 1);
+// Follows branch from theSolution towards theLimit and appends points to thePath.
+void followBranch(gp_Pnt&                           theSolution,
+                  const double                      theLimit,
+                  const double                      theTol,
+                  const double                      theTolU,
+                  const double                      theTolV,
+                  const Adaptor3d_Curve&            theCurve,
+                  const Adaptor3d_Surface&          theSurface,
+                  NCollection_LinearVector<gp_Pnt>& thePath)
+{
+  const gp_Pnt2d     aTol(theTolU, theTolV);
+  const gp_Pnt2d     aLower(theSurface.FirstUParameter(), theSurface.FirstVParameter());
+  const gp_Pnt2d     anUpper(theSurface.LastUParameter(), theSurface.LastVParameter());
+  ProjLib_PrjResolve aSolver(theCurve, theSurface, 1);
 
-  double aNotSol = NotSol;
-  while (fabs(Sol.X() - aNotSol) > Tol)
+  // Solver also fails if step is too long, so step is reduced after a failure.
+  ProjectionPoint aCurrent       = makeProjectionPoint(theSolution, theCurve, theSurface);
+  double          aStep          = 0.5 * (theLimit - theSolution.X());
+  bool            isAfterFailure = false;
+  while (std::abs(aStep) > 0.5 * theTol)
   {
-    t = (Sol.X() + aNotSol) / 2;
-    // Keep the last solution when the interval has no representable midpoint.
-    if (t == Sol.X() || t == aNotSol)
+    const double aParam = theSolution.X() + aStep;
+    if (aParam == theSolution.X())
     {
       break;
     }
-    aPrjPS.Perform(t,
-                   U0,
-                   V0,
-                   gp_Pnt2d(TolU, TolV),
-                   gp_Pnt2d(Surface->FirstUParameter(), Surface->FirstVParameter()),
-                   gp_Pnt2d(Surface->LastUParameter(), Surface->LastVParameter()),
-                   FuncTol,
-                   true);
-
-    if (aPrjPS.IsDone() && !isFalsePole(*Curve, *Surface, t, aPrjPS.Solution()))
+    aSolver.Perform(aParam, theSolution.Y(), theSolution.Z(), aTol, aLower, anUpper, FuncTol, true);
+    bool            isDone = aSolver.IsDone();
+    ProjectionPoint aNext;
+    if (isDone)
     {
-      POnS = aPrjPS.Solution();
-      Sol  = gp_Pnt(t, POnS.X(), POnS.Y());
-      U0   = Sol.Y();
-      V0   = Sol.Z();
+      const gp_Pnt2d aPoint = aSolver.Solution();
+      aNext  = makeProjectionPoint(gp_Pnt(aParam, aPoint.X(), aPoint.Y()), theCurve, theSurface);
+      isDone = isConnected(aCurrent, aNext, theTolU, theTolV, theCurve, theSurface);
     }
-    else
+    if (!isDone)
     {
-      aNotSol = t;
+      aStep *= 0.5;
+      isAfterFailure = true;
+      continue;
     }
+    aCurrent    = aNext;
+    theSolution = aNext.Triple;
+    thePath.Append(theSolution);
+    const double aRest = 0.5 * (theLimit - theSolution.X());
+    if (!isAfterFailure)
+    {
+      aStep *= 2.0;
+    }
+    if (std::abs(aStep) > std::abs(aRest))
+    {
+      aStep = aRest;
+    }
+    isAfterFailure = false;
   }
 }
+} // namespace
 
 //=================================================================================================
 
@@ -461,7 +595,7 @@ static bool InitialPoint(const gp_Pnt&                         Point,
                          const double                          TolV,
                          double&                               U,
                          double&                               V,
-                         double                                theMaxDist)
+                         const std::optional<double>&          theMaxDist)
 {
 
   ProjLib_PrjResolve aPrjPS(*C, *S, 1);
@@ -475,59 +609,63 @@ static bool InitialPoint(const gp_Pnt&                         Point,
                        TolU,
                        TolV,
                        Extrema_ExtFlag_MIN);
-  int                argmin   = 0;
-  double             aMaxDist = theMaxDist;
-  if (aMaxDist > 0.)
-  {
-    aMaxDist *= aMaxDist;
-  }
-  if (aExtPS.IsDone() && aExtPS.NbExt())
-  {
-    int i, Nend;
-    // Search for the nearest solution which is also a normal projection
-    Nend = aExtPS.NbExt();
-    for (i = 1; i <= Nend; i++)
-    {
-      if (aMaxDist > 0. && aMaxDist < aExtPS.SquareDistance(i))
-      {
-        continue;
-      }
-      Extrema_POnSurf POnS = aExtPS.Point(i);
-      POnS.Parameter(ParU, ParV);
-      aPrjPS.Perform(t,
-                     ParU,
-                     ParV,
-                     gp_Pnt2d(TolU, TolV),
-                     gp_Pnt2d(S->FirstUParameter(), S->FirstVParameter()),
-                     gp_Pnt2d(S->LastUParameter(), S->LastVParameter()),
-                     FuncTol,
-                     true);
-      if (aPrjPS.IsDone() && !isFalsePole(*C, *S, t, aPrjPS.Solution()))
-      {
-        if (argmin == 0 || aExtPS.SquareDistance(i) < aExtPS.SquareDistance(argmin))
-        {
-          argmin = i;
-        }
-      }
-    }
-  }
-  if (argmin == 0)
+  if (!aExtPS.IsDone())
   {
     return false;
   }
-  else
+
+  // Search for the nearest solution which is also a normal projection
+  std::optional<double> aMinSqDist;
+  for (int i = 1; i <= aExtPS.NbExt(); i++)
   {
-    Extrema_POnSurf POnS = aExtPS.Point(argmin);
-    POnS.Parameter(U, V);
-    return true;
+    double aSqDist = aExtPS.SquareDistance(i);
+    if (theMaxDist.has_value() && aSqDist > *theMaxDist * *theMaxDist)
+    {
+      continue;
+    }
+    aExtPS.Point(i).Parameter(ParU, ParV);
+    aPrjPS.Perform(t,
+                   ParU,
+                   ParV,
+                   gp_Pnt2d(TolU, TolV),
+                   gp_Pnt2d(S->FirstUParameter(), S->FirstVParameter()),
+                   gp_Pnt2d(S->LastUParameter(), S->LastVParameter()),
+                   FuncTol,
+                   true);
+    if (!aPrjPS.IsDone())
+    {
+      continue;
+    }
+    // An extremum on a bound of surface can be no projection. Solver then finds another point.
+    const gp_Pnt2d aSolution = aPrjPS.Solution();
+    if (makeProjectionPoint(gp_Pnt(t, aSolution.X(), aSolution.Y()), *C, *S).IsFalsePole)
+    {
+      continue;
+    }
+    if (std::abs(aSolution.X() - ParU) > TolU || std::abs(aSolution.Y() - ParV) > TolV)
+    {
+      ParU    = aSolution.X();
+      ParV    = aSolution.Y();
+      aSqDist = Point.SquareDistance(S->EvalD0(ParU, ParV));
+      if (theMaxDist.has_value() && aSqDist > *theMaxDist * *theMaxDist)
+      {
+        continue;
+      }
+    }
+    if (!aMinSqDist.has_value() || aSqDist < *aMinSqDist)
+    {
+      aMinSqDist = aSqDist;
+      U          = ParU;
+      V          = ParV;
+    }
   }
+  return aMinSqDist.has_value();
 }
 
 //=================================================================================================
 
 ProjLib_CompProjectedCurve::ProjLib_CompProjectedCurve()
     : myNbCurves(0),
-      myMaxDist(0.0),
       myTolU(0.0),
       myTolV(0.0)
 {
@@ -550,7 +688,6 @@ ProjLib_CompProjectedCurve::ProjLib_CompProjectedCurve(
       myMaxSeg(16),
       myProj2d(true),
       myProj3d(false),
-      myMaxDist(-1.0),
       myTolU(theTolU),
       myTolV(theTolV)
 {
@@ -575,7 +712,7 @@ ProjLib_CompProjectedCurve::ProjLib_CompProjectedCurve(
       myMaxSeg(16),
       myProj2d(true),
       myProj3d(false),
-      myMaxDist(theMaxDist),
+      myMaxDist(theMaxDist > 0.0 ? std::optional<double>(theMaxDist) : std::nullopt),
       myTolU(theTolU),
       myTolV(theTolV)
 {
@@ -599,7 +736,7 @@ ProjLib_CompProjectedCurve::ProjLib_CompProjectedCurve(
       myMaxSeg(16),
       myProj2d(true),
       myProj3d(false),
-      myMaxDist(theMaxDist)
+      myMaxDist(theMaxDist > 0.0 ? std::optional<double>(theMaxDist) : std::nullopt)
 {
   myTolU = std::max(Precision::PConfusion(), mySurface->UResolution(theTol3d));
   myTolV = std::max(Precision::PConfusion(), mySurface->VResolution(theTol3d));
@@ -648,7 +785,7 @@ void ProjLib_CompProjectedCurve::Init()
   Extrema_ExtCS CExt;
   // Extrema seed the walk only for a distance-limited projection.
   // Extrusion extrema are unsuitable for the distance test.
-  if (myMaxDist > 0.0 && mySurface->GetType() != GeomAbs_SurfaceOfExtrusion)
+  if (myMaxDist.has_value() && mySurface->GetType() != GeomAbs_SurfaceOfExtrusion)
   {
     constexpr double aTolExt = Precision::PConfusion();
     CExt.Initialize(*mySurface, aTolExt, aTolExt);
@@ -666,7 +803,7 @@ void ProjLib_CompProjectedCurve::Init()
           min_val2 = CExt.SquareDistance(i);
         }
       }
-      if (min_val2 > myMaxDist * myMaxDist)
+      if (min_val2 > *myMaxDist * *myMaxDist)
       {
         return; // No near solution -> exit.
       }
@@ -675,11 +812,8 @@ void ProjLib_CompProjectedCurve::Init()
 
   double FirstU, LastU, Step, SearchStep, WalkStep, t;
 
-  FirstU                     = myCurve->FirstParameter();
-  LastU                      = myCurve->LastParameter();
-  const double GlobalMinStep = 1.e-4;
-  //<GlobalMinStep> is sufficiently small to provide solving from initial point
-  // and, on the other hand, it is sufficiently large to avoid too close solutions.
+  FirstU               = myCurve->FirstParameter();
+  LastU                = myCurve->LastParameter();
   const double MinStep = 0.01 * (LastU - FirstU), MaxStep = 0.1 * (LastU - FirstU);
   SearchStep = 10 * MinStep;
   Step       = SearchStep;
@@ -701,27 +835,116 @@ void ProjLib_CompProjectedCurve::Init()
     }
   };
 
-  // Refine either end of a projected interval with the same curve-parameter tolerance.
+  // Refines an interval end. aPath gets points passed inside of surface.
+  NCollection_LinearVector<gp_Pnt> aPath;
   const auto refineBoundary = [&](gp_Pnt& theSolution, const double theOutside) {
+    aPath.Clear();
     gp_Vec2d aDerivative;
     d1(theSolution.X(), theSolution.Y(), theSolution.Z(), aDerivative, myCurve, mySurface);
     const double aSpeed = std::max(std::abs(aDerivative.X()), std::abs(aDerivative.Y()));
     const double aParamTol =
       aSpeed > 0.0 ? std::min(Precision::PConfusion(), std::min(myTolU, myTolV) / aSpeed)
                    : Precision::PConfusion();
-    if (!ExactBound(theSolution, theOutside, aParamTol, myTolU, myTolV, myCurve, mySurface))
+    if (ExactBound(theSolution, theOutside, aParamTol, myTolU, myTolV, myCurve, mySurface))
     {
-      DichExactBound(theSolution, theOutside, aParamTol, myTolU, myTolV, myCurve, mySurface);
+      return aParamTol;
+    }
+    const gp_Pnt aStart = theSolution;
+    followBranch(theSolution, theOutside, aParamTol, myTolU, myTolV, *myCurve, *mySurface, aPath);
+    const double anEnd = theSolution.X();
+    if (std::abs(theOutside - anEnd) > aParamTol)
+    {
+      // Derivatives are unbounded where a branch ends, so part stops before that point.
+      const double anEndTol = myCurve->Resolution(myTol3d);
+      while (!aPath.IsEmpty() && std::abs(anEnd - aPath.Value(aPath.Size() - 1).X()) < anEndTol)
+      {
+        aPath.EraseLast();
+      }
+      theSolution = aPath.IsEmpty() ? aStart : aPath.Value(aPath.Size() - 1);
     }
     return aParamTol;
   };
 
-  t = FirstU;
+  t                = FirstU;
+  double anOutside = FirstU; // largest parameter which is known to be outside of next part
   bool   new_part;
   double prevDeb = 0.;
   bool   SameDeb = false;
 
   gp_Pnt Triple, prevTriple;
+  gp_Pnt aFound;              // first point found of current part
+  bool   isFollowed = false;  // true if aPath leads from aFound to start of part
+  double aPartLimit = FirstU; // value of anOutside when last part was found
+
+  // Returns true if point is on a bound of surface, where it can continue on a neighbour.
+  const auto isOnBound = [&](const gp_Pnt& thePoint) {
+    return (!mySurface->IsUPeriodic()
+            && (thePoint.Y() <= mySurface->FirstUParameter() + myTolU
+                || thePoint.Y() >= mySurface->LastUParameter() - myTolU))
+           || (!mySurface->IsVPeriodic()
+               && (thePoint.Z() <= mySurface->FirstVParameter() + myTolV
+                   || thePoint.Z() >= mySurface->LastVParameter() - myTolV));
+  };
+
+  // Finds start of a part. A minimum may replace end of last part, if this part follows a saddle
+  // point or a maximum and ends inside surface.
+  const auto findPartStart = [&]() {
+    double aLimit = anOutside;
+    if (myNbCurves > 0 && makeProjectionPoint(aFound, *myCurve, *mySurface).IsMinimum)
+    {
+      const gp_Pnt& aLast = mySequence->Last()->Last();
+      // End of a branch is singular, so kind of part is taken at its middle point.
+      const int     aNbPoints = mySequence->Last()->Length();
+      const gp_Pnt& anInner   = mySequence->Last()->Value((aNbPoints + 1) / 2);
+      if (aLast.X() <= aFound.X() && !isOnBound(aLast)
+          && !makeProjectionPoint(anInner, *myCurve, *mySurface).IsMinimum)
+      {
+        aLimit = aPartLimit;
+      }
+    }
+    Triple                 = aFound;
+    const double aParamTol = refineBoundary(Triple, aLimit);
+    if (aLimit < anOutside && Triple.X() > aLimit && Triple.X() - aLimit <= aParamTol)
+    {
+      aPrjPS.Perform(aLimit, Triple.Y(), Triple.Z(), aTol, aLowBorder, aUppBorder, FuncTol, true);
+      if (aPrjPS.IsDone())
+      {
+        Triple = gp_Pnt(aLimit, aPrjPS.Solution().X(), aPrjPS.Solution().Y());
+        aPath.Append(Triple);
+      }
+    }
+  };
+
+  // Removes points of last part from parameter theStart on.
+  const auto trimLastPart = [&](const double theStart) {
+    NCollection_HSequence<gp_Pnt>& aPart = *mySequence->ChangeLast();
+    if (theStart - aPart.First().X() <= Precision::PConfusion())
+    {
+      mySequence->Remove(mySequence->Length());
+      --myNbCurves;
+      return;
+    }
+    aPartLimit = theStart;
+    if (theStart >= aPart.Last().X())
+    {
+      return;
+    }
+    gp_Pnt aNext = aPart.Last();
+    while (aPart.Last().X() >= theStart)
+    {
+      aNext = aPart.Last();
+      aPart.Remove(aPart.Length());
+    }
+    const gp_Pnt& aLast  = aPart.Last();
+    const double  aRatio = (theStart - aLast.X()) / (aNext.X() - aLast.X());
+    const gp_XYZ  anEnd  = aLast.XYZ() + aRatio * (aNext.XYZ() - aLast.XYZ());
+    aPrjPS.Perform(theStart, anEnd.Y(), anEnd.Z(), aTol, aLowBorder, aUppBorder, FuncTol, true);
+    if (aPrjPS.IsDone())
+    {
+      const gp_Pnt2d aSolution = aPrjPS.Solution();
+      aPart.Append(gp_Pnt(theStart, aSolution.X(), aSolution.Y()));
+    }
+  };
 
   // Basic loop
   while (t <= LastU)
@@ -829,7 +1052,7 @@ void ProjLib_CompProjectedCurve::Init()
           }
         }
 
-        if (myMaxDist > 0)
+        if (myMaxDist.has_value())
         {
           // Here we are going to stop if the distance between projection and
           // corresponding curve point is greater than myMaxDist
@@ -837,17 +1060,48 @@ void ProjLib_CompProjectedCurve::Init()
           double d;
           mySurface->D0(U, V, POnS);
           d = CPoint.Distance(POnS);
-          if (d > myMaxDist)
+          if (d > *myMaxDist)
           {
             mySequence->Clear();
             myNbCurves = 0;
             return;
           }
         }
-        Triple = gp_Pnt(t, U, V);
+        Triple     = gp_Pnt(t, U, V);
+        aFound     = Triple;
+        isFollowed = false;
         if (t != FirstU)
         {
-          refineBoundary(Triple, t - Step);
+          findPartStart();
+          // Another branch can overlap this start and begin before it.
+          const double aBackStep = std::min(THE_MIN_WALK_STEP, MinStep);
+          for (double aBefore = Triple.X() - aBackStep; aBefore > anOutside;
+               aBefore        = Triple.X() - aBackStep)
+          {
+            if (!InitialPoint(myCurve->EvalD0(aBefore),
+                              aBefore,
+                              myCurve,
+                              mySurface,
+                              myTolU,
+                              myTolV,
+                              U,
+                              V,
+                              myMaxDist))
+            {
+              break;
+            }
+            aFound = gp_Pnt(aBefore, U, V);
+            findPartStart();
+          }
+          if (Triple.X() < anOutside)
+          {
+            trimLastPart(Triple.X());
+          }
+          else
+          {
+            aPartLimit = anOutside;
+          }
+          isFollowed = !aPath.IsEmpty();
         }
         new_part = true;
       }
@@ -858,6 +1112,7 @@ void ProjLib_CompProjectedCurve::Init()
           break;
         }
         const double aStart = t;
+        anOutside           = t;
         Step                = SearchStep;
         t += Step;
         limitStep(aStart, t, Step);
@@ -877,8 +1132,29 @@ void ProjLib_CompProjectedCurve::Init()
     const occ::handle<NCollection_HSequence<gp_Pnt>> aPoints = new NCollection_HSequence<gp_Pnt>();
     mySequence->Append(aPoints);
     myNbCurves++;
-    aPoints->Append(Triple);
-    prevTriple = Triple;
+    if (isFollowed)
+    {
+      // Start can be a singular end of branch. Walk continues from point found.
+      for (size_t i1 = aPath.Size(); i1 > 0; --i1)
+      {
+        const gp_Pnt& aPoint = aPath.Value(i1 - 1);
+        if (aPoints->IsEmpty() || aPoint.X() - aPoints->Last().X() > THE_MIN_POINT_DISTANCE)
+        {
+          aPoints->Append(aPoint);
+        }
+      }
+      if (aFound.X() - aPoints->Last().X() > THE_MIN_POINT_DISTANCE)
+      {
+        aPoints->Append(aFound);
+      }
+      Triple = aPoints->Last();
+    }
+    else
+    {
+      aPoints->Append(Triple);
+    }
+    prevTriple               = Triple;
+    ProjectionPoint aCurrent = makeProjectionPoint(Triple, *myCurve, *mySurface);
 
     if (Triple.X() == LastU)
     {
@@ -922,13 +1198,40 @@ void ProjLib_CompProjectedCurve::Init()
       V0 = std::min(std::max(V0, aLowBorder.Y()), aUppBorder.Y());
 
       aPrjPS.Perform(t, U0, V0, aTol, aLowBorder, aUppBorder, FuncTol, true);
-      if (!aPrjPS.IsDone() || isFalsePole(*myCurve, *mySurface, t, aPrjPS.Solution()))
+      bool            isDone = aPrjPS.IsDone();
+      ProjectionPoint aNext;
+      if (isDone)
       {
-        if (Step <= GlobalMinStep)
+        const gp_Pnt2d aPoint = aPrjPS.Solution();
+        aNext  = makeProjectionPoint(gp_Pnt(t, aPoint.X(), aPoint.Y()), *myCurve, *mySurface);
+        isDone = isConnected(aCurrent, aNext, myTolU, myTolV, *myCurve, *mySurface);
+      }
+      if (!isDone)
+      {
+        if (Step <= THE_MIN_WALK_STEP)
         {
-          const double aParamTol = refineBoundary(Triple, t);
+          const double aLastWalked = Triple.X();
+          const double aParamTol   = refineBoundary(Triple, t);
 
-          if (Triple.X() - aPoints->Last().X() > 1.e-10)
+          // Keep passed points, because projection changes fast near a singular end.
+          for (const gp_Pnt& aPoint : aPath)
+          {
+            if (aPoint.X() - aPoints->Last().X() > THE_MIN_POINT_DISTANCE)
+            {
+              aPoints->Append(aPoint);
+            }
+          }
+          if (!aPath.IsEmpty() && t - Triple.X() <= aParamTol
+              && Triple.X() - aLastWalked > aParamTol && LastU - Triple.X() >= aParamTol)
+          {
+            // Shorter steps passed parameter at which long step failed, so part continues.
+            prevTriple = Triple;
+            aCurrent   = makeProjectionPoint(Triple, *myCurve, *mySurface);
+            t          = std::min(Triple.X() + Step, LastU);
+            Step       = t - Triple.X();
+            continue;
+          }
+          if (Triple.X() - aPoints->Last().X() > THE_MIN_POINT_DISTANCE)
           {
             aPoints->Append(Triple);
           }
@@ -938,14 +1241,17 @@ void ProjLib_CompProjectedCurve::Init()
             break;
           } // return;
 
-          Step = SearchStep;
-          t    = Triple.X() + Step;
+          anOutside           = Triple.X();
+          const double aStart = std::max(Triple.X(), aFound.X());
+          // Another branch can start directly after end of this one.
+          Step = std::min(THE_MIN_WALK_STEP, MinStep);
+          t    = aStart + Step;
           if (t > (LastU - MinStep / 2))
           {
             Step = Step + LastU - t;
             t    = LastU;
           }
-          limitStep(Triple.X(), t, Step);
+          limitStep(aStart, t, Step);
           new_part = false;
         }
         else
@@ -959,7 +1265,7 @@ void ProjLib_CompProjectedCurve::Init()
             Step = Step + LastU - t;
             if (std::abs(Step - SaveStep) <= Precision::PConfusion())
             {
-              Step = GlobalMinStep; // to avoid looping
+              Step = THE_MIN_WALK_STEP; // to avoid looping
             }
             t = LastU;
           }
@@ -970,10 +1276,15 @@ void ProjLib_CompProjectedCurve::Init()
       {
         prevTriple = Triple;
         prevStep   = Step;
-        Triple     = gp_Pnt(t, aPrjPS.Solution().X(), aPrjPS.Solution().Y());
+        Triple     = aNext.Triple;
+        aCurrent   = aNext;
 
         // Check for possible local traps.
         UpdateTripleByTrapCriteria(Triple);
+        if (Triple.Y() != aNext.Triple.Y() || Triple.Z() != aNext.Triple.Z())
+        {
+          aCurrent = makeProjectionPoint(Triple, *myCurve, *mySurface);
+        }
 
         // Protection from case when the whole curve lies on a seam.
         if (!isSplitsComputed)
@@ -1002,7 +1313,7 @@ void ProjLib_CompProjectedCurve::Init()
           }
         }
 
-        if (Triple.X() - aPoints->Last().X() > 1.e-10
+        if (Triple.X() - aPoints->Last().X() > THE_MIN_POINT_DISTANCE
             || (t == LastU && aPoints->Length() == 1 && Triple.X() > aPoints->Last().X()))
         {
           aPoints->Append(Triple);
@@ -1046,7 +1357,8 @@ void ProjLib_CompProjectedCurve::Init()
           if (std::abs(aParam - Triple.X()) < Precision::PConfusion())
           {
             // The current point is equal to a split point.
-            new_part = false;
+            new_part  = false;
+            anOutside = Triple.X();
 
             // Move split index to avoid check of the whole list.
             ++aSplitIdx;
@@ -1557,40 +1869,40 @@ gp_Pnt2d ProjLib_CompProjectedCurve::EvalD0(const double U) const
 {
   gp_Pnt2d P;
   int      i, j;
-  double   Udeb, Ufin;
-  bool     found = false;
+  int      aNearest     = 0;
+  double   aMinDistance = Precision::PConfusion();
 
+  // Ends of parts are known within PConfusion, so there can be such a gap between parts.
   for (i = 1; i <= myNbCurves; i++)
   {
-    Bounds(i, Udeb, Ufin);
-    if (U >= Udeb && U <= Ufin)
+    double aFirst, aLast;
+    Bounds(i, aFirst, aLast);
+    const double aDistance = std::max({aFirst - U, U - aLast, 0.0});
+    if (aDistance < aMinDistance)
     {
-      found = true;
-      break;
+      aNearest     = i;
+      aMinDistance = aDistance;
     }
   }
-  if (!found)
+  if (aNearest == 0)
   {
     throw Standard_DomainError("ProjLib_CompProjectedCurve::D0");
   }
+  i = aNearest;
 
   double U0, V0;
 
-  int End = mySequence->Value(i)->Length();
-  for (j = 1; j < End; j++)
+  const int End = mySequence->Value(i)->Length();
+  j             = 1;
+  while (j < End - 1 && U > mySequence->Value(i)->Value(j + 1).X())
   {
-    if ((U >= mySequence->Value(i)->Value(j).X()) && (U <= mySequence->Value(i)->Value(j + 1).X()))
-    {
-      break;
-    }
+    ++j;
   }
 
-  //  U0 = mySequence->Value(i)->Value(j).Y();
-  //  V0 = mySequence->Value(i)->Value(j).Z();
+  const gp_Pnt aPrevious = mySequence->Value(i)->Value(j);
+  const gp_Pnt aNext     = mySequence->Value(i)->Value(std::min(j + 1, End));
 
-  //  Cubic Interpolation
-  if (mySequence->Value(i)->Length() < 4
-      || (std::abs(U - mySequence->Value(i)->Value(j).X()) <= Precision::PConfusion()))
+  if (std::abs(U - mySequence->Value(i)->Value(j).X()) <= Precision::PConfusion())
   {
     U0 = mySequence->Value(i)->Value(j).Y();
     V0 = mySequence->Value(i)->Value(j).Z();
@@ -1600,8 +1912,15 @@ gp_Pnt2d ProjLib_CompProjectedCurve::EvalD0(const double U) const
     U0 = mySequence->Value(i)->Value(j + 1).Y();
     V0 = mySequence->Value(i)->Value(j + 1).Z();
   }
+  else if (mySequence->Value(i)->Length() < 4)
+  {
+    const double aRatio = (U - aPrevious.X()) / (aNext.X() - aPrevious.X());
+    U0                  = aPrevious.Y() + aRatio * (aNext.Y() - aPrevious.Y());
+    V0                  = aPrevious.Z() + aRatio * (aNext.Z() - aPrevious.Z());
+  }
   else
   {
+    //  Cubic Interpolation
     if (j == 1)
     {
       j = 2;
@@ -1659,16 +1978,39 @@ gp_Pnt2d ProjLib_CompProjectedCurve::EvalD0(const double U) const
   // End of cubic interpolation
 
   ProjLib_PrjResolve aPrjPS(*myCurve, *mySurface, 1);
-  aPrjPS.Perform(U,
-                 U0,
-                 V0,
-                 gp_Pnt2d(myTolU, myTolV),
-                 gp_Pnt2d(mySurface->FirstUParameter(), mySurface->FirstVParameter()),
-                 gp_Pnt2d(mySurface->LastUParameter(), mySurface->LastVParameter()),
-                 FuncTol);
-  if (aPrjPS.IsDone())
+  const gp_Pnt2d     aTol(myTolU, myTolV);
+  const gp_Pnt2d     aLower(mySurface->FirstUParameter(), mySurface->FirstVParameter());
+  const gp_Pnt2d     anUpper(mySurface->LastUParameter(), mySurface->LastVParameter());
+  // A solution farther from either point than segment length is on another branch.
+  const gp_Pnt2d          aPreviousUV(aPrevious.Y(), aPrevious.Z());
+  const gp_Pnt2d          aNextUV(aNext.Y(), aNext.Z());
+  const double            aMaxShift    = aPreviousUV.Distance(aNextUV) + std::max(myTolU, myTolV);
+  const bool              isNextCloser = aNext.X() - U < U - aPrevious.X();
+  const gp_Pnt2d          aStarts[]    = {gp_Pnt2d(U0, V0),
+                              isNextCloser ? aNextUV : aPreviousUV,
+                              isNextCloser ? aPreviousUV : aNextUV};
+  std::optional<gp_Pnt2d> aSolution;
+  for (const gp_Pnt2d& aStart : aStarts)
   {
-    P = aPrjPS.Solution();
+    aPrjPS.Perform(U, aStart.X(), aStart.Y(), aTol, aLower, anUpper, FuncTol);
+    if (!aPrjPS.IsDone())
+    {
+      continue;
+    }
+    const bool isNear = aPrjPS.Solution().Distance(aPreviousUV) <= aMaxShift
+                        && aPrjPS.Solution().Distance(aNextUV) <= aMaxShift;
+    if (isNear || !aSolution.has_value())
+    {
+      aSolution = aPrjPS.Solution();
+    }
+    if (isNear)
+    {
+      break;
+    }
+  }
+  if (aSolution.has_value())
+  {
+    P = *aSolution;
   }
   else
   {

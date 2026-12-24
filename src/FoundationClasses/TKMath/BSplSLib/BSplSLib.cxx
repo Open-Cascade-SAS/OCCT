@@ -35,7 +35,7 @@
 #include <BSplSLib.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <NCollection_LocalArray.hxx>
 #include <PLib.hxx>
 #include <Standard_ConstructionError.hxx>
@@ -793,8 +793,7 @@ void BSplSLib::D1(const double                      U,
                   gp_Vec&                           Vu,
                   gp_Vec&                           Vv)
 {
-  bool rational;
-  //  int k,dim,dim2;
+  bool    rational;
   int     dim, dim2;
   double  u1, u2;
   int     d1, d2;
@@ -915,8 +914,7 @@ void BSplSLib::HomogeneousD1(const double                      U,
                              double&                           Du,
                              double&                           Dv)
 {
-  bool rational;
-  //  int k,dim;
+  bool   rational;
   int    dim;
   double u1, u2;
   int    d1, d2;
@@ -1008,8 +1006,7 @@ void BSplSLib::D2(const double                      U,
                   gp_Vec&                           Vvv,
                   gp_Vec&                           Vuv)
 {
-  bool rational;
-  //  int k,dim,dim2;
+  bool          rational;
   int           dim, dim2;
   double        u1, u2;
   int           d1, d2;
@@ -1200,8 +1197,7 @@ void BSplSLib::D3(const double                      U,
                   gp_Vec&                           Vuuv,
                   gp_Vec&                           Vuvv)
 {
-  bool rational;
-  //  int k,dim,dim2;
+  bool          rational;
   int           dim, dim2;
   double        u1, u2;
   int           d1, d2;
@@ -1571,7 +1567,6 @@ void BSplSLib::Iso(const double                      Param,
 
   // copy the local poles
 
-  //  int f1,l1,f2,l2,i,j,k;
   int f1, l1, f2, l2, i, j;
 
   if (IsU)
@@ -2464,588 +2459,6 @@ void BSplSLib::BuildCache(const double                      theU,
 }
 
 //=======================================================================
-// function : CacheD0
-// purpose  : Evaluates the polynomial cache of the Bspline Curve
-//
-//=======================================================================
-
-void BSplSLib::CacheD0(const double                      UParameter,
-                       const double                      VParameter,
-                       const int                         UDegree,
-                       const int                         VDegree,
-                       const double                      UCacheParameter,
-                       const double                      VCacheParameter,
-                       const double                      USpanLenght,
-                       const double                      VSpanLenght,
-                       const NCollection_Array2<gp_Pnt>& PolesArray,
-                       const NCollection_Array2<double>* WeightsArray,
-                       gp_Pnt&                           aPoint)
-{
-  //
-  // the CacheParameter is where the cache polynomial was evaluated in homogeneous
-  // form
-  // the SpanLenght     is the normalizing factor so that the polynomial is between
-  // 0 and 1
-  int
-    //    ii,
-    dimension,
-    min_degree, max_degree;
-
-  double new_parameter[2], inverse;
-
-  double* PArray  = (double*)&(PolesArray(PolesArray.LowerCol(), PolesArray.LowerRow()));
-  double* myPoint = (double*)&aPoint;
-  if (UDegree <= VDegree)
-  {
-    min_degree       = UDegree;
-    max_degree       = VDegree;
-    new_parameter[1] = (UParameter - UCacheParameter) / USpanLenght;
-    new_parameter[0] = (VParameter - VCacheParameter) / VSpanLenght;
-    dimension        = 3 * (UDegree + 1);
-  }
-  else
-  {
-    min_degree       = VDegree;
-    max_degree       = UDegree;
-    new_parameter[0] = (UParameter - UCacheParameter) / USpanLenght;
-    new_parameter[1] = (VParameter - VCacheParameter) / VSpanLenght;
-    dimension        = 3 * (VDegree + 1);
-  }
-  NCollection_LocalArray<double> locpoles(dimension);
-
-  PLib::NoDerivativeEvalPolynomial(new_parameter[0],
-                                   max_degree,
-                                   dimension,
-                                   max_degree * dimension,
-                                   PArray[0],
-                                   locpoles[0]);
-
-  PLib::NoDerivativeEvalPolynomial(new_parameter[1],
-                                   min_degree,
-                                   3,
-                                   (min_degree << 1) + min_degree,
-                                   locpoles[0],
-                                   myPoint[0]);
-  if (WeightsArray != nullptr)
-  {
-    dimension                                    = min_degree + 1;
-    const NCollection_Array2<double>& refWeights = *WeightsArray;
-    double* WArray = (double*)&refWeights(refWeights.LowerCol(), refWeights.LowerRow());
-    PLib::NoDerivativeEvalPolynomial(new_parameter[0],
-                                     max_degree,
-                                     dimension,
-                                     max_degree * dimension,
-                                     WArray[0],
-                                     locpoles[0]);
-
-    PLib::NoDerivativeEvalPolynomial(new_parameter[1],
-                                     min_degree,
-                                     1,
-                                     min_degree,
-                                     locpoles[0],
-                                     inverse);
-    inverse = 1.0e0 / inverse;
-
-    myPoint[0] *= inverse;
-    myPoint[1] *= inverse;
-    myPoint[2] *= inverse;
-  }
-}
-
-//=======================================================================
-// function : CacheD1
-// purpose  : Evaluates the polynomial cache of the Bspline Curve
-//
-//=======================================================================
-
-void BSplSLib::CacheD1(const double                      UParameter,
-                       const double                      VParameter,
-                       const int                         UDegree,
-                       const int                         VDegree,
-                       const double                      UCacheParameter,
-                       const double                      VCacheParameter,
-                       const double                      USpanLenght,
-                       const double                      VSpanLenght,
-                       const NCollection_Array2<gp_Pnt>& PolesArray,
-                       const NCollection_Array2<double>* WeightsArray,
-                       gp_Pnt&                           aPoint,
-                       gp_Vec&                           aVecU,
-                       gp_Vec&                           aVecV)
-{
-  //
-  // the CacheParameter is where the cache polynomial was evaluated in homogeneous
-  // form
-  // the SpanLenght     is the normalizing factor so that the polynomial is between
-  // 0 and 1
-  int
-    //    ii,
-    //  jj,
-    //  kk,
-    dimension,
-    min_degree, max_degree;
-
-  double inverse_min, inverse_max, new_parameter[2];
-
-  double* PArray = (double*)&(PolesArray(PolesArray.LowerCol(), PolesArray.LowerRow()));
-  double  local_poles_array[2][2][3], local_poles_and_weights_array[2][2][4],
-    local_weights_array[2][2];
-  double *my_vec_min, *my_vec_max, *my_point;
-  my_point = (double*)&aPoint;
-  //
-  // initialize in case of rational evaluation
-  // because RationalDerivative will use all
-  // the coefficients
-  //
-  //
-  if (WeightsArray != nullptr)
-  {
-
-    local_poles_array[0][0][0]             = 0.0e0;
-    local_poles_array[0][0][1]             = 0.0e0;
-    local_poles_array[0][0][2]             = 0.0e0;
-    local_weights_array[0][0]              = 0.0e0;
-    local_poles_and_weights_array[0][0][0] = 0.0e0;
-    local_poles_and_weights_array[0][0][1] = 0.0e0;
-    local_poles_and_weights_array[0][0][2] = 0.0e0;
-    local_poles_and_weights_array[0][0][3] = 0.0e0;
-
-    local_poles_array[0][1][0]             = 0.0e0;
-    local_poles_array[0][1][1]             = 0.0e0;
-    local_poles_array[0][1][2]             = 0.0e0;
-    local_weights_array[0][1]              = 0.0e0;
-    local_poles_and_weights_array[0][1][0] = 0.0e0;
-    local_poles_and_weights_array[0][1][1] = 0.0e0;
-    local_poles_and_weights_array[0][1][2] = 0.0e0;
-    local_poles_and_weights_array[0][1][3] = 0.0e0;
-
-    local_poles_array[1][0][0]             = 0.0e0;
-    local_poles_array[1][0][1]             = 0.0e0;
-    local_poles_array[1][0][2]             = 0.0e0;
-    local_weights_array[1][0]              = 0.0e0;
-    local_poles_and_weights_array[1][0][0] = 0.0e0;
-    local_poles_and_weights_array[1][0][1] = 0.0e0;
-    local_poles_and_weights_array[1][0][2] = 0.0e0;
-    local_poles_and_weights_array[1][0][3] = 0.0e0;
-
-    local_poles_array[1][1][0]             = 0.0e0;
-    local_poles_array[1][1][1]             = 0.0e0;
-    local_poles_array[1][1][2]             = 0.0e0;
-    local_weights_array[1][1]              = 0.0e0;
-    local_poles_and_weights_array[1][1][0] = 0.0e0;
-    local_poles_and_weights_array[1][1][1] = 0.0e0;
-    local_poles_and_weights_array[1][1][2] = 0.0e0;
-    local_poles_and_weights_array[1][1][3] = 0.0e0;
-  }
-
-  if (UDegree <= VDegree)
-  {
-    min_degree       = UDegree;
-    max_degree       = VDegree;
-    inverse_min      = 1.0e0 / USpanLenght;
-    inverse_max      = 1.0e0 / VSpanLenght;
-    new_parameter[0] = (VParameter - VCacheParameter) * inverse_max;
-    new_parameter[1] = (UParameter - UCacheParameter) * inverse_min;
-
-    dimension  = 3 * (UDegree + 1);
-    my_vec_min = (double*)&aVecU;
-    my_vec_max = (double*)&aVecV;
-  }
-  else
-  {
-    min_degree       = VDegree;
-    max_degree       = UDegree;
-    inverse_min      = 1.0e0 / VSpanLenght;
-    inverse_max      = 1.0e0 / USpanLenght;
-    new_parameter[0] = (UParameter - UCacheParameter) * inverse_max;
-    new_parameter[1] = (VParameter - VCacheParameter) * inverse_min;
-    dimension        = 3 * (VDegree + 1);
-    my_vec_min       = (double*)&aVecV;
-    my_vec_max       = (double*)&aVecU;
-  }
-
-  NCollection_LocalArray<double> locpoles(2 * dimension);
-
-  PLib::EvalPolynomial(new_parameter[0], 1, max_degree, dimension, PArray[0], locpoles[0]);
-
-  PLib::EvalPolynomial(new_parameter[1], 1, min_degree, 3, locpoles[0], local_poles_array[0][0][0]);
-  PLib::NoDerivativeEvalPolynomial(new_parameter[1],
-                                   min_degree,
-                                   3,
-                                   (min_degree << 1) + min_degree,
-                                   locpoles[dimension],
-                                   local_poles_array[1][0][0]);
-
-  if (WeightsArray != nullptr)
-  {
-    dimension                                    = min_degree + 1;
-    const NCollection_Array2<double>& refWeights = *WeightsArray;
-    double* WArray = (double*)&refWeights(refWeights.LowerCol(), refWeights.LowerRow());
-    PLib::EvalPolynomial(new_parameter[0], 1, max_degree, dimension, WArray[0], locpoles[0]);
-
-    PLib::EvalPolynomial(new_parameter[1],
-                         1,
-                         min_degree,
-                         1,
-                         locpoles[0],
-                         local_weights_array[0][0]);
-    PLib::NoDerivativeEvalPolynomial(new_parameter[1],
-                                     min_degree,
-                                     1,
-                                     min_degree,
-                                     locpoles[dimension],
-                                     local_weights_array[1][0]);
-
-    local_poles_and_weights_array[0][0][0] = local_poles_array[0][0][0];
-    local_poles_and_weights_array[0][0][1] = local_poles_array[0][0][1];
-    local_poles_and_weights_array[0][0][2] = local_poles_array[0][0][2];
-    local_poles_and_weights_array[0][0][3] = local_weights_array[0][0];
-
-    local_poles_and_weights_array[0][1][0] = local_poles_array[0][1][0];
-    local_poles_and_weights_array[0][1][1] = local_poles_array[0][1][1];
-    local_poles_and_weights_array[0][1][2] = local_poles_array[0][1][2];
-    local_poles_and_weights_array[0][1][3] = local_weights_array[0][1];
-
-    local_poles_and_weights_array[1][0][0] = local_poles_array[1][0][0];
-    local_poles_and_weights_array[1][0][1] = local_poles_array[1][0][1];
-    local_poles_and_weights_array[1][0][2] = local_poles_array[1][0][2];
-    local_poles_and_weights_array[1][0][3] = local_weights_array[1][0];
-
-    local_poles_and_weights_array[1][1][0] = local_poles_array[1][1][0];
-    local_poles_and_weights_array[1][1][1] = local_poles_array[1][1][1];
-    local_poles_and_weights_array[1][1][2] = local_poles_array[1][1][2];
-    local_poles_and_weights_array[1][1][3] = local_weights_array[1][1];
-
-    BSplSLib::RationalDerivative(1,
-                                 1,
-                                 1,
-                                 1,
-                                 local_poles_and_weights_array[0][0][0],
-                                 local_poles_array[0][0][0]);
-  }
-
-  my_point[0]   = local_poles_array[0][0][0];
-  my_vec_min[0] = inverse_min * local_poles_array[0][1][0];
-  my_vec_max[0] = inverse_max * local_poles_array[1][0][0];
-
-  my_point[1]   = local_poles_array[0][0][1];
-  my_vec_min[1] = inverse_min * local_poles_array[0][1][1];
-  my_vec_max[1] = inverse_max * local_poles_array[1][0][1];
-
-  my_point[2]   = local_poles_array[0][0][2];
-  my_vec_min[2] = inverse_min * local_poles_array[0][1][2];
-  my_vec_max[2] = inverse_max * local_poles_array[1][0][2];
-}
-
-//=======================================================================
-// function : CacheD2
-// purpose  : Evaluates the polynomial cache of the Bspline Curve
-//
-//=======================================================================
-
-void BSplSLib::CacheD2(const double                      UParameter,
-                       const double                      VParameter,
-                       const int                         UDegree,
-                       const int                         VDegree,
-                       const double                      UCacheParameter,
-                       const double                      VCacheParameter,
-                       const double                      USpanLenght,
-                       const double                      VSpanLenght,
-                       const NCollection_Array2<gp_Pnt>& PolesArray,
-                       const NCollection_Array2<double>* WeightsArray,
-                       gp_Pnt&                           aPoint,
-                       gp_Vec&                           aVecU,
-                       gp_Vec&                           aVecV,
-                       gp_Vec&                           aVecUU,
-                       gp_Vec&                           aVecUV,
-                       gp_Vec&                           aVecVV)
-{
-  //
-  // the CacheParameter is where the cache polynomial was evaluated in homogeneous
-  // form
-  // the SpanLenght     is the normalizing factor so that the polynomial is between
-  // 0 and 1
-  int ii,
-    //  jj,
-    kk, index, dimension, min_degree, max_degree;
-
-  double inverse_min, inverse_max, new_parameter[2];
-
-  double* PArray = (double*)&(PolesArray(PolesArray.LowerCol(), PolesArray.LowerRow()));
-  double  local_poles_array[3][3][3], local_poles_and_weights_array[3][3][4],
-    local_weights_array[3][3];
-  double *my_vec_min, *my_vec_max, *my_vec_min_min, *my_vec_max_max, *my_vec_min_max, *my_point;
-  my_point = (double*)&aPoint;
-
-  //
-  // initialize in case the min and max degree are less than 2
-  //
-  local_poles_array[0][0][0] = 0.0e0;
-  local_poles_array[0][0][1] = 0.0e0;
-  local_poles_array[0][0][2] = 0.0e0;
-  local_poles_array[0][1][0] = 0.0e0;
-  local_poles_array[0][1][1] = 0.0e0;
-  local_poles_array[0][1][2] = 0.0e0;
-  local_poles_array[0][2][0] = 0.0e0;
-  local_poles_array[0][2][1] = 0.0e0;
-  local_poles_array[0][2][2] = 0.0e0;
-
-  local_poles_array[1][0][0] = 0.0e0;
-  local_poles_array[1][0][1] = 0.0e0;
-  local_poles_array[1][0][2] = 0.0e0;
-  local_poles_array[1][1][0] = 0.0e0;
-  local_poles_array[1][1][1] = 0.0e0;
-  local_poles_array[1][1][2] = 0.0e0;
-  local_poles_array[1][2][0] = 0.0e0;
-  local_poles_array[1][2][1] = 0.0e0;
-  local_poles_array[1][2][2] = 0.0e0;
-
-  local_poles_array[2][0][0] = 0.0e0;
-  local_poles_array[2][0][1] = 0.0e0;
-  local_poles_array[2][0][2] = 0.0e0;
-  local_poles_array[2][1][0] = 0.0e0;
-  local_poles_array[2][1][1] = 0.0e0;
-  local_poles_array[2][1][2] = 0.0e0;
-  local_poles_array[2][2][0] = 0.0e0;
-  local_poles_array[2][2][1] = 0.0e0;
-  local_poles_array[2][2][2] = 0.0e0;
-  //
-  // initialize in case of rational evaluation
-  // because RationalDerivative will use all
-  // the coefficients
-  //
-  //
-  if (WeightsArray != nullptr)
-  {
-
-    local_poles_and_weights_array[0][0][0] = 0.0e0;
-    local_poles_and_weights_array[0][0][1] = 0.0e0;
-    local_poles_and_weights_array[0][0][2] = 0.0e0;
-    local_poles_and_weights_array[0][1][0] = 0.0e0;
-    local_poles_and_weights_array[0][1][1] = 0.0e0;
-    local_poles_and_weights_array[0][1][2] = 0.0e0;
-    local_poles_and_weights_array[0][2][0] = 0.0e0;
-    local_poles_and_weights_array[0][2][1] = 0.0e0;
-    local_poles_and_weights_array[0][2][2] = 0.0e0;
-
-    local_poles_and_weights_array[1][0][0] = 0.0e0;
-    local_poles_and_weights_array[1][0][1] = 0.0e0;
-    local_poles_and_weights_array[1][0][2] = 0.0e0;
-    local_poles_and_weights_array[1][1][0] = 0.0e0;
-    local_poles_and_weights_array[1][1][1] = 0.0e0;
-    local_poles_and_weights_array[1][1][2] = 0.0e0;
-    local_poles_and_weights_array[1][2][0] = 0.0e0;
-    local_poles_and_weights_array[1][2][1] = 0.0e0;
-    local_poles_and_weights_array[1][2][2] = 0.0e0;
-
-    local_poles_and_weights_array[2][0][0] = 0.0e0;
-    local_poles_and_weights_array[2][0][1] = 0.0e0;
-    local_poles_and_weights_array[2][0][2] = 0.0e0;
-    local_poles_and_weights_array[2][1][0] = 0.0e0;
-    local_poles_and_weights_array[2][1][1] = 0.0e0;
-    local_poles_and_weights_array[2][1][2] = 0.0e0;
-    local_poles_and_weights_array[2][2][0] = 0.0e0;
-    local_poles_and_weights_array[2][2][1] = 0.0e0;
-    local_poles_and_weights_array[2][2][2] = 0.0e0;
-
-    local_poles_and_weights_array[0][0][3] = local_weights_array[0][0] = 0.0e0;
-    local_poles_and_weights_array[0][1][3] = local_weights_array[0][1] = 0.0e0;
-    local_poles_and_weights_array[0][2][3] = local_weights_array[0][2] = 0.0e0;
-    local_poles_and_weights_array[1][0][3] = local_weights_array[1][0] = 0.0e0;
-    local_poles_and_weights_array[1][1][3] = local_weights_array[1][1] = 0.0e0;
-    local_poles_and_weights_array[1][2][3] = local_weights_array[1][2] = 0.0e0;
-    local_poles_and_weights_array[2][0][3] = local_weights_array[2][0] = 0.0e0;
-    local_poles_and_weights_array[2][1][3] = local_weights_array[2][1] = 0.0e0;
-    local_poles_and_weights_array[2][2][3] = local_weights_array[2][2] = 0.0e0;
-  }
-
-  if (UDegree <= VDegree)
-  {
-    min_degree       = UDegree;
-    max_degree       = VDegree;
-    inverse_min      = 1.0e0 / USpanLenght;
-    inverse_max      = 1.0e0 / VSpanLenght;
-    new_parameter[0] = (VParameter - VCacheParameter) * inverse_max;
-    new_parameter[1] = (UParameter - UCacheParameter) * inverse_min;
-
-    dimension      = 3 * (UDegree + 1);
-    my_vec_min     = (double*)&aVecU;
-    my_vec_max     = (double*)&aVecV;
-    my_vec_min_min = (double*)&aVecUU;
-    my_vec_min_max = (double*)&aVecUV;
-    my_vec_max_max = (double*)&aVecVV;
-  }
-  else
-  {
-    min_degree       = VDegree;
-    max_degree       = UDegree;
-    inverse_min      = 1.0e0 / VSpanLenght;
-    inverse_max      = 1.0e0 / USpanLenght;
-    new_parameter[0] = (UParameter - UCacheParameter) * inverse_max;
-    new_parameter[1] = (VParameter - VCacheParameter) * inverse_min;
-    dimension        = 3 * (VDegree + 1);
-    my_vec_min       = (double*)&aVecV;
-    my_vec_max       = (double*)&aVecU;
-    my_vec_min_min   = (double*)&aVecVV;
-    my_vec_min_max   = (double*)&aVecUV;
-    my_vec_max_max   = (double*)&aVecUU;
-  }
-
-  NCollection_LocalArray<double> locpoles(3 * dimension);
-
-  //
-  // initialize in case min or max degree are less than 2
-  //
-  int MinIndMax = 2;
-  if (max_degree < 2)
-  {
-    MinIndMax = max_degree;
-  }
-  int MinIndMin = 2;
-  if (min_degree < 2)
-  {
-    MinIndMin = min_degree;
-  }
-
-  index = MinIndMax * dimension;
-
-  for (ii = MinIndMax; ii < 3; ii++)
-  {
-
-    for (kk = 0; kk < dimension; kk++)
-    {
-      locpoles[index] = 0.0e0;
-      index += 1;
-    }
-  }
-
-  PLib::EvalPolynomial(new_parameter[0], MinIndMax, max_degree, dimension, PArray[0], locpoles[0]);
-
-  PLib::EvalPolynomial(new_parameter[1],
-                       MinIndMin,
-                       min_degree,
-                       3,
-                       locpoles[0],
-                       local_poles_array[0][0][0]);
-  PLib::EvalPolynomial(new_parameter[1],
-                       1,
-                       min_degree,
-                       3,
-                       locpoles[dimension],
-                       local_poles_array[1][0][0]);
-
-  PLib::NoDerivativeEvalPolynomial(new_parameter[1],
-                                   min_degree,
-                                   3,
-                                   (min_degree << 1) + min_degree,
-                                   locpoles[dimension + dimension],
-                                   local_poles_array[2][0][0]);
-
-  if (WeightsArray != nullptr)
-  {
-    dimension                                    = min_degree + 1;
-    const NCollection_Array2<double>& refWeights = *WeightsArray;
-    double* WArray = (double*)&refWeights(refWeights.LowerCol(), refWeights.LowerRow());
-    PLib::EvalPolynomial(new_parameter[0],
-                         MinIndMax,
-                         max_degree,
-                         dimension,
-                         WArray[0],
-                         locpoles[0]);
-
-    PLib::EvalPolynomial(new_parameter[1],
-                         MinIndMin,
-                         min_degree,
-                         1,
-                         locpoles[0],
-                         local_weights_array[0][0]);
-    PLib::EvalPolynomial(new_parameter[1],
-                         1,
-                         min_degree,
-                         1,
-                         locpoles[dimension],
-                         local_weights_array[1][0]);
-    PLib::NoDerivativeEvalPolynomial(new_parameter[1],
-                                     min_degree,
-                                     1,
-                                     min_degree,
-                                     locpoles[dimension + dimension],
-                                     local_weights_array[2][0]);
-
-    local_poles_and_weights_array[0][0][0] = local_poles_array[0][0][0];
-    local_poles_and_weights_array[0][0][1] = local_poles_array[0][0][1];
-    local_poles_and_weights_array[0][0][2] = local_poles_array[0][0][2];
-    local_poles_and_weights_array[0][1][0] = local_poles_array[0][1][0];
-    local_poles_and_weights_array[0][1][1] = local_poles_array[0][1][1];
-    local_poles_and_weights_array[0][1][2] = local_poles_array[0][1][2];
-    local_poles_and_weights_array[0][2][0] = local_poles_array[0][2][0];
-    local_poles_and_weights_array[0][2][1] = local_poles_array[0][2][1];
-    local_poles_and_weights_array[0][2][2] = local_poles_array[0][2][2];
-
-    local_poles_and_weights_array[1][0][0] = local_poles_array[1][0][0];
-    local_poles_and_weights_array[1][0][1] = local_poles_array[1][0][1];
-    local_poles_and_weights_array[1][0][2] = local_poles_array[1][0][2];
-    local_poles_and_weights_array[1][1][0] = local_poles_array[1][1][0];
-    local_poles_and_weights_array[1][1][1] = local_poles_array[1][1][1];
-    local_poles_and_weights_array[1][1][2] = local_poles_array[1][1][2];
-    local_poles_and_weights_array[1][2][0] = local_poles_array[1][2][0];
-    local_poles_and_weights_array[1][2][1] = local_poles_array[1][2][1];
-    local_poles_and_weights_array[1][2][2] = local_poles_array[1][2][2];
-
-    local_poles_and_weights_array[2][0][0] = local_poles_array[2][0][0];
-    local_poles_and_weights_array[2][0][1] = local_poles_array[2][0][1];
-    local_poles_and_weights_array[2][0][2] = local_poles_array[2][0][2];
-    local_poles_and_weights_array[2][1][0] = local_poles_array[2][1][0];
-    local_poles_and_weights_array[2][1][1] = local_poles_array[2][1][1];
-    local_poles_and_weights_array[2][1][2] = local_poles_array[2][1][2];
-    local_poles_and_weights_array[2][2][0] = local_poles_array[2][2][0];
-    local_poles_and_weights_array[2][2][1] = local_poles_array[2][2][1];
-    local_poles_and_weights_array[2][2][2] = local_poles_array[2][2][2];
-
-    local_poles_and_weights_array[0][0][3] = local_weights_array[0][0];
-    local_poles_and_weights_array[0][1][3] = local_weights_array[0][1];
-    local_poles_and_weights_array[0][2][3] = local_weights_array[0][2];
-    local_poles_and_weights_array[1][0][3] = local_weights_array[1][0];
-    local_poles_and_weights_array[1][1][3] = local_weights_array[1][1];
-    local_poles_and_weights_array[1][2][3] = local_weights_array[1][2];
-    local_poles_and_weights_array[2][0][3] = local_weights_array[2][0];
-    local_poles_and_weights_array[2][1][3] = local_weights_array[2][1];
-    local_poles_and_weights_array[2][2][3] = local_weights_array[2][2];
-
-    BSplSLib::RationalDerivative(2,
-                                 2,
-                                 2,
-                                 2,
-                                 local_poles_and_weights_array[0][0][0],
-                                 local_poles_array[0][0][0]);
-  }
-
-  double minmin = inverse_min * inverse_min;
-  double minmax = inverse_min * inverse_max;
-  double maxmax = inverse_max * inverse_max;
-
-  my_point[0]       = local_poles_array[0][0][0];
-  my_vec_min[0]     = inverse_min * local_poles_array[0][1][0];
-  my_vec_max[0]     = inverse_max * local_poles_array[1][0][0];
-  my_vec_min_min[0] = minmin * local_poles_array[0][2][0];
-  my_vec_min_max[0] = minmax * local_poles_array[1][1][0];
-  my_vec_max_max[0] = maxmax * local_poles_array[2][0][0];
-
-  my_point[1]       = local_poles_array[0][0][1];
-  my_vec_min[1]     = inverse_min * local_poles_array[0][1][1];
-  my_vec_max[1]     = inverse_max * local_poles_array[1][0][1];
-  my_vec_min_min[1] = minmin * local_poles_array[0][2][1];
-  my_vec_min_max[1] = minmax * local_poles_array[1][1][1];
-  my_vec_max_max[1] = maxmax * local_poles_array[2][0][1];
-
-  my_point[2]       = local_poles_array[0][0][2];
-  my_vec_min[2]     = inverse_min * local_poles_array[0][1][2];
-  my_vec_max[2]     = inverse_max * local_poles_array[1][0][2];
-  my_vec_min_min[2] = minmin * local_poles_array[0][2][2];
-  my_vec_min_max[2] = minmax * local_poles_array[1][1][2];
-  my_vec_max_max[2] = maxmax * local_poles_array[2][0][2];
-}
-
-//=======================================================================
 // function : MovePoint
 // purpose  : Find the new poles which allows  an old point (with a
 //           given  u and v as parameters) to reach a new position
@@ -3072,23 +2485,23 @@ void BSplSLib::MovePoint(const double                      U,
                          NCollection_Array2<gp_Pnt>&       NewPoles)
 {
   // calculate the UBSplineBasis in the parameter U
-  int         UFirstNonZeroBsplineIndex;
-  math_Matrix UBSplineBasis(1, 1, 1, UDegree + 1);
-  int         ErrorCod1 = BSplCLib::EvalBsplineBasis(0,
+  int              UFirstNonZeroBsplineIndex;
+  MathUtils_Matrix UBSplineBasis(1, 1, 1, UDegree + 1);
+  int              ErrorCod1 = BSplCLib::EvalBsplineBasis(0,
                                              UDegree + 1,
                                              UFlatKnots,
                                              U,
                                              UFirstNonZeroBsplineIndex,
-                                             UBSplineBasis);
+                                             UBSplineBasis.ChangeArray2());
   // calculate the VBSplineBasis in the parameter V
-  int         VFirstNonZeroBsplineIndex;
-  math_Matrix VBSplineBasis(1, 1, 1, VDegree + 1);
-  int         ErrorCod2 = BSplCLib::EvalBsplineBasis(0,
+  int              VFirstNonZeroBsplineIndex;
+  MathUtils_Matrix VBSplineBasis(1, 1, 1, VDegree + 1);
+  int              ErrorCod2 = BSplCLib::EvalBsplineBasis(0,
                                              VDegree + 1,
                                              VFlatKnots,
                                              V,
                                              VFirstNonZeroBsplineIndex,
-                                             VBSplineBasis);
+                                             VBSplineBasis.ChangeArray2());
   if (ErrorCod1 || ErrorCod2)
   {
     UFirstIndex = 0;

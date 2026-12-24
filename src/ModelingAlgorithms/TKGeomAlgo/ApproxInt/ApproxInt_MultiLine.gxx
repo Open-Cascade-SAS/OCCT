@@ -21,7 +21,7 @@
 #include <gp_Vec.hxx>
 #include <IntSurf_LineOn2S.hxx>
 #include <Precision.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <gp_XYZ.hxx>
 #include <cmath>
@@ -49,10 +49,6 @@ bool hasSharpTurn(const gp_Pnt& theFirst, const gp_Pnt& theMiddle, const gp_Pnt&
   return aChange.SquareModulus() > aMaxSquaredDirectionChange;
 }
 } // namespace
-
-#ifdef DRAW
-  #include <DrawTrSurf.hxx>
-#endif
 
 //=================================================================================================
 
@@ -112,12 +108,6 @@ ApproxInt_MultiLine::ApproxInt_MultiLine(const Handle_TheLine& line,
       V2o(v2o)
 
 {
-#ifdef OCCT_DEBUG
-  // if(indicemin == indicemax)
-  //{
-  //   cout<<"ApproxInt_MultiLine: indicemin = indicemax = " << indicemin << endl;
-  // }
-#endif
 }
 
 //=================================================================================================
@@ -154,12 +144,6 @@ ApproxInt_MultiLine::ApproxInt_MultiLine(const Handle_TheLine& line,
       U2o(u2o),
       V2o(v2o)
 {
-#ifdef OCCT_DEBUG
-  // if(indicemin == indicemax)
-  //{
-  //   cout<<"ApproxInt_MultiLine: indicemin = indicemax = " << indicemin << endl;
-  // }
-#endif
 }
 
 //=================================================================================================
@@ -530,7 +514,7 @@ bool ApproxInt_MultiLine::MakeMLOneMorePoint(const int            theLow,
   }
 
   constexpr double SqTol3d = Precision::SquareConfusion();
-  math_Vector      tolerance(1, 2);
+  MathUtils_Vector tolerance(1, 2);
   tolerance(1) = tolerance(2) = 1.e-8;
 
   occ::handle<IntSurf_LineOn2S> ResultPntOn2SLine = new IntSurf_LineOn2S();
@@ -538,7 +522,7 @@ bool ApproxInt_MultiLine::MakeMLOneMorePoint(const int            theLow,
     ResultPntOn2SLine->Add(myLine->Point(Indice));
 
   // Insert new point between (theIndbad-1) and theIndbad
-  // Using <thePtrSVSurf> for Rsnld: it may be ImpPrm or PrmPrm
+  // Using <thePtrSVSurf> for the system solver: it may be ImpPrm or PrmPrm
   gp_Pnt PrevPnt = myLine->Point(theIndbad - 1).Value();
   gp_Pnt CurPnt  = myLine->Point(theIndbad).Value();
   double uprev1, vprev1, uprev2, vprev2, ucur1, vcur1, ucur2, vcur2;
@@ -602,21 +586,6 @@ bool ApproxInt_MultiLine::MakeMLOneMorePoint(const int            theLow,
     return false;
   }
 
-#ifdef DRAW
-  char* name    = new char[100];
-  int   indc    = 1;
-  bool  onfirst = true;
-  for (int i = 1; i <= ResultPntOn2SLine->NbPoints(); i++)
-  {
-    const IntSurf_PntOn2S& thePoint = ResultPntOn2SLine->Value(i);
-    gp_Pnt                 curPnt   = thePoint.Value();
-    Sprintf(name, "p%d_%d", indc, i);
-    DrawTrSurf::Set(name, curPnt);
-    gp_Pnt2d curPnt2d = thePoint.ValueOnSurface(onfirst);
-    Sprintf(name, "pp%d_%d", indc, i);
-    DrawTrSurf::Set(name, curPnt2d);
-  }
-#endif
   occ::handle<TheLine> temp = new TheLine(ResultPntOn2SLine, false);
   ((TheSvSurfaces*)PtrOnmySvSurfaces)->SetUseSolver(aSaveUseSolver);
   theNewMultiLine = ApproxInt_MultiLine(temp,

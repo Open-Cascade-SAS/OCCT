@@ -35,13 +35,9 @@ class TopOpeBRepTool_CurveTool
 public:
   DEFINE_STANDARD_ALLOC
 
-  Standard_EXPORT TopOpeBRepTool_CurveTool();
-
   Standard_EXPORT TopOpeBRepTool_CurveTool(const TopOpeBRepTool_OutCurveType OCT);
 
   Standard_EXPORT TopOpeBRepTool_CurveTool(const TopOpeBRepTool_GeomTool& GT);
-
-  Standard_EXPORT TopOpeBRepTool_GeomTool& ChangeGeomTool();
 
   Standard_EXPORT const TopOpeBRepTool_GeomTool& GetGeomTool() const;
 
@@ -61,15 +57,6 @@ public:
                                   occ::handle<Geom2d_Curve>&       PC2N,
                                   double&                          Tol3d,
                                   double&                          Tol2d) const;
-
-  Standard_EXPORT static occ::handle<Geom_Curve> MakeBSpline1fromPnt(
-    const NCollection_Array1<gp_Pnt>& P);
-
-  Standard_EXPORT static occ::handle<Geom2d_Curve> MakeBSpline1fromPnt2d(
-    const NCollection_Array1<gp_Pnt2d>& P);
-
-  Standard_EXPORT static bool IsProjectable(const TopoDS_Shape&            S,
-                                            const occ::handle<Geom_Curve>& C);
 
   Standard_EXPORT static occ::handle<Geom2d_Curve> MakePCurveOnFace(
     const TopoDS_Shape&            S,

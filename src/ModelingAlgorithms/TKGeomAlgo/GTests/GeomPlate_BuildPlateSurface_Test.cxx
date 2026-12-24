@@ -17,12 +17,22 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <Geom_BezierCurve.hxx>
+#include <Geom_BezierSurface.hxx>
+#include <Geom_Circle.hxx>
+#include <Geom_CylindricalSurface.hxx>
 #include <Geom_Plane.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
+#include <Geom2d_Curve.hxx>
 #include <Message_ProgressIndicator.hxx>
 #include <Message_ProgressScope.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_HArray1.hxx>
 #include <NCollection_Sequence.hxx>
 #include <TCollection_AsciiString.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 
 #include <gtest/gtest.h>
@@ -102,7 +112,7 @@ void expectPlateProgress(const ProgressObserver& theObserver)
   EXPECT_TRUE(hasProgressText(theObserver, "100%"));
   EXPECT_TRUE(hasProgressText(theObserver, "Calculating the surface filled"));
   EXPECT_TRUE(hasProgressText(theObserver, "Plate_Plate::SolveTI1()"));
-  EXPECT_TRUE(hasProgressText(theObserver, "math_Gauss LU_Decompose"));
+  EXPECT_TRUE(hasProgressText(theObserver, "MathLin LU"));
 }
 } // namespace
 
@@ -284,4 +294,62 @@ TEST(GeomPlate_BuildPlateSurface, CurveDiagnosticsResetForPointOnlyReuse)
   EXPECT_DOUBLE_EQ(aBuilder.G0Error(), 0.0);
   EXPECT_DOUBLE_EQ(aBuilder.G1Error(), 0.0);
   EXPECT_DOUBLE_EQ(aBuilder.G2Error(), 0.0);
+}
+
+// Curve leaves initial surface, so only a part of it has a projection.
+TEST(GeomPlate_BuildPlateSurface, Perform_CurveOutsideGivenSurface_KeepsSurface)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  aPoles(1, 1)                                   = gp_Pnt(0., 0., 0.);
+  aPoles(2, 1)                                   = gp_Pnt(2., 0., 0.);
+  aPoles(1, 2)                                   = gp_Pnt(0., 2., 0.);
+  aPoles(2, 2)                                   = gp_Pnt(2., 2., 0.);
+  const occ::handle<Geom_BezierSurface> aSurface = new Geom_BezierSurface(aPoles);
+
+  GeomPlate_BuildPlateSurface aBuilder(3, 15, 2);
+  aBuilder.LoadInitSurface(aSurface);
+  const TopoDS_Edge anEdges[] = {
+    createBezierEdge(gp_Pnt(0., 0., 0.), gp_Pnt(1., -0.2, 0.5), gp_Pnt(2., 0., 0.)),
+    createBezierEdge(gp_Pnt(2., 0., 0.), gp_Pnt(1.9, 1., 0.5), gp_Pnt(2., 2., 0.)),
+    createBezierEdge(gp_Pnt(2., 2., 0.), gp_Pnt(1., 1.9, 0.5), gp_Pnt(0., 2., 0.)),
+    createBezierEdge(gp_Pnt(0., 2., 0.), gp_Pnt(0.1, 1., 0.5), gp_Pnt(0., 0., 0.))};
+  for (const TopoDS_Edge& anEdge : anEdges)
+  {
+    addCurveConstraint(aBuilder, anEdge);
+  }
+  aBuilder.Perform();
+
+  ASSERT_TRUE(aBuilder.IsDone());
+  ASSERT_FALSE(aBuilder.Surface().IsNull());
+  EXPECT_EQ(aBuilder.SurfInit(), aSurface);
+  EXPECT_LT(aBuilder.G0Error(), 0.1);
+
+  const occ::handle<NCollection_HArray1<occ::handle<Geom2d_Curve>>> aCurves = aBuilder.Curves2d();
+  ASSERT_EQ(aCurves->Length(), 4);
+  EXPECT_TRUE(aCurves->Value(1).IsNull());
+  EXPECT_FALSE(aCurves->Value(2).IsNull());
+  EXPECT_FALSE(aCurves->Value(3).IsNull());
+  EXPECT_FALSE(aCurves->Value(4).IsNull());
+}
+
+// First curve crosses seam of initial surface, so it has no continuous 2d curve.
+TEST(GeomPlate_BuildPlateSurface, Perform_CurveOverSeam_HasNoCurve2d)
+{
+  const occ::handle<Geom_Surface> aCylinder =
+    new Geom_RectangularTrimmedSurface(new Geom_CylindricalSurface(gp_Ax3(), 1.0), 0.0, 3.0, false);
+  GeomPlate_BuildPlateSurface aBuilder(3, 15, 2);
+  aBuilder.LoadInitSurface(aCylinder);
+  for (const double aHeight : {1.0, 2.0})
+  {
+    const occ::handle<Geom_Circle> aCircle =
+      new Geom_Circle(gp_Ax2(gp_Pnt(0., 0., aHeight), gp_Dir(0., 0., 1.)), 1.1);
+    const double aFirst = aHeight < 1.5 ? -0.5 : 0.5;
+    addCurveConstraint(aBuilder, BRepBuilderAPI_MakeEdge(aCircle, aFirst, aFirst + 1.0));
+  }
+  aBuilder.Perform();
+
+  ASSERT_TRUE(aBuilder.IsDone());
+  ASSERT_FALSE(aBuilder.Surface().IsNull());
+  EXPECT_TRUE(aBuilder.Curves2d()->Value(1).IsNull());
+  EXPECT_FALSE(aBuilder.Curves2d()->Value(2).IsNull());
 }

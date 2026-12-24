@@ -28,7 +28,6 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopOpeBRepBuild_define.hxx>
-#include <TopOpeBRepBuild_ShellFaceSet.hxx>
 #include <TopOpeBRepBuild_SolidBuilder.hxx>
 #include <TopOpeBRepDS_BuildTool.hxx>
 #include <TopOpeBRepTool.hxx>
@@ -38,29 +37,6 @@
 #ifdef OCCT_DEBUG
 Standard_EXPORT void debgsobu(const int /*iSO*/) {}
 #endif
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::GSFSMakeSolids(const TopoDS_Shape&             SOF,
-                                             TopOpeBRepBuild_ShellFaceSet&   SFS,
-                                             NCollection_List<TopoDS_Shape>& LOSO)
-{
-#ifdef OCCT_DEBUG
-  int  iSO;
-  bool tSPS = GtraceSPS(SOF, iSO);
-  if (tSPS)
-  {
-    GdumpSHA(SOF, (char*)"#--- GSFSMakeSolids ");
-    std::cout << std::endl;
-  }
-#endif
-
-  bool                         ForceClass = true;
-  TopOpeBRepBuild_SolidBuilder SOBU;
-  SOBU.InitSolidBuilder(SFS, ForceClass);
-  GSOBUMakeSolids(SOF, SOBU, LOSO);
-
-} // GSFSMakeSolids
 
 //=================================================================================================
 

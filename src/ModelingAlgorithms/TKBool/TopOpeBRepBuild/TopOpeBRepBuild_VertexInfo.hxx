@@ -36,11 +36,7 @@ public:
 
   Standard_EXPORT void SetVertex(const TopoDS_Vertex& aV);
 
-  Standard_EXPORT const TopoDS_Vertex& Vertex() const;
-
   Standard_EXPORT void SetSmart(const bool aFlag);
-
-  Standard_EXPORT bool Smart() const;
 
   Standard_EXPORT int NbCases() const;
 
@@ -56,17 +52,11 @@ public:
 
   Standard_EXPORT const NCollection_IndexedMap<TopoDS_Shape>& EdgesOut() const;
 
-  Standard_EXPORT NCollection_IndexedMap<TopoDS_Shape>& ChangeEdgesOut();
-
-  Standard_EXPORT void Dump() const;
-
   Standard_EXPORT const TopoDS_Edge& CurrentOut();
 
   Standard_EXPORT void AppendPassed(const TopoDS_Edge& anE);
 
   Standard_EXPORT void RemovePassed();
-
-  Standard_EXPORT const NCollection_List<TopoDS_Shape>& ListPassed() const;
 
   Standard_EXPORT void Prepare(const NCollection_List<TopoDS_Shape>& aL);
 

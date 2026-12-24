@@ -99,10 +99,6 @@ extern void          debaddpwes(const int                           iFOR,
 #define M_INTERNAL(st) (st == TopAbs_INTERNAL)
 #define M_EXTERNAL(st) (st == TopAbs_EXTERNAL)
 
-Standard_IMPORT bool FUN_HDS_FACESINTERFER(const TopoDS_Shape&                             F1,
-                                           const TopoDS_Shape&                             F2,
-                                           const occ::handle<TopOpeBRepDS_HDataStructure>& HDS);
-
 static TopAbs_State ClassifyEdgeToSolidByOnePoint(const TopoDS_Edge& E, const TopoDS_Shape& Ref);
 static bool         FUN_computeLIFfaces2d(const TopOpeBRepBuild_Builder& BU,
                                           const TopoDS_Face&             F,
@@ -417,9 +413,6 @@ void TopOpeBRepBuild_Builder::GMergeFaces(const NCollection_List<TopoDS_Shape>& 
   // Build new faces LFM
   NCollection_List<TopoDS_Shape> LFM;
 
-#ifdef OCCT_DEBUG
-#endif
-
   NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> MWisOld;
   GFABUMakeFaces(F1F, FABU, LFM, MWisOld);
 
@@ -454,15 +447,6 @@ void TopOpeBRepBuild_Builder::GMergeFaces(const NCollection_List<TopoDS_Shape>& 
   }
 
 } // GMergeFaces
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::GFillFacesWES(const NCollection_List<TopoDS_Shape>&,
-                                            const NCollection_List<TopoDS_Shape>&,
-                                            const TopOpeBRepBuild_GTopo&,
-                                            TopOpeBRepBuild_WireEdgeSet&)
-{
-} // GFillFacesWES
 
 static bool FUN_validF1edge(const TopoDS_Shape& F)
 {
@@ -678,10 +662,6 @@ void TopOpeBRepBuild_Builder::GFillFaceWES(const TopoDS_Shape&                  
         TopAbs_Orientation neworiW = Orient(oriW, RevOri1);
         W.Orientation(neworiW);
         WES.AddShape(W);
-      }
-      else if (myProcessON && pos == TopAbs_ON)
-      {
-        myONElemMap.Add(W);
       }
     }
     else
@@ -1002,11 +982,10 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
   else
   {
     // EOR sans devenir de Split par TB1 : on la garde si elle est situee TB1 / LSclass
-    bool se    = BDS.IsSectionEdge(TopoDS::Edge(EOR));
-    bool hs    = myDataStructure->HasShape(EOR);
-    bool hg    = myDataStructure->HasGeometry(EOR);
-    bool add   = false;
-    bool addON = false;
+    bool se  = BDS.IsSectionEdge(TopoDS::Edge(EOR));
+    bool hs  = myDataStructure->HasShape(EOR);
+    bool hg  = myDataStructure->HasGeometry(EOR);
+    bool add = false;
 
     bool isstart = false;
     isstart      = hs;
@@ -1023,10 +1002,6 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
         if (keepse)
         {
           add = true;
-        }
-        else if (myProcessON && pos == TopAbs_ON)
-        {
-          addON = true;
         }
       }
 
@@ -1073,7 +1048,6 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
           {
             keep = (pos == TopAbs_ON);
           }
-          addON = myProcessON && keep;
         }
         add = keep;
       }
@@ -1128,52 +1102,7 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
       }
     } // add
 
-    if (addON)
-    {
-      TopoDS_Shape newE = EOR;
-      newE.Orientation(neworiE);
-      myONElemMap.Add(newE);
-    }
   } // !issplit
-
-  if (myProcessON && IsSplit(EOR, TopAbs_ON))
-  {
-    const NCollection_List<TopoDS_Shape>&    LSE = Splits(EOR, TopAbs_ON);
-    NCollection_List<TopoDS_Shape>::Iterator it(LSE);
-    for (; it.More(); it.Next())
-    {
-      TopoDS_Edge newE = TopoDS::Edge(it.Value());
-      if (newO)
-      {
-        newE.Orientation(oEinF);
-        bool dgE = BRep_Tool::Degenerated(TopoDS::Edge(EOR));
-        if (!dgE && hsdmE)
-        {
-          double f, l;
-          FUN_tool_bounds(newE, f, l);
-          double x   = 0.45678;
-          double par = (1 - x) * f + x * l;
-          bool   so  = true;
-          bool   ok  = FUN_tool_curvesSO(newE, par, TopoDS::Edge(EOR), so);
-          if (!ok)
-          {
-#ifdef OCCT_DEBUG
-            std::cout << "GSplitEdgeWES: cannot orient SDM split of an edge" << std::endl;
-#endif
-          }
-          if (!so)
-          {
-            newE.Reverse();
-          }
-        }
-      }
-      else
-      {
-        newE.Orientation(neworiE);
-      }
-      myONElemMap.Add(newE);
-    }
-  }
 
 #ifdef OCCT_DEBUG
   if (tSPS)

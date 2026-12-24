@@ -75,13 +75,6 @@ void TopOpeBRepTool_C2DF::SetPC(const occ::handle<Geom2d_Curve>& PC,
 
 //=================================================================================================
 
-void TopOpeBRepTool_C2DF::SetFace(const TopoDS_Face& F)
-{
-  myFace = F;
-}
-
-//=================================================================================================
-
 const occ::handle<Geom2d_Curve>& TopOpeBRepTool_C2DF::PC(double& f2d,
                                                          double& l2d,
                                                          double& tol) const
@@ -90,27 +83,4 @@ const occ::handle<Geom2d_Curve>& TopOpeBRepTool_C2DF::PC(double& f2d,
   l2d = myl2d;
   tol = mytol;
   return myPC;
-}
-
-//=================================================================================================
-
-const TopoDS_Face& TopOpeBRepTool_C2DF::Face() const
-{
-  return myFace;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_C2DF::IsPC(const occ::handle<Geom2d_Curve>& PC) const
-{
-  bool b = (PC == myPC);
-  return b;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_C2DF::IsFace(const TopoDS_Face& F) const
-{
-  bool b = (F.IsEqual(myFace));
-  return b;
 }

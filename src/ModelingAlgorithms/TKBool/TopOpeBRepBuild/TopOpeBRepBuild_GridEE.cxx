@@ -25,7 +25,6 @@
 
 #include <gp_Pnt.hxx>
 #include <TopOpeBRepBuild_define.hxx>
-#include <TopOpeBRepBuild_EdgeBuilder.hxx>
 #include <TopOpeBRepBuild_GTopo.hxx>
 #include <TopOpeBRepBuild_PaveSet.hxx>
 #include <TopOpeBRepDS_CurveIterator.hxx>
@@ -59,144 +58,6 @@
 #define M_EXTERNAL(st) (st == TopAbs_EXTERNAL)
 
 bool TopOpeBRepBuild_FUN_aresamegeom(const TopoDS_Shape& S1, const TopoDS_Shape& S2);
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::GMergeEdges(const NCollection_List<TopoDS_Shape>& LE1,
-                                          const NCollection_List<TopoDS_Shape>& LE2,
-                                          const TopOpeBRepBuild_GTopo&          G1)
-{
-  if (LE1.IsEmpty())
-  {
-    return;
-  }
-  TopAbs_State TB1, TB2;
-  G1.StatesON(TB1, TB2);
-
-  const TopoDS_Shape& E1 = LE1.First();
-#ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPS1 = GtraceSPS(E1, iE);
-  if (tSPS1)
-  {
-    std::cout << std::endl;
-    std::cout << "--- GMergeEdges " << std::endl;
-    GdumpEDG(E1);
-    GdumpSAMDOM(LE1, (char*)"1 : ");
-    GdumpSAMDOM(LE2, (char*)"2 : ");
-  }
-#endif
-
-  myEdgeReference = TopoDS::Edge(E1);
-  TopOpeBRepBuild_PaveSet PVS(E1);
-
-  GFillEdgesPVS(LE1, LE2, G1, PVS);
-
-  // Create a edge builder EBU
-  TopoDS_Shape E1F = LE1.First();
-  E1F.Orientation(TopAbs_FORWARD);
-  TopOpeBRepBuild_PaveClassifier VCL(E1F);
-  bool                           equalpar = PVS.HasEqualParameters();
-  if (equalpar)
-  {
-    VCL.SetFirstParameter(PVS.EqualParameters());
-  }
-  TopOpeBRepBuild_EdgeBuilder EDBU(PVS, VCL);
-
-  // Build the new edges LEM
-  NCollection_List<TopoDS_Shape> LEM;
-  GEDBUMakeEdges(E1F, EDBU, LEM);
-
-  // connect new edges as edges built TB1 on LE1 edges
-  NCollection_List<TopoDS_Shape>::Iterator it1;
-  for (it1.Initialize(LE1); it1.More(); it1.Next())
-  {
-    const TopoDS_Shape& E11 = it1.Value();
-    ChangeMerged(E11, TB1)  = LEM;
-  }
-
-  // connect new edges as edges built TB2 on LE2 edges
-  NCollection_List<TopoDS_Shape>::Iterator it2;
-  for (it2.Initialize(LE2); it2.More(); it2.Next())
-  {
-    const TopoDS_Shape& E2 = it2.Value();
-    ChangeMerged(E2, TB2)  = LEM;
-  }
-
-} // GMergeEdges
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::GFillEdgesPVS(const NCollection_List<TopoDS_Shape>& LE1,
-                                            const NCollection_List<TopoDS_Shape>& LE2,
-                                            const TopOpeBRepBuild_GTopo&          G1,
-                                            TopOpeBRepBuild_PaveSet&              PVS)
-{
-  if (LE1.IsEmpty())
-  {
-    return;
-  }
-  TopAbs_State TB1, TB2;
-  G1.StatesON(TB1, TB2);
-
-  const TopoDS_Shape& E1 = LE1.First();
-  myEdgeReference        = TopoDS::Edge(E1);
-
-  NCollection_List<TopoDS_Shape>::Iterator it1;
-  for (it1.Initialize(LE1); it1.More(); it1.Next())
-  {
-    const TopoDS_Shape& E11      = it1.Value();
-    bool                ismerged = IsMerged(E11, TB1);
-
-#ifdef OCCT_DEBUG
-    int  i1;
-    bool tSPS1 = GtraceSPS(E11, i1);
-    if (tSPS1)
-    {
-      std::cout << std::endl;
-      std::cout << "--- GFillEdgesPVS ";
-      GdumpSHA(E11);
-      std::cout << " ismerged : " << ismerged << " ";
-      TopAbs::Print(TB1, std::cout);
-      std::cout << std::endl;
-    }
-#endif
-
-    if (!ismerged)
-    {
-      GFillEdgePVS(E11, LE2, G1, PVS);
-    }
-  }
-
-  TopOpeBRepBuild_GTopo G2 = G1.CopyPermuted();
-
-  NCollection_List<TopoDS_Shape>::Iterator it2;
-  for (it2.Initialize(LE2); it2.More(); it2.Next())
-  {
-    const TopoDS_Shape& E2       = it2.Value();
-    bool                ismerged = IsMerged(E2, TB2);
-
-#ifdef OCCT_DEBUG
-    int  i2;
-    bool tSPS2 = GtraceSPS(E2, i2);
-    if (tSPS2)
-    {
-      std::cout << std::endl;
-      std::cout << "--- GFillEdgesPVS ";
-      GdumpSHA(E2);
-      std::cout << " ismerged : " << ismerged << " ";
-      TopAbs::Print(TB2, std::cout);
-      std::cout << std::endl;
-    }
-#endif
-
-    if (!ismerged)
-    {
-      GFillEdgePVS(E2, LE1, G2, PVS);
-    }
-  }
-
-} // GFillEdgesPVS
 
 //=================================================================================================
 
@@ -290,10 +151,6 @@ void debfillpou(const int i)
   std::cout << "+ + debfillpou " << i << std::endl;
 }
 
-void debfillp2(const int i)
-{
-  std::cout << "+ + debfillp2 " << i << std::endl;
-}
 #endif
 
 static bool FUN_isonbound(const occ::handle<TopOpeBRepDS_HDataStructure>& HDS,

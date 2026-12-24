@@ -60,10 +60,6 @@ GeomAPI_ProjectPointOnCurve::GeomAPI_ProjectPointOnCurve(const gp_Pnt&          
 void GeomAPI_ProjectPointOnCurve::Init(const gp_Pnt& P, const occ::handle<Geom_Curve>& Curve)
 {
   myC.Load(Curve);
-  /*
-    Extrema_ExtPC theExtPC(P, myC);
-    myExtPC = theExtPC;
-  */
   myExtPC.Initialize(myC, myC.FirstParameter(), myC.LastParameter());
   myExtPC.Perform(P);
 
@@ -97,10 +93,6 @@ void GeomAPI_ProjectPointOnCurve::Init(const gp_Pnt&                  P,
                                        const double                   Usup)
 {
   myC.Load(Curve, Umin, Usup);
-  /*
-    Extrema_ExtPC theExtPC(P, myC);
-    myExtPC = theExtPC;
-  */
   myExtPC.Initialize(myC, myC.FirstParameter(), myC.LastParameter());
   myExtPC.Perform(P);
 

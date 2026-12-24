@@ -90,8 +90,8 @@ GccAna_Circ2d2TanRad::GccAna_Circ2d2TanRad(const GccEnt_QualifiedLin& Qualified1
   double   ly2loc = (L2.Location()).Y();
   gp_Pnt2d origin1(lx1loc, ly1loc);
   gp_Pnt2d origin2(lx2loc, ly2loc);
-  gp_Dir2d normL1(x1dir, y1dir);
-  gp_Dir2d normL2(x2dir, y2dir);
+  gp_Dir2d normL1(-y1dir, x1dir); // left side of line
+  gp_Dir2d normL2(-y2dir, x2dir); // left side of line
   if (Radius < 0.0)
   {
     throw Standard_NegativeValue();

@@ -19,8 +19,8 @@
   #define No_Standard_OutOfRange
 #endif
 
-#include <math_Vector.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
 
 #include <gp_Vec2d.hxx>
 #include <gp_Pnt2d.hxx>
@@ -53,51 +53,36 @@ int IntCurve_DistBetweenPCurvesGen::NbEquations() const
 
 //=================================================================================================
 
-bool IntCurve_DistBetweenPCurvesGen::Value(const math_Vector& X, math_Vector& F)
+bool IntCurve_DistBetweenPCurvesGen::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   gp_Pnt2d P1, P2;
-  TheCurveTool::D0(THECURVE1, X(1), P1);
-  TheCurveTool::D0(THECURVE2, X(2), P2);
-  F(1) = P1.X() - P2.X();
-  F(2) = P1.Y() - P2.Y();
+  TheCurveTool::D0(THECURVE1, X.At(0), P1);
+  TheCurveTool::D0(THECURVE2, X.At(1), P2);
+  F.ChangeAt(0) = P1.X() - P2.X();
+  F.ChangeAt(1) = P1.Y() - P2.Y();
   return (true);
 }
 
 //=================================================================================================
 
-bool IntCurve_DistBetweenPCurvesGen::Derivatives(const math_Vector& X, math_Matrix& D)
-{
-  gp_Vec2d T;
-  gp_Pnt2d P;
-  TheCurveTool::D1(THECURVE1, X(1), P, T);
-  D.Value(1, 1) = T.X();
-  D.Value(2, 1) = T.Y();
-
-  TheCurveTool::D1(THECURVE2, X(2), P, T);
-  D.Value(1, 2) = -(T.X());
-  D.Value(2, 2) = -(T.Y());
-
-  return (true);
-}
-
-//=================================================================================================
-
-bool IntCurve_DistBetweenPCurvesGen::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool IntCurve_DistBetweenPCurvesGen::Values(const MathUtils_Vector& X,
+                                            MathUtils_Vector&       F,
+                                            MathUtils_Matrix&       D)
 {
 
   gp_Vec2d T;
   gp_Pnt2d P1, P2;
 
-  TheCurveTool::D1(THECURVE1, X(1), P1, T);
-  D.Value(1, 1) = T.X();
-  D.Value(2, 1) = T.Y();
+  TheCurveTool::D1(THECURVE1, X.At(0), P1, T);
+  D.ChangeAt(0, 0) = T.X();
+  D.ChangeAt(1, 0) = T.Y();
 
-  TheCurveTool::D1(THECURVE2, X(2), P2, T);
-  D.Value(1, 2) = -(T.X());
-  D.Value(2, 2) = -(T.Y());
+  TheCurveTool::D1(THECURVE2, X.At(1), P2, T);
+  D.ChangeAt(0, 1) = -(T.X());
+  D.ChangeAt(1, 1) = -(T.Y());
 
-  F.Value(1) = P1.X() - P2.X();
-  F.Value(2) = P1.Y() - P2.Y();
+  F.ChangeAt(0) = P1.X() - P2.X();
+  F.ChangeAt(1) = P1.Y() - P2.Y();
 
   return (true);
 }

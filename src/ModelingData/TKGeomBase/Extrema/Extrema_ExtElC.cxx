@@ -38,11 +38,16 @@
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <IntAna2d_AnaIntersection.hxx>
-#include <math_DirectPolynomialRoots.hxx>
-#include <math_TrigonometricFunctionRoots.hxx>
+#include <MathPoly_Cubic.hxx>
+#include <MathPoly_General.hxx>
+#include <MathRoot_Trig.hxx>
+#include <MathUtils_Core.hxx>
 #include <Precision.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
+
+#include <algorithm>
+#include <cmath>
 
 static void RefineDir(gp_Dir& aDir);
 
@@ -150,26 +155,32 @@ ExtremaExtElC_TrigonometricRoots::ExtremaExtElC_TrigonometricRoots(const double 
   while (nbessai <= 2 && !done)
   {
     //-- F= AA*CN*CN+2*BB*CN*SN+CC*CN+DD*SN+EE;
-    math_TrigonometricFunctionRoots MTFR(cc, sc, c, s, cte, Binf, Bsup);
+    const MathRoot::TrigResult MTFR =
+      MathRoot::Trigonometric(cc,
+                              sc,
+                              c,
+                              s,
+                              cte,
+                              Binf,
+                              Bsup,
+                              MathRoot::THE_TRIG_COEFFICIENT_TOLERANCE,
+                              MathRoot::THE_TRIG_RESIDUE_TOLERANCE);
     //
-    if (MTFR.IsDone())
+    infinite_roots = MTFR.Status == MathUtils::Status::InfiniteSolutions;
+    if (infinite_roots || MTFR.IsDone())
     {
       done = true;
-      if (MTFR.InfiniteRoots())
-      {
-        infinite_roots = true;
-      }
-      else
+      if (!infinite_roots)
       { // else #1
         bool   Triee;
         int    j, SvNbRoots;
         double aTwoPI, aMaxCoef, aPrecision;
         //
         aTwoPI  = M_PI + M_PI;
-        NbRoots = MTFR.NbSolutions();
+        NbRoots = static_cast<int>(MTFR.NbRootsWithMultiplicity());
         for (i = 0; i < NbRoots; ++i)
         {
-          Roots[i] = MTFR.Value(i + 1);
+          Roots[i] = MTFR.RootWithMultiplicity(i);
           if (Roots[i] < 0.)
           {
             Roots[i] = Roots[i] + aTwoPI;
@@ -181,10 +192,7 @@ ExtremaExtElC_TrigonometricRoots::ExtremaExtElC_TrigonometricRoots(const double 
         }
         //
         //-- The direct search gives unreliable results.
-        aMaxCoef   = std::max(CC, SC);
-        aMaxCoef   = std::max(aMaxCoef, C);
-        aMaxCoef   = std::max(aMaxCoef, S);
-        aMaxCoef   = std::max(aMaxCoef, Cte);
+        aMaxCoef = std::max({std::abs(CC), std::abs(SC), std::abs(C), std::abs(S), std::abs(Cte)});
         aPrecision = std::max(1.e-8, 1.e-12 * aMaxCoef);
 
         SvNbRoots = NbRoots;
@@ -475,7 +483,7 @@ bool Extrema_ExtElC::PlanarLineCircleExtrema(const gp_Lin& theLin, const gp_Circ
 //         R*Vy        * Cos     +       A3
 //        -R*Vx        * Sin     +       A4
 //      R*R*Dx*Dy                = 0.    A5
-// Use the algorithm math_TrigonometricFunctionRoots to solve this equation.
+// Use algorithm MathRoot::Trigonometric to solve this equation.
 //=================================================================================================
 Extrema_ExtElC::Extrema_ExtElC(const gp_Lin& C1, const gp_Circ& C2, const double)
 {
@@ -534,33 +542,6 @@ Extrema_ExtElC::Extrema_ExtElC(const gp_Lin& C1, const gp_Circ& C2, const double
   gp_XYZ Vxyz = (D.XYZ() * (O2O1.Dot(D))) - O2O1.XYZ();
   //
   // modified by NIZNHY-PKV Tue Mar 20 10:36:38 2012
-  /*
-  R = C2.Radius();
-  A5 = R*R*Dx*Dy;
-  A1 = -2.*A5;
-  A2 = R*R*(Dx*Dx-Dy*Dy)/2.;
-  A3 = R*Vxyz.Y();
-  A4 = -R*Vxyz.X();
-  //
-  aTol=1.e-12;
-  //
-
-  if(fabs(A5) <= aTol) {
-    A5 = 0.;
-  }
-  if(fabs(A1) <= aTol) {
-    A1 = 0.;
-  }
-  if(fabs(A2) <= aTol) {
-    A2 = 0.;
-  }
-  if(fabs(A3) <= aTol) {
-    A3 = 0.;
-  }
-  if(fabs(A4) <= aTol) {
-    A4 = 0.;
-  }
-  */
   //
   aTol = 1.e-12;
   // Calculate the coefficients of the equation by Cos and Sin ...
@@ -664,7 +645,7 @@ Extrema_ExtElC::Extrema_ExtElC(const gp_Lin& C1, const gp_Elips& C2)
            MinR*Vy                     * Cos     +
          - MajR*Vx                     * Sin     +
         MinR*MajR*Dx*Dy                = 0.
-    Use algorithm math_TrigonometricFunctionRoots to solve this equation.
+    Use algorithm MathRoot::Trigonometric to solve this equation.
   -----------------------------------------------------------------------------*/
   myIsPar = false;
   myDone  = false;
@@ -704,7 +685,11 @@ Extrema_ExtElC::Extrema_ExtElC(const gp_Lin& C1, const gp_Elips& C2)
   double A3   = MinR * Vxyz.Y();
   double A4   = -MajR * Vxyz.X();
   //
-  double aEps = 1.e-12;
+  // Coefficients within rounding error of their terms are set to zero.
+  const double aSize = std::max({MajR,
+                                 std::abs(O1.X()) + std::abs(O1.Y()) + std::abs(O1.Z()),
+                                 std::abs(O2.X()) + std::abs(O2.Y()) + std::abs(O2.Z())});
+  const double aEps  = std::max(1.e-12, 8.0 * MathUtils::THE_EPSILON * MajR * aSize);
   //
   if (fabs(A5) <= aEps)
   {
@@ -797,7 +782,7 @@ Extrema_ExtElC::Extrema_ExtElC(const gp_Lin& C1, const gp_Hypr& C2)
        (-2*R*Vx + 2*r*Vy)                                   * v     +
        (-2*R*r*Dx*Dy - (R*R*Dx*Dx-r*r*Dy*Dy + R*R + r*r))  = 0
 
-    Use the algorithm math_DirectPolynomialRoots to solve this equation.
+    Use the algorithm MathPoly::General to solve this equation.
   -----------------------------------------------------------------------------*/
   myIsPar = false;
   myDone  = false;
@@ -838,19 +823,19 @@ Extrema_ExtElC::Extrema_ExtElC(const gp_Lin& C1, const gp_Hypr& C2)
   double A4 = -2 * R * Vx + 2 * r * Vy;
   double A5 = a - b;
 
-  math_DirectPolynomialRoots Sol(A1, A2, 0.0, A4, A5);
-  if (!Sol.IsDone())
+  const MathPoly::PolyResult Sol = MathPoly::General({A1, A2, 0.0, A4, A5});
+  if (!Sol.IsSolved())
   {
     return;
   }
 
   // Store solutions ...
-  gp_Pnt P1, P2;
-  double U1, U2, v;
-  int    NbSol = Sol.NbSolutions();
-  for (int NoSol = 1; NoSol <= NbSol; NoSol++)
+  gp_Pnt       P1, P2;
+  double       U1, U2, v;
+  const size_t aNbSolutions = Sol.NbRealRootsWithMultiplicity();
+  for (size_t aSolution = 0; aSolution < aNbSolutions; ++aSolution)
   {
-    v = Sol.Value(NoSol);
+    v = Sol.RootWithMultiplicity(aSolution);
     if (v > 0.0)
     {
       U2                  = std::log(v);
@@ -899,7 +884,7 @@ Extrema_ExtElC::Extrema_ExtElC(const gp_Lin& C1, const gp_Parab& C2)
        (1-Dy*Dy + Vx/p)               *  y      +        A3
           Vy                          = 0.               A4
 
-    Use the algorithm math_DirectPolynomialRoots to solve this equation.
+    Use the algorithm MathPoly::Cubic to solve this equation.
   -----------------------------------------------------------------------------*/
   myIsPar = false;
   myDone  = false;
@@ -935,19 +920,19 @@ Extrema_ExtElC::Extrema_ExtElC(const gp_Lin& C1, const gp_Parab& C2)
   double A3 = (1 - Dy * Dy + Vxyz.X() / P);
   double A4 = Vxyz.Y();
 
-  math_DirectPolynomialRoots Sol(A1, A2, A3, A4);
-  if (!Sol.IsDone())
+  const MathPoly::PolyResult Sol = MathPoly::Cubic(A1, A2, A3, A4);
+  if (!Sol.IsSolved())
   {
     return;
   }
 
   // Storage of solutions ...
-  gp_Pnt P1, P2;
-  double U1, U2;
-  int    NbSol = Sol.NbSolutions();
-  for (int NoSol = 1; NoSol <= NbSol; NoSol++)
+  gp_Pnt       P1, P2;
+  double       U1, U2;
+  const size_t aNbSolutions = Sol.NbRealRootsWithMultiplicity();
+  for (size_t aSolution = 0; aSolution < aNbSolutions; ++aSolution)
   {
-    U2                  = Sol.Value(NoSol);
+    U2                  = Sol.RootWithMultiplicity(aSolution);
     P2                  = ElCLib::Value(U2, C2);
     U1                  = (gp_Vec(O1, P2)).Dot(D1);
     P1                  = ElCLib::Value(U1, C1);

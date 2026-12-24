@@ -161,34 +161,6 @@ void TopOpeBRepTool_FuseEdges::Faces(
 
 //=================================================================================================
 
-int TopOpeBRepTool_FuseEdges::NbVertices()
-{
-
-  Standard_NullObject_Raise_if(myShape.IsNull(), "FuseEdges : No Shape");
-  int nbedges, nbvertices = 0;
-
-  if (!myEdgesDone)
-  {
-    BuildListEdges();
-  }
-
-  if ((nbedges = myMapLstEdg.Extent()) > 0)
-  {
-
-    NCollection_DataMap<int, NCollection_List<TopoDS_Shape>>::Iterator itEdg;
-    for (itEdg.Initialize(myMapLstEdg); itEdg.More(); itEdg.Next())
-    {
-      const int&                            iLst    = itEdg.Key();
-      const NCollection_List<TopoDS_Shape>& LmapEdg = myMapLstEdg.Find(iLst);
-      nbvertices += LmapEdg.Extent() - 1;
-    }
-  }
-
-  return nbvertices;
-}
-
-//=================================================================================================
-
 TopoDS_Shape& TopOpeBRepTool_FuseEdges::Shape()
 {
   Standard_NullObject_Raise_if(myShape.IsNull(), "FuseEdges : No Shape");

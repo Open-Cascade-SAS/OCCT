@@ -19,12 +19,9 @@ set(OCCT_IntPatch_FILES
   IntPatch_GLine.cxx
   IntPatch_GLine.hxx
   IntPatch_GLine.lxx
-  IntPatch_HCurve2dTool.cxx
   IntPatch_HCurve2dTool.hxx
-  IntPatch_HCurve2dTool.lxx
   IntPatch_HInterTool.cxx
   IntPatch_HInterTool.hxx
-  IntPatch_HInterTool.lxx
   IntPatch_IType.hxx
   IntPatch_ImpImpIntersection.cxx
   IntPatch_ImpImpIntersection.hxx

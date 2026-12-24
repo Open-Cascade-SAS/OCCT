@@ -34,7 +34,7 @@
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2dAPI_PointsToBSpline.hxx>
 #include <gp.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
@@ -197,7 +197,7 @@ void Geom2dAPI_PointsToBSpline::Init(const NCollection_Array1<double>& YValues,
 
   double                       Tol3D = 0.; // dummy argument for BSplineCompute.
   NCollection_Array1<gp_Pnt2d> Points(YValues.Lower(), YValues.Upper());
-  math_Vector                  Param(YValues.Lower(), YValues.Upper());
+  MathUtils_Vector             Param(YValues.Lower(), YValues.Upper());
   double                       length       = DX * (YValues.Upper() - YValues.Lower());
   const double                 aDenominator = X0 + length;
   const int                    aParamSpan   = YValues.Upper() - YValues.Lower();
@@ -216,7 +216,7 @@ void Geom2dAPI_PointsToBSpline::Init(const NCollection_Array1<double>& YValues,
     Points(i).SetCoord(0.0, YValues(i));
   }
 
-  AppDef_BSplineCompute TheComputer(Param, DegMin, DegMax, Tol3D, Tol2D, 0, true, true);
+  AppDef_BSplineCompute TheComputer(Param.Array1(), DegMin, DegMax, Tol3D, Tol2D, 0, true, true);
 
   switch (Continuity)
   {
@@ -340,9 +340,9 @@ void Geom2dAPI_PointsToBSpline::Init(const NCollection_Array1<gp_Pnt2d>& Points,
     throw Standard_OutOfRange("Geom2dAPI_PointsToBSpline::Init() - invalid input");
   }
 
-  double      Tol3D = 0.; // dummy argument for BSplineCompute.
-  int         Nbp   = Params.Length();
-  math_Vector theParams(1, Nbp);
+  double           Tol3D = 0.; // dummy argument for BSplineCompute.
+  int              Nbp   = Params.Length();
+  MathUtils_Vector theParams(1, Nbp);
   theParams(1)   = 0.;
   theParams(Nbp) = 1.;
 
@@ -361,7 +361,7 @@ void Geom2dAPI_PointsToBSpline::Init(const NCollection_Array1<gp_Pnt2d>& Points,
   AppDef_BSplineCompute
     TheComputer(DegMin, DegMax, Tol3D, Tol2D, 0, true, Approx_IsoParametric, true);
 
-  TheComputer.SetParameters(theParams);
+  TheComputer.SetParameters(theParams.Array1());
 
   switch (Continuity)
   {

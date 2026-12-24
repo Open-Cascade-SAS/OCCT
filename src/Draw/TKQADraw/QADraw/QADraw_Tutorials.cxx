@@ -44,7 +44,7 @@
 #include <Select3D_SensitiveBox.hxx>
 #include <Select3D_SensitivePrimitiveArray.hxx>
 #include <V3d_Viewer.hxx>
-#include <math_BullardGenerator.hxx>
+#include <MathUtils_BullardGenerator.hxx>
 
 namespace
 {
@@ -281,11 +281,11 @@ bool MyAisOwner::HandleMouseClick(const NCollection_Vec2<int>& thePoint,
   (void)theModifiers;
   (void)theIsDoubleClick;
   {
-    static math_BullardGenerator aRandGen;
-    Quantity_Color               aRandColor(float(aRandGen.NextInt() % 256) / 255.0f,
-                                            float(aRandGen.NextInt() % 256) / 255.0f,
-                                            float(aRandGen.NextInt() % 256) / 255.0f,
-                                            Quantity_TOC_sRGB);
+    static MathUtils_BullardGenerator aRandGen;
+    Quantity_Color                    aRandColor(float(aRandGen.NextInt() % 256) / 255.0f,
+                                                 float(aRandGen.NextInt() % 256) / 255.0f,
+                                                 float(aRandGen.NextInt() % 256) / 255.0f,
+                                                 Quantity_TOC_sRGB);
     mySelectable->Attributes()->ShadingAspect()->SetColor(aRandColor);
     mySelectable->SynchronizeAspects();
   }
