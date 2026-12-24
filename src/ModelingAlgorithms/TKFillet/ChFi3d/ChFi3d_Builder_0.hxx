@@ -418,17 +418,17 @@ TopoDS_Edge ChFi3d_EdgeFromV1(const TopoDS_Vertex&              V1,
 
 double ChFi3d_ConvTol2dToTol3d(const occ::handle<Adaptor3d_Surface>& S, const double tol2d);
 
-bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
-                          const occ::handle<Adaptor3d_Surface>& S2,
-                          const NCollection_Array1<double>&     Pardeb,
-                          const NCollection_Array1<double>&     Parfin,
-                          occ::handle<Geom_Curve>&              C3d,
-                          occ::handle<Geom2d_Curve>&            Pc1,
-                          occ::handle<Geom2d_Curve>&            Pc2,
-                          const double                          tol3d,
-                          const double                          tol2d,
-                          double&                               tolreached,
-                          const bool                            wholeCurv = true);
+Standard_EXPORT bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
+                                          const occ::handle<Adaptor3d_Surface>& S2,
+                                          const NCollection_Array1<double>&     Pardeb,
+                                          const NCollection_Array1<double>&     Parfin,
+                                          occ::handle<Geom_Curve>&              C3d,
+                                          occ::handle<Geom2d_Curve>&            Pc1,
+                                          occ::handle<Geom2d_Curve>&            Pc2,
+                                          const double                          tol3d,
+                                          const double                          tol2d,
+                                          double&                               tolreached,
+                                          const bool                            wholeCurv = true);
 
 bool ChFi3d_IntCS(const occ::handle<Adaptor3d_Surface>& S,
                   const occ::handle<Adaptor3d_Curve>&   C,
