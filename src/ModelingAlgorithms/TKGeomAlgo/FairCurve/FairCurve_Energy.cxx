@@ -31,8 +31,7 @@
 #include <FairCurve_Energy.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_IntegerVector.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 
 //=======================================================================
 FairCurve_Energy::FairCurve_Energy(const occ::handle<NCollection_HArray1<gp_Pnt2d>>& Poles,
@@ -66,11 +65,11 @@ FairCurve_Energy::FairCurve_Energy(const occ::handle<NCollection_HArray1<gp_Pnt2
 }
 
 //=======================================================================
-bool FairCurve_Energy::Value(const math_Vector& X, double& E)
+bool FairCurve_Energy::Value(const MathUtils_Vector& X, double& E)
 //=======================================================================
 {
-  bool        IsDone;
-  math_Vector Energie(0, 0);
+  bool             IsDone;
+  MathUtils_Vector Energie(0, 0);
   ComputePoles(X);
   IsDone = Compute(0, Energie);
   E      = Energie(0);
@@ -78,7 +77,7 @@ bool FairCurve_Energy::Value(const math_Vector& X, double& E)
 }
 
 //=======================================================================
-bool FairCurve_Energy::Gradient(const math_Vector& X, math_Vector& G)
+bool FairCurve_Energy::Gradient(const MathUtils_Vector& X, MathUtils_Vector& G)
 //=======================================================================
 {
   bool   IsDone;
@@ -89,17 +88,17 @@ bool FairCurve_Energy::Gradient(const math_Vector& X, math_Vector& G)
 }
 
 //=======================================================================
-void FairCurve_Energy::Gradient1(const math_Vector& Vect, math_Vector& Grad)
+void FairCurve_Energy::Gradient1(const MathUtils_Vector& Vect, MathUtils_Vector& Grad)
 //=======================================================================
 {
-  int ii, DebG = Grad.Lower(), FinG = Grad.Upper();
-  int Vdeb = 3, Vfin = 2 * MyPoles->Length() - 2;
+  size_t DebG = 0, EndG = Grad.Size();
+  int    Vdeb = 3, Vfin = 2 * MyPoles->Length() - 2;
 
   // .... by calculation
   if (MyContrOrder1 >= 1)
   {
     gp_XY DPole(Vect(Vdeb), Vect(Vdeb + 1));
-    Grad(DebG) = MyLinearForm(0) * DPole;
+    Grad.ChangeAt(DebG) = MyLinearForm(0) * DPole;
     Vdeb += 2;
     DebG += 1;
   }
@@ -108,41 +107,40 @@ void FairCurve_Energy::Gradient1(const math_Vector& Vect, math_Vector& Grad)
     double Lambda0 =
       MyPoles->Value(MyPoles->Lower()).Distance(MyPoles->Value(MyPoles->Lower() + 1));
     gp_XY DPole(Vect(Vdeb), Vect(Vdeb + 1));
-    Grad(DebG - 1) += (MyLinearForm(0) + 2 * Lambda0 * MyQuadForm(0)) * DPole;
-    Grad(DebG) = MyLinearForm(0) * DPole;
+    Grad.ChangeAt(DebG - 1) += (MyLinearForm(0) + 2 * Lambda0 * MyQuadForm(0)) * DPole;
+    Grad.ChangeAt(DebG) = MyLinearForm(0) * DPole;
     Vdeb += 2;
     DebG += 1;
   }
   if (MyWithAuxValue)
   {
-    Grad(FinG) = Vect(2 * MyPoles->Length() + 1);
-    FinG -= 1;
+    Grad.ChangeAt(--EndG) = Vect(2 * MyPoles->Length() + 1);
   }
   if (MyContrOrder2 >= 1)
   {
     gp_XY DPole(Vect(Vfin - 1), Vect(Vfin));
-    Grad(FinG) = MyLinearForm(1) * DPole;
-    FinG -= 1;
+    Grad.ChangeAt(--EndG) = MyLinearForm(1) * DPole;
   }
   if (MyContrOrder2 == 2)
   {
     double Lambda1 =
       MyPoles->Value(MyPoles->Upper()).Distance(MyPoles->Value(MyPoles->Upper() - 1));
     gp_XY DPole(Vect(Vfin - 3), Vect(Vfin - 2));
-    Grad(FinG)     = Grad(FinG + 1) + (MyLinearForm(1) + 2 * Lambda1 * MyQuadForm(1)) * DPole;
-    Grad(FinG + 1) = MyLinearForm(1) * DPole;
-    FinG -= 1;
+    --EndG;
+    Grad.ChangeAt(EndG) =
+      Grad.At(EndG + 1) + (MyLinearForm(1) + 2 * Lambda1 * MyQuadForm(1)) * DPole;
+    Grad.ChangeAt(EndG + 1) = MyLinearForm(1) * DPole;
   }
   // ... by recopy
-  for (ii = DebG; ii <= FinG; ii++)
+  for (size_t ii = DebG; ii < EndG; ++ii)
   {
-    Grad(ii) = Vect(Vdeb);
+    Grad.ChangeAt(ii) = Vect(Vdeb);
     Vdeb += 1;
   }
 }
 
 //=======================================================================
-bool FairCurve_Energy::Values(const math_Vector& X, double& E, math_Vector& G)
+bool FairCurve_Energy::Values(const MathUtils_Vector& X, double& E, MathUtils_Vector& G)
 //=======================================================================
 {
   bool IsDone;
@@ -158,7 +156,10 @@ bool FairCurve_Energy::Values(const math_Vector& X, double& E, math_Vector& G)
 }
 
 //=======================================================================
-bool FairCurve_Energy::Values(const math_Vector& X, double& E, math_Vector& G, math_Matrix& H)
+bool FairCurve_Energy::Values(const MathUtils_Vector& X,
+                              double&                 E,
+                              MathUtils_Vector&       G,
+                              MathUtils_Matrix&       H)
 //=======================================================================
 {
   bool IsDone;
@@ -175,9 +176,15 @@ bool FairCurve_Energy::Values(const math_Vector& X, double& E, math_Vector& G, m
 }
 
 //=======================================================================
-void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
+void FairCurve_Energy::Hessian1(const MathUtils_Vector& Vect, MathUtils_Matrix& H)
 //=======================================================================
 {
+
+  // Element of H with 1-based indices.
+  const auto anElement = [&H](const int theRow, const int theColumn) -> double& {
+    return H.ChangeAt(static_cast<size_t>(theRow - 1), static_cast<size_t>(theColumn - 1));
+  };
+  const int aNbRows = static_cast<int>(H.RowSize());
 
   int ii, jj, kk, Vk;
   int Vdeb = 3 + 2 * MyContrOrder1, Vfin = 2 * MyPoles->Length() - 2 * (MyContrOrder2 + 1),
@@ -204,10 +211,10 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
 
     // calculate the left lambda column --------------------------------
 
-    jj      = Vdeb - 2 * MyContrOrder1;
-    kk      = Indice(jj, jj);     // X2X2
-    ii      = Indice(jj + 1, jj); // X2Y2
-    H(1, 1) = Cos0 * Vect(kk) + CosSin0 * Vect(ii) + Sin0 * Vect(ii + 1);
+    jj              = Vdeb - 2 * MyContrOrder1;
+    kk              = Indice(jj, jj);     // X2X2
+    ii              = Indice(jj + 1, jj); // X2Y2
+    anElement(1, 1) = Cos0 * Vect(kk) + CosSin0 * Vect(ii) + Sin0 * Vect(ii + 1);
 
     if (MyContrOrder1 >= 2)
     {
@@ -217,7 +224,7 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
       ii         = Indice(jj + 1, jj - 2); // X1Y2
       gp_XY Aux(Vect(kk + 2), Vect(ii + 3));
 
-      H(1, 1) +=
+      anElement(1, 1) +=
         2
           * ((MyQuadForm(0).X() * Vect(5) + MyQuadForm(0).Y() * Vect(6))
              + (Laux.X() * (MyLinearForm(0).X() * Vect(kk) + MyLinearForm(0).Y() * Vect(kk + 1))
@@ -225,23 +232,24 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
              + Laux.X() * Laux.Y() * Vect(ii + 2))
         + (std::pow(Laux.X(), 2) * Vect(kk + 2) + std::pow(Laux.Y(), 2) * Vect(ii + 3));
 
-      H(2, 1) = (Cos0 * Vect(kk) + CosSin0 * (Vect(ii) + Vect(kk + 1)) / 2 + Sin0 * Vect(ii + 1))
-                + Laux * MyLinearForm(0).Multiplied(Aux)
-                + (Laux.X() * MyLinearForm(0).Y() + Laux.Y() * MyLinearForm(0).X()) * Vect(ii + 2);
+      anElement(2, 1) =
+        (Cos0 * Vect(kk) + CosSin0 * (Vect(ii) + Vect(kk + 1)) / 2 + Sin0 * Vect(ii + 1))
+        + Laux * MyLinearForm(0).Multiplied(Aux)
+        + (Laux.X() * MyLinearForm(0).Y() + Laux.Y() * MyLinearForm(0).X()) * Vect(ii + 2);
     }
 
     if (MyWithAuxValue)
     {
-      kk            = Indice(Vup, Vdeb - 2 * MyContrOrder1);
-      H(MyNbVar, 1) = MyLinearForm(0).X() * Vect(kk) + MyLinearForm(0).Y() * Vect(kk + 1);
+      kk                    = Indice(Vup, Vdeb - 2 * MyContrOrder1);
+      anElement(MyNbVar, 1) = MyLinearForm(0).X() * Vect(kk) + MyLinearForm(0).Y() * Vect(kk + 1);
     }
 
     if (MyContrOrder2 >= 1)
     {
-      H(MyNbVar - MyWithAuxValue, 1) = 0; // correct if there are less than 3 nodes
+      anElement(MyNbVar - MyWithAuxValue, 1) = 0; // correct if there are less than 3 nodes
       if (MyContrOrder2 == 2)
       {
-        H(MyNbVar - MyWithAuxValue - 1, 1) = 0;
+        anElement(MyNbVar - MyWithAuxValue - 1, 1) = 0;
       }
     }
 
@@ -249,7 +257,7 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
     kk = Indice(Vk, Vdeb - 2 * MyContrOrder1);
     for (ii = DebH; ii <= FinH; ii++)
     {
-      H(ii, 1) = MyLinearForm(0).X() * Vect(kk) + MyLinearForm(0).Y() * Vect(kk + 1);
+      anElement(ii, 1) = MyLinearForm(0).X() * Vect(kk) + MyLinearForm(0).Y() * Vect(kk + 1);
       kk += Vk;
       Vk++;
     }
@@ -258,25 +266,25 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
   // calculate the left line mu ----------------------
   if (MyContrOrder1 >= 2)
   {
-    jj      = Vdeb - 2 * (MyContrOrder1 - 1);
-    kk      = Indice(jj, jj);     // X3X3
-    ii      = Indice(jj + 1, jj); // X3Y3
-    H(2, 2) = Cos0 * Vect(kk) + CosSin0 * Vect(ii) + Sin0 * Vect(ii + 1);
+    jj              = Vdeb - 2 * (MyContrOrder1 - 1);
+    kk              = Indice(jj, jj);     // X3X3
+    ii              = Indice(jj + 1, jj); // X3Y3
+    anElement(2, 2) = Cos0 * Vect(kk) + CosSin0 * Vect(ii) + Sin0 * Vect(ii + 1);
 
     if (MyWithAuxValue)
     {
       kk = Indice(Vup, Vdeb - 2 * (MyContrOrder1 - 1));
       gp_XY Pole(Vect(kk), Vect(kk + 1));
-      H(MyNbVar, 1) += (MyLinearForm(0) + 2 * Lambda0 * MyQuadForm(0)) * Pole;
-      H(MyNbVar, 2) = MyLinearForm(0).X() * Vect(kk) + MyLinearForm(0).Y() * Vect(kk + 1);
+      anElement(MyNbVar, 1) += (MyLinearForm(0) + 2 * Lambda0 * MyQuadForm(0)) * Pole;
+      anElement(MyNbVar, 2) = MyLinearForm(0).X() * Vect(kk) + MyLinearForm(0).Y() * Vect(kk + 1);
     }
 
     if (MyContrOrder2 >= 1)
     {
-      H(MyNbVar - MyWithAuxValue, 2) = 0; // correct if there are less than 3 nodes
+      anElement(MyNbVar - MyWithAuxValue, 2) = 0; // correct if there are less than 3 nodes
       if (MyContrOrder2 == 2)
       {
-        H(MyNbVar - MyWithAuxValue - 1, 2) = 0;
+        anElement(MyNbVar - MyWithAuxValue - 1, 2) = 0;
       }
     }
     Vk = Vdeb;
@@ -287,8 +295,8 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
     kk = Indice(Vk, Vdeb - 2 * MyContrOrder1 + 2);
     for (ii = DebH; ii <= FinH; ii++)
     {
-      H(ii, 2) = MyLinearForm(0).X() * Vect(kk) + MyLinearForm(0).Y() * Vect(kk + 1);
-      H(ii, 1) += Xaux * Vect(kk) + Yaux * Vect(kk + 1);
+      anElement(ii, 2) = MyLinearForm(0).X() * Vect(kk) + MyLinearForm(0).Y() * Vect(kk + 1);
+      anElement(ii, 1) += Xaux * Vect(kk) + Yaux * Vect(kk + 1);
       kk += Vk;
       Vk++;
     }
@@ -303,23 +311,23 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
     kk = Indice(Vk, Vdeb);
     for (ii = DebH; ii <= FinH; ii++)
     {
-      H(jj, ii) = MyLinearForm(1).X() * Vect(kk) + MyLinearForm(1).Y() * Vect(kk + Vk);
+      anElement(jj, ii) = MyLinearForm(1).X() * Vect(kk) + MyLinearForm(1).Y() * Vect(kk + Vk);
       kk++;
     }
 
-    kk        = Indice(Vk, Vk);
-    H(jj, jj) = Cos1 * Vect(kk) + CosSin1 * Vect(kk + Vk) + Sin1 * Vect(kk + Vk + 1);
+    kk                = Indice(Vk, Vk);
+    anElement(jj, jj) = Cos1 * Vect(kk) + CosSin1 * Vect(kk + Vk) + Sin1 * Vect(kk + Vk + 1);
 
     if (MyContrOrder2 >= 2)
     {
-      // H(jj,jj) +=
+      // anElement(jj,jj) +=
       gp_XY Laux = (MyLinearForm(1) + 2 * Lambda1 * MyQuadForm(1));
       jj         = Vfin + 2 * MyContrOrder2 - 3;
       kk         = Indice(jj + 2, jj); // Xn-1Xn-2
       ii         = Indice(jj + 3, jj); // Yn-1Xn-2
       int ll     = Indice(jj, jj);
 
-      H(FinH + 1, FinH + 1) +=
+      anElement(FinH + 1, FinH + 1) +=
         2
           * ((MyQuadForm(1).X() * Vect(jj) + MyQuadForm(1).Y() * Vect(jj + 1))
              + (Laux.X() * (MyLinearForm(1).X() * Vect(kk) + MyLinearForm(1).Y() * Vect(ii))
@@ -328,13 +336,14 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
              + Laux.X() * Laux.Y() * Vect(ll + jj))
         + (std::pow(Laux.X(), 2) * Vect(ll) + std::pow(Laux.Y(), 2) * Vect(ll + jj + 1));
 
-      H(FinH + 2, FinH + 1) =
+      anElement(FinH + 2, FinH + 1) =
         Cos1 * Vect(kk) + CosSin1 * (Vect(ii) + Vect(kk + 1)) / 2 + Sin1 * Vect(ii + 1);
       gp_XY Aux(Vect(ll), Vect(ll + jj + 1));
-      H(FinH + 2, FinH + 1) +=
+      anElement(FinH + 2, FinH + 1) +=
         Laux * MyLinearForm(1).Multiplied(Aux)
         + (Laux.X() * MyLinearForm(1).Y() + Laux.Y() * MyLinearForm(1).X()) * Vect(ll + jj);
-      //       H(FinH+2, FinH+1) = 0; // No better alternative. Bug in the previous expression
+      //       anElement(FinH+2, FinH+1) = 0; // No better alternative. Bug in the previous
+      //       expression
     }
   }
 
@@ -350,14 +359,14 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
 
     for (ii = DebH; ii <= FinH; ii++)
     {
-      H(jj, ii) = MyLinearForm(1).X() * Vect(kk) + MyLinearForm(1).Y() * Vect(kk + Vk);
+      anElement(jj, ii) = MyLinearForm(1).X() * Vect(kk) + MyLinearForm(1).Y() * Vect(kk + Vk);
       // update the right line Lambda
-      H(jj - 1, ii) += Xaux * Vect(kk) + Yaux * Vect(kk + Vk);
+      anElement(jj - 1, ii) += Xaux * Vect(kk) + Yaux * Vect(kk + Vk);
       kk++;
     }
-    kk        = Indice(Vk, Vk);
-    ii        = Indice(Vk + 1, Vk);
-    H(jj, jj) = Cos1 * Vect(kk) + CosSin1 * Vect(ii) + Sin1 * Vect(ii + 1);
+    kk                = Indice(Vk, Vk);
+    ii                = Indice(Vk + 1, Vk);
+    anElement(jj, jj) = Cos1 * Vect(kk) + CosSin1 * Vect(ii) + Sin1 * Vect(ii + 1);
   }
 
   // calculate the Auxiliary Variable line -----------------------
@@ -367,24 +376,25 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
     kk = Indice(Vup, Vdeb);
     for (ii = DebH; ii <= FinH; ii++)
     {
-      H(MyNbVar, ii) = Vect(kk);
+      anElement(MyNbVar, ii) = Vect(kk);
       kk++;
     }
 
     if (MyContrOrder2 >= 1)
     {
-      kk                   = Indice(Vup, Vfin + 2 * MyContrOrder2 - 1);
-      H(MyNbVar, FinH + 1) = MyLinearForm(1).X() * Vect(kk) + MyLinearForm(1).Y() * Vect(kk + 1);
+      kk = Indice(Vup, Vfin + 2 * MyContrOrder2 - 1);
+      anElement(MyNbVar, FinH + 1) =
+        MyLinearForm(1).X() * Vect(kk) + MyLinearForm(1).Y() * Vect(kk + 1);
     }
     if (MyContrOrder2 >= 2)
     {
       kk = Indice(Vup, Vfin + 2 * MyContrOrder2 - 3);
       gp_XY Pole(Vect(kk), Vect(kk + 1));
-      H(MyNbVar, FinH + 1) += (MyLinearForm(1) + 2 * Lambda1 * MyQuadForm(1)) * Pole;
-      H(MyNbVar, FinH + 2) = MyLinearForm(1) * Pole;
+      anElement(MyNbVar, FinH + 1) += (MyLinearForm(1) + 2 * Lambda1 * MyQuadForm(1)) * Pole;
+      anElement(MyNbVar, FinH + 2) = MyLinearForm(1) * Pole;
     }
-    kk                            = Indice(Vup, Vup);
-    H(H.UpperRow(), H.UpperRow()) = Vect(kk);
+    kk                          = Indice(Vup, Vup);
+    anElement(aNbRows, aNbRows) = Vect(kk);
   }
 
   // recopy the internal block -----------------------------------
@@ -394,53 +404,56 @@ void FairCurve_Energy::Hessian1(const math_Vector& Vect, math_Matrix& H)
   {
     for (jj = DebH; jj <= ii; jj++)
     {
-      H(ii, jj) = Vect(kk);
+      anElement(ii, jj) = Vect(kk);
       kk++;
     }
     kk += Vdeb - 1;
   }
   // symmetry
-  for (ii = H.LowerRow(); ii <= H.UpperRow(); ii++)
+  for (ii = 1; ii <= aNbRows; ii++)
   {
-    for (jj = ii + 1; jj <= H.UpperRow(); jj++)
+    for (jj = ii + 1; jj <= aNbRows; jj++)
     {
-      H(ii, jj) = H(jj, ii);
+      anElement(ii, jj) = anElement(jj, ii);
     }
   }
 }
 
 //=======================================================================
-bool FairCurve_Energy::Variable(math_Vector& X) const
+bool FairCurve_Energy::Variable(MathUtils_Vector& X) const
 //=======================================================================
 {
-  int ii, IndexDeb1 = MyPoles->Lower() + 1, IndexDeb2 = X.Lower(), IndexFin1 = MyPoles->Upper() - 1,
-          IndexFin2 = X.Upper() - MyWithAuxValue; //  decrease by 1 if the sliding is
-                                                  // free as the last value of X is reserved.
+  int ii, IndexDeb1 = MyPoles->Lower() + 1, IndexDeb2 = 0, IndexFin1 = MyPoles->Upper() - 1,
+          IndexFin2 = static_cast<int>(X.Size()) - 1
+                      - MyWithAuxValue; //  decrease by 1 if the sliding is
+                                        // free as the last value of X is reserved.
 
   // calculation of variables of constraints
   if (MyContrOrder1 >= 1)
   {
-    X(IndexDeb2) = MyPoles->Value(MyPoles->Lower()).Distance(MyPoles->Value(MyPoles->Lower() + 1));
+    X.ChangeAt(IndexDeb2) =
+      MyPoles->Value(MyPoles->Lower()).Distance(MyPoles->Value(MyPoles->Lower() + 1));
     IndexDeb1 += 1;
     IndexDeb2 += 1;
   }
   if (MyContrOrder1 == 2)
   {
     gp_Vec2d b1b2(MyPoles->Value(MyPoles->Lower() + 1), MyPoles->Value(MyPoles->Lower() + 2));
-    X(IndexDeb2) = b1b2.XY() * MyLinearForm(0);
+    X.ChangeAt(IndexDeb2) = b1b2.XY() * MyLinearForm(0);
     IndexDeb1 += 1;
     IndexDeb2 += 1;
   }
   if (MyContrOrder2 == 2)
   {
     gp_Vec2d bn2bn1(MyPoles->Value(MyPoles->Upper() - 2), MyPoles->Value(MyPoles->Upper() - 1));
-    X(IndexFin2) = -bn2bn1.XY() * MyLinearForm(1);
+    X.ChangeAt(IndexFin2) = -bn2bn1.XY() * MyLinearForm(1);
     IndexFin1 -= 1;
     IndexFin2 -= 1;
   }
   if (MyContrOrder2 >= 1)
   {
-    X(IndexFin2) = MyPoles->Value(MyPoles->Upper()).Distance(MyPoles->Value(MyPoles->Upper() - 1));
+    X.ChangeAt(IndexFin2) =
+      MyPoles->Value(MyPoles->Upper()).Distance(MyPoles->Value(MyPoles->Upper() - 1));
     IndexFin1 -= 1;
   }
 
@@ -449,23 +462,23 @@ bool FairCurve_Energy::Variable(math_Vector& X) const
   // copy poles to variables
   for (ii = IndexDeb1; ii <= IndexFin1; ii++)
   {
-    X(IndexDeb2)     = MyPoles->Value(ii).X();
-    X(IndexDeb2 + 1) = MyPoles->Value(ii).Y();
+    X.ChangeAt(IndexDeb2)     = MyPoles->Value(ii).X();
+    X.ChangeAt(IndexDeb2 + 1) = MyPoles->Value(ii).Y();
     IndexDeb2 += 2;
   }
   return true;
 }
 
 //=======================================================================
-void FairCurve_Energy::ComputePoles(const math_Vector& X)
+void FairCurve_Energy::ComputePoles(const MathUtils_Vector& X)
 //=======================================================================
 {
-  int ii,
-    IndexDeb1 = MyPoles->Lower() + 1, IndexDeb2 = X.Lower(), IndexFin1 = MyPoles->Upper() - 1,
-    IndexFin2 = X.Upper() - MyWithAuxValue; // decrease by 1 if the sliding is
-                                            // is free as the last value of X is reserved.
-                                            // calculation of pole constraints
-                                            // for (ii=MyPoles->Lower();ii<=MyPoles->Upper();ii++) {
+  int ii, IndexDeb1 = MyPoles->Lower() + 1, IndexDeb2 = 0, IndexFin1 = MyPoles->Upper() - 1,
+          IndexFin2 = static_cast<int>(X.Size()) - 1
+                      - MyWithAuxValue; // decrease by 1 if the sliding is
+                                        // is free as the last value of X is reserved.
+                                        // calculation of pole constraints
+                                        // for (ii=MyPoles->Lower();ii<=MyPoles->Upper();ii++) {
   // std::cout << ii << " X = " <<  MyPoles->Value(ii).X() <<
   //                " Y = " <<  MyPoles->Value(ii).Y() << std::endl;}
 
@@ -474,7 +487,7 @@ void FairCurve_Energy::ComputePoles(const math_Vector& X)
     IndexDeb1 += 1;
     IndexDeb2 += 1;
     ComputePolesG1(0,
-                   X(1),
+                   X.At(0),
                    MyPoles->Value(MyPoles->Lower()),
                    MyPoles->ChangeValue(MyPoles->Lower() + 1));
   }
@@ -483,8 +496,8 @@ void FairCurve_Energy::ComputePoles(const math_Vector& X)
     IndexDeb1 += 1;
     IndexDeb2 += 1;
     ComputePolesG2(0,
-                   X(1),
-                   X(2),
+                   X.At(0),
+                   X.At(1),
                    MyPoles->Value(MyPoles->Lower()),
                    MyPoles->ChangeValue(MyPoles->Lower() + 2));
   }
@@ -493,8 +506,8 @@ void FairCurve_Energy::ComputePoles(const math_Vector& X)
     IndexFin1 -= 1;
     IndexFin2 -= 1;
     ComputePolesG2(1,
-                   X(IndexFin2),
-                   X(IndexFin2 + 1),
+                   X.At(IndexFin2),
+                   X.At(IndexFin2 + 1),
                    MyPoles->Value(MyPoles->Upper()),
                    MyPoles->ChangeValue(MyPoles->Upper() - 2));
   }
@@ -502,17 +515,17 @@ void FairCurve_Energy::ComputePoles(const math_Vector& X)
   {
     IndexFin1 -= 1;
     ComputePolesG1(1,
-                   X(IndexFin2),
+                   X.At(IndexFin2),
                    MyPoles->Value(MyPoles->Upper()),
                    MyPoles->ChangeValue(MyPoles->Upper() - 1));
   }
 
-  //  if (MyWithAuxValue) { MyLengthSliding = X(X.Upper()); }
+  //  if (MyWithAuxValue) { MyLengthSliding = X.At(X.Size() - 1); }
   // recopy others
   for (ii = IndexDeb1; ii <= IndexFin1; ii++)
   {
-    MyPoles->ChangeValue(ii).SetX(X(IndexDeb2));
-    MyPoles->ChangeValue(ii).SetY(X(IndexDeb2 + 1));
+    MyPoles->ChangeValue(ii).SetX(X.At(IndexDeb2));
+    MyPoles->ChangeValue(ii).SetY(X.At(IndexDeb2 + 1));
     IndexDeb2 += 2;
   }
 }

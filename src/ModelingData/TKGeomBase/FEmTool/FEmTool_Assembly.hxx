@@ -26,12 +26,11 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <NCollection_HArray2.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <NCollection_List.hxx>
 #include <NCollection_Sequence.hxx>
 #include <Standard_Real.hxx>
 class FEmTool_ProfileMatrix;
-class math_Matrix;
 
 //! Assemble and solve system from (one dimensional) Finite Elements
 class FEmTool_Assembly
@@ -47,17 +46,22 @@ public:
   Standard_EXPORT void NullifyMatrix();
 
   //! Add an elementary Matrix in the assembly Matrix
-  //! if Dependence(Dimension1,Dimension2) is False
-  Standard_EXPORT void AddMatrix(const int          Element,
-                                 const int          Dimension1,
-                                 const int          Dimension2,
-                                 const math_Matrix& Mat);
+  //! Dependence(Dimension1, Dimension2) must not be zero.
+  //! @param[in] Mat square array with any bounds. Its first row and column belong to first variable
+  //!   of element, and only lower triangle is read.
+  Standard_EXPORT void AddMatrix(const int                         Element,
+                                 const int                         Dimension1,
+                                 const int                         Dimension2,
+                                 const NCollection_Array2<double>& Mat);
 
   //! Nullify all Coordinate of assembly Vector (second member)
   Standard_EXPORT void NullifyVector();
 
   //! Add an elementary Vector in the assembly Vector (second member)
-  Standard_EXPORT void AddVector(const int Element, const int Dimension, const math_Vector& Vec);
+  //! @param[in] Vec array with any bounds; its first value belongs to first variable of element
+  Standard_EXPORT void AddVector(const int                         Element,
+                                 const int                         Dimension,
+                                 const NCollection_Array1<double>& Vec);
 
   //! Delete all Constraints.
   Standard_EXPORT void ResetConstraint();
@@ -65,17 +69,21 @@ public:
   //! Nullify all Constraints.
   Standard_EXPORT void NullifyConstraint();
 
-  Standard_EXPORT void AddConstraint(const int          IndexofConstraint,
-                                     const int          Element,
-                                     const int          Dimension,
-                                     const math_Vector& LinearForm,
-                                     const double       Value);
+  //! Adds a linear form in variables of one element, and its value, to a constraint.
+  //! @param[in] LinearForm one coefficient for each variable of element, with any bounds
+  Standard_EXPORT void AddConstraint(const int                         IndexofConstraint,
+                                     const int                         Element,
+                                     const int                         Dimension,
+                                     const NCollection_Array1<double>& LinearForm,
+                                     const double                      Value);
 
   //! Solve the assembly system
   //! Returns false if the computation failed.
   Standard_EXPORT bool Solve();
 
-  Standard_EXPORT void Solution(math_Vector& Solution) const;
+  //! Returns solution of system. Solve() must have returned true.
+  //! @param[out] Solution array of NbGlobVar() elements with any bounds
+  Standard_EXPORT void Solution(NCollection_Array1<double>& Solution) const;
 
   Standard_EXPORT int NbGlobVar() const;
 
@@ -98,7 +106,7 @@ private:
   occ::handle<NCollection_HArray2<occ::handle<NCollection_HArray1<int>>>>          myRefTable;
   bool                                                                             IsSolved;
   occ::handle<FEmTool_ProfileMatrix>                                               H;
-  math_Vector                                                                      B;
+  MathUtils_Vector                                                                 B;
   occ::handle<FEmTool_ProfileMatrix>                                               GHGt;
   NCollection_Sequence<NCollection_List<occ::handle<NCollection_HArray1<double>>>> G;
   NCollection_Sequence<double>                                                     C;

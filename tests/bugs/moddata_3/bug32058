@@ -8,7 +8,9 @@ restore [locate_data_file bug32058_c] c
 restore [locate_data_file bug32058_s] s
 
 extrema c s
-checklength ext_1 -l 2.3437142008433856e-13
+# The circle lies in the plane of the surface, so the distance is 0 within the confusion tolerance
+regexp {is +([-0-9.+eE]+)} [length ext_1] full extLength
+checkreal "Distance" ${extLength} 0 1.0e-7 0
 
 smallview
 fit

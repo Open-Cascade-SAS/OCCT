@@ -16,45 +16,50 @@
 #ifndef _Extrema_GlobOptFuncCS_HeaderFile
 #define _Extrema_GlobOptFuncCS_HeaderFile
 
+#include <Standard_DefineAlloc.hxx>
 #include <Adaptor3d_Surface.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
-#include <math_MultipleVarFunctionWithHessian.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
+
+#include <array>
 
 //! This class implements function which calculate square Eucluidean distance
 //! between point on curve and point on surface in case of continuity is C2.
-class Extrema_GlobOptFuncCS : public math_MultipleVarFunctionWithHessian
+class Extrema_GlobOptFuncCS
 {
 public:
+  DEFINE_STANDARD_ALLOC
+
   //! Curve and surface should exist during all the lifetime of Extrema_GlobOptFuncCS.
   Standard_EXPORT Extrema_GlobOptFuncCS(const Adaptor3d_Curve* C, const Adaptor3d_Surface* S);
 
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& theX, double& theF);
 
-  Standard_EXPORT bool Value(const math_Vector& theX, double& theF) override;
+  Standard_EXPORT bool Gradient(const MathUtils_Vector& theX, MathUtils_Vector& theG);
 
-  Standard_EXPORT bool Gradient(const math_Vector& theX, math_Vector& theG) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& theX, double& theF, MathUtils_Vector& theG);
 
-  Standard_EXPORT bool Values(const math_Vector& theX, double& theF, math_Vector& theG) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& theX,
+                              double&                 theF,
+                              MathUtils_Vector&       theG,
+                              MathUtils_Matrix&       theH);
 
-  Standard_EXPORT bool Values(const math_Vector& theX,
-                              double&            theF,
-                              math_Vector&       theG,
-                              math_Matrix&       theH) override;
+  //! Gauss-Newton estimate of diagonal inverse Hessian at last gradient point.
+  Standard_EXPORT bool InitialInverseHessian(const MathUtils_Vector& theX,
+                                             MathUtils_Vector&       theDiagonal) const;
 
 private:
-  bool checkInputData(const math_Vector& X, double& cu, double& su, double& sv);
+  bool checkInputData(const MathUtils_Vector& X, double& cu, double& su, double& sv);
 
-  void value(double cu, double su, double sv, double& F);
+  void valueAndGradient(double cu, double su, double sv, double& F, MathUtils_Vector& G);
 
-  void gradient(double cu, double su, double sv, math_Vector& G);
-
-  void hessian(double cu, double su, double sv, math_Matrix& H);
+  void hessian(double cu, double su, double sv, MathUtils_Matrix& H);
 
   Extrema_GlobOptFuncCS& operator=(const Extrema_GlobOptFuncCS& theOther) = delete;
 
   const Adaptor3d_Curve*   myC;
   const Adaptor3d_Surface* myS;
+  std::array<double, 3>    mySquares{}; //!< Squared t, U, V derivatives at last gradient.
 };
 
 #endif

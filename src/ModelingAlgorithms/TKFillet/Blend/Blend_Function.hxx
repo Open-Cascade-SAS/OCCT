@@ -35,7 +35,7 @@ class Blend_Point;
 
 //! Deferred class for a function used to compute a blending
 //! surface between two surfaces, using a guide line.
-//! The vector <X> used in Value, Values and Derivatives methods
+//! Vector <X> used in Value and Values methods
 //! has to be the vector of the parametric coordinates U1,V1,
 //! U2,V2, of the extremities of a section on the first and
 //! second surface.

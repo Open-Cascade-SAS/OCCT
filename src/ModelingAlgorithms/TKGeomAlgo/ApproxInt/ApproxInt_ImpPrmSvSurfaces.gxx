@@ -19,7 +19,7 @@
 #include <Precision.hxx>
 #include <StdFail_NotDone.hxx>
 #include <NCollection_Array1.hxx>
-#include <math_FunctionSetRoot.hxx>
+#include <GeomLib_SystemSolver.hxx>
 
 #include <utility>
 
@@ -519,8 +519,8 @@ bool ApproxInt_ImpPrmSvSurfaces::Compute(double&   u1,
     }
   }
 
-  math_Vector X(1, 2);
-  math_Vector BornInf(1, 2), BornSup(1, 2), Tolerance(1, 2);
+  MathUtils_Vector X(1, 2);
+  MathUtils_Vector BornInf(1, 2), BornSup(1, 2), Tolerance(1, 2);
   //--- ThePSurfaceTool::GetResolution(aPSurf,Tolerance(1),Tolerance(2));
   Tolerance(1) = 1.0e-8;
   Tolerance(2) = 1.0e-8;
@@ -552,19 +552,18 @@ bool ApproxInt_ImpPrmSvSurfaces::Compute(double&   u1,
     return (false);
   }
 
-  bool   aRsnldIsDone = false;
-  double PourTesterU  = X(1);
-  double PourTesterV  = X(2);
+  bool   aIsSolved   = false;
+  double PourTesterU = X(1);
+  double PourTesterV = X(2);
   if (GetUseSolver())
   {
-    math_FunctionSetRoot Rsnld(MyZerImpFunc);
-    Rsnld.SetTolerance(Tolerance);
-    Rsnld.Perform(MyZerImpFunc, X, BornInf, BornSup);
-    aRsnldIsDone = Rsnld.IsDone();
-    if (aRsnldIsDone)
-      Rsnld.Root(X);
+    const MathSys::SystemResult aResult =
+      GeomLib_SystemSolver::SolveStep(MyZerImpFunc, X, Tolerance, BornInf, BornSup);
+    aIsSolved = aResult.IsDone();
+    if (aIsSolved)
+      X = *aResult.Solution;
   }
-  if (aRsnldIsDone || !GetUseSolver())
+  if (aIsSolved || !GetUseSolver())
   {
     MyHasBeenComputed = true;
 
@@ -758,8 +757,8 @@ bool ApproxInt_ImpPrmSvSurfaces::SeekPoint(const double     u1,
   const IntSurf_Quadric& aQSurf = MyZerImpFunc.ISurface();
   const ThePSurface&     aPSurf = MyZerImpFunc.PSurface();
 
-  math_Vector X(1, 2);
-  math_Vector BornInf(1, 2), BornSup(1, 2), Tolerance(1, 2);
+  MathUtils_Vector X(1, 2);
+  MathUtils_Vector BornInf(1, 2), BornSup(1, 2), Tolerance(1, 2);
   //--- ThePSurfaceTool::GetResolution(aPSurf,Tolerance(1),Tolerance(2));
   Tolerance(1) = 1.0e-8;
   Tolerance(2) = 1.0e-8;
@@ -787,14 +786,13 @@ bool ApproxInt_ImpPrmSvSurfaces::SeekPoint(const double     u1,
                                    TranslationV))
     return false;
 
-  math_FunctionSetRoot Rsnld(MyZerImpFunc);
-  Rsnld.SetTolerance(Tolerance);
-  Rsnld.Perform(MyZerImpFunc, X, BornInf, BornSup);
-  if (!Rsnld.IsDone())
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(MyZerImpFunc, X, Tolerance, BornInf, BornSup);
+  if (!aResult.IsDone())
   {
     return false;
   }
-  Rsnld.Root(X);
+  X = *aResult.Solution;
 
   const gp_Pnt aPoint = ThePSurfaceTool::Value(aPSurf, X(1), X(2));
   double       aU, aV;
@@ -821,21 +819,21 @@ bool ApproxInt_ImpPrmSvSurfaces::SeekPoint(const double     u1,
 
 //=================================================================================================
 
-bool ApproxInt_ImpPrmSvSurfaces::FillInitialVectorOfSolution(const double u1,
-                                                             const double v1,
-                                                             const double u2,
-                                                             const double v2,
-                                                             const double binfu,
-                                                             const double bsupu,
-                                                             const double binfv,
-                                                             const double bsupv,
-                                                             math_Vector& X,
-                                                             double&      TranslationU,
-                                                             double&      TranslationV)
+bool ApproxInt_ImpPrmSvSurfaces::FillInitialVectorOfSolution(const double      u1,
+                                                             const double      v1,
+                                                             const double      u2,
+                                                             const double      v2,
+                                                             const double      binfu,
+                                                             const double      bsupu,
+                                                             const double      binfv,
+                                                             const double      bsupv,
+                                                             MathUtils_Vector& X,
+                                                             double&           TranslationU,
+                                                             double&           TranslationV)
 {
   const ThePSurface& aPSurf = MyZerImpFunc.PSurface();
 
-  math_Vector F(1, 1);
+  MathUtils_Vector F(1, 1);
 
   TranslationU = 0.0;
   TranslationV = 0.0;
@@ -958,7 +956,7 @@ bool ApproxInt_ImpPrmSvSurfaces::FillInitialVectorOfSolution(const double u1,
   //=================================================================================================
 
   // Make a small step from boundaries in order to avoid
-  // finding "outboundaried" solution (Rsnld -> NotDone).
+  // finding "outboundaried" solution (solver not done).
   if (GetUseSolver())
   {
     double du = std::max(Precision::Confusion(),

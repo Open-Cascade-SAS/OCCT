@@ -83,3 +83,29 @@ TEST(GCPnts_TangentialDeflectionTest, ShallowPolylineRespectsLinearDeflection)
     }
   }
 }
+
+//==================================================================================================
+
+// Discretization must end and keep both ends of curve if a point between them is not finite.
+TEST(GCPnts_TangentialDeflectionTest, CurveWithUndefinedPoints_KeepsBothEnds)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 6);
+  for (int i = 1; i <= 6; ++i)
+  {
+    aPoles(i) = gp_Pnt(i, (i % 2) * 2.0, 0.0);
+  }
+  aPoles(4).SetX(std::numeric_limits<double>::quiet_NaN());
+  NCollection_Array1<double> aKnots(1, 6);
+  NCollection_Array1<int>    aMults(1, 6);
+  for (int i = 1; i <= 6; ++i)
+  {
+    aKnots(i) = i - 1.0;
+    aMults(i) = (i == 1 || i == 6) ? 2 : 1;
+  }
+  const GeomAdaptor_Curve aCurve(new Geom_BSplineCurve(aPoles, aKnots, aMults, 1));
+
+  const GCPnts_TangentialDeflection aPoints(aCurve, 0.1, 0.01);
+  ASSERT_GE(aPoints.NbPoints(), 2);
+  EXPECT_EQ(aPoints.Parameter(1), 0.0);
+  EXPECT_EQ(aPoints.Parameter(aPoints.NbPoints()), 5.0);
+}

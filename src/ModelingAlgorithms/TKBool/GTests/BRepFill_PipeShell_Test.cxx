@@ -23,8 +23,17 @@
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Pnt.hxx>
+#include <BRepFill_TypeOfContact.hxx>
+#include <GeomAPI_Interpolate.hxx>
+#include <GeomFill_PipeError.hxx>
+#include <NCollection_HArray1.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Dir.hxx>
 
 #include <gtest/gtest.h>
+
+#include <cmath>
 
 namespace
 {
@@ -82,4 +91,60 @@ TEST(BRepFill_PipeShellTest, MakeSolid_PolylineSpineClosedProfile_ProducesClosed
   const TopoDS_Shape& aResult = aPipe.Shape();
   EXPECT_FALSE(aResult.IsNull());
   EXPECT_TRUE(aResult.Closed());
+}
+
+//==================================================================================================
+
+TEST(BRepFill_PipeShellTest, Build_ContactJumpsBetweenSpineEdges_ReportsFailure)
+{
+  // Spine: line and tangent arc.
+  constexpr double aLength = 10.0;
+  constexpr double aRadius = 10.0;
+  constexpr double anAngle = 1.0;
+  const gp_Circ    aCircle(
+    gp_Ax2(gp_Pnt(aLength, aRadius, 0.0), gp_Dir(0.0, 0.0, 1.0), gp_Dir(0.0, -1.0, 0.0)),
+    aRadius);
+  const TopoDS_Edge aLine =
+    BRepBuilderAPI_MakeEdge(gp_Pnt(0.0, 0.0, 0.0), gp_Pnt(aLength, 0.0, 0.0)).Edge();
+  const TopoDS_Edge anArc  = BRepBuilderAPI_MakeEdge(aCircle, 0.0, anAngle).Edge();
+  const TopoDS_Wire aSpine = BRepBuilderAPI_MakeWire(aLine, anArc).Wire();
+
+  // Guide inside section, at constant distance from spine.
+  constexpr double                               aDistance = 0.6;
+  const double                                   aY        = aDistance * std::cos(2.0);
+  const double                                   aZ        = aDistance * std::sin(2.0);
+  constexpr int                                  aNbPoints = 25;
+  const occ::handle<NCollection_HArray1<gp_Pnt>> aPoints =
+    new NCollection_HArray1<gp_Pnt>(1, aNbPoints);
+  for (int i = 1; i <= aNbPoints; i++)
+  {
+    const double aS = (aLength + aRadius * anAngle) * (i - 1) / (aNbPoints - 1);
+    const double aW = (aS - aLength) / aRadius;
+    aPoints->SetValue(i,
+                      aW <= 0.0 ? gp_Pnt(aS, aY, aZ)
+                                : gp_Pnt(aLength + (aRadius - aY) * std::sin(aW),
+                                         aRadius - (aRadius - aY) * std::cos(aW),
+                                         aZ));
+  }
+  GeomAPI_Interpolate anInterpolation(aPoints, false, 1.0e-9);
+  anInterpolation.Perform();
+  ASSERT_TRUE(anInterpolation.IsDone());
+  const TopoDS_Edge aGuideEdge = BRepBuilderAPI_MakeEdge(anInterpolation.Curve()).Edge();
+  const TopoDS_Wire aGuide     = BRepBuilderAPI_MakeWire(aGuideEdge).Wire();
+
+  constexpr double           aHalfSide = 0.6;
+  BRepBuilderAPI_MakePolygon aSection;
+  aSection.Add(gp_Pnt(0.0, aHalfSide, aHalfSide));
+  aSection.Add(gp_Pnt(0.0, -aHalfSide, aHalfSide));
+  aSection.Add(gp_Pnt(0.0, -aHalfSide, -aHalfSide));
+  aSection.Add(gp_Pnt(0.0, aHalfSide, -aHalfSide));
+  aSection.Close();
+
+  BRepFill_PipeShell aPipe(aSpine);
+  aPipe.Set(aGuide, true, BRepFill_ContactOnBorder);
+  aPipe.Add(aSection.Wire());
+  bool isBuilt = true;
+  ASSERT_NO_THROW(isBuilt = aPipe.Build());
+  EXPECT_FALSE(isBuilt);
+  EXPECT_EQ(aPipe.GetStatus(), GeomFill_PipeNotOk);
 }

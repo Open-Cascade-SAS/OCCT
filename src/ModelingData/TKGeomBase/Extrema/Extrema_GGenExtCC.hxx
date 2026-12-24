@@ -18,13 +18,16 @@
 #define _Extrema_GGenExtCC_HeaderFile
 
 #include <algorithm>
+#include <array>
 
 #include <Extrema_GlobOptFuncCC.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
-#include <math_GlobOptMin.hxx>
-#include <math_Vector.hxx>
+#include <MathOpt_Brent.hxx>
+#include <MathOpt_Lipschitz.hxx>
+#include <MathUtils_Vector.hxx>
 #include <NCollection_CellFilter.hxx>
 #include <NCollection_DynamicArray.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <Precision.hxx>
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
@@ -117,8 +120,8 @@ private:
   bool                         myIsFindSingleSolution;
   bool                         myParallel;
   double                       myCurveMinTol;
-  math_Vector                  myLowBorder;
-  math_Vector                  myUppBorder;
+  MathUtils_Vector             myLowBorder;
+  MathUtils_Vector             myUppBorder;
   NCollection_Sequence<double> myPoints1;
   NCollection_Sequence<double> myPoints2;
   void*                        myC[2];
@@ -260,6 +263,210 @@ double Extrema_GGenExtCC_ProjPOnC(const ThePointType& theP, TheExtPCType& thePro
     }
   }
   return aDist;
+}
+
+//! Squared distance from a point to point of a curve, as a function of its parameter.
+template <typename TheCurve, typename ThePoint>
+struct Extrema_GGenExtCC_SquareDistance
+{
+  const TheCurve& Curve; //!< Curve on which parameter is evaluated.
+  const ThePoint  Point; //!< Point from which distance is measured.
+
+  bool Value(const double theParam, double& theSquareDist) const
+  {
+    theSquareDist = Point.SquareDistance(Curve.Value(theParam));
+    return true;
+  }
+};
+
+//! Limits curve intervals to searched range, which becomes their first and last bound.
+inline void Extrema_GGenExtCC_FitIntervals(occ::handle<NCollection_HArray1<double>>& theIntervals,
+                                           const double                              theFirst,
+                                           const double                              theLast)
+{
+  NCollection_LinearVector<double> aFitted;
+  aFitted.Append(theFirst);
+  for (const double aParam : theIntervals->Array1())
+  {
+    if (aParam > theFirst + Precision::PConfusion() && aParam < theLast - Precision::PConfusion())
+    {
+      aFitted.Append(aParam);
+    }
+  }
+  aFitted.Append(theLast);
+  theIntervals = new NCollection_HArray1<double>(1, static_cast<int>(aFitted.Size()));
+  std::copy(aFitted.begin(), aFitted.end(), theIntervals->ChangeArray1().begin());
+}
+
+//! Result of comparison of two curves.
+enum class Extrema_GGenExtCC_Stretch
+{
+  Differs,  //!< A point with a projection on other curve is at another distance.
+  TooShort, //!< No point differs, but too few points have a projection on other curve.
+  Common    //!< Curves stay at given distance along a common part.
+};
+
+//! Compares distance from first curve to second one with theDist at sample points.
+template <typename TheCurve1, typename TheCurve2, typename TheExtPC, typename ThePoint>
+Extrema_GGenExtCC_Stretch Extrema_GGenExtCC_CompareStretch(const TheCurve1& theC1,
+                                                           const TheCurve2& theC2,
+                                                           const gp_XY&     theLower,
+                                                           const gp_XY&     theUpper,
+                                                           const double     theDist,
+                                                           const double     theFirstU1,
+                                                           const double     theLastU1)
+{
+  constexpr int    THE_NB_SAMPLES        = 33;
+  constexpr size_t THE_MIN_MATCHED       = 3;
+  constexpr double THE_GOLDEN_RATIO_PART = MathUtils::THE_GOLDEN_RATIO - 1.0;
+  // Number of parts of second curve searched one by one.
+  constexpr int THE_NB_PARTS = 32;
+
+  TheExtPC anExtPC;
+  anExtPC.Initialize(theC2, theLower.Y(), theUpper.Y());
+  const ThePoint aFirstEnd = theC2.Value(theLower.Y());
+  const ThePoint aLastEnd  = theC2.Value(theUpper.Y());
+
+  std::array<double, THE_NB_SAMPLES> aMatched{};
+  size_t                             aNbMatched = 0;
+  for (int aSample = 0; aSample < THE_NB_SAMPLES; ++aSample)
+  {
+    const double   aPart     = std::fmod((aSample + 0.5) * THE_GOLDEN_RATIO_PART, 1.0);
+    const double   aU1       = theFirstU1 + aPart * (theLastU1 - theFirstU1);
+    const ThePoint aPoint    = theC1.Value(aU1);
+    const double   anEndDist = std::min(aPoint.Distance(aFirstEnd), aPoint.Distance(aLastEnd));
+    double         aDist =
+      std::sqrt(Extrema_GGenExtCC_ProjPOnC<TheCurve2, TheExtPC, ThePoint>(aPoint, anExtPC));
+    if (std::abs(aDist - theDist) >= Precision::Confusion())
+    {
+      // Global projection can miss nearest point: minimize again on each part of curve.
+      Extrema_GGenExtCC_SquareDistance<TheCurve2, ThePoint> aSquareDist{theC2, aPoint};
+      const double aPartLength = (theUpper.Y() - theLower.Y()) / THE_NB_PARTS;
+      for (int aPartIdx = 0;
+           aPartIdx < THE_NB_PARTS && std::abs(aDist - theDist) >= Precision::Confusion();
+           ++aPartIdx)
+      {
+        const double                  aFrom = theLower.Y() + aPartIdx * aPartLength;
+        const MathUtils::ScalarResult aLocal =
+          MathOpt::Brent(aSquareDist, aFrom, std::min(theUpper.Y(), aFrom + aPartLength));
+        if (aLocal.IsDone())
+        {
+          aDist = std::min(aDist, std::sqrt(aLocal.Value.value()));
+        }
+      }
+    }
+    const bool isBeside = aDist < anEndDist - Precision::Confusion();
+    if (std::abs(aDist - theDist) < Precision::Confusion())
+    {
+      if (isBeside)
+      {
+        aMatched[aNbMatched++] = aU1;
+      }
+    }
+    else if (isBeside || aDist < theDist)
+    {
+      return Extrema_GGenExtCC_Stretch::Differs;
+    }
+  }
+  if (aNbMatched < THE_MIN_MATCHED)
+  {
+    return Extrema_GGenExtCC_Stretch::TooShort;
+  }
+
+  std::sort(aMatched.begin(), aMatched.begin() + aNbMatched);
+  double   aLength   = 0.0;
+  ThePoint aPrevious = theC1.Value(aMatched[0]);
+  for (size_t i = 1; i < aNbMatched; ++i)
+  {
+    const ThePoint aPoint = theC1.Value(aMatched[i]);
+    aLength += aPrevious.Distance(aPoint);
+    aPrevious = aPoint;
+  }
+  return aLength > Precision::Confusion() ? Extrema_GGenExtCC_Stretch::Common
+                                          : Extrema_GGenExtCC_Stretch::TooShort;
+}
+
+//! Returns true if curves are at distance theDist between theFirstPart and theLastPart.
+template <typename TheCurve1, typename TheCurve2, typename TheExtPC, typename ThePoint>
+bool Extrema_GGenExtCC_IsStretch(const TheCurve1& theC1,
+                                 const TheCurve2& theC2,
+                                 const gp_XY&     theLower,
+                                 const gp_XY&     theUpper,
+                                 const double     theDist,
+                                 const gp_XY&     theFirstPart,
+                                 const gp_XY&     theLastPart)
+{
+  const Extrema_GGenExtCC_Stretch aFirst =
+    Extrema_GGenExtCC_CompareStretch<TheCurve1, TheCurve2, TheExtPC, ThePoint>(theC1,
+                                                                               theC2,
+                                                                               theLower,
+                                                                               theUpper,
+                                                                               theDist,
+                                                                               theFirstPart.X(),
+                                                                               theLastPart.X());
+  if (aFirst == Extrema_GGenExtCC_Stretch::Differs)
+  {
+    return false;
+  }
+
+  const Extrema_GGenExtCC_Stretch aSecond =
+    Extrema_GGenExtCC_CompareStretch<TheCurve2, TheCurve1, TheExtPC, ThePoint>(
+      theC2,
+      theC1,
+      gp_XY(theLower.Y(), theLower.X()),
+      gp_XY(theUpper.Y(), theUpper.X()),
+      theDist,
+      theFirstPart.Y(),
+      theLastPart.Y());
+  return aSecond != Extrema_GGenExtCC_Stretch::Differs
+         && (aFirst == Extrema_GGenExtCC_Stretch::Common
+             || aSecond == Extrema_GGenExtCC_Stretch::Common);
+}
+
+//! Returns true if curves are at distance theDist along a common part, not only at one point.
+//! theSolutions must be sorted by their first parameter.
+template <typename TheCurve1, typename TheCurve2, typename TheExtPC, typename ThePoint>
+bool Extrema_GGenExtCC_IsCommonStretch(const TheCurve1&                       theC1,
+                                       const TheCurve2&                       theC2,
+                                       const gp_XY&                           theLower,
+                                       const gp_XY&                           theUpper,
+                                       const double                           theDist,
+                                       const NCollection_DynamicArray<gp_XY>& theSolutions)
+{
+  if (Extrema_GGenExtCC_IsStretch<TheCurve1, TheCurve2, TheExtPC, ThePoint>(theC1,
+                                                                            theC2,
+                                                                            theLower,
+                                                                            theUpper,
+                                                                            theDist,
+                                                                            theLower,
+                                                                            theUpper))
+  {
+    return true;
+  }
+
+  // Common part goes from first to last solution.
+  const gp_XY& aFrom = theSolutions.First();
+  const gp_XY& aTo   = theSolutions.Last();
+  const gp_XY  aFirstPart(aFrom.X(), std::min(aFrom.Y(), aTo.Y()));
+  const gp_XY  aLastPart(aTo.X(), std::max(aFrom.Y(), aTo.Y()));
+  bool         isFromEnd = false;
+  bool         isToEnd   = false;
+  for (const gp_XY* aSolution : {&theSolutions.First(), &theSolutions.Last()})
+  {
+    const bool isAtEnd = aSolution->X() - theLower.X() <= Precision::PConfusion()
+                         || theUpper.X() - aSolution->X() <= Precision::PConfusion()
+                         || aSolution->Y() - theLower.Y() <= Precision::PConfusion()
+                         || theUpper.Y() - aSolution->Y() <= Precision::PConfusion();
+    (aSolution == &theSolutions.First() ? isFromEnd : isToEnd) = isAtEnd;
+  }
+  return isFromEnd && isToEnd
+         && Extrema_GGenExtCC_IsStretch<TheCurve1, TheCurve2, TheExtPC, ThePoint>(theC1,
+                                                                                  theC2,
+                                                                                  theLower,
+                                                                                  theUpper,
+                                                                                  theDist,
+                                                                                  aFirstPart,
+                                                                                  aLastPart);
 }
 } // namespace
 
@@ -516,6 +723,10 @@ void Extrema_GGenExtCC<TheCurve1,
     new NCollection_HArray1<double>(1, aNbInter[1] + 1);
   C1.Intervals(anIntervals1->ChangeArray1(), aContinuity);
   C2.Intervals(anIntervals2->ChangeArray1(), aContinuity);
+  Extrema_GGenExtCC_FitIntervals(anIntervals1, myLowBorder(1), myUppBorder(1));
+  Extrema_GGenExtCC_FitIntervals(anIntervals2, myLowBorder(2), myUppBorder(2));
+  aNbInter[0] = anIntervals1->Length() - 1;
+  aNbInter[1] = anIntervals2->Length() - 1;
   if (indmax >= 0)
   {
     if (indmax == 0)
@@ -540,6 +751,7 @@ void Extrema_GGenExtCC<TheCurve1,
     aNbInter[1] = anIntervals2->Length() - 1;
   }
 
+  // Lipschitz constant is limited by derivatives of curves. Sampled gradient can raise it below.
   const double aMaxLC   = 10000.;
   double       aLC      = 100.0;
   const double aMaxDer1 = 1.0 / C1.Resolution(1.0);
@@ -581,10 +793,10 @@ void Extrema_GGenExtCC<TheCurve1,
   Extrema_GlobOptFuncCCC2 aFunc(C1, C2);
   if (aLC < aMaxLC || aMaxDer > aMaxLC)
   {
-    math_Vector aT(1, 2), aG(1, 2);
-    double      aF, aMaxG = 0.;
-    double      t1, t2, dt1, dt2;
-    int         n1 = 21, n2 = 21, i1, i2;
+    MathUtils_Vector aT(1, 2), aG(1, 2);
+    double           aF, aMaxG = 0.;
+    double           t1, t2, dt1, dt2;
+    int              n1 = 21, n2 = 21, i1, i2;
     dt1 = (C1.LastParameter() - C1.FirstParameter()) / (n1 - 1);
     dt2 = (C2.LastParameter() - C2.FirstParameter()) / (n2 - 1);
     for (i1 = 1, t1 = C1.FirstParameter(); i1 <= n1; ++i1, t1 += dt1)
@@ -599,14 +811,10 @@ void Extrema_GGenExtCC<TheCurve1,
       }
     }
     aMaxG = std::sqrt(aMaxG);
-    if (aMaxG > aMaxDer)
+    // Search misses narrow minima if constant is smaller than gradient.
+    if (aMaxG > std::min(aMaxDer, 100. * aMaxLC))
     {
-      aLC               = std::min(aMaxG, aMaxLC);
-      isConstLockedFlag = true;
-    }
-    if (aMaxG > 100. * aMaxLC)
-    {
-      aLC               = 100. * aMaxLC;
+      aLC               = aMaxG;
       isConstLockedFlag = true;
     }
     else if (aMaxG < 0.1 * aMaxDer)
@@ -614,14 +822,25 @@ void Extrema_GGenExtCC<TheCurve1,
       isConstLockedFlag = true;
     }
   }
-  math_GlobOptMin aFinder(&aFunc, myLowBorder, myUppBorder, aLC);
-  aFinder.SetLipConstState(isConstLockedFlag);
-  aFinder.SetContinuity(aContinuity == GeomAbs_C2 ? 2 : 1);
   double aDiscTol  = 1.0e-2;
   double aValueTol = 1.0e-2;
   double aSameTol  = myCurveMinTol / (aDiscTol);
-  aFinder.SetTol(aDiscTol, aSameTol, myCurveMinTol * myCurveMinTol);
-  aFinder.SetFunctionalMinimalValue(0.0);
+
+  MathOpt::LipschitzConfig aConfig;
+  aConfig.LipschitzConstant  = aLC;
+  aConfig.IsLipschitzLocked  = isConstLockedFlag;
+  aConfig.MaxDerivativeOrder = aContinuity == GeomAbs_C2 ? 2 : 1;
+  aConfig.MeshTolerance      = aDiscTol;
+  aConfig.SameTolerance      = aSameTol;
+  aConfig.ValueTolerance     = myCurveMinTol * myCurveMinTol;
+  // Keep all minima which are equal within rounding, for example those of parallel curves.
+  aConfig.RelativeValueTolerance = 1.0e-12;
+  aConfig.IsSingleSolution       = GetSingleSolutionFlag();
+  aConfig.TargetValue            = 0.0;
+  MathOpt::LipschitzSolver<Extrema_GlobOptFuncCCC2> aFinder(aFunc,
+                                                            myLowBorder,
+                                                            myUppBorder,
+                                                            aConfig);
 
   const double aCellSize = std::max(std::max(anIntervals1->Last() - anIntervals1->First(),
                                              anIntervals2->Last() - anIntervals2->First())
@@ -631,11 +850,11 @@ void Extrema_GGenExtCC<TheCurve1,
   NCollection_CellFilter<Extrema_GGenExtCC_PointsInspector> aFilter(aCellSize);
   NCollection_DynamicArray<gp_XY>                           aPnts;
 
-  int         i, j, k;
-  math_Vector aFirstBorderInterval(1, 2);
-  math_Vector aSecondBorderInterval(1, 2);
-  double      aF     = RealLast();
-  double      aCurrF = RealLast();
+  int              i, j;
+  MathUtils_Vector aFirstBorderInterval(1, 2);
+  MathUtils_Vector aSecondBorderInterval(1, 2);
+  double           aF     = RealLast();
+  double           aCurrF = RealLast();
   for (i = 1; i <= aNbInter[0]; i++)
   {
     for (j = 1; j <= aNbInter[1]; j++)
@@ -645,10 +864,14 @@ void Extrema_GGenExtCC<TheCurve1,
       aSecondBorderInterval(1) = anIntervals1->Value(i + 1);
       aSecondBorderInterval(2) = anIntervals2->Value(j + 1);
 
-      aFinder.SetLocalParams(aFirstBorderInterval, aSecondBorderInterval);
-      aFinder.Perform(GetSingleSolutionFlag());
+      const MathOpt::LipschitzResult& aResult =
+        aFinder.Perform(aFirstBorderInterval, aSecondBorderInterval);
 
-      aCurrF = std::sqrt(aFinder.GetF());
+      if (!aResult.Value)
+      {
+        continue;
+      }
+      aCurrF = std::sqrt(*aResult.Value);
       if (aCurrF >= aF + aSameTol * aValueTol)
       {
         continue;
@@ -666,11 +889,9 @@ void Extrema_GGenExtCC<TheCurve1,
         aPnts.Clear();
       }
 
-      math_Vector sol(1, 2);
-      for (k = 1; k <= aFinder.NbExtrema(); k++)
+      for (size_t aSolIdx = 0; aSolIdx < aResult.NbSolutions(); ++aSolIdx)
       {
-        aFinder.Points(k, sol);
-        gp_XY aPnt2d(sol(1), sol(2));
+        const gp_XY aPnt2d(aResult.Coordinate(aSolIdx, 0), aResult.Coordinate(aSolIdx, 1));
 
         gp_XY aXYmin = anInspector.Shift(aPnt2d, -aCellSize);
         gp_XY aXYmax = anInspector.Shift(aPnt2d, aCellSize);
@@ -681,7 +902,7 @@ void Extrema_GGenExtCC<TheCurve1,
         if (!anInspector.isFind())
         {
           aFilter.Add(aPnt2d, aPnt2d);
-          aPnts.Append(gp_XY(sol(1), sol(2)));
+          aPnts.Append(aPnt2d);
         }
       }
     }
@@ -706,17 +927,72 @@ void Extrema_GGenExtCC<TheCurve1,
 
   std::sort(aPnts.begin(), aPnts.end(), Extrema_GGenExtCC_comp);
 
+  // Of several coincident solutions keep one at a range end, otherwise one with smallest distance.
+  const auto aNbAtBorder = [&](const gp_XY& theSol) {
+    int aNb = 0;
+    for (int aCoord = 1; aCoord <= 2; ++aCoord)
+    {
+      const double aParam = theSol.Coord(aCoord);
+      aNb += std::min(aParam - myLowBorder(aCoord), myUppBorder(aCoord) - aParam)
+                 <= Precision::PConfusion()
+               ? 1
+               : 0;
+    }
+    return aNb;
+  };
+  const auto anIsSamePair = [&](const gp_XY& theFirst, const gp_XY& theSecond) {
+    const gp_XY    aMiddle = (theFirst + theSecond) * 0.5;
+    const ThePoint aPoint1 = C1.Value(theFirst.X());
+    const ThePoint aPoint2 = C2.Value(theFirst.Y());
+    // Middle parameters distinguish two passes of a curve through one point.
+    return aPoint1.Distance(C1.Value(theSecond.X())) <= Precision::Confusion()
+           && aPoint2.Distance(C2.Value(theSecond.Y())) <= Precision::Confusion()
+           && aPoint1.Distance(C1.Value(aMiddle.X())) <= Precision::Confusion()
+           && aPoint2.Distance(C2.Value(aMiddle.Y())) <= Precision::Confusion();
+  };
+  const auto aSquareDistance = [&](const gp_XY& theSol) {
+    return C1.Value(theSol.X()).SquareDistance(C2.Value(theSol.Y()));
+  };
+  NCollection_DynamicArray<gp_XY> aDistinct;
+  for (const gp_XY& aSol : aPnts)
+  {
+    if (aDistinct.IsEmpty() || !anIsSamePair(aDistinct.Last(), aSol))
+    {
+      aDistinct.Append(aSol);
+    }
+    else
+    {
+      const int aNbNew  = aNbAtBorder(aSol);
+      const int aNbKept = aNbAtBorder(aDistinct.Last());
+      if (aNbNew > aNbKept
+          || (aNbNew == aNbKept
+              && aSquareDistance(aSol)
+                   < (1.0 - aConfig.RelativeValueTolerance) * aSquareDistance(aDistinct.Last())))
+      {
+        aDistinct.ChangeLast() = aSol;
+      }
+    }
+  }
+  aPnts                 = std::move(aDistinct);
+  const int aNbDistinct = aPnts.Length();
+  if (aNbDistinct == 1)
+  {
+    const gp_XY& aSol = aPnts.First();
+    myPoints1.Append(aSol.X());
+    myPoints2.Append(aSol.Y());
+    return;
+  }
+
   NCollection_List<int> aSolutions;
 
   bool bSaveSolution       = true;
   bool bDirsCoinside       = true;
   bool bDifferentSolutions = false;
 
-  bool        isParallel = true;
-  double      aVal       = 0.0;
-  math_Vector aVec(1, 2, 0.0);
+  double           aVal = 0.0;
+  MathUtils_Vector aVec(1, 2, 0.0);
 
-  for (int anIdx = 0; anIdx < aNbSol - 1; anIdx++)
+  for (int anIdx = 0; anIdx < aNbDistinct - 1; anIdx++)
   {
     const gp_XY& aCurrent = aPnts(anIdx);
     const gp_XY& aNext    = aPnts(anIdx + 1);
@@ -736,7 +1012,6 @@ void Extrema_GGenExtCC<TheCurve1,
     }
     else
     {
-      isParallel = false;
       aSolutions.Append(anIdx);
       bSaveSolution = true;
     }
@@ -758,29 +1033,59 @@ void Extrema_GGenExtCC<TheCurve1,
       }
     }
   }
-  aSolutions.Append(aNbSol - 1);
+  aSolutions.Append(aNbDistinct - 1);
 
-  if (!bDifferentSolutions)
-    isParallel = false;
+  // Solutions at one point (crossing or contact) do not make curves parallel.
+  bool isParallel = false;
+  if (bDifferentSolutions)
+  {
+    // Take direction from most steps, because first two solutions can be on different branches.
+    int aNbSame = 0, aNbOpposite = 0;
+    for (int anIdx = 0; anIdx < aNbDistinct - 1; anIdx++)
+    {
+      const double aStep = aPnts(anIdx + 1).Y() - aPnts(anIdx).Y();
+      aNbSame += aStep > 0.0 ? 1 : 0;
+      aNbOpposite += aStep < 0.0 ? 1 : 0;
+    }
+    bDirsCoinside = aNbSame >= aNbOpposite;
+
+    isParallel = Extrema_GGenExtCC_IsCommonStretch<TheCurve1, TheCurve2, TheExtPC, ThePoint>(
+      C1,
+      C2,
+      gp_XY(myLowBorder(1), myLowBorder(2)),
+      gp_XY(myUppBorder(1), myUppBorder(2)),
+      aF,
+      aPnts);
+  }
 
   if (isParallel)
   {
     double aT1[2] = {myLowBorder(1), myUppBorder(1)};
-    double aT2[2] = {bDirsCoinside ? myLowBorder(2) : myUppBorder(2),
-                     bDirsCoinside ? myUppBorder(2) : myLowBorder(2)};
 
     TheExtPC anExtPC1, anExtPC2;
     anExtPC1.Initialize(C1, myLowBorder(1), myUppBorder(1));
     anExtPC2.Initialize(C2, myLowBorder(2), myUppBorder(2));
 
-    for (int iT = 0; isParallel && (iT < 2); ++iT)
-    {
-      double aDist1 =
-        Extrema_GGenExtCC_ProjPOnC<TheCurve2, TheExtPC, ThePoint>(C1.Value(aT1[iT]), anExtPC2);
-      double aDist2 =
-        Extrema_GGenExtCC_ProjPOnC<TheCurve1, TheExtPC, ThePoint>(C2.Value(aT2[iT]), anExtPC1);
-      isParallel = (std::abs(std::min(aDist1, aDist2) - aF * aF) < Precision::Confusion());
-    }
+    const auto anIsEndsAtDistance = [&](const bool theIsSameDirection) {
+      double aT2[2] = {theIsSameDirection ? myLowBorder(2) : myUppBorder(2),
+                       theIsSameDirection ? myUppBorder(2) : myLowBorder(2)};
+      for (int iT = 0; iT < 2; ++iT)
+      {
+        double aDist1 =
+          Extrema_GGenExtCC_ProjPOnC<TheCurve2, TheExtPC, ThePoint>(C1.Value(aT1[iT]), anExtPC2);
+        double aDist2 =
+          Extrema_GGenExtCC_ProjPOnC<TheCurve1, TheExtPC, ThePoint>(C2.Value(aT2[iT]), anExtPC1);
+        // aDist is squared: first test is weaker for distances below 0.5, second one above.
+        const double aDist = std::min(aDist1, aDist2);
+        if (!(std::abs(aDist - aF * aF) < Precision::Confusion()
+              || std::abs(std::sqrt(aDist) - aF) < Precision::Confusion()))
+        {
+          return false;
+        }
+      }
+      return true;
+    };
+    isParallel = anIsEndsAtDistance(bDirsCoinside);
   }
 
   if (isParallel)

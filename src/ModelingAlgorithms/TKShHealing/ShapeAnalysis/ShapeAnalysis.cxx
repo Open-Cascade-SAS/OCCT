@@ -89,15 +89,6 @@ void ShapeAnalysis::FindBounds(const TopoDS_Shape& shape, TopoDS_Vertex& V1, Top
     TopoDS_Wire W = TopoDS::Wire(shape);
     // invalid work with reversed wires replaced on TopExp
     TopExp::Vertices(W, V1, V2);
-    // invalid work with reversed wires
-    /*TopoDS_Iterator iterWire(W);
-    //szv#4:S4163:12Mar99 optimized
-    if (iterWire.More()) {
-      TopoDS_Edge E = TopoDS::Edge (iterWire.Value());
-      V1 = EA.FirstVertex (E); iterWire.Next();
-      for ( ; iterWire.More(); iterWire.Next() ) E = TopoDS::Edge (iterWire.Value());
-      V2 = EA.LastVertex (E);
-    }*/
   }
   else if (shape.ShapeType() == TopAbs_EDGE)
   {

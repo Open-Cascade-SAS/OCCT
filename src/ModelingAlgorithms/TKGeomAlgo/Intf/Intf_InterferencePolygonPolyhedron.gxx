@@ -627,117 +627,6 @@ void Intf_InterferencePolygonPolyhedron::Interference(const Polygon3d&  thePolyg
 // purpose  : Compute the intersection between the segment or the line
 //           and the triangle <TTri>.
 //=======================================================================
-#if 0 
-void Intf_InterferencePolygonPolyhedron::Intersect 
-(const gp_Pnt& BegO, const gp_Pnt& EndO, const bool Infinite,
- const int TTri, const Polyhedron& thePolyh)
-{
-  int pTri0,pTri1,pTri2;
-  ToolPolyh::Triangle(thePolyh, TTri, pTri0, pTri1, pTri2);
-  gp_Pnt Pa=ToolPolyh::Point(thePolyh, pTri0);
-  gp_Pnt Pb=ToolPolyh::Point(thePolyh, pTri1);
-  gp_Pnt Pc=ToolPolyh::Point(thePolyh, pTri2);
-  gp_Vec PaPb(Pa,Pb);
-  gp_Vec PaPc(Pa,Pc);
-  gp_Vec Normale = PaPb.Crossed(PaPc);
-  double Norm_Normale=Normale.Magnitude();
-  if(Norm_Normale<1e-14)
-    return;
-  
-  //-- Equation du Plan 
-  double A=Normale.X()/Norm_Normale;
-  double B=Normale.Y()/Norm_Normale;
-  double C=Normale.Z()/Norm_Normale;
-  double D=-(A*Pa.X()+B*Pa.Y()+C*Pa.Z());
-  
-  gp_Vec BegOEndO(BegO,EndO);
-  double Norm_BegOEndO=BegOEndO.Magnitude();
-  if(Norm_BegOEndO<1e-14) 
-    return;
-  double Lx=BegOEndO.X()/Norm_BegOEndO;
-  double Ly=BegOEndO.Y()/Norm_BegOEndO;
-  double Lz=BegOEndO.Z()/Norm_BegOEndO;
-  
-  double Vd=A*Lx+B*Ly+C*Lz;  //-- DirLigne . NormalePlan
-  
-  if(Vd==0) { //-- Droite parallele au plan 
-    return;
-  }
-  
-  
-  //-- Calcul du parametre sur la ligne 
-  double t=-(A*BegO.X()+B*BegO.Y()+C*BegO.Z()+D) / Vd;
-  
-  double tol=1e-8; //-- Deflection sur le triangle
-  if(t<-tol || t>(Norm_BegOEndO+tol)) { 
-    if(Infinite==false) {
-      return;
-    }
-  }
-  //-- On a une intersection droite plan 
-  //-- On teste si c est dans le triangle 
-  gp_Pnt PRes(BegO.X()+t*Lx,BegO.Y()+t*Ly,BegO.Z()+t*Lz);
-  
-  double AbsA=A; if(AbsA<0) AbsA=-AbsA;
-  double AbsB=B; if(AbsB<0) AbsB=-AbsB;
-  double AbsC=C; if(AbsC<0) AbsC=-AbsC;
-  
-  double Au,Av,Bu,Bv,Cu,Cv,Pu,Pv;
-  if(AbsA>AbsB) { 
-    if(AbsA>AbsC) { 
-      //-- Projeter selon X
-      Au=Pa.Y(); Bu=Pb.Y(); Cu=Pc.Y(); Pu=PRes.Y();
-      Av=Pa.Z(); Bv=Pb.Z(); Cv=Pc.Z(); Pv=PRes.Z();
-    }
-    else { 
-      //-- Projeter selon Z
-      Au=Pa.Y(); Bu=Pb.Y(); Cu=Pc.Y(); Pu=PRes.Y();
-      Av=Pa.X(); Bv=Pb.X(); Cv=Pc.X(); Pv=PRes.X();
-    }
-  }
-  else { 
-    if(AbsB>AbsC) { 
-      //-- projeter selon Y
-      Au=Pa.Z(); Bu=Pb.Z(); Cu=Pc.Z(); Pu=PRes.Z();
-      Av=Pa.X(); Bv=Pb.X(); Cv=Pc.X(); Pv=PRes.X();
-    }
-    else { 
-      //-- projeter selon Z
-      Au=Pa.Y(); Bu=Pb.Y(); Cu=Pc.Y(); Pu=PRes.Y();
-      Av=Pa.X(); Bv=Pb.X(); Cv=Pc.X(); Pv=PRes.X();
-    }
-  }
-
-  double ABu=Bu-Au; double ABv=Bv-Av;
-  double ACu=Cu-Au; double ACv=Cv-Av;
-  double BCu=Cu-Bu; double BCv=Cv-Bv;
-  
-  double t1,t2;
-  //-- Test sur AB et C
-  t1=-ABv*Cu + ABu*Cv;
-  t2=-ABv*Pu + ABu*Pv;
-  if(t1<0) { if(t2>0) return; } else { if(t2<0) return; } 
-
-  //-- Test sur AC et B
-  t1=-ACv*Bu + ACu*Bv;
-  t2=-ACv*Pu + ACu*Pv;
-  if(t1<0) { if(t2>0) return; } else { if(t2<0) return; } 
-
-  //-- Test sur BC et A
-  t1=-BCv*Au + BCu*Av;
-  t2=-BCv*Pu + BCu*Pv;
-  if(t1<0) { if(t2>0) return; } else { if(t2<0) return; } 
-
-  Intf_SectionPoint SP(PRes,
-		       Intf_EDGE, 
-		       0, 
-		       iLin, //-- !!!!! VARIABLE STATIQUE 
-		       t / Norm_BegOEndO, 
-		       Intf_FACE, 
-		       TTri, 0, 0.,1.);
-  mySPoins.Append(SP);
-}
-#else
 void Intf_InterferencePolygonPolyhedron::Intersect(const gp_Pnt&     BegO,
                                                    const gp_Pnt&     EndO,
                                                    const bool        Infinite,
@@ -1051,8 +940,6 @@ void Intf_InterferencePolygonPolyhedron::Intersect(const gp_Pnt&     BegO,
     }
   }
 }
-
-#endif
 
 void Intf_InterferencePolygonPolyhedron::Intersect(const gp_Pnt&     BegO,
                                                    const gp_Pnt&     EndO,

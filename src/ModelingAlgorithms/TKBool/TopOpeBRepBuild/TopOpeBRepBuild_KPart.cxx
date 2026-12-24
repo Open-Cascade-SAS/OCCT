@@ -566,10 +566,6 @@ static bool FUN_rebuildfc(
   return true;
 } // FUN_rebuildfc
 
-#ifdef OCCT_DEBUG
-Standard_EXPORT void debiskoletge() {}
-#endif
-
 //=================================================================================================
 
 void TopOpeBRepBuild_Builder::MergeKPartiskoletge()

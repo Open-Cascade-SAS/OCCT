@@ -278,7 +278,7 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
           linsol(1) = gp_Lin2d(P1, D1);
           //         ===========================
           qualifier1(1) = Qualified1.Qualifier();
-          qualifier2(1) = Qualified1.Qualifier();
+          qualifier2(1) = Qualified2.Qualifier();
           pnttg1sol(1)  = P1;
           pnttg2sol(1)  = gp_Pnt2d(C2.Location().XY() + gp_XY(R2 * D1.Y(), -R2 * D1.X()));
           WellDone      = true;
@@ -306,10 +306,11 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
         {
           D1 = gp_Dir2d(gp_Vec2d(C1.Location(), C2.Location()));
           gp_Pnt2d P1(C1.Location().XY() + R1 * D1.XY());
-          linsol(1) = gp_Lin2d(P1, gp_Dir2d(-D1.Y(), D1.X()));
+          // Enclosing circle is on left of line.
+          linsol(1) = gp_Lin2d(P1, gp_Dir2d(-signe * D1.Y(), signe * D1.X()));
           //          =================================================
           qualifier1(1) = Qualified1.Qualifier();
-          qualifier2(1) = Qualified1.Qualifier();
+          qualifier2(1) = Qualified2.Qualifier();
           pnttg1sol(1)  = P1;
           pnttg2sol(1)  = P1;
           WellDone      = true;
@@ -323,7 +324,7 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
           linsol(1) = gp_Lin2d(P1, D1);
           //         ===========================
           qualifier1(1) = Qualified1.Qualifier();
-          qualifier2(1) = Qualified1.Qualifier();
+          qualifier2(1) = Qualified2.Qualifier();
           pnttg1sol(1)  = P1;
           pnttg2sol(1)  = gp_Pnt2d(C2.Location().XY() + signe * (gp_XY(-R2 * D1.Y(), R2 * D1.X())));
           WellDone      = true;
@@ -349,7 +350,7 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
                      gp_Dir2d(D1.Y(), -D1.X()));
           //                              =========================
           qualifier1(1) = Qualified1.Qualifier();
-          qualifier2(1) = Qualified1.Qualifier();
+          qualifier2(1) = Qualified2.Qualifier();
           pnttg1sol(1)  = gp_Pnt2d(C1.Location().XY() + R1 * D1.XY());
           pnttg2sol(1)  = pnttg1sol(1);
           WellDone      = true;
@@ -363,7 +364,7 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
           linsol(1) = gp_Lin2d(P1, D1);
           //         ===========================
           qualifier1(1) = Qualified1.Qualifier();
-          qualifier2(1) = Qualified1.Qualifier();
+          qualifier2(1) = Qualified2.Qualifier();
           pnttg1sol(1)  = P1;
           pnttg2sol(1)  = gp_Pnt2d(C2.Location().XY() + (gp_XY(-R2 * D1.Y(), R2 * D1.X())));
           WellDone      = true;
@@ -401,7 +402,7 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
                        gp_Dir2d(-D1.Y(), D1.X()));
             //                                =========================
             qualifier1(1) = Qualified1.Qualifier();
-            qualifier2(1) = Qualified1.Qualifier();
+            qualifier2(1) = Qualified2.Qualifier();
             pnttg1sol(1)  = gp_Pnt2d(C1.Location().XY() + R1 * D1.XY());
             pnttg2sol(1)  = pnttg1sol(1);
             WellDone      = true;
@@ -415,12 +416,11 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
             linsol(1) = gp_Lin2d(P1, D1);
             //           ===========================
             qualifier1(1) = Qualified1.Qualifier();
-            qualifier2(1) = Qualified1.Qualifier();
+            qualifier2(1) = Qualified2.Qualifier();
             pnttg1sol(1)  = P1;
-            pnttg2sol(1) =
-              gp_Pnt2d(C2.Location().XY() + signe * (gp_XY(R2 * D1.Y(), -R2 * D1.X())));
-            WellDone = true;
-            NbrSol   = 1;
+            pnttg2sol(1)  = gp_Pnt2d(C2.Location().XY() + gp_XY(R2 * D1.Y(), -R2 * D1.X()));
+            WellDone      = true;
+            NbrSol        = 1;
             if (std::min(R1, R2) + std::max(R1, R2) < dist)
             {
               gp_Pnt2d P2(
@@ -429,11 +429,12 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
               P2        = gp_Pnt2d(C1.Location().XY() + signe * (gp_XY(R1 * D2.Y(), -R1 * D2.X())));
               linsol(2) = gp_Lin2d(P2, D2);
               //             ===========================
-              qualifier1(1) = Qualified1.Qualifier();
-              qualifier2(1) = Qualified1.Qualifier();
-              pnttg1sol(2)  = P1;
-              pnttg2sol(2)  = gp_Pnt2d(C2.Location().XY() + (gp_XY(-R2 * D2.Y(), R2 * D2.X())));
-              NbrSol        = 2;
+              qualifier1(2) = Qualified1.Qualifier();
+              qualifier2(2) = Qualified2.Qualifier();
+              pnttg1sol(2)  = P2;
+              pnttg2sol(2) =
+                gp_Pnt2d(C2.Location().XY() + signe * (gp_XY(-R2 * D2.Y(), R2 * D2.X())));
+              NbrSol = 2;
             }
           }
         }
@@ -466,7 +467,7 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
                        gp_Dir2d(D1.Y(), -D1.X()));
             //                                =========================
             qualifier1(1) = Qualified1.Qualifier();
-            qualifier2(1) = Qualified1.Qualifier();
+            qualifier2(1) = Qualified2.Qualifier();
             pnttg1sol(1)  = gp_Pnt2d(C1.Location().XY() + R1 * D1.XY());
             pnttg2sol(1)  = pnttg1sol(1);
             WellDone      = true;
@@ -474,18 +475,17 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
           }
           else
           {
-            gp_Pnt2d P1(C2.Location().Rotated(C1.Location(), std::asin(signe * (R2 - R1) / dist)));
+            gp_Pnt2d P1(C2.Location().Rotated(C1.Location(), std::asin((R2 - R1) / dist)));
             D1        = gp_Dir2d(gp_Vec2d(C1.Location(), P1));
             P1        = gp_Pnt2d(C1.Location().XY() + gp_XY(-R1 * D1.Y(), R1 * D1.X()));
             linsol(1) = gp_Lin2d(P1, D1);
             //           ===========================
             qualifier1(1) = Qualified1.Qualifier();
-            qualifier2(1) = Qualified1.Qualifier();
+            qualifier2(1) = Qualified2.Qualifier();
             pnttg1sol(1)  = P1;
-            pnttg2sol(1) =
-              gp_Pnt2d(C2.Location().XY() + signe * (gp_XY(-R2 * D1.Y(), R2 * D1.X())));
-            WellDone = true;
-            NbrSol   = 1;
+            pnttg2sol(1)  = gp_Pnt2d(C2.Location().XY() + gp_XY(-R2 * D1.Y(), R2 * D1.X()));
+            WellDone      = true;
+            NbrSol        = 1;
             if (std::min(R1, R2) + std::max(R1, R2) < dist)
             {
               gp_Pnt2d P2(
@@ -494,8 +494,8 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
               P2        = gp_Pnt2d(C1.Location().XY() + signe * (gp_XY(-R1 * D2.Y(), R1 * D2.X())));
               linsol(2) = gp_Lin2d(P2, D2);
               //             ===========================
-              qualifier1(1) = Qualified1.Qualifier();
-              qualifier2(1) = Qualified1.Qualifier();
+              qualifier1(2) = Qualified1.Qualifier();
+              qualifier2(2) = Qualified2.Qualifier();
               pnttg1sol(2)  = P2;
               pnttg2sol(2) =
                 gp_Pnt2d(C2.Location().XY() + signe * (gp_XY(R2 * D2.Y(), -R2 * D2.X())));
@@ -517,7 +517,7 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
         linsol(NbrSol) = gp_Lin2d(P1, D1);
         //       ===========================
         qualifier1(NbrSol) = Qualified1.Qualifier();
-        qualifier2(NbrSol) = Qualified1.Qualifier();
+        qualifier2(NbrSol) = Qualified2.Qualifier();
         pnttg1sol(NbrSol)  = P1;
         pnttg2sol(NbrSol) =
           gp_Pnt2d(C2.Location().XY() + signe * (gp_XY(-R2 * D1.Y(), R2 * D1.X())));
@@ -531,7 +531,7 @@ GccAna_Lin2d2Tan::GccAna_Lin2d2Tan(const GccEnt_QualifiedCirc& Qualified1,
           linsol(NbrSol) = gp_Lin2d(P2, D2);
           //         ================================
           qualifier1(NbrSol) = Qualified1.Qualifier();
-          qualifier2(NbrSol) = Qualified1.Qualifier();
+          qualifier2(NbrSol) = Qualified2.Qualifier();
           pnttg1sol(NbrSol)  = P2;
           pnttg2sol(NbrSol) =
             gp_Pnt2d(C2.Location().XY() + signe * (gp_XY(-R2 * D2.Y(), R2 * D2.X())));

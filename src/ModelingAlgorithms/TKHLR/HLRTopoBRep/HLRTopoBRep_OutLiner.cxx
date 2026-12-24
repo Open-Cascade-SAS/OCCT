@@ -121,13 +121,6 @@ void HLRTopoBRep_OutLiner::ProcessFace(
   TopoDS_Shape NF; // = F;
                    // NF.Free(true);
 
-  // for (exE.Init(F,TopAbs_EDGE); exE.More(); exE.Next()) {
-  // if (myDS.EdgeHasSplE(TopoDS::Edge(exE.Current()))) {
-  // splitted = true;
-  // break;
-  //}
-  //}
-
   // if (splitted) { // the face contains a splitted edge :
   //  Make a copy with the new Edges
   NF = F.EmptyCopied();

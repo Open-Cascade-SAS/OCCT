@@ -29,6 +29,11 @@ class GccEnt_QualifiedCirc;
 class Geom2dAdaptor_Curve;
 class GccEnt_QualifiedLin;
 class gp_Pnt2d;
+
+namespace GccAna_Circ2dTangency
+{
+class SolutionList;
+}
 class gp_Circ2d;
 
 //! This class implements the algorithms used to
@@ -187,21 +192,24 @@ public:
   Standard_EXPORT bool IsTheSame2(const int Index) const;
 
 private:
-  bool                                WellDone;
-  int                                 NbrSol;
-  NCollection_Array1<gp_Circ2d>       cirsol;
-  NCollection_Array1<GccEnt_Position> qualifier1;
-  NCollection_Array1<GccEnt_Position> qualifier2;
-  NCollection_Array1<int>             TheSame1;
-  NCollection_Array1<int>             TheSame2;
-  NCollection_Array1<gp_Pnt2d>        pnttg1sol;
-  NCollection_Array1<gp_Pnt2d>        pnttg2sol;
-  NCollection_Array1<gp_Pnt2d>        pntcen;
-  NCollection_Array1<double>          par1sol;
-  NCollection_Array1<double>          par2sol;
-  NCollection_Array1<double>          pararg1;
-  NCollection_Array1<double>          pararg2;
-  NCollection_Array1<double>          parcen3;
+  //! Fills fields below from collected circles.
+  void store(const GccAna_Circ2dTangency::SolutionList& theSolutions);
+
+  bool                                WellDone = false; //!< True if construction succeeded.
+  int                                 NbrSol   = 0;     //!< Size of arrays below if not zero.
+  NCollection_Array1<gp_Circ2d>       cirsol;           //!< Solutions, indices start from 1.
+  NCollection_Array1<GccEnt_Position> qualifier1;       //!< Position relative to 1st argument.
+  NCollection_Array1<GccEnt_Position> qualifier2;       //!< Position relative to 2nd argument.
+  NCollection_Array1<int>             TheSame1;         //!< 1 if solution is 1st argument itself.
+  NCollection_Array1<int>             TheSame2;         //!< 1 if solution is 2nd argument itself.
+  NCollection_Array1<gp_Pnt2d>        pnttg1sol;        //!< 1st tangency, set if TheSame1 is 0.
+  NCollection_Array1<gp_Pnt2d>        pnttg2sol;        //!< 2nd tangency, set if TheSame2 is 0.
+  NCollection_Array1<gp_Pnt2d>        pntcen;           //!< Centres of solutions.
+  NCollection_Array1<double>          par1sol;          //!< Parameter of pnttg1sol on solution.
+  NCollection_Array1<double>          par2sol;          //!< Parameter of pnttg2sol on solution.
+  NCollection_Array1<double>          pararg1;          //!< Parameter of pnttg1sol on argument.
+  NCollection_Array1<double>          pararg2;          //!< Parameter of pnttg2sol on argument.
+  NCollection_Array1<double>          parcen3;          //!< Parameter of pntcen on its curve.
 };
 
 #endif // _Geom2dGcc_Circ2d2TanOnGeo_HeaderFile

@@ -723,7 +723,7 @@ bool ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                  const bool                              Forward,
                                  const bool                              RecOnS1,
                                  const bool                              RecOnS2,
-                                 const math_Vector&                      Soldep,
+                                 const NCollection_Array1<double>&       Soldep,
                                  int&                                    intf,
                                  int&                                    intl)
 
@@ -1236,7 +1236,7 @@ void ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&,
                                  const bool,
                                  const bool,
                                  const bool,
-                                 const math_Vector&)
+                                 const NCollection_Array1<double>&)
 {
   throw Standard_Failure("SimulSurf Not Implemented");
 }
@@ -1264,7 +1264,7 @@ void ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&,
                                  const bool,
                                  const bool,
                                  const bool,
-                                 const math_Vector&)
+                                 const NCollection_Array1<double>&)
 {
   throw Standard_Failure("SimulSurf Not Implemented");
 }
@@ -1298,7 +1298,7 @@ void ChFi3d_ChBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&,
                                  const bool,
                                  const bool,
                                  const bool,
-                                 const math_Vector&)
+                                 const NCollection_Array1<double>&)
 {
   throw Standard_Failure("SimulSurf Not Implemented");
 }
@@ -1317,7 +1317,7 @@ bool ChFi3d_ChBuilder::PerformFirstSection(const occ::handle<ChFiDS_Spine>&     
                                            const occ::handle<Adaptor3d_TopolTool>& I1,
                                            const occ::handle<Adaptor3d_TopolTool>& I2,
                                            const double                            Par,
-                                           math_Vector&                            SolDep,
+                                           NCollection_Array1<double>&             SolDep,
                                            TopAbs_State&                           Pos1,
                                            TopAbs_State&                           Pos2) const
 {
@@ -1486,21 +1486,6 @@ bool ChFi3d_ChBuilder::PerformFirstSection(const occ::handle<ChFiDS_Spine>&     
     }
 
     double aDist1 = dis1, aDist2 = dis2;
-    if (chsp->Mode() == ChFiDS_ConstThroatWithPenetrationChamfer)
-    {
-      /*
-      double Alpha = TgF.Angle(TgL);
-      double SinAlpha = std::sin(Alpha);
-      double CosAlpha = std::cos(Alpha);
-      double TanAlpha = std::tan(Alpha);
-      double dis1dis1 = dis1*dis1, dis2dis2 = dis2*dis2;
-      aDist2 = sqrt(dis1dis1 - dis2dis2) - dis2/TanAlpha;
-      double CosBeta = sqrt(1-dis2dis2/dis1dis1)*CosAlpha + dis2/dis1*SinAlpha;
-      double FullDist1 = dis1/CosBeta;
-      aDist1 = FullDist1 - dis2/SinAlpha;
-      */
-    }
-
     temp = (TgF.XYZ()).Multiplied(aDist1);
     pt1.SetXYZ((ptgui.XYZ()).Added(temp));
     temp = (TgL.XYZ()).Multiplied(aDist2);
@@ -1626,7 +1611,7 @@ bool ChFi3d_ChBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfD
                                    const bool                                          Forward,
                                    const bool                                          RecOnS1,
                                    const bool                                          RecOnS2,
-                                   const math_Vector&                                  Soldep,
+                                   const NCollection_Array1<double>&                   Soldep,
                                    int&                                                intf,
                                    int&                                                intl)
 
@@ -1868,7 +1853,7 @@ void ChFi3d_ChBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfD
                                    const bool,
                                    const bool,
                                    const bool,
-                                   const math_Vector&)
+                                   const NCollection_Array1<double>&)
 {
   throw Standard_Failure("PerformSurf Not Implemented");
 }
@@ -1897,7 +1882,7 @@ void ChFi3d_ChBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfD
                                    const bool,
                                    const bool,
                                    const bool,
-                                   const math_Vector&)
+                                   const NCollection_Array1<double>&)
 {
   throw Standard_Failure("PerformSurf Not Implemented");
 }
@@ -1932,7 +1917,7 @@ void ChFi3d_ChBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfD
                                    const bool,
                                    const bool,
                                    const bool,
-                                   const math_Vector&)
+                                   const NCollection_Array1<double>&)
 {
   throw Standard_Failure("PerformSurf Not Implemented");
 }
@@ -2074,18 +2059,6 @@ void ChFi3d_ChBuilder::ExtentTwoCorner(const TopoDS_Vertex&                     
 
   if (State[0] == ChFiDS_AllSame)
   {
-    /*
-       // The greatest intersection of the chamfer is found (on the incident edge)
-        // with the face at end
-        i = 0;
-        j = 1;
-        if(dOnArc[j] > dOnArc[i]) {
-          int temp = i;
-          i = j;
-          j = temp;
-        }
-        ExtentOneCorner( V, Stripe[i] ); */
-
     // it is necessary that two chamfers touch the face at end
     for (j = 0; j < 2; j++)
     {

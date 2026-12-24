@@ -29,36 +29,6 @@
 #include <TopOpeBRepDS_define.hxx>
 
 //=======================================================================
-// function : Print the name of a State
-//=======================================================================
-TCollection_AsciiString TopOpeBRepDS::SPrint(const TopAbs_State S)
-{
-  TCollection_AsciiString s;
-  switch (S)
-  {
-    case TopAbs_IN:
-      s = s + "IN";
-      break;
-    case TopAbs_OUT:
-      s = s + "OU";
-      break;
-    case TopAbs_ON:
-      s = s + "ON";
-      break;
-    case TopAbs_UNKNOWN:
-      s = s + "UN";
-      break;
-  }
-  return s;
-}
-
-Standard_OStream& TopOpeBRepDS::Print(const TopAbs_State S, Standard_OStream& OS)
-{
-  OS << TopOpeBRepDS::SPrint(S);
-  return OS;
-}
-
-//=======================================================================
 // purpose  : print the name of a Kind
 //=======================================================================
 TCollection_AsciiString TopOpeBRepDS::SPrint(const TopOpeBRepDS_Kind k)
@@ -120,31 +90,6 @@ TCollection_AsciiString TopOpeBRepDS::SPrint(const TopOpeBRepDS_Kind        k,
   return s;
 }
 
-Standard_OStream& TopOpeBRepDS::Print(const TopOpeBRepDS_Kind k, Standard_OStream& OS)
-{
-  OS << TopOpeBRepDS::SPrint(k);
-  return OS;
-}
-
-Standard_OStream& TopOpeBRepDS::Print(const TopOpeBRepDS_Kind        k,
-                                      const int                      i,
-                                      Standard_OStream&              OS,
-                                      const TCollection_AsciiString& S1,
-                                      const TCollection_AsciiString& S2)
-{
-  OS << TopOpeBRepDS::SPrint(k, i, S1, S2);
-  OS.flush();
-  return OS;
-}
-
-//=======================================================================
-// purpose  : print the name of a ShapeEnum
-//=======================================================================
-TCollection_AsciiString TopOpeBRepDS::SPrint(const TopAbs_ShapeEnum t)
-{
-  return TopOpeBRepDS::SPrint(TopOpeBRepDS::ShapeToKind(t));
-}
-
 TCollection_AsciiString TopOpeBRepDS::SPrint(const TopAbs_ShapeEnum t, const int i)
 {
   return TopOpeBRepDS::SPrint(TopOpeBRepDS::ShapeToKind(t), i);
@@ -154,14 +99,6 @@ Standard_OStream& TopOpeBRepDS::Print(const TopAbs_ShapeEnum t, const int i, Sta
 {
   s << TopOpeBRepDS::SPrint(TopOpeBRepDS::ShapeToKind(t), i);
   return s;
-}
-
-//=======================================================================
-// purpose  : print the name of a Orientation
-//=======================================================================
-TCollection_AsciiString TopOpeBRepDS::SPrint(const TopAbs_Orientation o)
-{
-  return TopAbs::ShapeOrientationToString(o);
 }
 
 //=======================================================================
@@ -224,27 +161,6 @@ bool TopOpeBRepDS::IsTopology(const TopOpeBRepDS_Kind k)
     default:
       return false;
   }
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS::IsGeometry(const TopOpeBRepDS_Kind k)
-{
-  switch (k)
-  {
-    case TopOpeBRepDS_SURFACE:
-      return true;
-      break;
-    case TopOpeBRepDS_CURVE:
-      return true;
-      break;
-    case TopOpeBRepDS_POINT:
-      return true;
-      break;
-    default:
-      break;
-  }
-  return false;
 }
 
 //=================================================================================================

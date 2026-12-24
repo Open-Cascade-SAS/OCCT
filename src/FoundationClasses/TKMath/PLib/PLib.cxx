@@ -27,9 +27,9 @@
 #include <PLib_EvalPolynomial.pxx>
 
 #include <GeomAbs_Shape.hxx>
-#include <math.hxx>
-#include <math_Gauss.hxx>
-#include <math_Matrix.hxx>
+#include <MathLin_Gauss.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <BSplCLib.hxx>
 #include <NCollection_LocalArray.hxx>
 #include <Standard_ConstructionError.hxx>
@@ -1406,17 +1406,17 @@ int PLib::EvalCubicHermite(const double Parameter,
 // purpose  : calcul des polynomes d'Hermite
 //=======================================================================
 
-bool PLib::HermiteCoefficients(const double FirstParameter,
-                               const double LastParameter,
-                               const int    FirstOrder,
-                               const int    LastOrder,
-                               math_Matrix& MatrixCoefs)
+bool PLib::HermiteCoefficients(const double                FirstParameter,
+                               const double                LastParameter,
+                               const int                   FirstOrder,
+                               const int                   LastOrder,
+                               NCollection_Array2<double>& MatrixCoefs)
 {
-  int         NbCoeff = FirstOrder + LastOrder + 2, Ordre[2];
-  int         ii, jj, pp, cote, iof = 0;
-  double      Prod, TBorne = FirstParameter;
-  math_Vector Coeff(1, NbCoeff), B(1, NbCoeff, 0.0);
-  math_Matrix MAT(1, NbCoeff, 1, NbCoeff, 0.0);
+  int              NbCoeff = FirstOrder + LastOrder + 2, Ordre[2];
+  int              ii, jj, pp, cote, iof = 0;
+  double           Prod, TBorne = FirstParameter;
+  MathUtils_Vector Coeff(1, NbCoeff), B(1, NbCoeff, 0.0);
+  MathUtils_Matrix MAT(1, NbCoeff, 1, NbCoeff, 0.0);
 
   // Test de validites
 
@@ -1466,8 +1466,8 @@ bool PLib::HermiteCoefficients(const double FirstParameter,
   }
 
   // resolution du systemes
-  math_Gauss ResolCoeff(MAT, 1.0e-10);
-  if (!ResolCoeff.IsDone())
+  const MathLin::LUResult aLU = MathLin::LU(MAT, 1.0e-10, MathLin::PivotCriterion::Absolute);
+  if (!aLU.IsDone())
   {
     return false;
   }
@@ -1475,8 +1475,12 @@ bool PLib::HermiteCoefficients(const double FirstParameter,
   for (ii = 1; ii <= NbCoeff; ii++)
   {
     B(ii) = 1;
-    ResolCoeff.Solve(B, Coeff);
-    MatrixCoefs.SetRow(ii, Coeff);
+    Coeff = B;
+    MathLin::SolveInPlace(aLU, Coeff);
+    for (jj = 1; jj <= NbCoeff; jj++)
+    {
+      MatrixCoefs(ii, MatrixCoefs.LowerCol() + jj - 1) = Coeff(jj);
+    }
     B(ii) = 0;
   }
   return true;
@@ -1510,16 +1514,6 @@ void PLib::CoefficientsPoles(const NCollection_Array1<gp_Pnt2d>& Coefs,
   PLib::SetPoles(Coefs, tempP);
   PLib::CoefficientsPoles(2, tempC, WCoefs, tempP, Weights);
   PLib::GetPoles(tempP, Poles);
-}
-
-//=================================================================================================
-
-void PLib::CoefficientsPoles(const NCollection_Array1<double>& Coefs,
-                             const NCollection_Array1<double>* WCoefs,
-                             NCollection_Array1<double>&       Poles,
-                             NCollection_Array1<double>*       Weights)
-{
-  PLib::CoefficientsPoles(1, Coefs, WCoefs, Poles, Weights);
 }
 
 //=================================================================================================
@@ -1636,16 +1630,6 @@ void PLib::Trimming(const double                  U1,
 
 void PLib::Trimming(const double                U1,
                     const double                U2,
-                    NCollection_Array1<double>& Coefs,
-                    NCollection_Array1<double>* WCoefs)
-{
-  PLib::Trimming(U1, U2, 1, Coefs, WCoefs);
-}
-
-//=================================================================================================
-
-void PLib::Trimming(const double                U1,
-                    const double                U2,
                     const int                   dim,
                     NCollection_Array1<double>& Coefs,
                     NCollection_Array1<double>* WCoefs)
@@ -1721,13 +1705,7 @@ void PLib::Trimming(const double                U1,
   }
 }
 
-//=======================================================================
-// function : CoefficientsPoles
-// purpose  :
-// Modified: 21/10/1996 by PMN :  PolesCoefficient (PRO5852).
-// on ne bidouille plus les u et v c'est a l'appelant de savoir ce qu'il
-// fait avec BuildCache ou plus simplement d'utiliser PolesCoefficients
-//=======================================================================
+//=================================================================================================
 
 void PLib::CoefficientsPoles(const NCollection_Array2<gp_Pnt>& Coefs,
                              const NCollection_Array2<double>* WCoefs,
@@ -1744,7 +1722,6 @@ void PLib::CoefficientsPoles(const NCollection_Array2<gp_Pnt>& Coefs,
 
   // Bidouille pour retablir u et v pour les coefs calcules
   // par buildcache
-  //  bool inv = false; //ColLength != Coefs.ColLength();
 
   int    Row, Col;
   double W, Cnp;
@@ -1965,7 +1942,7 @@ bool PLib::HermiteInterpolate(const int                         Dimension,
   Pattern[2][4] = 12;
   Pattern[2][5] = 20;
 
-  math_Matrix A(0, FirstOrder + LastOrder + 1, 0, FirstOrder + LastOrder + 1);
+  MathUtils_Matrix A(0, FirstOrder + LastOrder + 1, 0, FirstOrder + LastOrder + 1);
   //  The initialisation of the matrix A
   int irow;
   for (irow = 0; irow <= FirstOrder; irow++)
@@ -2010,15 +1987,16 @@ bool PLib::HermiteInterpolate(const int                         Dimension,
   //  If FirstOrder=1 then 3th row and 6th column are missing
   //  If FirstOrder=LastOrder=0 then 2,3,5,6th rows and 3,4,5,6th columns are missing
 
-  math_Gauss Equations(A);
-  //  std::cout << "A=" << A << std::endl;
+  const MathLin::LUResult aLU = MathLin::LU(A, MathLin::PivotCriterion::Absolute);
+  if (!aLU.IsDone())
+  {
+    return false;
+  }
 
   for (int idim = 1; idim <= Dimension; idim++)
   {
-    //  std::cout << "idim=" << idim << std::endl;
-
-    math_Vector B(0, FirstOrder + LastOrder + 1);
-    int         icol;
+    MathUtils_Vector B(0, FirstOrder + LastOrder + 1);
+    int              icol;
     for (icol = 0; icol <= FirstOrder; icol++)
     {
       B(icol) = FirstConstr(idim, icol);
@@ -2028,16 +2006,9 @@ bool PLib::HermiteInterpolate(const int                         Dimension,
     {
       B(FirstOrder + 1 + icol) = LastConstr(idim, icol);
     }
-    //  std::cout << "B=" << B << std::endl;
 
     //  The solving of equations system A * X = B. Then B = X
-    Equations.Solve(B);
-    //  std::cout << "After Solving" << std::endl << "B=" << B << std::endl;
-
-    if (!Equations.IsDone())
-    {
-      return false;
-    }
+    MathLin::SolveInPlace(aLU, B);
 
     //  the filling of the Coefficients
 
@@ -2191,7 +2162,6 @@ void PLib::JacobiParameters(const GeomAbs_Shape ConstraintOrder,
   //     il ne peut prendre que les valeurs 8,10,15,20,25,30,40,50 ou 61.
   //     NbGaussPoints doit etre superieur strictement a WorkDegree.
   NbGaussPoints = std::max(IPMIN, IWANT);
-  //  NbGaussPoints +=2;
 }
 
 //=======================================================================
@@ -2260,11 +2230,9 @@ void PLib::EvalLength(const int    Degree,
 
   int NbGaussPoints = 4 * std::min((Degree / 4) + 1, 10);
 
-  math_Vector GaussPoints(1, NbGaussPoints);
-  math::GaussPoints(NbGaussPoints, GaussPoints);
-
-  math_Vector GaussWeights(1, NbGaussPoints);
-  math::GaussWeights(NbGaussPoints, GaussWeights);
+  MathUtils_Vector GaussPoints(1, NbGaussPoints);
+  MathUtils_Vector GaussWeights(1, NbGaussPoints);
+  MathUtils::GetSymmetricGaussPointsAndWeights(NbGaussPoints, GaussPoints, GaussWeights);
 
   C1 = (U2 + U1) / 2.;
   C2 = (U2 - U1) / 2.;

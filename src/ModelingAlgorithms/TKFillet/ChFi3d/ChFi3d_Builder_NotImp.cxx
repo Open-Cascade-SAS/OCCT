@@ -58,7 +58,7 @@ void ChFi3d_Builder::SimulSurf(occ::handle<ChFiDS_SurfData>&,
                                const bool,
                                const bool,
                                const bool,
-                               const math_Vector&)
+                               const NCollection_Array1<double>&)
 {
   throw Standard_Failure("SimulSurf Not Implemented");
 }
@@ -88,7 +88,7 @@ void ChFi3d_Builder::SimulSurf(occ::handle<ChFiDS_SurfData>&,
                                const bool,
                                const bool,
                                const bool,
-                               const math_Vector&)
+                               const NCollection_Array1<double>&)
 {
   throw Standard_Failure("SimulSurf Not Implemented");
 }
@@ -124,7 +124,7 @@ void ChFi3d_Builder::SimulSurf(occ::handle<ChFiDS_SurfData>&,
                                const bool,
                                const bool,
                                const bool,
-                               const math_Vector&)
+                               const NCollection_Array1<double>&)
 {
   throw Standard_Failure("SimulSurf Not Implemented");
 }
@@ -155,7 +155,7 @@ void ChFi3d_Builder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDat
                                  const bool,
                                  const bool,
                                  const bool,
-                                 const math_Vector&)
+                                 const NCollection_Array1<double>&)
 {
   throw Standard_Failure("PerformSurf Not Implemented");
 }
@@ -186,7 +186,7 @@ void ChFi3d_Builder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDat
                                  const bool,
                                  const bool,
                                  const bool,
-                                 const math_Vector&)
+                                 const NCollection_Array1<double>&)
 {
   throw Standard_Failure("PerformSurf Not Implemented");
 }
@@ -223,7 +223,7 @@ void ChFi3d_Builder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDat
                                  const bool,
                                  const bool,
                                  const bool,
-                                 const math_Vector&)
+                                 const NCollection_Array1<double>&)
 {
   throw Standard_Failure("PerformSurf Not Implemented");
 }

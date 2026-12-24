@@ -45,8 +45,9 @@
 #include <IntAna_QuadQuadGeo.hxx>
 #include <IntAna_Quadric.hxx>
 #include <IntAna_ResultType.hxx>
-#include <math_DirectPolynomialRoots.hxx>
-#include <math_TrigonometricFunctionRoots.hxx>
+#include <IntAna_RoundingErrors.pxx>
+#include <MathPoly_General.hxx>
+#include <MathRoot_Trig.hxx>
 #include <MathUtils_Core.hxx>
 
 constexpr double PIpPI = MathUtils::THE_2PI;
@@ -109,25 +110,35 @@ void IntAna_IntConicQuad::Perform(const gp_Lin& L, const IntAna_Quadric& Quad)
   double A2 = (Qxx * Lx * Lx + Qyy * Ly * Ly + Qzz * Lz * Lz
                + 2.0 * (Lx * (Qxy * Ly + Qxz * Lz) + Qyz * Ly * Lz));
 
-  math_DirectPolynomialRoots LinQuadPol(A2, A1, A0);
+  const IntAna_RoundingErrors anErrors({Qxx, Qyy, Qzz, Qxy, Qxz, Qyz},
+                                       {Qx, Qy, Qz},
+                                       QCte,
+                                       L.Location().XYZ());
+  // Sum of absolute components of a unit direction is at most sqrt(3).
+  const MathPoly::PolyResult LinQuadPol =
+    MathPoly::General({A2, A1, A0},
+                      {3.0 * anErrors.Second, 4.0 * anErrors.Linear, anErrors.Constant});
 
-  if (LinQuadPol.IsDone())
+  const bool isIdentity = LinQuadPol.Status == MathUtils::Status::InfiniteSolutions;
+  if (isIdentity || LinQuadPol.IsSolved())
   {
     done = true;
-    if (LinQuadPol.InfiniteRoots())
+    if (isIdentity)
     {
       inquadric = true;
     }
     else
     {
-      nbpts = LinQuadPol.NbSolutions();
+      // Point of a tangent line is listed twice, so that parity of crossings is kept.
+      const size_t aNbRoots = LinQuadPol.NbRealRootsWithMultiplicity();
 
-      for (int i = 1; i <= nbpts; i++)
+      for (size_t i = 0; i < aNbRoots; ++i)
       {
-        double t        = LinQuadPol.Value(i);
-        paramonc[i - 1] = t;
-        pnts[i - 1]     = gp_Pnt(Lx0 + Lx * t, Ly0 + Ly * t, Lz0 + Lz * t);
+        double t    = LinQuadPol.RootWithMultiplicity(i);
+        paramonc[i] = t;
+        pnts[i]     = gp_Pnt(Lx0 + Lx * t, Ly0 + Ly * t, Lz0 + Lz * t);
       }
+      nbpts = static_cast<int>(aNbRoots);
     }
   }
 }
@@ -158,6 +169,10 @@ void IntAna_IntConicQuad::Perform(const gp_Circ& C, const IntAna_Quadric& Quad)
   done = inquadric = parallel = false;
 
   Quad.Coefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte);
+  const IntAna_RoundingErrors anErrors({Qxx, Qyy, Qzz, Qxy, Qxz, Qyz},
+                                       {Qx, Qy, Qz},
+                                       QCte,
+                                       C.Location().XYZ());
   Quad.NewCoefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte, C.Position());
 
   double R  = C.Radius();
@@ -170,32 +185,34 @@ void IntAna_IntConicQuad::Perform(const gp_Circ& C, const IntAna_Quadric& Quad)
   double P_CosSin = RR * Qxy; //-- 2 Cos Sin
   double P_Cte    = QCte;     //-- 1
 
-  math_TrigonometricFunctionRoots CircQuadPol(P_CosCos - P_SinSin,
-                                              P_CosSin,
-                                              P_Cos + P_Cos,
-                                              P_Sin + P_Sin,
-                                              P_Cte + P_SinSin,
-                                              0.0,
-                                              PIpPI);
+  const MathRoot::TrigResult CircQuadPol =
+    MathRoot::Trigonometric(P_CosCos - P_SinSin,
+                            P_CosSin,
+                            P_Cos + P_Cos,
+                            P_Sin + P_Sin,
+                            P_Cte + P_SinSin,
+                            0.0,
+                            PIpPI,
+                            MathRoot::THE_TRIG_COEFFICIENT_TOLERANCE,
+                            IntAna_RoundingErrors::ResidueLimit(anErrors.OnCircle(R)));
 
-  if (CircQuadPol.IsDone())
+  if (CircQuadPol.Status == MathUtils::Status::InfiniteSolutions)
   {
-    done = true;
-    if (CircQuadPol.InfiniteRoots())
-    {
-      inquadric = true;
-    }
-    else
-    {
-      nbpts = CircQuadPol.NbSolutions();
+    done      = true;
+    inquadric = true;
+  }
+  else if (CircQuadPol.IsDone())
+  {
+    done                  = true;
+    const size_t aNbRoots = CircQuadPol.NbRootsWithMultiplicity();
 
-      for (int i = 1; i <= nbpts; i++)
-      {
-        double t        = CircQuadPol.Value(i);
-        paramonc[i - 1] = t;
-        pnts[i - 1]     = ElCLib::CircleValue(t, C.Position(), R);
-      }
+    for (size_t i = 0; i < aNbRoots; ++i)
+    {
+      double t    = CircQuadPol.RootWithMultiplicity(i);
+      paramonc[i] = t;
+      pnts[i]     = ElCLib::CircleValue(t, C.Position(), R);
     }
+    nbpts = static_cast<int>(aNbRoots);
   }
 }
 
@@ -226,6 +243,10 @@ void IntAna_IntConicQuad::Perform(const gp_Elips& E, const IntAna_Quadric& Quad)
   //----------------------------------------------------------------------
 
   Quad.Coefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte);
+  const IntAna_RoundingErrors anErrors({Qxx, Qyy, Qzz, Qxy, Qxz, Qyz},
+                                       {Qx, Qy, Qz},
+                                       QCte,
+                                       E.Location().XYZ());
   Quad.NewCoefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte, E.Position());
 
   double R = E.MajorRadius();
@@ -238,31 +259,33 @@ void IntAna_IntConicQuad::Perform(const gp_Elips& E, const IntAna_Quadric& Quad)
   double P_CosSin = R * r * Qxy; //-- 2 Cos Sin
   double P_Cte    = QCte;        //-- 1
 
-  math_TrigonometricFunctionRoots ElipsQuadPol(P_CosCos - P_SinSin,
-                                               P_CosSin,
-                                               P_Cos + P_Cos,
-                                               P_Sin + P_Sin,
-                                               P_Cte + P_SinSin,
-                                               0.0,
-                                               PIpPI);
+  const MathRoot::TrigResult ElipsQuadPol =
+    MathRoot::Trigonometric(P_CosCos - P_SinSin,
+                            P_CosSin,
+                            P_Cos + P_Cos,
+                            P_Sin + P_Sin,
+                            P_Cte + P_SinSin,
+                            0.0,
+                            PIpPI,
+                            MathRoot::THE_TRIG_COEFFICIENT_TOLERANCE,
+                            IntAna_RoundingErrors::ResidueLimit(anErrors.OnCircle(R)));
 
-  if (ElipsQuadPol.IsDone())
+  if (ElipsQuadPol.Status == MathUtils::Status::InfiniteSolutions)
   {
-    done = true;
-    if (ElipsQuadPol.InfiniteRoots())
+    done      = true;
+    inquadric = true;
+  }
+  else if (ElipsQuadPol.IsDone())
+  {
+    done                  = true;
+    const size_t aNbRoots = ElipsQuadPol.NbRootsWithMultiplicity();
+    for (size_t i = 0; i < aNbRoots; ++i)
     {
-      inquadric = true;
+      double t    = ElipsQuadPol.RootWithMultiplicity(i);
+      paramonc[i] = t;
+      pnts[i]     = ElCLib::EllipseValue(t, E.Position(), R, r);
     }
-    else
-    {
-      nbpts = ElipsQuadPol.NbSolutions();
-      for (int i = 1; i <= nbpts; i++)
-      {
-        double t        = ElipsQuadPol.Value(i);
-        paramonc[i - 1] = t;
-        pnts[i - 1]     = ElCLib::EllipseValue(t, E.Position(), R, r);
-      }
-    }
+    nbpts = static_cast<int>(aNbRoots);
   }
 }
 
@@ -293,6 +316,10 @@ void IntAna_IntConicQuad::Perform(const gp_Parab& P, const IntAna_Quadric& Quad)
   //----------------------------------------------------------------------
 
   Quad.Coefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte);
+  const IntAna_RoundingErrors anErrors({Qxx, Qyy, Qzz, Qxy, Qxz, Qyz},
+                                       {Qx, Qy, Qz},
+                                       QCte,
+                                       P.Position().Location().XYZ());
   Quad.NewCoefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte, P.Position());
 
   double f         = P.Focal();
@@ -304,25 +331,33 @@ void IntAna_IntConicQuad::Perform(const gp_Parab& P, const IntAna_Quadric& Quad)
   double A1 = Qy + Qy;
   double A0 = QCte;
 
-  math_DirectPolynomialRoots ParabQuadPol(A4, A3, A2, A1, A0);
+  const MathPoly::PolyResult ParabQuadPol =
+    MathPoly::General({A4, A3, A2, A1, A0},
+                      {anErrors.Second * Un_Sur_2p * Un_Sur_2p,
+                       2.0 * anErrors.Second * Un_Sur_2p,
+                       anErrors.Second + 2.0 * anErrors.Linear * Un_Sur_2p,
+                       2.0 * anErrors.Linear,
+                       anErrors.Constant});
 
-  if (ParabQuadPol.IsDone())
+  const bool isIdentity = ParabQuadPol.Status == MathUtils::Status::InfiniteSolutions;
+  if (isIdentity || ParabQuadPol.IsSolved())
   {
     done = true;
-    if (ParabQuadPol.InfiniteRoots())
+    if (isIdentity)
     {
       inquadric = true;
     }
     else
     {
-      nbpts = ParabQuadPol.NbSolutions();
+      const size_t aNbRoots = ParabQuadPol.NbRealRootsWithMultiplicity();
 
-      for (int i = 1; i <= nbpts; i++)
+      for (size_t i = 0; i < aNbRoots; ++i)
       {
-        double t        = ParabQuadPol.Value(i);
-        paramonc[i - 1] = t;
-        pnts[i - 1]     = ElCLib::ParabolaValue(t, P.Position(), f);
+        double t    = ParabQuadPol.RootWithMultiplicity(i);
+        paramonc[i] = t;
+        pnts[i]     = ElCLib::ParabolaValue(t, P.Position(), f);
       }
+      nbpts = static_cast<int>(aNbRoots);
     }
   }
 }
@@ -354,6 +389,10 @@ void IntAna_IntConicQuad::Perform(const gp_Hypr& H, const IntAna_Quadric& Quad)
   //----------------------------------------------------------------------
 
   Quad.Coefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte);
+  const IntAna_RoundingErrors anErrors({Qxx, Qyy, Qzz, Qxy, Qxz, Qyz},
+                                       {Qx, Qy, Qz},
+                                       QCte,
+                                       H.Position().Location().XYZ());
   Quad.NewCoefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, QCte, H.Position());
 
   double R = H.MajorRadius();
@@ -363,28 +402,33 @@ void IntAna_IntConicQuad::Perform(const gp_Hypr& H, const IntAna_Quadric& Quad)
   double rr = r * r;
   double Rr = R * r;
 
-  double A4 = RR * Qxx + Rr * (Qxy + Qxy) + rr * Qyy;
-  double A3 = 4.0 * (R * Qx + r * Qy);
-  double A2 = 2.0 * ((QCte + QCte) + Qxx * RR - Qyy * rr);
-  double A1 = 4.0 * (R * Qx - r * Qy);
-  double A0 = Qxx * RR - Rr * (Qxy + Qxy) + Qyy * rr;
+  double       A4            = RR * Qxx + Rr * (Qxy + Qxy) + rr * Qyy;
+  double       A3            = 4.0 * (R * Qx + r * Qy);
+  double       A2            = 2.0 * ((QCte + QCte) + Qxx * RR - Qyy * rr);
+  double       A1            = 4.0 * (R * Qx - r * Qy);
+  double       A0            = Qxx * RR - Rr * (Qxy + Qxy) + Qyy * rr;
+  const double aLeadingError = anErrors.Second * (R + r) * (R + r);
+  const double aCubicError   = 4.0 * anErrors.Linear * (R + r);
+  const double aMiddleError  = 2.0 * (2.0 * anErrors.Constant + anErrors.Second * (RR + rr));
+  const MathPoly::PolyResult HyperQuadPol =
+    MathPoly::General({A4, A3, A2, A1, A0},
+                      {aLeadingError, aCubicError, aMiddleError, aCubicError, aLeadingError});
 
-  math_DirectPolynomialRoots HyperQuadPol(A4, A3, A2, A1, A0);
-
-  if (HyperQuadPol.IsDone())
+  const bool isIdentity = HyperQuadPol.Status == MathUtils::Status::InfiniteSolutions;
+  if (isIdentity || HyperQuadPol.IsSolved())
   {
     done = true;
-    if (HyperQuadPol.InfiniteRoots())
+    if (isIdentity)
     {
       inquadric = true;
     }
     else
     {
-      nbpts               = HyperQuadPol.NbSolutions();
-      int bonnessolutions = 0;
-      for (int i = 1; i <= nbpts; i++)
+      const size_t aNbRoots        = HyperQuadPol.NbRealRootsWithMultiplicity();
+      int          bonnessolutions = 0;
+      for (size_t i = 0; i < aNbRoots; ++i)
       {
-        double t = HyperQuadPol.Value(i);
+        double t = HyperQuadPol.RootWithMultiplicity(i);
         if (t >= RealEpsilon())
         {
           double Lnt                = std::log(t);

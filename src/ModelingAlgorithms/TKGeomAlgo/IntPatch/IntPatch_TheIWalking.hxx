@@ -20,7 +20,7 @@
 #include <Adaptor3d_Surface.hxx>
 #include <IntSurf_PathPoint.hxx>
 #include <NCollection_Sequence.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <IntWalk_VectorOfWalkingData.hxx>
 #include <IntWalk_VectorOfInteger.hxx>
 #include <IntSurf_PntOn2S.hxx>
@@ -42,7 +42,6 @@ class Adaptor3d_HSurfaceTool;
 class IntPatch_TheSurfFunction;
 class IntPatch_TheIWLineOfTheIWalking;
 class IntSurf_PntOn2S;
-class math_FunctionSetRoot;
 
 class IntPatch_TheIWalking
 {
@@ -119,26 +118,26 @@ protected:
   //! @param[in,out] Step parameter step, shortened when a boundary is reached
   //! @param[in] StepSign walking direction, either -1 or 1
   //! @return true when the prediction reaches a natural boundary
-  Standard_EXPORT bool Cadrage(math_Vector& BornInf,
-                               math_Vector& BornSup,
-                               math_Vector& UVap,
-                               double&      Step,
-                               const int    StepSign) const;
+  Standard_EXPORT bool Cadrage(MathUtils_Vector& BornInf,
+                               MathUtils_Vector& BornSup,
+                               MathUtils_Vector& UVap,
+                               double&           Step,
+                               const int         StepSign) const;
 
   Standard_EXPORT bool TestArretPassage(const NCollection_Sequence<double>& Umult,
                                         const NCollection_Sequence<double>& Vmult,
                                         IntPatch_TheSurfFunction&           Section,
-                                        math_Vector&                        UV,
+                                        MathUtils_Vector&                   UV,
                                         int&                                Irang);
 
   Standard_EXPORT bool TestArretPassage(const NCollection_Sequence<double>& Umult,
                                         const NCollection_Sequence<double>& Vmult,
-                                        const math_Vector&                  UV,
+                                        const MathUtils_Vector&             UV,
                                         const int                           Index,
                                         int&                                Irang);
 
   Standard_EXPORT bool TestArretAjout(IntPatch_TheSurfFunction& Section,
-                                      math_Vector&              UV,
+                                      MathUtils_Vector&         UV,
                                       int&                      Irang,
                                       IntSurf_PntOn2S&          PSol);
 
@@ -150,13 +149,13 @@ protected:
                                       const NCollection_Sequence<double>&                 Vmult,
                                       const occ::handle<IntPatch_TheIWLineOfTheIWalking>& Line,
                                       IntPatch_TheSurfFunction&                           Section,
-                                      math_Vector&                                        UV,
+                                      MathUtils_Vector&                                   UV,
                                       int&                                                Irang);
 
   Standard_EXPORT IntWalk_StatusDeflection
     TestDeflection(IntPatch_TheSurfFunction&      Section,
                    const bool                     Finished,
-                   const math_Vector&             UV,
+                   const MathUtils_Vector&        UV,
                    const IntWalk_StatusDeflection StatusPrecedent,
                    int&                           NbDivision,
                    double&                        Step,
@@ -203,9 +202,8 @@ protected:
 
   //! Returns TRUE if thePOn2S is in one of existing lines.
   Standard_EXPORT bool IsPointOnLine(const IntSurf_PntOn2S&    thePOn2S,
-                                     const math_Vector&        theInfBounds,
-                                     const math_Vector&        theSupBounds,
-                                     math_FunctionSetRoot&     theSolver,
+                                     const MathUtils_Vector&   theInfBounds,
+                                     const MathUtils_Vector&   theSupBounds,
                                      IntPatch_TheSurfFunction& theFunc);
 
 private:
@@ -213,7 +211,7 @@ private:
   NCollection_Sequence<IntSurf_PathPoint>         seqSingle;
   double                                          fleche;
   double                                          pas;
-  math_Vector                                     tolerance;
+  MathUtils_Vector                                tolerance;
   double                                          epsilon;
   bool                                            reversed;
   IntWalk_VectorOfWalkingData                     wd1;

@@ -99,6 +99,7 @@ public:
 
   //! Returns the number of extrema computed by this algorithm.
   //! Note: if this algorithm fails, NbExtrema returns 0.
+  //! For parallel curves (see IsParallel()) each extremum is one representative pair of points.
   Standard_EXPORT int NbExtrema() const;
   Standard_EXPORT     operator int() const;
 

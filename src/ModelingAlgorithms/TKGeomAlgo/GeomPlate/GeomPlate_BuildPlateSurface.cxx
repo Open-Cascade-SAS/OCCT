@@ -278,8 +278,26 @@ occ::handle<Geom2d_Curve> GeomPlate_BuildPlateSurface::ProjectCurve(
   UfinCheck = Curv->LastParameter();
   HProjector->Bounds(1, ProjUdeb, ProjUfin);
 
-  if (HProjector->NbCurves() != 1 || std::abs(UdebCheck - ProjUdeb) > Precision::PConfusion()
-      || std::abs(UfinCheck - ProjUfin) > Precision::PConfusion())
+  // Only a jump over seam is a gap: plate needs a continuous 2d curve.
+  const auto isSeamJump = [&hsur](const gp_Pnt& theFirst, const gp_Pnt& theSecond) {
+    // Points contain (t, u, v).
+    return (hsur->IsUPeriodic() && std::abs(theFirst.Y() - theSecond.Y()) > 0.5 * hsur->UPeriod())
+           || (hsur->IsVPeriodic()
+               && std::abs(theFirst.Z() - theSecond.Z()) > 0.5 * hsur->VPeriod());
+  };
+  const NCollection_Sequence<occ::handle<NCollection_HSequence<gp_Pnt>>>& aParts =
+    *HProjector->GetSequence();
+
+  bool hasGap = std::abs(UdebCheck - ProjUdeb) > Precision::PConfusion();
+  for (int aPart = 2; aPart <= HProjector->NbCurves(); ++aPart)
+  {
+    double aFirst, aLast;
+    HProjector->Bounds(aPart, aFirst, aLast);
+    hasGap = hasGap || aFirst - ProjUfin > Precision::PConfusion()
+             || isSeamJump(aParts.Value(aPart - 1)->Last(), aParts.Value(aPart)->First());
+    ProjUfin = aLast;
+  }
+  if (hasGap || std::abs(UfinCheck - ProjUfin) > Precision::PConfusion())
   {
     if (HProjector->IsSinglePnt(1, P2d))
     {
@@ -300,11 +318,9 @@ occ::handle<Geom2d_Curve> GeomPlate_BuildPlateSurface::ProjectCurve(
   {
     GeomAbs_Shape Continuity = GeomAbs_C1;
     int           MaxDegree  = 10, MaxSeg;
-    double        Udeb, Ufin;
-    HProjector->Bounds(1, Udeb, Ufin);
 
     MaxSeg = 20 + HProjector->NbIntervals(GeomAbs_C3);
-    Approx_CurveOnSurface appr(HProjector, hsur, Udeb, Ufin, myTol3d);
+    Approx_CurveOnSurface appr(HProjector, hsur, ProjUdeb, ProjUfin, myTol3d);
     appr.Perform(MaxSeg, MaxDegree, Continuity, false, true);
 
     Curve2d = appr.Curve2d();
@@ -535,16 +551,18 @@ void GeomPlate_BuildPlateSurface::Perform(const Message_ProgressRange& theProgre
   //======================================================================
   // Projection of curves
   //======================================================================
-  bool Ok = true;
-  for (int i = 1; i <= NTLinCont; i++)
+  // Only a computed initial surface can be replaced; a user surface stays.
+  const bool isReplaceable = !myGeomPlateSurface.IsNull();
+  bool       Ok            = true;
+  for (int i = 1; i <= NTLinCont && Ok; i++)
   {
     if (myLinCont->Value(i)->Curve2dOnSurf().IsNull())
     {
       occ::handle<Geom2d_Curve> Curve2d = ProjectCurve(myLinCont->Value(i)->Curve3d());
       if (Curve2d.IsNull())
       {
-        Ok = false;
-        break;
+        Ok = !isReplaceable;
+        continue;
       }
       myLinCont->ChangeValue(i)->SetCurve2dOnSurf(Curve2d);
     }
@@ -1759,10 +1777,6 @@ void GeomPlate_BuildPlateSurface::ComputeSurfInit(const Message_ProgressRange& t
     // clang-format on
     occ::handle<GeomAdaptor_Surface> hsur    = new GeomAdaptor_Surface(InitPlane);
     int                              NbPoint = 20;
-    //      gp_Pnt P;
-    //      gp_Vec DerC, DerCproj, DU, DV;
-    //      gp_Pnt2d P2d;
-    //      gp_Vec2d DProj;
 
     for (int i = 1; i <= NTLinCont && myIsLinear; i++)
     {
@@ -1932,10 +1946,20 @@ void GeomPlate_BuildPlateSurface::Intersect(
   {
     // double NbPnt_i=myLinCont->Value(i)->NbPoints();
     //  Find the intersection with each curve including the curve itself
-    Ci.Load(myLinCont->Value(i)->Curve2dOnSurf());
+    const occ::handle<Geom2d_Curve> aCurveI = myLinCont->Value(i)->Curve2dOnSurf();
+    if (aCurveI.IsNull())
+    {
+      continue;
+    }
+    Ci.Load(aCurveI);
     for (int j = i; j <= NTLinCont; j++)
     {
-      Cj.Load(myLinCont->Value(j)->Curve2dOnSurf());
+      const occ::handle<Geom2d_Curve> aCurveJ = myLinCont->Value(j)->Curve2dOnSurf();
+      if (aCurveJ.IsNull())
+      {
+        continue;
+      }
+      Cj.Load(aCurveJ);
       if (i == j)
       {
         Intersection.Perform(Ci, myTol2d * 10, myTol2d * 10);
@@ -2189,10 +2213,6 @@ void GeomPlate_BuildPlateSurface::Discretise(
       tabP2d(1).SetY(Uinit);
       tabP2d(1).SetX(0.);
       tabP2d(Nbint + 1).SetY(Ufinal);
-      /*      if (!HC2d.IsNull())
-
-                Length2d = GCPnts_AbscissaPoint::Length(HC2d->Curve2d(), Uinit, Ufinal);
-            else*/
       Length2d = GCPnts_AbscissaPoint::Length(AC2d, Uinit, Ufinal);
 
       tabP2d(Nbint + 1).SetX(Length2d);
@@ -2200,11 +2220,6 @@ void GeomPlate_BuildPlateSurface::Discretise(
       {
         U = Uinit + (Ufinal - Uinit) * ((1 - std::cos((ii - 1) * M_PI / (Nbint))) / 2);
         tabP2d(ii).SetY(U);
-        /*        if (!HC2d.IsNull()) {
-                     double L = GCPnts_AbscissaPoint::Length(HC2d->Curve2d(), Uinit, U);
-                     tabP2d(ii).SetX(L);
-               }
-                else*/
         tabP2d(ii).SetX(GCPnts_AbscissaPoint::Length(AC2d, Uinit, U));
       }
       acrlaw->Set(tabP2d);
@@ -2327,7 +2342,7 @@ void GeomPlate_BuildPlateSurface::Discretise(
         else
         {
           if (((!mySurfInitIsGive)
-               && (Geom2dAdaptor_Curve(LinCont->Curve2dOnSurf()).GetType() != GeomAbs_Circle))
+               && (C2d.IsNull() || Geom2dAdaptor_Curve(C2d).GetType() != GeomAbs_Circle))
               || ((j > 1) && (j < NbPnt_i)))
           {                                            // exclude extremities
             myPlateCont->ChangeValue(i).Append(Inter); // add the point
@@ -2482,13 +2497,6 @@ void GeomPlate_BuildPlateSurface::LoadCurve(const int NbBoucle, const int OrderM
             //		    {
             Plate_GtoCConstraint GCC(P2d.XY(), D1init, D1final, D2init, D2final);
             myPlate.Load(GCC);
-            //		    }
-            //		  else // Good but too expansive
-            //		    {
-            //		      Plate_FreeGtoCConstraint FreeGCC( P2d.XY(),
-            //		            D1init, D1final, D2init, D2final );
-            //		      myPlate.Load( FreeGCC );
-            //		    }
           }
         }
       }
@@ -2553,12 +2561,6 @@ void GeomPlate_BuildPlateSurface::LoadPoint(const int, const int OrderMax)
       //	  {
       Plate_GtoCConstraint GCC(P2d.XY(), D1init, D1final, D2init, D2final);
       myPlate.Load(GCC);
-      //	  }
-      //	else // Good but too expansive
-      //	  {
-      //	    Plate_FreeGtoCConstraint FreeGCC( P2d.XY(), D1init, D1final, D2init//, D2final );
-      //	    myPlate.Load( FreeGCC );
-      //	  }
     }
   }
 }

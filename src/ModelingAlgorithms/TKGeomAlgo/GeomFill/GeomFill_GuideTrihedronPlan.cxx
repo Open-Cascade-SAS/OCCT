@@ -37,11 +37,12 @@
 #include <gp_Vec.hxx>
 #include <IntCurveSurface_HInter.hxx>
 #include <IntCurveSurface_IntersectionPoint.hxx>
-#include <math_FunctionRoot.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathRoot_Newton.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Precision.hxx>
 #include <Standard_Type.hxx>
+#include <GeomLib_SolverSettings.hxx>
 
 IMPLEMENT_STANDARD_RTTIEXT(GeomFill_GuideTrihedronPlan, GeomFill_TrihedronWithGuide)
 
@@ -72,6 +73,25 @@ static void InGoodPeriod(const double Prec, const double Period, double& Current
     Current += Period;
   }
 }
+
+namespace
+{
+//! Finds parameter of guide point in plane of theFunc, from theGuess in [theA, theB].
+MathUtils::ScalarResult findPlaneParameter(GeomFill_PlanFunc& theFunc,
+                                           const double       theGuess,
+                                           const double       theTolerance,
+                                           const double       theA,
+                                           const double       theB)
+{
+  const double aLower  = std::min(theA, theB);
+  const double anUpper = std::max(theA, theB);
+
+  MathRoot::NewtonInBoundsConfig aConfig;
+  aConfig.XTolerance = std::abs(theTolerance);
+  aConfig.MaxStep    = GeomLib_SolverSettings::StepLimit(aLower, anUpper);
+  return MathRoot::NewtonInBounds(theFunc, theGuess, aLower, anUpper, aConfig);
+}
+} // namespace
 
 //=================================================================================================
 
@@ -235,21 +255,20 @@ bool GeomFill_GuideTrihedronPlan::D0(const double Param,
   // initialisation de la recherche
   InitX(Param);
 
-  int Iter = 50;
-
   // fonction dont il faut trouver la racine : G(W)-Pl(U,V)=0
   GeomFill_PlanFunc E(P, Tangent, myGuide);
 
   // resolution
-  math_FunctionRoot Result(E, X(1), XTol(1), Inf(1), Sup(1), Iter);
+  const MathUtils::ScalarResult Result = findPlaneParameter(E, X(1), XTol(1), Inf(1), Sup(1));
 
   if (Result.IsDone())
   {
-    double Res = Result.Root();
+    double Res = *Result.Root;
     //      R = Result.Root();    // solution
 
-    Pprime = myTrimG->Value(Res); // pt sur courbe guide
-    gp_Vec n(P, Pprime);          // vecteur definissant la normale du triedre
+    Pprime            = myTrimG->Value(Res); // pt sur courbe guide
+    myCurPointOnGuide = Pprime;
+    gp_Vec n(P, Pprime); // vecteur definissant la normale du triedre
 
     Normal   = n.Normalized();
     BiNormal = Tangent.Crossed(Normal);
@@ -291,20 +310,19 @@ bool GeomFill_GuideTrihedronPlan::D1(const double Param,
   frenet->D1(Param, Tangent, DTangent, Normal, DNormal, BiNormal, DBiNormal);
 
   // tolerance sur E
-  int Iter = 50;
-
   // fonction dont il faut trouver la racine : G(W)-Pl(U,V)=0
   InitX(Param);
   GeomFill_PlanFunc E(P, Tangent, myGuide);
 
   // resolution
-  math_FunctionRoot Result(E, X(1), XTol(1), Inf(1), Sup(1), Iter);
+  const MathUtils::ScalarResult Result = findPlaneParameter(E, X(1), XTol(1), Inf(1), Sup(1));
 
   if (Result.IsDone())
   {
-    double Res = Result.Root();
+    double Res = *Result.Root;
     //      R = Result.Root();    // solution
     myTrimG->D1(Res, PG, TG);
+    myCurPointOnGuide = PG;
     gp_Vec n(P, PG), dn; // vecteur definissant la normale du triedre
     double Norm = n.Magnitude();
     if (Norm < 1.e-12)
@@ -321,23 +339,6 @@ bool GeomFill_GuideTrihedronPlan::D1(const double Param,
     E.Derivative(Res, dedx);
     E.DEDT(Res, To, DTangent, dedt);
     dtg_dt = -dedt / dedx;
-
-    /*      double h=1.e-7, e, etg, etc;
-          E.Value(Res, e);
-          E.Value(Res+h, etg);
-          if ( std::abs( (etg-e)/h - dedx) > 1.e-4) {
-        std::cout << "err :" <<  (etg-e)/h - dedx << std::endl;
-          }
-          gp_Pnt pdbg;
-          gp_Vec td, nb, bnb;
-          myCurve->D0(Param+h, pdbg);
-          frenet->D0(Param+h,td, nb, bnb);
-
-          GeomFill_PlanFunc Edeb(pdbg, td, myGuide);
-          Edeb.Value(Res, etc);
-          if ( std::abs( (etc-e)/h - dedt) > 1.e-4) {
-        std::cout << "err :" <<  (etc-e)/h - dedt << std::endl;
-          } */
 
     dn.SetLinearForm(dtg_dt, TG, -1, To);
 
@@ -465,9 +466,9 @@ void GeomFill_GuideTrihedronPlan::Intervals(NCollection_Array1<double>& TT,
 
 //=================================================================================================
 
-void GeomFill_GuideTrihedronPlan::SetInterval(const double First, const double Last)
+void GeomFill_GuideTrihedronPlan::SetInterval(const double, const double)
 {
-  myTrimmed = myCurve->Trim(First, Last, Precision::Confusion());
+  // Law is evaluated on whole curve, so interval is ignored.
 }
 
 //=================================================================================================

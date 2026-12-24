@@ -26,6 +26,7 @@
 #include <GccEnt_BadQualifier.hxx>
 #include <Geom2dGcc_Circ2dTanCenGeo.hxx>
 #include <Geom2dGcc_CurveTool.hxx>
+#include <Geom2dGcc_Position.pxx>
 #include <Geom2dGcc_QCurve.hxx>
 #include <gp.hxx>
 #include <gp_Ax2d.hxx>
@@ -133,12 +134,15 @@ Geom2dGcc_Circ2dTanCenGeo::Geom2dGcc_Circ2dTanCenGeo(const Geom2dGcc_QCurve& Qua
     Tol = 1.e-12;
     if (dot1 <= Tol)
     {
-      double Angle1 = Vec1.Angle(Tan1);
-      if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Angle1 <= 0.)
-          || (Qualified1.IsOutside() && Angle1 >= 0.) || (Qualified1.IsEnclosed() && Angle1 <= 0.))
+      const gp_Circ2d aCircle(gp_Ax2d(Pcenter, dirx), std::sqrt(theDist2(i)));
+      if (Geom2dGcc_Position::Find(Qualified1.Qualifier(),
+                                   curve,
+                                   theParam(i),
+                                   aCircle,
+                                   std::abs(Tolerance)))
       {
         NbrSol++;
-        cirsol(NbrSol)     = gp_Circ2d(gp_Ax2d(Pcenter, dirx), sqrt(theDist2(i)));
+        cirsol(NbrSol)     = aCircle;
         qualifier1(NbrSol) = Qualified1.Qualifier();
         pararg1(NbrSol)    = theParam(i);
         par1sol(NbrSol)    = 0.;

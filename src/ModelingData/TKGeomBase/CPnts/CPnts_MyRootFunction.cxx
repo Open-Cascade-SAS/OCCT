@@ -22,7 +22,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <CPnts_MyRootFunction.hxx>
-#include <math_GaussSingleIntegration.hxx>
+#include <CPnts_Integration.pxx>
 #include <Standard_DomainError.hxx>
 
 void CPnts_MyRootFunction::Init(const CPnts_RealFunction& F, void* const D, const int Order)
@@ -47,26 +47,18 @@ void CPnts_MyRootFunction::Init(const double X0, const double L, const double To
 
 bool CPnts_MyRootFunction::Value(const double X, double& F)
 {
-  math_GaussSingleIntegration Length;
-
-  if (myTol <= 0)
-  {
-    Length = math_GaussSingleIntegration(myFunction, myX0, X, myOrder);
-  }
-  else
-  {
-    Length = math_GaussSingleIntegration(myFunction, myX0, X, myOrder, myTol);
-  }
-
-  if (Length.IsDone())
-  {
-    F = Length.Value() - myL;
-    return true;
-  }
-  else
+  double aLength = 0.0;
+  if (!CPnts_Integrate(myFunction,
+                       myX0,
+                       X,
+                       myOrder,
+                       myTol <= 0 ? std::nullopt : std::optional<double>(myTol),
+                       aLength))
   {
     return false;
   }
+  F = aLength - myL;
+  return true;
 }
 
 bool CPnts_MyRootFunction::Derivative(const double X, double& Df)
@@ -76,24 +68,5 @@ bool CPnts_MyRootFunction::Derivative(const double X, double& Df)
 
 bool CPnts_MyRootFunction::Values(const double X, double& F, double& Df)
 {
-  math_GaussSingleIntegration Length;
-
-  if (myTol <= 0)
-  {
-    Length = math_GaussSingleIntegration(myFunction, myX0, X, myOrder);
-  }
-  else
-  {
-    Length = math_GaussSingleIntegration(myFunction, myX0, X, myOrder, myTol);
-  }
-
-  if (Length.IsDone())
-  {
-    F = Length.Value() - myL;
-    return myFunction.Value(X, Df);
-  }
-  else
-  {
-    return false;
-  }
+  return Value(X, F) && myFunction.Value(X, Df);
 }

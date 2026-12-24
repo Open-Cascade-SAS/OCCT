@@ -14,17 +14,42 @@
 #ifndef _MathOpt_Utils_HeaderFile
 #define _MathOpt_Utils_HeaderFile
 
+#include <MathUtils_Finite.hxx>
 #include <MathUtils_Config.hxx>
-#include <MathUtils_LineSearch.hxx>
+#include <MathUtils_Types.hxx>
+
+#include <NCollection_LinearVector.hxx>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace MathOpt
 {
+using MathUtils::Config;
+using MathUtils::ScalarResult;
+using MathUtils::Status;
+using MathUtils::VectorResult;
+
 namespace Utils
 {
 
+//! Square root of machine epsilon: relative precision of a minimum found from values only.
+inline constexpr double THE_SQRT_EPSILON = 0x1p-26;
+
+//! Step limit which means that step is not limited.
+inline constexpr double THE_NO_STEP_LIMIT = std::numeric_limits<double>::max();
+
+//! Non-owning view of row theRow of theData, which holds rows of theSize elements.
+inline MathUtils_Vector RowView(NCollection_LinearVector<double>& theData,
+                                size_t                            theRow,
+                                size_t                            theSize)
+{
+  return MathUtils_Vector(
+    NCollection_Array1<double>(&theData.ChangeValue(theRow * theSize), theSize));
+}
+
+//! Evaluates function: NumericalError if not finite, CallbackError if it returns false.
 template <typename Function>
 MathUtils::Status ValueStatus(Function& theFunc, double theX, double& theValue)
 {
@@ -39,47 +64,21 @@ MathUtils::Status ValueStatus(Function& theFunc, double theX, double& theValue)
   return std::isfinite(theValue) ? MathUtils::Status::OK : MathUtils::Status::NumericalError;
 }
 
-inline bool IsValidConfig(const MathUtils::Config& theConfig)
+//! Returns true if vector is not empty and all its components are finite.
+inline bool IsFinite(const MathUtils_Vector& theVector)
 {
-  return theConfig.MaxIterations > 0 && std::isfinite(theConfig.Tolerance)
-         && std::isfinite(theConfig.XTolerance) && std::isfinite(theConfig.FTolerance)
-         && std::isfinite(theConfig.RelativeTolerance) && std::isfinite(theConfig.StepMin)
-         && theConfig.Tolerance > 0.0 && theConfig.RelativeTolerance >= 0.0
-         && theConfig.XTolerance > 0.0 && theConfig.FTolerance > 0.0 && theConfig.StepMin > 0.0;
+  return theVector.Size() > 0 && MathUtils::IsFinite(theVector);
 }
 
-inline bool IsFinite(const math_Vector& theVector)
+//! Returns true if matrix is not empty and all its entries are finite.
+inline bool IsFinite(const MathUtils_Matrix& theMatrix)
 {
-  if (theVector.Size() == 0)
-  {
-    return false;
-  }
-  for (size_t anIdx = 0; anIdx < theVector.Size(); ++anIdx)
-  {
-    if (!std::isfinite(theVector.At(anIdx)))
-    {
-      return false;
-    }
-  }
-  return true;
+  return theMatrix.RowSize() > 0 && theMatrix.ColSize() > 0 && MathUtils::IsFinite(theMatrix);
 }
 
-inline bool IsFinite(const math_Matrix& theMatrix)
-{
-  for (size_t aRow = 0; aRow < theMatrix.RowSize(); ++aRow)
-  {
-    for (size_t aCol = 0; aCol < theMatrix.ColSize(); ++aCol)
-    {
-      if (!std::isfinite(theMatrix.At(aRow, aCol)))
-      {
-        return false;
-      }
-    }
-  }
-  return theMatrix.RowSize() > 0 && theMatrix.ColSize() > 0;
-}
-
-inline bool IsValidBounds(const math_Vector& theLowerBounds, const math_Vector& theUpperBounds)
+//! Returns true if corners have same size and each coordinate has a finite, not empty range.
+inline bool IsValidBounds(const MathUtils_Vector& theLowerBounds,
+                          const MathUtils_Vector& theUpperBounds)
 {
   if (theLowerBounds.Size() == 0 || theUpperBounds.Size() != theLowerBounds.Size())
   {
@@ -98,7 +97,8 @@ inline bool IsValidBounds(const math_Vector& theLowerBounds, const math_Vector& 
   return true;
 }
 
-inline double Norm(const math_Vector& theVector)
+//! Euclidean norm, without overflow of squares.
+inline double Norm(const MathUtils_Vector& theVector)
 {
   double aNorm = 0.0;
   for (size_t anIdx = 0; anIdx < theVector.Size(); ++anIdx)
@@ -108,8 +108,9 @@ inline double Norm(const math_Vector& theVector)
   return aNorm;
 }
 
+//! Same as ValueStatus() above for a function of several variables.
 template <typename Function>
-MathUtils::Status ValueStatus(Function& theFunc, const math_Vector& theX, double& theValue)
+MathUtils::Status ValueStatus(Function& theFunc, const MathUtils_Vector& theX, double& theValue)
 {
   if (!IsFinite(theX))
   {
@@ -122,12 +123,14 @@ MathUtils::Status ValueStatus(Function& theFunc, const math_Vector& theX, double
   return std::isfinite(theValue) ? MathUtils::Status::OK : MathUtils::Status::NumericalError;
 }
 
+//! Returns true if ValueStatus() is OK.
 template <typename Function>
-bool Value(Function& theFunc, const math_Vector& theX, double& theValue)
+bool Value(Function& theFunc, const MathUtils_Vector& theX, double& theValue)
 {
   return ValueStatus(theFunc, theX, theValue) == MathUtils::Status::OK;
 }
 
+//! Function which records first failed evaluation.
 template <typename Function>
 class CheckedFunction
 {
@@ -137,33 +140,32 @@ public:
   {
   }
 
-  bool Value(const math_Vector& theX, double& theValue)
+  bool Value(const MathUtils_Vector& theX, double& theValue)
   {
     const MathUtils::Status aStatus = Utils::ValueStatus(myFunction, theX, theValue);
     const bool              isValid = aStatus == MathUtils::Status::OK;
-    HadFailure                      = HadFailure || !isValid;
-    HasValidEvaluation              = HasValidEvaluation || isValid;
-    if (!isValid && FailureStatus == MathUtils::Status::OK)
+    if (!isValid && myFailureStatus == MathUtils::Status::OK)
     {
-      FailureStatus = aStatus;
+      myFailureStatus = aStatus;
     }
     return isValid;
   }
 
-  Function& Original() { return myFunction; }
+  //! Returns true if an evaluation failed.
+  bool HadFailure() const { return myFailureStatus != MathUtils::Status::OK; }
 
-  bool              HadFailure         = false;
-  bool              HasValidEvaluation = false;
-  MathUtils::Status FailureStatus      = MathUtils::Status::OK;
+  //! Status of first failed evaluation, OK if none failed.
+  MathUtils::Status FailureStatus() const { return myFailureStatus; }
 
 private:
-  Function& myFunction;
+  Function&         myFunction;                              //!< Wrapped function.
+  MathUtils::Status myFailureStatus = MathUtils::Status::OK; //!< First failure.
 };
 
 template <typename Function>
-MathUtils::Status GradientStatus(Function&          theFunc,
-                                 const math_Vector& theX,
-                                 math_Vector&       theGradient)
+MathUtils::Status GradientStatus(Function&               theFunc,
+                                 const MathUtils_Vector& theX,
+                                 MathUtils_Vector&       theGradient)
 {
   if (!IsFinite(theX))
   {
@@ -177,13 +179,9 @@ MathUtils::Status GradientStatus(Function&          theFunc,
 }
 
 template <typename Function>
-bool Gradient(Function& theFunc, const math_Vector& theX, math_Vector& theGradient)
-{
-  return GradientStatus(theFunc, theX, theGradient) == MathUtils::Status::OK;
-}
-
-template <typename Function>
-MathUtils::Status HessianStatus(Function& theFunc, const math_Vector& theX, math_Matrix& theHessian)
+MathUtils::Status HessianStatus(Function&               theFunc,
+                                const MathUtils_Vector& theX,
+                                MathUtils_Matrix&       theHessian)
 {
   if (!IsFinite(theX))
   {
@@ -196,181 +194,47 @@ MathUtils::Status HessianStatus(Function& theFunc, const math_Vector& theX, math
   return IsFinite(theHessian) ? MathUtils::Status::OK : MathUtils::Status::NumericalError;
 }
 
-template <typename Function>
-bool Hessian(Function& theFunc, const math_Vector& theX, math_Matrix& theHessian)
-{
-  return HessianStatus(theFunc, theX, theHessian) == MathUtils::Status::OK;
-}
-
-inline bool IsLineSearchEvaluationError(const MathUtils::LineSearchResult& theResult)
-{
-  return theResult.Status == MathUtils::Status::CallbackError
-         || theResult.Status == MathUtils::Status::NumericalError;
-}
-
-inline MathUtils::Status LineSearchFailureStatus(const MathUtils::LineSearchResult& theResult)
-{
-  return IsLineSearchEvaluationError(theResult) ? theResult.Status
-                                                : MathUtils::Status::NotConverged;
-}
-
-inline MathUtils::Status LineSearchFailureStatus(
-  const MathUtils::LineSearchResult& theInitialResult,
-  const MathUtils::LineSearchResult& theFallbackResult)
-{
-  return IsLineSearchEvaluationError(theFallbackResult) ? theFallbackResult.Status
-                                                        : LineSearchFailureStatus(theInitialResult);
-}
-
-//! Adapter preventing a wrapped callback from observing coordinates outside box constraints.
+//! Keeps a wrapped function inside box by clamping its argument.
 template <typename Function>
 class BoundedFunction
 {
 public:
-  BoundedFunction(Function&          theFunction,
-                  const math_Vector& theLowerBounds,
-                  const math_Vector& theUpperBounds)
+  BoundedFunction(Function&               theFunction,
+                  const MathUtils_Vector& theLowerBounds,
+                  const MathUtils_Vector& theUpperBounds)
       : myFunction(theFunction),
         myLowerBounds(theLowerBounds),
-        myUpperBounds(theUpperBounds)
+        myUpperBounds(theUpperBounds),
+        myPoint(theLowerBounds)
   {
   }
 
-  bool Value(const math_Vector& theX, double& theValue)
+  //! Moves a point to nearest point of box.
+  void Restrict(MathUtils_Vector& theX) const
   {
-    math_Vector aBoundedX = bounded(theX);
-    return myFunction.Value(aBoundedX, theValue);
-  }
-
-private:
-  math_Vector bounded(const math_Vector& theX) const
-  {
-    math_Vector aResult = theX;
-    for (size_t anIdx = 0; anIdx < aResult.Size(); ++anIdx)
+    for (size_t anIdx = 0; anIdx < theX.Size(); ++anIdx)
     {
-      aResult.ChangeAt(anIdx) =
-        std::max(myLowerBounds.At(anIdx), std::min(myUpperBounds.At(anIdx), aResult.At(anIdx)));
+      theX.ChangeAt(anIdx) =
+        std::max(myLowerBounds.At(anIdx), std::min(myUpperBounds.At(anIdx), theX.At(anIdx)));
     }
-    return aResult;
+  }
+
+  bool Value(const MathUtils_Vector& theX, double& theValue)
+  {
+    for (size_t anIdx = 0; anIdx < theX.Size(); ++anIdx)
+    {
+      myPoint.ChangeAt(anIdx) = theX.At(anIdx);
+    }
+    Restrict(myPoint);
+    return myFunction.Value(myPoint, theValue);
   }
 
 private:
-  Function&          myFunction;
-  const math_Vector& myLowerBounds;
-  const math_Vector& myUpperBounds;
+  Function&               myFunction;    //!< Wrapped function.
+  const MathUtils_Vector& myLowerBounds; //!< Lower corner of box.
+  const MathUtils_Vector& myUpperBounds; //!< Upper corner of box.
+  MathUtils_Vector        myPoint;       //!< Point of last evaluation.
 };
-
-//! Checks whether coordinate or pairwise-diagonal perturbations improve a point.
-//! @param theFunc function to evaluate
-//! @param theX point being checked
-//! @param theFx function value at the point
-//! @param theConfig solver tolerances controlling probe size and sufficient decrease
-//! @param[out] theEvaluationStatus status of the last callback evaluation
-//! @return true if no tested perturbation decreases the function sufficiently
-template <typename Function>
-bool IsStationary(Function&                theFunc,
-                  const math_Vector&       theX,
-                  double                   theFx,
-                  const MathUtils::Config& theConfig,
-                  MathUtils::Status&       theEvaluationStatus)
-{
-  const size_t aNbDims = theX.Size();
-  math_Vector  aProbe  = theX;
-  math_Vector  aSteps(aNbDims);
-  const double aDecreaseTol = theConfig.FTolerance * (1.0 + std::abs(theFx));
-
-  for (size_t anIdx = 0; anIdx < aNbDims; ++anIdx)
-  {
-    aSteps.ChangeAt(anIdx) =
-      std::max(theConfig.XTolerance,
-               2.0 * std::sqrt(theConfig.FTolerance) * (1.0 + std::abs(theX.At(anIdx))));
-    for (int aSign = -1; aSign <= 1; aSign += 2)
-    {
-      aProbe.ChangeAt(anIdx) = theX.At(anIdx) + aSign * aSteps.At(anIdx);
-      double aProbeValue     = 0.0;
-      theEvaluationStatus    = ValueStatus(theFunc, aProbe, aProbeValue);
-      if (theEvaluationStatus != MathUtils::Status::OK || aProbeValue < theFx - aDecreaseTol)
-      {
-        return false;
-      }
-    }
-    aProbe.ChangeAt(anIdx) = theX.At(anIdx);
-  }
-
-  // Coordinate probes cannot detect negative curvature such as f(x,y) = x*y at the origin.
-  for (size_t aFirstIdx = 0; aFirstIdx < aNbDims; ++aFirstIdx)
-  {
-    for (size_t aSecondIdx = aFirstIdx + 1; aSecondIdx < aNbDims; ++aSecondIdx)
-    {
-      for (int aFirstSign = -1; aFirstSign <= 1; aFirstSign += 2)
-      {
-        for (int aSecondSign = -1; aSecondSign <= 1; aSecondSign += 2)
-        {
-          aProbe.ChangeAt(aFirstIdx)  = theX.At(aFirstIdx) + aFirstSign * aSteps.At(aFirstIdx);
-          aProbe.ChangeAt(aSecondIdx) = theX.At(aSecondIdx) + aSecondSign * aSteps.At(aSecondIdx);
-          double aProbeValue          = 0.0;
-          theEvaluationStatus         = ValueStatus(theFunc, aProbe, aProbeValue);
-          if (theEvaluationStatus != MathUtils::Status::OK || aProbeValue < theFx - aDecreaseTol)
-          {
-            return false;
-          }
-        }
-      }
-      aProbe.ChangeAt(aFirstIdx)  = theX.At(aFirstIdx);
-      aProbe.ChangeAt(aSecondIdx) = theX.At(aSecondIdx);
-    }
-  }
-  return true;
-}
-
-template <typename Function>
-MathUtils::LineSearchResult Backtrack(Function&          theFunc,
-                                      const math_Vector& theX,
-                                      const math_Vector& theDirection,
-                                      const math_Vector& theGradient,
-                                      double             theFx,
-                                      double             theInitialStep,
-                                      double             theStepMin)
-{
-  MathUtils::LineSearchResult aResult;
-  if (!IsFinite(theX) || !IsFinite(theDirection) || !IsFinite(theGradient) || !std::isfinite(theFx)
-      || !std::isfinite(theInitialStep) || theInitialStep <= 0.0)
-  {
-    return aResult;
-  }
-
-  double aDirectionalDerivative = 0.0;
-  for (size_t anIdx = 0; anIdx < theX.Size(); ++anIdx)
-  {
-    aDirectionalDerivative += theGradient.At(anIdx) * theDirection.At(anIdx);
-  }
-  if (!std::isfinite(aDirectionalDerivative) || aDirectionalDerivative >= 0.0)
-  {
-    return aResult;
-  }
-
-  CheckedFunction<Function> aCheckedFunc(theFunc);
-  aResult = MathUtils::ArmijoBacktrack(aCheckedFunc,
-                                       theX,
-                                       theDirection,
-                                       theGradient,
-                                       theFx,
-                                       theInitialStep,
-                                       1.0e-4,
-                                       0.5,
-                                       50);
-  if (aCheckedFunc.FailureStatus != MathUtils::Status::OK)
-  {
-    aResult.Status = aCheckedFunc.FailureStatus;
-  }
-  if (aCheckedFunc.HadFailure || !aResult.IsValid || !std::isfinite(aResult.Alpha)
-      || !std::isfinite(aResult.FNew) || aResult.Alpha < theStepMin
-      || aResult.FNew > theFx + 1.0e-4 * aResult.Alpha * aDirectionalDerivative)
-  {
-    aResult.IsValid = false;
-  }
-  return aResult;
-}
 
 } // namespace Utils
 } // namespace MathOpt

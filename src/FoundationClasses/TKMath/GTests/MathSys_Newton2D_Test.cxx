@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace
 {
@@ -158,10 +159,10 @@ public:
   }
 };
 
-//! Synthetic system for Armijo directional derivative regression.
+//! Synthetic system for Armijo directional derivative.
 //! Residual is constant and cannot decrease. For this system:
-//! - F . d is positive (old condition could accept)
-//! - (J^T F) . d is negative (correct Armijo rejects all trial steps)
+//! - F . d is positive, so it must not be used as directional derivative
+//! - (J^T F) . d is negative: Armijo test rejects all trial steps
 class ArmijoRegressionFunc
 {
 public:
@@ -209,7 +210,7 @@ TEST(MathSys_Newton2DTest, Solve2D_Quadratic_Converges)
   EXPECT_EQ(aResult.Status, MathUtils::Status::OK);
   EXPECT_NEAR(aResult.X[0], 0.0, 1.0e-12);
   EXPECT_NEAR(aResult.X[1], 0.0, 1.0e-12);
-  EXPECT_LT(aResult.ResidualNorm, 1.0e-10);
+  EXPECT_LT(aResult.ResidualNorm.value(), 1.0e-10);
 }
 
 TEST(MathSys_Newton2DTest, Solve2D_SmallStepAtRoot_ReturnsOK)
@@ -232,7 +233,7 @@ TEST(MathSys_Newton2DTest, Solve2D_SmallStepAtRoot_ReturnsOK)
   EXPECT_NEAR(aResult.X[1], 2.0, 1.0e-14);
 }
 
-TEST(MathSys_Newton2DTest, Solve2D_TinyStepLargeResidual_ReturnsMaxIterations)
+TEST(MathSys_Newton2DTest, Solve2D_TinyStepLargeResidual_ReturnsNotConverged)
 {
   GenericHugeJacobianConstantResidual aFunc;
 
@@ -248,8 +249,8 @@ TEST(MathSys_Newton2DTest, Solve2D_TinyStepLargeResidual_ReturnsMaxIterations)
 
   const MathSys::NewtonResultN<2> aResult = MathSys::Solve2D(aFunc, {0.0, 0.0}, aBounds, aOptions);
   EXPECT_FALSE(aResult.IsDone());
-  EXPECT_EQ(aResult.Status, MathUtils::Status::MaxIterations);
-  EXPECT_GT(aResult.ResidualNorm, 1.0e-2);
+  EXPECT_EQ(aResult.Status, MathUtils::Status::NotConverged);
+  EXPECT_GT(aResult.ResidualNorm.value(), 1.0e-2);
 }
 
 TEST(MathSys_Newton2DTest, Solve2D_LineSearchRejectsIncreasingFullStep)
@@ -264,9 +265,8 @@ TEST(MathSys_Newton2DTest, Solve2D_LineSearchRejectsIncreasingFullStep)
     return true;
   };
 
-  MathSys::NewtonBoundsN<2> aBounds;
-  aBounds.HasBounds = false;
-  MathSys::NewtonOptions aOptions;
+  const std::optional<MathSys::NewtonBoundsN<2>> aBounds;
+  MathSys::NewtonOptions                         aOptions;
   aOptions.FTolerance    = 1.0e-12;
   aOptions.XTolerance    = 1.0e-16;
   aOptions.MaxIterations = 1;
@@ -280,8 +280,8 @@ TEST(MathSys_Newton2DTest, Solve2D_LineSearchRejectsIncreasingFullStep)
     MathSys::Solve2D(aFunc, {2.0, 0.0}, aBounds, aOptions);
 
   const double anInitialResidual = std::atan(2.0);
-  EXPECT_GT(aFullStep.ResidualNorm, anInitialResidual);
-  EXPECT_LT(aBacktracked.ResidualNorm, anInitialResidual);
+  EXPECT_GT(aFullStep.ResidualNorm.value(), anInitialResidual);
+  EXPECT_LT(aBacktracked.ResidualNorm.value(), anInitialResidual);
   EXPECT_NE(aBacktracked.X[0], aFullStep.X[0]);
 }
 
@@ -304,7 +304,7 @@ TEST(MathSys_Newton2DTest, Solve2DSymmetric_Target_Converges)
   EXPECT_EQ(aResult.Status, MathUtils::Status::OK);
   EXPECT_NEAR(aResult.X[0], 3.5, 1.0e-9);
   EXPECT_NEAR(aResult.X[1], 7.2, 1.0e-9);
-  EXPECT_LT(aResult.ResidualNorm, 1.0e-10);
+  EXPECT_LT(aResult.ResidualNorm.value(), 1.0e-10);
 }
 
 TEST(MathSys_Newton2DTest, Regression_TinyStepDoesNotConvergeWithLargeResidual)
@@ -325,7 +325,7 @@ TEST(MathSys_Newton2DTest, Regression_TinyStepDoesNotConvergeWithLargeResidual)
 
   EXPECT_FALSE(aResult.IsDone());
   EXPECT_NE(aResult.Status, MathUtils::Status::OK);
-  EXPECT_GT(aResult.ResidualNorm, 1.0e-2);
+  EXPECT_GT(aResult.ResidualNorm.value(), 1.0e-2);
 }
 
 TEST(MathSys_Newton2DTest, Regression_ArmijoUsesJtFDirectionalDerivative)
@@ -365,7 +365,7 @@ TEST(MathSys_Newton2DTest, Solve2DSymmetric_HighPrecision)
   EXPECT_TRUE(aResult.IsDone());
   EXPECT_NEAR(aResult.X[0], 5.123456789, 1.0e-7);
   EXPECT_NEAR(aResult.X[1], 2.987654321, 1.0e-7);
-  EXPECT_LT(aResult.ResidualNorm, 5.0e-8);
+  EXPECT_LT(aResult.ResidualNorm.value(), 5.0e-8);
 }
 
 TEST(MathSys_Newton2DTest, Solve2DSymmetric_InvalidInput)
@@ -425,9 +425,8 @@ TEST(MathSys_Newton2DTest, Solve2D_ScaleRelativeJacobianAndFiniteValidation)
     theJ[1][1]                 = THE_SCALE;
     return true;
   };
-  MathSys::NewtonBoundsN<2> aBounds;
-  aBounds.HasBounds = false;
-  MathSys::NewtonOptions aOptions;
+  const std::optional<MathSys::NewtonBoundsN<2>> aBounds;
+  MathSys::NewtonOptions                         aOptions;
   aOptions.FTolerance   = 1.0e-200;
   aOptions.MaxStepRatio = 10.0;
   const MathSys::NewtonResultN<2> aResult =
@@ -457,8 +456,7 @@ TEST(MathSys_Newton2DTest, HeterogeneousUnboundedSystemTakesFullNewtonStep)
     theJ[1][1] = 1.0;
     return true;
   };
-  MathSys::NewtonBoundsN<2> aBounds;
-  aBounds.HasBounds = false;
+  const std::optional<MathSys::NewtonBoundsN<2>> aBounds;
 
   const MathSys::NewtonResultN<2> aGeneral = MathSys::Solve2D(aFunc, {0.0, 0.0}, aBounds);
   ASSERT_TRUE(aGeneral.IsDone());
@@ -471,4 +469,186 @@ TEST(MathSys_Newton2DTest, HeterogeneousUnboundedSystemTakesFullNewtonStep)
   ASSERT_TRUE(aSymmetric.IsDone());
   EXPECT_DOUBLE_EQ(aSymmetric.X[0], 100.0);
   EXPECT_DOUBLE_EQ(aSymmetric.X[1], -200.0);
+}
+
+TEST(MathSys_Newton2DTest, SingularJacobian_IsSolvedInAnyOrderOfVariables)
+{
+  // Function depends on one variable only, so least norm step reaches root at once.
+  struct OneVariable
+  {
+    size_t Index;
+
+    bool operator()(double theU, double theV, double theF[2], double theJ[2][2]) const
+    {
+      theF[0] = theF[1] = theJ[0][0] = theJ[0][1] = theJ[1][0] = theJ[1][1] = 0.0;
+      theF[Index]        = (Index == 0 ? theU : theV) - 1.0;
+      theJ[Index][Index] = 1.0;
+      return true;
+    }
+
+    bool ValueAndJacobian(double  theU,
+                          double  theV,
+                          double& theF1,
+                          double& theF2,
+                          double& theJ11,
+                          double& theJ12,
+                          double& theJ22) const
+    {
+      double aJ[2][2];
+      double aF[2];
+      (*this)(theU, theV, aF, aJ);
+      theF1  = aF[0];
+      theF2  = aF[1];
+      theJ11 = aJ[0][0];
+      theJ12 = aJ[0][1];
+      theJ22 = aJ[1][1];
+      return true;
+    }
+
+    bool Value(double theU, double theV, double& theF1, double& theF2) const
+    {
+      double aJ11, aJ12, aJ22;
+      return ValueAndJacobian(theU, theV, theF1, theF2, aJ11, aJ12, aJ22);
+    }
+  };
+
+  const std::optional<MathSys::NewtonBoundsN<2>> aBounds;
+  for (const size_t anIndex : {size_t(0), size_t(1)})
+  {
+    const OneVariable aFunc{anIndex};
+    for (const MathSys::NewtonResultN<2>& aResult :
+         {MathSys::Solve2D(aFunc, {0.0, 0.0}, aBounds),
+          MathSys::Solve2DSymmetric(aFunc, {0.0, 0.0}, aBounds)})
+    {
+      ASSERT_TRUE(aResult.IsDone());
+      EXPECT_EQ(aResult.NbIterations, 2u);
+      EXPECT_NEAR(aResult.X[anIndex], 1.0, 1.0e-14);
+      EXPECT_DOUBLE_EQ(aResult.X[1 - anIndex], 0.0);
+    }
+  }
+}
+
+TEST(MathSys_Newton2DTest, LineSearch_AcceptedPointIsEvaluatedOnce)
+{
+  size_t     aNbCalls = 0;
+  const auto aFunc    = [&aNbCalls](double theU, double theV, double theF[2], double theJ[2][2]) {
+    ++aNbCalls;
+    theF[0]    = theU * theU + theV * theV - 1.0;
+    theF[1]    = theV - theU * theU * theU;
+    theJ[0][0] = 2.0 * theU;
+    theJ[0][1] = 2.0 * theV;
+    theJ[1][0] = -3.0 * theU * theU;
+    theJ[1][1] = 1.0;
+    return true;
+  };
+
+  const std::optional<MathSys::NewtonBoundsN<2>> aBounds;
+
+  const MathSys::NewtonResultN<2> aResult = MathSys::Solve2D(aFunc, {1.0, 1.0}, aBounds);
+  ASSERT_TRUE(aResult.IsDone());
+  // Every full step is accepted: one call for start and one for each step.
+  EXPECT_EQ(aNbCalls, aResult.NbIterations);
+}
+
+TEST(MathSys_Newton2DTest, Solve2DSymmetric_SmallStepUsesTheLineSearchValue)
+{
+  struct Function
+  {
+    mutable size_t NbValues = 0; //!< Number of Value() calls
+
+    bool ValueAndJacobian(double  theU,
+                          double  theV,
+                          double& theF1,
+                          double& theF2,
+                          double& theJ11,
+                          double& theJ12,
+                          double& theJ22) const
+    {
+      theF1  = theU - 1.0;
+      theF2  = theV - 1.0;
+      theJ11 = theJ22 = 1.0;
+      theJ12          = 0.0;
+      return true;
+    }
+
+    bool Value(double theU, double theV, double& theF1, double& theF2) const
+    {
+      ++NbValues;
+      theF1 = theU - 1.0;
+      theF2 = theV - 1.0;
+      return true;
+    }
+  } aFunc;
+
+  const std::optional<MathSys::NewtonBoundsN<2>> aBounds;
+  MathSys::NewtonOptions                         aOptions;
+  aOptions.XTolerance = 10.0;
+
+  const MathSys::NewtonResultN<2> aResult =
+    MathSys::Solve2DSymmetric(aFunc, {0.0, 0.0}, aBounds, aOptions);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_EQ(aFunc.NbValues, 1u);
+}
+
+TEST(MathSys_Newton2DTest, FailedCallback_ReturnsCallbackError)
+{
+  const std::optional<MathSys::NewtonBoundsN<2>> aBounds;
+
+  const auto aNeverValid = [](double, double, double*, double(*)[2]) { return false; };
+  const MathSys::NewtonResultN<2> aNoResult = MathSys::Solve2D(aNeverValid, {0.0, 0.0}, aBounds);
+  EXPECT_EQ(aNoResult.Status, MathUtils::Status::CallbackError);
+  EXPECT_FALSE(aNoResult.ResidualNorm.has_value());
+
+  // Only start can be evaluated: every point of line search fails.
+  const auto aStartOnly = [](double theU, double theV, double theF[2], double theJ[2][2]) {
+    theF[0]    = theU - 1.0;
+    theF[1]    = theV;
+    theJ[0][0] = theJ[1][1] = 1.0;
+    theJ[0][1] = theJ[1][0] = 0.0;
+    return theU == 0.0;
+  };
+  const MathSys::NewtonResultN<2> aResult = MathSys::Solve2D(aStartOnly, {0.0, 0.0}, aBounds);
+  EXPECT_EQ(aResult.Status, MathUtils::Status::CallbackError);
+  EXPECT_DOUBLE_EQ(aResult.X[0], 0.0);
+  EXPECT_DOUBLE_EQ(aResult.ResidualNorm.value(), 1.0);
+}
+
+TEST(MathSys_Newton2DTest, FailedStepWithoutLineSearch_KeepsTheLastPoint)
+{
+  const auto aFunc = [](double theU, double theV, double theF[2], double theJ[2][2]) {
+    theF[0]    = theU - 3.0;
+    theF[1]    = theV;
+    theJ[0][0] = theJ[1][1] = 1.0;
+    theJ[0][1] = theJ[1][0] = 0.0;
+    return theU < 2.0;
+  };
+  const std::optional<MathSys::NewtonBoundsN<2>> aBounds;
+  MathSys::NewtonOptions                         aOptions;
+  aOptions.EnableLineSearch = false;
+
+  const MathSys::NewtonResultN<2> aResult = MathSys::Solve2D(aFunc, {1.0, 0.0}, aBounds, aOptions);
+  EXPECT_EQ(aResult.Status, MathUtils::Status::CallbackError);
+  EXPECT_DOUBLE_EQ(aResult.X[0], 1.0);
+  EXPECT_DOUBLE_EQ(aResult.ResidualNorm.value(), 2.0);
+}
+
+TEST(MathSys_Newton2DTest, StoppedAtTheBound_ReturnsNotConverged)
+{
+  const auto aFunc = [](double theU, double theV, double theF[2], double theJ[2][2]) {
+    theF[0]    = theU - 0.999;
+    theF[1]    = theV;
+    theJ[0][0] = theJ[1][1] = 1.0;
+    theJ[0][1] = theJ[1][0] = 0.0;
+    return true;
+  };
+  MathSys::NewtonBoundsN<2> aBounds;
+  aBounds.Min = {0.0, -1.0};
+  aBounds.Max = {0.5, 1.0};
+  MathSys::NewtonOptions aOptions;
+  aOptions.EnableLineSearch = false;
+
+  const MathSys::NewtonResultN<2> aResult = MathSys::Solve2D(aFunc, {0.0, 0.0}, aBounds, aOptions);
+  EXPECT_EQ(aResult.Status, MathUtils::Status::NotConverged);
+  EXPECT_LT(aResult.NbIterations, aOptions.MaxIterations);
+  EXPECT_DOUBLE_EQ(aResult.X[0], 0.5);
 }

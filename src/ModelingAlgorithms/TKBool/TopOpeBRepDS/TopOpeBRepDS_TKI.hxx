@@ -43,9 +43,6 @@ public:
   Standard_EXPORT void FillOnGeometry(
     const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& L);
 
-  Standard_EXPORT void FillOnSupport(
-    const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& L);
-
   Standard_EXPORT bool IsBound(const TopOpeBRepDS_Kind K, const int G) const;
 
   Standard_EXPORT const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& Interferences(
@@ -64,9 +61,6 @@ public:
                            const int                                     G,
                            const occ::handle<TopOpeBRepDS_Interference>& HI);
 
-  Standard_EXPORT void DumpTKIIterator(const TCollection_AsciiString& s1 = "",
-                                       const TCollection_AsciiString& s2 = "");
-
   Standard_EXPORT void Init();
 
   Standard_EXPORT bool More() const;
@@ -76,10 +70,6 @@ public:
   Standard_EXPORT const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& Value(
     TopOpeBRepDS_Kind& K,
     int&               G) const;
-
-  Standard_EXPORT NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& ChangeValue(
-    TopOpeBRepDS_Kind& K,
-    int&               G);
 
 private:
   Standard_EXPORT void Reset();

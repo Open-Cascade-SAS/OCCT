@@ -36,14 +36,6 @@ TopOpeBRepBuild_BlockBuilder::TopOpeBRepBuild_BlockBuilder()
 
 //=================================================================================================
 
-TopOpeBRepBuild_BlockBuilder::TopOpeBRepBuild_BlockBuilder(TopOpeBRepBuild_ShapeSet& SS)
-    : myIsDone(false)
-{
-  MakeBlock(SS);
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_BlockBuilder::MakeBlock(TopOpeBRepBuild_ShapeSet& SS)
 {
   // Compute the set of connexity blocks of elements of element set SS
@@ -211,23 +203,6 @@ int TopOpeBRepBuild_BlockBuilder::Element(const TopoDS_Shape& E) const
   return I;
 }
 
-//=================================================================================================
-
-bool TopOpeBRepBuild_BlockBuilder::ElementIsValid(const TopOpeBRepBuild_BlockIterator& BI) const
-{
-  bool isbound = BI.More();
-  if (!isbound)
-  {
-    return false;
-  }
-
-  int  Sindex  = BI.Value();
-  int  isb     = myOrientedShapeMapIsValid.Find(Sindex);
-  bool isvalid = isb == 1;
-
-  return isvalid;
-}
-
 bool TopOpeBRepBuild_BlockBuilder::ElementIsValid(const int Sindex) const
 {
   bool isbound = myOrientedShapeMapIsValid.IsBound(Sindex);
@@ -252,22 +227,6 @@ int TopOpeBRepBuild_BlockBuilder::AddElement(const TopoDS_Shape& S)
   return Sindex;
 }
 
-//=================================================================================================
-
-void TopOpeBRepBuild_BlockBuilder::SetValid(const TopOpeBRepBuild_BlockIterator& BI,
-                                            const bool                           isvalid)
-{
-  bool isbound = BI.More();
-  if (!isbound)
-  {
-    return;
-  }
-
-  int Sindex = BI.Value();
-  int i      = (isvalid) ? 1 : 0;
-  myOrientedShapeMapIsValid.Bind(Sindex, i);
-}
-
 void TopOpeBRepBuild_BlockBuilder::SetValid(const int Sindex, const bool isvalid)
 {
   bool isbound = myOrientedShapeMapIsValid.IsBound(Sindex);
@@ -278,17 +237,4 @@ void TopOpeBRepBuild_BlockBuilder::SetValid(const int Sindex, const bool isvalid
 
   int i = (isvalid) ? 1 : 0;
   myOrientedShapeMapIsValid.Bind(Sindex, i);
-}
-
-//=================================================================================================
-
-bool TopOpeBRepBuild_BlockBuilder::CurrentBlockIsRegular()
-{
-  bool b = false;
-  int  i = myBlocksIsRegular.Value(myBlockIndex);
-  if (i == 1)
-  {
-    b = true;
-  }
-  return b;
 }

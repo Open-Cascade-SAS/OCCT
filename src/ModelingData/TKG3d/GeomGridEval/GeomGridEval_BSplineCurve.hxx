@@ -14,7 +14,6 @@
 #ifndef _GeomGridEval_BSplineCurve_HeaderFile
 #define _GeomGridEval_BSplineCurve_HeaderFile
 
-#include <BSplCLib_Cache.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <GeomGridEval.hxx>
 #include <NCollection_Array1.hxx>
@@ -23,8 +22,8 @@
 
 //! @brief Efficient batch evaluator for B-spline curve grid points.
 //!
-//! Processes parameters in input order and reuses the spline cache for consecutive samples in
-//! the same knot span. Clamped endpoints return their poles exactly.
+//! Parameters can be given in any order; consecutive ones in same knot span are faster.
+//! Clamped endpoints return their poles exactly.
 //!
 //! If the geometry has an active evaluation representation, the grid uses scalar evaluation.
 //!

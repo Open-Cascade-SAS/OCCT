@@ -69,10 +69,3 @@ NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& TopOpeBRepDS_GeometryD
 {
   return myInterferences;
 }
-
-//=================================================================================================
-
-void TopOpeBRepDS_GeometryData::AddInterference(const occ::handle<TopOpeBRepDS_Interference>& I)
-{
-  myInterferences.Append(I);
-}

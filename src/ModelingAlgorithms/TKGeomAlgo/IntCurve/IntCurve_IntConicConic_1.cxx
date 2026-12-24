@@ -308,10 +308,6 @@ void CircleCircleGeometricIntersection(const gp_Circ2d&  C1,
     }
   }
 
-  //-- std::cout<<" C1_binf1:"<<C1_binf1;
-  //-- std::cout<<" C1_bsup1:"<<C1_bsup1;
-  //-- std::cout<<" C1_binf2:"<<C1_binf2;
-  //-- std::cout<<" C1_bsup2:"<<C1_bsup2<<std::endl;
   //----------------------------------------------------------------
   //-- Mise en forme des resultats :
   //--    Les calculs ont ete fait dans le repere x1,y1, (O1,O2)
@@ -719,18 +715,6 @@ void DomainIntersection(const IntRes2d_Domain& Domain,
   }
   //--- Traitement des cas ou une intersection vraie est dans la tolerance
   //--  d un des bouts
-  /*if(PosInf==IntRes2d_Head) {
-    if(Res1sup <= (Res1inf+Domain.FirstTolerance())) {
-      Res1sup=Res1inf;
-      PosSup=IntRes2d_Head;
-    }
-  }
-  if(PosSup==IntRes2d_End) {
-    if(Res1inf >= (Res1sup-Domain.LastTolerance())) {
-      Res1inf=Res1sup;
-      PosInf=IntRes2d_End;
-    }
-  }*/
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1982,36 +1966,6 @@ void IntCurve_IntConicConic::Perform(const gp_Lin2d&        L1,
         }
       }
     }
-
-    // #ifdef OCCT_DEBUG
-    //   if (NbPoints() || NbSegments())
-    //   {
-    //     static int cnt = 0; cnt++;
-    //
-    //     printf("line l1_%03d %.15g %.15g %.15g %.15g\n", cnt, L1.Location().X(),
-    //     L1.Location().Y(), L1.Direction().X(), L1.Direction().Y());
-    //
-    //     if (Domain1.HasFirstPoint() && Domain1.HasLastPoint())
-    //       printf("trim l1_%03d l1_%03d %.15g %.15g\n", cnt, cnt, Domain1.FirstParameter(),
-    //       Domain1.LastParameter());
-    //
-    //     printf("line l2_%03d %.15g %.15g %.15g %.15g\n", cnt, L2.Location().X(),
-    //     L2.Location().Y(), L2.Direction().X(), L2.Direction().Y());
-    //
-    //     if (Domain2.HasFirstPoint() && Domain2.HasLastPoint())
-    //       printf("trim l2_%03d l2_%03d %.15g %.15g\n", cnt, cnt, Domain2.FirstParameter(),
-    //       Domain2.LastParameter());
-    //
-    //     for (int i=1; i <= NbPoints(); i++)
-    //       printf("point p%d_%03d %.15g %.15g\n", i, cnt, Point(i).Value().X(),
-    //       Point(i).Value().Y());
-    //
-    //     for (int i=1; i <= NbSegments(); i++)
-    //       printf("point s1_%d_%03d %.15g %.15g; point s2_%d_%03d %.15g %.15g\n", i, cnt,
-    //       Segment(i).FirstPoint().Value().X(), Segment(i).FirstPoint().Value().Y(), i, cnt,
-    //       Segment(i).LastPoint().Value().X(), Segment(i).LastPoint().Value().Y());
-    //   }
-    // #endif
   }
   else
   {

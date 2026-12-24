@@ -1298,11 +1298,7 @@ double ElCLib::HyperbolaParameter(const gp_Ax2& Pos,
 {
   const double sht = gp_Vec(Pos.Location(), P).Dot(gp_Vec(Pos.YDirection())) / MinorRadius;
 
-#if defined(__QNX__)
   return std::asinh(sht);
-#else
-  return asinh(sht);
-#endif
 }
 
 //=================================================================================================
@@ -1360,11 +1356,7 @@ double ElCLib::HyperbolaParameter(const gp_Ax22d& Pos,
 {
   const gp_Vec2d& V(Pos.YDirection().XY());
   const double    sht = gp_Vec2d(Pos.Location(), P).Dot(V) / MinorRadius;
-#if defined(__QNX__)
   return std::asinh(sht);
-#else
-  return asinh(sht);
-#endif
 }
 
 //=================================================================================================

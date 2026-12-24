@@ -35,7 +35,6 @@
 #include <IntSurf_PntOn2S.hxx>
 #include <MathSys_Newton.hxx>
 #include <IntWalk_StatusDeflection.hxx>
-#include <math_FunctionSetRoot.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_OutOfRange.hxx>
@@ -239,8 +238,8 @@ public:
                           const occ::handle<Adaptor3d_Surface>& theSurface2);
   size_t NbVariables() const;
   size_t NbEquations() const;
-  bool   Value(const math_Vector& theX, math_Vector& theF);
-  bool   Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theJacobian);
+  bool   Value(const MathUtils_Vector& theX, MathUtils_Vector& theF);
+  bool Values(const MathUtils_Vector& theX, MathUtils_Vector& theF, MathUtils_Matrix& theJacobian);
 
 private:
   occ::handle<Adaptor3d_Surface> mySurface1, mySurface2;
@@ -271,7 +270,7 @@ size_t IntWalk_ContactFunction::NbEquations() const
 
 //==================================================================================================
 
-bool IntWalk_ContactFunction::Value(const math_Vector& theX, math_Vector& theF)
+bool IntWalk_ContactFunction::Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
 {
   const Geom_Surface::ResD1 aFirst   = mySurface1->EvalD1(theX.At(0), theX.At(1));
   const Geom_Surface::ResD1 aSecond  = mySurface2->EvalD1(theX.At(2), theX.At(3));
@@ -297,9 +296,9 @@ bool IntWalk_ContactFunction::Value(const math_Vector& theX, math_Vector& theF)
 
 //==================================================================================================
 
-bool IntWalk_ContactFunction::Values(const math_Vector& theX,
-                                     math_Vector&       theF,
-                                     math_Matrix&       theJacobian)
+bool IntWalk_ContactFunction::Values(const MathUtils_Vector& theX,
+                                     MathUtils_Vector&       theF,
+                                     MathUtils_Matrix&       theJacobian)
 {
   const Geom_Surface::ResD2 aSurfaces[2] = {mySurface1->EvalD2(theX.At(0), theX.At(1)),
                                             mySurface2->EvalD2(theX.At(2), theX.At(3))};
@@ -370,7 +369,7 @@ bool refineContact(const occ::handle<Adaptor3d_Surface>& theSurface1,
 {
   const size_t            anIso = static_cast<size_t>(theIso);
   IntWalk_ContactFunction aFunction(theSurface1, theSurface2);
-  math_Vector             aStart(size_t{4}), aTolX(size_t{4}), aMin(size_t{4}), aMax(size_t{4});
+  MathUtils_Vector        aStart(size_t{4}), aTolX(size_t{4}), aMin(size_t{4}), aMax(size_t{4});
   aMin.ChangeAt(0)  = theSurface1->FirstUParameter();
   aMin.ChangeAt(1)  = theSurface1->FirstVParameter();
   aMin.ChangeAt(2)  = theSurface2->FirstUParameter();
@@ -391,8 +390,11 @@ bool refineContact(const occ::handle<Adaptor3d_Surface>& theSurface1,
   {
     aMin.ChangeAt(anIso) = aMax.ChangeAt(anIso) = theParameters.At(anIso);
   }
+  // Residuals are divided by their tolerances. Rank is used only without a fixed parameter.
+  MathSys::NewtonConfig aConfig(MathSys::Acceptance::Residual, 1.0);
+  aConfig.IsRankRequired = !theFixIso;
   const MathSys::SystemResult aResult =
-    MathSys::NewtonBounded(aFunction, aStart, aMin, aMax, aTolX, 1.0);
+    MathSys::NewtonBounded(aFunction, aStart, aMin, aMax, aTolX, aConfig);
   // Without a fixed parameter, the contact must be isolated in the four UV coordinates.
   if (!aResult.IsDone() || !aResult.IsRoot || (!theFixIso && aResult.Rank != 4))
   {
@@ -411,7 +413,6 @@ bool refineContact(const occ::handle<Adaptor3d_Surface>& theSurface1,
 
 IntImp_ConstIsoparametric IntWalk_PWalking::RefineContactPoint(
   NCollection_Array1<double>&     theParameters,
-  math_FunctionSetRoot&           theSolver,
   const IntImp_ConstIsoparametric theIso)
 {
   if (!myIntersectionOn2S.IsDone()
@@ -474,7 +475,7 @@ IntImp_ConstIsoparametric IntWalk_PWalking::RefineContactPoint(
   if (isRefined)
   {
     theParameters = aParameters;
-    return myIntersectionOn2S.Perform(theParameters, theSolver, anIso);
+    return myIntersectionOn2S.Perform(theParameters, anIso);
   }
   return theIso;
 }
@@ -898,9 +899,8 @@ bool IntWalk_PWalking::PerformFirstPoint(const NCollection_Array1<double>& ParDe
     Param(i) = ParDep(i);
   }
   //-- calculate the first solution point
-  math_FunctionSetRoot Rsnld(myIntersectionOn2S.Function());
   //
-  myIntersectionOn2S.Perform(Param, Rsnld);
+  myIntersectionOn2S.Perform(Param);
   if (!myIntersectionOn2S.IsDone())
   {
     return false;
@@ -1071,11 +1071,10 @@ void IntWalk_PWalking::Perform(const NCollection_Array1<double>& ParDep,
   }
 
   //-- calculate the first solution point
-  math_FunctionSetRoot Rsnld(myIntersectionOn2S.Function());
   //
   previoustg = false;
-  ChoixIso   = myIntersectionOn2S.Perform(Param, Rsnld);
-  ChoixIso   = RefineContactPoint(Param, Rsnld, ChoixIso);
+  ChoixIso   = myIntersectionOn2S.Perform(Param);
+  ChoixIso   = RefineContactPoint(Param, ChoixIso);
 
   if (!myIntersectionOn2S.IsDone())
   {
@@ -1253,8 +1252,8 @@ void IntWalk_PWalking::Perform(const NCollection_Array1<double>& ParDep,
     {
       isBadPoint = false;
 
-      ChoixIso = myIntersectionOn2S.Perform(Param, Rsnld, aBestIso);
-      ChoixIso = RefineContactPoint(Param, Rsnld, ChoixIso);
+      ChoixIso = myIntersectionOn2S.Perform(Param, aBestIso);
+      ChoixIso = RefineContactPoint(Param, ChoixIso);
 
       if (myIntersectionOn2S.IsDone() && !myIntersectionOn2S.IsEmpty())
       {
@@ -1359,9 +1358,10 @@ void IntWalk_PWalking::Perform(const NCollection_Array1<double>& ParDep,
         }
         else
         {
-          if (--LevelOfEmptyInmyIntersectionOn2S <= 0)
+          // Deflection test is skipped after empty solves, except for first step of a line.
+          if (--LevelOfEmptyInmyIntersectionOn2S <= 0 || line->NbPoints() == 1)
           {
-            LevelOfEmptyInmyIntersectionOn2S = 0;
+            LevelOfEmptyInmyIntersectionOn2S = std::max(0, LevelOfEmptyInmyIntersectionOn2S);
             if (LevelOfIterWithoutAppend < 10)
             {
               aStatus = TestDeflection(ChoixIso, aStatus);
@@ -1634,7 +1634,7 @@ void IntWalk_PWalking::Perform(const NCollection_Array1<double>& ParDep,
               {
                 const double aFraction =
                   (Param(aBoundaryIso + 1) - aStepStart[aBoundaryIso]) / aPredictorDelta;
-                if (aFraction > 0.0 && aFraction < 1.0)
+                if (aFraction >= 0.0 && aFraction < 1.0)
                 {
                   for (int i = 0; i < 4; ++i)
                   {
@@ -1643,8 +1643,8 @@ void IntWalk_PWalking::Perform(const NCollection_Array1<double>& ParDep,
                   }
                 }
               }
-              ChoixIso                = myIntersectionOn2S.Perform(Param, Rsnld, ChoixIso);
-              ChoixIso                = RefineContactPoint(Param, Rsnld, ChoixIso);
+              ChoixIso                = myIntersectionOn2S.Perform(Param, ChoixIso);
+              ChoixIso                = RefineContactPoint(Param, ChoixIso);
               const bool isStepInside = aStepEnd[0] >= Um1 && aStepEnd[0] <= UM1
                                         && aStepEnd[1] >= Vm1 && aStepEnd[1] <= VM1
                                         && aStepEnd[2] >= Um2 && aStepEnd[2] <= UM2
@@ -1807,8 +1807,8 @@ void IntWalk_PWalking::Perform(const NCollection_Array1<double>& ParDep,
                   if (TestArret(true, Param, ChoixIso))
                   {
                     NbPasOKConseq = -10;
-                    ChoixIso      = myIntersectionOn2S.Perform(Param, Rsnld, ChoixIso);
-                    ChoixIso      = RefineContactPoint(Param, Rsnld, ChoixIso);
+                    ChoixIso      = myIntersectionOn2S.Perform(Param, ChoixIso);
+                    ChoixIso      = RefineContactPoint(Param, ChoixIso);
 
                     if (!myIntersectionOn2S.IsEmpty())
                     {
@@ -1929,11 +1929,6 @@ void IntWalk_PWalking::Perform(const NCollection_Array1<double>& ParDep,
                             break;
                           }
                         }
-                        /*
-                        if(u1 <= UM1  && u2 <= UM2 && v1 <= VM1 &&
-                        v2 <= VM2  && u1 >= Um1 && u2 >= Um2 &&
-                        v1 >= Vm1  && v2 >= Vm2)  {
-                        */
                         // xt
                         pl = previousPoint.Value();
 
@@ -2278,9 +2273,9 @@ bool IntWalk_PWalking::isSingularContact(const occ::handle<Adaptor3d_Surface>& t
                                          const occ::handle<Adaptor3d_Surface>& theSurface2,
                                          const IntSurf_PntOn2S&                thePoint)
 {
-  gp_Dir      aDirection;
-  gp_Dir2d    aDirection1, aDirection2;
-  math_Vector aParameters(size_t{4}), aResidual(size_t{6});
+  gp_Dir           aDirection;
+  gp_Dir2d         aDirection1, aDirection2;
+  MathUtils_Vector aParameters(size_t{4}), aResidual(size_t{6});
   thePoint.Parameters(aParameters.ChangeAt(0),
                       aParameters.ChangeAt(1),
                       aParameters.ChangeAt(2),
@@ -2448,9 +2443,8 @@ bool IntWalk_PWalking::ExtendLineInCommonZone(const IntImp_ConstIsoparametric th
     {
       SvParam[parit] = Param(parit + 1);
     }
-    math_FunctionSetRoot Rsnld(myIntersectionOn2S.Function());
-    ChoixIso = myIntersectionOn2S.Perform(Param, Rsnld, aContactIso);
-    ChoixIso = RefineContactPoint(Param, Rsnld, ChoixIso);
+    ChoixIso = myIntersectionOn2S.Perform(Param, aContactIso);
+    ChoixIso = RefineContactPoint(Param, ChoixIso);
 
     if (!myIntersectionOn2S.IsDone())
     {
@@ -2653,8 +2647,8 @@ bool IntWalk_PWalking::ExtendLineInCommonZone(const IntImp_ConstIsoparametric th
             }
             else
             {
-              ChoixIso = myIntersectionOn2S.Perform(Param, Rsnld, aContactIso);
-              ChoixIso = RefineContactPoint(Param, Rsnld, ChoixIso);
+              ChoixIso = myIntersectionOn2S.Perform(Param, aContactIso);
+              ChoixIso = RefineContactPoint(Param, ChoixIso);
 
               if (myIntersectionOn2S.IsEmpty())
               {
@@ -3103,8 +3097,7 @@ bool IntWalk_PWalking::HandleSingleSingularPoint(const occ::handle<Adaptor3d_Sur
                                              IntImp_VIsoparametricOnCaro2};
 
   // Create new intersector with new tolerance.
-  IntWalk_TheInt2S     anInt(theASurf1, theASurf2, the3DTol);
-  math_FunctionSetRoot aRsnld(anInt.Function());
+  IntWalk_TheInt2S anInt(theASurf1, theASurf2, the3DTol);
 
   for (int i = 1; i <= 4; ++i)
   {
@@ -3112,7 +3105,7 @@ bool IntWalk_PWalking::HandleSingleSingularPoint(const occ::handle<Adaptor3d_Sur
         || std::abs(thePnt(i) - aUppBorder[i - 1]) < Precision::PConfusion())
     {
 
-      anInt.Perform(thePnt, aRsnld, aLockedDir[i - 1]);
+      anInt.Perform(thePnt, aLockedDir[i - 1]);
 
       if (!anInt.IsDone())
       {
@@ -3281,6 +3274,15 @@ bool IntWalk_PWalking::SeekPointOnBoundary(const occ::handle<Adaptor3d_Surface>&
 
   // Handle singular points.
   bool aSingularStatus = HandleSingleSingularPoint(theASurf1, theASurf2, aTol, aSingularPnt);
+  if (aSingularStatus && line->NbPoints() > 1)
+  {
+    // Reject a boundary point which is far from last point of line.
+    const int    anEnd = isTheFirst ? 1 : line->NbPoints();
+    const gp_Pnt aLast = line->Value(anEnd).Value();
+    const double aStep = aLast.Distance(line->Value(isTheFirst ? 2 : anEnd - 1).Value());
+    aSingularStatus =
+      aLast.Distance(theASurf1->Value(aSingularPnt(1), aSingularPnt(2))) <= 2.0 * aStep;
+  }
   if (aSingularStatus)
   {
     aPnt = aSingularPnt;
@@ -3344,13 +3346,6 @@ bool IntWalk_PWalking::SeekPointOnBoundary(const occ::handle<Adaptor3d_Surface>&
         {
           break;
         }
-        // else if (aPInd == 1)
-        //{
-        //   // After insertion, we will obtain
-        //   // two coincident points in the line.
-        //   // Therefore, insertion is forbidden.
-        //   return isOK;
-        // }
       }
 
       for (++aPInd; aPInd <= aNbPnts; aPInd++)
@@ -3402,13 +3397,6 @@ bool IntWalk_PWalking::SeekPointOnBoundary(const occ::handle<Adaptor3d_Surface>&
         {
           break;
         }
-        // else if (aPInd == aNbPnts)
-        //{
-        //   // After insertion, we will obtain
-        //   // two coincident points in the line.
-        //   // Therefore, insertion is forbidden.
-        //   return isOK;
-        // }
       }
 
       for (--aPInd; aPInd > 0; aPInd--)

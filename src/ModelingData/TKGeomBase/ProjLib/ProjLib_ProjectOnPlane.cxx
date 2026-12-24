@@ -48,13 +48,12 @@
 #include <Geom_Hyperbola.hxx>
 #include <Geom_Ellipse.hxx>
 #include <GeomLib_Tool.hxx>
-#include <math_Jacobi.hxx>
-#include <math_Matrix.hxx>
+#include <MathLin_Jacobi.hxx>
+#include <MathOpt_Brent.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <gce_MakeParab.hxx>
 #include <gce_MakeDir.hxx>
 #include <LProp_CLProps3d.hxx>
-#include <math_Function.hxx>
-#include <math_BrentMinimum.hxx>
 
 const double aParabolaLimit  = 20000.;
 const double aHyperbolaLimit = 10.;
@@ -275,8 +274,7 @@ public:
 
 //=================================================================================================
 
-class ProjLib_MaxCurvature : public math_Function
-
+class ProjLib_MaxCurvature
 {
 
 public:
@@ -285,7 +283,7 @@ public:
   {
   }
 
-  bool Value(const double X, double& F) override
+  bool Value(const double X, double& F)
   {
     myProps->SetParameter(X);
     F = -myProps->Curvature();
@@ -295,6 +293,21 @@ public:
 private:
   LProp_CLProps3d* myProps;
 };
+
+//=================================================================================================
+
+//! Searches for minimum of theFunc in [theLower, theUpper], starting at theStart.
+static MathUtils::ScalarResult findMinimum(ProjLib_MaxCurvature& theFunc,
+                                           const double          theLower,
+                                           const double          theStart,
+                                           const double          theUpper)
+{
+  MathOpt::BrentConfig aConfig;
+  aConfig.XTolerance        = Precision::PConfusion();
+  aConfig.AbsoluteTolerance = 1.0e-12;
+  aConfig.InitialPoint      = theStart;
+  return MathOpt::Brent(theFunc, theLower, theUpper, aConfig);
+}
 
 //=====================================================================//
 //                                                                     //
@@ -509,10 +522,6 @@ ProjLib_ProjectOnPlane::ProjLib_ProjectOnPlane(const gp_Ax3& Pl, const gp_Dir& D
       myType(GeomAbs_OtherCurve),
       myIsApprox(false)
 {
-  //  if ( std::abs(D * Pl.Direction()) < Precision::Confusion()) {
-  //    throw Standard_ConstructionError
-  //      ("ProjLib_ProjectOnPlane:  The Direction and the Plane are parallel");
-  //  }
 }
 
 //=================================================================================================
@@ -750,7 +759,7 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
           // on the projected curves, we will use the following approach to find axes of the
           // projected ellipse and provide the canonical curve:
           // https://www.geometrictools.com/Documentation/ParallelProjectionEllipse.pdf
-          math_Matrix aMatrA(1, 2, 1, 2);
+          MathUtils_Matrix aMatrA(1, 2, 1, 2);
           // A = Jp^T * Pr(Je), where
           //   Pr(Je) - projection of axes of original ellipse to the target plane
           //   Jp - X and Y axes of the target plane
@@ -759,33 +768,34 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
           aMatrA(2, 1) = myPlane.YDirection().XYZ().Dot(VDx.XYZ());
           aMatrA(2, 2) = myPlane.YDirection().XYZ().Dot(VDy.XYZ());
 
-          math_Matrix aMatrDelta2(1, 2, 1, 2, 0.0);
+          MathUtils_Matrix aMatrDelta2(1, 2, 1, 2, 0.0);
           //           | 1/MajorRad^2       0       |
           // Delta^2 = |                            |
           //           |      0        1/MajorRad^2 |
           aMatrDelta2(1, 1) = 1.0 / (R1 * R1);
           aMatrDelta2(2, 2) = 1.0 / (R2 * R2);
 
-          math_Matrix aMatrAInv = aMatrA.Inverse();
-          math_Matrix aMatrM    = aMatrAInv.Transposed() * aMatrDelta2 * aMatrAInv;
+          MathUtils_Matrix aMatrAInv = aMatrA.Inverse();
+          MathUtils_Matrix aMatrM    = aMatrAInv.Transposed() * aMatrDelta2 * aMatrAInv;
 
-          // perform eigenvalues calculation
-          math_Jacobi anEigenCalc(aMatrM);
+          // Matrix is symmetric up to rounding; upper triangle is used.
+          aMatrM.ChangeAt(1, 0)                    = aMatrM.At(0, 1);
+          const MathUtils::EigenResult anEigenCalc = MathLin::Jacobi(aMatrM);
           if (anEigenCalc.IsDone())
           {
             // radii of the projected ellipse
-            Minor = 1.0 / std::sqrt(anEigenCalc.Value(1));
-            Major = 1.0 / std::sqrt(anEigenCalc.Value(2));
+            Minor = 1.0 / std::sqrt(anEigenCalc.EigenValues->At(0));
+            Major = 1.0 / std::sqrt(anEigenCalc.EigenValues->At(1));
 
             // calculate the rotation angle for the plane axes to meet the correct axes of the
             // projected ellipse (swap eigenvectors in respect to major and minor axes)
-            const math_Matrix& anEigenVec = anEigenCalc.Vectors();
-            gp_Trsf2d          aTrsfInPlane;
-            aTrsfInPlane.SetValues(anEigenVec(1, 2),
-                                   anEigenVec(1, 1),
+            const MathUtils_Matrix& anEigenVec = *anEigenCalc.EigenVectors;
+            gp_Trsf2d               aTrsfInPlane;
+            aTrsfInPlane.SetValues(anEigenVec.At(0, 1),
+                                   anEigenVec.At(0, 0),
                                    0.0,
-                                   anEigenVec(2, 2),
-                                   anEigenVec(2, 1),
+                                   anEigenVec.At(1, 1),
+                                   anEigenVec.At(1, 0),
                                    0.0);
             gp_Trsf aRot;
             aRot.SetRotation(gp_Ax1(P, myPlane.Direction()), aTrsfInPlane.RotationPart());
@@ -858,6 +868,11 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
         gp_Pnt aPntLast  = ProjectPnt(myPlane, myDirection, myCurve->Value(aParLast));
         GeomLib_Tool::Parameter(aResultCurve, aPntFirst, Precision::Confusion(), myFirstPar);
         GeomLib_Tool::Parameter(aResultCurve, aPntLast, Precision::Confusion(), myLastPar);
+        // Projected ends of a closed arc differ only by rounding, so set full turn here.
+        if (aParLast - aParFirst >= 2.0 * M_PI - Precision::PConfusion())
+        {
+          myLastPar = myFirstPar + myResult->Period();
+        }
         while (myLastPar <= myFirstPar)
         {
           myLastPar += myResult->Period();
@@ -1511,18 +1526,16 @@ bool ProjLib_ProjectOnPlane::BuildParabolaByApex(occ::handle<Geom_Curve>& theGeo
                                // copy of instance;
   occ::handle<Adaptor3d_Curve> aProjCrv = ShallowCopy();
   myType                                = aCurType;
-  LProp_CLProps3d      aProps(aProjCrv, 2, Precision::Confusion());
-  ProjLib_MaxCurvature aMaxCur(aProps);
-  math_BrentMinimum    aSolver(Precision::PConfusion());
-  aSolver.Perform(aMaxCur, -10. * aF, 0., 10. * aF);
+  LProp_CLProps3d               aProps(aProjCrv, 2, Precision::Confusion());
+  ProjLib_MaxCurvature          aMaxCur(aProps);
+  const MathUtils::ScalarResult aResult = findMinimum(aMaxCur, -10. * aF, 0., 10. * aF);
 
-  if (!aSolver.IsDone())
+  if (!aResult.IsDone())
   {
     return false;
   }
 
-  double aT;
-  aT = aSolver.Location();
+  const double aT = *aResult.Root;
   aProps.SetParameter(aT);
   gp_Pnt aP0 = aProps.Value();
   gp_Vec aDY = aProps.D1();
@@ -1569,15 +1582,13 @@ bool ProjLib_ProjectOnPlane::BuildHyperbolaByApex(occ::handle<Geom_Curve>& theGe
   occ::handle<Adaptor3d_Curve> aProjCrv = ShallowCopy();
   myType                                = aCurType;
   // Searching hyperbola apex as point with maximal curvature
-  LProp_CLProps3d      aProps(aProjCrv, 2, Precision::Confusion());
-  ProjLib_MaxCurvature aMaxCur(aProps);
-  math_BrentMinimum    aSolver(Precision::PConfusion());
-  aSolver.Perform(aMaxCur, -5., 0., 5.);
+  LProp_CLProps3d               aProps(aProjCrv, 2, Precision::Confusion());
+  ProjLib_MaxCurvature          aMaxCur(aProps);
+  const MathUtils::ScalarResult aResult = findMinimum(aMaxCur, -5., 0., 5.);
 
-  if (aSolver.IsDone())
+  if (aResult.IsDone())
   {
-    double aT;
-    aT = aSolver.Location();
+    const double aT = *aResult.Root;
     aProps.SetParameter(aT);
     double aCurv = aProps.Curvature();
     if (Precision::IsInfinite(aCurv) || aCurv < Precision::Confusion())

@@ -23,13 +23,12 @@
 
 #include <IntSurf_Quadric.hxx>
 #include <gp_Lin.hxx>
-#include <math_FunctionWithDerivative.hxx>
 #include <Standard_Boolean.hxx>
 class IntSurf_Quadric;
 class gp_Lin;
 class HLRBRep_LineTool;
 
-class HLRBRep_TheQuadCurvFuncOfTheQuadCurvExactInterCSurf : public math_FunctionWithDerivative
+class HLRBRep_TheQuadCurvFuncOfTheQuadCurvExactInterCSurf
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -42,16 +41,16 @@ public:
   //! the implicit surface and the point at parameter
   //! Param on the parametrised curve.
   //! Value always returns True.
-  Standard_EXPORT bool Value(const double Param, double& F) override;
+  Standard_EXPORT bool Value(const double Param, double& F);
 
   //! Computes the derivative of the previous function at
   //! parameter Param.
   //! Derivative always returns True.
-  Standard_EXPORT bool Derivative(const double Param, double& D) override;
+  Standard_EXPORT bool Derivative(const double Param, double& D);
 
   //! Computes the value and the derivative of the function.
   //! returns True.
-  Standard_EXPORT bool Values(const double Param, double& F, double& D) override;
+  Standard_EXPORT bool Values(const double Param, double& F, double& D);
 
 private:
   IntSurf_Quadric myQuadric;

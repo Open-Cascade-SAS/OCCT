@@ -39,8 +39,6 @@ public:
                               TopOpeBRepDS_ListOfShapeOn1State,
                               TopTools_ShapeMapHasher>& M);
 
-  Standard_EXPORT void ProcessEdgeInterferences();
-
 private:
   occ::handle<TopOpeBRepDS_HDataStructure> myHDS;
 };

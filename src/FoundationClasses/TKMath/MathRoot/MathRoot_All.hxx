@@ -17,23 +17,23 @@
 #include <MathUtils_Types.hxx>
 #include <MathUtils_Config.hxx>
 #include <MathRoot_Multiple.hxx>
+#include <MathOpt_Brent.hxx>
 #include <MathRoot_Utils.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <NCollection_LinearVector.hxx>
 
 #include <cmath>
+#include <algorithm>
 
 namespace MathRoot
 {
-using namespace MathUtils;
 
 //! Represents an interval where the function is null (within tolerance).
 struct NullInterval
 {
-  double A     = 0.0; //!< Interval start
-  double B     = 0.0; //!< Interval end
-  int    State = 0;   //!< State number (for parametric curves)
+  double A = 0.0; //!< Interval start
+  double B = 0.0; //!< Interval end
 };
 
 //! Result for all roots finder including null intervals.
@@ -41,7 +41,6 @@ struct AllRootsResult
 {
   MathUtils::Status                      Status = MathUtils::Status::NotConverged;
   NCollection_LinearVector<double>       Roots;         //!< Isolated root locations
-  NCollection_LinearVector<int>          RootStates;    //!< State numbers for roots
   NCollection_LinearVector<NullInterval> NullIntervals; //!< Intervals where function is null
 
   bool IsDone() const { return Status == MathUtils::Status::OK; }
@@ -56,67 +55,122 @@ struct AllRootsResult
 namespace Utils
 {
 
-//! Helper function to find multiple roots with offset.
-//! @tparam Func function type
-//! @param theFunc function to analyze
-//! @param theA interval start
-//! @param theB interval end
-//! @param theNbSamples number of sample points
-//! @param theEpsX tolerance for root x-value
-//! @param theEpsF tolerance for function value
-//! @param theOffset offset value (find roots of f(x) - offset = 0)
-//! @return MultipleResult with found roots
+//! Default tolerance on x, on value and of a null interval.
+inline constexpr double THE_ALL_ROOTS_TOLERANCE = 1.0e-10;
+
+//! Number of samples used to find end of a null interval.
+inline constexpr size_t THE_NB_BAND_SAMPLES = 10;
+
+//! Smallest number of samples of a range between two null intervals.
+inline constexpr size_t THE_MIN_RANGE_SAMPLES = 3;
+
+//! Roots of f(x) - theOffset in [theA, theB], with derivatives if function has Values().
 template <typename Func>
-MultipleResult FindMultipleRoots(Func&  theFunc,
-                                 double theA,
-                                 double theB,
-                                 size_t theNbSamples,
-                                 double theEpsX,
-                                 double theEpsF,
-                                 double theOffset = 0.0)
+MultipleResult FindRootsOnRange(Func&  theFunc,
+                                double theA,
+                                double theB,
+                                size_t theNbSamples,
+                                double theEpsX,
+                                double theEpsF,
+                                double theOffset)
 {
   MultipleConfig aConfig;
-  aConfig.NbSamples  = theNbSamples;
-  aConfig.XTolerance = theEpsX;
-  aConfig.FTolerance = theEpsF;
-  aConfig.Offset     = theOffset;
-  return FindAllRoots(theFunc, theA, theB, aConfig);
+  aConfig.NbSamples     = std::max<size_t>(theNbSamples, 2);
+  aConfig.XTolerance    = theEpsX;
+  aConfig.FTolerance    = theEpsF;
+  aConfig.NullTolerance = 0.0;
+  aConfig.Offset        = theOffset;
+  if constexpr (HasValues<Func>::value)
+  {
+    return FindAllRootsWithDerivative(theFunc, theA, theB, aConfig);
+  }
+  else
+  {
+    return FindAllRoots(theFunc, theA, theB, aConfig);
+  }
+}
+
+//! End of a null interval.
+struct BandBoundary
+{
+  MathUtils::Status Status    = MathUtils::Status::NoSolution; //!< Status of search
+  double            Parameter = 0.0;                           //!< Parameter of interval end
+};
+
+//! Searches end of a null interval between two samples: innermost point where |f(x)| equals
+//! theEpsNul within theEpsF.
+//! @param[in] theOutsideValue value of function outside of band, gives side
+//! @param[in] theIsStart true for start of a null interval, false for its end
+//! @return NoSolution if no root is found at level of theOutsideValue
+template <typename Func>
+BandBoundary FindBandBoundary(Func&  theFunc,
+                              double theA,
+                              double theB,
+                              double theOutsideValue,
+                              bool   theIsStart,
+                              double theEpsX,
+                              double theEpsF,
+                              double theEpsNul)
+{
+  const auto aSearch = [&](const double theLevel) {
+    const MultipleResult aRoots =
+      FindRootsOnRange(theFunc, theA, theB, THE_NB_BAND_SAMPLES, theEpsX, theEpsF, theLevel);
+    BandBoundary aBoundary;
+    if (!aRoots.IsDone())
+    {
+      aBoundary.Status = aRoots.Status;
+    }
+    else if (aRoots.NbRoots() > 0)
+    {
+      const size_t anIndex = theIsStart ? aRoots.NbRoots() - 1 : 0;
+      aBoundary.Status     = MathUtils::Status::OK;
+      aBoundary.Parameter  = aRoots.Roots.Value(anIndex);
+    }
+    return aBoundary;
+  };
+
+  const double       aLevel = theOutsideValue > 0.0 ? theEpsNul : -theEpsNul;
+  const BandBoundary aNear  = aSearch(aLevel);
+  if (aNear.Status != MathUtils::Status::OK || theEpsNul == 0.0)
+  {
+    return aNear;
+  }
+  // Function may cross whole band between two samples.
+  const BandBoundary aFar = aSearch(-aLevel);
+  if (aFar.Status == MathUtils::Status::NoSolution)
+  {
+    return aNear;
+  }
+  const bool isFarInner =
+    theIsStart ? aFar.Parameter > aNear.Parameter : aFar.Parameter < aNear.Parameter;
+  return aFar.Status != MathUtils::Status::OK || isFarInner ? aFar : aNear;
 }
 
 } // namespace Utils
 
-//! Find all roots of a function using sampling and refinement.
-//!
-//! Uses a sample of the function to find:
-//! 1. Null intervals: where |F(x)| <= EpsNul for consecutive sample points
-//! 2. Isolated roots: single points where F(x) = 0
-//!
-//! The algorithm:
-//! 1. Evaluates F at sample points
-//! 2. Identifies null intervals where |F| <= EpsNul for 2+ consecutive points
-//! 3. Refines interval boundaries using root finding
-//! 4. Finds isolated roots between null intervals using MultipleRoots
+//! Finds all roots of a function and intervals on which it vanishes. Samples of a null interval
+//! have |f(x)| <= theEpsNul; limit between samples and at interval ends is theEpsNul + theEpsF.
 //!
 //! @tparam Func function type with:
 //!   - bool Value(double, double&)
-//!   - bool Values(double, double&, double&) for derivative
-//! @param theFunc function with derivative to analyze
-//! @param theSamples sample points array
+//!   - optionally bool Values(double, double&, double&)
+//! @param theFunc function to analyze
+//! @param theSamples increasing sample points
 //! @param theEpsX tolerance for root x-value
 //! @param theEpsF tolerance for function value at root
 //! @param theEpsNul tolerance for null interval detection
 //! @return AllRootsResult with roots and null intervals
 template <typename Func>
-AllRootsResult FindAllRootsWithIntervals(Func&              theFunc,
-                                         const math_Vector& theSamples,
-                                         double             theEpsX   = 1.0e-10,
-                                         double             theEpsF   = 1.0e-10,
-                                         double             theEpsNul = 1.0e-10)
+AllRootsResult FindAllRootsWithIntervals(Func&                   theFunc,
+                                         const MathUtils_Vector& theSamples,
+                                         double theEpsX   = Utils::THE_ALL_ROOTS_TOLERANCE,
+                                         double theEpsF   = Utils::THE_ALL_ROOTS_TOLERANCE,
+                                         double theEpsNul = Utils::THE_ALL_ROOTS_TOLERANCE)
 {
   AllRootsResult aResult;
 
   const size_t aNbp = theSamples.Size();
-  if (aNbp < 2 || !std::isfinite(theEpsX) || theEpsX <= 0.0 || !std::isfinite(theEpsF)
+  if (aNbp < 2 || !std::isfinite(theEpsX) || theEpsX < 0.0 || !std::isfinite(theEpsF)
       || theEpsF < 0.0 || !std::isfinite(theEpsNul) || theEpsNul < 0.0)
   {
     aResult.Status = MathUtils::Status::InvalidInput;
@@ -132,288 +186,155 @@ AllRootsResult FindAllRootsWithIntervals(Func&              theFunc,
     }
   }
 
-  // Evaluate function at first sample point
-  double aVal, aPrevVal;
-  if (!theFunc.Value(theSamples.At(0), aPrevVal))
-  {
-    aResult.Status = MathUtils::Status::CallbackError;
-    return aResult;
-  }
-  if (!std::isfinite(aPrevVal))
-  {
-    aResult.Status = MathUtils::Status::NumericalError;
-    return aResult;
-  }
-
-  bool aPrevNul = std::abs(aPrevVal) <= theEpsNul;
-  if (!aPrevNul)
-  {
-    // Save non-null value for later use
-  }
-
-  bool   aInInterval = false;
-  bool   aNulStart   = false;
-  bool   aNulEnd     = false;
-  double aDebNul = 0.0, aFinNul = 0.0;
-  double aValSav = aPrevVal;
-
-  NCollection_LinearVector<double> aIntervalStarts, aIntervalEnds;
-
-  // Scan through samples to find null intervals
-  for (size_t i = 1; i < aNbp; ++i)
-  {
-    if (!theFunc.Value(theSamples.At(i), aVal))
-    {
-      aResult.Status = MathUtils::Status::CallbackError;
-      return aResult;
-    }
-    if (!std::isfinite(aVal))
-    {
-      aResult.Status = MathUtils::Status::NumericalError;
-      return aResult;
-    }
-
-    bool aCurNul = std::abs(aVal) <= theEpsNul;
-    if (!aCurNul)
-    {
-      aValSav = aVal;
-    }
-
-    if (aInInterval && !aCurNul)
-    {
-      // End of null interval
-      aInInterval = false;
-      aIntervalStarts.Append(aDebNul);
-
-      // Refine end of null interval
-      double aCst = (aVal > 0.0) ? theEpsNul : -theEpsNul;
-
-      // Use root finding to locate precise boundary
-      MultipleResult aRes = Utils::FindMultipleRoots(theFunc,
-                                                     theSamples.At(i - 1),
-                                                     theSamples.At(i),
-                                                     10,
-                                                     theEpsX,
-                                                     theEpsF,
-                                                     aCst);
-      if (!aRes.IsDone())
-      {
-        aResult.Status = aRes.Status;
-        return aResult;
-      }
-      if (aRes.IsDone() && aRes.NbRoots() > 0)
-      {
-        aFinNul = aRes.Roots.Value(0);
-      }
-      else
-      {
-        aFinNul = theSamples.At(i - 1);
-      }
-
-      // Try opposite sign
-      aCst                 = -aCst;
-      MultipleResult aRes2 = Utils::FindMultipleRoots(theFunc,
-                                                      theSamples.At(i - 1),
-                                                      theSamples.At(i),
-                                                      10,
-                                                      theEpsX,
-                                                      theEpsF,
-                                                      aCst);
-      if (!aRes2.IsDone())
-      {
-        aResult.Status = aRes2.Status;
-        return aResult;
-      }
-      if (aRes2.IsDone() && aRes2.NbRoots() > 0)
-      {
-        if (aRes2.Roots.Value(0) < aFinNul)
-        {
-          aFinNul = aRes2.Roots.Value(0);
-        }
-      }
-
-      aIntervalEnds.Append(aFinNul);
-    }
-    else if (!aInInterval && aPrevNul && aCurNul)
-    {
-      // Start of null interval
-      aInInterval = true;
-      if (i == 1)
-      {
-        aDebNul   = theSamples.At(0);
-        aNulStart = true;
-      }
-      else
-      {
-        // Refine start of null interval
-        double aCst = (aValSav > 0.0) ? theEpsNul : -theEpsNul;
-
-        MultipleResult aRes = Utils::FindMultipleRoots(theFunc,
-                                                       theSamples.At(i - 2),
-                                                       theSamples.At(i - 1),
-                                                       10,
-                                                       theEpsX,
-                                                       theEpsF,
-                                                       aCst);
-        if (!aRes.IsDone())
-        {
-          aResult.Status = aRes.Status;
-          return aResult;
-        }
-        if (aRes.IsDone() && aRes.NbRoots() > 0)
-        {
-          aDebNul = aRes.Roots.Value(aRes.NbRoots() - 1);
-        }
-        else
-        {
-          aDebNul = theSamples.At(i - 1);
-        }
-
-        // Try opposite sign
-        aCst                 = -aCst;
-        MultipleResult aRes2 = Utils::FindMultipleRoots(theFunc,
-                                                        theSamples.At(i - 2),
-                                                        theSamples.At(i - 1),
-                                                        10,
-                                                        theEpsX,
-                                                        theEpsF,
-                                                        aCst);
-        if (!aRes2.IsDone())
-        {
-          aResult.Status = aRes2.Status;
-          return aResult;
-        }
-        if (aRes2.IsDone() && aRes2.NbRoots() > 0)
-        {
-          if (aRes2.Roots.Value(aRes2.NbRoots() - 1) > aDebNul)
-          {
-            aDebNul = aRes2.Roots.Value(aRes2.NbRoots() - 1);
-          }
-        }
-      }
-    }
-
-    aPrevNul = aCurNul;
-  }
-
-  // Handle interval ending at last sample
-  if (aInInterval)
-  {
-    aIntervalStarts.Append(aDebNul);
-    aFinNul = theSamples.At(aNbp - 1);
-    aIntervalEnds.Append(aFinNul);
-    aNulEnd = true;
-  }
-
-  // Store null intervals
-  for (size_t k = 0; k < aIntervalStarts.Size(); ++k)
-  {
-    NullInterval anInt;
-    anInt.A = aIntervalStarts.Value(k);
-    anInt.B = aIntervalEnds.Value(k);
-    aResult.NullIntervals.Append(anInt);
-  }
-
   const double aSampleFirst = theSamples.At(0);
   const double aSampleLast  = theSamples.At(aNbp - 1);
 
-  // Find isolated roots between null intervals
-  if (aIntervalStarts.IsEmpty())
+  double aPreviousValue = 0.0;
+  aResult.Status        = Utils::Evaluate(theFunc, aSampleFirst, aPreviousValue);
+  if (aResult.Status != MathUtils::Status::OK)
   {
-    // No null intervals - find all roots in entire range
-    MultipleResult aRes =
-      Utils::FindMultipleRoots(theFunc, aSampleFirst, aSampleLast, aNbp, theEpsX, theEpsF);
-    if (!aRes.IsDone())
+    return aResult;
+  }
+
+  // Last point outside of band: a sample or middle of a sampling step.
+  Utils::SamplePoint anOutside{aSampleFirst, aPreviousValue};
+  bool               isPreviousNull = std::abs(aPreviousValue) <= theEpsNul;
+  bool               isInInterval   = false;
+  bool               isNullAtFirst  = false;
+  bool               isNullAtLast   = false;
+  NullInterval       anInterval;
+
+  for (size_t i = 1; i < aNbp; ++i)
+  {
+    const double       aSample = theSamples.At(i - 1);
+    Utils::SamplePoint aNext{theSamples.At(i), 0.0};
+    aResult.Status = Utils::Evaluate(theFunc, aNext.X, aNext.Value);
+    if (aResult.Status != MathUtils::Status::OK)
     {
-      aResult.Status = aRes.Status;
       return aResult;
     }
-    if (aRes.IsDone())
+    const bool isNull     = std::abs(aNext.Value) <= theEpsNul;
+    bool       isNullStep = isPreviousNull && isNull;
+    if (isNullStep)
     {
-      for (size_t j = 0; j < aRes.NbRoots(); ++j)
+      // Two separate roots may lie on neighbouring samples.
+      aNext.X        = 0.5 * aSample + 0.5 * aNext.X;
+      aResult.Status = Utils::Evaluate(theFunc, aNext.X, aNext.Value);
+      if (aResult.Status != MathUtils::Status::OK)
       {
-        aResult.Roots.Append(aRes.Roots.Value(j));
-        aResult.RootStates.Append(0);
+        return aResult;
       }
+      isNullStep = std::abs(aNext.Value) <= theEpsNul + theEpsF;
+    }
+
+    if (isInInterval && !isNullStep)
+    {
+      isInInterval                    = false;
+      const Utils::BandBoundary anEnd = Utils::FindBandBoundary(theFunc,
+                                                                aSample,
+                                                                aNext.X,
+                                                                aNext.Value,
+                                                                false,
+                                                                theEpsX,
+                                                                theEpsF,
+                                                                theEpsNul);
+      if (anEnd.Status != MathUtils::Status::OK)
+      {
+        aResult.Status = anEnd.Status;
+        return aResult;
+      }
+      anInterval.B = anEnd.Parameter;
+      aResult.NullIntervals.Append(anInterval);
+    }
+    else if (!isInInterval && isNullStep)
+    {
+      isInInterval = true;
+      anInterval   = NullInterval();
+      if (i == 1)
+      {
+        isNullAtFirst = true;
+        anInterval.A  = aSampleFirst;
+      }
+      else
+      {
+        const Utils::BandBoundary aStart = Utils::FindBandBoundary(theFunc,
+                                                                   anOutside.X,
+                                                                   aSample,
+                                                                   anOutside.Value,
+                                                                   true,
+                                                                   theEpsX,
+                                                                   theEpsF,
+                                                                   theEpsNul);
+        if (aStart.Status != MathUtils::Status::OK)
+        {
+          aResult.Status = aStart.Status;
+          return aResult;
+        }
+        anInterval.A = aStart.Parameter;
+      }
+    }
+    if (std::abs(aNext.Value) > theEpsNul)
+    {
+      anOutside = aNext;
+    }
+    isPreviousNull = isNull;
+  }
+
+  if (isInInterval)
+  {
+    anInterval.B = aSampleLast;
+    aResult.NullIntervals.Append(anInterval);
+    isNullAtLast = true;
+  }
+
+  const auto aSearch = [&](double theStart, double theEnd, size_t theNbSamples) {
+    const MultipleResult aRoots =
+      Utils::FindRootsOnRange(theFunc, theStart, theEnd, theNbSamples, theEpsX, theEpsF, 0.0);
+    if (!aRoots.IsDone() || aRoots.IsAllNull)
+    {
+      aResult.Status = aRoots.IsDone() ? MathUtils::Status::InfiniteSolutions : aRoots.Status;
+      return false;
+    }
+    for (size_t j = 0; j < aRoots.NbRoots(); ++j)
+    {
+      // End of a null interval is not a separate root; its value can exceed theEpsF by rounding.
+      const double aRoot = aRoots.Roots.Value(j);
+      if ((aRoot == theStart && theStart != aSampleFirst)
+          || (aRoot == theEnd && theEnd != aSampleLast))
+      {
+        continue;
+      }
+      aResult.Roots.Append(aRoot);
+    }
+    return true;
+  };
+  const auto aNbRangeSamples = [&](double theStart, double theEnd) {
+    return std::max<size_t>(
+      Utils::THE_MIN_RANGE_SAMPLES,
+      static_cast<size_t>(std::abs((theEnd - theStart) / (aSampleLast - aSampleFirst)) * aNbp));
+  };
+
+  if (aResult.NullIntervals.IsEmpty())
+  {
+    if (!aSearch(aSampleFirst, aSampleLast, aNbp))
+    {
+      return aResult;
     }
   }
   else
   {
-    // Find roots before first null interval
-    if (!aNulStart)
+    const size_t aNbIntervals = aResult.NullIntervals.Size();
+    for (size_t k = 0; k <= aNbIntervals; ++k)
     {
-      double aStart = aSampleFirst;
-      double aEnd   = aIntervalStarts.Value(0);
-      size_t aNbrpt = std::max<size_t>(
-        3,
-        static_cast<size_t>(std::abs((aEnd - aStart) / (aSampleLast - aSampleFirst)) * aNbp));
-
-      MultipleResult aRes =
-        Utils::FindMultipleRoots(theFunc, aStart, aEnd, aNbrpt, theEpsX, theEpsF);
-      if (!aRes.IsDone())
+      if ((k == 0 && isNullAtFirst) || (k == aNbIntervals && isNullAtLast))
       {
-        aResult.Status = aRes.Status;
+        continue;
+      }
+      const double aStart = k == 0 ? aSampleFirst : aResult.NullIntervals.Value(k - 1).B;
+      const double anEnd  = k == aNbIntervals ? aSampleLast : aResult.NullIntervals.Value(k).A;
+      if (!aSearch(aStart, anEnd, aNbRangeSamples(aStart, anEnd)))
+      {
         return aResult;
-      }
-      if (aRes.IsDone())
-      {
-        for (size_t j = 0; j < aRes.NbRoots(); ++j)
-        {
-          aResult.Roots.Append(aRes.Roots.Value(j));
-          aResult.RootStates.Append(0);
-        }
-      }
-    }
-
-    // Find roots between null intervals
-    for (size_t k = 1; k < aIntervalStarts.Size(); ++k)
-    {
-      double aStart = aIntervalEnds.Value(k - 1);
-      double aEnd   = aIntervalStarts.Value(k);
-      size_t aNbrpt = std::max<size_t>(
-        3,
-        static_cast<size_t>(std::abs((aEnd - aStart) / (aSampleLast - aSampleFirst)) * aNbp));
-
-      MultipleResult aRes =
-        Utils::FindMultipleRoots(theFunc, aStart, aEnd, aNbrpt, theEpsX, theEpsF);
-      if (!aRes.IsDone())
-      {
-        aResult.Status = aRes.Status;
-        return aResult;
-      }
-      if (aRes.IsDone())
-      {
-        for (size_t j = 0; j < aRes.NbRoots(); ++j)
-        {
-          aResult.Roots.Append(aRes.Roots.Value(j));
-          aResult.RootStates.Append(0);
-        }
-      }
-    }
-
-    // Find roots after last null interval
-    if (!aNulEnd)
-    {
-      double aStart = aIntervalEnds.Value(aIntervalEnds.Size() - 1);
-      double aEnd   = aSampleLast;
-      size_t aNbrpt = std::max<size_t>(
-        3,
-        static_cast<size_t>(std::abs((aEnd - aStart) / (aSampleLast - aSampleFirst)) * aNbp));
-
-      MultipleResult aRes =
-        Utils::FindMultipleRoots(theFunc, aStart, aEnd, aNbrpt, theEpsX, theEpsF);
-      if (!aRes.IsDone())
-      {
-        aResult.Status = aRes.Status;
-        return aResult;
-      }
-      if (aRes.IsDone())
-      {
-        for (size_t j = 0; j < aRes.NbRoots(); ++j)
-        {
-          aResult.Roots.Append(aRes.Roots.Value(j));
-          aResult.RootStates.Append(0);
-        }
       }
     }
   }
@@ -422,10 +343,10 @@ AllRootsResult FindAllRootsWithIntervals(Func&              theFunc,
   return aResult;
 }
 
-//! Find all roots using uniform sampling.
+//! FindAllRootsWithIntervals() for uniform samples, both ends included.
 //!
-//! @tparam Func function type with Value and Values methods
-//! @param theFunc function with derivative
+//! @tparam Func function type as in overload with sample points
+//! @param theFunc function to analyze
 //! @param theA interval start
 //! @param theB interval end
 //! @param theNbSamples number of sample points
@@ -438,20 +359,20 @@ AllRootsResult FindAllRootsWithIntervals(Func&  theFunc,
                                          double theA,
                                          double theB,
                                          size_t theNbSamples,
-                                         double theEpsX   = 1.0e-10,
-                                         double theEpsF   = 1.0e-10,
-                                         double theEpsNul = 1.0e-10)
+                                         double theEpsX   = Utils::THE_ALL_ROOTS_TOLERANCE,
+                                         double theEpsF   = Utils::THE_ALL_ROOTS_TOLERANCE,
+                                         double theEpsNul = Utils::THE_ALL_ROOTS_TOLERANCE)
 {
   AllRootsResult aResult;
   if (!Utils::IsValidBounds(theA, theB) || theNbSamples < 2 || !std::isfinite(theEpsX)
-      || theEpsX <= 0.0 || !std::isfinite(theEpsF) || theEpsF < 0.0 || !std::isfinite(theEpsNul)
+      || theEpsX < 0.0 || !std::isfinite(theEpsF) || theEpsF < 0.0 || !std::isfinite(theEpsNul)
       || theEpsNul < 0.0)
   {
     aResult.Status = MathUtils::Status::InvalidInput;
     return aResult;
   }
 
-  math_Vector aSamples(theNbSamples);
+  MathUtils_Vector aSamples(theNbSamples);
   for (size_t i = 0; i < theNbSamples; ++i)
   {
     const double aRatio  = static_cast<double>(i) / (theNbSamples - 1);
@@ -461,6 +382,52 @@ AllRootsResult FindAllRootsWithIntervals(Func&  theFunc,
   aSamples.ChangeAt(theNbSamples - 1) = theB;
 
   return FindAllRootsWithIntervals(theFunc, aSamples, theEpsX, theEpsF, theEpsNul);
+}
+
+//! Adds to roots a point of least |f| for every null interval which covers only a part of range.
+//! @tparam Func function type as in FindAllRootsWithIntervals()
+//! @param[in] theFunc analyzed function
+//! @param[in] theA range start
+//! @param[in] theB range end
+//! @param[in] theEpsX tolerance for parameter
+//! @param[in,out] theResult result of search of same function in same range
+template <typename Func>
+void AddTouchPoints(Func&           theFunc,
+                    const double    theA,
+                    const double    theB,
+                    const double    theEpsX,
+                    AllRootsResult& theResult)
+{
+  struct Square
+  {
+    Func& Source;
+
+    bool Value(const double theX, double& theValue)
+    {
+      if (!Source.Value(theX, theValue))
+      {
+        return false;
+      }
+      theValue *= theValue;
+      return true;
+    }
+  } aSquare{theFunc};
+
+  MathOpt::BrentConfig aConfig;
+  aConfig.XTolerance = theEpsX;
+  for (const NullInterval& anInterval : theResult.NullIntervals)
+  {
+    if (anInterval.A - theA <= theEpsX && theB - anInterval.B <= theEpsX)
+    {
+      continue;
+    }
+    const MathUtils::ScalarResult aNearest =
+      MathOpt::Brent(aSquare, anInterval.A, anInterval.B, aConfig);
+    if (aNearest.IsDone())
+    {
+      theResult.Roots.Append(*aNearest.Root);
+    }
+  }
 }
 
 } // namespace MathRoot

@@ -33,7 +33,6 @@
 #include <IntAna_IntConicQuad.hxx>
 #include <IntCurveSurface_IntersectionPoint.hxx>
 #include <Intf_Tool.hxx>
-#include <math_FunctionSetRoot.hxx>
 #include <NCollection_DynamicArray.hxx>
 #include <Precision.hxx>
 #include <gp_Pnt.hxx>
@@ -316,10 +315,9 @@ void InternalPerformBSB(const CurveType&      theCurve,
                         Bnd_BoundSortBox&     theBSB,
                         AppendFunc            theAppend)
 {
-  InterferenceType     interference(thePolygon, thePolyhedron, theBSB);
-  CSFunctionType       theicsfunction(theSurface, theCurve);
-  ExactInterType       intersectionExacte(theicsfunction, THE_TOLTANGENCY);
-  math_FunctionSetRoot rsnld(intersectionExacte.Function());
+  InterferenceType interference(thePolygon, thePolyhedron, theBSB);
+  CSFunctionType   theicsfunction(theSurface, theCurve);
+  ExactInterType   intersectionExacte(theicsfunction, THE_TOLTANGENCY);
 
   double winf = thePolygon.InfParameter();
   double wsup = thePolygon.SupParameter();
@@ -336,7 +334,6 @@ void InternalPerformBSB(const CurveType&      theCurve,
   IntCurveSurface_InterUtils::
     ProcessSortedPoints<ExactInterType, CurveType, CurveTool, SurfaceType, SurfaceTool>(
       intersectionExacte,
-      rsnld,
       aStartPoints,
       theU0,
       theU1,
@@ -375,10 +372,9 @@ void InternalPerform(const CurveType&      theCurve,
                      const double          theV1,
                      AppendFunc            theAppend)
 {
-  InterferenceType     interference(thePolygon, thePolyhedron);
-  CSFunctionType       theicsfunction(theSurface, theCurve);
-  ExactInterType       intersectionExacte(theicsfunction, THE_TOLTANGENCY);
-  math_FunctionSetRoot rsnld(intersectionExacte.Function());
+  InterferenceType interference(thePolygon, thePolyhedron);
+  CSFunctionType   theicsfunction(theSurface, theCurve);
+  ExactInterType   intersectionExacte(theicsfunction, THE_TOLTANGENCY);
 
   double winf = thePolygon.InfParameter();
   double wsup = thePolygon.SupParameter();
@@ -395,7 +391,6 @@ void InternalPerform(const CurveType&      theCurve,
   IntCurveSurface_InterUtils::
     ProcessSortedPoints<ExactInterType, CurveType, CurveTool, SurfaceType, SurfaceTool>(
       intersectionExacte,
-      rsnld,
       aStartPoints,
       theU0,
       theU1,

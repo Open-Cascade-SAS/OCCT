@@ -16,13 +16,14 @@
 
 #include <FEmTool_ElementsOfRefMatrix.hxx>
 #include <GeomAbs_Shape.hxx>
-#include <math.hxx>
-#include <math_GaussSetIntegration.hxx>
-#include <math_IntegerVector.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathInteg_Set.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_IntegerVector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <PLib_HermitJacobi.hxx>
 #include <Standard_ConstructionError.hxx>
+#include <StdFail_NotDone.hxx>
 
 #include <algorithm>
 
@@ -38,40 +39,44 @@ constexpr int MaxWorkDegree()
 }
 
 template <int TheDerivativeOrder>
-math_Vector computeReferenceElements(const GeomAbs_Shape theConstraintOrder)
+MathUtils_Vector computeReferenceElements(const GeomAbs_Shape theConstraintOrder)
 {
   static_assert(TheDerivativeOrder > 0, "Derivative order must be positive");
 
   PLib_HermitJacobi           aBase(MaxWorkDegree(), theConstraintOrder);
   FEmTool_ElementsOfRefMatrix anElements(aBase, TheDerivativeOrder);
   constexpr int               THE_MAX_DEGREE = MaxWorkDegree() + 1;
-  math_IntegerVector anOrder(1, 1, std::min(4 * (THE_MAX_DEGREE / 2 + 1), math::GaussPointsMax()));
-  math_Vector        aLower(1, 1, -1.0);
-  math_Vector        anUpper(1, 1, 1.0);
-  math_GaussSetIntegration anIntegration(anElements, aLower, anUpper, anOrder);
-  constexpr size_t         THE_ELEMENT_COUNT = ((MaxWorkDegree() + 2) * (MaxWorkDegree() + 1)) / 2;
-  math_Vector              aResult(THE_ELEMENT_COUNT);
-  aResult = anIntegration.Value();
+  constexpr int               THE_ORDER =
+    std::min(4 * (THE_MAX_DEGREE / 2 + 1), MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
+  const MathInteg::SetResult anIntegration =
+    MathInteg::GaussSet(anElements, -1.0, 1.0, static_cast<size_t>(THE_ORDER));
+  if (!anIntegration.IsDone())
+  {
+    throw StdFail_NotDone("FEmTool_LinearCriterion: integration of reference elements failed");
+  }
+  constexpr size_t THE_ELEMENT_COUNT = ((MaxWorkDegree() + 2) * (MaxWorkDegree() + 1)) / 2;
+  MathUtils_Vector aResult(THE_ELEMENT_COUNT);
+  aResult = *anIntegration.Values;
   return aResult;
 }
 
 template <int TheDerivativeOrder>
-const math_Vector& referenceElements(const GeomAbs_Shape theConstraintOrder)
+const MathUtils_Vector& referenceElements(const GeomAbs_Shape theConstraintOrder)
 {
   switch (theConstraintOrder)
   {
     case GeomAbs_C0: {
-      static const math_Vector THE_ELEMENTS =
+      static const MathUtils_Vector THE_ELEMENTS =
         computeReferenceElements<TheDerivativeOrder>(GeomAbs_C0);
       return THE_ELEMENTS;
     }
     case GeomAbs_C1: {
-      static const math_Vector THE_ELEMENTS =
+      static const MathUtils_Vector THE_ELEMENTS =
         computeReferenceElements<TheDerivativeOrder>(GeomAbs_C1);
       return THE_ELEMENTS;
     }
     case GeomAbs_C2: {
-      static const math_Vector THE_ELEMENTS =
+      static const MathUtils_Vector THE_ELEMENTS =
         computeReferenceElements<TheDerivativeOrder>(GeomAbs_C2);
       return THE_ELEMENTS;
     }
@@ -83,16 +88,17 @@ const math_Vector& referenceElements(const GeomAbs_Shape theConstraintOrder)
 template <int TheDerivativeOrder>
 void initializeReferenceMatrix(const int           theWorkDegree,
                                const GeomAbs_Shape theConstraintOrder,
-                               math_Matrix&        theReferenceMatrix)
+                               MathUtils_Matrix&   theReferenceMatrix)
 {
   if (theWorkDegree > MaxWorkDegree())
   {
     throw Standard_ConstructionError("Degree too high");
   }
 
-  const math_Vector& aMatrixElements = referenceElements<TheDerivativeOrder>(theConstraintOrder);
-  const size_t       aWorkDegree     = static_cast<size_t>(theWorkDegree);
-  size_t             anElementIndex  = 0;
+  const MathUtils_Vector& aMatrixElements =
+    referenceElements<TheDerivativeOrder>(theConstraintOrder);
+  const size_t aWorkDegree    = static_cast<size_t>(theWorkDegree);
+  size_t       anElementIndex = 0;
   for (size_t aRow = 0; aRow <= aWorkDegree; ++aRow)
   {
     theReferenceMatrix.ChangeAt(aRow, aRow) = aMatrixElements.At(anElementIndex);

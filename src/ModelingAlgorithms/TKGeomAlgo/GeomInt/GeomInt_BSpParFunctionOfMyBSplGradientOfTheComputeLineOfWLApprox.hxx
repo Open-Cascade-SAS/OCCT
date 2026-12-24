@@ -24,21 +24,22 @@
 #include <GeomInt_TheMultiLineOfWLApprox.hxx>
 #include <Standard_Integer.hxx>
 #include <Standard_Real.hxx>
-#include <GeomInt_BSpParLeastSquareOfMyBSplGradientOfTheComputeLineOfWLApprox.hxx>
+#include <GeomInt_ParLeastSquareOfMyGradientOfTheComputeLineBezierOfWLApprox.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
-#include <math_MultipleVarFunctionWithGradient.hxx>
-#include <math_IntegerVector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_IntegerVector.hxx>
 #include <AppParCurves_Constraint.hxx>
 class GeomInt_TheMultiLineOfWLApprox;
 class GeomInt_TheMultiLineToolOfWLApprox;
-class GeomInt_BSpParLeastSquareOfMyBSplGradientOfTheComputeLineOfWLApprox;
+class GeomInt_ParLeastSquareOfMyGradientOfTheComputeLineBezierOfWLApprox;
 class AppParCurves_MultiBSpCurve;
-class math_Matrix;
+class MathUtils_Matrix;
 
 class GeomInt_BSpParFunctionOfMyBSplGradientOfTheComputeLineOfWLApprox
-    : public math_MultipleVarFunctionWithGradient
+
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -50,31 +51,31 @@ public:
     const int                                                              FirstPoint,
     const int                                                              LastPoint,
     const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-    const math_Vector&                                                     Parameters,
+    const MathUtils_Vector&                                                Parameters,
     const NCollection_Array1<double>&                                      Knots,
     const NCollection_Array1<int>&                                         Mults,
     const int                                                              NbPol);
-
-  //! returns the number of variables of the function. It
-  //! corresponds to the number of MultiPoints.
-  Standard_EXPORT int NbVariables() const override;
 
   //! this method computes the new approximation of the
   //! MultiLine
   //! SSP and calculates F = sum (||Pui - Bi*Pi||2) for each
   //! point of the MultiLine.
-  Standard_EXPORT bool Value(const math_Vector& X, double& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, double& F);
 
   //! returns the gradient G of the sum above for the
   //! parameters Xi.
-  Standard_EXPORT bool Gradient(const math_Vector& X, math_Vector& G) override;
+  Standard_EXPORT bool Gradient(const MathUtils_Vector& X, MathUtils_Vector& G);
 
   //! returns the value F=sum(||Pui - Bi*Pi||)2.
   //! returns the value G = grad(F) for the parameters Xi.
-  Standard_EXPORT bool Values(const math_Vector& X, double& F, math_Vector& G) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, double& F, MathUtils_Vector& G);
+
+  //! Gauss-Newton estimate of diagonal inverse Hessian, 1 / (2 * |C'(ui)|^2) over all curves.
+  Standard_EXPORT bool InitialInverseHessian(const MathUtils_Vector& X,
+                                             MathUtils_Vector&       theDiagonal);
 
   //! returns the new parameters of the MultiLine.
-  Standard_EXPORT const math_Vector& NewParameters() const;
+  Standard_EXPORT const MathUtils_Vector& NewParameters() const;
 
   //! returns the MultiBSpCurve approximating the set after
   //! computing the value F or Grad(F).
@@ -94,17 +95,17 @@ public:
 
   //! returns the function matrix used to approximate the
   //! multiline.
-  Standard_EXPORT const math_Matrix& FunctionMatrix() const;
+  Standard_EXPORT const MathUtils_Matrix& FunctionMatrix() const;
 
   //! returns the derivative function matrix used to approximate the
   //! multiline.
-  Standard_EXPORT const math_Matrix& DerivativeFunctionMatrix() const;
+  Standard_EXPORT const MathUtils_Matrix& DerivativeFunctionMatrix() const;
 
   //! Returns the indexes of the first non null values of
   //! A and DA.
   //! The values are non null from Index(ieme point) +1
   //! to Index(ieme point) + degree +1.
-  Standard_EXPORT const math_IntegerVector& Index() const;
+  Standard_EXPORT const MathUtils_IntegerVector& Index() const;
 
   Standard_EXPORT AppParCurves_Constraint FirstConstraint(
     const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
@@ -121,36 +122,35 @@ public:
 protected:
   //! this method is used each time Value or Gradient is
   //! needed.
-  Standard_EXPORT void Perform(const math_Vector& X);
+  Standard_EXPORT void Perform(const MathUtils_Vector& X);
 
 private:
-  bool                                                                Done;
-  GeomInt_TheMultiLineOfWLApprox                                      MyMultiLine;
-  AppParCurves_MultiBSpCurve                                          MyMultiBSpCurve;
-  int                                                                 nbpoles;
-  math_Vector                                                         myParameters;
-  double                                                              FVal;
-  math_Vector                                                         ValGrad_F;
-  math_Matrix                                                         MyF;
-  math_Matrix                                                         PTLX;
-  math_Matrix                                                         PTLY;
-  math_Matrix                                                         PTLZ;
-  math_Matrix                                                         A;
-  math_Matrix                                                         DA;
-  GeomInt_BSpParLeastSquareOfMyBSplGradientOfTheComputeLineOfWLApprox MyLeastSquare;
-  bool                                                                Contraintes;
-  int                                                                 NbP;
-  int                                                                 NbCu;
-  int                                                                 Adeb;
-  int                                                                 Afin;
-  occ::handle<NCollection_HArray1<int>>                               tabdim;
-  double                                                              ERR3d;
-  double                                                              ERR2d;
-  int                                                                 FirstP;
-  int                                                                 LastP;
-  occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>     myConstraints;
-  double                                                              mylambda1;
-  double                                                              mylambda2;
+  bool                                                               Done;
+  GeomInt_TheMultiLineOfWLApprox                                     MyMultiLine;
+  AppParCurves_MultiBSpCurve                                         MyMultiBSpCurve;
+  int                                                                nbpoles;
+  MathUtils_Vector                                                   myParameters;
+  double                                                             FVal;
+  MathUtils_Vector                                                   ValGrad_F;
+  MathUtils_Matrix                                                   MyF;
+  MathUtils_Matrix                                                   PTLX;
+  MathUtils_Matrix                                                   PTLY;
+  MathUtils_Matrix                                                   PTLZ;
+  MathUtils_Matrix                                                   A;
+  MathUtils_Matrix                                                   DA;
+  GeomInt_ParLeastSquareOfMyGradientOfTheComputeLineBezierOfWLApprox MyLeastSquare;
+  bool                                                               Contraintes;
+  int                                                                NbCu;
+  int                                                                Adeb;
+  int                                                                Afin;
+  occ::handle<NCollection_HArray1<int>>                              tabdim;
+  double                                                             ERR3d;
+  double                                                             ERR2d;
+  int                                                                FirstP;
+  int                                                                LastP;
+  occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>    myConstraints;
+  double                                                             mylambda1;
+  double                                                             mylambda2;
 };
 
 #endif // _GeomInt_BSpParFunctionOfMyBSplGradientOfTheComputeLineOfWLApprox_HeaderFile

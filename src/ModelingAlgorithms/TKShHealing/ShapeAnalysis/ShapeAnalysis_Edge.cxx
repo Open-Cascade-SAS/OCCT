@@ -174,10 +174,6 @@ bool ShapeAnalysis_Edge::HasPCurve(const TopoDS_Edge&               edge,
   double                    cf, cl;
   occ::handle<Geom2d_Curve> c2d = BRep_Tool::CurveOnSurface(edge, surface, location, cf, cl);
   return !c2d.IsNull();
-  /* }
-  catch (Standard_Failure) {
-  }
-  return false; */
 }
 
 //=================================================================================================

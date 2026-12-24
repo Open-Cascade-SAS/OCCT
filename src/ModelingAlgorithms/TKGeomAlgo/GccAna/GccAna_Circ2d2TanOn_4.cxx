@@ -1,6 +1,4 @@
-// Created on: 1992-01-02
-// Created by: Remi GILET
-// Copyright (c) 1992-1999 Matra Datavision
+// Copyright (c) 1995-1999 Matra Datavision
 // Copyright (c) 1999-2014 OPEN CASCADE SAS
 //
 // This file is part of Open CASCADE Technology software library.
@@ -25,226 +23,84 @@
 
 #include <ElCLib.hxx>
 #include <GccAna_Circ2d2TanOn.hxx>
+#include <GccAna_Circ2dTangency.pxx>
 #include <GccAna_LinPnt2dBisec.hxx>
 #include <GccEnt_BadQualifier.hxx>
 #include <GccEnt_QualifiedLin.hxx>
-#include <GccInt_Bisec.hxx>
-#include <GccInt_IType.hxx>
-#include <gp_Ax2d.hxx>
+#include <GccInt_BLine.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
+#include <Geom2d_Circle.hxx>
+#include <Geom2d_Line.hxx>
+#include <Precision.hxx>
 #include <gp_Circ2d.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
-#include <IntAna2d_AnaIntersection.hxx>
-#include <IntAna2d_Conic.hxx>
-#include <IntAna2d_IntPoint.hxx>
-#include <Precision.hxx>
 
-//=========================================================================
-//   Creation of a circle Tangent to : 1 straight line L1.                +
-//                        Passing by : 1 point Point2.                    +
-//                        Centered on  : 1 straight line OnLine.                  +
-//   with a Tolerance of precision  : Tolerance.                        +
-//                                                                        +
-//  We start by making difference with various boundary cases that will be +
-//  processed separately.                                            +
-//  For the general case:                                                  +
-//  ====================                                                  +
-//  We calculate bissectrices to L1 and Point2 that give us       +
-//  all possible locations of centers of all circles        +
-//  tangent to L1 and passing through Point2.                                  +
-//  We intersect these bissectrices with straight line OnLine which gives us +
-//  the points among which we'll choose the solutions.   +
-//  The choices are made basing on Qualifieurs of L1.        +
-//=========================================================================
-GccAna_Circ2d2TanOn::GccAna_Circ2d2TanOn(const GccEnt_QualifiedLin& Qualified1,
-                                         const gp_Pnt2d&            Point2,
-                                         const gp_Lin2d&            OnLine,
-                                         const double               Tolerance)
-    : cirsol(1, 4),
-      qualifier1(1, 4),
-      qualifier2(1, 4),
-      TheSame1(1, 4),
-      TheSame2(1, 4),
-      pnttg1sol(1, 4),
-      pnttg2sol(1, 4),
-      pntcen(1, 4),
-      par1sol(1, 4),
-      par2sol(1, 4),
-      pararg1(1, 4),
-      pararg2(1, 4),
-      parcen3(1, 4)
+#include <type_traits>
+
+//==================================================================================================
+
+template <class OnGeometry, class OnCurve>
+void GccAna_Circ2d2TanOn::perform(const GccEnt_QualifiedLin& Qualified1,
+                                  const gp_Pnt2d&            Point2,
+                                  const OnCurve&             theOn,
+                                  const double               Tolerance)
 {
-  TheSame1.Init(0);
-  TheSame2.Init(0);
-  WellDone = false;
-  NbrSol   = 0;
   if (!(Qualified1.IsEnclosed() || Qualified1.IsOutside() || Qualified1.IsUnqualified()))
   {
     throw GccEnt_BadQualifier();
-    return;
   }
-  double   Tol = std::abs(Tolerance);
-  gp_Dir2d dirx(gp_Dir2d::D::X);
-  gp_Lin2d L1 = Qualified1.Qualified();
-  gp_Pnt2d originL1(L1.Location());
-  gp_Dir2d dirL1(L1.Direction());
-  gp_Dir2d normal(-dirL1.Y(), dirL1.X());
-
-  //=========================================================================
-  //   Processing of boundary cases.                                          +
-  //=========================================================================
-
-  if (dirL1.IsEqual(OnLine.Direction(), Precision::Confusion())
-      && OnLine.Distance(originL1) < Precision::Confusion())
+  const double                          aTolerance = std::abs(Tolerance);
+  const gp_Lin2d                        L1         = Qualified1.Qualified();
+  const GccAna_Circ2dTangency::Argument aFirst(Qualified1);
+  const GccAna_Circ2dTangency::Argument aSecond(Point2);
+  // If centres are on argument line, all circles have zero radius.
+  if constexpr (std::is_same_v<OnCurve, gp_Lin2d>)
   {
-    // POP : l2s 2 straight line are identic : no Sol
-    NbrSol = 0;
-    return;
-  }
-
-  double   dp2l = OnLine.Distance(Point2);
-  gp_Dir2d donline(OnLine.Direction());
-  gp_Pnt2d pinterm(Point2.XY() + dp2l * gp_XY(-donline.Y(), donline.X()));
-  if (OnLine.Distance(pinterm) > Tol)
-  {
-    pinterm = gp_Pnt2d(Point2.XY() - dp2l * gp_XY(-donline.Y(), donline.X()));
-  }
-  double dist = L1.Distance(pinterm);
-  if (std::abs(dist - dp2l) <= Tol)
-  {
-    gp_Dir2d dirbid(originL1.XY() - pinterm.XY());
-    if (Qualified1.IsEnclosed() && dirbid.Dot(normal) < 0.)
+    if (L1.Direction().IsParallel(theOn.Direction(), Precision::Angular())
+        && theOn.Distance(L1.Location()) < Precision::Confusion())
     {
-      WellDone = true;
-    }
-    else if (Qualified1.IsOutside() && dirbid.Dot(normal) > 0.)
-    {
-      WellDone = true;
-    }
-    else if (Qualified1.IsUnqualified())
-    {
-      WellDone = true;
-    }
-    if (WellDone)
-    {
-      NbrSol++;
-      cirsol(NbrSol) = gp_Circ2d(gp_Ax2d(pinterm, dirx), dp2l);
-      //    ======================================================
-      qualifier2(NbrSol) = GccEnt_noqualifier;
-      gp_Dir2d dc2(originL1.XY() - pinterm.XY());
-      if (!Qualified1.IsUnqualified())
-      {
-        qualifier1(NbrSol) = Qualified1.Qualifier();
-      }
-      else if (dc2.Dot(normal) > 0.0)
-      {
-        qualifier1(NbrSol) = GccEnt_outside;
-      }
-      else
-      {
-        qualifier1(NbrSol) = GccEnt_enclosed;
-      }
-      double sign       = dc2.Dot(gp_Dir2d(-dirL1.Y(), dirL1.X()));
-      dc2               = gp_Dir2d(sign * gp_XY(-dirL1.Y(), dirL1.X()));
-      pnttg1sol(NbrSol) = gp_Pnt2d(pinterm.XY() + dp2l * dc2.XY());
-      pnttg2sol(NbrSol) = Point2;
-      pntcen(NbrSol)    = pinterm;
-      par1sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
-      pararg1(NbrSol)   = ElCLib::Parameter(L1, pnttg1sol(NbrSol));
-      par2sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg2sol(NbrSol));
-      pararg2(NbrSol)   = 0.;
-      parcen3(NbrSol)   = ElCLib::Parameter(OnLine, pntcen(NbrSol));
       return;
     }
   }
 
-  //=========================================================================
-  //   General case.                                                        +
-  //=========================================================================
-
-  GccAna_LinPnt2dBisec Bis(L1, Point2);
-  if (Bis.IsDone())
+  const Geom2dAdaptor_Curve           aCurve(new OnGeometry(theOn));
+  GccAna_Circ2dTangency::SolutionList aSolutions(aCurve);
+  const auto                          anAdd = [&](const gp_Pnt2d& theCenter) {
+    aSolutions.Add(aFirst, aSecond, theCenter, ElCLib::Parameter(theOn, theCenter), aTolerance);
+  };
+  const GccAna_LinPnt2dBisec aBisector(L1, Point2);
+  if (aBisector.IsDone())
   {
-    occ::handle<GccInt_Bisec> Sol  = Bis.ThisSolution();
-    GccInt_IType              type = Sol->ArcType();
-    IntAna2d_AnaIntersection  Intp;
-    if (type == GccInt_Lin)
-    {
-      Intp.Perform(OnLine, Sol->Line());
-    }
-    if (type == GccInt_Par)
-    {
-      Intp.Perform(OnLine, IntAna2d_Conic(Sol->Parabola()));
-    }
-    if (Intp.IsDone())
-    {
-      if (!Intp.IsEmpty())
-      {
-        for (int j = 1; j <= Intp.NbPoints(); j++)
-        {
-          gp_Pnt2d Center(Intp.Point(j).Value());
-          double   Radius = L1.Distance(Center);
-          //	  int nbsol = 1;
-          bool ok = false;
-          if (Qualified1.IsEnclosed())
-          {
-            if ((((originL1.X() - Center.X()) * (-dirL1.Y()))
-                 + ((originL1.Y() - Center.Y()) * (dirL1.X())))
-                <= 0)
-            {
-              ok = true;
-            }
-          }
-          else if (Qualified1.IsOutside())
-          {
-            if ((((originL1.X() - Center.X()) * (-dirL1.Y()))
-                 + ((originL1.Y() - Center.Y()) * (dirL1.X())))
-                >= 0)
-            {
-              ok = true;
-            }
-          }
-          else if (Qualified1.IsUnqualified())
-          {
-            ok = true;
-          }
-          if (ok)
-          {
-            NbrSol++;
-            cirsol(NbrSol) = gp_Circ2d(gp_Ax2d(Center, dirx), Radius);
-            //          =======================================================
-            qualifier2(NbrSol) = GccEnt_noqualifier;
-            gp_Dir2d dc2(originL1.XY() - Center.XY());
-            if (!Qualified1.IsUnqualified())
-            {
-              qualifier1(NbrSol) = Qualified1.Qualifier();
-            }
-            else if (dc2.Dot(normal) > 0.0)
-            {
-              qualifier1(NbrSol) = GccEnt_outside;
-            }
-            else
-            {
-              qualifier1(NbrSol) = GccEnt_enclosed;
-            }
-            TheSame1(NbrSol) = 0;
-            TheSame2(NbrSol) = 0;
-            gp_Dir2d dc1(originL1.XY() - Center.XY());
-            double   sign     = dc1.Dot(gp_Dir2d(normal));
-            dc1               = gp_Dir2d(sign * (normal.XY()));
-            pnttg1sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius * dc1.XY());
-            pnttg2sol(NbrSol) = Point2;
-            pntcen(NbrSol)    = Center;
-            par1sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
-            pararg1(NbrSol)   = ElCLib::Parameter(L1, pnttg1sol(NbrSol));
-            par2sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg2sol(NbrSol));
-            pararg2(NbrSol)   = 0.;
-            parcen3(NbrSol)   = ElCLib::Parameter(OnLine, pntcen(NbrSol));
-          }
-        }
-      }
-      WellDone = true;
-    }
+    WellDone = GccAna_Circ2dTangency::VisitIntersections(theOn, *aBisector.ThisSolution(), anAdd);
   }
+
+  // Bisector vertices lie on this axis, and intersection with a bisector is inaccurate there.
+  WellDone = GccAna_Circ2dTangency::VisitIntersections(
+               theOn,
+               GccInt_BLine(gp_Lin2d(Point2, gp_Dir2d(-L1.Direction().Y(), L1.Direction().X()))),
+               anAdd)
+             || WellDone;
+  store(aSolutions);
+}
+
+//==================================================================================================
+
+GccAna_Circ2d2TanOn::GccAna_Circ2d2TanOn(const GccEnt_QualifiedLin& Qualified1,
+                                         const gp_Pnt2d&            Point2,
+                                         const gp_Lin2d&            OnLine,
+                                         const double               Tolerance)
+{
+  perform<Geom2d_Line>(Qualified1, Point2, OnLine, Tolerance);
+}
+
+//==================================================================================================
+
+GccAna_Circ2d2TanOn::GccAna_Circ2d2TanOn(const GccEnt_QualifiedLin& Qualified1,
+                                         const gp_Pnt2d&            Point2,
+                                         const gp_Circ2d&           OnCirc,
+                                         const double               Tolerance)
+{
+  perform<Geom2d_Circle>(Qualified1, Point2, OnCirc, Tolerance);
 }

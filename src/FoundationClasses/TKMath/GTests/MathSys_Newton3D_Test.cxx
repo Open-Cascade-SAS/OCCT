@@ -16,6 +16,7 @@
 #include <MathSys_Newton3D.hxx>
 
 #include <array>
+#include <optional>
 
 class MathSys_Newton3DTest : public testing::Test
 {
@@ -43,8 +44,7 @@ TEST_F(MathSys_Newton3DTest, Solve3D_LinearSystem)
     return true;
   };
 
-  MathSys::NewtonBoundsN<3> aBounds;
-  aBounds.HasBounds = false;
+  const std::optional<MathSys::NewtonBoundsN<3>> aBounds;
 
   MathSys::NewtonOptions aOptions;
   aOptions.FTolerance = THE_TOL;
@@ -78,8 +78,7 @@ TEST_F(MathSys_Newton3DTest, Solve3D_NonlinearSystem)
     return true;
   };
 
-  MathSys::NewtonBoundsN<3> aBounds;
-  aBounds.HasBounds = false;
+  const std::optional<MathSys::NewtonBoundsN<3>> aBounds;
 
   MathSys::NewtonOptions aOptions;
   aOptions.FTolerance    = 1.0e-10;
@@ -114,8 +113,7 @@ TEST_F(MathSys_Newton3DTest, Solve3D_SmallStepAtRoot_ReturnsOK)
     return true;
   };
 
-  MathSys::NewtonBoundsN<3> aBounds;
-  aBounds.HasBounds = false;
+  const std::optional<MathSys::NewtonBoundsN<3>> aBounds;
 
   MathSys::NewtonOptions aOptions;
   aOptions.FTolerance    = 1.0e-12;
@@ -132,7 +130,7 @@ TEST_F(MathSys_Newton3DTest, Solve3D_SmallStepAtRoot_ReturnsOK)
   EXPECT_NEAR(aResult.X[2], 3.0, 1.0e-14);
 }
 
-TEST_F(MathSys_Newton3DTest, Solve3D_TinyStepLargeResidual_ReturnsMaxIterations)
+TEST_F(MathSys_Newton3DTest, Solve3D_TinyStepLargeResidual_ReturnsNotConverged)
 {
   auto aFunc = [](double /*theX1*/,
                   double /*theX2*/,
@@ -154,8 +152,7 @@ TEST_F(MathSys_Newton3DTest, Solve3D_TinyStepLargeResidual_ReturnsMaxIterations)
     return true;
   };
 
-  MathSys::NewtonBoundsN<3> aBounds;
-  aBounds.HasBounds = false;
+  const std::optional<MathSys::NewtonBoundsN<3>> aBounds;
 
   MathSys::NewtonOptions aOptions;
   aOptions.FTolerance       = 1.0e-8;
@@ -166,8 +163,8 @@ TEST_F(MathSys_Newton3DTest, Solve3D_TinyStepLargeResidual_ReturnsMaxIterations)
   const MathSys::NewtonResultN<3> aResult =
     MathSys::Solve3D(aFunc, {0.0, 0.0, 0.0}, aBounds, aOptions);
   EXPECT_FALSE(aResult.IsDone());
-  EXPECT_EQ(aResult.Status, MathUtils::Status::MaxIterations);
-  EXPECT_GT(aResult.ResidualNorm, 1.0e-2);
+  EXPECT_EQ(aResult.Status, MathUtils::Status::NotConverged);
+  EXPECT_GT(aResult.ResidualNorm.value(), 1.0e-2);
 }
 
 TEST_F(MathSys_Newton3DTest, Solve3D_Bounded)
@@ -302,7 +299,7 @@ TEST_F(MathSys_Newton3DTest, SolveCurveSurfaceExtrema3D_Smoke)
   EXPECT_NEAR(aResult.X[0], 0.0, 1.0e-12);
   EXPECT_NEAR(aResult.X[1], 0.0, 1.0e-12);
   EXPECT_NEAR(aResult.X[2], 0.0, 1.0e-12);
-  EXPECT_NEAR(aResult.ResidualNorm, 0.0, 1.0e-12);
+  EXPECT_NEAR(aResult.ResidualNorm.value(), 0.0, 1.0e-12);
 }
 
 TEST_F(MathSys_Newton3DTest, Solve3D_ScaleRelativeJacobian)
@@ -321,9 +318,8 @@ TEST_F(MathSys_Newton3DTest, Solve3D_ScaleRelativeJacobian)
     }
     return true;
   };
-  MathSys::NewtonBoundsN<3> aBounds;
-  aBounds.HasBounds = false;
-  MathSys::NewtonOptions aOptions;
+  const std::optional<MathSys::NewtonBoundsN<3>> aBounds;
+  MathSys::NewtonOptions                         aOptions;
   aOptions.FTolerance   = 1.0e-200;
   aOptions.MaxStepRatio = 10.0;
   const MathSys::NewtonResultN<3> aResult =
@@ -353,9 +349,8 @@ TEST_F(MathSys_Newton3DTest, Solve3D_HeterogeneousFullRankJacobian)
     theJ[2][2] = THE_SMALL_SCALE;
     return true;
   };
-  MathSys::NewtonBoundsN<3> aBounds;
-  aBounds.HasBounds = false;
-  MathSys::NewtonOptions aOptions;
+  const std::optional<MathSys::NewtonBoundsN<3>> aBounds;
+  MathSys::NewtonOptions                         aOptions;
   aOptions.FTolerance   = 1.0e-14;
   aOptions.MaxStepRatio = 10.0;
   const MathSys::NewtonResultN<3> aResult =
@@ -382,12 +377,38 @@ TEST_F(MathSys_Newton3DTest, HeterogeneousUnboundedSystemTakesFullNewtonStep)
     }
     return true;
   };
-  MathSys::NewtonBoundsN<3> aBounds;
-  aBounds.HasBounds = false;
+  const std::optional<MathSys::NewtonBoundsN<3>> aBounds;
 
   const MathSys::NewtonResultN<3> aResult = MathSys::Solve3D(aFunc, {0.0, 0.0, 0.0}, aBounds);
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_DOUBLE_EQ(aResult.X[0], 100.0);
   EXPECT_DOUBLE_EQ(aResult.X[1], -200.0);
   EXPECT_DOUBLE_EQ(aResult.X[2], 300.0);
+}
+
+TEST_F(MathSys_Newton3DTest, SingularJacobian_LeastNormStepFindsRoot)
+{
+  // Last equation repeats first one, so that roots form a line.
+  const auto aFunc = [](double theX, double theY, double theZ, double theF[3], double theJ[3][3]) {
+    const double aX[3] = {theX, theY, theZ};
+    for (size_t aRow = 0; aRow < 3; ++aRow)
+    {
+      const size_t anIndex = aRow % 2;
+      for (size_t aCol = 0; aCol < 3; ++aCol)
+      {
+        theJ[aRow][aCol] = aCol == anIndex || aCol == 2 ? 1.0 : 0.0;
+      }
+      theF[aRow] = aX[anIndex] + aX[2] - static_cast<double>(anIndex + 1);
+    }
+    return true;
+  };
+  const std::optional<MathSys::NewtonBoundsN<3>> aBounds;
+
+  const MathSys::NewtonResultN<3> aResult = MathSys::Solve3D(aFunc, {0.0, 0.0, 0.0}, aBounds);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_LE(aResult.NbIterations, 3u);
+  for (size_t anIndex = 0; anIndex < 2; ++anIndex)
+  {
+    EXPECT_NEAR(aResult.X[anIndex] + aResult.X[2], static_cast<double>(anIndex + 1), 1.0e-10);
+  }
 }

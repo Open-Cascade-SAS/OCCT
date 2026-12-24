@@ -42,8 +42,6 @@ public:
   //! a shell with a shell
   Standard_EXPORT TopOpeBRepBuild_ShellFaceClassifier(const TopOpeBRepBuild_BlockBuilder& BB);
 
-  Standard_EXPORT void Clear();
-
   //! classify shell <B1> with shell <B2>
   Standard_EXPORT TopAbs_State CompareShapes(const TopoDS_Shape& B1,
                                              const TopoDS_Shape& B2) override;

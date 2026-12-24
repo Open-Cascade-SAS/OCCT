@@ -28,12 +28,8 @@
 #include <TopOpeBRepTool_PROJECT.hxx>
 
 #include <TopOpeBRepTool_TOPOLOGY.hxx>
-#include <TopOpeBRepTool_makeTransition.hxx>
 
 #include <TopOpeBRepDS_ProcessInterferencesTool.hxx>
-
-#include <TopoDS.hxx>
-#include <BRep_Tool.hxx>
 
 #define M_FORWARD(st) (st == TopAbs_FORWARD)
 #define M_UNKNOWN(st) (st == TopAbs_UNKNOWN)
@@ -61,131 +57,6 @@ Standard_EXPORT void FUN_scanloi(const NCollection_List<occ::handle<TopOpeBRepDS
   INT = FUN_selectTRAORIinterference(lEXT, TopAbs_INTERNAL, lINT);
   EXT = lEXT.Extent();
 }
-
-Standard_EXPORT bool FUN_ds_redu2d1d(
-  const TopOpeBRepDS_DataStructure&                               BDS,
-  const int                                                       ISE,
-  const occ::handle<TopOpeBRepDS_Interference>&                   I2d,
-  const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& l1d,
-  TopOpeBRepDS_Transition&                                        newT2d)
-// attached to edge(ISE) : l1d = {I1d=(Tr1d(Esd),vG,Esd)}, I2d=(Tr2d(F),vG,E)
-//                         - vG is not vertex of SE -
-// purpose : I2d -> (newT2d(F),vG,E), with Esd is edge of F
-//           returns true if set newT2d, false elsewhere.
-// NYIxpu251198 treating interferences IB1 !=IA1, IB2 != IA2
-{
-  TopAbs_ShapeEnum  SB2, SA2;
-  int               IB2, IA2;
-  TopOpeBRepDS_Kind GT2, ST2;
-  int               G2, S2;
-  FDS_Idata(I2d, SB2, IB2, SA2, IA2, GT2, G2, ST2, S2);
-  const TopOpeBRepDS_Transition T2d = I2d->Transition();
-  TopAbs_Orientation            O2  = T2d.Orientation(TopAbs_IN);
-  newT2d.Index(IB2);
-  newT2d.Set(O2);
-  bool ok2 = (IB2 == IA2) && (SB2 == TopAbs_FACE) && (GT2 == TopOpeBRepDS_VERTEX);
-  if (!ok2)
-  {
-    return false;
-  }
-
-  const TopoDS_Edge& SE = TopoDS::Edge(BDS.Shape(ISE));
-  // clang-format off
-  const TopoDS_Face& F  = TopoDS::Face(BDS.Shape(IB2)); double tolF = BRep_Tool::Tolerance(F)*1.e2;//nyitol
-  const TopoDS_Edge& E  = TopoDS::Edge(BDS.Shape(S2)); double tolE = BRep_Tool::Tolerance(E)*1.e2;//nyitol
-  // clang-format on
-  bool EclosingF = FUN_tool_IsClosingE(E, F, F);
-  if (EclosingF)
-  {
-    TopAbs_State stb = T2d.Before(), sta = T2d.After();
-    if (stb != sta)
-    { // costs 1 projPonE
-      double pbef = 0, paft = 0, factor = 1.e-4;
-      double parSE = FDS_Parameter(I2d);
-      double parE;
-      bool   ok = FUN_tool_parE(SE, parSE, E, parE, tolE);
-      if (!ok)
-      {
-        return false;
-      }
-      gp_Pnt2d uv;
-      ok = FUN_tool_paronEF(E, parE, F, uv, tolF);
-      if (!ok)
-      {
-        return false;
-      }
-
-      TopOpeBRepTool_makeTransition MKT;
-      TopAbs_State                  stb1 = TopAbs_UNKNOWN, sta1 = TopAbs_UNKNOWN;
-      ok = MKT.Initialize(SE, pbef, paft, parSE, F, uv, factor);
-      if (ok)
-      {
-        ok = MKT.SetRest(E, parE);
-      }
-      if (ok)
-      {
-        ok = MKT.MkTonE(stb1, sta1);
-      }
-      if (ok)
-      {
-        newT2d.Before(stb1);
-        newT2d.After(sta1);
-      }
-      return ok;
-    }
-    return false;
-  }
-
-  NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator it1(l1d);
-  bool beforeIN1d = false, afterIN1d = false;
-  // ------------------------------
-  for (; it1.More(); it1.Next())
-  {
-    const occ::handle<TopOpeBRepDS_Interference>& I1d = it1.Value();
-    TopAbs_ShapeEnum                              SB1, SA1;
-    int                                           IB1, IA1;
-    TopOpeBRepDS_Kind                             GT1, ST1;
-    int                                           G1, S1;
-    FDS_Idata(I1d, SB1, IB1, SA1, IA1, GT1, G1, ST1, S1);
-    if (IB1 != IA1)
-    {
-      continue;
-    }
-    TopAbs_Orientation O1 = I1d->Transition().Orientation(TopAbs_IN);
-
-    const TopoDS_Edge& Esd     = TopoDS::Edge(BDS.Shape(IB1));
-    bool               isedgeF = FUN_tool_inS(Esd, F);
-    if (!isedgeF)
-    {
-      continue;
-    }
-
-    bool bIN = M_INTERNAL(O1) || M_REVERSED(O1);
-    bool aIN = M_INTERNAL(O1) || M_FORWARD(O1);
-    if (bIN && aIN)
-    {
-      return false; // NYIRAISE I1d INTERNAL -> NO I2d!!
-    }
-    if (bIN)
-    {
-      beforeIN1d = true;
-    }
-    if (aIN)
-    {
-      afterIN1d = true;
-    }
-  } // it1
-
-  if (beforeIN1d)
-  {
-    newT2d.Before(TopAbs_IN);
-  }
-  if (afterIN1d)
-  {
-    newT2d.After(TopAbs_IN);
-  }
-  return true;
-} // redu2d1d
 
 Standard_EXPORT bool FUN_ds_GetTr(
   //                                 const TopOpeBRepDS_DataStructure& BDS,

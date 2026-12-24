@@ -28,6 +28,7 @@
 //                            sort solutions to avoid returning the same
 //                            solution multiple times
 
+#include <algorithm>
 #include <Adaptor3d_Curve.hxx>
 #include <Bnd_Range.hxx>
 #include <ElCLib.hxx>
@@ -51,6 +52,15 @@
 #include <StdFail_NotDone.hxx>
 #include <Standard_Transient.hxx>
 #include <NCollection_List.hxx>
+
+namespace
+{
+bool isLineOrCircle(const Adaptor3d_Curve& theCurve)
+{
+  const GeomAbs_CurveType aType = theCurve.GetType();
+  return aType == GeomAbs_Line || aType == GeomAbs_Circle;
+}
+} // namespace
 
 //=================================================================================================
 
@@ -413,6 +423,82 @@ void Extrema_ExtCC::TrimmedSquareDistances(double& dist11,
   P12    = myP1l;
   P21    = myP2f;
   P22    = myP2l;
+}
+
+//=================================================================================================
+
+void Extrema_ExtCC::addParallelPoints(const double theUt11,
+                                      const double theUt12,
+                                      const double theUt21,
+                                      const double theUt22)
+{
+  // For parallel curves of other types only distance is computed.
+  if (!myIsParallel || mySqDist.IsEmpty() || !isLineOrCircle(*myC[0]) || !isLineOrCircle(*myC[1]))
+  {
+    return;
+  }
+
+  const double aFirst[2] = {theUt11, theUt21};
+  const double aLast[2]  = {theUt12, theUt22};
+
+  // Returns parameter of nearest point on curve theRank.
+  const auto aNearest = [&](const int theRank, const gp_Pnt& thePoint) {
+    const Adaptor3d_Curve& aCurve   = *myC[theRank];
+    const double           aLower   = aFirst[theRank];
+    const double           anUpper  = aLast[theRank];
+    const bool             isCircle = aCurve.GetType() == GeomAbs_Circle;
+    double                 aParam   = 0.0;
+    if (isCircle)
+    {
+      aParam =
+        ElCLib::InPeriod(ElCLib::Parameter(aCurve.Circle(), thePoint), aLower, aLower + 2.0 * M_PI);
+      // Point is outside of arc: take its nearer end.
+      if (aParam > anUpper && aParam - anUpper > aLower + 2.0 * M_PI - aParam)
+      {
+        return aLower;
+      }
+    }
+    else
+    {
+      aParam = ElCLib::Parameter(aCurve.Line(), thePoint);
+    }
+    return std::min(std::max(aParam, aLower), anUpper);
+  };
+
+  // Common part is bounded by ends of curves, so it is enough to test four ends.
+  const double    aDistance  = std::sqrt(mySqDist.First());
+  double          aBestError = RealLast();
+  Extrema_POnCurv aBest1, aBest2;
+  const auto      aCheck = [&](const int theRank, const double theParam) {
+    if (Precision::IsInfinite(theParam))
+    {
+      return;
+    }
+    const gp_Pnt aPoint     = Extrema_CurveTool::Value(*myC[theRank], theParam);
+    const double anOther    = aNearest(1 - theRank, aPoint);
+    const gp_Pnt anOtherPnt = Extrema_CurveTool::Value(*myC[1 - theRank], anOther);
+    const double anError    = std::abs(aPoint.Distance(anOtherPnt) - aDistance);
+    // If errors are equal within tolerance, first pair is kept.
+    if (anError < aBestError - Precision::Confusion())
+    {
+      aBestError = anError;
+      (theRank == 0 ? aBest1 : aBest2).SetValues(theParam, aPoint);
+      (theRank == 0 ? aBest2 : aBest1).SetValues(anOther, anOtherPnt);
+    }
+  };
+  aCheck(0, theUt11);
+  aCheck(0, theUt12);
+  aCheck(1, theUt21);
+  aCheck(1, theUt22);
+  // Both lines are infinite.
+  if (aBestError == RealLast())
+  {
+    aCheck(0, 0.0);
+  }
+
+  mypoints.Clear();
+  mypoints.Append(aBest1);
+  mypoints.Append(aBest2);
 }
 
 //=================================================================================================
@@ -870,6 +956,7 @@ void Extrema_ExtCC::PrepareResults(const Extrema_ExtElC& AlgExt,
     if (myIsParallel)
     {
       PrepareParallelResult(Ut11, Ut12, Ut21, Ut22, AlgExt.SquareDistance());
+      addParallelPoints(Ut11, Ut12, Ut21, Ut22);
     }
     else
     {
@@ -942,6 +1029,29 @@ void Extrema_ExtCC::PrepareResults(const Extrema_ECC& AlgExt,
     if (myIsParallel)
     {
       PrepareParallelResult(Ut11, Ut12, Ut21, Ut22, AlgExt.SquareDistance());
+      if (isLineOrCircle(*myC[0]) && isLineOrCircle(*myC[1]))
+      {
+        addParallelPoints(Ut11, Ut12, Ut21, Ut22);
+      }
+      else
+      {
+        // General solver keeps one pair of points of parallel curves.
+        AlgExt.Points(1, P1, P2);
+        if (Extrema_CurveTool::IsPeriodic(*myC[0]))
+        {
+          P1.SetValues(
+            ElCLib::InPeriod(P1.Parameter(), Ut11, Ut11 + Extrema_CurveTool::Period(*myC[0])),
+            P1.Value());
+        }
+        if (Extrema_CurveTool::IsPeriodic(*myC[1]))
+        {
+          P2.SetValues(
+            ElCLib::InPeriod(P2.Parameter(), Ut21, Ut21 + Extrema_CurveTool::Period(*myC[1])),
+            P2.Value());
+        }
+        mypoints.Append(P1);
+        mypoints.Append(P2);
+      }
     }
     else
     {

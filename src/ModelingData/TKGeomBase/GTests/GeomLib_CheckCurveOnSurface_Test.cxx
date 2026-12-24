@@ -48,10 +48,15 @@
 #include <Geom_Curve.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom_Line.hxx>
+#include <Geom_OffsetSurface.hxx>
 #include <Geom_Plane.hxx>
+#include <Geom_SurfaceOfLinearExtrusion.hxx>
+#include <Geom_SurfaceOfRevolution.hxx>
+#include <Geom_SweptSurface.hxx>
 #include <Geom_ToroidalSurface.hxx>
 #include <Precision.hxx>
 #include <Standard_Real.hxx>
+#include <gp.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax2d.hxx>
 #include <gp_Ax3.hxx>
@@ -1760,6 +1765,62 @@ TEST(GeomLib_CheckCurveOnSurfaceTest, SurfaceKnotsPreserveNarrowMaximum)
     }
   }
 }
+
+TEST(GeomLib_CheckCurveOnSurfaceTest, KnotsOfSweptBasisCurvePreserveNarrowMaximum)
+{
+  // Basis curve is line X = 1 along Z with a small and narrow bump.
+  constexpr double           aStart = 5.0 / 16.0, aWidth = 1.0 / 128.0;
+  NCollection_Array1<double> aKnots(1, 6);
+  NCollection_Array1<int>    aMults(1, 6);
+  const double               aKnotValues[] =
+    {0.0, aStart, aStart + aWidth, aStart + 2.0 * aWidth, aStart + 3.0 * aWidth, 1.0};
+  for (size_t aKnot = 0; aKnot < 6; ++aKnot)
+  {
+    aKnots.ChangeAt(aKnot) = aKnotValues[aKnot];
+    aMults.ChangeAt(aKnot) = aKnot == 0 || aKnot == 5 ? 3 : 1;
+  }
+  // Z of each pole is mean of two knots, so Z of a point is its parameter.
+  NCollection_Array1<gp_Pnt> aPoles(1, 7);
+  aPoles.ChangeAt(0) = gp_Pnt(1.0, 0.0, 0.0);
+  for (size_t aPole = 1; aPole < 6; ++aPole)
+  {
+    aPoles.ChangeAt(aPole) =
+      gp_Pnt(aPole == 3 ? 1.0 + 1.0e-6 : 1.0, 0.0, 0.5 * (aKnots.At(aPole - 1) + aKnots.At(aPole)));
+  }
+  aPoles.ChangeAt(6)                          = gp_Pnt(1.0, 0.0, 1.0);
+  const occ::handle<Geom_BSplineCurve> aBasis = new Geom_BSplineCurve(aPoles, aKnots, aMults, 2);
+  const occ::handle<Geom_SweptSurface> aRevol = new Geom_SurfaceOfRevolution(aBasis, gp::OZ());
+  const occ::handle<Geom_SweptSurface> anExtr = new Geom_SurfaceOfLinearExtrusion(aBasis, gp::DY());
+  const std::array<occ::handle<Geom_Surface>, 4> aSurfaces = {aRevol,
+                                                              anExtr,
+                                                              new Geom_OffsetSurface(aRevol, 0.25),
+                                                              new Geom_OffsetSurface(anExtr, 0.25)};
+  for (size_t aCase = 0; aCase < aSurfaces.size(); ++aCase)
+  {
+    SCOPED_TRACE(aCase);
+    const occ::handle<Geom2d_Line> aPCurve =
+      new Geom2d_Line(gp_Pnt2d(0.0, 0.0), aCase % 2 == 0 ? gp::DY2d() : gp::DX2d());
+    const occ::handle<GeomAdaptor_Surface> aSurface = new GeomAdaptor_Surface(aSurfaces[aCase]);
+    const occ::handle<GeomAdaptor_Curve>   aLine =
+      new GeomAdaptor_Curve(new Geom_Line(aSurface->EvalD0(0.0, 0.0), gp::DZ()), 0.0, 1.0);
+    const occ::handle<Adaptor3d_CurveOnSurface> aCoS =
+      new Adaptor3d_CurveOnSurface(new Geom2dAdaptor_Curve(aPCurve, 0.0, 1.0), aSurface);
+    double aMaximum = 0.0;
+    for (int aStep = 0; aStep <= 3000; ++aStep)
+    {
+      const double aParam = aStart + 3.0 * aWidth * aStep / 3000.0;
+      aMaximum = std::max(aMaximum, aLine->EvalD0(aParam).Distance(aCoS->EvalD0(aParam)));
+    }
+    ASSERT_GT(aMaximum, 5.0e-7);
+
+    GeomLib_CheckCurveOnSurface aCheck(aLine);
+    aCheck.Perform(aCoS);
+    ASSERT_TRUE(aCheck.IsDone());
+    EXPECT_NEAR(aCheck.MaxDistance(), aMaximum, 1.0e-10);
+  }
+}
+
+//==================================================================================================
 
 TEST(GeomLib_CheckCurveOnSurfaceTest, SurfaceDegreePreservesInteriorMaximum)
 {

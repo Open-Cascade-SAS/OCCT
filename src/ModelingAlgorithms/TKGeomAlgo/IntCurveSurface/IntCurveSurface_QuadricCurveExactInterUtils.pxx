@@ -15,12 +15,12 @@
 #ifndef IntCurveSurface_QuadricCurveExactInterUtils_HeaderFile
 #define IntCurveSurface_QuadricCurveExactInterUtils_HeaderFile
 
+#include <Precision.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <IntSurf_Quadric.hxx>
+#include <IntImpParGen_FindAllRoots.pxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Sequence.hxx>
-#include <math_FunctionAllRoots.hxx>
-#include <math_FunctionSample.hxx>
 
 namespace IntCurveSurface_QuadricCurveExactInterUtils
 {
@@ -96,26 +96,30 @@ void PerformIntersection(const SurfaceType&            theSurface,
     double U1 = anIntervals.Value(ii);
     double U2 = anIntervals.Value(ii + 1);
 
-    math_FunctionSample   aSample(U1, U2, CurveTool::NbSamples(theCurve, U1, U2));
-    QuadCurvFuncType      aFunction(aQuadric, theCurve);
-    math_FunctionAllRoots aRoots(aFunction, aSample, EPSX, EPSDIST, EPSNUL);
+    QuadCurvFuncType         aFunction(aQuadric, theCurve);
+    MathRoot::AllRootsResult aRoots =
+      IntImpParGen_FindAllRoots::Perform(aFunction,
+                                         U1,
+                                         U2,
+                                         CurveTool::NbSamples(theCurve, U1, U2),
+                                         EPSX,
+                                         EPSDIST,
+                                         EPSNUL);
 
     if (aRoots.IsDone())
     {
-      int aNbPoints   = aRoots.NbPoints();
-      int aNbRootIntv = aRoots.NbIntervals();
-
-      for (int i = 1; i <= aNbPoints; i++)
+      // Intersection reads only points, so a flat touch is added as a point.
+      MathRoot::AddTouchPoints(aFunction, U1, U2, Precision::PConfusion(), aRoots);
+      for (size_t i = 0; i < aRoots.NbRoots(); i++)
       {
-        thePnts.Append(aRoots.GetPoint(i));
+        thePnts.Append(aRoots.Roots.Value(i));
       }
 
-      double a, b;
-      for (int i = 1; i <= aNbRootIntv; i++)
+      for (size_t i = 0; i < aRoots.NbIntervals(); i++)
       {
-        aRoots.GetInterval(i, a, b);
-        theIntv.Append(a);
-        theIntv.Append(b);
+        const MathRoot::NullInterval& anInterval = aRoots.NullIntervals.Value(i);
+        theIntv.Append(anInterval.A);
+        theIntv.Append(anInterval.B);
       }
     }
     else

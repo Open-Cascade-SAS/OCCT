@@ -2,6 +2,7 @@
 set(OCCT_TKMath_GTests_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 
 set(OCCT_TKMath_GTests_FILES
+  MathOpt_Lipschitz_Test.cxx
   MathSys_Newton_Test.cxx
   Bnd_B2_Test.cxx
   Bnd_B3_Test.cxx
@@ -63,74 +64,41 @@ set(OCCT_TKMath_GTests_FILES
   gp_Vec_Test.cxx
   gp_Vec2d_Test.cxx
   gp_XYZ_Test.cxx
-  math_BFGS_Test.cxx
-  math_BissecNewton_Test.cxx
-  math_BracketMinimum_Test.cxx
-  math_BracketedRoot_Test.cxx
-  math_Crout_Test.cxx
-  math_BrentMinimum_Test.cxx
-  math_ComputeKronrodPointsAndWeights_Test.cxx
-  math_DirectPolynomialRoots_Test.cxx
-  math_DoubleTab_Test.cxx
-  math_EigenValuesSearcher_Test.cxx
-  math_FRPR_Test.cxx
-  math_FunctionAllRoots_Test.cxx
-  math_FunctionRoot_Test.cxx
-  math_FunctionRoots_Test.cxx
-  math_FunctionSetRoot_Test.cxx
-  math_Gauss_Test.cxx
-  math_GaussLeastSquare_Test.cxx
-  math_GlobOptMin_Test.cxx
-  math_Householder_Test.cxx
-  math_Integration_Test.cxx
-  math_Jacobi_Test.cxx
-  math_Matrix_Test.cxx
-  math_NewtonFunctionRoot_Test.cxx
-  math_NewtonFunctionSetRoot_Test.cxx
-  math_NewtonMinimum_Test.cxx
-  math_Powell_Test.cxx
-  math_PSO_Test.cxx
-  math_SVD_Test.cxx
-  math_TrigonometricFunctionRoots_Test.cxx
-  math_Uzawa_Test.cxx
-  math_Vector_Test.cxx
   # MathUtils tests
   MathUtils_Bracket_Test.cxx
   MathUtils_Functor_Test.cxx
+  MathUtils_Matrix_Test.cxx
+  MathUtils_Vector_Test.cxx
   # MathPoly tests
   MathPoly_Test.cxx
-  MathPoly_Comparison_Test.cxx
   MathPoly_Laguerre_Test.cxx
   # Poly tests
   Poly_ArrayOfNodes_Test.cxx
   # MathLin tests
+  MathTest_Functions.hxx
   MathLin_Test.cxx
   MathLin_EigenSearch_Test.cxx
-  MathLin_Comparison_Test.cxx
   # MathOpt tests
   MathOpt_1D_Test.cxx
   MathOpt_NDim_Test.cxx
   MathOpt_FRPR_Test.cxx
+  MathOpt_Descent_Test.cxx
   MathOpt_Newton_Test.cxx
   MathOpt_PSO_Test.cxx
+  MathOpt_SampledBrent_Test.cxx
+  MathOpt_Uzawa_Test.cxx
   MathOpt_GlobOpt_Test.cxx
-  MathOpt_1D_Comparison_Test.cxx
-  MathOpt_NDim_Comparison_Test.cxx
   # MathRoot tests
   MathRoot_Test.cxx
   MathRoot_Multiple_Test.cxx
-  MathRoot_Comparison_Test.cxx
   MathRoot_Trig_Test.cxx
   # MathInteg tests
   MathInteg_Test.cxx
-  MathInteg_New_Test.cxx
-  MathInteg_Comparison_Test.cxx
   # MathSys tests
   MathSys_LM_Test.cxx
   MathSys_Newton2D_Test.cxx
   MathSys_Newton3D_Test.cxx
   MathSys_Newton4D_Test.cxx
-  MathSys_Comparison_Test.cxx
   PLib_Test.cxx
   PLib_JacobiPolynomial_Test.cxx
   PLib_HermitJacobi_Test.cxx

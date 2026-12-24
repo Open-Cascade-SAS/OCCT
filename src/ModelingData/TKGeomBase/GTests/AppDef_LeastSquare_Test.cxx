@@ -11,11 +11,7 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-#include <AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute.hxx>
 #include <AppDef_ParLeastSquareOfMyGradientOfCompute.hxx>
-#include <AppDef_ParLeastSquareOfMyGradientbisOfBSplineCompute.hxx>
-#include <AppDef_ParLeastSquareOfTheGradient.hxx>
-#include <AppDef_TheLeastSquares.hxx>
 #include <AppDef_MultiLine.hxx>
 #include <AppDef_MultiPointConstraint.hxx>
 #include <AppParCurves_Constraint.hxx>
@@ -24,7 +20,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <gtest/gtest.h>
 
@@ -39,7 +35,7 @@ template <typename Fit>
 void checkEndpointConstraints()
 {
   AppDef_MultiLine aLine(21);
-  math_Vector      aParameters(1, 21);
+  MathUtils_Vector aParameters(1, 21);
   for (int anIndex = 1; anIndex <= 21; ++anIndex)
   {
     const double aU = (anIndex - 1) / 20.0;
@@ -94,35 +90,7 @@ void checkEndpointConstraints()
 
 //==================================================================================================
 
-TEST(AppDef_LeastSquareTest, EndpointCurvature_TheLeastSquares)
-{
-  checkEndpointConstraints<AppDef_TheLeastSquares>();
-}
-
-//==================================================================================================
-
-TEST(AppDef_LeastSquareTest, EndpointCurvature_BSpParLeastSquare)
-{
-  checkEndpointConstraints<AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute>();
-}
-
-//==================================================================================================
-
 TEST(AppDef_LeastSquareTest, EndpointCurvature_MyGradientOfCompute)
 {
   checkEndpointConstraints<AppDef_ParLeastSquareOfMyGradientOfCompute>();
-}
-
-//==================================================================================================
-
-TEST(AppDef_LeastSquareTest, EndpointCurvature_MyGradientbisOfBSplineCompute)
-{
-  checkEndpointConstraints<AppDef_ParLeastSquareOfMyGradientbisOfBSplineCompute>();
-}
-
-//==================================================================================================
-
-TEST(AppDef_LeastSquareTest, EndpointCurvature_TheGradient)
-{
-  checkEndpointConstraints<AppDef_ParLeastSquareOfTheGradient>();
 }

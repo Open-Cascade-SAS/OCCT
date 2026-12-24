@@ -35,10 +35,12 @@ puts "*** After : "
 regexp {Tolerance +MAX=([-0-9.+eE]+)} [tolerance result] full MaxTol_1
 
 puts "MaxTolerance = $MaxTol_1"
-if { $MaxTol_1 > $MaxTol } {
+# The pcurve is up to 0.0508 away from the 3D curve
+set MaxDeviation 0.0508
+if { $MaxTol_1 > 1.05 * $MaxDeviation } {
     puts [format "Faulty BUC60882 : Tolerance of Result edge increased and it is equal to %s" $MaxTol_1]
 } else {
-    puts " BUC60882 OK: Tolerance of Result edge is less or equal to tolerance of Sourse edge."
+    puts " BUC60882 OK: Tolerance of Result edge is not larger than the deviation of the curves."
 }
 
 checkprops result -l 1768.53 

@@ -25,11 +25,6 @@
 
 #include <FairCurve_DistributionOfEnergy.hxx>
 
-int FairCurve_DistributionOfEnergy::NbVariables() const
-{
-  return MyNbVar;
-}
-
 int FairCurve_DistributionOfEnergy::NbEquations() const
 {
   return MyNbEqua;
@@ -47,7 +42,6 @@ FairCurve_DistributionOfEnergy::FairCurve_DistributionOfEnergy(
       MyDerivativeOrder(DerivativeOrder),
       MyNbValAux(NbValAux)
 {
-  MyNbVar = 1;
   SetDerivativeOrder(DerivativeOrder);
 }
 

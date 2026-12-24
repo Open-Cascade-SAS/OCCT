@@ -198,7 +198,6 @@ protected:
 
   //! Corrects surface contact, fixing the marching parameter for a contact curve.
   IntImp_ConstIsoparametric RefineContactPoint(NCollection_Array1<double>&     theParameters,
-                                               math_FunctionSetRoot&           theSolver,
                                                const IntImp_ConstIsoparametric theIso);
 
   Standard_EXPORT void ComputePasInit(const double theDeltaU1,

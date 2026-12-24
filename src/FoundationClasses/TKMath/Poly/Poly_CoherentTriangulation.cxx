@@ -204,7 +204,6 @@ bool Poly_CoherentTriangulation::RemoveDegenerated(
     pLstRemovedNode->Clear();
   }
 
-  // NCollection_DynamicArray<Poly_CoherentTriangle>::Iterator anIterT(myTriangles);
   Poly_CoherentTriangulation::IteratorOfTriangle anIterT(this);
   for (; anIterT.More(); anIterT.Next())
   {

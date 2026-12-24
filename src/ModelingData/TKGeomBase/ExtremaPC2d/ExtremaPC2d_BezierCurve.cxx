@@ -70,10 +70,10 @@ void ExtremaPC2d_BezierCurve::buildParams() const
                          ExtremaPC2d::THE_BEZIER_DEGREE_MULTIPLIER
                            * static_cast<size_t>(myCurve->Degree() + 1));
 
-  math_Vector aParams =
+  const NCollection_LinearVector<double> aParams =
     ExtremaPC2d_GridEvaluator::BuildUniformParams(myDomain.Min, myDomain.Max, myNbSamples);
 
-  myEvaluator.SetParams(aParams);
+  myEvaluator.SetParams(aParams.ToArray1());
 }
 
 //==================================================================================================

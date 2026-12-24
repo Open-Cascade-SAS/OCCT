@@ -55,14 +55,6 @@ public:
 
   Standard_EXPORT void DeflectionOverEstimation(const double flec);
 
-  Standard_EXPORT void UMinSingularity(const bool Sing);
-
-  Standard_EXPORT void UMaxSingularity(const bool Sing);
-
-  Standard_EXPORT void VMinSingularity(const bool Sing);
-
-  Standard_EXPORT void VMaxSingularity(const bool Sing);
-
   //! get the size of the discretization.
   Standard_EXPORT void Size(int& nbdu, int& nbdv) const;
 
@@ -119,14 +111,6 @@ public:
 
   Standard_EXPORT double DeflectionOverEstimation() const;
 
-  Standard_EXPORT bool HasUMinSingularity() const;
-
-  Standard_EXPORT bool HasUMaxSingularity() const;
-
-  Standard_EXPORT bool HasVMinSingularity() const;
-
-  Standard_EXPORT bool HasVMaxSingularity() const;
-
   //! Give the plane equation of the triangle of address Triang.
   Standard_EXPORT void PlaneEquation(const int Triang,
                                      gp_XYZ&   NormalVector,
@@ -168,10 +152,6 @@ private:
   void*                                     C_MyPnts;
   void*                                     C_MyU;
   void*                                     C_MyV;
-  bool                                      UMinSingular;
-  bool                                      UMaxSingular;
-  bool                                      VMinSingular;
-  bool                                      VMaxSingular;
   double                                    TheBorderDeflection;
   void*                                     C_MyIsOnBounds;
 };

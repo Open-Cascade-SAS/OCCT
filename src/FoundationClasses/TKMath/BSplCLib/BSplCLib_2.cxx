@@ -44,8 +44,8 @@
 #include <Standard_Integer.hxx>
 #include <NCollection_HArray1.hxx>
 
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include "BSplCLib_CurveComputation.pxx"
 
@@ -201,7 +201,7 @@ int BSplCLib::BuildBSpMatrix(const NCollection_Array1<double>& Parameters,
                              const NCollection_Array1<int>&    ContactOrderArray,
                              const NCollection_Array1<double>& FlatKnots,
                              const int                         Degree,
-                             math_Matrix&                      Matrix,
+                             NCollection_Array2<double>&       Matrix,
                              int&                              UpperBandWidth,
                              int&                              LowerBandWidth)
 {
@@ -217,13 +217,13 @@ int BSplCLib::BuildBSpMatrix(const NCollection_Array1<double>& Parameters,
     return 1;
   }
 
-  double      aBasisBuf[aMaxOrder * aMaxOrder];
-  math_Matrix aBSplineBasis(aBasisBuf, 1, aMaxOrder, 1, aMaxOrder);
+  double                     aBasisBuf[aMaxOrder * aMaxOrder];
+  NCollection_Array2<double> aBSplineBasis(aBasisBuf[0], 1, aMaxOrder, 1, aMaxOrder);
 
   // Zero the entire matrix once instead of per-row zero-fill loops.
   Matrix.Init(0.0);
   const int aMatLRow  = Matrix.LowerRow();
-  const int aMatNCols = Matrix.ColNumber();
+  const int aMatNCols = Matrix.NbColumns();
   double*   aMatData  = &Matrix(aMatLRow, 1);
 
   for (int i = Parameters.Lower(); i <= Parameters.Upper(); i++)
@@ -255,16 +255,16 @@ int BSplCLib::BuildBSpMatrix(const NCollection_Array1<double>& Parameters,
 
 //=================================================================================================
 
-int BSplCLib::FactorBandedMatrix(math_Matrix& Matrix,
-                                 const int    UpperBandWidth,
-                                 const int    LowerBandWidth,
-                                 int&         PivotIndexProblem)
+int BSplCLib::FactorBandedMatrix(NCollection_Array2<double>& Matrix,
+                                 const int                   UpperBandWidth,
+                                 const int                   LowerBandWidth,
+                                 int&                        PivotIndexProblem)
 {
   const int aBandWidth = UpperBandWidth + LowerBandWidth + 1;
   PivotIndexProblem    = 0;
 
   const int aLRow  = Matrix.LowerRow();
-  const int aNCols = Matrix.ColNumber();
+  const int aNCols = Matrix.NbColumns();
   double*   aData  = &Matrix(aLRow, 1);
 
   for (int i = aLRow + 1; i <= Matrix.UpperRow(); i++)
@@ -304,7 +304,7 @@ int BSplCLib::EvalBsplineBasis(const int                         theDerivativeRe
                                const NCollection_Array1<double>& theFlatKnots,
                                const double                      theParameter,
                                int&                              theFirstIndex,
-                               math_Matrix&                      theBasis,
+                               NCollection_Array2<double>&       theBasis,
                                const bool                        thePeriodic)
 {
   return evalBsplineBasis<false>(theDerivativeRequest,
@@ -574,9 +574,8 @@ void BSplCLib::MovePointAndTangent(const double                      U,
         }
       }
       a_matrix.Invert();
-      // Use math_Vector for stack allocation (ArrayDimension is typically 2-4)
-      math_Vector the_a_vector(0, ArrayDimension - 1);
-      math_Vector the_b_vector(0, ArrayDimension - 1);
+      MathUtils_Vector the_a_vector(0, ArrayDimension - 1);
+      MathUtils_Vector the_b_vector(0, ArrayDimension - 1);
 
       for (ii = 0; ii < ArrayDimension; ii++)
       {

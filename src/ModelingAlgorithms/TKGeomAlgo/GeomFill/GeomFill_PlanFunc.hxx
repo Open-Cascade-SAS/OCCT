@@ -21,13 +21,14 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
+#include <Adaptor3d_Curve.hxx>
+
 #include <gp_XYZ.hxx>
 #include <gp_Pnt.hxx>
-#include <math_FunctionWithDerivative.hxx>
 
 class gp_Vec;
 
-class GeomFill_PlanFunc : public math_FunctionWithDerivative
+class GeomFill_PlanFunc
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -39,32 +40,23 @@ public:
   //! computes the value <F>of the function for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Value(const double X, double& F) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
   //! computes the derivative <D> of the function
   //! for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Derivative(const double X, double& D) override;
+  Standard_EXPORT bool Derivative(const double X, double& D);
 
   //! computes the value <F> and the derivative <D> of the
   //! function for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Values(const double X, double& F, double& D) override;
+  Standard_EXPORT bool Values(const double X, double& F, double& D);
 
   Standard_EXPORT void D2(const double X, double& F, double& D1, double& D2);
 
   Standard_EXPORT void DEDT(const double X, const gp_Vec& DP, const gp_Vec& DV, double& DF);
-
-  Standard_EXPORT void D2E(const double  X,
-                           const gp_Vec& DP,
-                           const gp_Vec& D2P,
-                           const gp_Vec& DV,
-                           const gp_Vec& D2V,
-                           double&       DFDT,
-                           double&       D2FDT2,
-                           double&       D2FDTDX);
 
 private:
   gp_XYZ                       myPnt;

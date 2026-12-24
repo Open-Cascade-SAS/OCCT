@@ -121,10 +121,6 @@ static bool Perform(NCollection_Array1<double>& theParameters,
     if (aUi > aUU2)
     {
       // MSV 21.04.2004: OCC5739 (GCPnts_UniformAbscissa gives incorrect distribution of points)
-      // if (aUU2 - theParameters.Value (anIndex) > 0.01 * aDelta) { Index += 1; }
-      // theParameters.SetValue (anIndex, aUU2);
-      // isNotDone = false;
-      // break;
       aUi = aUU2;
     }
     GCPnts_AbscissaPoint anAbscissaFinder(theC,

@@ -1386,13 +1386,6 @@ void BRepFill_OffsetWire::UpdateDetromp(
         }
       }
     }
-    // else if(myJoinType != GeomAbs_Arc)
-    //{
-    //   if (!V1.IsNull()) {
-    //     Detromp(Shape1).Append(V1);
-    //     Detromp(Shape2).Append(V1);
-    //   }
-    // }
   } // end of else (myJoinType==GeomAbs_Arc)
 }
 
@@ -2445,14 +2438,6 @@ void TrimEdge(
           TheVer.Remove(k + 1);
           ThePar.Remove(k + 1);
         }
-        /*
-        if ( DoubleOrNotInside (Detromp,
-        TopoDS::Vertex(TheVer.Value(k)))) {
-        TheVer.Remove(k);
-        ThePar.Remove(k);
-        k--;
-        }
-        */
         k--;
       }
     }

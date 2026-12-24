@@ -40,11 +40,14 @@
 #include <Geom_BezierCurve.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_FunctionRoot.hxx>
-#include <math_GaussSingleIntegration.hxx>
+#include <CPnts_Integration.pxx>
+#include <MathRoot_Newton.hxx>
 #include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <StdFail_NotDone.hxx>
+
+#include <limits>
+#include <GeomLib_SolverSettings.hxx>
 
 // auxiliary functions to compute the length of the derivative
 static double f3d(const double X, void* const C)
@@ -107,6 +110,28 @@ static int order(const Adaptor2d_Curve2d& C)
   }
 }
 
+namespace
+{
+
+//! Damped Newton search of parameter between two bounds.
+MathUtils::ScalarResult findParameter(CPnts_MyRootFunction& theFunction,
+                                      const double          theGuess,
+                                      const double          theTolerance,
+                                      const double          theLower,
+                                      const double          theUpper)
+{
+  const double aLower  = std::min(theLower, theUpper);
+  const double anUpper = std::max(theLower, theUpper);
+
+  MathRoot::NewtonInBoundsConfig aConfig;
+  aConfig.XTolerance = std::abs(theTolerance);
+  aConfig.MaxStep    = GeomLib_SolverSettings::StepLimit(aLower, anUpper);
+
+  return MathRoot::NewtonInBounds(theFunction, theGuess, aLower, anUpper, aConfig);
+}
+
+} // namespace
+
 //=================================================================================================
 
 double CPnts_AbscissaPoint::Length(const Adaptor3d_Curve& C)
@@ -144,12 +169,12 @@ double CPnts_AbscissaPoint::Length(const Adaptor3d_Curve& C, const double U1, co
   CPnts_RealFunction rf = f3d;
   FG.Init(rf, (void*)&C);
   //  FG.Init(f3d,(void*)&C);
-  math_GaussSingleIntegration TheLength(FG, U1, U2, order(C));
-  if (!TheLength.IsDone())
+  double aLength = 0.0;
+  if (!CPnts_Integrate(FG, U1, U2, order(C), std::nullopt, aLength))
   {
     throw Standard_ConstructionError();
   }
-  return std::abs(TheLength.Value());
+  return std::abs(aLength);
 }
 
 //=================================================================================================
@@ -161,12 +186,12 @@ double CPnts_AbscissaPoint::Length(const Adaptor2d_Curve2d& C, const double U1, 
   CPnts_RealFunction rf = f2d;
   FG.Init(rf, (void*)&C);
   //  FG.Init(f2d,(void*)&C);
-  math_GaussSingleIntegration TheLength(FG, U1, U2, order(C));
-  if (!TheLength.IsDone())
+  double aLength = 0.0;
+  if (!CPnts_Integrate(FG, U1, U2, order(C), std::nullopt, aLength))
   {
     throw Standard_ConstructionError();
   }
-  return std::abs(TheLength.Value());
+  return std::abs(aLength);
 }
 
 //=======================================================================
@@ -184,12 +209,12 @@ double CPnts_AbscissaPoint::Length(const Adaptor3d_Curve& C,
   CPnts_RealFunction rf = f3d;
   FG.Init(rf, (void*)&C);
   //  FG.Init(f3d,(void*)&C);
-  math_GaussSingleIntegration TheLength(FG, U1, U2, order(C), Tol);
-  if (!TheLength.IsDone())
+  double aLength = 0.0;
+  if (!CPnts_Integrate(FG, U1, U2, order(C), Tol, aLength))
   {
     throw Standard_ConstructionError();
   }
-  return std::abs(TheLength.Value());
+  return std::abs(aLength);
 }
 
 //=======================================================================
@@ -207,12 +232,12 @@ double CPnts_AbscissaPoint::Length(const Adaptor2d_Curve2d& C,
   CPnts_RealFunction rf = f2d;
   FG.Init(rf, (void*)&C);
   //  FG.Init(f2d,(void*)&C);
-  math_GaussSingleIntegration TheLength(FG, U1, U2, order(C), Tol);
-  if (!TheLength.IsDone())
+  double aLength = 0.0;
+  if (!CPnts_Integrate(FG, U1, U2, order(C), Tol, aLength))
   {
     throw Standard_ConstructionError();
   }
-  return std::abs(TheLength.Value());
+  return std::abs(aLength);
 }
 
 //=================================================================================================
@@ -419,23 +444,11 @@ void CPnts_AbscissaPoint::Perform(const double Abscissa,
     myDone = false;
     myF.Init(U0, Abscissa);
 
-    math_FunctionRoot Solution(myF, Ui, Resolution, myUMin, myUMax);
-
-    // Temporarily suspend the validity test of the solution
-    // it is necessary to make a tolreached as soon as one will make a cdl
-    // lbo 21/03/97
-    //    if (Solution.IsDone()) {
-    //      double D;
-    //      myF.Derivative(Solution.Root(),D);
-    //      if (std::abs(Solution.Value()) < Resolution * D) {
-    //	myDone = true;
-    //	myParam = Solution.Root();
-    //      }
-    //    }
-    if (Solution.IsDone())
+    const MathUtils::ScalarResult aResult = findParameter(myF, Ui, Resolution, myUMin, myUMax);
+    if (aResult.IsDone())
     {
       myDone  = true;
-      myParam = Solution.Root();
+      myParam = *aResult.Root;
     }
   }
 }
@@ -461,23 +474,11 @@ void CPnts_AbscissaPoint::AdvPerform(const double Abscissa,
     //    myF.Init(U0, Abscissa);
     myF.Init(U0, Abscissa, Resolution / 10); // rbv's modification
 
-    math_FunctionRoot Solution(myF, Ui, Resolution, myUMin, myUMax);
-
-    // Temporarily suspend the validity test of the solution
-    // it is necessary to make a tolreached as soon as one will make a cdl
-    // lbo 21/03/97
-    //    if (Solution.IsDone()) {
-    //      double D;
-    //      myF.Derivative(Solution.Root(),D);
-    //      if (std::abs(Solution.Value()) < Resolution * D) {
-    //	myDone = true;
-    //	myParam = Solution.Root();
-    //      }
-    //    }
-    if (Solution.IsDone())
+    const MathUtils::ScalarResult aResult = findParameter(myF, Ui, Resolution, myUMin, myUMax);
+    if (aResult.IsDone())
     {
       myDone  = true;
-      myParam = Solution.Root();
+      myParam = *aResult.Root;
     }
   }
 }

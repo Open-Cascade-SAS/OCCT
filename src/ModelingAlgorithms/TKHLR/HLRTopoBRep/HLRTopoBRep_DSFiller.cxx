@@ -29,8 +29,6 @@
 #include <BRep_Builder.hxx>
 #include <BRep_TEdge.hxx>
 #include <BRep_Tool.hxx>
-#include <BRepApprox_Approx.hxx>
-#include <BRepApprox_ApproxLine.hxx>
 #include <BRepExtrema_ExtPC.hxx>
 #include <BRepTopAdaptor_HVertex.hxx>
 #include <BRepTopAdaptor_TopolTool.hxx>
@@ -48,7 +46,6 @@
 #include <HLRTopoBRep_Data.hxx>
 #include <HLRTopoBRep_DSFiller.hxx>
 #include <HLRTopoBRep_FaceIsoLiner.hxx>
-#include <math_Vector.hxx>
 #include <Precision.hxx>
 #include <Standard_ProgramError.hxx>
 #include <gp_Pnt.hxx>
@@ -62,6 +59,10 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Vertex.hxx>
+#include <GeomInt_WLApprox.hxx>
+#include <IntPatch_WLine.hxx>
+#include <IntSurf_LineOn2S.hxx>
+#include <IntSurf_PntOn2S.hxx>
 
 //=======================================================================
 // function : Insert
@@ -139,19 +140,6 @@ void HLRTopoBRep_DSFiller::InsertFace(const int /*FI*/,
   NCollection_List<TopoDS_Shape>& OutL = DS.AddOutL(F);
 
   TopoDS_Vertex VF, VL;
-  /*
-  NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> VM;
-  TopExp_Explorer ex(F,TopAbs_EDGE);
-  while (ex.More()) {
-    const TopoDS_Edge& E = TopoDS::Edge(ex.Current());
-    if (BRep_Tool::IsClosed(E,F)) {
-      TopExp::Vertices(E,VF,VL);
-      VM.Add(VF);
-      VM.Add(VL);
-    }
-    ex.Next();
-  }
-  */
 
   const int NbLines = FO.NbLines();
   int       CurLine;
@@ -255,78 +243,6 @@ void HLRTopoBRep_DSFiller::InsertFace(const int /*FI*/,
                   // std::cout<<"\n !! Pb ds HLRTopoBRep_DSFiller.cxx (Contour App Nbp
                   // <3)"<<std::endl;
                 }
-                /*
-                        else if(ipL-ipF < 6) {
-                          // compute the tangents
-                          Contap_SurfFunction& SFunc =
-                            FO.SurfaceFunction();
-
-                          bool isTg1,isTg2;
-                          gp_Vec tg1,tg2;
-                          gp_Vec2d uv1,uv2;
-                          math_Vector UV(1,2),F(1,1);
-
-                          Line.Point(ipF).ParametersOnS2(UV(1),UV(2));
-                          SFunc.Value(UV,F);
-                          isTg1 = SFunc.IsTangent();
-                          if (!isTg1) {
-                            tg1 = SFunc.Direction3d();
-                            if (withPCurve) uv1 = SFunc.Direction2d();
-                          }
-
-                          Line.Point(ipL).ParametersOnS2(UV(1),UV(2));
-                          SFunc.Value(UV,F);
-                          isTg2 = SFunc.IsTangent();
-                          if (!isTg2) {
-                            tg2 = SFunc.Direction3d();
-                            if (withPCurve) uv2 = SFunc.Direction2d();
-                          }
-                          // interpolate
-                          int nbp = ipL - ipF + 1;
-                          AppDef_MultiLine MLine(nbp);
-                          int nb2d = 0;
-                          if (withPCurve)  nb2d = 1;
-
-                          for (int i = 1; i <= nbp; i++) {
-                            AppDef_MultiPointConstraint MP(1, nb2d);
-                            MP.SetPoint(1,Line.Point(i + ipF - 1).Value());
-                            if (withPCurve) {
-                              Line.Point(i + ipF - 1).ParametersOnS2(UV(1),UV(2));
-                              MP.SetPoint2d(2,gp_Pnt2d(UV(1),UV(2)));
-                            }
-
-                            if (i == 1   && !isTg1) {
-                              MP.SetTang  (1,tg1);
-                              if (withPCurve) MP.SetTang2d(2,uv1);
-                            }
-                            if (i == nbp && !isTg2) {
-                              MP.SetTang  (1,tg2);
-                              if (withPCurve) MP.SetTang2d(2,uv2);
-                            }
-                            MLine.SetValue(i,MP);
-                          }
-                          AppDef_BSplineCompute interp;
-                          interp.Interpol(MLine);
-                          AppParCurves_MultiBSpCurve TheCurve = interp.Value();
-                          int Degree = TheCurve.Degree();
-                          NCollection_Array1<gp_Pnt>   Poles(1,TheCurve.NbPoles());
-                          TheCurve.Curve(1,Poles);
-                          C   = new Geom_BSplineCurve(Poles,
-                                          TheCurve.Knots(),
-                                          TheCurve.Multiplicities(),
-                                          Degree);
-                          if (withPCurve) {
-                            NCollection_Array1<gp_Pnt2d> Pol2d(1,TheCurve.NbPoles());
-                            TheCurve.Curve(2,Pol2d);
-                            C2d = new Geom2d_BSplineCurve(Pol2d,
-                                          TheCurve.Knots(),
-                                          TheCurve.Multiplicities(),
-                                          Degree);
-                          }
-                          first = 0;
-                          last = 1;
-                        }
-                */
                 else if (ipL - ipF < 5)
                 {
                   const int                  nbp = ipL - ipF + 1;
@@ -435,14 +351,21 @@ void HLRTopoBRep_DSFiller::InsertFace(const int /*FI*/,
                   first = 1;
                   last  = nbp;
 
-                  occ::handle<BRepApprox_ApproxLine> AppLine;
-                  occ::handle<Geom2d_BSplineCurve>   CNull;
-                  AppLine = new BRepApprox_ApproxLine(AppC, AppC2d, CNull);
+                  occ::handle<IntSurf_LineOn2S> aPointsOn2S = new IntSurf_LineOn2S();
+                  for (int i = 1; i <= nbp; i++)
+                  {
+                    const gp_Pnt2d  aUV = AppC2d.IsNull() ? gp_Pnt2d() : AppC2d->Pole(i);
+                    IntSurf_PntOn2S aPointOn2S;
+                    aPointOn2S.SetValue(AppC->Pole(i), aUV.X(), aUV.Y(), 0.0, 0.0);
+                    aPointsOn2S->Add(aPointOn2S);
+                  }
+                  const occ::handle<IntPatch_WLine> AppLine =
+                    new IntPatch_WLine(aPointsOn2S, false);
 
-                  int               dmin = 4, dmax = 8, niter = 0;
-                  bool              tg = false;
-                  BRepApprox_Approx Approx;
-                  double            TOL3d, TOL2d, TOL = 0.0001;
+                  int              dmin = 4, dmax = 8, niter = 0;
+                  bool             tg = false;
+                  GeomInt_WLApprox Approx;
+                  double           TOL3d, TOL2d, TOL = 0.0001;
 
                   Maxx -= Minx;
                   Maxy -= Miny;

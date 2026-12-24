@@ -31,6 +31,18 @@
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <gp_Ax1.hxx>
+#include <Geom_ToroidalSurface.hxx>
+#include <Geom_Surface.hxx>
+#include <ElSLib.hxx>
+#include <gp_Ax3.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_Array1.hxx>
+#include <Geom_CylindricalSurface.hxx>
+#include <Geom_Plane.hxx>
+#include <Geom_BezierSurface.hxx>
+#include <Geom2d_Curve.hxx>
+#include <GeomAdaptor_Surface.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_LinearVector.hxx>
@@ -190,6 +202,90 @@ NCollection_LinearVector<TopoDS_Edge> makeSplitEllipseEdges(const double theScal
   return anEdges;
 }
 
+//! Checks that ChFi3d_ComputeCurves returns whole arc of a cut closed loop, for 36 directions.
+//! @param[in] thePlaneOrigin point of plane inside loop
+//! @param[in] theXDir        first normal of chord in plane
+//! @param[in] theReach       size which exceeds loop
+//! @param[in] theSurfaceUV   function which returns parameters of a loop point on theSurface
+template <class InLoopType, class SurfaceUVType>
+void checkArcsOfLoop(const occ::handle<Geom_Surface>& theSurface,
+                     const gp_Pnt&                    thePlaneOrigin,
+                     const gp_Dir&                    theNormal,
+                     const gp_Dir&                    theXDir,
+                     const double                     theReach,
+                     const InLoopType&                theIsInLoop,
+                     const SurfaceUVType&             theSurfaceUV)
+{
+  constexpr double aTol3d = 1.0e-4;
+  for (int aStep = 0; aStep < 36; ++aStep)
+  {
+    SCOPED_TRACE(aStep);
+    const gp_Dir aXDir = theXDir.Rotated(gp_Ax1(thePlaneOrigin, theNormal), aStep * M_PI / 18.0);
+    const occ::handle<Geom_Plane> aPlane = new Geom_Plane(gp_Ax3(thePlaneOrigin, theNormal, aXDir));
+
+    // Returns last parameter inside loop on a ray of plane.
+    const auto aBorder = [&](const double theU, const double theStep, const bool theAlongU) {
+      double aLower = 0.0;
+      double aUpper = theStep;
+      for (int anIter = 0; anIter < 60; ++anIter)
+      {
+        const double aMiddle = 0.5 * (aLower + aUpper);
+        const gp_Pnt aPoint =
+          theAlongU ? aPlane->EvalD0(aMiddle, 0.0) : aPlane->EvalD0(theU, aMiddle);
+        (theIsInLoop(aPoint) ? aLower : aUpper) = aMiddle;
+      }
+      return aLower;
+    };
+    const double aCutU = 0.8 * aBorder(0.0, theReach, true);
+    const double aVDeb = aBorder(aCutU, -theReach, false);
+    const double aVFin = aBorder(aCutU, theReach, false);
+
+    const occ::handle<GeomAdaptor_Surface> aSurface1 =
+      new GeomAdaptor_Surface(aPlane, aCutU, 2.0 * theReach, -2.0 * theReach, 2.0 * theReach);
+    const occ::handle<GeomAdaptor_Surface> aSurface2 = new GeomAdaptor_Surface(theSurface);
+
+    NCollection_Array1<double> aPardeb(1, 4);
+    NCollection_Array1<double> aParfin(1, 4);
+    const auto setEnd = [&](const double theV, NCollection_Array1<double>& thePars) {
+      const gp_Pnt2d anUV = theSurfaceUV(aPlane->EvalD0(aCutU, theV));
+      thePars(1)          = aCutU;
+      thePars(2)          = theV;
+      thePars(3)          = anUV.X();
+      thePars(4)          = anUV.Y();
+    };
+    setEnd(aVDeb, aPardeb);
+    setEnd(aVFin, aParfin);
+
+    occ::handle<Geom_Curve>   aCurve;
+    occ::handle<Geom2d_Curve> aPCurve1;
+    occ::handle<Geom2d_Curve> aPCurve2;
+    double                    aTolReached = 0.0;
+    ASSERT_TRUE(ChFi3d_ComputeCurves(aSurface1,
+                                     aSurface2,
+                                     aPardeb,
+                                     aParfin,
+                                     aCurve,
+                                     aPCurve1,
+                                     aPCurve2,
+                                     aTol3d,
+                                     1.0e-5,
+                                     aTolReached));
+
+    const double aFirst = aCurve->FirstParameter();
+    const double aLast  = aCurve->LastParameter();
+    EXPECT_LT(aCurve->EvalD0(aFirst).Distance(aPlane->EvalD0(aCutU, aVDeb)), aTol3d);
+    EXPECT_LT(aCurve->EvalD0(aLast).Distance(aPlane->EvalD0(aCutU, aVFin)), aTol3d);
+    for (int aSample = 0; aSample <= 20; ++aSample)
+    {
+      const double   aParam = aFirst + (aLast - aFirst) * aSample / 20.0;
+      const gp_Pnt   aPoint = aCurve->EvalD0(aParam);
+      const gp_Pnt2d anUV1  = aPCurve1->EvalD0(aParam);
+      const gp_Pnt2d anUV2  = aPCurve2->EvalD0(aParam);
+      EXPECT_LT(aPoint.Distance(aPlane->EvalD0(anUV1.X(), anUV1.Y())), aTol3d);
+      EXPECT_LT(aPoint.Distance(theSurface->EvalD0(anUV2.X(), anUV2.Y())), aTol3d);
+    }
+  }
+}
 } // namespace
 
 TEST(ChFi3d_PerformElSpineTest, ExactMultiEdgeCircle_NoApproximation_KeepsClosureMultiplicity)
@@ -346,4 +442,122 @@ TEST(BRepFilletAPI_MakeFilletTest, PeriodicSpine_TangentCurvatureJump_DoesNotCre
     EXPECT_EQ(aResultEdges.Extent(), 40) << "Seed edge: " << aSeedIndex + 1;
     EXPECT_EQ(countC0BSplineFaces(aResult), 0) << "Seed edge: " << aSeedIndex + 1;
   }
+}
+
+//=================================================================================================
+
+// For some cut directions start point of walking is inside arc, so arc comes in two pieces.
+TEST(ChFi3d_Builder_0Test, ComputeCurves_ArcThroughWalkingStart_ReturnsWholeArc)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 3);
+  for (int i = 1; i <= 3; ++i)
+  {
+    for (int j = 1; j <= 3; ++j)
+    {
+      aPoles(i, j) = gp_Pnt(i - 2, j - 2, i == 2 && j == 2 ? 0.1 : 0.0);
+    }
+  }
+  const occ::handle<Geom_BezierSurface> aBump = new Geom_BezierSurface(aPoles);
+
+  // Height of bump is 0.025 * (1 - x^2) * (1 - y^2).
+  constexpr double aLevel = 0.98;
+  checkArcsOfLoop(
+    aBump,
+    gp_Pnt(0.0, 0.0, 0.025 * aLevel),
+    gp::DZ(),
+    gp::DX(),
+    1.0,
+    [](const gp_Pnt& thePoint) {
+      return (1.0 - thePoint.X() * thePoint.X()) * (1.0 - thePoint.Y() * thePoint.Y()) > aLevel;
+    },
+    [](const gp_Pnt& thePoint) {
+      return gp_Pnt2d(0.5 * (thePoint.X() + 1.0), 0.5 * (thePoint.Y() + 1.0));
+    });
+}
+
+//=================================================================================================
+
+// Loop crosses both seams of torus, so its pieces end at a seam.
+TEST(ChFi3d_Builder_0Test, ComputeCurves_ArcThroughSeam_ReturnsWholeArc)
+{
+  const occ::handle<Geom_ToroidalSurface> aTorus = new Geom_ToroidalSurface(gp_Ax3(), 3.0, 1.0);
+  checkArcsOfLoop(
+    aTorus,
+    gp_Pnt(3.9, 0.0, 0.0),
+    gp::DX(),
+    gp::DY(),
+    4.0,
+    [](const gp_Pnt& thePoint) {
+      const double aDist = std::hypot(thePoint.X(), thePoint.Y()) - 3.0;
+      return aDist * aDist + thePoint.Z() * thePoint.Z() < 1.0;
+    },
+    [&](const gp_Pnt& thePoint) {
+      double aU = 0.0;
+      double aV = 0.0;
+      ElSLib::Parameters(aTorus->Torus(), thePoint, aU, aV);
+      return gp_Pnt2d(aU, aV);
+    });
+}
+
+//=================================================================================================
+
+// A short cylinder-torus arc comes in two pieces, whose joined approximation is not exact enough.
+TEST(ChFi3d_Builder_0Test, ComputeCurves_ArcInTwoPieces_ReachesRequestedTolerance)
+{
+  gp_Ax3 aCylinderPosition(gp_Pnt(1.7499999999999978, 0.3830801664157466, 2.6021277599548038),
+                           gp_Dir(-1.0, 0.0, 0.0),
+                           gp_Dir(0.0, 0.14564817956306625, 0.98933644822677225));
+  aCylinderPosition.YReverse();
+  gp_Ax3 aTorusPosition(gp_Pnt(2.8059689316723402, 0.0, 0.0),
+                        gp_Dir(-1.0, 0.0, 0.0),
+                        gp_Dir(0.0, 0.0, 1.0));
+  aTorusPosition.YReverse();
+
+  const occ::handle<GeomAdaptor_Surface> aCylinder =
+    new GeomAdaptor_Surface(new Geom_CylindricalSurface(aCylinderPosition, 0.019825330636287587),
+                            0.0,
+                            0.8442998629038706,
+                            -0.87931639342479473,
+                            2.6264387978082619);
+  const occ::handle<GeomAdaptor_Surface> aTorus = new GeomAdaptor_Surface(
+    new Geom_ToroidalSurface(aTorusPosition, 3.1054441493687501, 1.1499998569488501),
+    5.5092593004542678,
+    6.7703814091702377,
+    1.3503034562880298,
+    2.6119586362070546);
+
+  NCollection_Array1<double> aStart(1, 4);
+  aStart(1) = 0.0;
+  aStart(2) = -5.6621374255882984e-15;
+  aStart(3) = 6.1370172002622194;
+  aStart(4) = 1.9779947221956;
+  NCollection_Array1<double> anEnd(1, 4);
+  anEnd(1) = 0.8442998629038706;
+  anEnd(2) = -0.0028775956165305832;
+  anEnd(3) = 6.1426235093622852;
+  anEnd(4) = 1.9842673702994844;
+
+  constexpr double          aTol3d = 1.0e-4;
+  constexpr double          aTol2d = 1.0e-5;
+  occ::handle<Geom_Curve>   aCurve;
+  occ::handle<Geom2d_Curve> aPCurve1;
+  occ::handle<Geom2d_Curve> aPCurve2;
+  double                    aTolReached = 0.0;
+  ASSERT_TRUE(ChFi3d_ComputeCurves(aCylinder,
+                                   aTorus,
+                                   aStart,
+                                   anEnd,
+                                   aCurve,
+                                   aPCurve1,
+                                   aPCurve2,
+                                   aTol3d,
+                                   aTol2d,
+                                   aTolReached,
+                                   true));
+
+  EXPECT_LE(aTolReached, aTol3d);
+  const gp_Pnt aStartPoint = aCylinder->EvalD0(aStart(1), aStart(2));
+  const gp_Pnt anEndPoint  = aCylinder->EvalD0(anEnd(1), anEnd(2));
+  EXPECT_NEAR(aCurve->EvalD0(aCurve->FirstParameter()).Distance(aStartPoint), 0.0, aTol3d);
+  EXPECT_NEAR(aCurve->EvalD0(aCurve->LastParameter()).Distance(anEndPoint), 0.0, aTol3d);
 }

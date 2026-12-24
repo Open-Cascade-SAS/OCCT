@@ -40,6 +40,8 @@
 #include <GeomFill_TrihedronWithGuide.hxx>
 #include <GeomFill_UniformSection.hxx>
 #include <GeomLib.hxx>
+#include <GeomLib_SystemSolver.hxx>
+#include <GeomLib_Tool.hxx>
 #include <gp.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Dir.hxx>
@@ -49,12 +51,9 @@
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 #include <gp_XYZ.hxx>
-#include <IntCurveSurface_IntersectionPoint.hxx>
 #include <NCollection_LinearVector.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_Gauss.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Standard_NotImplemented.hxx>
@@ -206,12 +205,11 @@ void GeomFill_LocationGuide::SetRotation(const double PrecAngle, double& LastAng
   int                                      ii, Deg;
   bool                                     isconst, israt = false;
   double                                   t, v, w, OldAngle = 0, Angle, DeltaG, Diff;
-  double                                   CurAngle = PrecAngle, a1 /*, a2*/;
+  double                                   CurAngle = PrecAngle;
   gp_Pnt2d                                 p1, p2;
   occ::handle<Geom_SurfaceOfRevolution>    Revol; // surface de revolution
   occ::handle<GeomAdaptor_Surface>         Pl;    // = Revol
   occ::handle<Geom_TrimmedCurve>           S;
-  IntCurveSurface_IntersectionPoint        PInt; // intersection guide/Revol
   occ::handle<NCollection_HArray1<int>>    Mult;
   occ::handle<NCollection_HArray1<double>> Knots, Weights;
   occ::handle<NCollection_HArray1<gp_Pnt>> Poles;
@@ -326,87 +324,105 @@ void GeomFill_LocationGuide::SetRotation(const double PrecAngle, double& LastAng
     }
     S->Transform(Transfo);
 
-    // Surface de revolution
-    Revol = new (Geom_SurfaceOfRevolution)(S, Ax);
-
-    GeomAdaptor_Surface GArevol(Revol);
-    Extrema_ExtCS       DistMini(*myGuide, GArevol, Precision::Confusion(), Precision::Confusion());
-    Extrema_POnCurv     Pc;
-    Extrema_POnSurf     Ps;
-    double              theU = 0., theV = 0.;
-
-    if (!DistMini.IsDone() || DistMini.NbExt() == 0)
+    double theU = 0., theV = 0.;
+    bool   isRoot = false, isFollowed = false;
+    if (ii > 1)
     {
-#ifdef OCCT_DEBUG
-      std::cout << "LocationGuide : Pas d'intersection" << std::endl;
-      TraceRevol(t, U, myLaw, mySec, myCurve, Trans);
-#endif
-      bool SOS = false;
-      if (ii > 1)
+      // Guide can meet surface in several equal points: start from point of previous station.
+      X(1) = myPoles2d->Value(1, ii - 1).Y();
+      X(2) = ElCLib::InPeriod(myPoles2d->Value(2, ii - 1).X(), 0., 2. * M_PI);
+      X(3) = myPoles2d->Value(2, ii - 1).Y();
+      if (myGuide->IsPeriodic())
       {
-        // Intersection de secour entre surf revol et guide
-        // equation
-        X(1) = myPoles2d->Value(1, ii - 1).Y();
-        X(2) = myPoles2d->Value(2, ii - 1).X();
-        X(3) = myPoles2d->Value(2, ii - 1).Y();
-        GeomFill_FunctionGuide E(mySec, myGuide, U);
-        E.SetParam(U, P, T.XYZ(), N.XYZ());
-        // resolution   =>  angle
-        math_FunctionSetRoot Result(E, TolRes);
-        Result.Perform(E, X, Inf, Sup);
+        X(1) = ElCLib::InPeriod(X(1), myGuide->FirstParameter(), myGuide->LastParameter());
+      }
+      if (uperiodic)
+      {
+        X(3) = ElCLib::InPeriod(X(3), Uf, Ul);
+      }
+      GeomFill_FunctionGuide E(mySec, myGuide, U);
+      E.SetParam(U, P, D.XYZ(), N.XYZ());
+      const MathSys::SystemResult aResult = GeomLib_SystemSolver::SolveStep(E, X, TolRes, Inf, Sup);
+      isRoot = aResult.IsDone() && *aResult.ResidualNorm <= Precision::Confusion();
+      if (isRoot)
+      {
+        w    = aResult.Solution->At(0);
+        theU = aResult.Solution->At(1);
+        theV = aResult.Solution->At(2);
+        // Solver bounds are wider than guide and section, so solution can be outside of them.
+        isFollowed = (myGuide->IsPeriodic()
+                      || (w >= myGuide->FirstParameter() && w <= myGuide->LastParameter()))
+                     && (uperiodic || (theV >= Uf && theV <= Ul));
+      }
+    }
+    if (!isFollowed)
+    {
+      Revol = new (Geom_SurfaceOfRevolution)(S, Ax);
 
-        if (Result.IsDone() && (Result.FunctionSetErrors().Norm() < TolRes(1) * TolRes(1)))
+      GeomAdaptor_Surface GArevol(Revol);
+      Extrema_ExtCS   DistMini(*myGuide, GArevol, Precision::Confusion(), Precision::Confusion());
+      Extrema_POnCurv Pc;
+      Extrema_POnSurf Ps;
+
+      if (DistMini.IsDone() && DistMini.NbExt() > 0)
+      {
+        double MinDist = RealLast();
+        int    jref    = 0;
+        for (int j = 1; j <= DistMini.NbExt(); j++)
         {
-#ifdef OCCT_DEBUG
-          std::cout << "Ratrappage Reussi !" << std::endl;
-#endif
-          SOS = true;
-          math_Vector RR(1, 3);
-          Result.Root(RR);
-          PInt.SetValues(P, RR(2), RR(3), RR(1), IntCurveSurface_Out);
-          theU = PInt.U();
-          theV = PInt.V();
+          double aDist = DistMini.SquareDistance(j);
+          if (aDist < MinDist)
+          {
+            MinDist = aDist;
+            jref    = j;
+          }
+        }
+        DistMini.Points(jref, Pc, Ps);
+        Ps.Parameter(theU, theV);
+        w = Pc.Parameter();
+        if (ii > 1)
+        {
+          // Several points of section can be equally near: keep point of previous station.
+          const double aPreviousV = myPoles2d->Value(2, ii - 1).Y();
+          const gp_Vec anAxis(Ax.Direction());
+          const gp_Vec aFrom(Ax.Location(), S->EvalD0(aPreviousV));
+          const gp_Vec aTo(Ax.Location(), Ps.Value());
+          const gp_Vec aRadialFrom = aFrom - anAxis * aFrom.Dot(anAxis);
+          const gp_Vec aRadialTo   = aTo - anAxis * aTo.Dot(anAxis);
+          if (std::abs((aTo - aFrom).Dot(anAxis)) <= Precision::Confusion()
+              && std::abs(aRadialTo.Magnitude() - aRadialFrom.Magnitude()) <= Precision::Confusion()
+              && aRadialFrom.Magnitude() > Precision::Confusion())
+          {
+            theU = ElCLib::InPeriod(aRadialFrom.AngleWithRef(aRadialTo, anAxis), 0., 2. * M_PI);
+            theV = aPreviousV;
+          }
         }
         else
         {
-#ifdef OCCT_DEBUG
-          std::cout << "Echec du Ratrappage !" << std::endl;
-#endif
+          // First station: keep angle PrecAngle of previous spine edge if it gives an equal point.
+          double aParameter = 0.;
+          if (GeomLib_Tool::Parameter(S,
+                                      Ps.Value().Rotated(Ax, -PrecAngle),
+                                      Precision::Confusion(),
+                                      aParameter))
+          {
+            theU = ElCLib::InPeriod(PrecAngle, 0., 2. * M_PI);
+            theV = aParameter;
+          }
         }
       }
-      if (!SOS)
+      else if (!isRoot)
       {
+#ifdef OCCT_DEBUG
+        std::cout << "LocationGuide : Pas d'intersection" << std::endl;
+        TraceRevol(t, U, myLaw, mySec, myCurve, Trans);
+#endif
         myStatus = GeomFill_ImpossibleContact;
         return;
       }
     }
-    else
-    { // on prend le point d'intersection
-      // d'angle le plus proche de P
-
-      double MinDist = RealLast();
-      int    jref    = 0;
-      for (int j = 1; j <= DistMini.NbExt(); j++)
-      {
-        double aDist = DistMini.SquareDistance(j);
-        if (aDist < MinDist)
-        {
-          MinDist = aDist;
-          jref    = j;
-        }
-      }
-      MinDist = std::sqrt(MinDist);
-      DistMini.Points(jref, Pc, Ps);
-
-      Ps.Parameter(theU, theV);
-      a1 = theU;
-
-      InGoodPeriod(CurAngle, 2 * M_PI, a1);
-    } // else
 
     // Controle de w
-    w = Pc.Parameter();
-
     if (ii > 1)
     {
       Diff = w - myPoles2d->Value(1, ii - 1).Y();
@@ -618,7 +634,6 @@ bool GeomFill_LocationGuide::D0(const double Param, gp_Mat& M, gp_Vec& V)
     // initialisations germe
     InitX(Param);
 
-    int    Iter = 100;
     gp_XYZ t, b, n;
     t = M.Column(3);
     b = M.Column(2);
@@ -629,13 +644,12 @@ bool GeomFill_LocationGuide::D0(const double Param, gp_Mat& M, gp_Vec& V)
     GeomFill_FunctionGuide E(mySec, myGuide, U);
     E.SetParam(Param, P, t, n);
     // resolution   =>  angle
-    math_FunctionSetRoot Result(E, TolRes, Iter);
-    Result.Perform(E, X, Inf, Sup);
+    const MathSys::SystemResult aResult = GeomLib_SystemSolver::SolveStep(E, X, TolRes, Inf, Sup);
 
-    if (Result.IsDone())
+    if (aResult.IsDone())
     {
       // solution
-      Result.Root(R);
+      R = *aResult.Solution;
 
       // rotation
       gp_Mat Rot;
@@ -692,7 +706,6 @@ bool GeomFill_LocationGuide::D0(const double Param,
   {
     // initialisation du germe
     InitX(Param);
-    int    Iter = 100;
     gp_XYZ b, n, t;
     t = M.Column(3);
     b = M.Column(2);
@@ -705,13 +718,12 @@ bool GeomFill_LocationGuide::D0(const double Param,
     E.SetParam(Param, P, t, n);
 
     // resolution
-    math_FunctionSetRoot Result(E, TolRes, Iter);
-    Result.Perform(E, X, Inf, Sup);
+    const MathSys::SystemResult aResult = GeomLib_SystemSolver::SolveStep(E, X, TolRes, Inf, Sup);
 
-    if (Result.IsDone())
+    if (aResult.IsDone())
     {
       // solution
-      Result.Root(R);
+      R = *aResult.Solution;
 
       // rotation
       gp_Mat Rot;
@@ -777,123 +789,6 @@ bool GeomFill_LocationGuide::D1(const double Param,
   if (rotation)
   {
     return false;
-    /*
-   #ifdef OCCT_DEBUG
-       double U = myFirstS + ratio*(Param-myCurve->FirstParameter());
-   #else
-       myCurve->FirstParameter() ;
-   #endif
-
-       // initialisation du germe
-       InitX(Param);
-
-       int Iter = 100;
-       gp_XYZ t,b,n, dt, db, dn;
-       t = M.Column(3);
-       b = M.Column(2);
-       n = M.Column(1);
-       dt = M.Column(3);
-       db = M.Column(2);
-       dn = M.Column(1);
-
-       // equation d'intersection surf revol / guide => angle
-       GeomFill_FunctionGuide E (mySec, myGuide, myFirstS +
-                     (Param-myCurve->FirstParameter())*ratio);
-       E.SetParam(Param, P, t, n);
-
-       // resolution
-       math_FunctionSetRoot Result(E, X, TolRes,
-                   Inf, Sup, Iter);
-
-       if (Result.IsDone())
-         {
-       // solution de la fonction
-       Result.Root(R);
-
-       // derivee de la fonction
-       math_Vector DEDT(1,3);
-         E.DerivT(R, DV.XYZ(), dt, DEDT); // dE/dt => DEDT
-
-         math_Vector DSDT (1,3,0);
-         math_Matrix DEDX (1,3,1,3,0);
-         E.Derivatives(R, DEDX);  // dE/dx au point R => DEDX
-
-         // resolution du syst. : DEDX*DSDT = -DEDT
-         math_Gauss Ga(DEDX);
-         if (Ga.IsDone())
-           {
-             Ga.Solve (DEDT.Opposite(), DSDT);// resolution du syst.
-           }//if
-         else {
-   #ifdef OCCT_DEBUG
-           std::cout << "DEDX = " << DEDX << std::endl;
-           std::cout << "DEDT = " << DEDT << std::endl;
-   #endif
-           throw Standard_ConstructionError(
-            "LocationGuide::D1 : No Result dans la derivee");
-         }
-
-         // transformation = rotation
-         gp_Mat Rot, DRot;
-         Rot.SetRotation(t, R(2));
-
-         M.SetCols(n*Rot, b*Rot, t);
-
-         // transfo entre triedre (en Q) et Oxyz
-         gp_Ax3 Rep(gp::Origin(),gp::DZ(), gp::DX());
-         gp_Ax3 RepTriedre(gp::Origin(),t,n);
-         gp_Trsf Transfo3;
-         Transfo3.SetTransformation(Rep,RepTriedre);
-         // on  se place dans Oxyz
-         Transfo3.Transforms(n);
-         Transfo3.Transforms(b);
-         Transfo3.Transforms(dn);
-         Transfo3.Transforms(db);
-
-         // matrices de rotation et derivees
-         double A = R(2);
-         double Aprim = DSDT(2);
-
-   #ifdef OCCT_DEBUG
-         gp_Mat M2 (std::cos(A), -std::sin(A),0,  // rotation autour de T
-                std::sin(A), std::cos(A),0,
-                0,0,1);
-   #endif
-
-         gp_Mat M2prim (-std::sin(A), -std::cos(A), 0, // derivee rotation autour de T
-                std::cos(A), -std::sin(A), 0,
-                0, 0, 0);
-         M2prim.Multiply(Aprim);
-
-         // transformations
-
-         dn *= Rot;
-         db *= Rot;
-
-         n *= DRot;
-         b *= DRot;
-
-         dn += n;
-         db += b;
-
-         // on repasse dans repere triedre
-             gp_Trsf InvTrsf;
-         InvTrsf = Transfo3.Inverted();
-         InvTrsf.Transforms(dn);
-         InvTrsf.Transforms(db);
-
-         DM.SetCols(dn , db , dt);
-       }//if_Result
-
-         else {
-   #ifdef OCCT_DEBUG
-       std::cout << "LocationGuide::D1 : No Result !!"<<std::endl;
-       TraceRevol(Param, U, myLaw, mySec, myCurve, Trans);
-   #endif
-       myStatus = GeomFill_ImpossibleContact;
-       return false;
-         }
-   */
   } // if_rotation
 
   return true;
@@ -942,205 +837,6 @@ bool GeomFill_LocationGuide::D2(const double Param,
   if (rotation)
   {
     return false;
-    /*
-        double U = myFirstS +
-          (Param-myCurve->FirstParameter())*ratio;
-          // rotation
-          math_Vector X(1,3,0);
-          InitX(Param,X);
-          // tolerance sur X
-
-          TolRes.Init(1.e-6);
-          // tolerance sur E
-    //      double ETol = 1.e-6;
-          int Iter = 100;
-
-          // resoudre equation d'intersection entre surf revol et guide => angle
-          GeomFill_FunctionGuide E (mySec, myGuide, myFirstS +
-                    (Param-myCurve->FirstParameter())*ratio);
-          E.SetParam(Param, P, T, N);
-
-          // resolution
-          math_FunctionSetRoot Result(E, X, TolRes,
-                                      Inf, Sup, Iter);
-
-          if (Result.IsDone())
-        {
-          Result.Root(R);    // solution
-
-          //gp_Pnt2d p (R(2), R(3));  // point sur la surface (angle, v)
-          //Poles2d.SetValue(1,p);
-
-          // derivee de la fonction
-          math_Vector DEDT(1,3,0);
-          E.DerivT(Param, Param0, R, R0, DEDT); // dE/dt => DEDT
-          math_Vector DSDT (1,3,0);
-          math_Matrix DEDX (1,3,1,3,0);
-          E.Derivatives(R, DEDX);  // dE/dx au point R => DEDX
-
-          // resolution du syst. lin. : DEDX*DSDT = -DEDT
-          math_Gauss Ga(DEDX);
-          if (Ga.IsDone())
-            {
-              Ga.Solve (DEDT.Opposite(), DSDT); // resolution du syst. lin.
-              //gp_Vec2d dp (DSDT(2), DSDT(3));    // surface
-              //DPoles2d.SetValue(1, dp);
-            }//if
-          else std::cout <<"LocationGuide::D2 : No Result dans la derivee premiere"<<std::endl;
-
-          // deuxieme derivee
-          GeomFill_Tensor D2EDX2(3,3,3);
-          E.Deriv2X(R, D2EDX2); // d2E/dx2
-
-          math_Vector D2EDT2(1,3,0);
-
-         // if(Param1 < Param && Param < Param0)
-            E.Deriv2T(Param1, Param, Param0, R1, R, R0, D2EDT2); // d2E/dt2
-         // else if (Param < Param0 && Param0 < Param1)
-           // E.Deriv2T(Param, Param0, Param1, R, R0, R1, D2EDT2); // d2E/dt2
-         // else
-           // E.Deriv2T(Param0, Param1, Param, R0, R1, R, D2EDT2); // d2E/dt2
-
-          math_Matrix D2EDTDX(1,3,1,3,0);
-          E.DerivTX(Param, Param0, R, R0, D2EDTDX); // d2E/dtdx
-
-          math_Vector D2SDT2(1,3,0); // d2s/dt2
-          math_Matrix M1(1,3,1,3,0);
-          D2EDX2.Multiply(DSDT,M1);
-
-          // resolution du syst. lin.
-          math_Gauss Ga1 (DEDX);
-          if (Ga1.IsDone())
-            {
-              Ga1.Solve ( - M1*DSDT - 2*D2EDTDX*DSDT - D2EDT2 , D2SDT2);
-              //gp_Vec2d d2p (D2SDT2(2), D2SDT2(3));  // surface
-              //D2Poles2d.SetValue(1, d2p);
-            }//if
-          else {
-               std::cout <<"LocationGuide::D2 : No Result dans la derivee seconde"<<std::endl;
-           myStatus = GeomFill_ImpossibleContact;
-           }
-
-    //------------------------------------------
-    // rotation
-    //------------------------------------------
-
-          gp_Trsf Tr;
-          gp_Pnt Q (0, 0 ,0);
-          gp_Ax1 Axe (Q, D);
-          Tr.SetRotation(Axe, R(2));
-
-          gp_Vec b,b2;
-          b = b2 = B;
-          gp_Vec n,n2;
-          n = n2 = N;
-
-          B.Transform(Tr);
-          N.Transform(Tr);
-
-          M.SetCols(N.XYZ(), B.XYZ(), T.XYZ());
-
-    //------------------------------------------
-    // derivees de la rotation
-    // A VERIFIER !!!!
-    //-----------------------------------------
-          gp_Vec db,dn,db3,dn3;
-          db = db3 = DB;
-          dn = dn3 = DN;
-
-          gp_Vec db1,dn1,db2,dn2;
-
-    //transfo entre triedre et Oxyz
-          gp_Ax3 RepTriedre4(Q,D,B2);
-          gp_Trsf Transfo3;
-          Transfo3.SetTransformation(Rep,RepTriedre4);
-
-    //on passe dans le repere du triedre
-          n.Transform(Transfo3);
-          b.Transform(Transfo3);
-          n2.Transform(Transfo3);
-          b2.Transform(Transfo3);
-          dn.Transform(Transfo3);
-          db.Transform(Transfo3);
-          dn3.Transform(Transfo3);
-          db3.Transform(Transfo3);
-          D2N.Transform(Transfo3);
-          D2B.Transform(Transfo3);
-
-    //matrices de rotation et derivees
-          double A = R(2);
-          double Aprim = DSDT(2);
-          double Asec = D2SDT2(2);
-
-          gp_Mat M2 (std::cos(A),-std::sin(A),0,   // rotation autour de T
-                 std::sin(A), std::cos(A),0,
-                 0, 0, 1);
-
-          gp_Mat M2prim (-std::sin(A),-std::cos(A),0,   // derivee 1ere rotation autour de T
-                 std::cos(A), -std::sin(A),0,
-                 0,0,0);
-
-          gp_Mat M2sec (-std::cos(A), std::sin(A), 0,   // derivee 2nde rotation autour de T
-                -std::sin(A), -std::cos(A), 0,
-                0,0,0);
-          M2sec.Multiply(Aprim*Aprim);
-          gp_Mat M2p = M2prim.Multiplied(Asec);
-          M2sec.Add(M2p);
-
-          M2prim.Multiply(Aprim);
-
-    // transformation
-          gp_Trsf Rot;
-          Rot.SetValues(M2(1,1),M2(1,2),M2(1,3),0,
-                M2(2,1),M2(2,2),M2(2,3),0,
-                M2(3,1),M2(3,2),M2(3,3),0,
-                1.e-8,1.e-8);
-          gp_Trsf DRot;
-          DRot.SetValues(M2prim(1,1),M2prim(1,2),M2prim(1,3),0,
-                 M2prim(2,1),M2prim(2,2),M2prim(2,3),0,
-                 M2prim(3,1),M2prim(3,2),M2prim(3,3),0,
-                 1.e-8,1.e-8);
-
-          gp_Trsf D2Rot;
-          D2Rot.SetValues(M2sec(1,1),M2sec(1,2),M2sec(1,3),0,
-                  M2sec(2,1),M2sec(2,2),M2sec(2,3),0,
-                  M2sec(3,1),M2sec(3,2),M2sec(3,3),0,
-                  1.e-8,1.e-8);
-
-    //derivee premiere
-          dn.Transform(Rot);
-          db.Transform(Rot);
-          n.Transform(DRot);
-          b.Transform(DRot);
-          dn1 = dn + n;
-          db1 = db + b;
-          dn1.Transform(Transfo3.Inverted());
-          db1.Transform(Transfo3.Inverted());
-
-          DM.SetCols(dn1.XYZ(), db1.XYZ(), DT.XYZ());
-
-    //derivee seconde
-          D2N.Transform(Rot);
-          D2B.Transform(Rot);
-          dn3.Transform(DRot);
-          db3.Transform(DRot);
-          n2.Transform(D2Rot);
-          b2.Transform(D2Rot);
-          dn2 = n2 + 2*dn3 + D2N;
-          db2 = b2 + 2*db3 + D2B;
-          dn2.Transform(Transfo3.Inverted());
-          db2.Transform(Transfo3.Inverted());
-
-          D2M.SetCols(dn2.XYZ(), db2.XYZ(), D2T.XYZ());
-
-        }//if_result
-          else {
-    #ifdef OCCT_DEBUG
-        std::cout << "LocationGuide::D2 : No Result !!" <<std::endl;
-        TraceRevol(Param, U, myLaw, mySec, myCurve, Trans);
-    #endif
-        return false;
-          }*/
   } // if_rotation
 
   else

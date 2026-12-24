@@ -37,7 +37,6 @@
 #include <Poly_Triangle.hxx>
 #include <Vrml_IndexedFaceSet.hxx>
 #include <Vrml_Coordinate3.hxx>
-#include <math.hxx>
 #include <Standard_Integer.hxx>
 #include <Geom_Surface.hxx>
 #include <CSLib.hxx>

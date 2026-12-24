@@ -158,21 +158,6 @@ const TopOpeBRepDS_Curve& TopOpeBRepDS_CurveExplorer::Curve(const int I) const
 
 //=================================================================================================
 
-int TopOpeBRepDS_CurveExplorer::NbCurve()
-{
-  myIndex = 1;
-  myMax   = MYDS.NbCurves();
-  Find();
-  int n = 0;
-  for (; More(); Next())
-  {
-    n++;
-  }
-  return n;
-}
-
-//=================================================================================================
-
 int TopOpeBRepDS_CurveExplorer::Index() const
 {
   return myIndex;

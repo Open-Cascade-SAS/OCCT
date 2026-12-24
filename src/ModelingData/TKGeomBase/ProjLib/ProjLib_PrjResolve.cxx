@@ -24,9 +24,8 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <Adaptor3d_Surface.hxx>
+#include <GeomLib_SystemSolver.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_NewtonFunctionSetRoot.hxx>
 #include <ProjLib_PrjFunc.hxx>
 #include <ProjLib_PrjResolve.hxx>
 #include <Standard_ConstructionError.hxx>
@@ -60,11 +59,11 @@ void ProjLib_PrjResolve::Perform(const double    t,
                                  const bool)
 {
 
-  myDone             = false;
-  double      FixVal = 0.;
-  gp_Pnt2d    ExtInf(0., 0.), ExtSup(0., 0.);
-  double      ExtU = 10 * Tol2d.X(), ExtV = 10 * Tol2d.Y();
-  math_Vector Tol(1, 2), Start(1, 2), BInf(1, 2), BSup(1, 2);
+  myDone                  = false;
+  double           FixVal = 0.;
+  gp_Pnt2d         ExtInf(0., 0.), ExtSup(0., 0.);
+  double           ExtU = 10 * Tol2d.X(), ExtV = 10 * Tol2d.Y();
+  MathUtils_Vector Tol(1, 2), Start(1, 2), BInf(1, 2), BSup(1, 2);
 
   ExtInf.SetCoord(Inf.X() - ExtU, Inf.Y() - ExtV);
   ExtSup.SetCoord(Sup.X() + ExtU, Sup.Y() + ExtV);
@@ -95,27 +94,21 @@ void ProjLib_PrjResolve::Perform(const double    t,
 
   ProjLib_PrjFunc F(myCurve, FixVal, mySurface, myFix);
 
-  //  int option = 1;//2;
-  //  if (option == 1) {
-  //    math_FunctionSetRoot S1 (F, Start,Tol, BInf, BSup);
-  //    if (!S1.IsDone()) { return; }
-  //  }
-  //  else {
-  math_NewtonFunctionSetRoot SR(F, Tol, FuncTol);
-  SR.Perform(F, Start, BInf, BSup);
-  //    if (!SR.IsDone()) { return; }
-  if (!SR.IsDone())
+  // First search for a root within FuncTol. If it fails, accept a point where steps vanish.
+  MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveResidual(F, Start, Tol, FuncTol, BInf, BSup);
+  const bool isRootDone = aResult.IsDone();
+  if (!isRootDone)
   {
-    math_FunctionSetRoot S1(F, Tol);
-    S1.Perform(F, Start, BInf, BSup);
-
-    if (!S1.IsDone())
+    aResult = GeomLib_SystemSolver::SolveStep(F, Start, Tol, BInf, BSup);
+    if (!aResult.IsDone())
     {
       return;
     }
   }
 
-  mySolution.SetXY(F.Solution().XY());
+  // Variables of F are two free parameters.
+  mySolution.SetCoord(aResult.Solution->At(0), aResult.Solution->At(1));
 
   // computation of myDone
   myDone = true;
@@ -148,18 +141,23 @@ void ProjLib_PrjResolve::Perform(const double    t,
   }
   else if (FuncTol > 0)
   {
-    math_Vector X(1, 2, 0.), FVal(1, 2, 0.);
+    MathUtils_Vector X(1, 2, 0.), FVal(1, 2, 0.);
     X(1) = mySolution.X();
     X(2) = mySolution.Y();
 
     F.Value(X, FVal);
 
-    if (!SR.IsDone())
+    if (!isRootDone)
     {
-      if ((FVal(1) * FVal(1) + FVal(2) * FVal(2)) > FuncTol)
-      {
-        myDone = false;
-      }
+      // At end of a branch residual can have a minimum which is no projection.
+      // Newton step is long there.
+      const MathUtils_Matrix& aJac = *aResult.Jacobian;
+      const double            aDet = aJac.At(0, 0) * aJac.At(1, 1) - aJac.At(0, 1) * aJac.At(1, 0);
+      const double            aStep1 = aJac.At(1, 1) * FVal(1) - aJac.At(0, 1) * FVal(2);
+      const double            aStep2 = aJac.At(0, 0) * FVal(2) - aJac.At(1, 0) * FVal(1);
+      myDone                         = FVal(1) * FVal(1) + FVal(2) * FVal(2) <= FuncTol
+               && std::abs(aStep1) <= Tol(1) * std::abs(aDet)
+               && std::abs(aStep2) <= Tol(2) * std::abs(aDet);
     }
   }
 }

@@ -34,14 +34,9 @@ public:
 
   Standard_EXPORT TopOpeBRepDS_ShapeData();
 
-  Standard_EXPORT const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& Interferences()
-    const;
-
   Standard_EXPORT NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& ChangeInterferences();
 
   Standard_EXPORT bool Keep() const;
-
-  Standard_EXPORT void ChangeKeep(const bool B);
 
   friend class TopOpeBRepDS_DataStructure;
 

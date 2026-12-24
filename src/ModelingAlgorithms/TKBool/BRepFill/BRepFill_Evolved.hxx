@@ -187,7 +187,6 @@ private:
   TopoDS_Wire      myProfile;
   TopoDS_Shape     myShape;
   bool             myIsDone;
-  bool             mySpineType;
   GeomAbs_JoinType myJoinType;
   NCollection_DataMap<
     TopoDS_Shape,

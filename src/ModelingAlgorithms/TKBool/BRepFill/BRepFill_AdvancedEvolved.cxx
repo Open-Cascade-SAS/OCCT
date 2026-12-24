@@ -36,14 +36,11 @@
 #include <BOPAlgo_MakerVolume.hxx>
 #include <BOPAlgo_PaveFiller.hxx>
 #include <Adaptor3d_Surface.hxx>
-#include <math_NewtonMinimum.hxx>
 #include <BOPTools_AlgoTools.hxx>
-#include <math_Vector.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRepTools.hxx>
 #include <BOPAlgo_BuilderFace.hxx>
 #include <Geom2d_Line.hxx>
-#include <math_GlobOptMin.hxx>
 #include <Extrema_ExtPC.hxx>
 #include <BOPDS_DS.hxx>
 #include <BRepLib.hxx>
@@ -56,10 +53,6 @@
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepBndLib.hxx>
-
-#ifdef BRepFill_AdvancedEvolved_DEBUG
-  #include <BinTools.hxx>
-#endif
 
 static const double aPipeLinearTolerance  = 1.0e-4;
 static const double aPipeAngularTolerance = 1.0e-2;
@@ -426,49 +419,15 @@ void BRepFill_AdvancedEvolved::Perform(const TopoDS_Wire& theSpine,
     myFuzzyValue = theTolerance;
   }
 
-#ifdef BRepFill_AdvancedEvolved_DEBUG
-  char aBuff[10000];
-  Sprintf(aBuff, "%s%s", myDebugShapesPath, "spine.nbv");
-  BinTools::Write(theSpine, aBuff);
-  Sprintf(aBuff, "%s%s", myDebugShapesPath, "profile.nbv");
-  BinTools::Write(theProfile, aBuff);
-
-  std::streamsize aPrecVal = std::cout.precision();
-
-  std::cout.precision(15);
-
-  std::cout << "++++ Dump of Spine" << std::endl;
-  BRepTools::Dump(theSpine, std::cout);
-  std::cout << "---- Dump of Spine" << std::endl;
-
-  std::cout << "++++ Dump of Profile" << std::endl;
-  BRepTools::Dump(theProfile, std::cout);
-  std::cout << "---- Dump of Profile" << std::endl;
-
-  std::cout.precision(aPrecVal);
-#endif
-
   GetSpineAndProfile(theSpine, theProfile);
 
   myPipeShell.Nullify();
   myTopBottom.Nullify();
   myResult.Nullify();
 
-#ifdef BRepFill_AdvancedEvolved_DEBUG
-  std::cout << "Start Evolved. Toler = " << myFuzzyValue << std::endl;
-#endif
-
   PerformSweep();
 
-#ifdef BRepFill_AdvancedEvolved_DEBUG
-  std::cout << "PerformSweep complete. Status = " << myErrorStatus << std::endl;
-#endif
-
   GetLids();
-
-#ifdef BRepFill_AdvancedEvolved_DEBUG
-  std::cout << "GetLids complete. Status = " << myErrorStatus << std::endl;
-#endif
 
   if (myErrorStatus != BRepFill_AdvancedEvolved_NotSolid)
   {
@@ -724,12 +683,6 @@ void BRepFill_AdvancedEvolved::BuildSolid()
   NCollection_List<TopoDS_Shape>                         aLF, aLSplits;
   TopExp_Explorer                                        anExpF;
 
-#ifdef BRepFill_AdvancedEvolved_DEBUG
-  char aBuff[10000];
-  Sprintf(aBuff, "%s%s", myDebugShapesPath, "shape2.nbv");
-  BinTools::Write(myPipeShell, aBuff);
-#endif
-
   for (anExpF.Init(myPipeShell, TopAbs_FACE); anExpF.More(); anExpF.Next())
   {
     const TopoDS_Face& aF = TopoDS::Face(anExpF.Current());
@@ -750,27 +703,8 @@ void BRepFill_AdvancedEvolved::BuildSolid()
       aLF.Append(aF);
     }
 
-#ifdef BRepFill_AdvancedEvolved_DEBUG
-    BRep_Builder    aBB;
-    TopoDS_Compound aDebComp;
-    aBB.MakeCompound(aDebComp);
-    NCollection_List<TopoDS_Shape>::Iterator anItrDeb(aLF);
-    for (; anItrDeb.More(); anItrDeb.Next())
-    {
-      const TopoDS_Face& aF = TopoDS::Face(anItrDeb.Value());
-      aBB.Add(aDebComp, aF);
-    }
-
-    Sprintf(aBuff, "%s%s", myDebugShapesPath, "shape3.nbv");
-    BinTools::Write(aDebComp, aBuff);
-#endif
-
     // Split interfered faces
     PerformBoolean(aLF, myPipeShell);
-#ifdef BRepFill_AdvancedEvolved_DEBUG
-    Sprintf(aBuff, "%s%s", myDebugShapesPath, "shape4.nbv");
-    BinTools::Write(myPipeShell, aBuff);
-#endif
   }
 
   aLF.Clear();
@@ -796,21 +730,6 @@ void BRepFill_AdvancedEvolved::BuildSolid()
     }
   }
 
-#ifdef BRepFill_AdvancedEvolved_DEBUG
-  BRep_Builder    aBB;
-  TopoDS_Compound aDebComp;
-  aBB.MakeCompound(aDebComp);
-  NCollection_List<TopoDS_Shape>::Iterator anItrDeb(aLF);
-  for (; anItrDeb.More(); anItrDeb.Next())
-  {
-    const TopoDS_Face& aF = TopoDS::Face(anItrDeb.Value());
-    aBB.Add(aDebComp, aF);
-  }
-
-  Sprintf(aBuff, "%s%s", myDebugShapesPath, "shape5.nbv");
-  BinTools::Write(aDebComp, aBuff);
-#endif
-
   BOPAlgo_MakerVolume aMV;
   aMV.SetArguments(aLF);
   aMV.SetFuzzyValue(myFuzzyValue);
@@ -825,10 +744,6 @@ void BRepFill_AdvancedEvolved::BuildSolid()
   }
 
   myResult = aMV.Shape();
-
-#ifdef BRepFill_AdvancedEvolved_DEBUG
-  std::cout << "BuildSolid After VM." << std::endl;
-#endif
 
   RemoveExcessSolids(aLSplits, myResult, aLF, aMV);
 

@@ -23,18 +23,10 @@
 
 namespace MathRoot
 {
-using namespace MathUtils;
 
-//! Bisection method for root finding.
 //! Bisection for a continuous function with a valid bracket.
-//! Converges linearly, halving the interval at each step.
-//! Convergence is accepted on either residual or bracket width.
-//!
-//! Algorithm:
-//! 1. Start with an ordered bracket [a, b] whose endpoint values have opposite signs
-//! 2. Compute midpoint m = (a + b) / 2
-//! 3. If f(m) has same sign as f(a), set a = m, else set b = m
-//! 4. Repeat until convergence
+//! Ends when residual is within FTolerance, bracket is within XTolerance, or no number is left
+//! between its ends.
 //!
 //! @tparam Function type with Value(double theX, double& theF) method
 //! @param theFunc function to find root of
@@ -62,96 +54,60 @@ MathUtils::ScalarResult Bisection(Function&                theFunc,
   double aFb = 0.0;
 
   // Evaluate at endpoints
-  if (!theFunc.Value(aA, aFa))
+  aResult.Status = Utils::Evaluate(theFunc, aA, aFa);
+  if (aResult.Status != MathUtils::Status::OK)
   {
-    aResult.Status = MathUtils::Status::CallbackError;
     return aResult;
   }
-  if (!std::isfinite(aFa))
+  aResult.Status = Utils::Evaluate(theFunc, aB, aFb);
+  if (aResult.Status != MathUtils::Status::OK)
   {
-    aResult.Status = MathUtils::Status::NumericalError;
-    return aResult;
-  }
-  if (!theFunc.Value(aB, aFb))
-  {
-    aResult.Status = MathUtils::Status::CallbackError;
-    return aResult;
-  }
-  if (!std::isfinite(aFb))
-  {
-    aResult.Status = MathUtils::Status::NumericalError;
     return aResult;
   }
 
   if (std::abs(aFa) <= theConfig.FTolerance)
   {
-    aResult.Status = MathUtils::Status::OK;
-    aResult.Root   = aA;
-    aResult.Value  = aFa;
-    return aResult;
+    return {MathUtils::Status::OK, 0, aA, aFa, {}};
   }
   if (std::abs(aFb) <= theConfig.FTolerance)
   {
-    aResult.Status = MathUtils::Status::OK;
-    aResult.Root   = aB;
-    aResult.Value  = aFb;
-    return aResult;
+    return {MathUtils::Status::OK, 0, aB, aFb, {}};
   }
 
-  if (!Utils::HaveOppositeSigns(aFa, aFb))
+  if (!Utils::HaveDifferentSignBits(aFa, aFb))
   {
     aResult.Status = MathUtils::Status::InvalidInput;
     return aResult;
   }
 
+  MathUtils::ScalarResult aLast;
   for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
   {
     const double aM  = Utils::Midpoint(aA, aB);
     double       aFm = 0.0;
 
-    if (!theFunc.Value(aM, aFm))
+    const MathUtils::Status aStatus = Utils::Evaluate(theFunc, aM, aFm);
+    if (aStatus != MathUtils::Status::OK)
     {
-      aResult.Status       = MathUtils::Status::CallbackError;
-      aResult.Root         = aM;
-      aResult.NbIterations = anIter + 1;
-      return aResult;
+      aLast.Status       = aStatus;
+      aLast.NbIterations = anIter + 1;
+      return aLast;
     }
-    if (!std::isfinite(aFm))
-    {
-      aResult.Status       = MathUtils::Status::NumericalError;
-      aResult.Root         = aM;
-      aResult.NbIterations = anIter + 1;
-      return aResult;
-    }
-
-    aResult.NbIterations = anIter + 1;
+    aLast.Root  = aM;
+    aLast.Value = aFm;
 
     // Check convergence on function value
     if (std::abs(aFm) <= theConfig.FTolerance)
     {
-      aResult.Status = MathUtils::Status::OK;
-      aResult.Root   = aM;
-      aResult.Value  = aFm;
-      return aResult;
+      return {MathUtils::Status::OK, anIter + 1, aM, aFm, {}};
     }
 
-    if (0.5 * std::abs(aB - aA) <= theConfig.XTolerance)
+    if (Utils::IsBracketClosed(aA, aB, theConfig.XTolerance))
     {
-      aResult.Status = MathUtils::Status::OK;
-      aResult.Root   = aM;
-      aResult.Value  = aFm;
-      return aResult;
+      return {MathUtils::Status::OK, anIter + 1, aM, aFm, {}};
     }
 
-    if (aM == aA || aM == aB)
-    {
-      aResult.Status = MathUtils::Status::NotConverged;
-      aResult.Root   = aM;
-      aResult.Value  = aFm;
-      return aResult;
-    }
-
-    if (Utils::HaveOppositeSigns(aFa, aFm))
+    if (Utils::HaveDifferentSignBits(aFa, aFm))
     {
       aB  = aM;
       aFb = aFm;
@@ -164,15 +120,16 @@ MathUtils::ScalarResult Bisection(Function&                theFunc,
   }
 
   // Maximum iterations reached
-  aResult.Status = MathUtils::Status::MaxIterations;
-  aResult.Root   = (std::abs(aFa) <= std::abs(aFb)) ? aA : aB;
-  aResult.Value  = (std::abs(aFa) <= std::abs(aFb)) ? aFa : aFb;
-  return aResult;
+  const bool isA = std::abs(aFa) <= std::abs(aFb);
+  return {MathUtils::Status::MaxIterations,
+          theConfig.MaxIterations,
+          isA ? aA : aB,
+          isA ? aFa : aFb,
+          {}};
 }
 
-//! Hybrid bisection-Newton method.
-//! Combines the robustness of bisection with the speed of Newton's method.
-//! Uses Newton step when it stays within bracket, otherwise bisects.
+//! Newton steps, replaced by bisection if they leave bracket or shrink too slowly.
+//! Stop conditions are those of Bisection().
 //!
 //! @tparam Function type with Values(double theX, double& theF, double& theDf) method
 //! @param theFunc function with value and derivative
@@ -194,53 +151,35 @@ MathUtils::ScalarResult BisectionNewton(Function&                theFunc,
     return aResult;
   }
 
-  double aA     = theLower;
-  double aB     = theUpper;
-  double aFa    = 0.0;
-  double aFb    = 0.0;
-  double aDummy = 0.0;
+  double aA  = theLower;
+  double aB  = theUpper;
+  double aFa = 0.0;
+  double aFb = 0.0;
+  double aDa = 0.0;
 
   // Evaluate at endpoints
-  if (!theFunc.Values(aA, aFa, aDummy))
+  aResult.Status = Utils::Evaluate(theFunc, aA, aFa, aDa);
+  if (aResult.Status != MathUtils::Status::OK)
   {
-    aResult.Status = MathUtils::Status::CallbackError;
     return aResult;
   }
-  if (!std::isfinite(aFa) || !std::isfinite(aDummy))
+  double aDb     = 0.0;
+  aResult.Status = Utils::Evaluate(theFunc, aB, aFb, aDb);
+  if (aResult.Status != MathUtils::Status::OK)
   {
-    aResult.Status = MathUtils::Status::NumericalError;
-    return aResult;
-  }
-  double aDb = 0.0;
-  if (!theFunc.Values(aB, aFb, aDb))
-  {
-    aResult.Status = MathUtils::Status::CallbackError;
-    return aResult;
-  }
-  if (!std::isfinite(aFb) || !std::isfinite(aDb))
-  {
-    aResult.Status = MathUtils::Status::NumericalError;
     return aResult;
   }
 
   if (std::abs(aFa) <= theConfig.FTolerance)
   {
-    aResult.Status     = MathUtils::Status::OK;
-    aResult.Root       = aA;
-    aResult.Value      = aFa;
-    aResult.Derivative = aDummy;
-    return aResult;
+    return {MathUtils::Status::OK, 0, aA, aFa, aDa};
   }
   if (std::abs(aFb) <= theConfig.FTolerance)
   {
-    aResult.Status     = MathUtils::Status::OK;
-    aResult.Root       = aB;
-    aResult.Value      = aFb;
-    aResult.Derivative = aDb;
-    return aResult;
+    return {MathUtils::Status::OK, 0, aB, aFb, aDb};
   }
 
-  if (!Utils::HaveOppositeSigns(aFa, aFb))
+  if (!Utils::HaveDifferentSignBits(aFa, aFb))
   {
     aResult.Status = MathUtils::Status::InvalidInput;
     return aResult;
@@ -250,79 +189,76 @@ MathUtils::ScalarResult BisectionNewton(Function&                theFunc,
   double aX   = Utils::Midpoint(aA, aB);
   double aFx  = 0.0;
   double aDfx = 0.0;
+  // Length of step before last one; a Newton step must at least halve it.
+  double aPreviousStep = std::abs(aB - aA);
+  double aLastStep     = aPreviousStep;
 
+  MathUtils::ScalarResult aLast;
   for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
   {
-    if (!theFunc.Values(aX, aFx, aDfx))
+    const MathUtils::Status aStatus = Utils::Evaluate(theFunc, aX, aFx, aDfx);
+    if (aStatus != MathUtils::Status::OK)
     {
-      aResult.Status       = MathUtils::Status::CallbackError;
-      aResult.Root         = aX;
-      aResult.NbIterations = anIter + 1;
-      return aResult;
+      aLast.Status       = aStatus;
+      aLast.NbIterations = anIter + 1;
+      return aLast;
     }
-    if (!std::isfinite(aFx) || !std::isfinite(aDfx))
-    {
-      aResult.Status       = MathUtils::Status::NumericalError;
-      aResult.Root         = aX;
-      aResult.NbIterations = anIter + 1;
-      return aResult;
-    }
-
-    aResult.NbIterations = anIter + 1;
+    aLast.Root       = aX;
+    aLast.Value      = aFx;
+    aLast.Derivative = aDfx;
 
     // Check convergence
     if (std::abs(aFx) <= theConfig.FTolerance)
     {
-      aResult.Status     = MathUtils::Status::OK;
-      aResult.Root       = aX;
-      aResult.Value      = aFx;
-      aResult.Derivative = aDfx;
-      return aResult;
+      return {MathUtils::Status::OK, anIter + 1, aX, aFx, aDfx};
     }
 
-    if (Utils::HaveOppositeSigns(aFa, aFx))
+    if (Utils::HaveDifferentSignBits(aFa, aFx))
     {
       aB  = aX;
       aFb = aFx;
+      aDb = aDfx;
     }
     else
     {
       aA  = aX;
       aFa = aFx;
+      aDa = aDfx;
     }
 
-    // A bracketed method may converge by localization even when no floating-point point has an
-    // exact residual, but a stalled Newton step alone is not evidence of a root.
-    if (0.5 * std::abs(aB - aA) <= theConfig.XTolerance)
+    // A closed bracket is accepted with any residual; a small Newton step alone is not accepted.
+    if (Utils::IsBracketClosed(aA, aB, theConfig.XTolerance))
     {
-      aResult.Status     = MathUtils::Status::OK;
-      aResult.Root       = aX;
-      aResult.Value      = aFx;
-      aResult.Derivative = aDfx;
-      return aResult;
+      const bool isA = std::abs(aFa) < std::abs(aFb);
+      return {MathUtils::Status::OK, anIter + 1, isA ? aA : aB, isA ? aFa : aFb, isA ? aDa : aDb};
     }
 
     // Try Newton step
-    const double aMidpoint = Utils::Midpoint(aA, aB);
-    double       aXNew     = aMidpoint;
+    double aXNew = Utils::Midpoint(aA, aB);
     if (aDfx != 0.0)
     {
-      const double aNewtonX = aX - aFx / aDfx;
+      const double aStep    = -aFx / aDfx;
+      const double aNewtonX = aX + aStep;
       if (std::isfinite(aNewtonX) && aNewtonX > aA && aNewtonX < aB
-          && std::abs(aNewtonX - aX) > theConfig.XTolerance)
+          && std::abs(aStep) <= 0.5 * aPreviousStep)
       {
-        aXNew = aNewtonX;
+        if (std::abs(aStep) > theConfig.XTolerance)
+        {
+          aXNew = aNewtonX;
+        }
+        else
+        {
+          // Make next step just across root, so that bracket closes around it.
+          const double anAcross = aX + std::copysign(theConfig.XTolerance, aStep);
+          if (anAcross > aA && anAcross < aB)
+          {
+            aXNew = anAcross;
+          }
+        }
       }
     }
-
-    if (aXNew == aX || aXNew == aA || aXNew == aB)
-    {
-      aResult.Status     = MathUtils::Status::NotConverged;
-      aResult.Root       = aX;
-      aResult.Value      = aFx;
-      aResult.Derivative = aDfx;
-      return aResult;
-    }
+    aPreviousStep = aLastStep;
+    aLastStep     = std::abs(aXNew - aX);
 
     if (anIter + 1 < theConfig.MaxIterations)
     {
@@ -331,11 +267,7 @@ MathUtils::ScalarResult BisectionNewton(Function&                theFunc,
   }
 
   // Maximum iterations reached
-  aResult.Status     = MathUtils::Status::MaxIterations;
-  aResult.Root       = aX;
-  aResult.Value      = aFx;
-  aResult.Derivative = aDfx;
-  return aResult;
+  return {MathUtils::Status::MaxIterations, theConfig.MaxIterations, aX, aFx, aDfx};
 }
 
 } // namespace MathRoot

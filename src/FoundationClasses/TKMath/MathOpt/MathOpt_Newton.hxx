@@ -16,97 +16,54 @@
 
 #include <MathUtils_Types.hxx>
 #include <MathUtils_Config.hxx>
-#include <MathLin_Gauss.hxx>
 #include <MathLin_Jacobi.hxx>
 #include <MathUtils_Core.hxx>
-#include <MathUtils_LineSearch.hxx>
 #include <MathUtils_Deriv.hxx>
+#include <MathOpt_Descent.hxx>
 #include <MathOpt_Utils.hxx>
+#include <NCollection_Array1.hxx>
+#include <NCollection_LocalArray.hxx>
+#include <Standard_Macro.hxx>
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
+#include <limits>
+#include <type_traits>
+#include <utility>
 
 namespace MathOpt
 {
-using namespace MathUtils;
+using MathUtils::Config;
+using MathUtils::Status;
+using MathUtils::VectorResult;
 
-namespace Utils
+//! How a Hessian with eigenvalues below floor is changed.
+enum class NonConvexHessian : uint8_t
 {
-//! Normalize the Newton system before regularization and elimination. Scaling both
-//! sides preserves the step and makes regularization independent of objective units.
-inline bool RegularizeNewtonSystem(math_Matrix& theHessian,
-                                   math_Vector& theRightHandSide,
-                                   double       theMinimumEigenvalue)
-{
-  double aScale = 0.0;
-  for (size_t i = 0; i < theHessian.RowSize(); ++i)
-  {
-    for (size_t j = 0; j < theHessian.ColSize(); ++j)
-    {
-      aScale = std::max(aScale, std::abs(theHessian.At(i, j)));
-    }
-  }
-  // A locally linear objective still needs a descent step.
-  if (aScale == 0.0)
-  {
-    for (size_t i = 0; i < theRightHandSide.Size(); ++i)
-    {
-      aScale = std::max(aScale, std::abs(theRightHandSide.At(i)));
-    }
-  }
-  if (aScale == 0.0)
-  {
-    return false;
-  }
-  for (size_t i = 0; i < theHessian.RowSize(); ++i)
-  {
-    theRightHandSide.ChangeAt(i) /= aScale;
-    for (size_t j = 0; j < theHessian.ColSize(); ++j)
-    {
-      theHessian.ChangeAt(i, j) /= aScale;
-    }
-  }
-  if (!IsFinite(theRightHandSide))
-  {
-    return false;
-  }
-  // The scalar eigenvalue is the only matrix entry; no eigensolver is needed.
-  if (theHessian.RowSize() == 1)
-  {
-    theHessian.ChangeAt(0, 0) = std::max(theHessian.At(0, 0), theMinimumEigenvalue);
-    return true;
-  }
-
-  const MathUtils::EigenResult anEigen = MathLin::Jacobi(theHessian, false);
-  if (!anEigen.IsDone())
-  {
-    return false;
-  }
-
-  double aLowestEigenvalue = anEigen.EigenValues->At(0);
-  for (size_t anIndex = 1; anIndex < anEigen.EigenValues->Size(); ++anIndex)
-  {
-    aLowestEigenvalue = std::min(aLowestEigenvalue, anEigen.EigenValues->At(anIndex));
-  }
-  if (aLowestEigenvalue < theMinimumEigenvalue)
-  {
-    const double aShift = theMinimumEigenvalue - aLowestEigenvalue;
-    for (size_t anIndex = 0; anIndex < theHessian.RowSize(); ++anIndex)
-    {
-      theHessian.ChangeAt(anIndex, anIndex) += aShift;
-    }
-  }
-  return IsFinite(theHessian);
-}
-} // namespace Utils
+  //! Each eigenvalue is replaced by max(|lambda|, floor).
+  MirrorEigenvalues,
+  //! All eigenvalues get same shift; use it to follow a branch of stationary points.
+  ShiftEigenvalues
+};
 
 //! Configuration for Newton minimization with Hessian.
 //! RelativeTolerance bounds gradient reduction relative to its initial norm.
 //! FTolerance accepts an absolute gradient only together with a step below XTolerance.
-//! An exactly zero (projected) starting gradient is accepted without a Hessian call.
+//! An exactly zero (projected) starting gradient is accepted at once. Tolerance and StepMin are
+//! not read.
 struct NewtonConfig : Config
 {
-  double Regularization = 1.0e-8; //!< Minimum eigenvalue after normalizing the Newton system
-  bool   UseLineSearch  = true;   //!< Whether to use line search (recommended)
+  //! Eigenvalue floor of scaled Hessian, see Utils::NewtonStep.
+  double Regularization = 1.0e-8;
+  //! Eigenvalue floor in units of Hessian; larger of both floors is used.
+  double CurvatureFloor = 0.0;
+  //! Step for a Hessian which is not convex.
+  NonConvexHessian NonConvex = NonConvexHessian::MirrorEigenvalues;
+  //! If false, every full step is accepted, even if value grows.
+  bool UseLineSearch = true;
+  //! If true, search continues from saddle points and maxima; if false, they are accepted.
+  bool LeaveSaddlePoints = true;
 
   //! Default constructor.
   NewtonConfig() = default;
@@ -118,305 +75,690 @@ struct NewtonConfig : Config
   }
 };
 
-//! Newton's method for N-dimensional minimization using Hessian.
-//!
-//! Fastest convergence near minimum (quadratic) but requires Hessian computation.
-//! Uses line search for global convergence and Hessian regularization
-//! when the Hessian is not positive definite.
-//!
-//! Algorithm:
-//! 1. Compute gradient g and Hessian H at current point
-//! 2. Normalize H and -g by a common scale, then shift H to enforce a minimum eigenvalue
-//! 3. Solve H * p = -g for search direction p
-//! 4. Perform line search along p
-//! 5. Update x = x + alpha * p
-//! 6. Repeat until convergence
-//!
-//! @tparam Function type with:
-//!   - Value(const math_Vector&, double&) for function value
-//!   - Gradient(const math_Vector&, math_Vector&) for gradient
-//!   - Hessian(const math_Vector&, math_Matrix&) for Hessian
-//! @param theFunc function object with value, gradient, and Hessian
-//! @param theStartingPoint initial guess
-//! @param theConfig solver configuration
-//! @return result containing minimum location and value
-template <typename Function>
-VectorResult Newton(Function&           theFunc,
-                    const math_Vector&  theStartingPoint,
-                    const NewtonConfig& theConfig = NewtonConfig())
+//! Result of Newton() and NewtonBounded().
+struct NewtonResult : VectorResult
 {
-  VectorResult aResult;
+  bool IsConvex = true; //!< false if any Hessian met during solve was not convex
+};
 
-  const size_t aN = theStartingPoint.Size();
+namespace Utils
+{
+//! Up to this number of variables Newton() stores its flags on stack.
+inline constexpr int THE_NB_LOCAL_VARIABLES = 32;
 
-  if (!Utils::IsValidConfig(theConfig) || !Utils::IsFinite(theStartingPoint)
-      || !std::isfinite(theConfig.Regularization) || theConfig.Regularization <= 0.0)
-  {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
+//! Computes Newton direction d from H * d = -g for a symmetric H. Variables are scaled inside, so
+//! result does not depend on units. H with eigenvalues below floor is changed as NonConvexHessian
+//! tells, so d is always a descent direction. There are no allocations while H is convex.
+class NewtonStep
+{
+public:
+  Standard_EXPORT explicit NewtonStep(
+    size_t           theNbVariables,
+    NonConvexHessian theNonConvex = NonConvexHessian::MirrorEigenvalues);
 
-  // Current point
-  math_Vector aX(aN);
+  //! Computes Newton direction of variables which are not fixed.
+  //! @param[in] theHessian Hessian of function
+  //! @param[in] theGradient gradient, zero for fixed variables
+  //! @param[in] theIsFixed variables which do not move
+  //! @param[out] theDirection direction d
+  //! @param[out] theIsConvex false if H is not convex with respect to floor
+  //! @return false if no direction can be computed
+  Standard_EXPORT bool Perform(const MathUtils_Matrix&         theHessian,
+                               const MathUtils_Vector&         theGradient,
+                               const NCollection_Array1<bool>& theIsFixed,
+                               double                          theRegularization,
+                               double                          theCurvatureFloor,
+                               MathUtils_Vector&               theDirection,
+                               bool&                           theIsConvex);
+
+  //! Second-order test of a stationary point.
+  //! @return false if Hessian of free variables is positive definite with a margin, true if Eigen()
+  //!   holds directions to examine
+  Standard_EXPORT bool HasFlatOrNegativeCurvature(const MathUtils_Matrix&         theHessian,
+                                                  const NCollection_Array1<bool>& theIsFixed);
+
+  //! Eigen decomposition of matrix of last test, divided by Scale().
+  const MathUtils::EigenResult& Eigen() const { return myEigen; }
+
+  //! Largest entry of Hessian of last test.
+  double Scale() const { return myScale; }
+
+private:
+  //! Largest absolute value of entries of free variables.
+  Standard_EXPORT double largestFreeEntry(const MathUtils_Matrix&         theHessian,
+                                          const NCollection_Array1<bool>& theIsFixed) const;
+
+  //! Symmetric part of Hessian over theScale, identity for fixed variables.
+  Standard_EXPORT void fillScaled(const MathUtils_Matrix&         theHessian,
+                                  const NCollection_Array1<bool>& theIsFixed,
+                                  double                          theScale);
+
+  //! Scales rows and columns by powers of two (no rounding); myUnit receives factors.
+  //! Rows within rounding of matrix are kept, so that noise is not amplified.
+  Standard_EXPORT void balance();
+
+  //! Converts direction from balanced units to units of variables.
+  //! @return false if a component is not finite
+  Standard_EXPORT bool restoreUnits(MathUtils_Vector& theDirection) const;
+
+  //! Cholesky factorization of shifted scaled matrix; false if not positive definite.
+  Standard_EXPORT bool factorize(double theShift, double theFloor);
+
+  //! Solves L * L^T * x = right-hand side.
+  Standard_EXPORT void substitute(MathUtils_Vector& theX) const;
+
+private:
+  MathUtils_Matrix       myScaled;
+  MathUtils_Matrix       myFactor;
+  MathUtils_Vector       myRight;
+  MathUtils_Vector       myUnit;    //!< Unit of each variable, see balance().
+  MathUtils_Vector       myRowUnit; //!< Factors of one pass of balance().
+  MathUtils::EigenResult myEigen;
+  NonConvexHessian       myNonConvex; //!< Step for a Hessian which is not convex.
+  double                 myScale = 0.0;
+};
+
+//! True if a relative change of theX by sqrt(machine epsilon) can produce such a gradient.
+Standard_EXPORT bool IsGradientBelowResolution(const MathUtils_Vector&         theGradient,
+                                               const MathUtils_Matrix&         theHessian,
+                                               const NCollection_Array1<bool>& theIsFixed,
+                                               const MathUtils_Vector&         theX);
+
+//! Bounds of iterations and variables fixed on them.
+struct NewtonBox
+{
+  const std::optional<SearchBox>& Bounds;  //!< bounds of iterations, if any
+  const NCollection_Array1<bool>& IsFixed; //!< true for a variable which does not move
+};
+
+//==================================================================================================
+
+//! Searches a lower value along directions of negative or vanishing curvature.
+//! @param[in] theObjective function
+//! @param[in] thePoint start point
+//! @param[in] theValue value at thePoint
+//! @param[in] theStep holds eigen decomposition of Hessian at thePoint
+//! @param[in] theBox bounds and fixed variables
+//! @param[in] theToLeave if false, only theHasNegative is set
+//! @param[in] theIsFlatExamined true if directions of vanishing curvature were already searched
+//! @param[out] theHasNegative true if a curvature is negative
+//! @param[in,out] theTrial work vector
+//! @param[out] theBest lower point, if one is found
+//! @return lowest value found, theValue if there is none
+template <typename Function>
+double FindLowerPoint(Objective<Function>&    theObjective,
+                      const MathUtils_Vector& thePoint,
+                      const double            theValue,
+                      NewtonStep&             theStep,
+                      const NewtonBox&        theBox,
+                      const bool              theToLeave,
+                      const bool              theIsFlatExamined,
+                      bool&                   theHasNegative,
+                      MathUtils_Vector&       theTrial,
+                      MathUtils_Vector&       theBest)
+{
+  const size_t aN    = thePoint.Size();
+  double       aSize = 1.0;
   for (size_t i = 0; i < aN; ++i)
   {
-    aX.ChangeAt(i) = theStartingPoint.At(i);
+    aSize = std::max(aSize, std::abs(thePoint.At(i)));
+  }
+  const double aNoise  = RoundingNoise(theValue);
+  double       aLowest = theValue;
+  for (size_t k = 0; k < aN; ++k)
+  {
+    const double aLambda    = theStep.Eigen().EigenValues->At(k);
+    const bool   isNegative = aLambda < -THE_SQRT_EPSILON;
+    theHasNegative          = theHasNegative || isNegative;
+    // Vanishing curvature is examined once, with a few step lengths.
+    if (!theToLeave || aLambda > THE_SQRT_EPSILON || (!isNegative && theIsFlatExamined))
+    {
+      continue;
+    }
+    // Negative curvature gives a decrease at any small length, so length is halved down to
+    // rounding. A flat direction is tried at three lengths only.
+    const double aFirstLength = (isNegative ? 1.0 : 0.1) * aSize;
+    const double aFactor      = isNegative ? 0.5 : 0.1;
+    const double aLastLength  = (isNegative ? THE_SQRT_EPSILON : 1.0e-3) * aSize;
+    for (double aLength = aFirstLength; aLength >= aLastLength && !(aLowest < theValue);
+         aLength *= aFactor)
+    {
+      for (const double aSign : {1.0, -1.0})
+      {
+        for (size_t i = 0; i < aN; ++i)
+        {
+          double aCoordinate =
+            theBox.IsFixed.At(i)
+              ? thePoint.At(i)
+              : thePoint.At(i) + aSign * aLength * theStep.Eigen().EigenVectors->At(i, k);
+          if (theBox.Bounds)
+          {
+            aCoordinate = std::max(theBox.Bounds->Lower.At(i),
+                                   std::min(theBox.Bounds->Upper.At(i), aCoordinate));
+          }
+          theTrial.ChangeAt(i) = aCoordinate;
+        }
+        double aTrialValue = 0.0;
+        if (theObjective.Value(theTrial, aTrialValue) != Status::OK)
+        {
+          continue;
+        }
+        // Decrease must be at least half of that predicted by negative curvature.
+        const double aRequired =
+          isNegative ? 0.25 * aLambda * theStep.Scale() * aLength * aLength : 0.0;
+        if (aTrialValue < aLowest && aTrialValue - theValue < std::min(aRequired, -aNoise))
+        {
+          aLowest = aTrialValue;
+          theBest = theTrial;
+        }
+      }
+    }
+    if (aLowest < theValue)
+    {
+      break;
+    }
+  }
+  return aLowest;
+}
+
+//==================================================================================================
+
+//! A point of Newton iterations with its value and projected gradient.
+struct NewtonPoint
+{
+  explicit NewtonPoint(size_t theNbVariables)
+      : X(theNbVariables),
+        Gradient(theNbVariables)
+  {
   }
 
-  double       aFx          = 0.0;
-  const Status aValueStatus = Utils::ValueStatus(theFunc, aX, aFx);
-  if (aValueStatus != Status::OK)
+  MathUtils_Vector X;
+  MathUtils_Vector Gradient;
+  double           Value        = 0.0;
+  double           GradientNorm = 0.0;
+};
+
+//==================================================================================================
+
+//! Newton iterations with optional box constraints.
+template <typename Function, typename StopHook>
+NewtonResult MinimizeNewton(Function&                       theFunc,
+                            const MathUtils_Vector&         theStartingPoint,
+                            const std::optional<SearchBox>& theBounds,
+                            const NewtonConfig&             theConfig,
+                            StopHook&                       theHook)
+{
+  NewtonResult aResult;
+  const size_t aN = theStartingPoint.Size();
+
+  MathUtils_Vector aX(aN);
+  aX = theStartingPoint;
+  Restrict(aX, theBounds);
+
+  Objective<Function> anObjective(theFunc, aN);
+  MathUtils_Vector    aGrad(aN);
+  MathUtils_Matrix    aHessian(aN, aN);
+  double              aFx = 0.0;
+
+  // True if function computes Hessian only together with value and gradient.
+  constexpr bool isHessianJoint = HasValuesHessian<Function>::value && !HasHessian<Function>::value;
+
+  // Updates aGrad at aX; also aFx if theWithValue is set, and aHessian if Values() is called.
+  const auto aDerivatives = [&](bool theWithValue) {
+    if constexpr (HasValuesHessian<Function>::value)
+    {
+      if (theWithValue || isHessianJoint)
+      {
+        double aValue = 0.0;
+        anObjective.Remember(aX);
+        if (!theFunc.Values(aX, aValue, aGrad, aHessian))
+        {
+          return Status::CallbackError;
+        }
+        if (theWithValue)
+        {
+          aFx = aValue;
+        }
+        return std::isfinite(aValue) && IsFinite(aGrad) && IsFinite(aHessian)
+                 ? Status::OK
+                 : Status::NumericalError;
+      }
+      return anObjective.Gradient(aX, aGrad);
+    }
+    else
+    {
+      return theWithValue ? anObjective.ValueGradient(aX, aFx, aGrad)
+                          : anObjective.Gradient(aX, aGrad);
+    }
+  };
+
+  const Status aStart = aDerivatives(true);
+  if (aStart != Status::OK)
   {
-    aResult.Status = aValueStatus;
+    aResult.Status = aStart;
     return aResult;
   }
+  MathUtils_Vector aRawGrad(aN);
+  // Variables at a bound with a gradient pointing out of box are fixed there.
+  NCollection_LocalArray<bool, Utils::THE_NB_LOCAL_VARIABLES> aFixedFlags(aN);
+  NCollection_Array1<bool>                                    anIsFixed(aFixedFlags, aN);
+  const auto                                                  aProject = [&]() {
+    aRawGrad = aGrad;
+    ProjectGradientOnBounds(aX, theBounds, aGrad);
+    for (size_t i = 0; i < aN; ++i)
+    {
+      anIsFixed.ChangeAt(i) = aGrad.At(i) == 0.0 && aRawGrad.At(i) != 0.0;
+    }
+  };
+  aProject();
+  // True while aHessian is Hessian at aX.
+  bool hasHessian = HasValuesHessian<Function>::value;
 
-  // Gradient at current point
-  math_Vector  aGrad(aN);
-  const Status aGradientStatus = Utils::GradientStatus(theFunc, aX, aGrad);
-  if (aGradientStatus != Status::OK)
-  {
-    aResult.Status = aGradientStatus;
-    return aResult;
-  }
+  double anInitialGradNorm = Norm(aGrad);
+  double aGradNorm         = anInitialGradNorm;
 
-  const double anInitialGradNorm = Utils::Norm(aGrad);
-  double       aGradNorm         = anInitialGradNorm;
+  const auto aFinish = [&](Status theStatus, bool theWithGradient) {
+    SetResult(aResult, theStatus, aX, aFx, theWithGradient ? &aGrad : nullptr);
+    return std::move(aResult);
+  };
+
   if (!std::isfinite(anInitialGradNorm))
   {
-    aResult.Status   = Status::NumericalError;
-    aResult.Solution = aX;
-    aResult.Value    = aFx;
-    aResult.Gradient = aGrad;
-    return aResult;
+    return aFinish(Status::NumericalError, true);
   }
+  MathUtils_Vector  aDir(aN);
+  MathUtils_Vector  aPrevious(aN);
+  NewtonStep        aStep(aN, theConfig.NonConvex);
+  LineSearch        aSearch(aN);
+  LineSearchOptions anOptions;
+
+  const auto aUpdateHessian = [&]() {
+    if (hasHessian)
+    {
+      return Status::OK;
+    }
+    Status aStatus = Status::OK;
+    if constexpr (isHessianJoint)
+    {
+      aStatus = aDerivatives(false);
+      if (aStatus == Status::OK)
+      {
+        aProject();
+      }
+    }
+    else
+    {
+      anObjective.Remember(aX);
+      aStatus = HessianStatus(theFunc, aX, aHessian);
+    }
+    hasHessian = aStatus == Status::OK;
+    return aStatus;
+  };
+
+  // A stationary point is accepted only if no lower value is found along directions of negative or
+  // vanishing curvature. Otherwise iterations continue from lower point.
+  MathUtils_Vector aTrial(aN);
+  MathUtils_Vector aBest(aN);
+  // Accepted point, restored if a move from it is rejected.
+  NewtonPoint aSaved(aN);
+  const auto  aSave = [&]() {
+    aSaved.X            = aX;
+    aSaved.Gradient     = aGrad;
+    aSaved.Value        = aFx;
+    aSaved.GradientNorm = aGradNorm;
+  };
+  const auto aRestore = [&]() {
+    aX        = aSaved.X;
+    aGrad     = aSaved.Gradient;
+    aFx       = aSaved.Value;
+    aGradNorm = aSaved.GradientNorm;
+  };
+  bool       hasNegative    = false;
+  bool       isFlatExamined = false;
+  const auto aLeaveSaddle   = [&](Status& theStatus) {
+    theStatus   = aUpdateHessian();
+    hasNegative = false;
+    if (theStatus != Status::OK || !aStep.HasFlatOrNegativeCurvature(aHessian, anIsFixed))
+    {
+      return false;
+    }
+    const double aLowest = FindLowerPoint(anObjective,
+                                          aX,
+                                          aFx,
+                                          aStep,
+                                            {theBounds, anIsFixed},
+                                          theConfig.LeaveSaddlePoints,
+                                          isFlatExamined,
+                                          hasNegative,
+                                          aTrial,
+                                          aBest);
+    isFlatExamined       = true;
+    if (!(aLowest < aFx))
+    {
+      return false;
+    }
+    aResult.IsConvex = aResult.IsConvex && !hasNegative;
+    // Old point is restored if derivatives at new one cannot be computed.
+    aSave();
+    aX         = aBest;
+    theStatus  = aDerivatives(true);
+    hasHessian = HasValuesHessian<Function>::value && theStatus == Status::OK;
+    if (theStatus != Status::OK)
+    {
+      aRestore();
+      return false;
+    }
+    aProject();
+    aGradNorm = Norm(aGrad);
+    return true;
+  };
+
+  // True if a further decrease of value would be below rounding level.
+  const auto isAtPrecision = [&](double theDecrement, bool theIsConvex) {
+    return (theIsConvex && IsBelowRounding(theDecrement, aFx))
+           || (!hasNegative && aUpdateHessian() == Status::OK
+               && IsGradientBelowResolution(aGrad, aHessian, anIsFixed, aX));
+  };
 
   if (aGradNorm == 0.0)
   {
-    aResult.Status   = Status::OK;
-    aResult.Solution = aX;
-    aResult.Value    = aFx;
-    aResult.Gradient = aGrad;
-    return aResult;
+    Status aStatus = Status::OK;
+    if (!aLeaveSaddle(aStatus))
+    {
+      return aFinish(aStatus, true);
+    }
+    // Relative gradient test refers to point where descent starts.
+    anInitialGradNorm = aGradNorm;
   }
 
-  // Working vectors and matrices
-  math_Vector aDir(aN);
-  math_Vector aXNew(aN);
-  math_Vector aGradNew(aN);
-  math_Matrix aHessian(aN, aN);
-  math_Vector aNegGrad(aN);
+  double     aSlope      = 0.0;
+  const auto aLineSearch = [&]() {
+    const double aMaxStep = StepToBounds(aX, aDir, theBounds, 1.0);
+    if (!(aMaxStep > 0.0))
+    {
+      return Status::NotConverged;
+    }
+    return aSearch
+      .Perform(anObjective, aX, aDir, aFx, aSlope, aMaxStep, aMaxStep, anOptions, theBounds);
+  };
+
+  // Makes one more full step if it is shorter than half of theLastStep. Step is kept if gradient
+  // decreases and value does not grow. aHessian must be Hessian at aX.
+  const auto aPolish = [&](const double theLastStep) {
+    // Relative rise of value treated as rounding; a sum of squared differences loses many units of
+    // its last place.
+    constexpr double THE_POLISH_VALUE_NOISE = 256.0 * MathUtils::THE_EPSILON;
+    bool             isConvex               = true;
+    if (!aStep.Perform(aHessian,
+                       aGrad,
+                       anIsFixed,
+                       theConfig.Regularization,
+                       theConfig.CurvatureFloor,
+                       aDir,
+                       isConvex)
+        || !isConvex)
+    {
+      return;
+    }
+    ProjectOnBounds(aX, theBounds, aDir);
+    bool   isBelowRounding = true;
+    double aNextStep       = 0.0;
+    for (size_t i = 0; i < aN; ++i)
+    {
+      const double aMove = std::abs(aDir.At(i));
+      aNextStep          = std::max(aNextStep, aMove);
+      isBelowRounding =
+        isBelowRounding && aMove <= MathUtils::THE_EPSILON * std::max(1.0, std::abs(aX.At(i)));
+    }
+    if (isBelowRounding || aNextStep >= 0.5 * theLastStep)
+    {
+      return;
+    }
+    aSave();
+    aPrevious = aX;
+    PointAlong(aPrevious, aDir, 1.0, theBounds, aX);
+    hasHessian      = false;
+    bool isImproved = aDerivatives(true) == Status::OK;
+    if (isImproved)
+    {
+      aProject();
+      aGradNorm  = Norm(aGrad);
+      isImproved = aGradNorm < aSaved.GradientNorm
+                   && aFx - aSaved.Value <= THE_POLISH_VALUE_NOISE * std::abs(aSaved.Value);
+    }
+    if (!isImproved)
+    {
+      aRestore();
+    }
+  };
 
   for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
   {
     aResult.NbIterations = anIter + 1;
 
-    // Compute Hessian
-    const Status aHessianStatus = Utils::HessianStatus(theFunc, aX, aHessian);
+    const Status aHessianStatus = aUpdateHessian();
     if (aHessianStatus != Status::OK)
     {
-      aResult.Status   = aHessianStatus;
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGrad;
-      return aResult;
+      return aFinish(aHessianStatus, !isHessianJoint);
     }
 
-    // Prepare negative gradient
-    for (size_t i = 0; i < aN; ++i)
+    bool isConvex = true;
+    if (!aStep.Perform(aHessian,
+                       aGrad,
+                       anIsFixed,
+                       theConfig.Regularization,
+                       theConfig.CurvatureFloor,
+                       aDir,
+                       isConvex))
     {
-      aNegGrad.ChangeAt(i) = -aGrad.At(i);
+      return aFinish(Status::NumericalError, true);
     }
-
-    if (!Utils::RegularizeNewtonSystem(aHessian, aNegGrad, theConfig.Regularization))
+    aResult.IsConvex = aResult.IsConvex && isConvex;
+    // With ShiftEigenvalues and without LeaveSaddlePoints, stop tests treat Hessian as convex,
+    // because shifted system is positive definite.
+    isConvex = isConvex
+               || (theConfig.NonConvex == NonConvexHessian::ShiftEigenvalues
+                   && !theConfig.LeaveSaddlePoints);
+    ProjectOnBounds(aX, theBounds, aDir);
+    aSlope = Dot(aGrad, aDir);
+    if (!(aSlope < 0.0))
     {
-      aResult.Status = Status::NumericalError;
-      return aResult;
+      aSlope = SteepestDescent(aGrad, aDir);
     }
-    auto aLinResult = MathLin::Solve(aHessian, aNegGrad);
-    if (!aLinResult.IsDone())
-    {
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aDir.ChangeAt(i) = -aGrad.At(i);
-      }
-      goto perform_line_search;
-    }
+    const double aDecrement = -0.5 * aSlope;
 
-    aDir = *aLinResult.Solution;
-
-    // Check if direction is descent
-    {
-      double aDirDeriv = 0.0;
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aDirDeriv += aGrad.At(i) * aDir.At(i);
-      }
-
-      if (aDirDeriv >= 0.0)
-      {
-        // Not a descent direction, use steepest descent
-        for (size_t i = 0; i < aN; ++i)
-        {
-          aDir.ChangeAt(i) = -aGrad.At(i);
-        }
-      }
-    }
-
-  perform_line_search:
-    double aFxNew = 0.0;
+    aPrevious                   = aX;
+    const double aPreviousValue = aFx;
     if (theConfig.UseLineSearch)
     {
-      // Line search
-      MathUtils::LineSearchResult aLineResult =
-        Utils::Backtrack(theFunc, aX, aDir, aGrad, aFx, 1.0, theConfig.StepMin);
-
-      if (!aLineResult.IsValid)
+      Status aSearchStatus = aLineSearch();
+      if (aSearchStatus != Status::OK)
       {
-        const MathUtils::LineSearchResult anInitialLineResult = aLineResult;
-        // Line search failed, try steepest descent
-        for (size_t i = 0; i < aN; ++i)
-        {
-          aDir.ChangeAt(i) = -aGrad.At(i);
-        }
-        aLineResult = Utils::Backtrack(theFunc, aX, aDir, aGrad, aFx, 1.0, theConfig.StepMin);
-
-        if (!aLineResult.IsValid)
-        {
-          aResult.Status   = Utils::LineSearchFailureStatus(anInitialLineResult, aLineResult);
-          aResult.Solution = aX;
-          aResult.Value    = aFx;
-          aResult.Gradient = aGrad;
-          return aResult;
-        }
+        aSlope                 = SteepestDescent(aGrad, aDir);
+        const Status aFallback = aLineSearch();
+        aSearchStatus =
+          aFallback == Status::OK ? aFallback : FallbackStatus(aSearchStatus, aFallback);
       }
-
-      // Compute new point
-      for (size_t i = 0; i < aN; ++i)
+      if (aSearchStatus == Status::NotConverged)
       {
-        aXNew.ChangeAt(i) = aX.At(i) + aLineResult.Alpha * aDir.At(i);
+        Status aStatus = Status::OK;
+        if (aLeaveSaddle(aStatus))
+        {
+          continue;
+        }
+        if (aStatus != Status::OK)
+        {
+          return aFinish(aStatus, true);
+        }
+        if (!isAtPrecision(aDecrement, isConvex))
+        {
+          return aFinish(aSearchStatus, true);
+        }
+        // Changes of value are below rounding, so continue with gradient only.
+        if (aGradNorm > 0.0 && aUpdateHessian() == Status::OK)
+        {
+          aPolish(THE_SQRT_EPSILON * std::max(1.0, Norm(aX)));
+        }
+        return aFinish(Status::OK, true);
       }
-      aFxNew = aLineResult.FNew;
+      if (aSearchStatus != Status::OK)
+      {
+        return aFinish(aSearchStatus, true);
+      }
+      aX         = aSearch.Point();
+      aFx        = aSearch.Value();
+      hasHessian = false;
     }
     else
     {
-      // Full Newton step (no line search)
-      for (size_t i = 0; i < aN; ++i)
+      PointAlong(aPrevious, aDir, 1.0, theBounds, aX);
+      const Status aStatus = anObjective.Value(aX, aFx);
+      if (aStatus != Status::OK)
       {
-        aXNew.ChangeAt(i) = aX.At(i) + aDir.At(i);
+        aX  = aPrevious;
+        aFx = aPreviousValue;
+        return aFinish(aStatus, true);
       }
-
-      const Status aNewValueStatus = Utils::ValueStatus(theFunc, aXNew, aFxNew);
-      if (aNewValueStatus != Status::OK)
-      {
-        aResult.Status   = aNewValueStatus;
-        aResult.Solution = aX;
-        aResult.Value    = aFx;
-        aResult.Gradient = aGrad;
-        return aResult;
-      }
+      hasHessian = false;
     }
 
-    // Check X convergence
     double aMaxDiff = 0.0;
     for (size_t i = 0; i < aN; ++i)
     {
-      aMaxDiff = std::max(aMaxDiff, std::abs(aXNew.At(i) - aX.At(i)));
+      aMaxDiff = std::max(aMaxDiff, std::abs(aX.At(i) - aPrevious.At(i)));
     }
 
-    // Evaluate gradient at new point
-    const Status aNewGradientStatus = Utils::GradientStatus(theFunc, aXNew, aGradNew);
-    if (aNewGradientStatus != Status::OK)
+    if constexpr (!std::is_same_v<std::decay_t<StopHook>, NoStop>)
     {
-      aResult.Status   = aNewGradientStatus;
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGrad;
-      return aResult;
+      anObjective.Settle(aX);
+      // Direction is that of accepted step, also after steepest descent fallback.
+      const double         aFullStep = Norm(aDir) * StepToBounds(aPrevious, aDir, theBounds, 1.0);
+      const IterationState aState{anIter + 1,
+                                  aX,
+                                  aFx,
+                                  aPreviousValue,
+                                  Distance(aX, aPrevious),
+                                  aFullStep};
+      if (theHook(aState))
+      {
+        if (!theConfig.LeaveSaddlePoints)
+        {
+          return aFinish(Status::OK, false);
+        }
+        Status aStatus = aDerivatives(false);
+        hasHessian     = isHessianJoint && aStatus == Status::OK;
+        if (aStatus == Status::OK)
+        {
+          aProject();
+          aGradNorm = Norm(aGrad);
+          if (aLeaveSaddle(aStatus))
+          {
+            continue;
+          }
+        }
+        return aFinish(aStatus, aStatus == Status::OK);
+      }
     }
 
-    // Check gradient convergence
-    aGradNorm = Utils::Norm(aGradNew);
+    const double aPreviousGradNorm = aGradNorm;
+    const Status aStatus           = aDerivatives(false);
+    hasHessian                     = isHessianJoint && aStatus == Status::OK;
+    if (aStatus != Status::OK)
+    {
+      return aFinish(aStatus, false);
+    }
+    aProject();
+    aGradNorm = Norm(aGrad);
     if (!std::isfinite(aGradNorm))
     {
-      aResult.Status   = Status::NumericalError;
-      aResult.Solution = aXNew;
-      aResult.Value    = aFxNew;
-      aResult.Gradient = aGradNew;
-      return aResult;
+      return aFinish(Status::NumericalError, true);
     }
 
-    if (aGradNorm / anInitialGradNorm <= theConfig.RelativeTolerance
-        || (aMaxDiff < theConfig.XTolerance && aGradNorm <= theConfig.FTolerance))
+    const bool isConverged =
+      aGradNorm <= theConfig.RelativeTolerance * anInitialGradNorm
+      || (aMaxDiff <= theConfig.XTolerance && aGradNorm <= theConfig.FTolerance)
+      || (isConvex && IsStalled(aFx, aPreviousValue, aGradNorm, aPreviousGradNorm, aDecrement));
+    if (isConverged || aMaxDiff <= theConfig.XTolerance)
     {
-      aResult.Status   = Status::OK;
-      aResult.Solution = aXNew;
-      aResult.Value    = aFxNew;
-      aResult.Gradient = aGradNew;
-      return aResult;
+      Status aSaddleStatus = Status::OK;
+      if (aLeaveSaddle(aSaddleStatus))
+      {
+        continue;
+      }
+      if (aSaddleStatus != Status::OK)
+      {
+        return aFinish(aSaddleStatus, true);
+      }
+      const Status aFinal =
+        isConverged || isAtPrecision(aDecrement, isConvex) ? Status::OK : Status::NotConverged;
+      // Stop tests do not limit error of point; one more step brings it to rounding level.
+      if (aFinal == Status::OK && aGradNorm > 0.0 && aUpdateHessian() == Status::OK)
+      {
+        aPolish(std::max(aMaxDiff, THE_SQRT_EPSILON * std::max(1.0, Norm(aX))));
+      }
+      return aFinish(aFinal, true);
     }
-
-    if (aMaxDiff < theConfig.XTolerance)
-    {
-      aResult.Status   = Status::NotConverged;
-      aResult.Solution = aXNew;
-      aResult.Value    = aFxNew;
-      aResult.Gradient = aGradNew;
-      return aResult;
-    }
-
-    // Update for next iteration
-    aX    = aXNew;
-    aGrad = aGradNew;
-    aFx   = aFxNew;
   }
 
-  // Maximum iterations reached
-  aResult.Status   = Status::MaxIterations;
-  aResult.Solution = aX;
-  aResult.Value    = aFx;
-  aResult.Gradient = aGrad;
-  return aResult;
+  return aFinish(Status::MaxIterations, true);
 }
 
-//! Modified Newton's method with automatic Hessian regularization.
-//! Adds diagonal elements to ensure positive definiteness using
-//! an adaptive regularization strategy.
-//!
-//! @tparam Function type with Value, Gradient, and Hessian methods
-//! @param theFunc function object
-//! @param theStartingPoint initial guess
-//! @param theConfig solver configuration
-//! @return result containing minimum location and value
-template <typename Function>
-VectorResult NewtonModified(Function&           theFunc,
-                            const math_Vector&  theStartingPoint,
-                            const NewtonConfig& theConfig = NewtonConfig())
+//! Returns true if settings of Newton() are usable.
+inline bool IsValidNewtonConfig(const NewtonConfig& theConfig)
 {
-  return Newton(theFunc, theStartingPoint, theConfig);
+  return theConfig.IsValid() && std::isfinite(theConfig.Regularization)
+         && theConfig.Regularization > 0.0 && std::isfinite(theConfig.CurvatureFloor)
+         && theConfig.CurvatureFloor >= 0.0;
 }
+} // namespace Utils
 
-//! Newton's method with numerical Hessian.
-//! Computes Hessian using finite differences when analytical Hessian
-//! is not available.
+//! Newton minimization with a Hessian. With UseLineSearch, result holds best accepted point also on
+//! failure, except for invalid input and a failed first evaluation.
 //!
 //! @tparam Function type with:
-//!   - Value(const math_Vector&, double&) for function value
-//!   - Gradient(const math_Vector&, math_Vector&) for gradient
+//!   - Value(const MathUtils_Vector&, double&) for function value
+//!   - Gradient(const MathUtils_Vector&, MathUtils_Vector&) for gradient
+//!   - Hessian(const MathUtils_Vector&, MathUtils_Matrix&) for Hessian
+//!   - optionally Values(x, value, gradient, Hessian), used instead of three calls
+//! @param theFunc function object with value, gradient, and Hessian
+//! @param theStartingPoint initial guess
+//! @param theConfig solver configuration
+//! @param theHook stop hook, see IterationState
+//! @return result containing minimum location and value
+template <typename Function, typename StopHook = NoStop>
+NewtonResult Newton(Function&               theFunc,
+                    const MathUtils_Vector& theStartingPoint,
+                    const NewtonConfig&     theConfig = NewtonConfig(),
+                    StopHook                theHook   = StopHook())
+{
+  if (!Utils::IsValidNewtonConfig(theConfig) || !Utils::IsFinite(theStartingPoint))
+  {
+    NewtonResult aResult;
+    aResult.Status = Status::InvalidInput;
+    return aResult;
+  }
+  return Utils::MinimizeNewton(theFunc, theStartingPoint, std::nullopt, theConfig, theHook);
+}
+
+//! Newton minimization with a Hessian from finite differences.
+//!
+//! @tparam Function type with:
+//!   - Value(const MathUtils_Vector&, double&) for function value
+//!   - Gradient(const MathUtils_Vector&, MathUtils_Vector&) for gradient
 //! @param theFunc function object
 //! @param theStartingPoint initial guess
-//! @param theHessStep step size for numerical Hessian
+//! @param theHessStep step size for numerical Hessian, relative to max(1, |x|)
 //! @param theConfig solver configuration
 //! @return result containing minimum location and value
 template <typename Function>
-VectorResult NewtonNumericalHessian(Function&           theFunc,
-                                    const math_Vector&  theStartingPoint,
-                                    double              theHessStep = 1.0e-6,
-                                    const NewtonConfig& theConfig   = NewtonConfig())
+NewtonResult NewtonNumericalHessian(Function&               theFunc,
+                                    const MathUtils_Vector& theStartingPoint,
+                                    double theHessStep = MathUtils::THE_SECOND_DERIVATIVE_STEP,
+                                    const NewtonConfig& theConfig = NewtonConfig())
 {
   if (!std::isfinite(theHessStep) || theHessStep <= 0.0)
   {
-    VectorResult aResult;
+    NewtonResult aResult;
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
@@ -431,16 +773,16 @@ VectorResult NewtonNumericalHessian(Function&           theFunc,
     {
     }
 
-    bool Value(const math_Vector& theX, double& theF) { return myFunc.Value(theX, theF); }
+    bool Value(const MathUtils_Vector& theX, double& theF) { return myFunc.Value(theX, theF); }
 
-    bool Gradient(const math_Vector& theX, math_Vector& theGrad)
+    bool Gradient(const MathUtils_Vector& theX, MathUtils_Vector& theGrad)
     {
       return myFunc.Gradient(theX, theGrad);
     }
 
-    bool Hessian(const math_Vector& theX, math_Matrix& theHess)
+    bool Hessian(const MathUtils_Vector& theX, MathUtils_Matrix& theHess)
     {
-      math_Vector aXMod = theX;
+      MathUtils_Vector aXMod = theX;
       return MathUtils::NumericalHessian(myFunc, aXMod, theHess, myStep);
     }
 
@@ -453,102 +795,49 @@ VectorResult NewtonNumericalHessian(Function&           theFunc,
   return Newton(aWrapper, theStartingPoint, theConfig);
 }
 
-//! Newton's method with fully numerical derivatives.
-//! Computes both gradient and Hessian using finite differences.
+//! Newton minimization with gradient and Hessian from finite differences.
 //!
-//! @tparam Function type with Value(const math_Vector&, double&) method only
+//! @tparam Function type with Value(const MathUtils_Vector&, double&) method only
 //! @param theFunc function object
 //! @param theStartingPoint initial guess
 //! @param theGradStep step size for numerical gradient
-//! @param theHessStep step size for numerical Hessian
+//! @param theHessStep step size for numerical Hessian, relative to max(1, |x|)
 //! @param theConfig solver configuration
 //! @return result containing minimum location and value
 template <typename Function>
-VectorResult NewtonNumerical(Function&           theFunc,
-                             const math_Vector&  theStartingPoint,
-                             double              theGradStep = 1.0e-8,
-                             double              theHessStep = 1.0e-6,
-                             const NewtonConfig& theConfig   = NewtonConfig())
+NewtonResult NewtonNumerical(Function&               theFunc,
+                             const MathUtils_Vector& theStartingPoint,
+                             double theGradStep            = MathUtils::THE_FIRST_DERIVATIVE_STEP,
+                             double theHessStep            = MathUtils::THE_SECOND_DERIVATIVE_STEP,
+                             const NewtonConfig& theConfig = NewtonConfig())
 {
   if (!std::isfinite(theGradStep) || theGradStep <= 0.0 || !std::isfinite(theHessStep)
       || theHessStep <= 0.0)
   {
-    VectorResult aResult;
+    NewtonResult aResult;
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
 
   // Wrapper that adds numerical gradient and Hessian
-  class FuncWithDerivatives
+  class FuncWithDerivatives : public Utils::NumericalGradientFunction<Function>
   {
   public:
     FuncWithDerivatives(Function& theF, double theGStep, double theHStep)
-        : myFunc(theF),
-          myGradStep(theGStep),
+        : Utils::NumericalGradientFunction<Function>(theF, theGStep),
+          myFunc(theF),
           myHessStep(theHStep)
     {
     }
 
-    bool Value(const math_Vector& theX, double& theF) { return myFunc.Value(theX, theF); }
-
-    bool Gradient(const math_Vector& theX, math_Vector& theGrad)
+    bool Hessian(const MathUtils_Vector& theX, MathUtils_Matrix& theHess)
     {
-      math_Vector aXMod = theX;
-      return MathUtils::NumericalGradientAdaptive(myFunc, aXMod, theGrad, myGradStep);
-    }
-
-    bool Hessian(const math_Vector& theX, math_Matrix& theHess)
-    {
-      // Compute Hessian from finite differences of gradient
-      const size_t aN = theX.Size();
-
-      math_Vector aXMod = theX;
-      math_Vector aGradPlus(aN);
-      math_Vector aGradMinus(aN);
-
-      for (size_t j = 0; j < aN; ++j)
-      {
-        const double aXj = aXMod.At(j);
-
-        aXMod.ChangeAt(j) = aXj + myHessStep;
-        if (!MathUtils::NumericalGradientAdaptive(myFunc, aXMod, aGradPlus, myGradStep))
-        {
-          aXMod.ChangeAt(j) = aXj;
-          return false;
-        }
-
-        aXMod.ChangeAt(j) = aXj - myHessStep;
-        if (!MathUtils::NumericalGradientAdaptive(myFunc, aXMod, aGradMinus, myGradStep))
-        {
-          aXMod.ChangeAt(j) = aXj;
-          return false;
-        }
-
-        aXMod.ChangeAt(j) = aXj;
-
-        for (size_t i = 0; i < aN; ++i)
-        {
-          theHess.ChangeAt(i, j) = (aGradPlus.At(i) - aGradMinus.At(i)) / (2.0 * myHessStep);
-        }
-      }
-
-      // Symmetrize
-      for (size_t i = 0; i < aN; ++i)
-      {
-        for (size_t j = i + 1; j < aN; ++j)
-        {
-          const double aAvg      = 0.5 * (theHess.At(i, j) + theHess.At(j, i));
-          theHess.ChangeAt(i, j) = aAvg;
-          theHess.ChangeAt(j, i) = aAvg;
-        }
-      }
-
-      return true;
+      MathUtils_Vector aXMod = theX;
+      return MathUtils::NumericalHessian(myFunc, aXMod, theHess, myHessStep);
     }
 
   private:
     Function& myFunc;
-    double    myGradStep;
     double    myHessStep;
   };
 
@@ -556,337 +845,28 @@ VectorResult NewtonNumerical(Function&           theFunc,
   return Newton(aWrapper, theStartingPoint, theConfig);
 }
 
-//! Newton's method with bound constraints.
-//!
-//! Minimizes f(x) subject to theLowerBounds <= x <= theUpperBounds.
-//! Uses projected gradient approach similar to BFGSBounded.
-//!
-//! @tparam Function type with Value, Gradient, and Hessian methods
-//! @param theFunc function object
-//! @param theStartingPoint initial guess
-//! @param theLowerBounds lower bounds for each variable
-//! @param theUpperBounds upper bounds for each variable
-//! @param theConfig solver configuration
-//! @return result containing minimum location and value
-template <typename Function>
-VectorResult NewtonBounded(Function&           theFunc,
-                           const math_Vector&  theStartingPoint,
-                           const math_Vector&  theLowerBounds,
-                           const math_Vector&  theUpperBounds,
-                           const NewtonConfig& theConfig = NewtonConfig())
+//! Newton() with box constraints theLowerBounds <= x <= theUpperBounds.
+template <typename Function, typename StopHook = NoStop>
+NewtonResult NewtonBounded(Function&               theFunc,
+                           const MathUtils_Vector& theStartingPoint,
+                           const MathUtils_Vector& theLowerBounds,
+                           const MathUtils_Vector& theUpperBounds,
+                           const NewtonConfig&     theConfig = NewtonConfig(),
+                           StopHook                theHook   = StopHook())
 {
-  VectorResult aResult;
-
-  const size_t aN = theStartingPoint.Size();
-
-  // Check dimensions
-  if (!Utils::IsValidConfig(theConfig) || !Utils::IsFinite(theStartingPoint)
-      || !std::isfinite(theConfig.Regularization) || theConfig.Regularization <= 0.0
-      || theLowerBounds.Size() != aN || !Utils::IsValidBounds(theLowerBounds, theUpperBounds))
+  if (!Utils::IsValidNewtonConfig(theConfig) || !Utils::IsFinite(theStartingPoint)
+      || theLowerBounds.Size() != theStartingPoint.Size()
+      || !Utils::IsValidBounds(theLowerBounds, theUpperBounds))
   {
+    NewtonResult aResult;
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
-
-  // Lambda to clamp a point to bounds
-  auto aClampToBounds = [&](math_Vector& theX) {
-    for (size_t i = 0; i < aN; ++i)
-    {
-      if (theX.At(i) < theLowerBounds.At(i))
-      {
-        theX.ChangeAt(i) = theLowerBounds.At(i);
-      }
-      if (theX.At(i) > theUpperBounds.At(i))
-      {
-        theX.ChangeAt(i) = theUpperBounds.At(i);
-      }
-    }
-  };
-
-  // Lambda to project gradient (zero components at active bounds)
-  auto aProjectGradient = [&](const math_Vector& theX, math_Vector& theGrad) {
-    for (size_t i = 0; i < aN; ++i)
-    {
-      const double aTol = MathUtils::THE_EPSILON * std::max(1.0, std::abs(theX.At(i)));
-
-      if (theX.At(i) - theLowerBounds.At(i) < aTol && theGrad.At(i) > 0.0)
-      {
-        theGrad.ChangeAt(i) = 0.0;
-      }
-      if (theUpperBounds.At(i) - theX.At(i) < aTol && theGrad.At(i) < 0.0)
-      {
-        theGrad.ChangeAt(i) = 0.0;
-      }
-    }
-  };
-
-  auto aProjectDirection = [&](const math_Vector& theX, math_Vector& theDir) {
-    for (size_t i = 0; i < aN; ++i)
-    {
-      const double aTol = MathUtils::THE_EPSILON * std::max(1.0, std::abs(theX.At(i)));
-      if ((theX.At(i) - theLowerBounds.At(i) < aTol && theDir.At(i) < 0.0)
-          || (theUpperBounds.At(i) - theX.At(i) < aTol && theDir.At(i) > 0.0))
-      {
-        theDir.ChangeAt(i) = 0.0;
-      }
-    }
-  };
-
-  // Lambda to compute max step to boundary
-  auto aComputeAlphaMax = [&](const math_Vector& theX, const math_Vector& theDir) -> double {
-    double aAlphaMax = 1.0;
-    for (size_t i = 0; i < aN; ++i)
-    {
-      if (theDir.At(i) < -MathUtils::THE_EPSILON)
-      {
-        const double aMaxStep = (theLowerBounds.At(i) - theX.At(i)) / theDir.At(i);
-        aAlphaMax             = std::min(aAlphaMax, aMaxStep);
-      }
-      else if (theDir.At(i) > MathUtils::THE_EPSILON)
-      {
-        const double aMaxStep = (theUpperBounds.At(i) - theX.At(i)) / theDir.At(i);
-        aAlphaMax             = std::min(aAlphaMax, aMaxStep);
-      }
-    }
-    return aAlphaMax;
-  };
-
-  Utils::BoundedFunction<Function> aBoundedFunc(theFunc, theLowerBounds, theUpperBounds);
-
-  // Current point
-  math_Vector aX(aN);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    aX.ChangeAt(i) = theStartingPoint.At(i);
-  }
-  aClampToBounds(aX);
-
-  double       aFx          = 0.0;
-  const Status aValueStatus = Utils::ValueStatus(theFunc, aX, aFx);
-  if (aValueStatus != Status::OK)
-  {
-    aResult.Status = aValueStatus;
-    return aResult;
-  }
-
-  // Gradient at current point
-  math_Vector  aGrad(aN);
-  const Status aGradientStatus = Utils::GradientStatus(theFunc, aX, aGrad);
-  if (aGradientStatus != Status::OK)
-  {
-    aResult.Status = aGradientStatus;
-    return aResult;
-  }
-  aProjectGradient(aX, aGrad);
-
-  const double anInitialGradNorm = Utils::Norm(aGrad);
-  double       aGradNorm         = anInitialGradNorm;
-  if (!std::isfinite(anInitialGradNorm))
-  {
-    aResult.Status   = Status::NumericalError;
-    aResult.Solution = aX;
-    aResult.Value    = aFx;
-    aResult.Gradient = aGrad;
-    return aResult;
-  }
-
-  if (aGradNorm == 0.0)
-  {
-    aResult.Status   = Status::OK;
-    aResult.Solution = aX;
-    aResult.Value    = aFx;
-    aResult.Gradient = aGrad;
-    return aResult;
-  }
-
-  // Working vectors and matrices
-  math_Vector aDir(aN);
-  math_Vector aXNew(aN);
-  math_Vector aGradNew(aN);
-  math_Matrix aHessian(aN, aN);
-  math_Vector aNegGrad(aN);
-
-  for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
-  {
-    aResult.NbIterations = anIter + 1;
-
-    // Compute Hessian
-    const Status aHessianStatus = Utils::HessianStatus(theFunc, aX, aHessian);
-    if (aHessianStatus != Status::OK)
-    {
-      aResult.Status   = aHessianStatus;
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGrad;
-      return aResult;
-    }
-
-    // Prepare negative gradient
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aNegGrad.ChangeAt(i) = -aGrad.At(i);
-    }
-
-    if (!Utils::RegularizeNewtonSystem(aHessian, aNegGrad, theConfig.Regularization))
-    {
-      aResult.Status = Status::NumericalError;
-      return aResult;
-    }
-    auto aLinResult = MathLin::Solve(aHessian, aNegGrad);
-    if (!aLinResult.IsDone())
-    {
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aDir.ChangeAt(i) = -aGrad.At(i);
-      }
-      goto perform_bounded_line_search;
-    }
-
-    aDir = *aLinResult.Solution;
-    aProjectDirection(aX, aDir);
-
-    // Check if direction is descent
-    {
-      double aDirDeriv = 0.0;
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aDirDeriv += aGrad.At(i) * aDir.At(i);
-      }
-
-      if (aDirDeriv >= 0.0)
-      {
-        for (size_t i = 0; i < aN; ++i)
-        {
-          aDir.ChangeAt(i) = -aGrad.At(i);
-        }
-      }
-    }
-
-  perform_bounded_line_search:
-    aProjectDirection(aX, aDir);
-    if (theConfig.UseLineSearch)
-    {
-      double aAlphaMax = aComputeAlphaMax(aX, aDir);
-
-      MathUtils::LineSearchResult aLineResult;
-      if (aAlphaMax > 0.0)
-      {
-        aLineResult =
-          Utils::Backtrack(aBoundedFunc, aX, aDir, aGrad, aFx, aAlphaMax, theConfig.StepMin);
-      }
-
-      if (!aLineResult.IsValid)
-      {
-        const MathUtils::LineSearchResult anInitialLineResult = aLineResult;
-        // Try steepest descent
-        for (size_t i = 0; i < aN; ++i)
-        {
-          aDir.ChangeAt(i) = -aGrad.At(i);
-        }
-        aAlphaMax = aComputeAlphaMax(aX, aDir);
-        if (aAlphaMax > 0.0)
-        {
-          aLineResult =
-            Utils::Backtrack(aBoundedFunc, aX, aDir, aGrad, aFx, aAlphaMax, theConfig.StepMin);
-        }
-
-        if (!aLineResult.IsValid)
-        {
-          aResult.Status   = Utils::LineSearchFailureStatus(anInitialLineResult, aLineResult);
-          aResult.Solution = aX;
-          aResult.Value    = aFx;
-          aResult.Gradient = aGrad;
-          return aResult;
-        }
-      }
-
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aXNew.ChangeAt(i) = aX.At(i) + aLineResult.Alpha * aDir.At(i);
-      }
-      aClampToBounds(aXNew);
-
-      // Backtrack evaluated this same clamped point through aBoundedFunc.
-      aFx = aLineResult.FNew;
-    }
-    else
-    {
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aXNew.ChangeAt(i) = aX.At(i) + aDir.At(i);
-      }
-      aClampToBounds(aXNew);
-
-      double       aFxNew          = 0.0;
-      const Status aNewValueStatus = Utils::ValueStatus(theFunc, aXNew, aFxNew);
-      if (aNewValueStatus != Status::OK)
-      {
-        aResult.Status   = aNewValueStatus;
-        aResult.Solution = aX;
-        aResult.Value    = aFx;
-        aResult.Gradient = aGrad;
-        return aResult;
-      }
-      aFx = aFxNew;
-    }
-
-    // Check X convergence
-    double aMaxDiff = 0.0;
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aMaxDiff = std::max(aMaxDiff, std::abs(aXNew.At(i) - aX.At(i)));
-    }
-
-    // Evaluate gradient at new point
-    const Status aNewGradientStatus = Utils::GradientStatus(theFunc, aXNew, aGradNew);
-    if (aNewGradientStatus != Status::OK)
-    {
-      aResult.Status   = aNewGradientStatus;
-      aResult.Solution = aXNew;
-      aResult.Value    = aFx;
-      return aResult;
-    }
-    aProjectGradient(aXNew, aGradNew);
-
-    // Check gradient convergence
-    aGradNorm = Utils::Norm(aGradNew);
-    if (!std::isfinite(aGradNorm))
-    {
-      aResult.Status   = Status::NumericalError;
-      aResult.Solution = aXNew;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGradNew;
-      return aResult;
-    }
-
-    if (aGradNorm / anInitialGradNorm <= theConfig.RelativeTolerance
-        || (aMaxDiff < theConfig.XTolerance && aGradNorm <= theConfig.FTolerance))
-    {
-      aResult.Status   = Status::OK;
-      aResult.Solution = aXNew;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGradNew;
-      return aResult;
-    }
-
-    if (aMaxDiff < theConfig.XTolerance)
-    {
-      aResult.Status   = Status::NotConverged;
-      aResult.Solution = aXNew;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGradNew;
-      return aResult;
-    }
-
-    aX    = aXNew;
-    aGrad = aGradNew;
-  }
-
-  aResult.Status   = Status::MaxIterations;
-  aResult.Solution = aX;
-  aResult.Value    = aFx;
-  aResult.Gradient = aGrad;
-  return aResult;
+  return Utils::MinimizeNewton(theFunc,
+                               theStartingPoint,
+                               Utils::SearchBox{theLowerBounds, theUpperBounds},
+                               theConfig,
+                               theHook);
 }
 
 } // namespace MathOpt

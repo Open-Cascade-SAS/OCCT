@@ -57,25 +57,3 @@ bool GCPnts_DistFunction::Value(const double X, double& F)
   F = -myLin.SquareDistance(myCurve.Value(X));
   return true;
 }
-
-//=================================================================================================
-
-GCPnts_DistFunctionMV::GCPnts_DistFunctionMV(GCPnts_DistFunction& theCurvLinDist)
-    : myMaxCurvLinDist(theCurvLinDist)
-{
-}
-
-//=================================================================================================
-
-bool GCPnts_DistFunctionMV::Value(const math_Vector& X, double& F)
-{
-  bool Ok = myMaxCurvLinDist.Value(X(1), F);
-  return Ok;
-}
-
-//=================================================================================================
-
-int GCPnts_DistFunctionMV::NbVariables() const
-{
-  return 1;
-}

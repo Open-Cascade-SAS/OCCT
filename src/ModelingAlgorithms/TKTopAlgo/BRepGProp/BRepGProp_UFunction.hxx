@@ -24,7 +24,6 @@
 #include <gp_Pnt.hxx>
 #include <GProp_ValueType.hxx>
 #include <Standard_Boolean.hxx>
-#include <math_Function.hxx>
 class gp_XYZ;
 
 //! This class represents the integrand function for
@@ -46,7 +45,7 @@ class gp_XYZ;
 //! surface and a point. Otherwise all computations are
 //! performed for the region of space delimited by a surface
 //! and a plane.
-class BRepGProp_UFunction : public math_Function
+class BRepGProp_UFunction
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -76,7 +75,7 @@ public:
   void SetVParam(const double theVParam);
 
   //! Returns a value of the function.
-  Standard_EXPORT bool Value(const double X, double& F) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
 private:
   //! Private method. Returns the value for volume computation.

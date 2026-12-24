@@ -24,10 +24,10 @@
 #include <gp_Pnt.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_HArray2.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <Extrema_FuncExtSS.hxx>
 
 class Adaptor3d_Surface;
-class Extrema_POnSurf;
 
 //! It calculates all the extremum distances
 //! between two surfaces.
@@ -129,8 +129,19 @@ private:
   Extrema_GenExtSS& operator=(const Extrema_GenExtSS&) = delete;
 
 private:
+  //! Found extremum.
+  struct Extremum
+  {
+    Extrema_POnSurf PointOnS1;      //!< point on first surface with its U and V
+    Extrema_POnSurf PointOnS2;      //!< point on second surface with its U and V
+    double          SquareDistance; //!< square distance between both points
+  };
+
+  //! Stores last evaluated point of function.
+  void addExtremum();
+
+private:
   bool                                     myDone;
-  bool                                     myInit;
   double                                   myu1min;
   double                                   myu1sup;
   double                                   myv1min;
@@ -146,7 +157,8 @@ private:
   double                                   mytol1;
   double                                   mytol2;
   Extrema_FuncExtSS                        myF;
-  const Adaptor3d_Surface*                 myS2;
+  NCollection_LinearVector<Extremum> myExtrema; //!< Found extrema, public indices start from 1.
+  const Adaptor3d_Surface*           myS2;
 };
 
 #endif // _Extrema_GenExtSS_HeaderFile

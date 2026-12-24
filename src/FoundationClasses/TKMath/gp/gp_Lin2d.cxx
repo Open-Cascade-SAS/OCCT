@@ -44,18 +44,6 @@ gp_Lin2d::gp_Lin2d(const double A, const double B, const double C)
   const gp_Pnt2d P(-A * C / Norm2, -B * C / Norm2);
   const gp_Dir2d V(-B, A);
 
-  //   gp_Pnt2d P;
-  //   double Norm = sqrt(A * A + B * B);
-  //   Standard_ConstructionError_Raise_if (Norm <= gp::Resolution(), " ");
-  //   double A1 = A/Norm;
-  //   double B1 = B/Norm;
-  //   double C1 = C/Norm;
-  //   gp_Dir2d V = gp_Dir2d (-B1, A1);
-  //   double AA1 = A1;
-  //   if (AA1 < 0) AA1 = - AA1;
-  //   if (AA1 > gp::Resolution()) P.SetCoord (-C1 / A1, 0.0);
-  //   else                        P.SetCoord (0.0, -C1 / B1);
-
   pos = gp_Ax2d(P, V);
 }
 

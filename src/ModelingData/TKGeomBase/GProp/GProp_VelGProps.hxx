@@ -30,6 +30,11 @@ class gp_Torus;
 //! Computes the global properties and the volume of a geometric solid
 //! (3D closed region of space). Supports elementary solids from the gp
 //! package: Cylinder, Cone, Sphere, Torus.
+//!
+//! Angles and Z bounds are parameters of surface of same gp object. Solid of a cylinder or a cone
+//! is limited by surface, axis and planes of Z bounds. Solid of a sphere is a sector with apex in
+//! centre. Solid of a torus is swept by sector of meridian circle with apex in centre of this
+//! circle.
 class GProp_VelGProps : public GProp_GProps
 {
 public:

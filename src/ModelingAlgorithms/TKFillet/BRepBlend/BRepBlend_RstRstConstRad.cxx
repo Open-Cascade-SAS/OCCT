@@ -30,6 +30,7 @@
 #include <Adaptor3d_Surface.hxx>
 #include <Blend_Point.hxx>
 #include <BlendFunc.hxx>
+#include <BlendFunc_LinearSystem.pxx>
 #include <ElCLib.hxx>
 #include <GeomFill.hxx>
 #include <gp_Circ.hxx>
@@ -37,9 +38,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Gauss.hxx>
-#include <math_Matrix.hxx>
-#include <math_SVD.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Precision.hxx>
 #include <Standard_DomainError.hxx>
 #include <Standard_NotImplemented.hxx>
@@ -103,41 +102,34 @@ int BRepBlend_RstRstConstRad::NbEquations() const
 
 //=================================================================================================
 
-bool BRepBlend_RstRstConstRad::Value(const math_Vector& X, math_Vector& F)
+bool BRepBlend_RstRstConstRad::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
-  ptrst1 = cons1.Value(X(1));
-  ptrst2 = cons2.Value(X(2));
+  ptrst1 = cons1.Value(X.At(0));
+  ptrst2 = cons2.Value(X.At(1));
 
-  F(1) = nplan.XYZ().Dot(ptrst1.XYZ()) + theD;
-  F(2) = nplan.XYZ().Dot(ptrst2.XYZ()) + theD;
+  F.ChangeAt(0) = nplan.XYZ().Dot(ptrst1.XYZ()) + theD;
+  F.ChangeAt(1) = nplan.XYZ().Dot(ptrst2.XYZ()) + theD;
 
   return true;
 }
 
 //=================================================================================================
 
-bool BRepBlend_RstRstConstRad::Derivatives(const math_Vector& X, math_Matrix& D)
+bool BRepBlend_RstRstConstRad::Values(const MathUtils_Vector& X,
+                                      MathUtils_Vector&       F,
+                                      MathUtils_Matrix&       D)
 {
   gp_Vec d11, d21;
+  cons1.D1(X.At(0), ptrst1, d11);
+  cons2.D1(X.At(1), ptrst2, d21);
 
-  cons1.D1(X(1), ptrst1, d11);
-  cons2.D1(X(2), ptrst2, d21);
+  F.ChangeAt(0) = nplan.XYZ().Dot(ptrst1.XYZ()) + theD;
+  F.ChangeAt(1) = nplan.XYZ().Dot(ptrst2.XYZ()) + theD;
 
-  D(1, 1) = nplan.Dot(d11);
-  D(1, 2) = 0.;
-
-  D(2, 1) = 0.;
-  D(2, 2) = nplan.Dot(d21);
-
-  return true;
-}
-
-//=================================================================================================
-
-bool BRepBlend_RstRstConstRad::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
-{
-  Value(X, F);
-  Derivatives(X, D);
+  D.ChangeAt(0, 0) = nplan.Dot(d11);
+  D.ChangeAt(0, 1) = 0.;
+  D.ChangeAt(1, 0) = 0.;
+  D.ChangeAt(1, 1) = nplan.Dot(d21);
 
   return true;
 }
@@ -174,29 +166,30 @@ void BRepBlend_RstRstConstRad::Set(const double First, const double Last)
 
 //=================================================================================================
 
-void BRepBlend_RstRstConstRad::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BRepBlend_RstRstConstRad::GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const
 {
-  Tolerance(1) = cons1.Resolution(Tol);
-  Tolerance(2) = cons2.Resolution(Tol);
+  Tolerance.ChangeAt(0) = cons1.Resolution(Tol);
+  Tolerance.ChangeAt(1) = cons2.Resolution(Tol);
 }
 
 //=================================================================================================
 
-void BRepBlend_RstRstConstRad::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BRepBlend_RstRstConstRad::GetBounds(MathUtils_Vector& InfBound,
+                                         MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = cons1.FirstParameter();
-  InfBound(2) = cons2.FirstParameter();
-  SupBound(1) = cons1.LastParameter();
-  SupBound(2) = cons2.LastParameter();
+  InfBound.ChangeAt(0) = cons1.FirstParameter();
+  InfBound.ChangeAt(1) = cons2.FirstParameter();
+  SupBound.ChangeAt(0) = cons1.LastParameter();
+  SupBound.ChangeAt(1) = cons2.LastParameter();
 }
 
 //=================================================================================================
 
-bool BRepBlend_RstRstConstRad::IsSolution(const math_Vector& Sol, const double Tol)
+bool BRepBlend_RstRstConstRad::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 
 {
-  math_Vector valsol(1, 2), secmember(1, 2);
-  math_Matrix gradsol(1, 2, 1, 2);
+  MathUtils_Vector valsol(1, 2), secmember(1, 2);
+  MathUtils_Matrix gradsol(1, 2, 1, 2);
 
   gp_Vec dnplan, d1urst1, d1vrst1, d1urst2, d1vrst2, d11, d21, temp;
   gp_Pnt bid;
@@ -209,13 +202,13 @@ bool BRepBlend_RstRstConstRad::IsSolution(const math_Vector& Sol, const double T
   {
 
     // Calculation of tangents
-    prmrst1  = Sol(1);
+    prmrst1  = Sol.At(0);
     pt2drst1 = rst1->Value(prmrst1);
-    prmrst2  = Sol(2);
+    prmrst2  = Sol.At(1);
     pt2drst2 = rst2->Value(prmrst2);
 
-    cons1.D1(Sol(1), ptrst1, d11);
-    cons2.D1(Sol(2), ptrst2, d21);
+    cons1.D1(Sol.At(0), ptrst1, d11);
+    cons2.D1(Sol.At(1), ptrst2, d21);
 
     dnplan.SetLinearForm(1. / normtg, d2gui, -1. / normtg * (nplan.Dot(d2gui)), nplan);
 
@@ -225,28 +218,8 @@ bool BRepBlend_RstRstConstRad::IsSolution(const math_Vector& Sol, const double T
     temp.SetXYZ(ptrst2.XYZ() - ptgui.XYZ());
     secmember(2) = normtg - dnplan.Dot(temp);
 
-    math_Gauss Resol(gradsol);
-
-    if (Resol.IsDone())
-    {
-      Resol.Solve(secmember);
-      istangent = false;
-    }
-    else
-    {
-      math_SVD SingRS(gradsol);
-      if (SingRS.IsDone())
-      {
-        math_Vector DEDT(1, 3);
-        DEDT = secmember;
-        SingRS.Solve(DEDT, secmember, 1.e-6);
-        istangent = false;
-      }
-      else
-      {
-        istangent = true;
-      }
-    }
+    const BlendFunc_LinearSystem aSystem(gradsol, MathLin::THE_ABSOLUTE_MIN_PIVOT);
+    istangent = !aSystem.Solve(secmember);
 
     if (!istangent)
     {
@@ -410,11 +383,11 @@ const gp_Vec2d& BRepBlend_RstRstConstRad::Tangent2dOnRst2() const
 
 //=================================================================================================
 
-Blend_DecrochStatus BRepBlend_RstRstConstRad::Decroch(const math_Vector& Sol,
-                                                      gp_Vec&            NRst1,
-                                                      gp_Vec&            TgRst1,
-                                                      gp_Vec&            NRst2,
-                                                      gp_Vec&            TgRst2) const
+Blend_DecrochStatus BRepBlend_RstRstConstRad::Decroch(const MathUtils_Vector& Sol,
+                                                      gp_Vec&                 NRst1,
+                                                      gp_Vec&                 TgRst1,
+                                                      gp_Vec&                 NRst2,
+                                                      gp_Vec&                 TgRst2) const
 {
   gp_Vec NRst1InPlane, NRst2InPlane;
   gp_Pnt PtTmp1, PtTmp2, Center;
@@ -422,11 +395,11 @@ Blend_DecrochStatus BRepBlend_RstRstConstRad::Decroch(const math_Vector& Sol,
   double norm, unsurnorm;
   double u, v;
 
-  rstref1->Value(Sol(1)).Coord(u, v);
+  rstref1->Value(Sol.At(0)).Coord(u, v);
   surfref1->D1(u, v, PtTmp1, d1u, d1v);
   // Normal to the reference surface 1
   NRst1 = d1u.Crossed(d1v);
-  rstref2->Value(Sol(2)).Coord(u, v);
+  rstref2->Value(Sol.At(1)).Coord(u, v);
   surfref2->D1(u, v, PtTmp2, d1u, d1v);
   // Normal to the reference surface 2
   NRst2 = d1u.Crossed(d1v);
@@ -643,19 +616,19 @@ void BRepBlend_RstRstConstRad::GetShape(int& NbPoles, int& NbKnots, int& Degree,
 // purpose  : Determine Tolerances to be used in approximations.
 //=======================================================================
 
-void BRepBlend_RstRstConstRad::GetTolerance(const double BoundTol,
-                                            const double SurfTol,
-                                            const double AngleTol,
-                                            math_Vector& Tol3d,
-                                            math_Vector& Tol1d) const
+void BRepBlend_RstRstConstRad::GetTolerance(const double      BoundTol,
+                                            const double      SurfTol,
+                                            const double      AngleTol,
+                                            MathUtils_Vector& Tol3d,
+                                            MathUtils_Vector& Tol1d) const
 {
-  int    low = Tol3d.Lower(), up = Tol3d.Upper();
-  double Tol;
+  const size_t aNbTol = Tol3d.Size();
+  double       Tol;
   Tol = GeomFill::GetTolerance(myTConv, minang, std::abs(ray), AngleTol, SurfTol);
   Tol1d.Init(SurfTol);
   Tol3d.Init(SurfTol);
-  Tol3d(low + 1) = Tol3d(up - 1) = std::min(Tol, SurfTol);
-  Tol3d(low) = Tol3d(up) = std::min(Tol, BoundTol);
+  Tol3d.ChangeAt(1) = Tol3d.ChangeAt(aNbTol - 2) = std::min(Tol, SurfTol);
+  Tol3d.ChangeAt(0) = Tol3d.ChangeAt(aNbTol - 1) = std::min(Tol, BoundTol);
 }
 
 //=================================================================================================
@@ -756,8 +729,8 @@ bool BRepBlend_RstRstConstRad::Section(const Blend_Point&            P,
 
   double norm2, normmed, Dist;
 
-  math_Vector sol(1, 2), valsol(1, 2), secmember(1, 2);
-  math_Matrix gradsol(1, 2, 1, 2);
+  MathUtils_Vector sol(1, 2), valsol(1, 2), secmember(1, 2);
+  MathUtils_Matrix gradsol(1, 2, 1, 2);
 
   double prm = P.Parameter();
   int    low = Poles.Lower();
@@ -785,28 +758,8 @@ bool BRepBlend_RstRstConstRad::Section(const Blend_Point&            P,
   temp.SetXYZ(ptrst2.XYZ() - ptgui.XYZ());
   secmember(2) = normtg - dnplan.Dot(temp);
 
-  math_Gauss Resol(gradsol, 1.e-9);
-
-  if (Resol.IsDone())
-  {
-    istgt = false;
-    Resol.Solve(secmember);
-  }
-  else
-  {
-    math_SVD SingRS(gradsol);
-    if (SingRS.IsDone())
-    {
-      math_Vector DEDT(1, 2);
-      DEDT = secmember;
-      SingRS.Solve(DEDT, secmember, 1.e-6);
-      istgt = false;
-    }
-    else
-    {
-      istgt = true;
-    }
-  }
+  const BlendFunc_LinearSystem aSystem(gradsol, BlendFunc_LinearSystem::THE_MIN_PIVOT);
+  istgt = !aSystem.Solve(secmember);
 
   gp_Vec med;
   gp_Vec rst1rst2(ptrst1, ptrst2);

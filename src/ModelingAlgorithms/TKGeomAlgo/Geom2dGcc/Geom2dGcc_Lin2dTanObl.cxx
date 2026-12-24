@@ -154,10 +154,11 @@ Geom2dGcc_Lin2dTanObl::Geom2dGcc_Lin2dTanObl(const Geom2dGcc_QualifiedCurve& Qua
   else
   {
     Geom2dGcc_QCurve          Qc1(C1, Qualified1.Qualifier());
-    Geom2dGcc_Lin2dTanOblIter Lin(Qc1, TheLine, TolAng, Param1, Angle);
+    Geom2dGcc_Lin2dTanOblIter Lin(Qc1, TheLine, Param1, TolAng, Angle);
     WellDone = Lin.IsDone();
     if (WellDone)
     {
+      NbrSol    = 1;
       linsol(1) = Lin.ThisSolution();
       Lin.Tangency1(par1sol(1), pararg1(1), pnttg1sol(1));
       Lin.Intersection2(par2sol(1), pararg2(1), pntint2sol(1));

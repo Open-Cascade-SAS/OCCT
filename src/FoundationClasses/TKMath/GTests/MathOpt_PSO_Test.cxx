@@ -13,10 +13,12 @@
 
 #include <gtest/gtest.h>
 
+#include <initializer_list>
+
 #include <MathOpt_PSO.hxx>
-#include <math_PSO.hxx>
-#include <math_MultipleVarFunction.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
+
+#include "MathTest_Functions.hxx"
 
 #include <cmath>
 
@@ -26,96 +28,12 @@ constexpr double THE_TOLERANCE            = 1.0e-6;
 constexpr double THE_STOCHASTIC_TOLERANCE = 1.0e-3;
 
 // ============================================================================
-// Test function classes for new API
+// Test functions
 // ============================================================================
-
-//! Sphere function: f(x) = sum(x_i^2)
-//! Global minimum at origin with f = 0
-struct SphereFunc
-{
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    theF = 0.0;
-    for (size_t i = 0; i < theX.Size(); ++i)
-    {
-      theF += theX.At(i) * theX.At(i);
-    }
-    return true;
-  }
-};
-
-//! Rastrigin function: f(x) = 10n + sum(x_i^2 - 10*cos(2*pi*x_i))
-//! Global minimum at origin with f = 0
-//! Highly multimodal function
-struct RastriginFunc
-{
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    const size_t aN  = theX.Size();
-    const double aPI = M_PI;
-    theF             = 10.0 * aN;
-    for (size_t i = 0; i < theX.Size(); ++i)
-    {
-      theF += theX.At(i) * theX.At(i) - 10.0 * std::cos(2.0 * aPI * theX.At(i));
-    }
-    return true;
-  }
-};
-
-//! Ackley function - multimodal with global minimum at origin
-struct AckleyFunc
-{
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    const size_t aN    = theX.Size();
-    const double aPI   = M_PI;
-    double       aSum1 = 0.0;
-    double       aSum2 = 0.0;
-
-    for (size_t i = 0; i < theX.Size(); ++i)
-    {
-      aSum1 += theX.At(i) * theX.At(i);
-      aSum2 += std::cos(2.0 * aPI * theX.At(i));
-    }
-
-    theF = -20.0 * std::exp(-0.2 * std::sqrt(aSum1 / aN)) - std::exp(aSum2 / aN) + 20.0 + M_E;
-    return true;
-  }
-};
-
-//! Rosenbrock function: f(x,y) = 100*(y-x^2)^2 + (1-x)^2
-//! Minimum at (1, 1) with f = 0
-struct RosenbrockFunc
-{
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    const double aX  = theX.At(0);
-    const double aY  = theX.At(1);
-    const double aT1 = aY - aX * aX;
-    const double aT2 = 1.0 - aX;
-    theF             = 100.0 * aT1 * aT1 + aT2 * aT2;
-    return true;
-  }
-};
-
-//! Booth function: f(x,y) = (x + 2y - 7)^2 + (2x + y - 5)^2
-//! Minimum at (1, 3) with f = 0
-struct BoothFunc
-{
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    const double aX  = theX.At(0);
-    const double aY  = theX.At(1);
-    const double aT1 = aX + 2.0 * aY - 7.0;
-    const double aT2 = 2.0 * aX + aY - 5.0;
-    theF             = aT1 * aT1 + aT2 * aT2;
-    return true;
-  }
-};
 
 struct PartiallyDefinedFunc
 {
-  bool Value(const math_Vector& theX, double& theF)
+  bool Value(const MathUtils_Vector& theX, double& theF)
   {
     if (theX.At(0) < 0.0)
     {
@@ -132,37 +50,26 @@ struct PartiallyDefinedFunc
 
 struct RejectAllFunc
 {
-  bool Value(const math_Vector&, double&) { return false; }
+  bool Value(const MathUtils_Vector&, double&) { return false; }
 };
 
-// ============================================================================
-// Old API adapter
-// ============================================================================
-
-class SphereFuncOld : public math_MultipleVarFunction
+//! Checks status and known minimum point and value.
+void expectMinimum(const MathOpt::VectorResult&        theResult,
+                   const std::initializer_list<double> thePoint,
+                   const double                        theValue,
+                   const MathUtils::Status             theStatus)
 {
-private:
-  int myN;
-
-public:
-  SphereFuncOld(int theN)
-      : myN(theN)
+  EXPECT_EQ(theResult.Status, theStatus);
+  ASSERT_TRUE(theResult.Solution.has_value());
+  ASSERT_TRUE(theResult.Value.has_value());
+  ASSERT_EQ(theResult.Solution->Size(), thePoint.size());
+  size_t anIndex = 0;
+  for (const double aCoordinate : thePoint)
   {
+    EXPECT_NEAR(theResult.Solution->At(anIndex++), aCoordinate, 1.0e-6);
   }
-
-  int NbVariables() const override { return myN; }
-
-  bool Value(const math_Vector& theX, double& theF) override
-  {
-    theF = 0.0;
-    for (int i = theX.Lower(); i <= theX.Upper(); ++i)
-    {
-      theF += theX(i) * theX(i);
-    }
-    return true;
-  }
-};
-
+  EXPECT_NEAR(*theResult.Value, theValue, 1.0e-6);
+}
 } // namespace
 
 // ============================================================================
@@ -171,10 +78,10 @@ public:
 
 TEST(MathOpt_PSOTest, Sphere2D)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 50;
@@ -191,10 +98,10 @@ TEST(MathOpt_PSOTest, Sphere2D)
 
 TEST(MathOpt_PSOTest, Sphere3D)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{3}, -5.0);
-  math_Vector aUpper(size_t{3}, 5.0);
+  MathUtils_Vector aLower(size_t{3}, -5.0);
+  MathUtils_Vector aUpper(size_t{3}, 5.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 40;
@@ -214,9 +121,9 @@ TEST(MathOpt_PSOTest, Sphere3D)
 TEST(MathOpt_PSOTest, ContiguousStorageBeyondLocalVectorCapacity)
 {
   constexpr size_t aNbDims = 40;
-  SphereFunc       aFunc;
-  math_Vector      aLower(aNbDims, -1.0);
-  math_Vector      aUpper(aNbDims, 1.0);
+  MathTest::Sphere aFunc;
+  MathUtils_Vector aLower(aNbDims, -1.0);
+  MathUtils_Vector aUpper(aNbDims, 1.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles        = 8;
@@ -238,10 +145,10 @@ TEST(MathOpt_PSOTest, ContiguousStorageBeyondLocalVectorCapacity)
 
 TEST(MathOpt_PSOTest, Booth)
 {
-  BoothFunc aFunc;
+  MathTest::Booth aFunc;
 
-  math_Vector aLower(size_t{2}, -10.0);
-  math_Vector aUpper(size_t{2}, 10.0);
+  MathUtils_Vector aLower(size_t{2}, -10.0);
+  MathUtils_Vector aUpper(size_t{2}, 10.0);
 
   // PSO with larger search space needs more exploration
   MathOpt::PSOConfig aConfig;
@@ -259,10 +166,10 @@ TEST(MathOpt_PSOTest, Booth)
 
 TEST(MathOpt_PSOTest, Rosenbrock)
 {
-  RosenbrockFunc aFunc;
+  MathTest::Rosenbrock aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 50;
@@ -283,10 +190,10 @@ TEST(MathOpt_PSOTest, Rosenbrock)
 
 TEST(MathOpt_PSOTest, Rastrigin2D)
 {
-  RastriginFunc aFunc;
+  MathTest::Rastrigin aFunc;
 
-  math_Vector aLower(size_t{2}, -5.12);
-  math_Vector aUpper(size_t{2}, 5.12);
+  MathUtils_Vector aLower(size_t{2}, -5.12);
+  MathUtils_Vector aUpper(size_t{2}, 5.12);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 60;
@@ -304,10 +211,10 @@ TEST(MathOpt_PSOTest, Rastrigin2D)
 
 TEST(MathOpt_PSOTest, Ackley2D)
 {
-  AckleyFunc aFunc;
+  MathTest::Ackley aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 60;
@@ -329,10 +236,10 @@ TEST(MathOpt_PSOTest, Ackley2D)
 
 TEST(MathOpt_PSOTest, ParameterSensitivity_Omega)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   // Test different inertia weights
   double aOmegas[] = {0.4, 0.7, 0.9};
@@ -354,10 +261,10 @@ TEST(MathOpt_PSOTest, ParameterSensitivity_Omega)
 
 TEST(MathOpt_PSOTest, ParameterSensitivity_SwarmSize)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   // Test different swarm sizes
   int aSizes[] = {10, 30, 50, 100};
@@ -382,10 +289,10 @@ TEST(MathOpt_PSOTest, ParameterSensitivity_SwarmSize)
 
 TEST(MathOpt_PSOTest, Reproducibility)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 30;
@@ -409,41 +316,25 @@ TEST(MathOpt_PSOTest, Reproducibility)
 }
 
 // ============================================================================
-// Comparison with old API
+// Known minima
 // ============================================================================
 
-TEST(MathOpt_PSOTest, CompareWithOldAPI_Sphere)
+TEST(MathOpt_PSOTest, Sphere_KnownMinimum)
 {
-  SphereFuncOld anOldFunc(2);
-  SphereFunc    aNewFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector anOldLower(1, 2, -5.0);
-  math_Vector anOldUpper(1, 2, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector anUpper(size_t{2}, 5.0);
 
-  math_Vector aNewLower(size_t{2}, -5.0);
-  math_Vector aNewUpper(size_t{2}, 5.0);
+  MathUtils_Vector aStep(1, 2, 0.5);
 
-  // Old API
-  math_Vector aStep(1, 2, 0.5);
-  math_PSO    anOldSolver(&anOldFunc, anOldLower, anOldUpper, aStep, 30, 100);
-  double      anOldValue = 0.0;
-  math_Vector anOldOutPnt(1, 2);
-  anOldSolver.Perform(aStep, anOldValue, anOldOutPnt);
-
-  // New API
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 30;
   aConfig.MaxIterations = 100;
   aConfig.Tolerance     = 1.0e-8;
-  auto aNewResult       = MathOpt::PSO(aNewFunc, aNewLower, aNewUpper, aConfig);
+  auto aResult          = MathOpt::PSO(aFunc, aLower, anUpper, aConfig);
 
-  ASSERT_TRUE(aNewResult.IsDone());
-
-  EXPECT_LT(anOldValue, 0.01);
-  EXPECT_LT(*aNewResult.Value, 0.01);
-  EXPECT_NEAR(anOldValue, *aNewResult.Value, 0.01);
-  EXPECT_NEAR(anOldOutPnt.At(0), aNewResult.Solution->At(0), 0.1);
-  EXPECT_NEAR(anOldOutPnt.At(1), aNewResult.Solution->At(1), 0.1);
+  expectMinimum(aResult, {0.0, 0.0}, 0.0, MathUtils::Status::OK);
 }
 
 // ============================================================================
@@ -452,10 +343,10 @@ TEST(MathOpt_PSOTest, CompareWithOldAPI_Sphere)
 
 TEST(MathOpt_PSOTest, Sphere5D)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{5}, -5.0);
-  math_Vector aUpper(size_t{5}, 5.0);
+  MathUtils_Vector aLower(size_t{5}, -5.0);
+  MathUtils_Vector aUpper(size_t{5}, 5.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 60;
@@ -478,14 +369,14 @@ TEST(MathOpt_PSOTest, Sphere5D)
 
 TEST(MathOpt_PSOTest, AsymmetricBounds)
 {
-  BoothFunc aFunc;
+  MathTest::Booth aFunc;
 
   // Asymmetric bounds that still contain the minimum (1, 3)
-  math_Vector aLower(2);
+  MathUtils_Vector aLower(2);
   aLower.ChangeAt(0) = -5.0;
   aLower.ChangeAt(1) = 0.0;
 
-  math_Vector aUpper(2);
+  MathUtils_Vector aUpper(2);
   aUpper.ChangeAt(0) = 5.0;
   aUpper.ChangeAt(1) = 10.0;
 
@@ -508,10 +399,10 @@ TEST(MathOpt_PSOTest, AsymmetricBounds)
 
 TEST(MathOpt_PSOTest, SeededInit_Sphere2D_ImprovesEvalCount)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   // Unseeded run
   MathOpt::PSOConfig aConfig;
@@ -525,9 +416,8 @@ TEST(MathOpt_PSOTest, SeededInit_Sphere2D_ImprovesEvalCount)
 
   // Seeded run - seed near the origin
   MathOpt::PSOConfig aConfigSeeded = aConfig;
-  aConfigSeeded.InitMode           = MathOpt::PSOInitMode::SeededPlusRandom;
 
-  math_Vector aSeedPos(size_t{2}, 0.0);
+  MathUtils_Vector aSeedPos(size_t{2}, 0.0);
   aSeedPos.ChangeAt(0) = 0.1;
   aSeedPos.ChangeAt(1) = -0.1;
   NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
@@ -546,19 +436,18 @@ TEST(MathOpt_PSOTest, SeededInit_Sphere2D_ImprovesEvalCount)
 
 TEST(MathOpt_PSOTest, SeededInit_Rastrigin2D_StableQuality)
 {
-  RastriginFunc aFunc;
+  MathTest::Rastrigin aFunc;
 
-  math_Vector aLower(size_t{2}, -5.12);
-  math_Vector aUpper(size_t{2}, 5.12);
+  MathUtils_Vector aLower(size_t{2}, -5.12);
+  MathUtils_Vector aUpper(size_t{2}, 5.12);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 60;
   aConfig.MaxIterations = 200;
   aConfig.Tolerance     = 1.0e-6;
-  aConfig.InitMode      = MathOpt::PSOInitMode::SeededPlusRandom;
 
   // Seed near global minimum
-  math_Vector                                        aSeedPos(size_t{2}, 0.0);
+  MathUtils_Vector                                   aSeedPos(size_t{2}, 0.0);
   NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
   aSeeds.Append(MathOpt::PSOSeedParticle(aSeedPos, 0.0));
 
@@ -576,14 +465,14 @@ TEST(MathOpt_PSOTest, SeededInit_Rastrigin2D_StableQuality)
 
 TEST(MathOpt_PSOTest, BoundaryMode_Reflect_NearBoundMinimum)
 {
-  BoothFunc aFunc;
+  MathTest::Booth aFunc;
 
   // Tight bounds around minimum (1, 3)
-  math_Vector aLower(2);
+  MathUtils_Vector aLower(2);
   aLower.ChangeAt(0) = 0.0;
   aLower.ChangeAt(1) = 2.0;
 
-  math_Vector aUpper(2);
+  MathUtils_Vector aUpper(2);
   aUpper.ChangeAt(0) = 2.0;
   aUpper.ChangeAt(1) = 4.0;
 
@@ -610,10 +499,10 @@ TEST(MathOpt_PSOTest, BoundaryMode_Reflect_NearBoundMinimum)
 
 TEST(MathOpt_PSOTest, Restart_Ackley_RecoversAfterStagnation)
 {
-  AckleyFunc aFunc;
+  MathTest::Ackley aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles     = 30;
@@ -630,8 +519,32 @@ TEST(MathOpt_PSOTest, Restart_Ackley_RecoversAfterStagnation)
   EXPECT_LT(*aResult.Value, 1.0);
   // With tight convergence and restart enabled, stats should show activity
   EXPECT_GT(aStats.NbFunctionEvals, 0);
-  EXPECT_GT(aStats.NbRestarts, 0);
-  EXPECT_GT(aStats.NbStagnationEvents, 0);
+  EXPECT_GT(aStats.NbRestarts, 0u);
+  EXPECT_GT(aStats.NbStagnationEvents, 0u);
+}
+
+TEST(MathOpt_PSOTest, Restart_MaxRestartsZero_DoesNotRestart)
+{
+  MathTest::Ackley aFunc;
+
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
+
+  MathOpt::PSOConfig aConfig;
+  aConfig.NbParticles     = 30;
+  aConfig.MaxIterations   = 300;
+  aConfig.Tolerance       = 1.0e-8;
+  aConfig.RestartFraction = 0.5;
+  aConfig.NoImproveIters  = 5;
+  aConfig.MaxRestarts     = 0;
+
+  MathOpt::PSOStats             aStats;
+  const MathUtils::VectorResult aResult =
+    MathOpt::PSO(aFunc, aLower, aUpper, aConfig, nullptr, &aStats);
+
+  ASSERT_TRUE(aResult.Value.has_value());
+  EXPECT_EQ(aStats.NbRestarts, 0u);
+  EXPECT_GT(aStats.NbStagnationEvents, 0u);
 }
 
 // ============================================================================
@@ -640,10 +553,10 @@ TEST(MathOpt_PSOTest, Restart_Ackley_RecoversAfterStagnation)
 
 TEST(MathOpt_PSOTest, TargetValue_EarlyStop)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   // Run without target value
   MathOpt::PSOConfig aConfigFull;
@@ -672,19 +585,18 @@ TEST(MathOpt_PSOTest, TargetValue_EarlyStop)
 // Inertia schedule tests
 // ============================================================================
 
-TEST(MathOpt_PSOTest, InertiaSchedule_LinearDecay_NonRegression)
+TEST(MathOpt_PSOTest, OmegaMin_LinearDecay_NonRegression)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::PSOConfig aConfig;
-  aConfig.NbParticles     = 40;
-  aConfig.MaxIterations   = 200;
-  aConfig.Tolerance       = 1.0e-6;
-  aConfig.InertiaSchedule = MathOpt::PSOInertiaSchedule::LinearDecay;
-  aConfig.OmegaMin        = 0.3;
+  aConfig.NbParticles   = 40;
+  aConfig.MaxIterations = 200;
+  aConfig.Tolerance     = 1.0e-6;
+  aConfig.OmegaMin      = 0.3;
 
   auto aResult = MathOpt::PSO(aFunc, aLower, aUpper, aConfig);
 
@@ -700,10 +612,10 @@ TEST(MathOpt_PSOTest, InertiaSchedule_LinearDecay_NonRegression)
 
 TEST(MathOpt_PSOTest, Stats_Reproducibility_FixedSeed)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 30;
@@ -742,10 +654,10 @@ TEST(MathOpt_PSOTest, Stats_Reproducibility_FixedSeed)
 
 TEST(MathOpt_PSOTest, Polishing_Sphere2D_ReachesHighPrecision)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 30;
@@ -764,20 +676,20 @@ TEST(MathOpt_PSOTest, Polishing_Sphere2D_ReachesHighPrecision)
 }
 
 // ============================================================================
-// SeededOnly validation test
+// Missing seeds test
 // ============================================================================
 
-TEST(MathOpt_PSOTest, SeededOnly_NoSeeds_ReturnsInvalidInput)
+TEST(MathOpt_PSOTest, IsFilledFromSeeds_NoSeeds_ReturnsInvalidInput)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::PSOConfig aConfig;
-  aConfig.NbParticles   = 20;
-  aConfig.MaxIterations = 50;
-  aConfig.InitMode      = MathOpt::PSOInitMode::SeededOnly;
+  aConfig.NbParticles       = 20;
+  aConfig.MaxIterations     = 50;
+  aConfig.IsFilledFromSeeds = true;
 
   // No seeds provided
   auto aResult = MathOpt::PSO(aFunc, aLower, aUpper, aConfig);
@@ -792,19 +704,18 @@ TEST(MathOpt_PSOTest, SeededOnly_NoSeeds_ReturnsInvalidInput)
 
 TEST(MathOpt_PSOTest, ClampedSeed_ReEvaluates_StaleValue)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles   = 10;
   aConfig.MaxIterations = 100;
   aConfig.Tolerance     = 1.0e-8;
-  aConfig.InitMode      = MathOpt::PSOInitMode::SeededPlusRandom;
 
   // Seed at out-of-bounds position with incorrect stale value
-  math_Vector aSeedPos(2);
+  MathUtils_Vector aSeedPos(2);
   aSeedPos.ChangeAt(0) = 10.0;  // out of bounds (will be clamped to 5.0)
   aSeedPos.ChangeAt(1) = -10.0; // out of bounds (will be clamped to -5.0)
 
@@ -824,10 +735,10 @@ TEST(MathOpt_PSOTest, ClampedSeed_ReEvaluates_StaleValue)
 
 TEST(MathOpt_PSOTest, InBoundsSeed_ReEvaluates_StaleValue)
 {
-  SphereFunc  aFunc;
-  math_Vector aLower(size_t{1}, -2.0);
-  math_Vector anUpper(size_t{1}, 2.0);
-  math_Vector aSeedPos(size_t{1}, 1.0);
+  MathTest::Sphere aFunc;
+  MathUtils_Vector aLower(size_t{1}, -2.0);
+  MathUtils_Vector anUpper(size_t{1}, 2.0);
+  MathUtils_Vector aSeedPos(size_t{1}, 1.0);
 
   NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
   aSeeds.Append(MathOpt::PSOSeedParticle(aSeedPos, -100.0));
@@ -835,7 +746,7 @@ TEST(MathOpt_PSOTest, InBoundsSeed_ReEvaluates_StaleValue)
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles        = 1;
   aConfig.MaxIterations      = 1;
-  aConfig.InitMode           = MathOpt::PSOInitMode::SeededOnly;
+  aConfig.IsFilledFromSeeds  = true;
   aConfig.VelocityClamp      = 0.0;
   aConfig.PhiPersonal        = 0.0;
   aConfig.PhiGlobal          = 0.0;
@@ -849,15 +760,16 @@ TEST(MathOpt_PSOTest, InBoundsSeed_ReEvaluates_StaleValue)
   EXPECT_EQ(aResult.Status, MathUtils::Status::MaxIterations);
   ASSERT_TRUE(aResult.Value.has_value());
   EXPECT_DOUBLE_EQ(*aResult.Value, 1.0);
-  EXPECT_EQ(aStats.NbFunctionEvals, size_t{2});
+  // Seed is evaluated once, and particle does not move afterwards.
+  EXPECT_EQ(aStats.NbFunctionEvals, size_t{1});
 }
 
 TEST(MathOpt_PSOTest, MinIterationsUsesCompletedIterationCount)
 {
-  SphereFunc                                         aFunc;
-  math_Vector                                        aLower(size_t{1}, -1.0);
-  math_Vector                                        anUpper(size_t{1}, 1.0);
-  math_Vector                                        aSeedPos(size_t{1}, 0.0);
+  MathTest::Sphere                                   aFunc;
+  MathUtils_Vector                                   aLower(size_t{1}, -1.0);
+  MathUtils_Vector                                   anUpper(size_t{1}, 1.0);
+  MathUtils_Vector                                   aSeedPos(size_t{1}, 0.0);
   NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
   aSeeds.Append(MathOpt::PSOSeedParticle(aSeedPos));
 
@@ -866,7 +778,7 @@ TEST(MathOpt_PSOTest, MinIterationsUsesCompletedIterationCount)
   aConfig.MaxIterations      = 10;
   aConfig.MinIterations      = 3;
   aConfig.NoImproveIters     = 1;
-  aConfig.InitMode           = MathOpt::PSOInitMode::SeededOnly;
+  aConfig.IsFilledFromSeeds  = true;
   aConfig.VelocityClamp      = 0.0;
   aConfig.PhiPersonal        = 0.0;
   aConfig.PhiGlobal          = 0.0;
@@ -881,10 +793,10 @@ TEST(MathOpt_PSOTest, MinIterationsUsesCompletedIterationCount)
 TEST(MathOpt_PSOTest, RejectedParticleDoesNotPoisonValidBest)
 {
   PartiallyDefinedFunc                               aFunc;
-  math_Vector                                        aLower(size_t{1}, -1.0);
-  math_Vector                                        anUpper(size_t{1}, 1.0);
-  math_Vector                                        aValidPos(size_t{1}, 0.25);
-  math_Vector                                        anInvalidPos(size_t{1}, -0.25);
+  MathUtils_Vector                                   aLower(size_t{1}, -1.0);
+  MathUtils_Vector                                   anUpper(size_t{1}, 1.0);
+  MathUtils_Vector                                   aValidPos(size_t{1}, 0.25);
+  MathUtils_Vector                                   anInvalidPos(size_t{1}, -0.25);
   NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
   aSeeds.Append(MathOpt::PSOSeedParticle(aValidPos));
   aSeeds.Append(MathOpt::PSOSeedParticle(anInvalidPos));
@@ -893,7 +805,7 @@ TEST(MathOpt_PSOTest, RejectedParticleDoesNotPoisonValidBest)
   aConfig.NbParticles        = 2;
   aConfig.MaxIterations      = 3;
   aConfig.NoImproveIters     = 1;
-  aConfig.InitMode           = MathOpt::PSOInitMode::SeededOnly;
+  aConfig.IsFilledFromSeeds  = true;
   aConfig.VelocityClamp      = 0.0;
   aConfig.PhiPersonal        = 0.0;
   aConfig.PhiGlobal          = 0.0;
@@ -909,8 +821,8 @@ TEST(MathOpt_PSOTest, RejectedParticleDoesNotPoisonValidBest)
 TEST(MathOpt_PSOTest, AllRejectedParticlesPreserveCallbackStatus)
 {
   RejectAllFunc      aFunc;
-  math_Vector        aLower(size_t{1}, -1.0);
-  math_Vector        anUpper(size_t{1}, 1.0);
+  MathUtils_Vector   aLower(size_t{1}, -1.0);
+  MathUtils_Vector   anUpper(size_t{1}, 1.0);
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles = 4;
 
@@ -919,9 +831,9 @@ TEST(MathOpt_PSOTest, AllRejectedParticlesPreserveCallbackStatus)
 
 TEST(MathOpt_PSOTest, BudgetExhaustionRetainsBest)
 {
-  SphereFunc         aFunc;
-  math_Vector        aLower(size_t{1}, -1.0);
-  math_Vector        anUpper(size_t{1}, 1.0);
+  MathTest::Sphere   aFunc;
+  MathUtils_Vector   aLower(size_t{1}, -1.0);
+  MathUtils_Vector   anUpper(size_t{1}, 1.0);
   MathOpt::PSOConfig aConfig;
   aConfig.NbParticles        = 4;
   aConfig.MaxIterations      = 1;
@@ -941,14 +853,14 @@ TEST(MathOpt_PSOTest, StagnationIsIndependentOfObjectiveScale)
   {
     double Scale;
 
-    bool Value(const math_Vector& theX, double& theValue)
+    bool Value(const MathUtils_Vector& theX, double& theValue)
     {
       theValue = Scale * (theX.At(0) * theX.At(0) + theX.At(1) * theX.At(1));
       return true;
     }
   };
 
-  math_Vector        aLower(size_t{2}, -5.0), anUpper(size_t{2}, 5.0);
+  MathUtils_Vector   aLower(size_t{2}, -5.0), anUpper(size_t{2}, 5.0);
   MathOpt::PSOConfig aConfig(30, 200, 1.e-10);
   aConfig.PolishBudgetPerDim = 0;
   ScaledSphere                aReference{1.0};
@@ -968,12 +880,12 @@ TEST(MathOpt_PSOTest, StagnationIsIndependentOfObjectiveScale)
 TEST(MathOpt_PSOTest, StrictDomainPreservesEvaluationFailure)
 {
   PartiallyDefinedFunc aFunc;
-  math_Vector          aLower(size_t{1}, -1.0), anUpper(size_t{1}, 1.0);
+  MathUtils_Vector     aLower(size_t{1}, -1.0), anUpper(size_t{1}, 1.0);
   NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
-  aSeeds.Append(MathOpt::PSOSeedParticle(math_Vector(size_t{1}, 0.25)));
-  aSeeds.Append(MathOpt::PSOSeedParticle(math_Vector(size_t{1}, -0.25)));
+  aSeeds.Append(MathOpt::PSOSeedParticle(MathUtils_Vector(size_t{1}, 0.25)));
+  aSeeds.Append(MathOpt::PSOSeedParticle(MathUtils_Vector(size_t{1}, -0.25)));
   MathOpt::PSOConfig aConfig(2);
-  aConfig.InitMode                    = MathOpt::PSOInitMode::SeededOnly;
+  aConfig.IsFilledFromSeeds           = true;
   aConfig.AllowPartialDomain          = false;
   const MathOpt::VectorResult aResult = MathOpt::PSO(aFunc, aLower, anUpper, aConfig, &aSeeds);
   EXPECT_EQ(aResult.Status, MathUtils::Status::CallbackError);
@@ -986,7 +898,7 @@ TEST(MathOpt_PSOTest, ObjectiveOffsetDoesNotCausePrematureStagnation)
 {
   struct OffsetBooth
   {
-    bool Value(const math_Vector& theX, double& theValue)
+    bool Value(const MathUtils_Vector& theX, double& theValue)
     {
       const double a = theX.At(0) + 2.0 * theX.At(1) - 7.0;
       const double b = 2.0 * theX.At(0) + theX.At(1) - 5.0;
@@ -995,11 +907,628 @@ TEST(MathOpt_PSOTest, ObjectiveOffsetDoesNotCausePrematureStagnation)
     }
   } aFunc;
 
-  math_Vector        aLower(size_t{2}, -5.0), anUpper(size_t{2}, 5.0);
+  MathUtils_Vector   aLower(size_t{2}, -5.0), anUpper(size_t{2}, 5.0);
   MathOpt::PSOConfig aConfig(40, 200, 1.e-8);
   aConfig.PolishBudgetPerDim          = 0;
   const MathOpt::VectorResult aResult = MathOpt::PSO(aFunc, aLower, anUpper, aConfig);
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_NEAR(aResult.Solution->At(0), 1.0, 1.e-3);
   EXPECT_NEAR(aResult.Solution->At(1), 3.0, 1.e-3);
+}
+
+namespace
+{
+//! |x - 0.5| rounded down to steps of 0.25: many grid points with same value.
+struct StepFunc
+{
+  bool Value(const MathUtils_Vector& theX, double& theF)
+  {
+    theF = std::floor(std::abs(theX.At(0) - 0.5) * 4.0) * 0.25;
+    return true;
+  }
+};
+
+//! x^2 which cannot be evaluated for x < 0. Counts evaluations.
+struct HalfDomainFunc
+{
+  size_t NbEvaluations = 0;
+
+  bool Value(const MathUtils_Vector& theX, double& theF)
+  {
+    ++NbEvaluations;
+    theF = theX.At(0) * theX.At(0);
+    return theX.At(0) >= 0.0;
+  }
+};
+} // namespace
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeds_EqualValues_KeepFirstMetPoints)
+{
+  StepFunc               aFunc;
+  const MathUtils_Vector aLower(size_t{1}, 0.0), anUpper(size_t{1}, 1.0), aStep(size_t{1}, 0.125);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  const std::optional<size_t>                        aNbEvaluations =
+    MathOpt::PSOGridSeeds(aFunc, aLower, anUpper, aStep, 2, aSeeds);
+  ASSERT_TRUE(aNbEvaluations.has_value());
+
+  EXPECT_EQ(*aNbEvaluations, 9u);
+  ASSERT_EQ(aSeeds.Size(), 2);
+  // Values on grid: 0.5 0.25 0.25 0 0 0 0.25 0.25 0.5. First two of equal smallest values are kept.
+  EXPECT_EQ(aSeeds.Value(0).Position.At(0), 0.375);
+  EXPECT_EQ(aSeeds.Value(1).Position.At(0), 0.5);
+  EXPECT_EQ(*aSeeds.Value(0).Value, 0.0);
+  EXPECT_EQ(*aSeeds.Value(1).Value, 0.0);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeds_FailuresAndSmallGrid_ReturnFewerSeeds)
+{
+  HalfDomainFunc         aFunc;
+  const MathUtils_Vector aLower(size_t{1}, -1.0), anUpper(size_t{1}, 1.0), aStep(size_t{1}, 0.5);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  ASSERT_TRUE(MathOpt::PSOGridSeeds(aFunc, aLower, anUpper, aStep, 10, aSeeds));
+
+  EXPECT_EQ(aFunc.NbEvaluations, 5u);
+  ASSERT_EQ(aSeeds.Size(), 3);
+  for (const MathOpt::PSOSeedParticle& aSeed : aSeeds)
+  {
+    EXPECT_GE(aSeed.Position.At(0), 0.0);
+  }
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeds_StepNotPositive_ReturnsNothing)
+{
+  MathTest::Sphere       aFunc;
+  const MathUtils_Vector aLower(size_t{2}, 1.0e+6), anUpper(size_t{2}, 2.0e+6);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  for (const double aStepValue : {0.0, -1.0})
+  {
+    const MathUtils_Vector aStep(size_t{2}, aStepValue);
+    EXPECT_FALSE(MathOpt::PSOGridSeeds(aFunc, aLower, anUpper, aStep, 4, aSeeds).has_value());
+  }
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeds_InfiniteValue_IsSkipped)
+{
+  // f = log(x) is -infinity at 0.
+  struct LogarithmFunc
+  {
+    bool Value(const MathUtils_Vector& theX, double& theF)
+    {
+      theF = std::log(theX.At(0));
+      return true;
+    }
+  } aFunc;
+
+  const MathUtils_Vector aLower(size_t{1}, 0.0), anUpper(size_t{1}, 1.0), aStep(size_t{1}, 0.5);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+
+  ASSERT_TRUE(MathOpt::PSOGridSeeds(aFunc, aLower, anUpper, aStep, 4, aSeeds));
+  EXPECT_EQ(aSeeds.Size(), 2);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeds_UnusableInput_ReturnsFalse)
+{
+  MathTest::Sphere       aFunc;
+  const MathUtils_Vector aLower(size_t{2}, 0.0), anUpper(size_t{2}, 1.0), aShort(size_t{1}, 0.1);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  EXPECT_FALSE(MathOpt::PSOGridSeeds(aFunc, aLower, anUpper, aShort, 4, aSeeds));
+  EXPECT_FALSE(MathOpt::PSOGridSeeds(aFunc, aLower, anUpper, aLower, 0, aSeeds));
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, TrustedSeedValues_AreNotEvaluatedAgain)
+{
+  MathTest::Sphere       aFunc;
+  const MathUtils_Vector aLower(size_t{2}, -1.0), anUpper(size_t{2}, 1.0), aStep(size_t{2}, 0.5);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  ASSERT_TRUE(MathOpt::PSOGridSeeds(aFunc, aLower, anUpper, aStep, 8, aSeeds));
+  ASSERT_EQ(aSeeds.Size(), 8);
+
+  MathOpt::PSOConfig aConfig(8, 1);
+  aConfig.PolishBudgetPerDim = 0;
+
+  MathOpt::PSOStats aStats;
+  const auto        aPlain   = MathOpt::PSO(aFunc, aLower, anUpper, aConfig, &aSeeds, &aStats);
+  const size_t      aNbPlain = aStats.NbFunctionEvals;
+  aConfig.TrustSeedValues    = true;
+  const auto aTrusted        = MathOpt::PSO(aFunc, aLower, anUpper, aConfig, &aSeeds, &aStats);
+
+  ASSERT_TRUE(aPlain.Value.has_value());
+  ASSERT_TRUE(aTrusted.Value.has_value());
+  EXPECT_EQ(*aPlain.Value, *aTrusted.Value);
+  EXPECT_EQ(aStats.NbFunctionEvals + 8, aNbPlain);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, ZeroInitialVelocity_SingleParticleStaysAtSeed)
+{
+  HalfDomainFunc         aFunc;
+  const MathUtils_Vector aLower(size_t{1}, 0.0), anUpper(size_t{1}, 1.0);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  aSeeds.Append(MathOpt::PSOSeedParticle(MathUtils_Vector(size_t{1}, 0.5)));
+
+  MathOpt::PSOConfig aConfig(1, 20);
+  aConfig.IsFilledFromSeeds    = true;
+  aConfig.PolishBudgetPerDim   = 0;
+  aConfig.InitialVelocityScale = MathUtils_Vector(size_t{1}, 0.0);
+
+  MathOpt::PSOStats aStats;
+  const auto        aResult = MathOpt::PSO(aFunc, aLower, anUpper, aConfig, &aSeeds, &aStats);
+  ASSERT_TRUE(aResult.Value.has_value());
+  EXPECT_EQ(*aResult.Value, 0.25);
+  // Particle does not move: its seed position is evaluated once.
+  EXPECT_EQ(aFunc.NbEvaluations, 1u);
+  EXPECT_EQ(aStats.NbFunctionEvals, 1u);
+  EXPECT_EQ(aResult.Solution->At(0), 0.5);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, ZeroInitialVelocity_TrustedSeedIsNeverEvaluated)
+{
+  HalfDomainFunc         aFunc;
+  const MathUtils_Vector aLower(size_t{1}, 0.0), anUpper(size_t{1}, 1.0);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  aSeeds.Append(MathOpt::PSOSeedParticle(MathUtils_Vector(size_t{1}, 0.5), 5.0));
+
+  MathOpt::PSOConfig aConfig(1, 20);
+  aConfig.IsFilledFromSeeds    = true;
+  aConfig.TrustSeedValues      = true;
+  aConfig.PolishBudgetPerDim   = 0;
+  aConfig.InitialVelocityScale = MathUtils_Vector(size_t{1}, 0.0);
+
+  const auto aResult = MathOpt::PSO(aFunc, aLower, anUpper, aConfig, &aSeeds);
+  ASSERT_TRUE(aResult.Value.has_value());
+  EXPECT_EQ(*aResult.Value, 5.0);
+  EXPECT_EQ(aFunc.NbEvaluations, 0u);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, ZeroInitialVelocity_ClampedSeedIsEvaluatedAtTheBound)
+{
+  HalfDomainFunc         aFunc;
+  const MathUtils_Vector aLower(size_t{1}, 0.0), anUpper(size_t{1}, 1.0);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  // Seed is outside of bounds, so its stored value must not be used at bound.
+  aSeeds.Append(MathOpt::PSOSeedParticle(MathUtils_Vector(size_t{1}, 3.0), -100.0));
+
+  MathOpt::PSOConfig aConfig(1, 20);
+  aConfig.IsFilledFromSeeds    = true;
+  aConfig.PolishBudgetPerDim   = 0;
+  aConfig.InitialVelocityScale = MathUtils_Vector(size_t{1}, 0.0);
+
+  double aBoundValue = 0.0;
+  ASSERT_TRUE(aFunc.Value(anUpper, aBoundValue));
+  aFunc.NbEvaluations = 0;
+
+  const auto aResult = MathOpt::PSO(aFunc, aLower, anUpper, aConfig, &aSeeds);
+  ASSERT_TRUE(aResult.Value.has_value());
+  EXPECT_EQ(*aResult.Value, aBoundValue);
+  EXPECT_EQ(aResult.Solution->At(0), 1.0);
+  EXPECT_EQ(aFunc.NbEvaluations, 1u);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, InitialVelocityScale_UnusableValues_ReturnInvalidInput)
+{
+  MathTest::Sphere       aFunc;
+  const MathUtils_Vector aLower(size_t{2}, -1.0), anUpper(size_t{2}, 1.0);
+  MathOpt::PSOConfig     aConfig;
+  aConfig.InitialVelocityScale = MathUtils_Vector(size_t{1}, 0.1);
+  EXPECT_EQ(MathOpt::PSO(aFunc, aLower, anUpper, aConfig).Status, MathUtils::Status::InvalidInput);
+  MathOpt::PSOConfig aNegative;
+  aNegative.InitialVelocityScale = MathUtils_Vector(size_t{2}, -0.1);
+  EXPECT_EQ(MathOpt::PSO(aFunc, aLower, anUpper, aNegative).Status,
+            MathUtils::Status::InvalidInput);
+}
+
+namespace
+{
+struct MultiModal
+{
+  bool Value(const MathUtils_Vector& theX, double& theF)
+  {
+    const double aX0 = theX.At(0);
+    const double aX1 = theX.At(1);
+    theF             = -std::cos(aX0) * std::cos(aX1)
+           * std::exp(-((aX0 - M_PI) * (aX0 - M_PI) + (aX1 - M_PI) * (aX1 - M_PI)));
+    return true;
+  }
+};
+
+//! Minimizes by a swarm seeded with best points of a regular grid.
+template <typename Function>
+MathOpt::VectorResult gridSeededPSO(Function&               theFunc,
+                                    const MathUtils_Vector& theLower,
+                                    const MathUtils_Vector& theUpper,
+                                    double                  theStep,
+                                    size_t                  theNbParticles,
+                                    uint32_t                theNbIterations = 100)
+{
+  const MathUtils_Vector                             aSteps(theLower.Size(), theStep);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  EXPECT_TRUE(MathOpt::PSOGridSeeds(theFunc, theLower, theUpper, aSteps, theNbParticles, aSeeds));
+  MathOpt::PSOConfig aConfig(theNbParticles, theNbIterations);
+  return MathOpt::PSO(theFunc, theLower, theUpper, aConfig, &aSeeds);
+}
+} // namespace
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_Quadratic2D)
+{
+  MathTest::Shifted2D aFunc;
+  MathUtils_Vector    aLower(size_t{2});
+  aLower.ChangeAt(0) = -2.0;
+  aLower.ChangeAt(1) = -1.0;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 4.0;
+  anUpper.ChangeAt(1) = 5.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.1, 20, 50);
+
+  expectMinimum(aResult, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_Quadratic1D)
+{
+  MathTest::Shifted1D aFunc;
+  MathUtils_Vector    aLower(size_t{1});
+  aLower.ChangeAt(0) = 0.0;
+  MathUtils_Vector anUpper(size_t{1});
+  anUpper.ChangeAt(0) = 6.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.1, 15, 30);
+
+  expectMinimum(aResult, {3.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_Paraboloid3D)
+{
+  MathTest::Paraboloid3D aFunc;
+  MathUtils_Vector       aLower(size_t{3});
+  aLower.ChangeAt(0) = -2.0;
+  aLower.ChangeAt(1) = -2.0;
+  aLower.ChangeAt(2) = -2.0;
+  MathUtils_Vector anUpper(size_t{3});
+  anUpper.ChangeAt(0) = 2.0;
+  anUpper.ChangeAt(1) = 2.0;
+  anUpper.ChangeAt(2) = 2.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.1, 25, 40);
+
+  expectMinimum(aResult, {0.0, 0.0, 0.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_FewParticles)
+{
+  MathTest::Shifted2D aFunc;
+  MathUtils_Vector    aLower(size_t{2});
+  aLower.ChangeAt(0) = -2.0;
+  aLower.ChangeAt(1) = -1.0;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 4.0;
+  anUpper.ChangeAt(1) = 5.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.2, 5, 20);
+
+  expectMinimum(aResult, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_ManyParticles)
+{
+  MathTest::Shifted2D aFunc;
+  MathUtils_Vector    aLower(size_t{2});
+  aLower.ChangeAt(0) = -2.0;
+  aLower.ChangeAt(1) = -1.0;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 4.0;
+  anUpper.ChangeAt(1) = 5.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.2, 50, 30);
+
+  expectMinimum(aResult, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_FewIterations)
+{
+  MathTest::Shifted2D aFunc;
+  MathUtils_Vector    aLower(size_t{2});
+  aLower.ChangeAt(0) = -2.0;
+  aLower.ChangeAt(1) = -1.0;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 4.0;
+  anUpper.ChangeAt(1) = 5.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.1, 20, 5);
+
+  expectMinimum(aResult, {1.0, 2.0}, 0.0, MathUtils::Status::MaxIterations);
+
+  const MathOpt::VectorResult aLonger = gridSeededPSO(aFunc, aLower, anUpper, 0.1, 20, 100);
+  expectMinimum(aLonger, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_Rosenbrock)
+{
+  MathTest::Rosenbrock aFunc;
+  MathUtils_Vector     aLower(size_t{2});
+  aLower.ChangeAt(0) = -2.0;
+  aLower.ChangeAt(1) = -1.0;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 2.0;
+  anUpper.ChangeAt(1) = 3.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.1, 40, 100);
+
+  expectMinimum(aResult, {1.0, 1.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_MultiModal)
+{
+  MultiModal       aFunc;
+  MathUtils_Vector aLower(size_t{2});
+  aLower.ChangeAt(0) = 0.0;
+  aLower.ChangeAt(1) = 0.0;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 2.0 * M_PI;
+  anUpper.ChangeAt(1) = 2.0 * M_PI;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.2, 30, 50);
+
+  expectMinimum(aResult, {M_PI, M_PI}, -1.0, MathUtils::Status::MaxIterations);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_LargeSteps)
+{
+  MathTest::Shifted2D aFunc;
+  MathUtils_Vector    aLower(size_t{2});
+  aLower.ChangeAt(0) = -2.0;
+  aLower.ChangeAt(1) = -1.0;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 4.0;
+  anUpper.ChangeAt(1) = 5.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.5, 15, 20);
+
+  expectMinimum(aResult, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_SmallSteps)
+{
+  MathTest::Shifted2D aFunc;
+  MathUtils_Vector    aLower(size_t{2});
+  aLower.ChangeAt(0) = -2.0;
+  aLower.ChangeAt(1) = -1.0;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 4.0;
+  anUpper.ChangeAt(1) = 5.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.05, 15, 20);
+
+  expectMinimum(aResult, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, RandomSwarm_StaysInsideBox)
+{
+  MathTest::Shifted2D aFunc;
+  MathUtils_Vector    aLower(size_t{2});
+  aLower.ChangeAt(0) = -2.0;
+  aLower.ChangeAt(1) = -1.0;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 4.0;
+  anUpper.ChangeAt(1) = 5.0;
+
+  const MathOpt::VectorResult aResult =
+    MathOpt::PSO(aFunc, aLower, anUpper, MathOpt::PSOConfig(20, 30));
+
+  expectMinimum(aResult, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_SmallSearchSpace)
+{
+  MathTest::Shifted2D aFunc;
+  MathUtils_Vector    aLower(size_t{2});
+  aLower.ChangeAt(0) = 0.8;
+  aLower.ChangeAt(1) = 1.8;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 1.2;
+  anUpper.ChangeAt(1) = 2.2;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.05, 10, 20);
+
+  expectMinimum(aResult, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_AsymmetricBounds)
+{
+  MathTest::Shifted2D aFunc;
+  MathUtils_Vector    aLower(size_t{2});
+  aLower.ChangeAt(0) = -5.0;
+  aLower.ChangeAt(1) = 1.5;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 2.0;
+  anUpper.ChangeAt(1) = 10.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.2, 25, 40);
+
+  expectMinimum(aResult, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_MinimalSettings)
+{
+  MathTest::Shifted1D aFunc;
+  MathUtils_Vector    aLower(size_t{1});
+  aLower.ChangeAt(0) = 0.0;
+  MathUtils_Vector anUpper(size_t{1});
+  anUpper.ChangeAt(0) = 6.0;
+
+  const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.5, 3, 3);
+
+  expectMinimum(aResult, {3.0}, 0.0, MathUtils::Status::MaxIterations);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, GridSeeded_RepeatedSolves_GiveSameResult)
+{
+  MathTest::Shifted2D aFunc;
+  MathUtils_Vector    aLower(size_t{2});
+  aLower.ChangeAt(0) = -2.0;
+  aLower.ChangeAt(1) = -1.0;
+  MathUtils_Vector anUpper(size_t{2});
+  anUpper.ChangeAt(0) = 4.0;
+  anUpper.ChangeAt(1) = 5.0;
+
+  const MathOpt::VectorResult aFirst  = gridSeededPSO(aFunc, aLower, anUpper, 0.1, 15, 20);
+  const MathOpt::VectorResult aSecond = gridSeededPSO(aFunc, aLower, anUpper, 0.1, 15, 20);
+
+  expectMinimum(aFirst, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+  expectMinimum(aSecond, {1.0, 2.0}, 0.0, MathUtils::Status::OK);
+  EXPECT_EQ(*aFirst.Value, *aSecond.Value);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, SeededParticle_MotionInOneCoordinate_ValueMatchesPosition)
+{
+  MathTest::Shifted2D    aFunc;
+  const MathUtils_Vector aLower(size_t{2}, -4.0), anUpper(size_t{2}, 4.0);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  aSeeds.Append(MathOpt::PSOSeedParticle(MathUtils_Vector(size_t{2}, 0.0)));
+
+  for (size_t anAxis = 0; anAxis < 2; ++anAxis)
+  {
+    SCOPED_TRACE(anAxis);
+    MathOpt::PSOConfig aConfig(1, 1);
+    aConfig.IsFilledFromSeeds  = true;
+    aConfig.PolishBudgetPerDim = 0;
+    MathUtils_Vector aScale(size_t{2}, 0.0);
+    aScale.ChangeAt(anAxis)      = 0.1;
+    aConfig.InitialVelocityScale = aScale;
+
+    MathOpt::PSOStats           aStats;
+    const MathOpt::VectorResult aResult =
+      MathOpt::PSO(aFunc, aLower, anUpper, aConfig, &aSeeds, &aStats);
+
+    ASSERT_TRUE(aResult.Solution.has_value());
+    EXPECT_GT(aStats.NbFunctionEvals, 0u);
+    EXPECT_LE(*aResult.Value, 5.0);
+    EXPECT_EQ(aResult.Solution->At(1 - anAxis), 0.0);
+    double anExpected = 0.0;
+    aFunc.Value(*aResult.Solution, anExpected);
+    EXPECT_EQ(*aResult.Value, anExpected);
+  }
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, AllEvaluationsFail_NoSeedAndNoValue)
+{
+  RejectAllFunc          aFunc;
+  const MathUtils_Vector aLower(size_t{2}, -1.0), anUpper(size_t{2}, 1.0), aStep(size_t{2}, 1.0);
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  MathOpt::PSOGridSeeds(aFunc, aLower, anUpper, aStep, 4, aSeeds);
+  EXPECT_EQ(aSeeds.Size(), 0);
+
+  const MathOpt::VectorResult aResult =
+    MathOpt::PSO(aFunc, aLower, anUpper, MathOpt::PSOConfig(4, 1), &aSeeds);
+
+  EXPECT_EQ(aResult.Status, MathUtils::Status::CallbackError);
+  EXPECT_FALSE(aResult.Value.has_value());
+}
+
+//==================================================================================================
+
+TEST(MathOpt_PSOTest, PolishCoordinateWise_FailedTrialKeepsTheBestPoint)
+{
+  // f = x, defined for x >= 0.
+  struct HalfLineFunc
+  {
+    bool Value(const MathUtils_Vector& theX, double& theF)
+    {
+      theF = theX.At(0);
+      return theF >= 0.0;
+    }
+  } aFunc;
+
+  MathUtils_Vector aPosition(size_t{1}, 0.9);
+  double           aValue         = 0.9;
+  size_t           aNbEvaluations = 0;
+  MathOpt::PolishCoordinateWise(aFunc,
+                                aPosition,
+                                aValue,
+                                MathUtils_Vector(size_t{1}, -1.0),
+                                MathUtils_Vector(size_t{1}, 1.0),
+                                1.0e-8,
+                                50,
+                                aNbEvaluations);
+
+  // First trial is better, second one is outside of domain and fails.
+  EXPECT_LT(aValue, 0.2);
+  EXPECT_EQ(aPosition.At(0), aValue);
+  EXPECT_EQ(aNbEvaluations, 2u);
+}
+
+TEST(MathOpt_PSOTest, TargetMetByTheStartingParticles_EvaluatesThemOnly)
+{
+  struct Function
+  {
+    size_t NbCalls = 0; //!< Number of evaluations
+
+    bool Value(const MathUtils_Vector& theX, double& theValue)
+    {
+      ++NbCalls;
+      theValue = theX.At(0) * theX.At(0);
+      return true;
+    }
+  } aFunction;
+
+  MathOpt::PSOConfig aConfig;
+  aConfig.TargetValue = 1.0e30;
+  const MathUtils_Vector        aLower(size_t{1}, -1.0), anUpper(size_t{1}, 1.0);
+  const MathUtils::VectorResult aResult = MathOpt::PSO(aFunction, aLower, anUpper, aConfig);
+  EXPECT_TRUE(aResult.IsDone());
+  // No iteration is made; other evaluations belong to final polishing.
+  EXPECT_EQ(aResult.NbIterations, 0u);
+  EXPECT_LT(aFunction.NbCalls, 2 * aConfig.NbParticles);
 }

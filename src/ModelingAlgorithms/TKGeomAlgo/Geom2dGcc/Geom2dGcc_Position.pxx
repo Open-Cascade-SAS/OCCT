@@ -1,0 +1,96 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _Geom2dGcc_Position_HeaderFile
+#define _Geom2dGcc_Position_HeaderFile
+
+#include <GccEnt_Position.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
+#include <gp.hxx>
+#include <gp_Circ2d.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_Vec2d.hxx>
+
+#include <cmath>
+#include <optional>
+
+//! Position of a circle relative to an argument at tangency point. Interior of a curve is on its
+//! left side. Circle is enclosing if its centre is on side to which curve turns and its radius is
+//! not smaller than radius of curvature. Otherwise it is enclosed on left side and outside on right
+//! side. If radii are equal, both positions are accepted; for an unqualified argument it is then
+//! not enclosing.
+namespace Geom2dGcc_Position
+{
+
+//! Returns position for given derivatives of argument at contact point.
+//! @param[in] theTolerance tolerance of radius of curvature
+//! @return no value if position does not match theRequested; theRequested if theD1 is null
+inline std::optional<GccEnt_Position> Find(const GccEnt_Position theRequested,
+                                           const gp_Pnt2d&       thePoint,
+                                           const gp_Vec2d&       theD1,
+                                           const gp_Vec2d&       theD2,
+                                           const gp_Circ2d&      theCircle,
+                                           const double          theTolerance)
+{
+  const double aSpeed = theD1.Magnitude();
+  if (aSpeed <= gp::Resolution())
+  {
+    return theRequested;
+  }
+  const double aCurvature     = theD1.Crossed(theD2) / (aSpeed * aSpeed * aSpeed);
+  const double aRadius        = theCircle.Radius();
+  const bool   isLeft         = theD1.Crossed(gp_Vec2d(thePoint, theCircle.Location())) > 0.0;
+  const bool   isConcave      = aCurvature != 0.0 && (aCurvature > 0.0) == isLeft;
+  const bool   isEncompassing = isConcave && std::abs(aCurvature) * (aRadius + theTolerance) >= 1.0;
+  const bool   isWithin = !isConcave || std::abs(aCurvature) * (aRadius - theTolerance) <= 1.0;
+  const GccEnt_Position aSidePosition = isLeft ? GccEnt_enclosed : GccEnt_outside;
+
+  if (theRequested == GccEnt_unqualified)
+  {
+    return isWithin ? aSidePosition : GccEnt_enclosing;
+  }
+  const bool isMatching =
+    theRequested == GccEnt_enclosing ? isEncompassing : isWithin && theRequested == aSidePosition;
+  return isMatching ? std::optional<GccEnt_Position>(theRequested) : std::nullopt;
+}
+
+//! Returns position relative to a curve argument at theParameter.
+inline std::optional<GccEnt_Position> Find(const GccEnt_Position      theRequested,
+                                           const Geom2dAdaptor_Curve& theCurve,
+                                           const double               theParameter,
+                                           const gp_Circ2d&           theCircle,
+                                           const double               theTolerance)
+{
+  const auto [aPoint, aD1, aD2] = theCurve.EvalD2(theParameter);
+  return Find(theRequested, aPoint, aD1, aD2, theCircle, theTolerance);
+}
+
+//! Returns position relative to a circle argument at thePoint. Orientation of argument is ignored.
+inline std::optional<GccEnt_Position> Find(const GccEnt_Position theRequested,
+                                           const gp_Circ2d&      theArgument,
+                                           const gp_Pnt2d&       thePoint,
+                                           const gp_Circ2d&      theCircle,
+                                           const double          theTolerance)
+{
+  const gp_Vec2d aNormal(thePoint, theArgument.Location());
+  return Find(theRequested,
+              thePoint,
+              gp_Vec2d(aNormal.Y(), -aNormal.X()),
+              aNormal,
+              theCircle,
+              theTolerance);
+}
+
+} // namespace Geom2dGcc_Position
+
+#endif // _Geom2dGcc_Position_HeaderFile

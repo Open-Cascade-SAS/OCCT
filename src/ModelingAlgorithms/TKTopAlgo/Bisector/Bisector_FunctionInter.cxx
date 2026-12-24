@@ -74,14 +74,6 @@ bool Bisector_FunctionInter::Value(const double X, double& F)
 
 //=================================================================================================
 
-bool Bisector_FunctionInter::Derivative(const double X, double& D)
-{
-  double F;
-  return Values(X, F, D);
-}
-
-//=================================================================================================
-
 bool Bisector_FunctionInter::Values(const double X, double& F, double& D)
 {
   gp_Pnt2d PC, PB1, PB2;

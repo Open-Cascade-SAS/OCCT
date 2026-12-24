@@ -26,7 +26,7 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Gauss.hxx>
+#include <MathLin_Gauss.hxx>
 #include <Standard_NotImplemented.hxx>
 
 #define Eps 1.e-15
@@ -43,13 +43,12 @@ BlendFunc_ConstThroatWithPenetration::BlendFunc_ConstThroatWithPenetration(
 
 //=================================================================================================
 
-bool BlendFunc_ConstThroatWithPenetration::IsSolution(const math_Vector& Sol, const double Tol)
+bool BlendFunc_ConstThroatWithPenetration::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
-  math_Vector secmember(1, 4), valsol(1, 4);
-  math_Matrix gradsol(1, 4, 1, 4);
+  MathUtils_Vector secmember(1, 4), valsol(1, 4);
+  MathUtils_Matrix gradsol(1, 4, 1, 4);
 
-  Value(Sol, valsol);
-  Derivatives(Sol, gradsol);
+  Values(Sol, valsol, gradsol);
 
   tol = Tol;
 
@@ -63,18 +62,17 @@ bool BlendFunc_ConstThroatWithPenetration::IsSolution(const math_Vector& Sol, co
     temp1.SetXYZ(pts1.XYZ() - ptgui.XYZ());
     temp2.SetXYZ(pts2.XYZ() - ptgui.XYZ());
     temp3.SetXYZ(pts2.XYZ() - pts1.XYZ());
-    surf1->D1(Sol(1), Sol(2), pts1, d1u1, d1v1);
-    surf2->D1(Sol(3), Sol(4), pts2, d1u2, d1v2);
 
     secmember(1) = nplan.Dot(d1gui) - dnplan.Dot(temp1);
     secmember(2) = nplan.Dot(d1gui) - dnplan.Dot(temp2);
     secmember(3) = 2. * d1gui.Dot(temp1);
     secmember(4) = d1gui.Dot(temp3);
 
-    math_Gauss Resol(gradsol);
+    const MathLin::LUResult Resol =
+      MathLin::LU(gradsol, MathLin::THE_ABSOLUTE_MIN_PIVOT, MathLin::PivotCriterion::Absolute);
     if (Resol.IsDone())
     {
-      Resol.Solve(secmember);
+      MathLin::SolveInPlace(Resol, secmember);
       tg1.SetLinearForm(secmember(1), d1u1, secmember(2), d1v1);
       tg2.SetLinearForm(secmember(3), d1u2, secmember(4), d1v2);
       tg12d.SetCoord(secmember(1), secmember(2));
@@ -96,50 +94,40 @@ bool BlendFunc_ConstThroatWithPenetration::IsSolution(const math_Vector& Sol, co
 
 //=================================================================================================
 
-bool BlendFunc_ConstThroatWithPenetration::Value(const math_Vector& X, math_Vector& F)
+void BlendFunc_ConstThroatWithPenetration::fillValues(MathUtils_Vector& F) const
 {
-  surf1->D0(X(1), X(2), pts1);
-  surf2->D0(X(3), X(4), pts2);
-
-  F(1) = nplan.XYZ().Dot(pts1.XYZ()) + theD;
-  F(2) = nplan.XYZ().Dot(pts2.XYZ()) + theD;
+  F.ChangeAt(0) = nplan.XYZ().Dot(pts1.XYZ()) + theD;
+  F.ChangeAt(1) = nplan.XYZ().Dot(pts2.XYZ()) + theD;
 
   const gp_Vec vref(ptgui, pts1);
 
-  F(3) = vref.SquareMagnitude() - Throat * Throat;
+  F.ChangeAt(2) = vref.SquareMagnitude() - Throat * Throat;
 
   const gp_Vec vec12(pts1, pts2);
 
-  F(4) = vref.Dot(vec12);
-
-  return true;
+  F.ChangeAt(3) = vref.Dot(vec12);
 }
 
 //=================================================================================================
 
-bool BlendFunc_ConstThroatWithPenetration::Derivatives(const math_Vector& X, math_Matrix& D)
+void BlendFunc_ConstThroatWithPenetration::fillDerivatives(MathUtils_Matrix& D) const
 {
-  surf1->D1(X(1), X(2), pts1, d1u1, d1v1);
-  surf2->D1(X(3), X(4), pts2, d1u2, d1v2);
-
-  D(1, 1) = nplan.Dot(d1u1);
-  D(1, 2) = nplan.Dot(d1v1);
-  D(1, 3) = 0.;
-  D(1, 4) = 0.;
-  D(2, 1) = 0.;
-  D(2, 2) = 0.;
-  D(2, 3) = nplan.Dot(d1u2);
-  D(2, 4) = nplan.Dot(d1v2);
-  D(3, 1) = 2. * gp_Vec(ptgui, pts1).Dot(d1u1);
-  D(3, 2) = 2. * gp_Vec(ptgui, pts1).Dot(d1v1);
-  D(3, 3) = 0.;
-  D(3, 4) = 0.;
-  D(4, 1) = d1u1.Dot(gp_Vec(pts1, pts2)) - gp_Vec(ptgui, pts1).Dot(d1u1);
-  D(4, 2) = d1v1.Dot(gp_Vec(pts1, pts2)) - gp_Vec(ptgui, pts1).Dot(d1v1);
-  D(4, 3) = gp_Vec(ptgui, pts1).Dot(d1u2);
-  D(4, 4) = gp_Vec(ptgui, pts1).Dot(d1v2);
-
-  return true;
+  D.ChangeAt(0, 0) = nplan.Dot(d1u1);
+  D.ChangeAt(0, 1) = nplan.Dot(d1v1);
+  D.ChangeAt(0, 2) = 0.;
+  D.ChangeAt(0, 3) = 0.;
+  D.ChangeAt(1, 0) = 0.;
+  D.ChangeAt(1, 1) = 0.;
+  D.ChangeAt(1, 2) = nplan.Dot(d1u2);
+  D.ChangeAt(1, 3) = nplan.Dot(d1v2);
+  D.ChangeAt(2, 0) = 2. * gp_Vec(ptgui, pts1).Dot(d1u1);
+  D.ChangeAt(2, 1) = 2. * gp_Vec(ptgui, pts1).Dot(d1v1);
+  D.ChangeAt(2, 2) = 0.;
+  D.ChangeAt(2, 3) = 0.;
+  D.ChangeAt(3, 0) = d1u1.Dot(gp_Vec(pts1, pts2)) - gp_Vec(ptgui, pts1).Dot(d1u1);
+  D.ChangeAt(3, 1) = d1v1.Dot(gp_Vec(pts1, pts2)) - gp_Vec(ptgui, pts1).Dot(d1v1);
+  D.ChangeAt(3, 2) = gp_Vec(ptgui, pts1).Dot(d1u2);
+  D.ChangeAt(3, 3) = gp_Vec(ptgui, pts1).Dot(d1v2);
 }
 
 //=================================================================================================

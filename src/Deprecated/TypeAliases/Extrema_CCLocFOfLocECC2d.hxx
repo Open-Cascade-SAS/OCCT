@@ -27,7 +27,6 @@
 #include <Extrema_Curve2dTool.hxx>
 #include <Extrema_GFuncExtCC.hxx>
 #include <Extrema_POnCurv2d.hxx>
-#include <NCollection_Sequence.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
 
@@ -43,8 +42,7 @@ typedef Extrema_GFuncExtCC<Adaptor2d_Curve2d,
                            Extrema_Curve2dTool,
                            Extrema_POnCurv2d,
                            gp_Pnt2d,
-                           gp_Vec2d,
-                           NCollection_Sequence<Extrema_POnCurv2d>>
+                           gp_Vec2d>
   Extrema_CCLocFOfLocECC2d;
 
 #endif // _Extrema_CCLocFOfLocECC2d_HeaderFile

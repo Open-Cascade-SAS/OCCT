@@ -42,7 +42,6 @@
 #include <GeomFill_LocationLaw.hxx>
 #include <GeomFill_SectionPlacement.hxx>
 #include <GeomLib.hxx>
-#include <GeomLProp_CLProps.hxx>
 #include <gp.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
@@ -532,75 +531,6 @@ void GeomFill_SectionPlacement::Perform(const occ::handle<Adaptor3d_Curve>& Path
         }
       }
 
-      /*
-         // (1.1) Distances Point-Plan
-         double DistPlan;
-         gp_Vec V1 (PonPath, TheAxe.Location());
-         DistPlan = std::abs(V1.Dot(VRef));
-
-         // On examine l'autre extremite
-         gp_Pnt P;
-         Tangente(Path->Curve(), Path->LastParameter(), P, dp1);
-         V1.SetXYZ(TheAxe.Location().XYZ()-P.XYZ());
-         if  (std::abs(V1.Dot(VRef)) <= DistPlan ) { // On prend l'autre extremite
-         alpha =  M_PI/2 - EvalAngle(VRef, dp1);
-         distaux =  PonPath.Distance(PonSec);
-         if (distaux > Tol) {
-         myExt.Perform(P);
-         if ( myExt.IsDone() )
-         DistMini(myExt, myAdpSection, distaux, taux);
-         }
-         else
-         taux = SecParam;
-
-         if (Choix(distaux, alpha)) {
-         Dist = distaux;
-         AngleMax = alpha;
-         PonPath = P;
-         PathParam = Path->LastParameter();
-         }
-         }
-
-         // (1.2) Intersection Plan-courbe
-         gp_Ax3 axe (TheAxe.Location(), TheAxe.Direction());
-         occ::handle<Geom_Plane> plan = new (Geom_Plane)(axe);
-         occ::handle<GeomAdaptor_Surface> adplan =
-         new (GeomAdaptor_Surface)(plan);
-         IntCurveSurface_HInter Intersector;
-         Intersector.Perform(Path, adplan);
-         if (Intersector.IsDone()) {
-         double w;
-         gp_Vec V;
-         for (ii=1; ii<=Intersector.NbPoints(); ii++) {
-         w = Intersector.Point(ii).W();
-         //(1.3) test d'angle
-         Tangente( Path->Curve(), w, P, V);
-         alpha = M_PI/2 - EvalAngle(V, VRef);
-         //(1.4) Test de distance Point-Courbe
-         myExt.Perform(P);
-         if ( myExt.IsDone() ) {
-         DistMini(myExt, myAdpSection, distaux, taux);
-         if (Choix(distaux, alpha)) {
-         Dist = distaux;
-         SecParam  = taux;
-         AngleMax = alpha;
-         PonPath = P;
-         PathParam = w;
-         PonSec = myAdpSection.Value(SecParam);
-         }
-         }
-         else {
-         distaux = P.Distance(PonSec);
-         if (Choix(distaux, alpha)) {
-         Dist = distaux;
-         AngleMax = alpha;
-         PonPath = P;
-         PathParam = w;
-         }
-         }
-         }
-         }
-      */
 #ifdef OCCT_DEBUG
       if (Intersector.NbPoints() == 0)
       {
@@ -877,15 +807,6 @@ gp_Trsf GeomFill_SectionPlacement::Transformation(const bool WithTranslation,
     //     if (!isplan)
     //       throw Standard_Failure("Illegal usage: can't rotate non-planar profile");
 
-    //     gp_Dir ProfileNormal = TheAxe.Direction();
-    //     gp_Dir SpineStartDir = Paxe.Direction();
-    //     if (! ProfileNormal.IsParallel( SpineStartDir, Precision::Angular() ))
-    //       {
-    // 	gp_Dir DirAxeOfRotation = ProfileNormal ^ SpineStartDir;
-    // 	angle = ProfileNormal.AngleWithRef( SpineStartDir, DirAxeOfRotation );
-    // 	gp_Ax1 AxeOfRotation( TheAxe.Location(), DirAxeOfRotation );
-    // 	Rot.SetRotation( AxeOfRotation, angle );
-    //       }
     // modified by NIZHNY-MKK  Fri Oct 17 15:26:42 2003.END
 
     Tf *= Rot;
@@ -910,50 +831,6 @@ occ::handle<Geom_Curve> GeomFill_SectionPlacement::ModifiedSection(const bool Wi
   occ::handle<Geom_Curve> TheSection = occ::down_cast<Geom_Curve>(mySection->Copy());
   TheSection->Transform(Transformation(WithTranslation, true));
   return TheSection;
-}
-
-//=================================================================================================
-
-void GeomFill_SectionPlacement::SectionAxis(const gp_Mat& M, gp_Vec& T, gp_Vec& N, gp_Vec& BN) const
-{
-  double            Eps = 1.e-10;
-  gp_Dir            D;
-  gp_Vec            PathNormal;
-  GeomLProp_CLProps CP(mySection, SecParam, 2, Eps);
-  if (CP.IsTangentDefined())
-  {
-    CP.Tangent(D);
-    T.SetXYZ(D.XYZ());
-    T.Normalize();
-    if (CP.Curvature() > Eps)
-    {
-      CP.Normal(D);
-      N.SetXYZ(D.XYZ());
-    }
-    else
-    {
-      // Cas ambigu, on essai de recuperer la normal a la trajectoire
-      // Reste le probleme des points d'inflexions, qui n'est pas
-      // bien traiter par LProp (pas de recuperation de la normal) :
-      // A voir...
-      PathNormal.SetXYZ(M.Column(1));
-      PathNormal.Normalize();
-      BN = T ^ PathNormal;
-      if (BN.Magnitude() > Eps)
-      {
-        BN.Normalize();
-        // N = BN ^ T;
-      }
-      N = BN ^ T;
-    }
-  }
-  else
-  { // Cas indefinie, on prend le triedre
-    // complet sur la trajectoire
-    T.SetXYZ(M.Column(3));
-    N.SetXYZ(M.Column(2));
-  }
-  BN = T ^ N;
 }
 
 //===============================================================

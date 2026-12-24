@@ -31,7 +31,7 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 // resolve name collisions with X11 headers
 #ifdef Status
@@ -66,14 +66,14 @@ public:
   FairCurve_AnalysisCode Status() const;
 
   //! compute the variables <X> which correspond with the field <MyPoles>
-  Standard_EXPORT bool Variable(math_Vector& X) const override;
+  Standard_EXPORT bool Variable(MathUtils_Vector& X) const override;
 
 protected:
   //! compute the poles which correspond with the variable X
-  Standard_EXPORT void ComputePoles(const math_Vector& X) override;
+  Standard_EXPORT void ComputePoles(const MathUtils_Vector& X) override;
 
   //! compute the energy in intermediate format
-  Standard_EXPORT bool Compute(const int DerivativeOrder, math_Vector& Result) override;
+  Standard_EXPORT bool Compute(const int DerivativeOrder, MathUtils_Vector& Result) override;
 
 private:
   double                          MyLengthSliding;

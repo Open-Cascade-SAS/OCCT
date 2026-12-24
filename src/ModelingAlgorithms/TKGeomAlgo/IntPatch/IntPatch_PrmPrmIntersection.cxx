@@ -2211,11 +2211,6 @@ void IntPatch_PrmPrmIntersection::Perform(const occ::handle<Adaptor3d_Surface>& 
                                           const double                            Deflection,
                                           const double                            Increment)
 {
-  //    int NbU1 = D1->NbSamplesU();
-  //    int NbV1 = D1->NbSamplesV();
-  //    int NbU2 = D2->NbSamplesU();
-  //    int NbV2 = D2->NbSamplesV();
-
   //-- Traitement des Lignes de sections
   empt = true;
   done = true;
@@ -2226,20 +2221,6 @@ void IntPatch_PrmPrmIntersection::Perform(const occ::handle<Adaptor3d_Surface>& 
   double pu1, pu2, pv1, pv2;
 
   NCollection_Array1<double> StartParams(1, 4);
-
-  //    int MaxOscill = NbU1;
-  //    if(MaxOscill < NbU2) MaxOscill=NbU2;
-  //    if(MaxOscill < NbV1) MaxOscill=NbV1;
-  //    if(MaxOscill < NbV2) MaxOscill=NbV2;
-
-  //    double nIncrement=Increment;
-  //    if(MaxOscill>10) {
-  //  #ifdef OCCT_DEBUG
-  //      std::cout<<"\n IntPatch_PrmPrmIntersection.gxx : Increment:"<<Increment<<" ->
-  //      "<<Increment/(0.5*MaxOscill)<<std::endl;
-  //  #endif
-  //      nIncrement/=0.5*MaxOscill;
-  //    }
 
   IntWalk_PWalking PW(Surf1, Surf2, TolTangency, Epsilon, Deflection,
                       Increment); // nIncrement);

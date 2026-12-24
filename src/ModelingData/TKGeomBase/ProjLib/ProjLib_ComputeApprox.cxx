@@ -38,7 +38,7 @@
 #include <gp.hxx>
 #include <gp_Trsf.hxx>
 #include <Precision.hxx>
-#include <Approx_FitAndDivide2d.hxx>
+#include <Approx_FitAndDivide.hxx>
 #include <AppParCurves_MultiCurve.hxx>
 #include <Adaptor3d_Curve.hxx>
 #include <Adaptor3d_Surface.hxx>
@@ -1263,33 +1263,6 @@ void ProjLib_ComputeApprox::Perform(const occ::handle<Adaptor3d_Curve>&   C,
   {
     ProjLib_Function F(C, S);
 
-#ifdef OCCT_DEBUG
-    // if ( AffichValue) {
-    //   int Nb = 20;
-    //   double U1, U2, dU, U;
-    //   U1 = F.FirstParameter();
-    //   U2 = F.LastParameter();
-    //   dU = ( U2 - U1) / Nb;
-    //   NCollection_Array1<int> Mults(1,Nb+1);
-    //   NCollection_Array1<double>    Knots(1,Nb+1);
-    //   NCollection_Array1<gp_Pnt2d>    Poles(1,Nb+1);
-    //   for ( int i = 1; i <= Nb+1; i++) {
-    //    U = U1 + (i-1)*dU;
-    //    Poles(i) = F.Value(U);
-    //    std::cout << "i = " << i << ": U = " << U <<
-    //       ", p(" << Poles(i).X() << ", " << Poles(i).Y() << ");" << std::endl;
-    //    Knots(i) = i;
-    //    Mults(i) = 1;
-    //   }
-    //   Mults(1)    = 2;
-    //   Mults(Nb+1) = 2;
-
-    // 2D-curve for showing in DRAW
-    //   occ::handle<Geom2d_Curve> aCC = new Geom2d_BSplineCurve(Poles,Knots,Mults,1);
-    //   AffichValue = false;
-    // }
-#endif
-
     //-----------
     int Deg1 = 5, Deg2;
     if (simplecase)
@@ -1329,7 +1302,7 @@ void ProjLib_ComputeApprox::Perform(const occ::handle<Adaptor3d_Curve>&   C,
     const double aTol2d =
       std::max(std::sqrt(aTolU * aTolU + aTolV * aTolV), Precision::PConfusion());
 
-    Approx_FitAndDivide2d Fit(Deg1, Deg2, myTolerance, aTol2d, true, aFistC, aLastC);
+    Approx_FitAndDivide Fit(Deg1, Deg2, myTolerance, aTol2d, true, aFistC, aLastC);
     Fit.SetMaxSegments(aMaxSegments);
     if (simplecase)
     {

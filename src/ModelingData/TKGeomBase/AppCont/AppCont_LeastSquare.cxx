@@ -29,7 +29,7 @@
 #endif
 #include <AppCont_LeastSquare.hxx>
 
-#include <math.hxx>
+#include <MathUtils_Gauss.hxx>
 #include <AppParCurves_MultiPoint.hxx>
 #include <AppCont_ContMatrices.pxx>
 #include <PLib.hxx>
@@ -119,7 +119,7 @@ AppCont_LeastSquare::AppCont_LeastSquare(const AppCont_Function&       SSP,
 
   int                     FirstP = 1, LastP = myNbPoints;
   int                     nbcol = 3 * SSP.GetNbOf3dPoints() + 2 * SSP.GetNbOf2dPoints();
-  math_Matrix             B(1, classe, 1, nbcol, 0.0);
+  MathUtils_Matrix        B(1, classe, 1, nbcol, 0.0);
   int                     bdeb = 1, bfin = classe;
   AppParCurves_Constraint myFirstC = FirstCons, myLastC = LastCons;
   SSP.GetNumberOfPoints(myNbP, myNbP2d);
@@ -156,10 +156,9 @@ AppCont_LeastSquare::AppCont_LeastSquare(const AppCont_Function&       SSP,
   }
 
   // Compute control points params on which approximation will be built.
-  math_Vector GaussP(1, myNbPoints), GaussW(1, myNbPoints);
-  math::GaussPoints(myNbPoints, GaussP);
-  math::GaussWeights(myNbPoints, GaussW);
-  math_Vector TheWeights(1, myNbPoints), VBParam(1, myNbPoints);
+  MathUtils_Vector GaussP(1, myNbPoints), GaussW(1, myNbPoints);
+  MathUtils::GetSymmetricGaussPointsAndWeights(myNbPoints, GaussP, GaussW);
+  MathUtils_Vector TheWeights(1, myNbPoints), VBParam(1, myNbPoints);
   dU = 0.5 * (U1 - U0);
   for (i = FirstP; i <= LastP; i++)
   {
@@ -254,7 +253,7 @@ AppCont_LeastSquare::AppCont_LeastSquare(const AppCont_Function&       SSP,
   if (myFirstC == AppParCurves_NoConstraint && myLastC == AppParCurves_NoConstraint)
   {
 
-    math_Matrix InvM(1, classe, 1, classe);
+    MathUtils_Matrix InvM(1, classe, 1, classe);
     AppCont_ContMatrices::InvMMatrix(classe, InvM);
     // Direct computation of poles:
 
@@ -273,7 +272,7 @@ AppCont_LeastSquare::AppCont_LeastSquare(const AppCont_Function&       SSP,
 
   else
   {
-    math_Matrix M(1, classe, 1, classe);
+    MathUtils_Matrix M(1, classe, 1, classe);
     AppCont_ContMatrices::MMatrix(classe, M);
     NCollection_Array1<gp_Pnt2d> aFixP2d(1, std::max(myNbP2d, 1));
     NCollection_Array1<gp_Pnt>   aFixP(1, std::max(myNbP, 1));
@@ -476,7 +475,7 @@ AppCont_LeastSquare::AppCont_LeastSquare(const AppCont_Function&       SSP,
 
     if (bdeb <= bfin)
     {
-      math_Matrix B2(bdeb, bfin, 1, B.UpperCol(), 0.0);
+      MathUtils_Matrix B2(bdeb, bfin, 1, B.UpperCol(), 0.0);
 
       for (i = bdeb; i <= bfin; i++)
       {
@@ -492,7 +491,7 @@ AppCont_LeastSquare::AppCont_LeastSquare(const AppCont_Function&       SSP,
 
       // Resolution:
       // ===========
-      math_Matrix IBP(bdeb, bfin, bdeb, bfin);
+      MathUtils_Matrix IBP(bdeb, bfin, bdeb, bfin);
 
       // In IBPMatrix and IBTMatrix only results for a degree
       // less than or equal to 26 are stored (for now at least).
@@ -507,7 +506,7 @@ AppCont_LeastSquare::AppCont_LeastSquare(const AppCont_Function&       SSP,
       }
       else
       {
-        math_Matrix MP(1, classe, bdeb, bfin);
+        MathUtils_Matrix MP(1, classe, bdeb, bfin);
         for (i = 1; i <= classe; i++)
         {
           for (j = bdeb; j <= bfin; j++)
@@ -515,7 +514,7 @@ AppCont_LeastSquare::AppCont_LeastSquare(const AppCont_Function&       SSP,
             MP(i, j) = M(i, j);
           }
         }
-        math_Matrix IBP1(bdeb, bfin, bdeb, bfin);
+        MathUtils_Matrix IBP1(bdeb, bfin, bdeb, bfin);
         IBP1 = MP.Transposed() * MP;
         IBP  = IBP1.Inverse();
       }
@@ -583,7 +582,7 @@ void AppCont_LeastSquare::Error(double& F, double& MaxE3d, double& MaxE2d) const
   double Coeff, err3d = 0.0, err2d = 0.0;
   int    ncol = myPoints.UpperCol() - myPoints.LowerCol() + 1;
 
-  math_Matrix MyPoints(1, myNbdiscret, 1, ncol);
+  MathUtils_Matrix MyPoints(1, myNbdiscret, 1, ncol);
   for (i = 1; i <= myNbdiscret; i++)
   {
     for (j = 1; j <= ncol; j++)

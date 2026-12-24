@@ -25,7 +25,6 @@
 
 #include <IntImpParGen.hxx>
 
-#include <IntImpParGen_Tool.hxx>
 #include <IntRes2d_Domain.hxx>
 #include <IntRes2d_Position.hxx>
 #include <IntRes2d_Transition.hxx>

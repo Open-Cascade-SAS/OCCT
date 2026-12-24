@@ -513,26 +513,6 @@ void GeomFill_NSections::ComputeSurface()
       section.AddCurve(curvBS);
     }
 
-    /*
-    if (s2Point) {
-      curv =  mySections(jfin+1);
-      first =  curv->FirstParameter();
-      last = curv->LastParameter();
-      NCollection_Array1<gp_Pnt> Extremities(1,2);
-      Extremities(1) = curv->Value(first);
-      Extremities(2) = curv->Value(last);
-      NCollection_Array1<double> Bounds(1,2);
-      Bounds(1) = UFirst;
-      Bounds(2) = ULast;
-      double Deg = 1;
-      NCollection_Array1<int> Mult(1,2);
-      Mult(1) = (int ) Deg+1;
-      Mult(2) = (int ) Deg+1;
-      occ::handle<Geom_BSplineCurve> BSPoint
-        = new Geom_BSplineCurve(Extremities,Bounds,Mult,(int ) Deg);
-      section.AddCurve(BSPoint);
-    }*/
-
     int Nbcurves = mySections.Length();
     int Nbpar    = myParams.Length();
     if (Nbpar > 0)
@@ -946,25 +926,10 @@ bool GeomFill_NSections::IsConicalLaw(double& Error) const
       double Tol = 1.e-7;
       // bool samedir, linearrad, sameaxis;
       isconic = (C1.Axis().IsParallel(C2.Axis(), 1.e-4));
-      //  pour 2 sections, la variation du rayon est forcement lineaire
-      // linearrad = true;
-      //  formule plus generale pour 3 sections au moins
-      //  double param0 = C2.Radius()*myParams(1) - C1.Radius()*myParams(2);
-      //  param0 = param0 / (C2.Radius()-C1.Radius()) ;
-      //  linearrad = ( std::abs( C3.Radius()*myParams(1)-C1.Radius()*myParams(3)
-      //                          - param0*(C3.Radius()-C1.Radius()) ) < Tol);
       if (isconic)
       {
         gp_Lin Line1(C1.Axis());
         isconic = (Line1.Distance(C2.Location()) < Tol);
-        /*
-        sameaxis = (C1.Location().Distance(C2.Location())<Tol);
-        if (!sameaxis) {
-        gp_Ax1 D(C1.Location(),gp_Vec(C1.Location(),C2.Location()));
-        sameaxis = (C1.Axis().IsParallel(D,1.e-4));
-        }
-        isconic = samedir && linearrad && sameaxis;
-        */
         if (isconic)
         {
           //// Modified by jgv, 18.02.2009 for OCC20866 ////

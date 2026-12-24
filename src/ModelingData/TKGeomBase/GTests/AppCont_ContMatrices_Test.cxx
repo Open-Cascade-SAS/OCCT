@@ -12,9 +12,9 @@
 // commercial license or contractual agreement.
 
 #include <AppCont_ContMatrices.pxx>
-#include <math.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_DimensionError.hxx>
 
 #include <gtest/gtest.h>
@@ -53,7 +53,7 @@ TEST(AppCont_ContMatricesTest, MMatrix_MatchesFormula)
 {
   for (int aClasse = 2; aClasse <= 20; aClasse++)
   {
-    math_Matrix aMat(1, aClasse, 1, aClasse);
+    MathUtils_Matrix aMat(1, aClasse, 1, aClasse);
     AppCont_ContMatrices::MMatrix(aClasse, aMat);
 
     const int n = aClasse - 1;
@@ -74,7 +74,7 @@ TEST(AppCont_ContMatricesTest, MMatrix_Symmetric)
 {
   for (int aClasse = 2; aClasse <= 20; aClasse++)
   {
-    math_Matrix aMat(1, aClasse, 1, aClasse);
+    MathUtils_Matrix aMat(1, aClasse, 1, aClasse);
     AppCont_ContMatrices::MMatrix(aClasse, aMat);
 
     for (int i = 1; i <= aClasse; i++)
@@ -93,12 +93,12 @@ TEST(AppCont_ContMatricesTest, InvMMatrix_IsInverse)
 {
   for (int aClasse = 2; aClasse <= 12; aClasse++)
   {
-    math_Matrix aMat(1, aClasse, 1, aClasse);
-    math_Matrix anInvMat(1, aClasse, 1, aClasse);
+    MathUtils_Matrix aMat(1, aClasse, 1, aClasse);
+    MathUtils_Matrix anInvMat(1, aClasse, 1, aClasse);
     AppCont_ContMatrices::MMatrix(aClasse, aMat);
     AppCont_ContMatrices::InvMMatrix(aClasse, anInvMat);
 
-    math_Matrix aProduct = anInvMat * aMat;
+    MathUtils_Matrix aProduct = anInvMat * aMat;
     for (int i = 1; i <= aClasse; i++)
     {
       for (int j = 1; j <= aClasse; j++)
@@ -116,7 +116,7 @@ TEST(AppCont_ContMatricesTest, InvMMatrix_Symmetric)
 {
   for (int aClasse = 2; aClasse <= 24; aClasse++)
   {
-    math_Matrix anInvMat(1, aClasse, 1, aClasse);
+    MathUtils_Matrix anInvMat(1, aClasse, 1, aClasse);
     AppCont_ContMatrices::InvMMatrix(aClasse, anInvMat);
 
     for (int i = 1; i <= aClasse; i++)
@@ -134,37 +134,37 @@ TEST(AppCont_ContMatricesTest, InvMMatrix_Symmetric)
 TEST(AppCont_ContMatricesTest, LegacyRangeLimits)
 {
   {
-    math_Matrix aMat24(1, 24, 1, 24);
-    math_Matrix aMat25(1, 25, 1, 25);
+    MathUtils_Matrix aMat24(1, 24, 1, 24);
+    MathUtils_Matrix aMat25(1, 25, 1, 25);
     EXPECT_NO_THROW(AppCont_ContMatrices::MMatrix(24, aMat24));
     EXPECT_THROW(AppCont_ContMatrices::MMatrix(25, aMat25), Standard_DimensionError);
   }
 
   {
-    math_Matrix anInv24(1, 24, 1, 24);
-    math_Matrix anInv25(1, 25, 1, 25);
+    MathUtils_Matrix anInv24(1, 24, 1, 24);
+    MathUtils_Matrix anInv25(1, 25, 1, 25);
     EXPECT_NO_THROW(AppCont_ContMatrices::InvMMatrix(24, anInv24));
     EXPECT_THROW(AppCont_ContMatrices::InvMMatrix(25, anInv25), Standard_DimensionError);
   }
 
   {
-    math_Matrix anIBP26(1, 24, 1, 24);
-    math_Matrix anIBP27(1, 25, 1, 25);
+    MathUtils_Matrix anIBP26(1, 24, 1, 24);
+    MathUtils_Matrix anIBP27(1, 25, 1, 25);
     EXPECT_NO_THROW(AppCont_ContMatrices::IBPMatrix(26, anIBP26));
     EXPECT_THROW(AppCont_ContMatrices::IBPMatrix(27, anIBP27), Standard_DimensionError);
   }
 
   {
-    math_Matrix anIBT26(1, 22, 1, 22);
-    math_Matrix anIBT27(1, 23, 1, 23);
+    MathUtils_Matrix anIBT26(1, 22, 1, 22);
+    MathUtils_Matrix anIBT27(1, 23, 1, 23);
     EXPECT_NO_THROW(AppCont_ContMatrices::IBTMatrix(26, anIBT26));
     EXPECT_THROW(AppCont_ContMatrices::IBTMatrix(27, anIBT27), Standard_DimensionError);
   }
 
   {
-    math_Matrix aVB26x24(1, 26, 1, 24);
-    math_Matrix aVB27x24(1, 27, 1, 24);
-    math_Matrix aVB26x25(1, 26, 1, 25);
+    MathUtils_Matrix aVB26x24(1, 26, 1, 24);
+    MathUtils_Matrix aVB27x24(1, 27, 1, 24);
+    MathUtils_Matrix aVB26x25(1, 26, 1, 25);
     EXPECT_NO_THROW(AppCont_ContMatrices::VBernstein(26, 24, aVB26x24));
     EXPECT_THROW(AppCont_ContMatrices::VBernstein(27, 24, aVB27x24), Standard_DimensionError);
     EXPECT_THROW(AppCont_ContMatrices::VBernstein(26, 25, aVB26x25), Standard_DimensionError);
@@ -176,8 +176,8 @@ TEST(AppCont_ContMatricesTest, IBPMatrix_Symmetric)
 {
   for (int aClasse = 3; aClasse <= 22; aClasse++)
   {
-    const int   aDim = aClasse - 2;
-    math_Matrix anIBP(1, aDim, 1, aDim);
+    const int        aDim = aClasse - 2;
+    MathUtils_Matrix anIBP(1, aDim, 1, aDim);
     AppCont_ContMatrices::IBPMatrix(aClasse, anIBP);
 
     for (int i = 1; i <= aDim; i++)
@@ -196,8 +196,8 @@ TEST(AppCont_ContMatricesTest, IBTMatrix_Symmetric)
 {
   for (int aClasse = 5; aClasse <= 26; aClasse++)
   {
-    const int   aDim = aClasse - 4;
-    math_Matrix anIBT(1, aDim, 1, aDim);
+    const int        aDim = aClasse - 4;
+    MathUtils_Matrix anIBT(1, aDim, 1, aDim);
     AppCont_ContMatrices::IBTMatrix(aClasse, anIBT);
 
     for (int i = 1; i <= aDim; i++)
@@ -218,15 +218,16 @@ TEST(AppCont_ContMatricesTest, VBernstein_MatchesBernsteinEval)
   {
     for (int aNbPts : {4, 8, 12, 20, 24})
     {
-      math_Matrix aVB(1, aClasse, 1, aNbPts);
+      MathUtils_Matrix aVB(1, aClasse, 1, aNbPts);
       AppCont_ContMatrices::VBernstein(aClasse, aNbPts, aVB);
 
       // Get Gauss-Legendre points on [-1, 1] and remap to [0, 1].
-      math_Vector aGaussP(1, aNbPts);
-      math::GaussPoints(aNbPts, aGaussP);
+      MathUtils_Vector aGaussP(1, aNbPts);
+      MathUtils_Vector aGaussW(1, aNbPts);
+      ASSERT_TRUE(MathUtils::GetSymmetricGaussPointsAndWeights(aNbPts, aGaussP, aGaussW));
 
-      math_Vector aParams(1, aNbPts);
-      const int   aHalf = (aNbPts + 1) / 2;
+      MathUtils_Vector aParams(1, aNbPts);
+      const int        aHalf = (aNbPts + 1) / 2;
       for (int k = 1; k <= aNbPts; k++)
       {
         const double aT = 0.5 * (1.0 + aGaussP(k));
@@ -262,8 +263,8 @@ TEST(AppCont_ContMatricesTest, VBernstein_PartitionOfUnity)
 {
   for (int aClasse : {3, 5, 10, 20})
   {
-    const int   aNbPts = 12;
-    math_Matrix aVB(1, aClasse, 1, aNbPts);
+    const int        aNbPts = 12;
+    MathUtils_Matrix aVB(1, aClasse, 1, aNbPts);
     AppCont_ContMatrices::VBernstein(aClasse, aNbPts, aVB);
 
     for (int j = 1; j <= aNbPts; j++)

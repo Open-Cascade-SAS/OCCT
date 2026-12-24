@@ -33,7 +33,7 @@
 #include <gp_Torus.hxx>
 #include <gp_Trsf.hxx>
 #include <IntAna_IntLinTorus.hxx>
-#include <math_DirectPolynomialRoots.hxx>
+#include <MathPoly_General.hxx>
 
 IntAna_IntLinTorus::IntAna_IntLinTorus()
     : done(false),
@@ -93,16 +93,35 @@ void IntAna_IntLinTorus::Perform(const gp_Lin& L, const gp_Torus& T)
   a1 = 2.0 * b * c + 8.0 * R2 * z1 * z0;
   a0 = c * c + 4.0 * R2 * (z0 * z0 - r2);
 
+  // Rounding error bounds of coefficients: line coordinates are differences of global ones.
+  constexpr double THE_ROUNDING = 8.0 * MathUtils::THE_EPSILON;
+  const double     aPointError =
+    THE_ROUNDING
+    * (std::abs(PL.X()) + std::abs(PL.Y()) + std::abs(PL.Z()) + std::abs(TorLoc.X())
+       + std::abs(TorLoc.Y()) + std::abs(TorLoc.Z()) + R + r);
+  const double aDistance = std::sqrt(x0 * x0 + y0 * y0 + z0 * z0);
+  const double eb        = 4.0 * aPointError + 2.0 * THE_ROUNDING * aDistance;
+  const double ec =
+    4.0 * aDistance * aPointError + THE_ROUNDING * (aDistance * aDistance + R2 + r2);
+  const double e4 = 2.0 * THE_ROUNDING;
+  const double e3 = 2.0 * eb + THE_ROUNDING * std::abs(a3);
+  const double e2 = 2.0 * ec + 2.0 * std::abs(b) * eb + THE_ROUNDING * (std::abs(a2) + 8.0 * R2);
+  const double e1 = 2.0 * (std::abs(b) * ec + std::abs(c) * eb)
+                    + 8.0 * R2 * (aPointError + THE_ROUNDING * std::abs(z0));
+  const double e0 = 2.0 * std::abs(c) * ec + 8.0 * R2 * std::abs(z0) * aPointError
+                    + THE_ROUNDING * (c * c + 4.0 * R2 * (z0 * z0 + r2));
+
   double                     u, v;
-  math_DirectPolynomialRoots mdpr(a4, a3, a2, a1, a0);
-  if (mdpr.IsDone())
+  const MathPoly::PolyResult mdpr = MathPoly::General({a4, a3, a2, a1, a0}, {e4, e3, e2, e1, e0});
+  if (mdpr.IsSolved())
   {
     int nbsolvalid = 0;
-    int n          = mdpr.NbSolutions();
-    int aNbBadSol  = 0;
-    for (int i = 1; i <= n; i++)
+    // Point of a tangent line is listed twice, so that parity of crossings is kept.
+    const size_t n         = mdpr.NbRealRootsWithMultiplicity();
+    size_t       aNbBadSol = 0;
+    for (size_t i = 0; i < n; ++i)
     {
-      double t = mdpr.Value(i);
+      double t = mdpr.RootWithMultiplicity(i);
       t += ParamOfNewPL;
       gp_Pnt PSolL(ElCLib::Value(t, L));
       ElSLib::Parameters(T, PSolL, u, v);

@@ -27,7 +27,6 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopOpeBRepBuild_define.hxx>
-#include <TopOpeBRepBuild_GTopo.hxx>
 #include <TopOpeBRepDS_HDataStructure.hxx>
 
 //=================================================================================================
@@ -88,60 +87,6 @@ bool TopOpeBRepBuild_Builder::GToMerge(const TopoDS_Shape& S) const
 
   return tomerge;
 } // GToMerge
-
-//=================================================================================================
-
-bool TopOpeBRepBuild_Builder::GTakeCommonOfSame(const TopOpeBRepBuild_GTopo& G)
-{
-  TopAbs_State t1, t2;
-  G.StatesON(t1, t2);
-  bool sam = false;
-  if (t1 == TopAbs_OUT && t2 == TopAbs_OUT)
-  {
-    sam = true;
-  }
-  else if (t1 == TopAbs_OUT && t2 == TopAbs_IN)
-  {
-    sam = false;
-  }
-  else if (t1 == TopAbs_IN && t2 == TopAbs_OUT)
-  {
-    sam = false;
-  }
-  else if (t1 == TopAbs_IN && t2 == TopAbs_IN)
-  {
-    sam = true;
-  }
-
-  return sam;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepBuild_Builder::GTakeCommonOfDiff(const TopOpeBRepBuild_GTopo& G)
-{
-  TopAbs_State t1, t2;
-  G.StatesON(t1, t2);
-  bool dif = false;
-  if (t1 == TopAbs_OUT && t2 == TopAbs_OUT)
-  {
-    dif = false;
-  }
-  else if (t1 == TopAbs_OUT && t2 == TopAbs_IN)
-  {
-    dif = true;
-  }
-  else if (t1 == TopAbs_IN && t2 == TopAbs_OUT)
-  {
-    dif = true;
-  }
-  else if (t1 == TopAbs_IN && t2 == TopAbs_IN)
-  {
-    dif = false;
-  }
-
-  return dif;
-}
 
 //=======================================================================
 // function : GFindSamDom

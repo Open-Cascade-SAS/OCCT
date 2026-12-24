@@ -14,17 +14,26 @@
 #ifndef _MathRoot_Utils_HeaderFile
 #define _MathRoot_Utils_HeaderFile
 
+#include <MathUtils_Core.hxx>
 #include <MathUtils_Config.hxx>
+#include <MathUtils_Types.hxx>
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
+#include <optional>
 
 namespace MathRoot
 {
+using MathUtils::Config;
+using MathUtils::ScalarResult;
+using MathUtils::Status;
+using MathUtils::THE_PI;
+
 namespace Utils
 {
 
-//! Return true when a scalar root solver configuration is usable.
+//! True if configuration is usable; only MaxIterations, XTolerance and FTolerance are read.
 inline bool IsValidConfig(const MathUtils::Config& theConfig)
 {
   return theConfig.MaxIterations > 0 && std::isfinite(theConfig.XTolerance)
@@ -38,16 +47,60 @@ inline bool IsValidBounds(double theLower, double theUpper)
   return std::isfinite(theLower) && std::isfinite(theUpper) && theLower < theUpper;
 }
 
-//! Return true when two non-zero values have opposite signs without multiplying them.
-inline bool HaveOppositeSigns(double theFirst, double theSecond)
+//! True if sign bits differ; use IsStrictSignChange() if a value can be zero.
+inline bool HaveDifferentSignBits(double theFirst, double theSecond)
 {
   return std::signbit(theFirst) != std::signbit(theSecond);
+}
+
+//! True if both are non-zero with opposite signs (no product, which could underflow).
+inline bool IsStrictSignChange(double theFirst, double theSecond)
+{
+  return (theFirst < 0.0 && theSecond > 0.0) || (theFirst > 0.0 && theSecond < 0.0);
 }
 
 //! Compute a midpoint without overflowing when the endpoints have extreme magnitudes.
 inline double Midpoint(double theFirst, double theSecond)
 {
   return 0.5 * theFirst + 0.5 * theSecond;
+}
+
+//! True if bracket is within 2 * theXTolerance or holds no other number.
+inline bool IsBracketClosed(double theFirst, double theSecond, double theXTolerance)
+{
+  if (0.5 * std::abs(theSecond - theFirst) <= theXTolerance)
+  {
+    return true;
+  }
+  const double aMiddle = Midpoint(theFirst, theSecond);
+  return aMiddle == theFirst || aMiddle == theSecond;
+}
+
+//! Evaluates value of a function.
+//! @tparam Function type with Value(double theX, double& theF) method
+//! @return OK, CallbackError, or NumericalError if value is not finite
+template <typename Function>
+MathUtils::Status Evaluate(Function& theFunc, double theX, double& theF)
+{
+  if (!theFunc.Value(theX, theF))
+  {
+    return MathUtils::Status::CallbackError;
+  }
+  return std::isfinite(theF) ? MathUtils::Status::OK : MathUtils::Status::NumericalError;
+}
+
+//! Evaluates value and derivative of a function.
+//! @tparam Function type with Values(double theX, double& theF, double& theDF) method
+//! @return OK, CallbackError, or NumericalError if one of two numbers is not finite
+template <typename Function>
+MathUtils::Status Evaluate(Function& theFunc, double theX, double& theF, double& theDF)
+{
+  if (!theFunc.Values(theX, theF, theDF))
+  {
+    return MathUtils::Status::CallbackError;
+  }
+  return std::isfinite(theF) && std::isfinite(theDF) ? MathUtils::Status::OK
+                                                     : MathUtils::Status::NumericalError;
 }
 
 //! Compute how many periodic representatives starting at theFirst lie in an upper-bounded domain.
@@ -57,64 +110,65 @@ inline double Midpoint(double theFirst, double theSecond)
 //! @param[in] theTolerance tolerance applied at the upper bound
 //! @param[in] theExcludeUpperTolerance true to stop before upper-tolerance; false to include
 //! upper+tolerance
-//! @param[out] theCount number of representable periodic roots
-//! @return false if the inputs, count, or floating-point step cannot be represented safely
-inline bool ComputePeriodicRootCount(double  theFirst,
-                                     double  theUpper,
-                                     double  thePeriod,
-                                     double  theTolerance,
-                                     bool    theExcludeUpperTolerance,
-                                     size_t& theCount)
+//! @return number of periodic roots, no value if inputs, count, or floating-point step cannot be
+//! represented safely
+inline std::optional<size_t> ComputePeriodicRootCount(double theFirst,
+                                                      double theUpper,
+                                                      double thePeriod,
+                                                      double theTolerance,
+                                                      bool   theExcludeUpperTolerance)
 {
-  theCount = 0;
+  constexpr size_t THE_MAX_COUNT = std::numeric_limits<size_t>::max();
+
   if (!std::isfinite(theFirst) || !std::isfinite(theUpper) || !std::isfinite(thePeriod)
       || thePeriod <= 0.0 || !std::isfinite(theTolerance) || theTolerance < 0.0)
   {
-    return false;
+    return std::nullopt;
   }
 
   const double aLimit =
     theExcludeUpperTolerance ? theUpper - theTolerance : theUpper + theTolerance;
   if (!std::isfinite(aLimit))
   {
-    return false;
+    return std::nullopt;
   }
   if (theExcludeUpperTolerance ? theFirst >= aLimit : theFirst > aLimit)
   {
-    return true;
+    return 0;
   }
 
   const long double aSpan = static_cast<long double>(aLimit) - theFirst;
   const long double aCount =
     theExcludeUpperTolerance ? std::ceil(aSpan / thePeriod) : std::floor(aSpan / thePeriod) + 1.0L;
-  if (aCount < 1.0L || aCount >= static_cast<long double>(static_cast<size_t>(-1)))
+  if (aCount < 1.0L || aCount >= static_cast<long double>(THE_MAX_COUNT))
   {
-    return false;
+    return std::nullopt;
   }
-  theCount     = static_cast<size_t>(aCount);
-  double aLast = theFirst + static_cast<double>(theCount - 1) * thePeriod;
-  if (theExcludeUpperTolerance ? aLast >= aLimit : aLast > aLimit)
+  size_t       aNbRoots   = static_cast<size_t>(aCount);
+  const double anEstimate = theFirst + static_cast<double>(aNbRoots - 1) * thePeriod;
+  if (theExcludeUpperTolerance ? anEstimate >= aLimit : anEstimate > aLimit)
   {
-    --theCount;
+    --aNbRoots;
   }
-  const double aNext        = theFirst + static_cast<double>(theCount) * thePeriod;
+  const double aNext        = theFirst + static_cast<double>(aNbRoots) * thePeriod;
   const bool   isNextInside = theExcludeUpperTolerance ? aNext < aLimit : aNext <= aLimit;
-  if (theCount < static_cast<size_t>(-1) - 1 && isNextInside)
+  if (aNbRoots < THE_MAX_COUNT - 1 && isNextInside)
   {
-    ++theCount;
+    ++aNbRoots;
   }
-  if (theCount == 0)
+  if (aNbRoots < 2)
   {
-    return true;
-  }
-  aLast = theFirst + static_cast<double>(theCount - 1) * thePeriod;
-  if (theCount < 2 || theFirst + thePeriod <= theFirst)
-  {
-    return theCount < 2;
+    return aNbRoots;
   }
 
-  const double aPrevious = theFirst + static_cast<double>(theCount - 2) * thePeriod;
-  return std::isfinite(aLast) && aLast > aPrevious;
+  // Period must be large enough to change first root and last but one root.
+  const double aLast     = theFirst + static_cast<double>(aNbRoots - 1) * thePeriod;
+  const double aPrevious = theFirst + static_cast<double>(aNbRoots - 2) * thePeriod;
+  if (theFirst + thePeriod <= theFirst || !std::isfinite(aLast) || aLast <= aPrevious)
+  {
+    return std::nullopt;
+  }
+  return aNbRoots;
 }
 
 } // namespace Utils

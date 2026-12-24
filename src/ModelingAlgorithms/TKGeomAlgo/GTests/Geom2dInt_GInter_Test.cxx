@@ -16,6 +16,8 @@
 #include <Geom2dInt_GInter.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
+#include <Geom2d_BezierCurve.hxx>
+#include <Geom2d_Circle.hxx>
 #include <Geom2d_Parabola.hxx>
 #include <Geom2d_Line.hxx>
 #include <IntCurve_IConicTool.hxx>
@@ -426,4 +428,84 @@ TEST(Geom2dInt_GInterTest, NearlyParallelTouchingCurves_ContactIsKept)
                                   aTolerance);
   ASSERT_TRUE(anIntersection.IsDone());
   EXPECT_GE(anIntersection.NbPoints() + anIntersection.NbSegments(), 1);
+}
+
+TEST(Geom2dInt_GInterTest, CoincidentNoisySplines_OverlapGivesNoIsolatedPoints)
+{
+  constexpr int    THE_DEGREE = 5;
+  constexpr double THE_NOISE  = 5.0e-11;
+  constexpr double THE_TOL    = 1.0e-7;
+
+  int        aStep  = 0;
+  const auto aValue = [&aStep]() { return std::sin(21.0 + 2.3 * ++aStep); };
+
+  NCollection_Array1<gp_Pnt2d> aPoles(1, THE_DEGREE + 1);
+  for (int i = 1; i <= aPoles.Upper(); ++i)
+  {
+    const double aX = 10.0 * (i - 1) + 3.0 * aValue();
+    const double aY = 8.0 * aValue();
+    aPoles(i)       = gp_Pnt2d(aX, aY);
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(THE_DEGREE + 1);
+
+  const occ::handle<Geom2d_BSplineCurve> aCurve1 =
+    new Geom2d_BSplineCurve(aPoles, aKnots, aMults, THE_DEGREE);
+  const occ::handle<Geom2d_BSplineCurve> aCurve2 =
+    occ::down_cast<Geom2d_BSplineCurve>(aCurve1->Copy());
+  for (const double aKnot : {0.3, 0.5, 0.7})
+  {
+    aCurve2->InsertKnot(aKnot);
+  }
+  for (int i = 1; i <= aCurve2->NbPoles(); ++i)
+  {
+    gp_Pnt2d     aPole = aCurve2->Pole(i);
+    const double aDX   = THE_NOISE * aValue();
+    const double aDY   = THE_NOISE * aValue();
+    aPole.SetCoord(aPole.X() + aDX, aPole.Y() + aDY);
+    aCurve2->SetPole(i, aPole);
+  }
+
+  const Geom2dAdaptor_Curve anAdaptor1(aCurve1, 0.2, 1.0);
+  const Geom2dAdaptor_Curve anAdaptor2(aCurve2);
+  const Geom2dInt_GInter    anIntersection(anAdaptor1, anAdaptor2, THE_TOL, THE_TOL);
+
+  ASSERT_TRUE(anIntersection.IsDone());
+  EXPECT_GT(anIntersection.NbSegments(), 0);
+  EXPECT_EQ(anIntersection.NbPoints(), 0);
+}
+
+TEST(Geom2dInt_GInterTest, CircleAndCurveTangentAtItsEnd_EndPointIsReturned)
+{
+  // Curve ends on circle and follows it within rounding over last 1.0e-7 of its range.
+  const std::array<gp_Pnt2d, 9> aCoordinates = {
+    gp_Pnt2d(14.621713774333999, 17.1259050154645),
+    gp_Pnt2d(13.484747444552999, 19.263821678703),
+    gp_Pnt2d(12.000976747577999, 21.222309846081998),
+    gp_Pnt2d(10.218080616546001, 22.898521886855001),
+    gp_Pnt2d(8.2299811277390003, 24.205117399628001),
+    gp_Pnt2d(6.167585428982, 25.132088667708999),
+    gp_Pnt2d(4.0985208100330004, 25.722919031515001),
+    gp_Pnt2d(2.0492708442810001, 26.017797957894999),
+    gp_Pnt2d(3.5877550930150999e-14, 26.017797957894999)};
+  NCollection_Array1<gp_Pnt2d> aPoles(1, static_cast<int>(aCoordinates.size()));
+  for (size_t i = 0; i < aCoordinates.size(); ++i)
+  {
+    aPoles.ChangeAt(i) = aCoordinates[i];
+  }
+  const occ::handle<Geom2d_Circle> aCircle = new Geom2d_Circle(
+    gp_Ax22d(gp_Pnt2d(3.552713678801e-15, 4.017797957895), gp_Dir2d(1.0, 0.0), gp_Dir2d(0.0, 1.0)),
+    22.0);
+
+  const Geom2dInt_GInter anIntersection(Geom2dAdaptor_Curve(aCircle),
+                                        Geom2dAdaptor_Curve(new Geom2d_BezierCurve(aPoles)),
+                                        1.0e-9,
+                                        1.0e-9);
+
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_EQ(anIntersection.NbPoints(), 1);
+  EXPECT_EQ(anIntersection.Point(1).ParamOnSecond(), 1.0);
 }

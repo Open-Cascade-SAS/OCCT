@@ -21,8 +21,8 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ElCLib.hxx>
 #include <GccAna_Circ2d3Tan.hxx>
+#include <GccAna_Circ2dTangency.pxx>
 #include <GccAna_LinPnt2dBisec.hxx>
 #include <GccAna_Pnt2dBisec.hxx>
 #include <GccEnt_BadQualifier.hxx>
@@ -30,7 +30,6 @@
 #include <GccInt_Bisec.hxx>
 #include <GccInt_IType.hxx>
 #include <gp_Circ2d.hxx>
-#include <gp_Dir2d.hxx>
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <IntAna2d_AnaIntersection.hxx>
@@ -65,10 +64,9 @@ GccAna_Circ2d3Tan::GccAna_Circ2d3Tan(const GccEnt_QualifiedLin& Qualified1,
       pararg3(1, 2)
 {
 
-  WellDone     = false;
-  double   Tol = std::abs(Tolerance);
-  gp_Dir2d dirx(gp_Dir2d::D::X);
-  NbrSol = 0;
+  WellDone   = false;
+  double Tol = std::abs(Tolerance);
+  NbrSol     = 0;
   if (!(Qualified1.IsEnclosed() || Qualified1.IsOutside() || Qualified1.IsUnqualified()))
   {
     throw GccEnt_BadQualifier();
@@ -80,9 +78,13 @@ GccAna_Circ2d3Tan::GccAna_Circ2d3Tan(const GccEnt_QualifiedLin& Qualified1,
   //=========================================================================
 
   gp_Lin2d L1 = Qualified1.Qualified();
-  gp_Pnt2d origin1(L1.Location());
-  gp_Dir2d dir1(L1.Direction());
-  gp_Dir2d normL1(-dir1.Y(), dir1.X());
+
+  const GccAna_Circ2dTangency::Argument                       aFirst(Qualified1);
+  const GccAna_Circ2dTangency::Argument                       aSecond(Point2);
+  const GccAna_Circ2dTangency::Argument                       aThird(Point3);
+  const std::array<const GccAna_Circ2dTangency::Argument*, 3> anArguments = {&aFirst,
+                                                                             &aSecond,
+                                                                             &aThird};
 
   if (Point2.IsEqual(Point3, Precision::Confusion()))
   {
@@ -113,71 +115,7 @@ GccAna_Circ2d3Tan::GccAna_Circ2d3Tan(const GccEnt_QualifiedLin& Qualified1,
       {
         for (int j = 1; j <= Intp.NbPoints(); j++)
         {
-          gp_Pnt2d Center(Intp.Point(j).Value());
-          double   dist1 = L1.Distance(Center);
-          double   dist2 = Center.Distance(Point2);
-
-          double Radius     = 0;
-          int    nbsol3     = 0;
-          bool   ok         = false;
-          double difference = (((origin1.X() - Center.X()) * (-dir1.Y()))
-                               + ((origin1.Y() - Center.Y()) * (dir1.X())));
-          if ((Qualified1.IsEnclosed() && difference <= 0)
-              || (Qualified1.IsOutside() && difference >= 0) || (Qualified1.IsUnqualified()))
-          {
-            ok     = true;
-            Radius = dist1;
-          }
-          if (ok)
-          {
-            if (std::abs(dist2 - Radius) <= Tol)
-            {
-              nbsol3 = 1;
-            }
-            else
-            {
-              ok = false;
-            }
-          }
-          if (ok)
-          {
-            for (int k = 1; k <= nbsol3; k++)
-            {
-              NbrSol++;
-              cirsol(NbrSol) = gp_Circ2d(gp_Ax2d(Center, dirx), Radius);
-              //             =======================================================
-              gp_Dir2d dc1(origin1.XY() - Center.XY());
-              if (!Qualified1.IsUnqualified())
-              {
-                qualifier1(NbrSol) = Qualified1.Qualifier();
-              }
-              else if (dc1.Dot(normL1) > 0.0)
-              {
-                qualifier1(NbrSol) = GccEnt_outside;
-              }
-              else
-              {
-                qualifier1(NbrSol) = GccEnt_enclosed;
-              }
-              qualifier2(NbrSol) = GccEnt_noqualifier;
-              qualifier3(NbrSol) = GccEnt_noqualifier;
-              TheSame1(NbrSol)   = 0;
-              gp_Dir2d dc(origin1.XY() - Center.XY());
-              double   sign     = dc.Dot(gp_Dir2d(-dir1.Y(), dir1.X()));
-              dc                = gp_Dir2d(sign * gp_XY(-dir1.Y(), dir1.X()));
-              pnttg1sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius * dc.XY());
-              par1sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
-              pararg1(NbrSol)   = ElCLib::Parameter(L1, pnttg1sol(NbrSol));
-              TheSame2(NbrSol)  = 0;
-              pnttg2sol(NbrSol) = Point2;
-              par2sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg2sol(NbrSol));
-              pararg2(NbrSol)   = 0.;
-              TheSame3(NbrSol)  = 0;
-              pnttg3sol(NbrSol) = Point3;
-              par3sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg3sol(NbrSol));
-              pararg3(NbrSol)   = 0.;
-            }
-          }
+          addTangent(anArguments, Intp.Point(j).Value(), Tol);
         }
       }
       WellDone = true;

@@ -32,39 +32,15 @@ public:
 
   TopOpeBRepBuild_FuseFace();
 
-  TopOpeBRepBuild_FuseFace(const NCollection_List<TopoDS_Shape>& LIF,
-                           const NCollection_List<TopoDS_Shape>& LRF,
-                           const int                             CXM);
-
   Standard_EXPORT void Init(const NCollection_List<TopoDS_Shape>& LIF,
                             const NCollection_List<TopoDS_Shape>& LRF,
                             const int                             CXM);
 
   Standard_EXPORT void PerformFace();
 
-  Standard_EXPORT void PerformEdge();
-
-  Standard_EXPORT void ClearEdge();
-
-  Standard_EXPORT void ClearVertex();
-
   bool IsDone() const;
 
-  bool IsModified() const;
-
   const NCollection_List<TopoDS_Shape>& LFuseFace() const;
-
-  const NCollection_List<TopoDS_Shape>& LInternEdge() const;
-
-  const NCollection_List<TopoDS_Shape>& LExternEdge() const;
-
-  const NCollection_List<TopoDS_Shape>& LModifEdge() const;
-
-  const NCollection_List<TopoDS_Shape>& LInternVertex() const;
-
-  const NCollection_List<TopoDS_Shape>& LExternVertex() const;
-
-  const NCollection_List<TopoDS_Shape>& LModifVertex() const;
 
 protected:
   NCollection_List<TopoDS_Shape> myLIE;

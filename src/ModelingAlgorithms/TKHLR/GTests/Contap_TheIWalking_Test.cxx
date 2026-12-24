@@ -22,7 +22,7 @@
 #include <Precision.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Dir.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <gtest/gtest.h>
 
@@ -58,7 +58,7 @@ TEST(Contap_TheIWalkingTest, InteriorStepNearBoundaryKeepsParameters)
       aLine->AddPoint(aPoint);
       aWalking.OpenLine(0, aPoint, aNoStarts, aFunction, aLine);
 
-      math_Vector aLower(1, 2), anUpper(1, 2), aNext(1, 2);
+      MathUtils_Vector aLower(1, 2), anUpper(1, 2), aNext(1, 2);
       aLower.Init(-1.0);
       anUpper.Init(1.0);
       const int    aConstantAxis     = isConstantU ? 1 : 2;

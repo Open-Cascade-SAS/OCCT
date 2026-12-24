@@ -42,6 +42,7 @@
 #include <ElSLib.hxx>
 #include <Extrema_LocateExtCC.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2dInt_GInter.hxx>
 #include <IntRes2d_IntersectionSegment.hxx>
 #include <Geom2d_BezierCurve.hxx>
@@ -53,6 +54,7 @@
 #include <Geom2d_Parabola.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <GeomAbs_Shape.hxx>
+#include <GeomAdaptor_Curve.hxx>
 #include <GeomAPI_PointsToBSpline.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
@@ -62,7 +64,8 @@
 #include <GeomInt_IntSS.hxx>
 #include <GeomInt_WLApprox.hxx>
 #include <GeomLib.hxx>
-#include <GeomLProp_CLProps.hxx>
+#include <LProp_CLProps3d.hxx>
+#include <Geom_BSplineCurve.hxx>
 #include <Geom_Ellipse.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
@@ -80,6 +83,7 @@
 #include <Standard_NotImplemented.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <gp_XYZ.hxx>
 #include <TopAbs.hxx>
 #include <TopExp.hxx>
@@ -519,33 +523,6 @@ ChFiDS_State ChFi3d_EdgeState(TopoDS_Edge* E, const ChFiDS_Map& EFMap)
   ChFi3d_conexfaces(E[1], F3, F4, EFMap);
   ChFi3d_conexfaces(E[2], F5, F6, EFMap);
 
-  /*
-  if(F1.IsSame(F2)) {
-    F[0] = F[1] = F1;
-    if(F1.IsSame(F3)) F[2] = F4;
-    else F[2] = F3;
-  }
-  else if(F3.IsSame(F4)) {
-    F[0] = F[2] = F3;
-    if(F3.IsSame(F1)) F[1] = F2;
-    else F[1] = F1;
-  }
-  else if(F5.IsSame(F6)) {
-    F[1] = F[2] = F5;
-    if(F5.IsSame(F1)) F[0] = F2;
-    else F[0] = F1;
-  }
-  else{
-    if(F1.IsSame(F3) || F1.IsSame(F4)) F[0] = F1;
-    else F[0] = F2;
-    if(F3.IsSame(F[0])) F[2] = F4;
-    else F[2] = F3;
-    if(F5.IsSame(F[2])) F[1] = F6;
-    else F[1] = F5;
-
-  }
-  */
-
   // if(F[0].IsNull() || F[1].IsNull() || F[2].IsNull()) sst = ChFiDS_FreeBoundary;
   if (F2.IsNull() || F4.IsNull() || F6.IsNull())
   {
@@ -554,11 +531,6 @@ ChFiDS_State ChFi3d_EdgeState(TopoDS_Edge* E, const ChFiDS_Map& EFMap)
   else
   {
     TopAbs_Orientation o01, o02, o11, o12, o21, o22;
-    /*
-    i=ChFi3d::ConcaveSide(F[0],F[1],E[0],o01,o02);
-    i=ChFi3d::ConcaveSide(F[0],F[2],E[1],o11,o12);
-    j=ChFi3d::ConcaveSide(F[1],F[2],E[2],o21,o22);
-    */
     i = ChFi3d::ConcaveSide(F1, F2, E[0], o01, o02);
     i = ChFi3d::ConcaveSide(F3, F4, E[1], o11, o12);
     j = ChFi3d::ConcaveSide(F5, F6, E[2], o21, o22);
@@ -1574,6 +1546,8 @@ bool ChFi3d_CheckSameParameter(const Adaptor3d_Curve&                C3d,
                                const double                          tol3d,
                                double&                               tolreached)
 {
+  const Geom2dAdaptor_Curve aPCurve(Pcurv);
+
   tolreached  = 0.;
   double f    = C3d.FirstParameter();
   double l    = C3d.LastParameter();
@@ -1584,7 +1558,7 @@ bool ChFi3d_CheckSameParameter(const Adaptor3d_Curve&                C3d,
     double t, u, v;
     t = step * i;
     t = (1 - t) * f + t * l;
-    Pcurv->Value(t).Coord(u, v);
+    aPCurve.EvalD0(t).Coord(u, v);
     gp_Pnt pS  = S->Value(u, v);
     gp_Pnt pC  = C3d.Value(t);
     double d2  = pS.SquareDistance(pC);
@@ -3700,6 +3674,10 @@ double ChFi3d_EvalTolReached(const occ::handle<Adaptor3d_Surface>& S1,
 {
   double distmax = 0.;
 
+  const Geom2dAdaptor_Curve aPCurve1(pc1);
+  const Geom2dAdaptor_Curve aPCurve2(pc2);
+  const GeomAdaptor_Curve   aCurve(C);
+
   double f    = C->FirstParameter();
   double l    = C->LastParameter();
   int    nbp  = 45;
@@ -3709,11 +3687,11 @@ double ChFi3d_EvalTolReached(const occ::handle<Adaptor3d_Surface>& S1,
     double t, u, v;
     t = step * i;
     t = (1 - t) * f + t * l;
-    pc1->Value(t).Coord(u, v);
+    aPCurve1.EvalD0(t).Coord(u, v);
     gp_Pnt pS1 = S1->Value(u, v);
-    pc2->Value(t).Coord(u, v);
+    aPCurve2.EvalD0(t).Coord(u, v);
     gp_Pnt pS2 = S2->Value(u, v);
-    gp_Pnt pC  = C->Value(t);
+    gp_Pnt pC  = aCurve.EvalD0(t);
     double d   = pS1.SquareDistance(pC);
     if (d > distmax)
     {
@@ -3829,6 +3807,431 @@ bool isBasisPeriodic(const occ::handle<Geom_Curve>& theCurve)
 {
   const occ::handle<Geom_TrimmedCurve> aTrimmed = occ::down_cast<Geom_TrimmedCurve>(theCurve);
   return aTrimmed.IsNull() ? theCurve->IsPeriodic() : aTrimmed->BasisCurve()->IsPeriodic();
+}
+
+//! One intersection line with its pcurves on both surfaces.
+struct IntersectionLine
+{
+  occ::handle<Geom_Curve>   Curve;            //!< 3D line, null if line is merged into another one
+  occ::handle<Geom2d_Curve> PCurve1;          //!< pcurve on first surface
+  occ::handle<Geom2d_Curve> PCurve2;          //!< pcurve on second surface
+  bool                      IsJoined = false; //!< true if line is made of several pieces
+};
+
+//! Largest angle between end tangents of joined pieces, which are inexact after approximation.
+constexpr double THE_MAX_JOIN_ANGLE = M_PI / 6.0;
+
+//=================================================================================================
+
+//! Concatenates curves; theSecond is reparametrized by theRatio and moved by theShift.
+template <class CurveType, class PointType, class VectorType>
+occ::handle<CurveType> concatenate(const occ::handle<CurveType>& theFirst,
+                                   const occ::handle<CurveType>& theSecond,
+                                   const double                  theRatio,
+                                   const VectorType&             theShift)
+{
+  const occ::handle<CurveType> aFirst  = occ::down_cast<CurveType>(theFirst->Copy());
+  const occ::handle<CurveType> aSecond = occ::down_cast<CurveType>(theSecond->Copy());
+  const int                    aDegree = std::max(aFirst->Degree(), aSecond->Degree());
+  aFirst->IncreaseDegree(aDegree);
+  aSecond->IncreaseDegree(aDegree);
+
+  const int                     aNbPoles1 = aFirst->NbPoles();
+  const int                     aNbKnots1 = aFirst->NbKnots();
+  NCollection_Array1<PointType> aPoles(1, aNbPoles1 + aSecond->NbPoles() - 1);
+  NCollection_Array1<double>    aKnots(1, aNbKnots1 + aSecond->NbKnots() - 1);
+  NCollection_Array1<int>       aMults(1, aKnots.Upper());
+  for (int i = 1; i <= aNbPoles1; ++i)
+  {
+    aPoles(i) = aFirst->Pole(i);
+  }
+  for (int i = 2; i <= aSecond->NbPoles(); ++i)
+  {
+    aPoles(aNbPoles1 + i - 1) = aSecond->Pole(i).Translated(theShift);
+  }
+  for (int i = 1; i <= aNbKnots1; ++i)
+  {
+    aKnots(i) = aFirst->Knot(i);
+    aMults(i) = aFirst->Multiplicity(i);
+  }
+  aMults(aNbKnots1) = aDegree;
+  for (int i = 2; i <= aSecond->NbKnots(); ++i)
+  {
+    aKnots(aNbKnots1 + i - 1) =
+      aFirst->LastParameter() + theRatio * (aSecond->Knot(i) - aSecond->FirstParameter());
+    aMults(aNbKnots1 + i - 1) = aSecond->Multiplicity(i);
+  }
+  return new CurveType(aPoles, aKnots, aMults, aDegree);
+}
+
+//=================================================================================================
+
+//! Returns shift by whole periods of theSurface which brings theFrom next to theTo.
+gp_Vec2d periodShift(const occ::handle<Adaptor3d_Surface>& theSurface,
+                     const gp_Pnt2d&                       theFrom,
+                     const gp_Pnt2d&                       theTo)
+{
+  gp_Vec2d aShift(0.0, 0.0);
+  if (theSurface->IsUPeriodic())
+  {
+    const double aPeriod = theSurface->UPeriod();
+    aShift.SetX(aPeriod * std::round((theTo.X() - theFrom.X()) / aPeriod));
+  }
+  if (theSurface->IsVPeriodic())
+  {
+    const double aPeriod = theSurface->VPeriod();
+    aShift.SetY(aPeriod * std::round((theTo.Y() - theFrom.Y()) / aPeriod));
+  }
+  return aShift;
+}
+
+//=================================================================================================
+
+//! Appends theNext to theLine. Returns false if tangents differ or pcurves do not meet.
+bool appendLine(IntersectionLine&                     theLine,
+                const IntersectionLine&               theNext,
+                const occ::handle<Adaptor3d_Surface>& theSurface1,
+                const occ::handle<Adaptor3d_Surface>& theSurface2,
+                const double                          theTol3d,
+                const double                          theTol2d)
+{
+  const occ::handle<Geom_BSplineCurve>   aCurve1 = occ::down_cast<Geom_BSplineCurve>(theLine.Curve);
+  const occ::handle<Geom_BSplineCurve>   aCurve2 = occ::down_cast<Geom_BSplineCurve>(theNext.Curve);
+  const occ::handle<Geom2d_BSplineCurve> aPC11 =
+    occ::down_cast<Geom2d_BSplineCurve>(theLine.PCurve1);
+  const occ::handle<Geom2d_BSplineCurve> aPC12 =
+    occ::down_cast<Geom2d_BSplineCurve>(theNext.PCurve1);
+  const occ::handle<Geom2d_BSplineCurve> aPC21 =
+    occ::down_cast<Geom2d_BSplineCurve>(theLine.PCurve2);
+  const occ::handle<Geom2d_BSplineCurve> aPC22 =
+    occ::down_cast<Geom2d_BSplineCurve>(theNext.PCurve2);
+  // Pieces of a walking line are polynomial B-splines.
+  if (aCurve1.IsNull() || aCurve2.IsNull() || aPC11.IsNull() || aPC12.IsNull() || aPC21.IsNull()
+      || aPC22.IsNull() || aCurve1->IsRational() || aCurve2->IsRational() || aPC11->IsRational()
+      || aPC12->IsRational() || aPC21->IsRational() || aPC22->IsRational())
+  {
+    return false;
+  }
+
+  const gp_Vec aTangent1 = aCurve1->EvalD1(aCurve1->LastParameter()).D1;
+  const gp_Vec aTangent2 = aCurve2->EvalD1(aCurve2->FirstParameter()).D1;
+  if (aTangent1.Magnitude() <= gp::Resolution() || aTangent2.Magnitude() <= gp::Resolution()
+      || aTangent1.Angle(aTangent2) > THE_MAX_JOIN_ANGLE)
+  {
+    return false;
+  }
+
+  const gp_Pnt2d aEnd1    = aPC11->EndPoint();
+  const gp_Pnt2d aEnd2    = aPC21->EndPoint();
+  const gp_Vec2d aShift1  = periodShift(theSurface1, aPC12->StartPoint(), aEnd1);
+  const gp_Vec2d aShift2  = periodShift(theSurface2, aPC22->StartPoint(), aEnd2);
+  const auto     isSameUV = [&](const occ::handle<Adaptor3d_Surface>& theSurface,
+                            const gp_Pnt2d&                       theFirst,
+                            const gp_Pnt2d&                       theSecond) {
+    return std::abs(theFirst.X() - theSecond.X())
+             <= std::max(theTol2d, theSurface->UResolution(theTol3d))
+           && std::abs(theFirst.Y() - theSecond.Y())
+                <= std::max(theTol2d, theSurface->VResolution(theTol3d));
+  };
+  if (!isSameUV(theSurface1, aEnd1, aPC12->StartPoint().Translated(aShift1))
+      || !isSameUV(theSurface2, aEnd2, aPC22->StartPoint().Translated(aShift2)))
+  {
+    return false;
+  }
+
+  // Ratio of parametric speeds keeps first derivative continuous.
+  const double aRatio = aTangent2.Magnitude() / aTangent1.Magnitude();
+  theLine.Curve       = concatenate<Geom_BSplineCurve, gp_Pnt>(aCurve1, aCurve2, aRatio, gp_Vec());
+  theLine.PCurve1     = concatenate<Geom2d_BSplineCurve, gp_Pnt2d>(aPC11, aPC12, aRatio, aShift1);
+  theLine.PCurve2     = concatenate<Geom2d_BSplineCurve, gp_Pnt2d>(aPC21, aPC22, aRatio, aShift2);
+  return true;
+}
+
+//==================================================================================================
+
+//! Returns line walked in opposite direction.
+IntersectionLine reversedLine(const IntersectionLine& theLine)
+{
+  return {theLine.Curve->Reversed(), theLine.PCurve1->Reversed(), theLine.PCurve2->Reversed()};
+}
+
+//=================================================================================================
+
+//! Joins pieces of a closed intersection line which was split at its start point or a seam.
+void joinSplitLines(NCollection_LinearVector<IntersectionLine>& theLines,
+                    const occ::handle<Adaptor3d_Surface>&       theSurface1,
+                    const occ::handle<Adaptor3d_Surface>&       theSurface2,
+                    const double                                theTol3d,
+                    const double                                theTol2d)
+{
+  const auto startPoint = [](const IntersectionLine& theLine) {
+    return theLine.Curve->EvalD0(theLine.Curve->FirstParameter());
+  };
+  const auto endPoint = [](const IntersectionLine& theLine) {
+    return theLine.Curve->EvalD0(theLine.Curve->LastParameter());
+  };
+  const auto nbEndsAt = [&](const gp_Pnt& thePoint) {
+    size_t aNbEnds = 0;
+    for (const IntersectionLine& aLine : theLines)
+    {
+      if (!aLine.Curve.IsNull())
+      {
+        aNbEnds += startPoint(aLine).Distance(thePoint) <= theTol3d ? 1 : 0;
+        aNbEnds += endPoint(aLine).Distance(thePoint) <= theTol3d ? 1 : 0;
+      }
+    }
+    return aNbEnds;
+  };
+  for (IntersectionLine& aLine : theLines)
+  {
+    for (IntersectionLine& aNext : theLines)
+    {
+      if (&aNext == &aLine || aLine.Curve.IsNull() || aNext.Curve.IsNull())
+      {
+        continue;
+      }
+      // Orient both pieces so that first one ends where second one starts.
+      const bool isLineReversed = startPoint(aLine).Distance(startPoint(aNext)) <= theTol3d
+                                  || startPoint(aLine).Distance(endPoint(aNext)) <= theTol3d;
+      IntersectionLine       aHead          = isLineReversed ? reversedLine(aLine) : aLine;
+      const gp_Pnt           aCommon        = endPoint(aHead);
+      const bool             isNextReversed = endPoint(aNext).Distance(aCommon) <= theTol3d;
+      const IntersectionLine aTail          = isNextReversed ? reversedLine(aNext) : aNext;
+      if (startPoint(aTail).Distance(aCommon) <= theTol3d
+          && endPoint(aTail).Distance(startPoint(aHead)) > theTol3d && nbEndsAt(aCommon) == 2
+          && appendLine(aHead, aTail, theSurface1, theSurface2, theTol3d, theTol2d))
+      {
+        aLine          = aHead;
+        aLine.IsJoined = true;
+        aNext.Curve.Nullify();
+      }
+    }
+  }
+}
+
+//=================================================================================================
+
+//! Approximates line walked between end parameters. Returns false and keeps outputs on failure.
+bool approxByWalking(const occ::handle<Adaptor3d_Surface>& S1,
+                     const occ::handle<Adaptor3d_Surface>& S2,
+                     const NCollection_Array1<double>&     Pardeb,
+                     const NCollection_Array1<double>&     Parfin,
+                     const gp_Pnt&                         pdeb,
+                     const gp_Pnt&                         pfin,
+                     const double                          tol3d,
+                     const double                          tol2d,
+                     occ::handle<Geom_Curve>&              C3d,
+                     occ::handle<Geom2d_Curve>&            Pc1,
+                     occ::handle<Geom2d_Curve>&            Pc2,
+                     double&                               tolreached)
+{
+  double Step = 0.1;
+  for (;;)
+  {
+    // Attention the parameters of arrow for the path and
+    // the tolerance for the approximation can't be taken as those of the
+    // Builder, so they are reestimated as much as possible.
+    double           fleche = 1.e-3 * pdeb.Distance(pfin);
+    double           tolap  = 1.e-7;
+    IntWalk_PWalking IntKK(S1, S2, tol3d, tol3d, fleche, Step);
+
+    // The extremities of the intersection (Pardeb,Parfin) are known,
+    // one tries to find the start point at the
+    // middle to avoid obstacles on the path.
+    bool                       depok = false;
+    IntSurf_PntOn2S            pintdep;
+    NCollection_Array1<double> depart(1, 4);
+    for (uint32_t ipdep = 2; ipdep <= 7 && !depok; ipdep++)
+    {
+      double alpha        = 0.1 * ipdep;
+      double unmoinsalpha = 1. - alpha;
+      depart(1)           = alpha * Pardeb(1) + unmoinsalpha * Parfin(1);
+      depart(2)           = alpha * Pardeb(2) + unmoinsalpha * Parfin(2);
+      depart(3)           = alpha * Pardeb(3) + unmoinsalpha * Parfin(3);
+      depart(4)           = alpha * Pardeb(4) + unmoinsalpha * Parfin(4);
+      depok               = IntKK.PerformFirstPoint(depart, pintdep);
+    }
+    if (!depok)
+    {
+      return false;
+    }
+    pintdep.Parameters(depart(1), depart(2), depart(3), depart(4));
+    IntKK.Perform(depart);
+    if (!IntKK.IsDone())
+    {
+      return false;
+    }
+    // Refine a line with few points. A short line can have few points for any step, so it is
+    // accepted at smallest step.
+    if (IntKK.NbPoints() <= 30 && 0.5 * Step > 0.0001)
+    {
+      Step *= 0.5;
+    }
+    else
+    {
+      // At this stage there is a presentable LineOn2S, it is truncated
+      // between the points closest to known  extremites
+      // in fact there is a WLine and the approximation is launched.
+      // Then the result is corrected to get proper start and end points.
+      const occ::handle<IntSurf_LineOn2S>& L2S = IntKK.Line();
+
+      gp_Pnt codeb1 = S1->Value(Pardeb(1), Pardeb(2));
+      gp_Pnt codeb2 = S2->Value(Pardeb(3), Pardeb(4));
+      double tol1   = std::max(codeb1.Distance(codeb2), tol3d);
+      bool   bondeb = (tol1 == tol3d);
+      gp_Pnt pntd(0.5 * (codeb1.Coord() + codeb2.Coord()));
+
+      gp_Pnt cofin1 = S1->Value(Parfin(1), Parfin(2));
+      gp_Pnt cofin2 = S2->Value(Parfin(3), Parfin(4));
+      double tol2   = std::max(cofin1.Distance(cofin2), tol3d);
+      bool   bonfin = (tol2 == tol3d);
+      gp_Pnt pntf(0.5 * (cofin1.Coord() + cofin2.Coord()));
+
+      int    nbp  = L2S->NbPoints(), i;
+      double ddeb = Precision::Infinite();
+      double dfin = Precision::Infinite();
+      double dd;
+      int    indd = 0, indf = 0;
+      for (i = 1; i <= nbp; i++)
+      {
+        dd = L2S->Value(i).Value().Distance(pntd);
+        if (dd <= ddeb)
+        {
+          ddeb = dd;
+          indd = i;
+        }
+        dd = L2S->Value(i).Value().Distance(pntf);
+        if (dd < dfin)
+        {
+          dfin = dd;
+          indf = i;
+        }
+      }
+      if (indd > indf)
+      {
+        L2S->Reverse();
+        indd = nbp - indd + 1;
+        indf = nbp - indf + 1;
+      }
+      for (i = 1; i < indd; i++)
+      {
+        L2S->RemovePoint(1);
+        nbp--;
+        indf--;
+      }
+      for (i = indf + 1; i <= nbp; i++)
+      {
+        L2S->RemovePoint(indf + 1);
+      }
+      nbp = indf;
+      if (nbp <= 1)
+      {
+        return false;
+      }
+      // The extremities are inserted in the line if the extremity points on it
+      // are too far and if pardeb and parfin are good.
+      if (ddeb >= tol3d && bondeb)
+      {
+        IntSurf_PntOn2S p1 = L2S->Value(1);
+        IntSurf_PntOn2S p2 = L2S->Value(2);
+
+        gp_Vec v1(pntd, p1.Value());
+        gp_Vec v2(p1.Value(), p2.Value());
+        gp_Vec v3(pntd, p2.Value());
+        p1.SetValue(pntd, Pardeb(1), Pardeb(2), Pardeb(3), Pardeb(4));
+        if (v1.Dot(v3) < 0)
+        {
+          if (v3.Magnitude() < 0.2 * v2.Magnitude())
+          {
+            L2S->RemovePoint(1);
+            nbp--;
+          }
+          L2S->Value(1, p1);
+        }
+        else if (v1.Magnitude() > 0.2 * v2.Magnitude())
+        {
+          L2S->InsertBefore(1, p1);
+          nbp++;
+        }
+        else
+        {
+          L2S->Value(1, p1);
+        }
+        ddeb = 0.;
+      }
+      if (dfin >= tol3d && bonfin)
+      {
+        IntSurf_PntOn2S p1 = L2S->Value(nbp);
+        IntSurf_PntOn2S p2 = L2S->Value(nbp - 1);
+        gp_Vec          v1(pntf, p1.Value());
+        gp_Vec          v2(p1.Value(), p2.Value());
+        gp_Vec          v3(pntf, p2.Value());
+        p1.SetValue(pntf, Parfin(1), Parfin(2), Parfin(3), Parfin(4));
+        if (v1.Dot(v3) < 0)
+        {
+          if (v3.Magnitude() < 0.2 * v2.Magnitude())
+          {
+            L2S->RemovePoint(nbp);
+            nbp--;
+          }
+          L2S->Value(nbp, p1);
+        }
+        else if (v1.Magnitude() > 0.2 * v2.Magnitude())
+        {
+          L2S->Add(p1);
+          nbp++;
+        }
+        else
+        {
+          L2S->Value(nbp, p1);
+        }
+        dfin = 0.;
+      }
+      //
+      occ::handle<IntPatch_WLine> WL = new IntPatch_WLine(L2S, false);
+
+      GeomInt_WLApprox approx;
+      approx.SetParameters(tolap, tol2d, 4, 8, 0, 30, true);
+      // manage here the approximations that are not useful on planes!
+      approx.Perform(S1, S2, WL, true, true, true, 1, nbp);
+      if (!approx.IsDone())
+      {
+        return false;
+      }
+      const AppParCurves_MultiBSpCurve& mbs   = approx.Value(1);
+      int                               nbpol = mbs.NbPoles();
+      NCollection_Array1<gp_Pnt>        pol3d(1, nbpol);
+      mbs.Curve(1, pol3d);
+      NCollection_Array1<gp_Pnt2d> pol2d1(1, nbpol);
+      mbs.Curve(2, pol2d1);
+      NCollection_Array1<gp_Pnt2d> pol2d2(1, nbpol);
+      mbs.Curve(3, pol2d2);
+      // The extremities of the intersection are reset on known points.
+      if (ddeb >= tol1)
+      {
+        pol3d(1) = pntd;
+        pol2d1(1).SetCoord(Pardeb(1), Pardeb(2));
+        pol2d2(1).SetCoord(Pardeb(3), Pardeb(4));
+      }
+
+      if (dfin >= tol2)
+      {
+        pol3d(nbpol) = pntf;
+        pol2d1(nbpol).SetCoord(Parfin(1), Parfin(2));
+        pol2d2(nbpol).SetCoord(Parfin(3), Parfin(4));
+      }
+      const NCollection_Array1<double>& knots = mbs.Knots();
+      const NCollection_Array1<int>&    mults = mbs.Multiplicities();
+      int                               deg   = mbs.Degree();
+      C3d                                     = new Geom_BSplineCurve(pol3d, knots, mults, deg);
+      Pc1                                     = new Geom2d_BSplineCurve(pol2d1, knots, mults, deg);
+      Pc2                                     = new Geom2d_BSplineCurve(pol2d2, knots, mults, deg);
+      tolreached                              = ChFi3d_EvalTolReached(S1, Pc1, S2, Pc2, C3d);
+      tolreached                              = std::max(tolreached, ddeb);
+      tolreached                              = std::max(tolreached, dfin);
+      return true;
+    }
+  }
 }
 } // namespace
 
@@ -4080,14 +4483,24 @@ bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
           }
         }
 #endif
-        GeomAPI_ProjectPointOnCurve proj;
+        NCollection_LinearVector<IntersectionLine> aLines;
         for (int ilin = 1; ilin <= nbl; ilin++)
         {
           if (inter.HasLineOnS1(ilin) && inter.HasLineOnS2(ilin))
           {
-            C3d = inter.Line(ilin);
-            Pc1 = inter.LineOnS1(ilin);
-            Pc2 = inter.LineOnS2(ilin);
+            aLines.Append({inter.Line(ilin), inter.LineOnS1(ilin), inter.LineOnS2(ilin)});
+          }
+        }
+        joinSplitLines(aLines, S1, S2, tol3d, tol2d);
+
+        GeomAPI_ProjectPointOnCurve proj;
+        for (const IntersectionLine& aLine : aLines)
+        {
+          if (!aLine.Curve.IsNull())
+          {
+            C3d = aLine.Curve;
+            Pc1 = aLine.PCurve1;
+            Pc2 = aLine.PCurve2;
             gp_Pnt ptestdeb, ptestfin;
             double Uf = 0., Ul = 0.;
             if (wholeCurv)
@@ -4217,6 +4630,11 @@ bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
                 Pc2->Translate(gp_Vec2d(x, y));
               }
               tolreached = ChFi3d_EvalTolReached(S1, Pc1, S2, Pc2, C3d);
+              // Joined line is not exact enough: try other lines, then walk in one pass.
+              if (aLine.IsJoined && tolreached > tol3d)
+              {
+                continue;
+              }
               return true;
             }
           }
@@ -4225,228 +4643,19 @@ bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
     }
   }
 
-  // At this stage :
-  // classic intersections have failed, the path is approached in vain.
-
-  double Step = 0.1;
-  for (;;)
-  {
-    // Attention the parameters of arrow for the path and
-    // the tolerance for the approximation can't be taken as those of the
-    // Builder, so they are reestimated as much as possible.
-    double           fleche = 1.e-3 * pdeb.Distance(pfin);
-    double           tolap  = 1.e-7;
-    IntWalk_PWalking IntKK(S1, S2, tol3d, tol3d, fleche, Step);
-
-    // The extremities of the intersection (Pardeb,Parfin) are known,
-    // one tries to find the start point at the
-    // middle to avoid obstacles on the path.
-    bool                       depok = false;
-    IntSurf_PntOn2S            pintdep;
-    NCollection_Array1<double> depart(1, 4);
-    for (int ipdep = 2; ipdep <= 7 && !depok; ipdep++)
-    {
-      double alpha        = 0.1 * ipdep;
-      double unmoinsalpha = 1. - alpha;
-      depart(1)           = alpha * Pardeb(1) + unmoinsalpha * Parfin(1);
-      depart(2)           = alpha * Pardeb(2) + unmoinsalpha * Parfin(2);
-      depart(3)           = alpha * Pardeb(3) + unmoinsalpha * Parfin(3);
-      depart(4)           = alpha * Pardeb(4) + unmoinsalpha * Parfin(4);
-      depok               = IntKK.PerformFirstPoint(depart, pintdep);
-    }
-    if (!depok)
-    {
-      return false;
-    }
-    pintdep.Parameters(depart(1), depart(2), depart(3), depart(4));
-    IntKK.Perform(depart);
-    if (!IntKK.IsDone())
-    {
-      return false;
-    }
-    if (IntKK.NbPoints() <= 30)
-    {
-      Step *= 0.5;
-      if (Step <= 0.0001)
-      {
-        return false;
-      }
-    }
-    else
-    {
-      // At this stage there is a presentable LineOn2S, it is truncated
-      // between the points closest to known  extremites
-      // in fact there is a WLine and the approximation is launched.
-      // Then the result is corrected to get proper start and end points.
-      const occ::handle<IntSurf_LineOn2S>& L2S = IntKK.Line();
-
-      gp_Pnt codeb1 = S1->Value(Pardeb(1), Pardeb(2));
-      gp_Pnt codeb2 = S2->Value(Pardeb(3), Pardeb(4));
-      double tol1   = std::max(codeb1.Distance(codeb2), tol3d);
-      bool   bondeb = (tol1 == tol3d);
-      gp_Pnt pntd(0.5 * (codeb1.Coord() + codeb2.Coord()));
-
-      gp_Pnt cofin1 = S1->Value(Parfin(1), Parfin(2));
-      gp_Pnt cofin2 = S2->Value(Parfin(3), Parfin(4));
-      double tol2   = std::max(cofin1.Distance(cofin2), tol3d);
-      bool   bonfin = (tol2 == tol3d);
-      gp_Pnt pntf(0.5 * (cofin1.Coord() + cofin2.Coord()));
-
-      int    nbp  = L2S->NbPoints(), i;
-      double ddeb = Precision::Infinite();
-      double dfin = Precision::Infinite();
-      double dd;
-      int    indd = 0, indf = 0;
-      for (i = 1; i <= nbp; i++)
-      {
-        dd = L2S->Value(i).Value().Distance(pntd);
-        if (dd <= ddeb)
-        {
-          ddeb = dd;
-          indd = i;
-        }
-        dd = L2S->Value(i).Value().Distance(pntf);
-        if (dd < dfin)
-        {
-          dfin = dd;
-          indf = i;
-        }
-      }
-      if (indd > indf)
-      {
-        L2S->Reverse();
-        indd = nbp - indd + 1;
-        indf = nbp - indf + 1;
-      }
-      for (i = 1; i < indd; i++)
-      {
-        L2S->RemovePoint(1);
-        nbp--;
-        indf--;
-      }
-      for (i = indf + 1; i <= nbp; i++)
-      {
-        L2S->RemovePoint(indf + 1);
-      }
-      nbp = indf;
-      if (nbp == 1)
-      {
-        return false;
-      }
-      // The extremities are inserted in the line if the extremity points on it
-      // are too far and if pardeb and parfin are good.
-      if (ddeb >= tol3d && bondeb)
-      {
-        IntSurf_PntOn2S p1 = L2S->Value(1);
-        IntSurf_PntOn2S p2 = L2S->Value(2);
-
-        gp_Vec v1(pntd, p1.Value());
-        gp_Vec v2(p1.Value(), p2.Value());
-        gp_Vec v3(pntd, p2.Value());
-        p1.SetValue(pntd, Pardeb(1), Pardeb(2), Pardeb(3), Pardeb(4));
-        if (v1.Dot(v3) < 0)
-        {
-          if (v3.Magnitude() < 0.2 * v2.Magnitude())
-          {
-            L2S->RemovePoint(1);
-            nbp--;
-          }
-          L2S->Value(1, p1);
-        }
-        else if (v1.Magnitude() > 0.2 * v2.Magnitude())
-        {
-          L2S->InsertBefore(1, p1);
-          nbp++;
-        }
-        else
-        {
-          L2S->Value(1, p1);
-        }
-        ddeb = 0.;
-      }
-      if (dfin >= tol3d && bonfin)
-      {
-        IntSurf_PntOn2S p1 = L2S->Value(nbp);
-        IntSurf_PntOn2S p2 = L2S->Value(nbp - 1);
-        gp_Vec          v1(pntf, p1.Value());
-        gp_Vec          v2(p1.Value(), p2.Value());
-        gp_Vec          v3(pntf, p2.Value());
-        p1.SetValue(pntf, Parfin(1), Parfin(2), Parfin(3), Parfin(4));
-        if (v1.Dot(v3) < 0)
-        {
-          if (v3.Magnitude() < 0.2 * v2.Magnitude())
-          {
-            L2S->RemovePoint(nbp);
-            nbp--;
-          }
-          L2S->Value(nbp, p1);
-        }
-        else if (v1.Magnitude() > 0.2 * v2.Magnitude())
-        {
-          L2S->Add(p1);
-          nbp++;
-        }
-        else
-        {
-          L2S->Value(nbp, p1);
-        }
-        dfin = 0.;
-      }
-      //
-      occ::handle<IntPatch_WLine> WL = new IntPatch_WLine(L2S, false);
-
-#ifdef OCCT_DEBUG
-      // WL->Dump(0);
-#endif
-
-      GeomInt_WLApprox approx;
-      approx.SetParameters(tolap, tol2d, 4, 8, 0, 30, true);
-      // manage here the approximations that are not useful on planes!
-      approx.Perform(S1, S2, WL, true, true, true, 1, nbp);
-      if (!approx.IsDone())
-      {
-        return false;
-      }
-      //      tolreached = approx.TolReached3d();
-      //      double tolr2d = approx.TolReached2d();
-      //      tolreached = std::max(tolreached,ChFi3d_ConvTol2dToTol3d(S1,tolr2d));
-      //      tolreached = std::max(tolreached,ChFi3d_ConvTol2dToTol3d(S2,tolr2d));
-      const AppParCurves_MultiBSpCurve& mbs   = approx.Value(1);
-      int                               nbpol = mbs.NbPoles();
-      NCollection_Array1<gp_Pnt>        pol3d(1, nbpol);
-      mbs.Curve(1, pol3d);
-      NCollection_Array1<gp_Pnt2d> pol2d1(1, nbpol);
-      mbs.Curve(2, pol2d1);
-      NCollection_Array1<gp_Pnt2d> pol2d2(1, nbpol);
-      mbs.Curve(3, pol2d2);
-      // The extremities of the intersection are reset on known points.
-      if (ddeb >= tol1)
-      {
-        pol3d(1) = pntd;
-        pol2d1(1).SetCoord(Pardeb(1), Pardeb(2));
-        pol2d2(1).SetCoord(Pardeb(3), Pardeb(4));
-        //	tolreached = std::max(tolreached,ddeb);
-      }
-
-      if (dfin >= tol2)
-      {
-        pol3d(nbpol) = pntf;
-        pol2d1(nbpol).SetCoord(Parfin(1), Parfin(2));
-        pol2d2(nbpol).SetCoord(Parfin(3), Parfin(4));
-        //	tolreached = std::max(tolreached,dfin);
-      }
-      const NCollection_Array1<double>& knots = mbs.Knots();
-      const NCollection_Array1<int>&    mults = mbs.Multiplicities();
-      int                               deg   = mbs.Degree();
-      C3d                                     = new Geom_BSplineCurve(pol3d, knots, mults, deg);
-      Pc1                                     = new Geom2d_BSplineCurve(pol2d1, knots, mults, deg);
-      Pc2                                     = new Geom2d_BSplineCurve(pol2d2, knots, mults, deg);
-      tolreached                              = ChFi3d_EvalTolReached(S1, Pc1, S2, Pc2, C3d);
-      tolreached                              = std::max(tolreached, ddeb);
-      tolreached                              = std::max(tolreached, dfin);
-      return true;
-    }
-  }
+  // Analytic and GeomInt intersections gave no line.
+  return approxByWalking(S1,
+                         S2,
+                         Pardeb,
+                         Parfin,
+                         pdeb,
+                         pfin,
+                         tol3d,
+                         tol2d,
+                         C3d,
+                         Pc1,
+                         Pc2,
+                         tolreached);
 }
 
 //=======================================================================
@@ -4858,6 +5067,21 @@ void ChFi3d_Parameters(const occ::handle<Geom_Surface>& S, const gp_Pnt& p3d, do
       }
     }
   }
+}
+
+//==================================================================================================
+
+double ChFi3d_NearestParameter(const Extrema_ExtPC& theExtrema)
+{
+  int aNearest = 1;
+  for (int anIndex = 2; anIndex <= theExtrema.NbExt(); ++anIndex)
+  {
+    if (theExtrema.SquareDistance(anIndex) < theExtrema.SquareDistance(aNearest))
+    {
+      aNearest = anIndex;
+    }
+  }
+  return theExtrema.Point(aNearest).Parameter();
 }
 
 //=======================================================================
@@ -5484,11 +5708,6 @@ Standard_EXPORT void ChFi3d_PerformElSpine(occ::handle<ChFiDS_ElSpine>& HES,
 
   // Le Resultat
   ES.SetCurve(BSpline);
-
-  // Temporary
-  // gp_Pnt ptgui;
-  // gp_Vec d1gui;
-  //( HES->Curve() ).D1(HES->FirstParameter(),ptgui,d1gui);
 }
 
 //=======================================================================
@@ -6002,13 +6221,14 @@ occ::handle<Geom_BSplineCurve> ChFi3d_ApproxByC2(const occ::handle<Geom_Curve>& 
   double First = C->FirstParameter(), Last = C->LastParameter();
   int    NbPoints = 101;
 
+  const GeomAdaptor_Curve    aCurve(C);
   NCollection_Array1<gp_Pnt> Points(1, NbPoints);
   double                     delta = (Last - First) / (NbPoints - 1);
   for (int i = 1; i <= NbPoints - 1; i++)
   {
-    Points(i) = C->Value(First + (i - 1) * delta);
+    Points(i) = aCurve.EvalD0(First + (i - 1) * delta);
   }
-  Points(NbPoints) = C->Value(Last);
+  Points(NbPoints) = aCurve.EvalD0(Last);
 
   GeomAPI_PointsToBSpline        Approx(Points, Approx_ChordLength, 3, 8, GeomAbs_C2, 1.000001e-3);
   occ::handle<Geom_BSplineCurve> BS = Approx.Curve();
@@ -6019,16 +6239,16 @@ occ::handle<Geom_BSplineCurve> ChFi3d_ApproxByC2(const occ::handle<Geom_Curve>& 
 
 bool ChFi3d_IsSmooth(const occ::handle<Geom_Curve>& C)
 {
-  GeomAdaptor_Curve GAC(C);
+  const occ::handle<GeomAdaptor_Curve> GAC = new GeomAdaptor_Curve(C);
 
   int                        ii;
-  int                        intrv, nbintv = GAC.NbIntervals(GeomAbs_CN);
+  int                        intrv, nbintv = GAC->NbIntervals(GeomAbs_CN);
   NCollection_Array1<double> TI(1, nbintv + 1);
-  GAC.Intervals(TI, GeomAbs_CN);
-  double            Resolution = gp::Resolution(), Curvature;
-  GeomLProp_CLProps LProp(C, 2, Resolution);
-  gp_Pnt            P1, P2;
-  int               Discretisation = 30;
+  GAC->Intervals(TI, GeomAbs_CN);
+  double          Resolution = gp::Resolution(), Curvature;
+  LProp_CLProps3d LProp(GAC, 2, Resolution);
+  gp_Pnt          P1, P2;
+  int             Discretisation = 30;
 
   gp_Vec PrevVec;
   bool   prevVecFound = false;
@@ -6047,7 +6267,7 @@ bool ChFi3d_IsSmooth(const occ::handle<Geom_Curve>& C)
       Curvature = std::abs(LProp.Curvature());
       if (Curvature > Resolution)
       {
-        P1 = C->EvalD0(t);
+        P1 = LProp.Value();
         LProp.CentreOfCurvature(P2);
         PrevVec      = gp_Vec(P1, P2);
         prevVecFound = true;
@@ -6082,7 +6302,7 @@ bool ChFi3d_IsSmooth(const occ::handle<Geom_Curve>& C)
       Curvature = std::abs(LProp.Curvature());
       if (Curvature > Resolution)
       {
-        P1 = C->EvalD0(t);
+        P1 = LProp.Value();
         LProp.CentreOfCurvature(P2);
         gp_Vec Vec(P1, P2);
         double Angle = PrevVec.Angle(Vec);

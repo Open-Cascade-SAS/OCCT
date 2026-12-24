@@ -43,14 +43,6 @@ TopOpeBRepBuild_ShellFaceClassifier::TopOpeBRepBuild_ShellFaceClassifier(
 
 //=================================================================================================
 
-void TopOpeBRepBuild_ShellFaceClassifier::Clear()
-{
-  mySolidClassifier.Clear();
-  myFaceShellMap.Clear();
-}
-
-//=================================================================================================
-
 TopAbs_State TopOpeBRepBuild_ShellFaceClassifier::CompareShapes(const TopoDS_Shape& B1,
                                                                 const TopoDS_Shape& B2)
 {

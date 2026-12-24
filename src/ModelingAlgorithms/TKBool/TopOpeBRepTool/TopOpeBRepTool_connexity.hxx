@@ -35,15 +35,9 @@ public:
 
   Standard_EXPORT TopOpeBRepTool_connexity(const TopoDS_Shape& Key);
 
-  Standard_EXPORT void SetKey(const TopoDS_Shape& Key);
-
-  Standard_EXPORT const TopoDS_Shape& Key() const;
-
   Standard_EXPORT int Item(const int OriKey, NCollection_List<TopoDS_Shape>& Item) const;
 
   Standard_EXPORT int AllItems(NCollection_List<TopoDS_Shape>& Item) const;
-
-  Standard_EXPORT void AddItem(const int OriKey, const NCollection_List<TopoDS_Shape>& Item);
 
   Standard_EXPORT void AddItem(const int OriKey, const TopoDS_Shape& Item);
 

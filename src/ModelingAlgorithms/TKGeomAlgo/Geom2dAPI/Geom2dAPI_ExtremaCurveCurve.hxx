@@ -70,8 +70,7 @@ public:
                                               const double                     U2min,
                                               const double                     U2max);
 
-  //! Returns the number of extrema computed by this algorithm.
-  //! Note: if this algorithm fails, NbExtrema returns 0.
+  //! Number of extrema, 0 on failure; parallel curves give none or one representative pair.
   Standard_EXPORT int NbExtrema() const;
   Standard_EXPORT     operator int() const;
 

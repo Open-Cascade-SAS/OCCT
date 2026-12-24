@@ -59,22 +59,13 @@ public:
   //! @return handle to the second interference
   Standard_EXPORT const occ::handle<TopOpeBRepDS_Interference>& GetSCI2() const;
 
-  //! @deprecated Use GetSCI1() and GetSCI2() instead.
-  Standard_DEPRECATED("Use GetSCI1() and GetSCI2() instead")
-  Standard_EXPORT void GetSCI(occ::handle<TopOpeBRepDS_Interference>& theI1,
-                              occ::handle<TopOpeBRepDS_Interference>& theI2) const;
-
   Standard_EXPORT void SetShapes(const TopoDS_Shape& S1, const TopoDS_Shape& S2);
 
   Standard_EXPORT void GetShapes(TopoDS_Shape& S1, TopoDS_Shape& S2) const;
 
   Standard_EXPORT const TopoDS_Shape& Shape1() const;
 
-  Standard_EXPORT TopoDS_Shape& ChangeShape1();
-
   Standard_EXPORT const TopoDS_Shape& Shape2() const;
-
-  Standard_EXPORT TopoDS_Shape& ChangeShape2();
 
   Standard_EXPORT const occ::handle<Geom_Curve>& Curve() const;
 
@@ -97,8 +88,6 @@ public:
   Standard_EXPORT void Curve2(const occ::handle<Geom2d_Curve>& PC2);
 
   Standard_EXPORT bool IsWalk() const;
-
-  Standard_EXPORT void ChangeIsWalk(const bool B);
 
   Standard_EXPORT bool Keep() const;
 

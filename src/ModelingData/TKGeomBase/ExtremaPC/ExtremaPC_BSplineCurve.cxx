@@ -26,7 +26,6 @@
 #include <ExtremaPC2d_BSplineCurve.hxx>
 #include <ProjLib.hxx>
 
-#include <math_Vector.hxx>
 #include <NCollection_LocalArray.hxx>
 #include <Standard_Integer.hxx>
 #include <Standard_RangeError.hxx>
@@ -66,18 +65,15 @@ ExtremaPC_BSplineCurve::ExtremaPC_BSplineCurve(const occ::handle<Geom_BSplineCur
 
 //==================================================================================================
 
-math_Vector ExtremaPC_BSplineCurve::buildKnotAwareParams() const
+void ExtremaPC_BSplineCurve::buildParams()
 {
-  if (myCurve.IsNull())
+  if (myCurve.IsNull() || !myDomain.IsValid() || !myDomain.IsFinite())
   {
-    // Fallback to uniform sampling
-    return ExtremaPC_GridEvaluator::BuildUniformParams(myDomain.Min,
-                                                       myDomain.Max,
-                                                       ExtremaPC::THE_BSPLINE_FALLBACK_SAMPLES);
+    return;
   }
 
-  const double theUMin = myDomain.Min;
-  const double theUMax = myDomain.Max;
+  const double aUMin = myDomain.Min;
+  const double aUMax = myDomain.Max;
 
   const int                         aDegree = myCurve->Degree();
   const NCollection_Array1<double>& aKnots  = myCurve->Knots();
@@ -88,8 +84,8 @@ math_Vector ExtremaPC_BSplineCurve::buildKnotAwareParams() const
 
   const bool   isPeriodic      = myCurve->IsPeriodic();
   const double aPeriod         = isPeriodic ? myCurve->Period() : 0.0;
-  const double aFirstShiftReal = isPeriodic ? std::floor((theUMin - aKnots.Last()) / aPeriod) : 0.0;
-  const double aLastShiftReal  = isPeriodic ? std::ceil((theUMax - aKnots.First()) / aPeriod) : 0.0;
+  const double aFirstShiftReal = isPeriodic ? std::floor((aUMin - aKnots.Last()) / aPeriod) : 0.0;
+  const double aLastShiftReal  = isPeriodic ? std::ceil((aUMax - aKnots.First()) / aPeriod) : 0.0;
   const double aNbShifts       = aLastShiftReal - aFirstShiftReal + 1.0;
   const double aMaxParams =
     2.0 + aNbShifts * static_cast<double>(aKnots.Size() - 1) * aSamplesPerSpan;
@@ -102,7 +98,7 @@ math_Vector ExtremaPC_BSplineCurve::buildKnotAwareParams() const
   const int                           aLastShift  = static_cast<int>(aLastShiftReal);
   NCollection_LocalArray<double, 128> aParams(static_cast<size_t>(aMaxParams));
   size_t                              aNbParams = 0;
-  aParams[aNbParams++]                          = theUMin;
+  aParams[aNbParams++]                          = aUMin;
   for (int aShiftIndex = aFirstShift;; ++aShiftIndex)
   {
     const double aShift = aShiftIndex * aPeriod;
@@ -110,8 +106,8 @@ math_Vector ExtremaPC_BSplineCurve::buildKnotAwareParams() const
     {
       const double aKnotLo = aKnots.At(aKnotIndex) + aShift;
       const double aKnotHi = aKnots.At(aKnotIndex + 1) + aShift;
-      const double aSpanLo = std::max(aKnotLo, theUMin);
-      const double aSpanHi = std::min(aKnotHi, theUMax);
+      const double aSpanLo = std::max(aKnotLo, aUMin);
+      const double aSpanHi = std::min(aKnotHi, aUMax);
       if (aSpanHi <= aSpanLo)
       {
         continue;
@@ -121,12 +117,12 @@ math_Vector ExtremaPC_BSplineCurve::buildKnotAwareParams() const
       for (size_t aSampleIndex = 1; aSampleIndex < aSamplesPerSpan; ++aSampleIndex)
       {
         const double aU = aSpanLo + static_cast<double>(aSampleIndex) * aStep;
-        if (aU > theUMin && aU < theUMax)
+        if (aU > aUMin && aU < aUMax)
         {
           aParams[aNbParams++] = aU;
         }
       }
-      if (aKnotHi > theUMin && aKnotHi < theUMax)
+      if (aKnotHi > aUMin && aKnotHi < aUMax)
       {
         aParams[aNbParams++] = aKnotHi;
       }
@@ -136,31 +132,9 @@ math_Vector ExtremaPC_BSplineCurve::buildKnotAwareParams() const
       break;
     }
   }
-  aParams[aNbParams++] = theUMax;
+  aParams[aNbParams++] = aUMax;
 
-  // Convert to math_Vector for the numerical evaluator.
-  math_Vector aResult(aNbParams);
-  for (size_t anIndex = 0; anIndex < aNbParams; ++anIndex)
-  {
-    aResult.ChangeAt(anIndex) = aParams[anIndex];
-  }
-
-  return aResult;
-}
-
-//==================================================================================================
-
-void ExtremaPC_BSplineCurve::buildParams()
-{
-  if (myCurve.IsNull() || !myDomain.IsValid() || !myDomain.IsFinite())
-  {
-    return;
-  }
-
-  // Build knot-aware parameter partition.
-  math_Vector aParams = buildKnotAwareParams();
-
-  myEvaluator.SetParams(aParams);
+  myEvaluator.SetParams(NCollection_Array1<double>(&aParams[0], aNbParams));
 }
 
 //==================================================================================================

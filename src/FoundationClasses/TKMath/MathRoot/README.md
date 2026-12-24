@@ -4,13 +4,14 @@ The MathRoot package provides algorithms for solving `f(x) = 0` for scalar funct
 
 All methods require finite inputs, valid non-negative function tolerances, positive X tolerances,
 and positive iteration or sample counts. Bracketed methods require strictly ordered bounds;
-`NewtonBounded` normalizes reversed finite bounds for compatibility with the legacy solver. For
+`NewtonBounded` also accepts reversed finite bounds. The multiple root finders also accept a zero
+X tolerance, which is raised to the resolution of the range, and equal bounds. For
 methods accepting callbacks, `false` produces `CallbackError`, while a non-finite value or
 derivative produces `NumericalError`.
 
 ## Overview
 
-This package contains header-only template implementations of classical root-finding methods.
+The solvers of functions are templates in headers. `Trigonometric` is compiled in the library.
 
 ## Available Algorithms
 
@@ -19,11 +20,13 @@ This package contains header-only template implementations of classical root-fin
 | Algorithm | Header | Requirements | Iteration model |
 |-----------|--------|--------------|-----------------|
 | Newton-Raphson | `MathRoot_Newton.hxx` | Value + derivative | Open derivative step |
-| Newton Bounded | `MathRoot_Newton.hxx` | Value + derivative, finite bounds | Bounded derivative step |
+| Newton Bounded | `MathRoot_Newton.hxx` | Value + derivative, finite bounds | Bounded derivative step, ends on the residual |
+| NewtonInBounds | `MathRoot_Newton.hxx` | Value + derivative, bounds may be infinite | Damped derivative step, ends on the step length |
 | Brent's Method | `MathRoot_Brent.hxx` | Value, sign-changing bracket | Interpolation with bisection safeguard |
 | Bisection | `MathRoot_Bisection.hxx` | Value, sign-changing bracket | Bracket halving |
 | Bisection-Newton | `MathRoot_Bisection.hxx` | Value + derivative, sign-changing bracket | Newton step with bracket safeguard |
 | Secant | `MathRoot_Secant.hxx` | Value and two starting points | Open secant step |
+| SecantAuto | `MathRoot_Secant.hxx` | Value and one starting point | `Secant` with a second point next to the first |
 
 ### Multiple Root Finders
 
@@ -129,7 +132,10 @@ void Example()
 ## Algorithm Selection Guide
 
 - **Newton**: Local derivative-based method for smooth functions and a nearby initial guess
-- **Newton Bounded**: Newton iteration constrained to a finite interval
+- **Newton Bounded**: Newton iteration constrained to a finite interval; finds a change of sign between
+  the bounds
+- **NewtonInBounds**: Local refinement of a good guess; without a change of sign it can end at the
+  smallest absolute value, unless `ResidualTolerance` is set
 - **Brent**: Value-only method combining interpolation and bracket contraction
 - **Bisection**: Value-only method with predictable bracket contraction
 - **Bisection-Newton**: Derivative step retained inside a sign-changing bracket
@@ -148,7 +154,6 @@ acceptable residual; use `FindAllRootsWithDerivative` when extrema detection is 
 - `MathUtils_Types.hxx`: Common types (Status, ScalarResult)
 - `MathUtils_Config.hxx`: Solver configuration
 - `MathUtils_Core.hxx`: Core utilities (IsZero, Clamp, etc.)
-- `MathUtils_Convergence.hxx`: Convergence testing utilities
 - `MathPoly_Quadratic.hxx`, `MathPoly_Quartic.hxx`: polynomial solvers for trigonometric equations
 
 Multiple-root collections and indices are zero-based and use `size_t`. Iteration limits and stored

@@ -26,9 +26,9 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <Standard_Integer.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
-#include <math_IntegerVector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_IntegerVector.hxx>
 #include <Standard_Real.hxx>
 class StdFail_NotDone;
 class Standard_OutOfRange;
@@ -38,7 +38,6 @@ class AppDef_MultiLine;
 class AppDef_MyLineTool;
 class AppParCurves_MultiCurve;
 class AppParCurves_MultiBSpCurve;
-class math_Matrix;
 
 class AppDef_ParLeastSquareOfMyGradientOfCompute
 {
@@ -67,7 +66,7 @@ public:
     const int                     LastPoint,
     const AppParCurves_Constraint FirstCons,
     const AppParCurves_Constraint LastCons,
-    const math_Vector&            Parameters,
+    const MathUtils_Vector&       Parameters,
     const int                     NbPol);
 
   //! Initializes the fields of the object.
@@ -102,7 +101,7 @@ public:
     const int                         LastPoint,
     const AppParCurves_Constraint     FirstCons,
     const AppParCurves_Constraint     LastCons,
-    const math_Vector&                Parameters,
+    const MathUtils_Vector&           Parameters,
     const int                         NbPol);
 
   //! Initializes the fields of the object.
@@ -118,32 +117,34 @@ public:
 
   //! Is used after having initialized the fields.
   //! The case "CurvaturePoint" is not treated in this method.
-  Standard_EXPORT void Perform(const math_Vector& Parameters);
+  Standard_EXPORT void Perform(const MathUtils_Vector& Parameters);
 
   //! Is used after having initialized the fields.
-  Standard_EXPORT void Perform(const math_Vector& Parameters, const double l1, const double l2);
+  Standard_EXPORT void Perform(const MathUtils_Vector& Parameters,
+                               const double            l1,
+                               const double            l2);
 
   //! Is used after having initialized the fields.
   //! <V1t> is the tangent vector at the first point.
   //! <V2t> is the tangent vector at the last point.
-  Standard_EXPORT void Perform(const math_Vector& Parameters,
-                               const math_Vector& V1t,
-                               const math_Vector& V2t,
-                               const double       l1,
-                               const double       l2);
+  Standard_EXPORT void Perform(const MathUtils_Vector& Parameters,
+                               const MathUtils_Vector& V1t,
+                               const MathUtils_Vector& V2t,
+                               const double            l1,
+                               const double            l2);
 
   //! Is used after having initialized the fields.
   //! <V1t> is the tangent vector at the first point.
   //! <V2t> is the tangent vector at the last point.
   //! <V1c> is the tangent vector at the first point.
   //! <V2c> is the tangent vector at the last point.
-  Standard_EXPORT void Perform(const math_Vector& Parameters,
-                               const math_Vector& V1t,
-                               const math_Vector& V2t,
-                               const math_Vector& V1c,
-                               const math_Vector& V2c,
-                               const double       l1,
-                               const double       l2);
+  Standard_EXPORT void Perform(const MathUtils_Vector& Parameters,
+                               const MathUtils_Vector& V1t,
+                               const MathUtils_Vector& V2t,
+                               const MathUtils_Vector& V1c,
+                               const MathUtils_Vector& V2c,
+                               const double            l1,
+                               const double            l2);
 
   //! returns True if all has been correctly done.
   Standard_EXPORT bool IsDone() const;
@@ -160,21 +161,24 @@ public:
 
   //! returns the function matrix used to approximate the
   //! set.
-  Standard_EXPORT const math_Matrix& FunctionMatrix() const;
+  Standard_EXPORT const MathUtils_Matrix& FunctionMatrix() const;
 
   //! returns the derivative function matrix used
   //! to approximate the set.
-  Standard_EXPORT const math_Matrix& DerivativeFunctionMatrix() const;
+  Standard_EXPORT const MathUtils_Matrix& DerivativeFunctionMatrix() const;
 
   //! returns the maximum errors between the MultiLine
   //! and the approximation curves. F is the sum of the square
   //! distances. Grad is the derivative vector of the
   //! function F.
-  Standard_EXPORT void ErrorGradient(math_Vector& Grad, double& F, double& MaxE3d, double& MaxE2d);
+  Standard_EXPORT void ErrorGradient(MathUtils_Vector& Grad,
+                                     double&           F,
+                                     double&           MaxE3d,
+                                     double&           MaxE2d);
 
   //! returns the distances between the points of the
   //! multiline and the approximation curves.
-  Standard_EXPORT const math_Matrix& Distance();
+  Standard_EXPORT const MathUtils_Matrix& Distance();
 
   //! returns the maximum errors between the MultiLine
   //! and the approximation curves. F is the sum of the square
@@ -190,16 +194,16 @@ public:
   Standard_EXPORT double LastLambda() const;
 
   //! returns the matrix of points value.
-  Standard_EXPORT const math_Matrix& Points() const;
+  Standard_EXPORT const MathUtils_Matrix& Points() const;
 
   //! returns the matrix of resulting control points value.
-  Standard_EXPORT const math_Matrix& Poles() const;
+  Standard_EXPORT const MathUtils_Matrix& Poles() const;
 
   //! Returns the indexes of the first non null values of
   //! A and DA.
   //! The values are non null from Index(ieme point) +1
   //! to Index(ieme point) + degree +1.
-  Standard_EXPORT const math_IntegerVector& KIndex() const;
+  Standard_EXPORT const MathUtils_IntegerVector& KIndex() const;
 
 protected:
   //! is used by the constructors above.
@@ -221,21 +225,21 @@ protected:
   Standard_EXPORT void Affect(const AppDef_MultiLine&  SSP,
                               const int                Index,
                               AppParCurves_Constraint& Cons,
-                              math_Vector&             Vt,
-                              math_Vector&             Vc);
+                              MathUtils_Vector&        Vt,
+                              MathUtils_Vector&        Vc);
 
-  Standard_EXPORT void ComputeFunction(const math_Vector& Parameters);
+  Standard_EXPORT void ComputeFunction(const MathUtils_Vector& Parameters);
 
-  Standard_EXPORT void SearchIndex(math_IntegerVector& Index);
-
-  //! computes internal matrixes for the resolution
-  Standard_EXPORT void MakeTAA(math_Vector& TheA, math_Vector& TheB);
+  Standard_EXPORT void SearchIndex(MathUtils_IntegerVector& Index);
 
   //! computes internal matrixes for the resolution
-  Standard_EXPORT void MakeTAA(math_Vector& TheA);
+  Standard_EXPORT void MakeTAA(MathUtils_Vector& TheA, MathUtils_Vector& TheB);
 
   //! computes internal matrixes for the resolution
-  Standard_EXPORT void MakeTAA(math_Vector& TheA, math_Matrix& TheB);
+  Standard_EXPORT void MakeTAA(MathUtils_Vector& TheA);
+
+  //! computes internal matrixes for the resolution
+  Standard_EXPORT void MakeTAA(MathUtils_Vector& TheA, MathUtils_Matrix& TheB);
 
 private:
   AppParCurves_Constraint                  FirstConstraint;
@@ -243,18 +247,18 @@ private:
   AppParCurves_MultiBSpCurve               SCU;
   occ::handle<NCollection_HArray1<double>> myknots;
   occ::handle<NCollection_HArray1<int>>    mymults;
-  math_Matrix                              mypoles;
-  math_Matrix                              A;
-  math_Matrix                              DA;
-  math_Matrix                              B2;
-  math_Matrix                              mypoints;
-  math_Vector                              Vflatknots;
-  math_Vector                              Vec1t;
-  math_Vector                              Vec1c;
-  math_Vector                              Vec2t;
-  math_Vector                              Vec2c;
-  math_Matrix                              theError;
-  math_IntegerVector                       myindex;
+  MathUtils_Matrix                         mypoles;
+  MathUtils_Matrix                         A;
+  MathUtils_Matrix                         DA;
+  MathUtils_Matrix                         B2;
+  MathUtils_Matrix                         mypoints;
+  MathUtils_Vector                         Vflatknots;
+  MathUtils_Vector                         Vec1t;
+  MathUtils_Vector                         Vec1c;
+  MathUtils_Vector                         Vec2t;
+  MathUtils_Vector                         Vec2c;
+  MathUtils_Matrix                         theError;
+  MathUtils_IntegerVector                  myindex;
   double                                   lambda1;
   double                                   lambda2;
   int                                      FirstP;

@@ -22,9 +22,9 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
-class math_Matrix;
+class MathUtils_Matrix;
 
 //! This function calculates point (pts) on the curve of
 //! intersection between the normal to a curve (guide)
@@ -47,13 +47,13 @@ public:
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F);
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
+  //! returns the values <F> of the functions and the derivatives
+  //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D);
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D);
 
   Standard_EXPORT const gp_Pnt& PointOnS() const;
 
@@ -74,15 +74,21 @@ public:
   //! parametric space of the first surface.
   Standard_EXPORT const gp_Vec2d& Tangent2dOnS() const;
 
-  //! Derived of the function compared to the parameter
-  //! of the guideline
-  Standard_EXPORT void DerFguide(const math_Vector& Sol, gp_Vec2d& DerF);
+  //! Derivative of functions by parameter of guideline,
+  //! at point of last call of Value() or Values().
+  Standard_EXPORT void DerFguide(gp_Vec2d& DerF) const;
 
   //! Returns False if Sol is not solution else returns
   //! True and updates the fields tgs and tg2d
-  Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol);
+  Standard_EXPORT bool IsSolution(const MathUtils_Vector& Sol, const double Tol);
 
 private:
+  //! Fills values from current point on surface.
+  void fillValues(MathUtils_Vector& F) const;
+
+  //! Fills derivatives from current point on surface and its tangents.
+  void fillDerivatives(const gp_Vec& D1U, const gp_Vec& D1V, MathUtils_Matrix& D) const;
+
   occ::handle<Adaptor3d_Surface> surf;
   occ::handle<Adaptor3d_Curve>   guide;
   gp_Pnt                         pts;

@@ -38,6 +38,8 @@ class Extrema_POnSurf;
 //! It calculates all the extremum distances
 //! between a point and a surface.
 //! These distances can be minimum or maximum.
+//! Minima include nearest points on boundary of surface domain. Segment to such a point is not
+//! always perpendicular to surface. A full period has no boundary.
 class Extrema_ExtPS
 {
 public:

@@ -22,7 +22,7 @@
 #include <functional>
 
 //! Computes bounding box for a general 2D curve via adaptor.
-//! Uses sampling + PSO/Brent numerical optimization for BoxOptimal.
+//! BoxOptimal() samples curve and refines extrema with Brent method.
 class GeomBndLib_OtherCurve2d
 {
 public:
@@ -50,7 +50,7 @@ public:
     return BoxOptimal(myCurve.get().FirstParameter(), myCurve.get().LastParameter(), theTol);
   }
 
-  //! Compute precise bounding box using PSO + Brent optimization.
+  //! Compute precise bounding box from samples refined with Brent method.
   [[nodiscard]] Standard_EXPORT Bnd_Box2d BoxOptimal(double theU1,
                                                      double theU2,
                                                      double theTol) const;

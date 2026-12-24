@@ -335,23 +335,6 @@ static TopoDS_Edge MakeOffsetEdge(const TopoDS_Edge&         theEdge,
     }
   }
 
-  /*
-  double ParTol = 1.e-5;
-  double FirstDiff = aBAcurve.FirstParameter() - Params[0];
-  double LastDiff  = aBAcurve.LastParameter()  - Params[1];
-  if (std::abs(FirstDiff) > ParTol ||
-      std::abs(LastDiff)  > ParTol)
-  {
-    occ::handle<Geom_BSplineCurve> BsplCurve = occ::down_cast<Geom_BSplineCurve>(IntCurve);
-    NCollection_Array1<double> aKnots(BsplCurve->Knots());
-    BSplCLib::Reparametrize(aBAcurve.FirstParameter(), aBAcurve.LastParameter(), aKnots);
-    BsplCurve->SetKnots(aKnots);
-    if (aBAcurve.IsPeriodic() && !BsplCurve->IsPeriodic())
-      BsplCurve->SetPeriodic();
-    IntCurve = BsplCurve;
-  }
-  */
-
   OffsetEdge = BRepLib_MakeEdge(IntCurve, Params[0], Params[1]);
   return OffsetEdge;
 }

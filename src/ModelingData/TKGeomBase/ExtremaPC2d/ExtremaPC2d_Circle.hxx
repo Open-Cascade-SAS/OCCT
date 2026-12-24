@@ -177,14 +177,16 @@ public:
 
     for (size_t anIndex = aStart; anIndex < aEnd; ++anIndex)
     {
-      size_t aNbRepresentatives = 1;
-      if (myDomain.has_value()
-          && !MathRoot::Utils::ComputePeriodicRootCount(aSolutions[anIndex],
-                                                        myDomain->Max,
-                                                        2.0 * M_PI,
-                                                        aTolU,
-                                                        isClosedDomain,
-                                                        aNbRepresentatives))
+      std::optional<size_t> aNbRepresentatives = 1;
+      if (myDomain.has_value())
+      {
+        aNbRepresentatives = MathRoot::Utils::ComputePeriodicRootCount(aSolutions[anIndex],
+                                                                       myDomain->Max,
+                                                                       2.0 * M_PI,
+                                                                       aTolU,
+                                                                       isClosedDomain);
+      }
+      if (!aNbRepresentatives)
       {
         myResult.Clear();
         myResult.Status = ExtremaPC2d::Status::NumericalError;
@@ -192,7 +194,7 @@ public:
       }
 
       double aPreviousParameter = 0.0;
-      for (size_t aPeriodIndex = 0; aPeriodIndex < aNbRepresentatives; ++aPeriodIndex)
+      for (size_t aPeriodIndex = 0; aPeriodIndex < *aNbRepresentatives; ++aPeriodIndex)
       {
         const double aU = aSolutions[anIndex] + static_cast<double>(aPeriodIndex) * (2.0 * M_PI);
         if (aPeriodIndex > 0 && aU <= aPreviousParameter)

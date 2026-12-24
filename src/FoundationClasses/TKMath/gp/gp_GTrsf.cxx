@@ -108,7 +108,6 @@ void gp_GTrsf::Power(const int N)
     {
       int    Npower  = std::abs(N) - 1;
       gp_XYZ Temploc = loc;
-      //      double Tempscale = scale;
       gp_Mat Tempmatrix(matrix);
       for (;;)
       {

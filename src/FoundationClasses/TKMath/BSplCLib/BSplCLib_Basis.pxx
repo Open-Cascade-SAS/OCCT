@@ -16,7 +16,7 @@
 
 #include <BSplCLib.hxx>
 #include <gp.hxx>
-#include <math_Matrix.hxx>
+#include <NCollection_Array2.hxx>
 #include <Standard_Real.hxx>
 
 #include <algorithm>
@@ -107,7 +107,7 @@ int evalBsplineBasis(const int                         theDerivativeRequest,
                      const NCollection_Array1<double>& theFlatKnots,
                      const double                      theParameter,
                      int&                              theFirstIndex,
-                     math_Matrix&                      theBasis,
+                     NCollection_Array2<double>&       theBasis,
                      bool                              thePeriodic)
 {
   // Rows hold values followed by derivatives; columns hold the nonzero basis functions.
@@ -143,10 +143,8 @@ int evalBsplineBasis(const int                         theDerivativeRequest,
 
   theFirstIndex = ii - theOrder + 1;
 
-  // Use raw pointers for theBasis and theFlatKnots to bypass accessor overhead
-  // (math_Matrix::Value -> math_DoubleTab::Value -> NCollection_Array2::Value ->
-  // NCollection_Array1::at with bounds checks and DYLD stubs in tight loops).
-  const int        aBasisNCols = theBasis.ColNumber();
+  // Raw pointers avoid bound checks of arrays in inner loops.
+  const int        aBasisNCols = theBasis.NbColumns();
   const int        aFirstRow   = theBasis.LowerRow();
   double*          aBasisData  = &theBasis(aFirstRow, 1);
   const double*    aKnotsData  = &theFlatKnots(theFlatKnots.Lower());

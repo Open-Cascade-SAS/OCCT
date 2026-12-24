@@ -24,10 +24,10 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <GeomLib_PolyFunc.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <PLib.hxx>
 
-GeomLib_PolyFunc::GeomLib_PolyFunc(const math_Vector& Coeffs)
+GeomLib_PolyFunc::GeomLib_PolyFunc(const NCollection_Array1<double>& Coeffs)
     : myCoeffs(1, Coeffs.Length() - 1)
 { // Construct the derivative polynomial
   for (int ii = 1; ii <= myCoeffs.Length(); ii++)
@@ -46,9 +46,9 @@ bool GeomLib_PolyFunc::Value(const double X, double& F)
 
 bool GeomLib_PolyFunc::Derivative(const double X, double& D)
 {
-  double*     coeff = &myCoeffs(1);
-  math_Vector Aux(1, 2);
-  double*     ff = &Aux(1);
+  double*          coeff = &myCoeffs(1);
+  MathUtils_Vector Aux(1, 2);
+  double*          ff = &Aux(1);
   PLib::EvalPolynomial(X, 1, myCoeffs.Length() - 1, 1, coeff[0], ff[0]);
   D = Aux(2);
   return true;
@@ -56,9 +56,9 @@ bool GeomLib_PolyFunc::Derivative(const double X, double& D)
 
 bool GeomLib_PolyFunc::Values(const double X, double& F, double& D)
 {
-  double*     coeff = &myCoeffs(1);
-  math_Vector Aux(1, 2);
-  double*     ff = &Aux(1);
+  double*          coeff = &myCoeffs(1);
+  MathUtils_Vector Aux(1, 2);
+  double*          ff = &Aux(1);
   PLib::EvalPolynomial(X, 1, myCoeffs.Length() - 1, 1, coeff[0], ff[0]);
   F = Aux(1);
   D = Aux(2);

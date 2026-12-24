@@ -2545,3 +2545,28 @@ TEST(GeomFill_Gordon, NetworkSurface_ClosedNetworkWithNonUnitUParameters_Produce
   ASSERT_TRUE(aNetwork.IsDone()) << static_cast<int>(aNetwork.Status());
   EXPECT_TRUE(aNetwork.Surface()->IsUPeriodic());
 }
+
+//==================================================================================================
+
+// A guide which lies on a profile has no single contact point with it.
+TEST(GeomFill_Gordon, GuideOnCurvedProfile_IsNotDone)
+{
+  const gp_Pnt aStart(0.0, 0.0, 0.0);
+  const gp_Pnt aMiddle(0.5, 0.0, 0.5);
+  const gp_Pnt anEnd(1.0, 0.0, 0.0);
+
+  NCollection_Array1<occ::handle<Geom_Curve>> aProfiles(1, 2);
+  aProfiles(1) = makeQuadraticBSpline(aStart, aMiddle, anEnd);
+  aProfiles(2) =
+    makeQuadraticBSpline(gp_Pnt(0.0, 1.0, 0.0), gp_Pnt(0.5, 1.0, 0.5), gp_Pnt(1.0, 1.0, 0.0));
+
+  NCollection_Array1<occ::handle<Geom_Curve>> aGuides(1, 2);
+  aGuides(1) = makeQuadraticBSpline(aStart, aMiddle, anEnd);
+  aGuides(2) = makeLinearBSpline(anEnd, gp_Pnt(1.0, 1.0, 0.0));
+
+  GeomFill_Gordon aGordon;
+  aGordon.Init(aProfiles, aGuides, Precision::Confusion());
+  aGordon.Perform();
+  EXPECT_FALSE(aGordon.IsDone());
+  EXPECT_EQ(aGordon.Status(), GeomFill_Gordon::ResultStatus::IntersectionFailed);
+}

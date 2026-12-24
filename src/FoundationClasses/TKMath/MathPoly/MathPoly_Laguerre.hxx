@@ -15,8 +15,8 @@
 #define _MathPoly_Laguerre_HeaderFile
 
 #include <MathPoly_Quartic.hxx>
+#include <NCollection_Array1.hxx>
 #include <MathUtils_Core.hxx>
-#include <Precision.hxx>
 
 #include <algorithm>
 #include <array>
@@ -25,6 +25,8 @@
 #include <complex>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
+#include <utility>
 
 namespace MathPoly
 {
@@ -37,144 +39,239 @@ inline constexpr size_t THE_LAGUERRE_NB_STARTS = 16;
 //! Iteration cap for refining a candidate through a multiple derivative root.
 inline constexpr uint32_t THE_MULTIPLICITY_REFINEMENT_MAX_ITERATIONS = 64;
 
+//! Smallest and largest radius of starts after first one, which is at origin.
+inline constexpr double THE_LAGUERRE_MIN_START_RADIUS = 0.25;
+inline constexpr double THE_LAGUERRE_MAX_START_RADIUS = 2.0;
+
+//! Number of different radii of starts.
+inline constexpr size_t THE_LAGUERRE_NB_START_RADII = 4;
+
+//! Limit of remainder after division by a real root, as a multiple of tolerance.
+inline constexpr double THE_REAL_DEFLATION_FACTOR = 32.0;
+
+//! Limit of remainder after division by a conjugate pair, as a multiple of tolerance.
+inline constexpr double THE_COMPLEX_DEFLATION_FACTOR = 64.0;
+
+//! Limit of final residual of every root, as a multiple of tolerance.
+inline constexpr double THE_ROOT_VERIFICATION_FACTOR = 128.0;
+
+//! Iteration cap of Newton polishing of simple real roots.
+inline constexpr uint32_t THE_POLISH_MAX_ITERATIONS = 12;
+
+//! Default relative residual tolerance of Laguerre().
+inline constexpr double THE_LAGUERRE_TOLERANCE = 1.0e-12;
+
+//! Default iteration limit of Laguerre() for each start.
+inline constexpr uint32_t THE_LAGUERRE_MAX_ITERATIONS = 100;
+
+//! Result of search for one root.
 struct IterationResult
 {
-  MathUtils::Status     Status = MathUtils::Status::NotConverged;
-  std::complex<double>  Root   = {};
-  std::optional<double> RootError;
-  uint32_t              NbIterations = 0;
+  MathUtils::Status    Status    = MathUtils::Status::NotConverged;
+  std::complex<double> Root      = {};
+  double               RootError = 0.0; //!< estimated error of Root, set if Status is OK
 };
 
-inline void EvaluateComplex(const double*         theCoefficients,
-                            int                   theDegree,
-                            std::complex<double>  theX,
-                            std::complex<double>& theValue,
-                            std::complex<double>& theDerivative,
-                            std::complex<double>& theSecondDerivative,
-                            double&               theMagnitude)
+inline bool IsFinite(const long double theValue)
 {
-  theValue            = theCoefficients[theDegree];
-  theDerivative       = 0.0;
-  theSecondDerivative = 0.0;
-  theMagnitude        = std::abs(theCoefficients[theDegree]);
-  const double anAbsX = std::abs(theX);
-  for (int anIndex = theDegree - 1; anIndex >= 0; --anIndex)
-  {
-    theSecondDerivative = theSecondDerivative * theX + 2.0 * theDerivative;
-    theDerivative       = theDerivative * theX + theValue;
-    theValue            = theValue * theX + theCoefficients[anIndex];
-    theMagnitude        = theMagnitude * anAbsX + std::abs(theCoefficients[anIndex]);
-  }
+  return std::isfinite(theValue);
 }
 
-inline bool HasSmallResidual(const double*               theCoefficients,
-                             int                         theDegree,
-                             const std::complex<double>& theRoot,
-                             double                      theTolerance)
+inline bool IsFinite(const std::complex<long double>& theValue)
 {
-  std::complex<double> aValue, aDerivative, aSecondDerivative;
-  double               aMagnitude = 0.0;
-  EvaluateComplex(theCoefficients,
-                  theDegree,
-                  theRoot,
-                  aValue,
-                  aDerivative,
-                  aSecondDerivative,
-                  aMagnitude);
-  return IsFinite(aValue) && std::isfinite(aMagnitude)
-         && std::abs(aValue) <= theTolerance * aMagnitude;
+  return std::isfinite(theValue.real()) && std::isfinite(theValue.imag());
+}
+
+inline bool IsFinite(const std::complex<double>& theValue)
+{
+  return std::isfinite(theValue.real()) && std::isfinite(theValue.imag());
+}
+
+//! Scales x = 2^theVariableExponent*y and normalizes coefficients by a common power of two.
+inline bool ScalePolynomial(const std::array<double, THE_MAX_POLY_DEGREE + 1>& theCoefficients,
+                            size_t                                             theDegree,
+                            std::array<long double, THE_MAX_POLY_DEGREE + 1>&  theScaled,
+                            int&                                               theVariableExponent)
+{
+  if (theCoefficients[theDegree] == 0.0)
+  {
+    return false;
+  }
+
+  const int   aLeadingExponent = std::ilogb(std::abs(theCoefficients[theDegree]));
+  long double aScaleExponent   = -static_cast<long double>(LowDegree::THE_MAX_VARIABLE_EXPONENT);
+  for (size_t anIndex = 0; anIndex < theDegree; ++anIndex)
+  {
+    if (theCoefficients[anIndex] == 0.0)
+    {
+      continue;
+    }
+    const int anExponent = std::ilogb(std::abs(theCoefficients[anIndex]));
+    aScaleExponent       = std::max(aScaleExponent,
+                              static_cast<long double>(anExponent - aLeadingExponent)
+                                / static_cast<long double>(theDegree - anIndex));
+  }
+  theVariableExponent = std::max(
+    -LowDegree::THE_MAX_VARIABLE_EXPONENT,
+    std::min(LowDegree::THE_MAX_VARIABLE_EXPONENT, static_cast<int>(std::ceil(aScaleExponent))));
+
+  int aCommonExponent = aLeadingExponent + static_cast<int>(theDegree) * theVariableExponent;
+  for (size_t anIndex = 0; anIndex <= theDegree; ++anIndex)
+  {
+    if (theCoefficients[anIndex] != 0.0)
+    {
+      aCommonExponent = std::max(aCommonExponent,
+                                 std::ilogb(std::abs(theCoefficients[anIndex]))
+                                   + static_cast<int>(anIndex) * theVariableExponent);
+    }
+  }
+  for (size_t anIndex = 0; anIndex <= theDegree; ++anIndex)
+  {
+    theScaled[anIndex] =
+      std::scalbn(static_cast<long double>(theCoefficients[anIndex]),
+                  static_cast<int>(anIndex) * theVariableExponent - aCommonExponent);
+  }
+  return true;
+}
+
+//! Value, first derivative and sum |a_i x^i| of a polynomial in long double.
+struct LongEvaluation
+{
+  long double Value;
+  long double Derivative;
+  long double Magnitude;
+};
+
+//! Evaluates by Horner scheme.
+inline LongEvaluation Evaluate(
+  const std::array<long double, THE_MAX_POLY_DEGREE + 1>& theCoefficients,
+  const size_t                                            theDegree,
+  const long double                                       theX)
+{
+  LongEvaluation    aResult{theCoefficients[theDegree], 0.0L, std::abs(theCoefficients[theDegree])};
+  const long double anAbsX = std::abs(theX);
+  for (size_t anIndex = theDegree; anIndex-- > 0;)
+  {
+    aResult.Derivative = aResult.Derivative * theX + aResult.Value;
+    aResult.Value      = aResult.Value * theX + theCoefficients[anIndex];
+    aResult.Magnitude  = aResult.Magnitude * anAbsX + std::abs(theCoefficients[anIndex]);
+  }
+  return aResult;
+}
+
+//! Value, two derivatives and sum |a_i x^i| of a polynomial at a complex point.
+struct ComplexEvaluation
+{
+  std::complex<double> Value;
+  std::complex<double> Derivative;
+  std::complex<double> SecondDerivative;
+  double               Magnitude;
+
+  //! Returns true if all members are finite.
+  bool IsFinite() const
+  {
+    return Utils::IsFinite(Value) && Utils::IsFinite(Derivative)
+           && Utils::IsFinite(SecondDerivative) && std::isfinite(Magnitude);
+  }
+};
+
+//! Evaluates by Horner scheme.
+inline ComplexEvaluation EvaluateComplex(
+  const std::array<double, THE_MAX_POLY_DEGREE + 1>& theCoefficients,
+  const size_t                                       theDegree,
+  const std::complex<double>&                        theX)
+{
+  ComplexEvaluation aResult{theCoefficients[theDegree],
+                            0.0,
+                            0.0,
+                            std::abs(theCoefficients[theDegree])};
+  const double      anAbsX = std::abs(theX);
+  for (size_t anIndex = theDegree; anIndex-- > 0;)
+  {
+    aResult.SecondDerivative = aResult.SecondDerivative * theX + 2.0 * aResult.Derivative;
+    aResult.Derivative       = aResult.Derivative * theX + aResult.Value;
+    aResult.Value            = aResult.Value * theX + theCoefficients[anIndex];
+    aResult.Magnitude        = aResult.Magnitude * anAbsX + std::abs(theCoefficients[anIndex]);
+  }
+  return aResult;
+}
+
+//! Returns true if |p(theRoot)| <= theTolerance * sum |a_i x^i|.
+inline bool HasSmallResidual(const std::array<double, THE_MAX_POLY_DEGREE + 1>& theCoefficients,
+                             size_t                                             theDegree,
+                             const std::complex<double>&                        theRoot,
+                             double                                             theTolerance)
+{
+  const ComplexEvaluation anEval = EvaluateComplex(theCoefficients, theDegree, theRoot);
+  return IsFinite(anEval.Value) && std::isfinite(anEval.Magnitude)
+         && std::abs(anEval.Value) <= theTolerance * anEval.Magnitude;
 }
 
 //! Relative backward error for the final check in the scaled polynomial.
 //! A unit floor would accept nonroots when all Horner terms are small.
-inline bool HasRelativeResidual(const LongCoefficients& theCoefficients,
-                                int                     theDegree,
-                                long double             theRoot,
-                                long double             theTolerance)
+inline bool HasRelativeResidual(
+  const std::array<long double, THE_MAX_POLY_DEGREE + 1>& theCoefficients,
+  size_t                                                  theDegree,
+  long double                                             theRoot,
+  long double                                             theTolerance)
 {
-  long double aValue      = 0;
-  long double aDerivative = 0;
-  long double aMagnitude  = 0;
-  Evaluate(theCoefficients, theDegree, theRoot, aValue, aDerivative, aMagnitude);
-  return std::isfinite(aValue) && std::isfinite(aMagnitude)
-         && std::abs(aValue) <= theTolerance * aMagnitude;
+  const LongEvaluation anEval = Evaluate(theCoefficients, theDegree, theRoot);
+  return std::isfinite(anEval.Value) && std::isfinite(anEval.Magnitude)
+         && std::abs(anEval.Value) <= theTolerance * anEval.Magnitude;
 }
 
-inline IterationResult LaguerreIteration(const double*        theCoefficients,
-                                         int                  theDegree,
-                                         std::complex<double> theStart,
-                                         double               theTolerance,
-                                         uint32_t             theMaxIterations)
+inline IterationResult LaguerreIteration(
+  const std::array<double, THE_MAX_POLY_DEGREE + 1>& theCoefficients,
+  size_t                                             theDegree,
+  std::complex<double>                               theStart,
+  double                                             theTolerance,
+  uint32_t                                           theMaxIterations)
 {
-  IterationResult                aResult;
   std::optional<IterationResult> aBestResult;
-  std::complex<double>           aRoot = theStart;
+  std::complex<double>           aRoot   = theStart;
+  const double                   aDegree = static_cast<double>(theDegree);
+  // Best root found before iteration ended, or reason why it ended.
+  const auto aBestOr = [&](const MathUtils::Status theStatus) {
+    return aBestResult.has_value() ? *aBestResult : IterationResult{theStatus, aRoot, 0.0};
+  };
+
   for (uint32_t anIteration = 0; anIteration < theMaxIterations; ++anIteration)
   {
-    std::complex<double> aValue, aDerivative, aSecondDerivative;
-    double               aMagnitude = 0.0;
-    EvaluateComplex(theCoefficients,
-                    theDegree,
-                    aRoot,
-                    aValue,
-                    aDerivative,
-                    aSecondDerivative,
-                    aMagnitude);
-    if (!IsFinite(aValue) || !IsFinite(aDerivative) || !IsFinite(aSecondDerivative)
-        || !std::isfinite(aMagnitude))
+    const ComplexEvaluation anEval = EvaluateComplex(theCoefficients, theDegree, aRoot);
+    if (!anEval.IsFinite())
     {
-      if (aBestResult.has_value())
-      {
-        return *aBestResult;
-      }
-      aResult.Status = MathUtils::Status::NumericalError;
-      return aResult;
+      return aBestOr(MathUtils::Status::NumericalError);
     }
-    if (aValue == std::complex<double>(0.0, 0.0))
+    if (anEval.Value == std::complex<double>(0.0, 0.0))
     {
-      aResult.Status       = MathUtils::Status::OK;
-      aResult.Root         = aRoot;
-      aResult.RootError    = Precision::Computational() * std::max(1.0, std::abs(aRoot));
-      aResult.NbIterations = anIteration;
-      return aResult;
+      return IterationResult{MathUtils::Status::OK,
+                             aRoot,
+                             MathUtils::THE_EPSILON * std::max(1.0, std::abs(aRoot))};
     }
 
-    const std::complex<double> aG           = aDerivative / aValue;
-    const std::complex<double> aH           = aG * aG - aSecondDerivative / aValue;
-    const double               aDegree      = static_cast<double>(theDegree);
+    const std::complex<double> aG           = anEval.Derivative / anEval.Value;
+    const std::complex<double> aH           = aG * aG - anEval.SecondDerivative / anEval.Value;
     const std::complex<double> aSquareRoot  = std::sqrt((aDegree - 1.0) * (aDegree * aH - aG * aG));
     const std::complex<double> aPlus        = aG + aSquareRoot;
     const std::complex<double> aMinus       = aG - aSquareRoot;
     const std::complex<double> aDenominator = std::abs(aPlus) >= std::abs(aMinus) ? aPlus : aMinus;
     if (!IsFinite(aDenominator) || std::abs(aDenominator) == 0.0)
     {
-      if (aBestResult.has_value())
-      {
-        return *aBestResult;
-      }
-      aResult.Status = MathUtils::Status::NumericalError;
-      return aResult;
+      return aBestOr(MathUtils::Status::NumericalError);
     }
     const std::complex<double> aStep = aDegree / aDenominator;
     const std::complex<double> aNext = aRoot - aStep;
     if (!IsFinite(aStep) || !IsFinite(aNext))
     {
-      if (aBestResult.has_value())
-      {
-        return *aBestResult;
-      }
-      aResult.Status = MathUtils::Status::NumericalError;
-      return aResult;
+      return aBestOr(MathUtils::Status::NumericalError);
     }
     const double aRootScale = std::max(1.0, std::abs(aRoot));
-    if (std::abs(aValue) <= theTolerance * aMagnitude)
+    if (std::abs(anEval.Value) <= theTolerance * anEval.Magnitude)
     {
-      IterationResult aCandidate;
-      aCandidate.Status       = MathUtils::Status::OK;
-      aCandidate.Root         = aRoot;
-      aCandidate.RootError    = std::abs(aStep) + Precision::Computational() * aRootScale;
-      aCandidate.NbIterations = anIteration;
-      if (!aBestResult.has_value() || *aCandidate.RootError < *aBestResult->RootError)
+      const IterationResult aCandidate{MathUtils::Status::OK,
+                                       aRoot,
+                                       std::abs(aStep) + MathUtils::THE_EPSILON * aRootScale};
+      if (!aBestResult.has_value() || aCandidate.RootError < aBestResult->RootError)
       {
         aBestResult = aCandidate;
       }
@@ -185,31 +282,28 @@ inline IterationResult LaguerreIteration(const double*        theCoefficients,
     }
     aRoot = aNext;
   }
-  if (aBestResult.has_value())
-  {
-    return *aBestResult;
-  }
-  aResult.Status       = MathUtils::Status::MaxIterations;
-  aResult.Root         = aRoot;
-  aResult.NbIterations = theMaxIterations;
-  return aResult;
+  return aBestOr(MathUtils::Status::MaxIterations);
 }
 
-inline IterationResult FindRoot(const double* theCoefficients,
-                                int           theDegree,
-                                double        theTolerance,
-                                uint32_t      theMaxIterations)
+inline IterationResult FindRoot(const std::array<double, THE_MAX_POLY_DEGREE + 1>& theCoefficients,
+                                size_t                                             theDegree,
+                                double                                             theTolerance,
+                                uint32_t                                           theMaxIterations)
 {
   for (size_t aStartIndex = 0; aStartIndex < THE_LAGUERRE_NB_STARTS; ++aStartIndex)
   {
-    const double aRadius = aStartIndex == 0 ? 0.0 : (0.25 + 1.75 * (aStartIndex % 4) / 3.0);
+    const double aRadius =
+      aStartIndex == 0
+        ? 0.0
+        : (THE_LAGUERRE_MIN_START_RADIUS
+           + (THE_LAGUERRE_MAX_START_RADIUS - THE_LAGUERRE_MIN_START_RADIUS)
+               * (aStartIndex % THE_LAGUERRE_NB_START_RADII) / (THE_LAGUERRE_NB_START_RADII - 1.0));
     const double anAngle =
       MathUtils::THE_2PI * static_cast<double>(aStartIndex) / THE_LAGUERRE_NB_STARTS;
     const std::complex<double> aStart = std::polar(aRadius, anAngle);
     IterationResult            aResult =
       LaguerreIteration(theCoefficients, theDegree, aStart, theTolerance, theMaxIterations);
-    if (aResult.Status == MathUtils::Status::OK
-        && HasSmallResidual(theCoefficients, theDegree, aResult.Root, theTolerance))
+    if (aResult.Status == MathUtils::Status::OK)
     {
       return aResult;
     }
@@ -219,41 +313,40 @@ inline IterationResult FindRoot(const double* theCoefficients,
   return aResult;
 }
 
-inline bool DeflateReal(double* theCoefficients,
-                        int&    theDegree,
-                        double  theRoot,
-                        double  theTolerance)
+inline bool DeflateReal(std::array<double, THE_MAX_POLY_DEGREE + 1>& theCoefficients,
+                        size_t&                                      theDegree,
+                        double                                       theRoot,
+                        double                                       theTolerance)
 {
   std::array<double, THE_MAX_POLY_DEGREE + 1> aQuotient = {};
-  aQuotient[static_cast<size_t>(theDegree - 1)]         = theCoefficients[theDegree];
-  for (int anIndex = theDegree - 2; anIndex >= 0; --anIndex)
+  aQuotient[theDegree - 1]                              = theCoefficients[theDegree];
+  for (size_t anIndex = theDegree - 1; anIndex-- > 0;)
   {
-    aQuotient[static_cast<size_t>(anIndex)] =
-      theCoefficients[anIndex + 1] + theRoot * aQuotient[static_cast<size_t>(anIndex + 1)];
+    aQuotient[anIndex] = theCoefficients[anIndex + 1] + theRoot * aQuotient[anIndex + 1];
   }
   const double aRemainder = theCoefficients[0] + theRoot * aQuotient[0];
   double       aMagnitude = std::abs(theCoefficients[theDegree]);
-  for (int anIndex = theDegree - 1; anIndex >= 0; --anIndex)
+  for (size_t anIndex = theDegree; anIndex-- > 0;)
   {
     aMagnitude = aMagnitude * std::abs(theRoot) + std::abs(theCoefficients[anIndex]);
   }
   if (!std::isfinite(aRemainder) || !std::isfinite(aMagnitude)
-      || std::abs(aRemainder) > 32.0 * theTolerance * aMagnitude)
+      || std::abs(aRemainder) > THE_REAL_DEFLATION_FACTOR * theTolerance * aMagnitude)
   {
     return false;
   }
-  for (int anIndex = 0; anIndex < theDegree; ++anIndex)
+  for (size_t anIndex = 0; anIndex < theDegree; ++anIndex)
   {
-    theCoefficients[anIndex] = aQuotient[static_cast<size_t>(anIndex)];
+    theCoefficients[anIndex] = aQuotient[anIndex];
   }
   --theDegree;
   return true;
 }
 
-inline bool DeflateComplex(double*                     theCoefficients,
-                           int&                        theDegree,
-                           const std::complex<double>& theRoot,
-                           double                      theTolerance)
+inline bool DeflateComplex(std::array<double, THE_MAX_POLY_DEGREE + 1>& theCoefficients,
+                           size_t&                                      theDegree,
+                           const std::complex<double>&                  theRoot,
+                           double                                       theTolerance)
 {
   const double aB = -2.0 * theRoot.real();
   const double aC = std::norm(theRoot);
@@ -262,218 +355,82 @@ inline bool DeflateComplex(double*                     theCoefficients,
     return false;
   }
   std::array<double, THE_MAX_POLY_DEGREE + 1> aQuotient = {};
-  aQuotient[static_cast<size_t>(theDegree - 2)]         = theCoefficients[theDegree];
+  aQuotient[theDegree - 2]                              = theCoefficients[theDegree];
   if (theDegree > 2)
   {
-    aQuotient[static_cast<size_t>(theDegree - 3)] =
-      theCoefficients[theDegree - 1] - aB * aQuotient[static_cast<size_t>(theDegree - 2)];
+    aQuotient[theDegree - 3] = theCoefficients[theDegree - 1] - aB * aQuotient[theDegree - 2];
   }
-  for (int anIndex = theDegree - 4; anIndex >= 0; --anIndex)
+  for (size_t anIndex = theDegree - 2; anIndex >= 2; --anIndex)
   {
-    aQuotient[static_cast<size_t>(anIndex)] = theCoefficients[anIndex + 2]
-                                              - aB * aQuotient[static_cast<size_t>(anIndex + 1)]
-                                              - aC * aQuotient[static_cast<size_t>(anIndex + 2)];
+    aQuotient[anIndex - 2] =
+      theCoefficients[anIndex] - aB * aQuotient[anIndex - 1] - aC * aQuotient[anIndex];
   }
   const double aRemainder1 =
     theCoefficients[1] - aB * aQuotient[0] - (theDegree > 2 ? aC * aQuotient[1] : 0.0);
   const double aRemainder0 = theCoefficients[0] - aC * aQuotient[0];
   double       aNorm       = 0.0;
-  for (int anIndex = 0; anIndex <= theDegree; ++anIndex)
+  for (size_t anIndex = 0; anIndex <= theDegree; ++anIndex)
   {
     aNorm = std::max(aNorm, std::abs(theCoefficients[anIndex]));
   }
   if (!std::isfinite(aRemainder0) || !std::isfinite(aRemainder1)
       || std::max(std::abs(aRemainder0), std::abs(aRemainder1))
-           > 64.0 * theTolerance * std::max(1.0, aNorm))
+           > THE_COMPLEX_DEFLATION_FACTOR * theTolerance * std::max(1.0, aNorm))
   {
     return false;
   }
-  for (int anIndex = 0; anIndex <= theDegree - 2; ++anIndex)
+  for (size_t anIndex = 0; anIndex < theDegree - 1; ++anIndex)
   {
-    theCoefficients[anIndex] = aQuotient[static_cast<size_t>(anIndex)];
+    theCoefficients[anIndex] = aQuotient[anIndex];
   }
   theDegree -= 2;
   return true;
 }
 
-inline bool HasMultiplicity(const double* theCoefficients,
-                            int           theDegree,
-                            double&       theRoot,
-                            size_t        theMultiplicity)
+//! Refines theRoot and tests that it has given multiplicity, in long double.
+//! @tparam TheNumber double or std::complex<double>
+//! @return true if theRoot has at least given multiplicity; theRoot is changed only then
+template <typename TheNumber>
+inline bool HasMultiplicity(const std::array<double, THE_MAX_POLY_DEGREE + 1>& theCoefficients,
+                            size_t                                             theDegree,
+                            TheNumber&                                         theRoot,
+                            size_t                                             theMultiplicity)
 {
-  if (theDegree < 0 || theDegree > THE_MAX_POLY_DEGREE || theMultiplicity == 0
-      || theMultiplicity > static_cast<size_t>(theDegree + 1))
+  using LongNumber =
+    std::conditional_t<std::is_same_v<TheNumber, double>, long double, std::complex<long double>>;
+  if (theDegree > THE_MAX_POLY_DEGREE || theMultiplicity == 0 || theMultiplicity > theDegree + 1)
   {
     return false;
   }
   std::array<long double, THE_MAX_POLY_DEGREE + 1> aDerivative = {};
-  for (int anIndex = 0; anIndex <= theDegree; ++anIndex)
+  for (size_t anIndex = 0; anIndex <= theDegree; ++anIndex)
   {
-    aDerivative[static_cast<size_t>(anIndex)] = theCoefficients[anIndex];
+    aDerivative[anIndex] = theCoefficients[anIndex];
   }
   std::array<long double, THE_MAX_POLY_DEGREE + 1> aMultiplicityDerivative = aDerivative;
-  int                                              aMultiplicityDegree     = theDegree;
+  size_t                                           aMultiplicityDegree     = theDegree;
   for (size_t anOrder = 1; anOrder < theMultiplicity; ++anOrder)
   {
-    for (int anIndex = 1; anIndex <= aMultiplicityDegree; ++anIndex)
+    for (size_t anIndex = 1; anIndex <= aMultiplicityDegree; ++anIndex)
     {
-      aMultiplicityDerivative[static_cast<size_t>(anIndex - 1)] =
-        static_cast<long double>(anIndex) * aMultiplicityDerivative[static_cast<size_t>(anIndex)];
+      aMultiplicityDerivative[anIndex - 1] =
+        static_cast<long double>(anIndex) * aMultiplicityDerivative[anIndex];
     }
     --aMultiplicityDegree;
   }
 
-  long double aRoot = theRoot;
+  LongNumber aRoot(theRoot);
   for (uint32_t anIteration = 0; anIteration < THE_MULTIPLICITY_REFINEMENT_MAX_ITERATIONS;
        ++anIteration)
   {
-    long double aValue = aMultiplicityDerivative[static_cast<size_t>(aMultiplicityDegree)];
-    long double aDerivativeValue = 0.0L;
-    for (int anIndex = aMultiplicityDegree - 1; anIndex >= 0; --anIndex)
+    LongNumber aValue           = aMultiplicityDerivative[aMultiplicityDegree];
+    LongNumber aDerivativeValue = 0.0L;
+    for (size_t anIndex = aMultiplicityDegree; anIndex-- > 0;)
     {
       aDerivativeValue = aDerivativeValue * aRoot + aValue;
-      aValue           = aValue * aRoot + aMultiplicityDerivative[static_cast<size_t>(anIndex)];
+      aValue           = aValue * aRoot + aMultiplicityDerivative[anIndex];
     }
-    if (!std::isfinite(aValue) || !std::isfinite(aDerivativeValue))
-    {
-      return false;
-    }
-    if (aDerivativeValue == 0.0L)
-    {
-      break;
-    }
-    const long double aRefinedRoot = aRoot - aValue / aDerivativeValue;
-    if (!std::isfinite(aRefinedRoot))
-    {
-      return false;
-    }
-    if (aRefinedRoot == aRoot)
-    {
-      break;
-    }
-    aRoot = aRefinedRoot;
-  }
-
-  int aDegree = theDegree;
-  for (size_t anOrder = 0; anOrder < theMultiplicity; ++anOrder)
-  {
-    long double aValue = aDerivative[static_cast<size_t>(aDegree)];
-    long double aNorm  = std::abs(aValue);
-    for (int anIndex = aDegree - 1; anIndex >= 0; --anIndex)
-    {
-      aValue = aValue * aRoot + aDerivative[static_cast<size_t>(anIndex)];
-      aNorm  = aNorm * std::abs(aRoot) + std::abs(aDerivative[static_cast<size_t>(anIndex)]);
-    }
-    if (!std::isfinite(aValue) || !std::isfinite(aNorm)
-        || std::abs(aValue) > Precision::Computational() * aNorm)
-    {
-      return false;
-    }
-    for (int anIndex = 1; anIndex <= aDegree; ++anIndex)
-    {
-      aDerivative[static_cast<size_t>(anIndex - 1)] =
-        static_cast<long double>(anIndex) * aDerivative[static_cast<size_t>(anIndex)];
-    }
-    --aDegree;
-  }
-  theRoot = static_cast<double>(aRoot);
-  return true;
-}
-
-inline void ConsolidateRealRoots(PolyResult&   theResult,
-                                 double        theTolerance,
-                                 const double* theOriginal,
-                                 int           theDegree,
-                                 int           theVariableExponent)
-{
-  std::sort(theResult.Roots.begin(), theResult.Roots.begin() + theResult.NbRoots);
-  const double aMergeTolerance = std::pow(theTolerance, 1.0 / theDegree);
-  const size_t aNbRoots        = theResult.NbRoots;
-  size_t       aSource         = 0;
-  size_t       aCount          = 0;
-  while (aSource < aNbRoots)
-  {
-    size_t aClusterEnd = aSource + 1;
-    while (aClusterEnd < aNbRoots
-           && std::abs(std::scalbn(theResult.Roots[aClusterEnd], -theVariableExponent)
-                       - std::scalbn(theResult.Roots[aClusterEnd - 1], -theVariableExponent))
-                <= aMergeTolerance)
-    {
-      ++aClusterEnd;
-    }
-
-    size_t aMultiplicity = aClusterEnd - aSource;
-    double aCandidate    = theResult.Roots[aSource];
-    while (aMultiplicity > 1)
-    {
-      long double aSum = 0.0L;
-      for (size_t anIndex = 0; anIndex < aMultiplicity; ++anIndex)
-      {
-        aSum += theResult.Roots[aSource + anIndex];
-      }
-      aCandidate              = static_cast<double>(aSum / aMultiplicity);
-      double aScaledCandidate = std::scalbn(aCandidate, -theVariableExponent);
-      if (HasMultiplicity(theOriginal, theDegree, aScaledCandidate, aMultiplicity))
-      {
-        aCandidate = std::scalbn(aScaledCandidate, theVariableExponent);
-        break;
-      }
-      --aMultiplicity;
-    }
-    if (aMultiplicity == 1)
-    {
-      aCandidate = theResult.Roots[aSource];
-    }
-
-    theResult.Roots[aCount]          = aCandidate;
-    theResult.Multiplicities[aCount] = aMultiplicity;
-    ++aCount;
-    aSource += aMultiplicity;
-  }
-  theResult.NbRoots = aCount;
-}
-
-inline bool HasComplexMultiplicity(const double*         theCoefficients,
-                                   int                   theDegree,
-                                   std::complex<double>& theRoot,
-                                   size_t                theMultiplicity)
-{
-  using LongComplex = std::complex<long double>;
-  if (theDegree < 0 || theDegree > THE_MAX_POLY_DEGREE || theMultiplicity == 0
-      || theMultiplicity > static_cast<size_t>(theDegree + 1))
-  {
-    return false;
-  }
-  std::array<long double, THE_MAX_POLY_DEGREE + 1> aDerivative = {};
-  for (int anIndex = 0; anIndex <= theDegree; ++anIndex)
-  {
-    aDerivative[static_cast<size_t>(anIndex)] = theCoefficients[anIndex];
-  }
-  std::array<long double, THE_MAX_POLY_DEGREE + 1> aMultiplicityDerivative = aDerivative;
-  int                                              aMultiplicityDegree     = theDegree;
-  for (size_t anOrder = 1; anOrder < theMultiplicity; ++anOrder)
-  {
-    for (int anIndex = 1; anIndex <= aMultiplicityDegree; ++anIndex)
-    {
-      aMultiplicityDerivative[static_cast<size_t>(anIndex - 1)] =
-        static_cast<long double>(anIndex) * aMultiplicityDerivative[static_cast<size_t>(anIndex)];
-    }
-    --aMultiplicityDegree;
-  }
-
-  LongComplex aRoot(theRoot.real(), theRoot.imag());
-  for (uint32_t anIteration = 0; anIteration < THE_MULTIPLICITY_REFINEMENT_MAX_ITERATIONS;
-       ++anIteration)
-  {
-    LongComplex aValue = aMultiplicityDerivative[static_cast<size_t>(aMultiplicityDegree)];
-    LongComplex aDerivativeValue = 0.0L;
-    for (int anIndex = aMultiplicityDegree - 1; anIndex >= 0; --anIndex)
-    {
-      aDerivativeValue = aDerivativeValue * aRoot + aValue;
-      aValue           = aValue * aRoot + aMultiplicityDerivative[static_cast<size_t>(anIndex)];
-    }
-    if (!std::isfinite(aValue.real()) || !std::isfinite(aValue.imag())
-        || !std::isfinite(aDerivativeValue.real()) || !std::isfinite(aDerivativeValue.imag()))
+    if (!IsFinite(aValue) || !IsFinite(aDerivativeValue))
     {
       return false;
     }
@@ -481,8 +438,8 @@ inline bool HasComplexMultiplicity(const double*         theCoefficients,
     {
       break;
     }
-    const LongComplex aRefinedRoot = aRoot - aValue / aDerivativeValue;
-    if (!std::isfinite(aRefinedRoot.real()) || !std::isfinite(aRefinedRoot.imag()))
+    const LongNumber aRefinedRoot = aRoot - aValue / aDerivativeValue;
+    if (!IsFinite(aRefinedRoot))
     {
       return false;
     }
@@ -493,41 +450,117 @@ inline bool HasComplexMultiplicity(const double*         theCoefficients,
     aRoot = aRefinedRoot;
   }
 
-  int aDegree = theDegree;
+  size_t aDegree = theDegree;
   for (size_t anOrder = 0; anOrder < theMultiplicity; ++anOrder)
   {
-    LongComplex       aValue     = aDerivative[static_cast<size_t>(aDegree)];
+    LongNumber        aValue     = aDerivative[aDegree];
     long double       aMagnitude = std::abs(aValue);
     const long double anAbsRoot  = std::abs(aRoot);
-    for (int anIndex = aDegree - 1; anIndex >= 0; --anIndex)
+    for (size_t anIndex = aDegree; anIndex-- > 0;)
     {
-      aValue     = aValue * aRoot + aDerivative[static_cast<size_t>(anIndex)];
-      aMagnitude = aMagnitude * anAbsRoot + std::abs(aDerivative[static_cast<size_t>(anIndex)]);
+      aValue     = aValue * aRoot + aDerivative[anIndex];
+      aMagnitude = aMagnitude * anAbsRoot + std::abs(aDerivative[anIndex]);
     }
-    if (!std::isfinite(aValue.real()) || !std::isfinite(aValue.imag()) || !std::isfinite(aMagnitude)
-        || std::abs(aValue) > Precision::Computational() * aMagnitude)
+    if (!IsFinite(aValue) || !std::isfinite(aMagnitude)
+        || std::abs(aValue) > MathUtils::THE_EPSILON * aMagnitude)
     {
       return false;
     }
-    for (int anIndex = 1; anIndex <= aDegree; ++anIndex)
+    for (size_t anIndex = 1; anIndex <= aDegree; ++anIndex)
     {
-      aDerivative[static_cast<size_t>(anIndex - 1)] =
-        static_cast<long double>(anIndex) * aDerivative[static_cast<size_t>(anIndex)];
+      aDerivative[anIndex - 1] = static_cast<long double>(anIndex) * aDerivative[anIndex];
     }
     --aDegree;
   }
-  theRoot =
-    std::complex<double>(static_cast<double>(aRoot.real()), static_cast<double>(aRoot.imag()));
+  theRoot = static_cast<TheNumber>(aRoot);
   return true;
 }
 
-inline void ConsolidateComplexRoots(PolyResult&   theResult,
-                                    double        theTolerance,
-                                    const double* theOriginal,
-                                    int           theDegree,
-                                    int           theVariableExponent)
+//! Replaces clusters of roots by multiple roots if their mean passes HasMultiplicity().
+//! @tparam TheNumber double or std::complex<double>
+//! @param[in,out] theRoots sorted roots on input, distinct roots on output
+//! @param[out] theMultiplicities multiplicities of distinct roots
+//! @param[in] theNbRoots number of roots on input
+//! @param[in] theOriginal scaled coefficients of polynomial
+//! @param[in] theVariableExponent binary exponent of scaling of variable
+//! @return number of distinct roots
+template <typename TheNumber, size_t theSize>
+size_t ConsolidateRoots(std::array<TheNumber, theSize>&                    theRoots,
+                        std::array<size_t, theSize>&                       theMultiplicities,
+                        const size_t                                       theNbRoots,
+                        const double                                       theTolerance,
+                        const std::array<double, THE_MAX_POLY_DEGREE + 1>& theOriginal,
+                        const size_t                                       theDegree,
+                        const int                                          theVariableExponent)
 {
-  std::array<std::complex<double>, THE_MAX_POLY_DEGREE / 2> aPositiveRoots   = {};
+  using LongNumber =
+    std::conditional_t<std::is_same_v<TheNumber, double>, long double, std::complex<long double>>;
+  const double aMaxDistance = std::pow(theTolerance, 1.0 / theDegree);
+  const double aToScaled    = std::scalbn(1.0, -theVariableExponent);
+  const double aFromScaled  = std::scalbn(1.0, theVariableExponent);
+  size_t       aSource      = 0;
+  size_t       aCount       = 0;
+  while (aSource < theNbRoots)
+  {
+    size_t aClusterEnd = aSource + 1;
+    while (aClusterEnd < theNbRoots
+           && std::abs(theRoots[aClusterEnd] * aToScaled - theRoots[aClusterEnd - 1] * aToScaled)
+                <= aMaxDistance)
+    {
+      ++aClusterEnd;
+    }
+
+    TheNumber aRoot         = theRoots[aSource];
+    size_t    aMultiplicity = aClusterEnd - aSource;
+    for (; aMultiplicity > 1; --aMultiplicity)
+    {
+      LongNumber aSum = 0.0L;
+      for (size_t anIndex = 0; anIndex < aMultiplicity; ++anIndex)
+      {
+        aSum += LongNumber(theRoots[aSource + anIndex]);
+      }
+      TheNumber aScaledMean =
+        static_cast<TheNumber>(aSum / static_cast<long double>(aMultiplicity)) * aToScaled;
+      if (HasMultiplicity(theOriginal, theDegree, aScaledMean, aMultiplicity))
+      {
+        aRoot = aScaledMean * aFromScaled;
+        break;
+      }
+    }
+    theRoots[aCount]          = aRoot;
+    theMultiplicities[aCount] = aMultiplicity;
+    ++aCount;
+    aSource += aMultiplicity;
+  }
+  return aCount;
+}
+
+//! Consolidates real roots of a result.
+inline void ConsolidateRealRoots(GeneralPolyResult&                                 theResult,
+                                 double                                             theTolerance,
+                                 const std::array<double, THE_MAX_POLY_DEGREE + 1>& theOriginal,
+                                 size_t                                             theDegree,
+                                 int theVariableExponent)
+{
+  std::sort(theResult.Roots.begin(), theResult.Roots.begin() + theResult.NbRoots);
+  theResult.NbRoots = ConsolidateRoots(theResult.Roots,
+                                       theResult.Multiplicities,
+                                       theResult.NbRoots,
+                                       theTolerance,
+                                       theOriginal,
+                                       theDegree,
+                                       theVariableExponent);
+}
+
+//! Consolidates pairs of conjugate roots of a result.
+inline void ConsolidateComplexRoots(GeneralPolyResult&                                 theResult,
+                                    double                                             theTolerance,
+                                    const std::array<double, THE_MAX_POLY_DEGREE + 1>& theOriginal,
+                                    size_t                                             theDegree,
+                                    int theVariableExponent)
+{
+  std::array<std::complex<double>, THE_MAX_POLY_DEGREE / 2> aPositiveRoots{};
+  std::array<size_t, THE_MAX_POLY_DEGREE / 2>               aMultiplicities{};
   size_t                                                    aNbPositiveRoots = 0;
   for (size_t anIndex = 0; anIndex < theResult.NbComplexRoots; ++anIndex)
   {
@@ -542,166 +575,134 @@ inline void ConsolidateComplexRoots(PolyResult&   theResult,
               return theLeft.real() < theRight.real()
                      || (theLeft.real() == theRight.real() && theLeft.imag() < theRight.imag());
             });
-
-  const double aMultipleRootResolution = std::pow(theTolerance, 1.0 / theDegree);
-  size_t       aSource                 = 0;
-  size_t       aCount                  = 0;
-  while (aSource < aNbPositiveRoots)
+  aNbPositiveRoots = ConsolidateRoots(aPositiveRoots,
+                                      aMultiplicities,
+                                      aNbPositiveRoots,
+                                      theTolerance,
+                                      theOriginal,
+                                      theDegree,
+                                      theVariableExponent);
+  for (size_t anIndex = 0; anIndex < aNbPositiveRoots; ++anIndex)
   {
-    size_t aClusterEnd = aSource + 1;
-    while (aClusterEnd < aNbPositiveRoots
-           && std::abs(aPositiveRoots[aClusterEnd] - aPositiveRoots[aClusterEnd - 1])
-                <= aMultipleRootResolution
-                     * std::max({1.0,
-                                 std::abs(aPositiveRoots[aClusterEnd]),
-                                 std::abs(aPositiveRoots[aClusterEnd - 1])}))
-    {
-      ++aClusterEnd;
-    }
-
-    size_t               aMultiplicity = aClusterEnd - aSource;
-    std::complex<double> aCandidate    = aPositiveRoots[aSource];
-    while (aMultiplicity > 1)
-    {
-      std::complex<long double> aSum = 0.0L;
-      for (size_t anIndex = 0; anIndex < aMultiplicity; ++anIndex)
-      {
-        aSum += std::complex<long double>(aPositiveRoots[aSource + anIndex].real(),
-                                          aPositiveRoots[aSource + anIndex].imag());
-      }
-      const std::complex<long double> anAverage = aSum / static_cast<long double>(aMultiplicity);
-      aCandidate = std::complex<double>(static_cast<double>(anAverage.real()),
-                                        static_cast<double>(anAverage.imag()));
-      std::complex<double> aScaledCandidate = aCandidate * std::scalbn(1.0, -theVariableExponent);
-      if (HasComplexMultiplicity(theOriginal, theDegree, aScaledCandidate, aMultiplicity))
-      {
-        aCandidate = aScaledCandidate * std::scalbn(1.0, theVariableExponent);
-        break;
-      }
-      --aMultiplicity;
-    }
-    if (aMultiplicity == 1)
-    {
-      aCandidate = aPositiveRoots[aSource];
-    }
-
-    theResult.ComplexRoots[aCount]            = aCandidate;
-    theResult.ComplexMultiplicities[aCount++] = aMultiplicity;
-    theResult.ComplexRoots[aCount]            = std::conj(aCandidate);
-    theResult.ComplexMultiplicities[aCount++] = aMultiplicity;
-    aSource += aMultiplicity;
+    theResult.ComplexRoots[2 * anIndex]              = aPositiveRoots[anIndex];
+    theResult.ComplexRoots[2 * anIndex + 1]          = std::conj(aPositiveRoots[anIndex]);
+    theResult.ComplexMultiplicities[2 * anIndex]     = aMultiplicities[anIndex];
+    theResult.ComplexMultiplicities[2 * anIndex + 1] = aMultiplicities[anIndex];
   }
-  theResult.NbComplexRoots = aCount;
+  theResult.NbComplexRoots = 2 * aNbPositiveRoots;
 }
 
 } // namespace Utils
 
 //! Solves a real-coefficient polynomial using checked Laguerre iteration and deflation.
-//! @param theCoefficients coefficients in ascending order
-//! @param theDegree polynomial degree
+//! @param theCoefficients coefficients, constant term first; degree is their number less one and is
+//! from 1 to THE_MAX_POLY_DEGREE
 //! @param theTolerance positive relative residual tolerance
 //! @param theMaxIterations maximum iterations for each start
-inline PolyResult Laguerre(const double* theCoefficients,
-                           int           theDegree,
-                           double        theTolerance     = 1.0e-12,
-                           uint32_t      theMaxIterations = 100)
+inline GeneralPolyResult Laguerre(const NCollection_Array1<double>& theCoefficients,
+                                  double   theTolerance     = Utils::THE_LAGUERRE_TOLERANCE,
+                                  uint32_t theMaxIterations = Utils::THE_LAGUERRE_MAX_ITERATIONS)
 {
-  PolyResult aResult;
-  if (!Utils::Validate(theCoefficients, theDegree, theTolerance) || theDegree < 1
-      || theCoefficients[theDegree] == 0.0)
+  GeneralPolyResult aResult;
+  if (theCoefficients.Size() < 2 || theCoefficients.Size() > THE_MAX_POLY_DEGREE + 1
+      || !std::isfinite(theTolerance) || theTolerance <= 0.0)
   {
     aResult.Status = MathUtils::Status::InvalidInput;
     return aResult;
   }
 
-  Utils::LongCoefficients aLongScaled       = {};
-  int                     aVariableExponent = 0;
-  Utils::ScalePolynomial(theCoefficients, theDegree, aLongScaled, aVariableExponent);
-  std::array<double, THE_MAX_POLY_DEGREE + 1> aWork      = {};
-  std::array<double, THE_MAX_POLY_DEGREE + 1> anOriginal = {};
-  for (int anIndex = 0; anIndex <= theDegree; ++anIndex)
+  const size_t                                aFullDegree   = theCoefficients.Size() - 1;
+  std::array<double, THE_MAX_POLY_DEGREE + 1> aCoefficients = {};
+  std::copy(theCoefficients.cbegin(), theCoefficients.cend(), aCoefficients.begin());
+  if (!Utils::AreFinite(aCoefficients, aFullDegree) || aCoefficients[aFullDegree] == 0.0)
   {
-    aWork[static_cast<size_t>(anIndex)] =
-      static_cast<double>(aLongScaled[static_cast<size_t>(anIndex)]);
-    anOriginal[static_cast<size_t>(anIndex)] = aWork[static_cast<size_t>(anIndex)];
+    aResult.Status = MathUtils::Status::InvalidInput;
+    return aResult;
   }
 
-  int aDegree = theDegree;
+  std::array<long double, THE_MAX_POLY_DEGREE + 1> aLongScaled       = {};
+  int                                              aVariableExponent = 0;
+  Utils::ScalePolynomial(aCoefficients, aFullDegree, aLongScaled, aVariableExponent);
+  std::array<double, THE_MAX_POLY_DEGREE + 1> aWork      = {};
+  std::array<double, THE_MAX_POLY_DEGREE + 1> anOriginal = {};
+  for (size_t anIndex = 0; anIndex <= aFullDegree; ++anIndex)
+  {
+    aWork[anIndex]      = static_cast<double>(aLongScaled[anIndex]);
+    anOriginal[anIndex] = aWork[anIndex];
+  }
+
+  // Stores a simple real root given in scaled variable; false if it is not representable.
+  const auto aStoreReal = [&](const double theRoot) {
+    const std::optional<double> anUnscaled =
+      Utils::ToDouble(std::scalbn(static_cast<long double>(theRoot), aVariableExponent));
+    if (!anUnscaled.has_value())
+    {
+      return false;
+    }
+    aResult.Roots[aResult.NbRoots]            = *anUnscaled;
+    aResult.Multiplicities[aResult.NbRoots++] = 1;
+    return true;
+  };
+
+  size_t aDegree = aFullDegree;
   while (aDegree > 0)
   {
     Utils::IterationResult anIteration =
-      Utils::FindRoot(aWork.data(), aDegree, theTolerance, theMaxIterations);
+      Utils::FindRoot(aWork, aDegree, theTolerance, theMaxIterations);
     if (anIteration.Status != MathUtils::Status::OK || !Utils::IsFinite(anIteration.Root))
     {
       aResult.Status = anIteration.Status;
       return aResult;
     }
     const double anImaginaryUncertainty =
-      *anIteration.RootError
-      + Precision::Computational() * std::max(1.0, std::abs(anIteration.Root));
+      anIteration.RootError + MathUtils::THE_EPSILON * std::max(1.0, std::abs(anIteration.Root));
     if (std::abs(anIteration.Root.imag()) <= anImaginaryUncertainty)
     {
       double       aRoot         = anIteration.Root.real();
       double       aRepeatedRoot = aRoot;
       const double aRootScale    = std::max(1.0, std::abs(aRoot));
-      if (*anIteration.RootError > theTolerance * aRootScale && aDegree > 1
-          && Utils::HasMultiplicity(aWork.data(), aDegree, aRepeatedRoot, 2))
+      if (anIteration.RootError > theTolerance * aRootScale && aDegree > 1
+          && Utils::HasMultiplicity(aWork, aDegree, aRepeatedRoot, 2))
       {
         aRoot = aRepeatedRoot;
       }
-      if (!Utils::HasSmallResidual(aWork.data(), aDegree, aRoot, theTolerance)
-          || !Utils::DeflateReal(aWork.data(), aDegree, aRoot, theTolerance))
+      if (!Utils::HasSmallResidual(aWork, aDegree, aRoot, theTolerance)
+          || !Utils::DeflateReal(aWork, aDegree, aRoot, theTolerance) || !aStoreReal(aRoot))
       {
         aResult.Status = MathUtils::Status::NumericalError;
         return aResult;
       }
-      const std::optional<double> anUnscaled =
-        Utils::ToDouble(std::scalbn(static_cast<long double>(aRoot), aVariableExponent));
-      if (!anUnscaled.has_value())
-      {
-        aResult.Status = MathUtils::Status::NumericalError;
-        return aResult;
-      }
-      aResult.Roots[aResult.NbRoots]          = *anUnscaled;
-      aResult.Multiplicities[aResult.NbRoots] = 1;
-      ++aResult.NbRoots;
     }
     else
     {
-      if (aDegree < 2
-          || !Utils::HasSmallResidual(aWork.data(), aDegree, anIteration.Root, theTolerance))
+      if (aDegree < 2 || !Utils::HasSmallResidual(aWork, aDegree, anIteration.Root, theTolerance))
       {
         aResult.Status = MathUtils::Status::NumericalError;
         return aResult;
       }
       double aRealRoot         = anIteration.Root.real();
       double aRepeatedRealRoot = aRealRoot;
-      if (Utils::HasMultiplicity(aWork.data(), aDegree, aRepeatedRealRoot, 2))
+      if (Utils::HasMultiplicity(aWork, aDegree, aRepeatedRealRoot, 2))
       {
         aRealRoot = aRepeatedRealRoot;
       }
 
       std::array<double, THE_MAX_POLY_DEGREE + 1> aRealWork   = aWork;
-      int                                         aRealDegree = aDegree;
-      if (Utils::HasSmallResidual(aWork.data(), aDegree, aRealRoot, theTolerance)
-          && Utils::DeflateReal(aRealWork.data(), aRealDegree, aRealRoot, theTolerance))
+      size_t                                      aRealDegree = aDegree;
+      if (Utils::HasSmallResidual(aWork, aDegree, aRealRoot, theTolerance)
+          && Utils::DeflateReal(aRealWork, aRealDegree, aRealRoot, theTolerance))
       {
-        const std::optional<double> anUnscaledRealRoot =
-          Utils::ToDouble(std::scalbn(static_cast<long double>(aRealRoot), aVariableExponent));
-        if (!anUnscaledRealRoot.has_value())
+        if (!aStoreReal(aRealRoot))
         {
           aResult.Status = MathUtils::Status::NumericalError;
           return aResult;
         }
-
-        aWork                                     = aRealWork;
-        aDegree                                   = aRealDegree;
-        aResult.Roots[aResult.NbRoots]            = *anUnscaledRealRoot;
-        aResult.Multiplicities[aResult.NbRoots++] = 1;
+        aWork   = aRealWork;
+        aDegree = aRealDegree;
       }
       else
       {
-        if (!Utils::DeflateComplex(aWork.data(), aDegree, anIteration.Root, theTolerance))
+        if (!Utils::DeflateComplex(aWork, aDegree, anIteration.Root, theTolerance))
         {
           aResult.Status = MathUtils::Status::NumericalError;
           return aResult;
@@ -723,16 +724,8 @@ inline PolyResult Laguerre(const double* theCoefficients,
     }
   }
 
-  Utils::ConsolidateRealRoots(aResult,
-                              theTolerance,
-                              anOriginal.data(),
-                              theDegree,
-                              aVariableExponent);
-  Utils::ConsolidateComplexRoots(aResult,
-                                 theTolerance,
-                                 anOriginal.data(),
-                                 theDegree,
-                                 aVariableExponent);
+  Utils::ConsolidateRealRoots(aResult, theTolerance, anOriginal, aFullDegree, aVariableExponent);
+  Utils::ConsolidateComplexRoots(aResult, theTolerance, anOriginal, aFullDegree, aVariableExponent);
   for (size_t aRootIndex = 0; aRootIndex < aResult.NbRoots; ++aRootIndex)
   {
     if (aResult.Multiplicities[aRootIndex] > 1)
@@ -741,15 +734,14 @@ inline PolyResult Laguerre(const double* theCoefficients,
     }
     long double aRoot =
       std::scalbn(static_cast<long double>(aResult.Roots[aRootIndex]), -aVariableExponent);
-    for (uint32_t anIteration = 0; anIteration < 12; ++anIteration)
+    for (uint32_t anIteration = 0; anIteration < Utils::THE_POLISH_MAX_ITERATIONS; ++anIteration)
     {
-      long double aValue = 0.0L, aDerivative = 0.0L, aMagnitude = 0.0L;
-      Utils::Evaluate(aLongScaled, theDegree, aRoot, aValue, aDerivative, aMagnitude);
-      if (aDerivative == 0.0L || !std::isfinite(aDerivative))
+      const Utils::LongEvaluation anEval = Utils::Evaluate(aLongScaled, aFullDegree, aRoot);
+      if (anEval.Derivative == 0.0L || !std::isfinite(anEval.Derivative))
       {
         break;
       }
-      const long double aStep = aValue / aDerivative;
+      const long double aStep = anEval.Value / anEval.Derivative;
       if (!std::isfinite(aStep))
       {
         break;
@@ -762,12 +754,25 @@ inline PolyResult Laguerre(const double* theCoefficients,
     }
     aResult.Roots[aRootIndex] = static_cast<double>(std::scalbn(aRoot, aVariableExponent));
   }
+  // Polishing moves each root alone, so order of roots can change.
+  for (size_t i = 1; i < aResult.NbRoots; ++i)
+  {
+    for (size_t j = i; j > 0 && aResult.Roots[j - 1] > aResult.Roots[j]; --j)
+    {
+      std::swap(aResult.Roots[j - 1], aResult.Roots[j]);
+      std::swap(aResult.Multiplicities[j - 1], aResult.Multiplicities[j]);
+    }
+  }
 
   for (size_t aRootIndex = 0; aRootIndex < aResult.NbRoots; ++aRootIndex)
   {
     const long double aScaledRoot =
       std::scalbn(static_cast<long double>(aResult.Roots[aRootIndex]), -aVariableExponent);
-    if (!Utils::HasRelativeResidual(aLongScaled, theDegree, aScaledRoot, 128.0L * theTolerance))
+    if (!Utils::HasRelativeResidual(aLongScaled,
+                                    aFullDegree,
+                                    aScaledRoot,
+                                    static_cast<long double>(Utils::THE_ROOT_VERIFICATION_FACTOR)
+                                      * theTolerance))
     {
       aResult.Status = MathUtils::Status::NumericalError;
       return aResult;
@@ -777,7 +782,10 @@ inline PolyResult Laguerre(const double* theCoefficients,
   {
     const std::complex<double> aScaledRoot =
       aResult.ComplexRoots[aRootIndex] * std::scalbn(1.0, -aVariableExponent);
-    if (!Utils::HasSmallResidual(anOriginal.data(), theDegree, aScaledRoot, 128.0 * theTolerance))
+    if (!Utils::HasSmallResidual(anOriginal,
+                                 aFullDegree,
+                                 aScaledRoot,
+                                 Utils::THE_ROOT_VERIFICATION_FACTOR * theTolerance))
     {
       aResult.Status = MathUtils::Status::NumericalError;
       return aResult;
@@ -788,20 +796,7 @@ inline PolyResult Laguerre(const double* theCoefficients,
   return aResult;
 }
 
-inline GeneralPolyResult LaguerreN(const double* theCoefficients,
-                                   size_t        theSize,
-                                   double        theTolerance     = 1.0e-12,
-                                   uint32_t      theMaxIterations = 100)
-{
-  if (theSize < 2 || theSize > static_cast<size_t>(THE_MAX_POLY_DEGREE + 1))
-  {
-    PolyResult aResult;
-    aResult.Status = MathUtils::Status::InvalidInput;
-    return aResult;
-  }
-  return Laguerre(theCoefficients, static_cast<int>(theSize - 1), theTolerance, theMaxIterations);
-}
-
+//! Real and complex roots of a*x^5 + b*x^4 + c*x^3 + d*x^2 + e*x + f; only real ones if a = 0.
 inline GeneralPolyResult Quintic(double theA,
                                  double theB,
                                  double theC,
@@ -814,9 +809,10 @@ inline GeneralPolyResult Quintic(double theA,
   {
     return Quartic(theB, theC, theD, theE, theF);
   }
-  return Laguerre(aCoefficients, 5);
+  return Laguerre(NCollection_Array1<double>(aCoefficients[0], 0, 5));
 }
 
+//! Real and complex roots of a*x^6 + b*x^5 + ... + f*x + g; see Quintic() if a = 0.
 inline GeneralPolyResult Sextic(double theA,
                                 double theB,
                                 double theC,
@@ -830,12 +826,7 @@ inline GeneralPolyResult Sextic(double theA,
   {
     return Quintic(theB, theC, theD, theE, theF, theG);
   }
-  return Laguerre(aCoefficients, 6);
-}
-
-inline GeneralPolyResult Octic(const double theCoefficients[9])
-{
-  return Laguerre(theCoefficients, 8);
+  return Laguerre(NCollection_Array1<double>(aCoefficients[0], 0, 6));
 }
 
 } // namespace MathPoly

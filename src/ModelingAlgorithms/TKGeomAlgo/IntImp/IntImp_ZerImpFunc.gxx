@@ -12,6 +12,7 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <MathUtils_Matrix.hxx>
 #include <Standard_Real.hxx>
 
 #define Tolpetit 1.e-16
@@ -71,42 +72,42 @@ int IntImp_ZerImpFunc::NbEquations() const
   return 1;
 }
 
-bool IntImp_ZerImpFunc::Value(const math_Vector& X, math_Vector& F)
+bool IntImp_ZerImpFunc::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
-  u        = X(1);
-  v        = X(2);
-  pntsol   = SURF.EvalD0(u, v);
-  valf     = TheISurfaceTool::ValueOnSurface(ISurface(), SURF, u, v, pntsol);
-  F(1)     = valf;
-  computed = false;
-  derived  = false;
+  u             = X.At(0);
+  v             = X.At(1);
+  pntsol        = SURF.EvalD0(u, v);
+  valf          = TheISurfaceTool::ValueOnSurface(ISurface(), SURF, u, v, pntsol);
+  F.ChangeAt(0) = valf;
+  computed      = false;
+  derived       = false;
   return true;
 }
 
-bool IntImp_ZerImpFunc::Derivatives(const math_Vector& X, math_Matrix& D)
+bool IntImp_ZerImpFunc::Derivatives(const MathUtils_Vector& X, MathUtils_Matrix& D)
 {
-  u = X(1);
-  v = X(2);
+  u = X.At(0);
+  v = X.At(1);
   SURF.D1(u, v, pntsol, d1u, d1v);
   TheISurfaceTool::Gradient(ISurface(), pntsol.X(), pntsol.Y(), pntsol.Z(), gradient);
-  D(1, 1)  = d1u.Dot(gradient);
-  D(1, 2)  = d1v.Dot(gradient);
-  computed = false;
-  derived  = true;
+  D.ChangeAt(0, 0) = d1u.Dot(gradient);
+  D.ChangeAt(0, 1) = d1v.Dot(gradient);
+  computed         = false;
+  derived          = true;
   return true;
 }
 
-bool IntImp_ZerImpFunc::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool IntImp_ZerImpFunc::Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D)
 {
-  u = X(1);
-  v = X(2);
+  u = X.At(0);
+  v = X.At(1);
   SURF.D1(u, v, pntsol, d1u, d1v);
-  valf     = TheISurfaceTool::ValueOnSurface(ISurface(), SURF, u, v, pntsol, &gradient);
-  F(1)     = valf;
-  D(1, 1)  = d1u.Dot(gradient);
-  D(1, 2)  = d1v.Dot(gradient);
-  computed = false;
-  derived  = true;
+  valf             = TheISurfaceTool::ValueOnSurface(ISurface(), SURF, u, v, pntsol, &gradient);
+  F.ChangeAt(0)    = valf;
+  D.ChangeAt(0, 0) = d1u.Dot(gradient);
+  D.ChangeAt(0, 1) = d1v.Dot(gradient);
+  computed         = false;
+  derived          = true;
   return true;
 }
 

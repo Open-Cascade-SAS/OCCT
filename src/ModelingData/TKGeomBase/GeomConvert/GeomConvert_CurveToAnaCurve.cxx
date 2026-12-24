@@ -35,9 +35,9 @@
 #include <NCollection_HArray1.hxx>
 #include <NCollection_Array2.hxx>
 #include <GeomAbs_CurveType.hxx>
-#include <math_Vector.hxx>
-#include <math_Matrix.hxx>
-#include <math_Gauss.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathLin_Gauss.hxx>
 
 #include <array>
 
@@ -617,8 +617,8 @@ occ::handle<Geom_Curve> GeomConvert_CurveToAnaCurve::ComputeEllipse(
   Tr.SetTransformation(AX);
   gp_Trsf Tr2 = Tr.Inverted();
 
-  math_Matrix Dt(1, 5, 1, 5);
-  math_Vector F(1, 5), Sl(1, 5);
+  MathUtils_Matrix Dt(1, 5, 1, 5);
+  MathUtils_Vector F(1, 5), Sl(1, 5);
 
   double XN, YN, ZN = 0.;
   gp_Pnt PT, PP;
@@ -634,13 +634,14 @@ occ::handle<Geom_Curve> GeomConvert_CurveToAnaCurve::ComputeEllipse(
     F(i)     = -1.;
   }
 
-  math_Gauss aSolver(Dt);
-  if (!aSolver.IsDone())
+  const MathLin::LUResult aLU = MathLin::LU(Dt, MathLin::PivotCriterion::Absolute);
+  if (!aLU.IsDone())
   {
     return res;
   }
 
-  aSolver.Solve(F, Sl);
+  Sl = F;
+  MathLin::SolveInPlace(aLU, Sl);
 
   AF = Sl(1);
   BF = Sl(2);
@@ -724,15 +725,6 @@ occ::handle<Geom_Curve> GeomConvert_CurveToAnaCurve::ComputeEllipse(
       res = gell;
     }
   }
-  /*
-  if (Q2 < 0 && Q1 != 0) {
-    // hyberbola
-  }
-
-  if (Q2 == 0 && Q1 != 0) {
-    // parabola
-  }
-  */
   return res;
 }
 

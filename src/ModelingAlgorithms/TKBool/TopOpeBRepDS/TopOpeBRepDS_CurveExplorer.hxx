@@ -48,8 +48,6 @@ public:
 
   Standard_EXPORT const TopOpeBRepDS_Curve& Curve(const int I) const;
 
-  Standard_EXPORT int NbCurve();
-
   Standard_EXPORT int Index() const;
 
 private:

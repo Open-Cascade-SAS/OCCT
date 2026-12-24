@@ -459,25 +459,6 @@ void Bisector_BisecPC::Values(const double U,
 //=================================================================================================
 
 // Unused :
-#ifdef OCCT_DEBUG_CUR
-static double Curvature(const occ::handle<Geom2d_Curve>& C, double U, double Tol)
-{
-  double   K1;
-  gp_Vec2d D1, D2;
-  gp_Pnt2d P;
-  C->D2(U, P, D1, D2);
-  double Norm2 = D1.SquareMagnitude();
-  if (Norm2 < Tol)
-  {
-    K1 = 0.0;
-  }
-  else
-  {
-    K1 = (D1 ^ D2) / (Norm2 * sqrt(Norm2));
-  }
-  return K1;
-}
-#endif
 
 //=============================================================================
 // function : Distance
@@ -529,22 +510,6 @@ double Bisector_BisecPC::Distance(const double U) const
   {
     double A    = 0.5 * SquareMagPPC / Prosca;
     double Dist = A * A * NorNor;
-#ifdef OCCT_DEBUG_CUR
-    //----------------------------------------
-    // Test Curvature if the curve is concave.
-    //----------------------------------------
-    if (!isConvex)
-    {
-      double K = Curvature(curve, UOnCurve, Precision::Confusion());
-      if (K != 0.)
-      {
-        if (Dist > 1 / (K * K))
-        {
-          Dist = Precision::Infinite();
-        }
-      }
-    }
-#endif
     return Dist;
   }
 }
@@ -651,13 +616,6 @@ double Bisector_BisecPC::SearchBound(const double U1, const double U2) const
     }
   }
   return UMid;
-}
-
-//=================================================================================================
-
-void Bisector_BisecPC::CuspFilter()
-{
-  throw Standard_NotImplemented();
 }
 
 //=================================================================================================

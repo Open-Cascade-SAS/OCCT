@@ -21,7 +21,6 @@
 #include <gp_Pnt.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
-#include <math_Vector.hxx>
 
 //! @brief Point-BSplineCurve extrema computation using numerical root isolation.
 //!
@@ -106,12 +105,7 @@ public:
   const occ::handle<Geom_BSplineCurve>& Curve() const { return myCurve; }
 
 private:
-  //! Build knot-aware parameter array for grid sampling.
-  //! Places samples at knots and (degree + 1) intermediate points per span.
-  //! @return array of parameter values for grid sampling
-  math_Vector buildKnotAwareParams() const;
-
-  //! Build parameter partition for the curve.
+  //! Samples each knot span and stores parameters in evaluator.
   void buildParams();
 
   //! Performs through the exact 2D representation when the current curve is planar.

@@ -19,6 +19,9 @@
 #include <GeomAdaptor_Curve.hxx>
 #include <ProjLib_ProjectOnPlane.hxx>
 #include <Geom_BezierCurve.hxx>
+#include <Geom_BezierSurface.hxx>
+#include <Geom_Line.hxx>
+#include <NCollection_Array2.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom_OffsetCurve.hxx>
@@ -487,4 +490,71 @@ TEST(ProjLib_ProjectOnPlaneTest, FailedFitReportsOtherCurveWithoutResult)
   aProjection.Load(new GeomAdaptor_Curve(anOffset, .5, .5), 1.e-7);
   EXPECT_EQ(aProjection.GetType(), GeomAbs_OtherCurve);
   EXPECT_TRUE(aProjection.GetResult().IsNull());
+}
+
+//==================================================================================================
+
+// Projected ends of this circle have parameters which differ only by rounding.
+TEST(ProjLib_ProjectOnPlaneTest, ClosedCircle_EndsRoundToOneParameter_KeepsFullTurn)
+{
+  const gp_Ax2 aFrame(gp_Pnt(1.7847008902533767, -0.41515968519516644, -2.1324866924671033),
+                      gp_Dir(-0.22094046977774071, 0.96976059092107747, 0.10368078467485611),
+                      gp_Dir(0.97501531431282829, 0.22213765294397228, -3.469446951953615e-18));
+  const occ::handle<Geom_TrimmedCurve> aCircle =
+    new Geom_TrimmedCurve(new Geom_Circle(aFrame, 0.97975239799568481), 0.0, 2.0 * M_PI);
+  const occ::handle<Geom_Plane> aPlane = new Geom_Plane(
+    gp_Ax3(gp_Pnt(2.1062989713043381, -2.7977418155404039, 0.03254529564353037),
+           gp_Dir(-0.84773804221459981, -0.32926939254436788, 0.41583876552772281),
+           gp_Dir(-0.44039705687771136, -1.3877787807814457e-17, -0.89780311443737482)));
+  const gp_Dir aDirection(-0.84773804781714424, -0.32926942073743498, 0.41583873178241987);
+
+  const occ::handle<Geom_Curve> aResult =
+    GeomProjLib::ProjectOnPlane(aCircle, aPlane, aDirection, false);
+
+  ASSERT_FALSE(aResult.IsNull());
+  EXPECT_NEAR(aResult->LastParameter() - aResult->FirstParameter(), 2.0 * M_PI, 1.0e-9);
+}
+
+//==================================================================================================
+
+TEST(GeomProjLibTest, Project_NoPerpendicularFoot_ReturnsNullCurve)
+{
+  // Line lies beside patch, so that no point of it has a perpendicular foot.
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  for (size_t i = 0; i < 2; ++i)
+  {
+    for (size_t j = 0; j < 2; ++j)
+    {
+      aPoles.ChangeAt(i, j) = gp_Pnt(static_cast<double>(i), static_cast<double>(j), 0.0);
+    }
+  }
+  const occ::handle<Geom_BezierSurface> aSurface = new Geom_BezierSurface(aPoles);
+  const occ::handle<Geom_TrimmedCurve>  aCurve =
+    new Geom_TrimmedCurve(new Geom_Line(gp_Pnt(2.0, 0.0, 1.0), gp_Dir(0.0, 1.0, 0.0)), 0.0, 1.0);
+
+  occ::handle<Geom_Curve> aProjection;
+  ASSERT_NO_THROW(aProjection = GeomProjLib::Project(aCurve, aSurface));
+  EXPECT_TRUE(aProjection.IsNull());
+}
+
+//==================================================================================================
+
+TEST(GeomProjLibTest, Project_SeveralParts_ReturnsLongestPart)
+{
+  // Nearest wall changes at X = 1.528, so projection has two parts.
+  const double               aHeights[] = {2.0, -3.0, 3.0, -1.0, 3.0};
+  NCollection_Array2<gp_Pnt> aPoles(1, 5, 1, 2);
+  for (size_t i = 0; i < 5; ++i)
+  {
+    aPoles.ChangeAt(i, 0) = gp_Pnt(static_cast<double>(i), aHeights[i], -1.0);
+    aPoles.ChangeAt(i, 1) = gp_Pnt(static_cast<double>(i), aHeights[i], 1.0);
+  }
+  const occ::handle<Geom_BezierSurface> aSurface = new Geom_BezierSurface(aPoles);
+  const occ::handle<Geom_TrimmedCurve>  aCurve =
+    new Geom_TrimmedCurve(new Geom_Line(gp_Pnt(0.0, 3.0, 0.0), gp_Dir(1.0, 0.0, 0.0)), 0.0, 4.0);
+
+  const occ::handle<Geom_Curve> aProjection = GeomProjLib::Project(aCurve, aSurface);
+  ASSERT_FALSE(aProjection.IsNull());
+  EXPECT_NEAR(aProjection->FirstParameter(), 1.528, 1.0e-3);
+  EXPECT_NEAR(aProjection->LastParameter(), 4.0, 1.0e-3);
 }

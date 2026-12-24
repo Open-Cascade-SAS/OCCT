@@ -30,6 +30,8 @@
 #include <IntAna2d_Conic.hxx>
 #include <IntAna2d_IntPoint.hxx>
 #include <IntAna2d_Outils.hxx>
+#include <MathPoly_General.hxx>
+#include <Standard_Real.hxx>
 #include <StdFail_NotDone.hxx>
 
 // -----------------------------------------------------------------
@@ -54,7 +56,6 @@ void IntAna2d_AnaIntersection::Perform(const gp_Hypr2d& H, const IntAna2d_Conic&
   double px0, px1, px2, px3, px4;
   double minor_radius = H.MinorRadius();
   double major_radius = H.MajorRadius();
-  int    i;
   double tx, ty, S;
 
   done = false;
@@ -81,52 +82,61 @@ void IntAna2d_AnaIntersection::Perform(const gp_Hypr2d& H, const IntAna2d_Conic&
   px3 = 4.0 * (D * major_radius + E * minor_radius);
   px4 = A_major_radiusP2 + C_2_major_minor_radius + B_minor_radiusP2;
 
-  MyDirectPolynomialRoots Sol(px4, px3, px2, px1, px0);
-
-  if (!Sol.IsDone())
+  // First or last coefficient is zero for parallel asymptotes. Remove its rounding error.
+  const double aResidue = 8.0 * RealEpsilon() * (std::abs(A) + 2.0 * std::abs(C) + std::abs(B))
+                          * (major_radius + minor_radius) * (major_radius + minor_radius);
+  if (std::abs(px4) <= aResidue)
   {
-    //-- std::cout<<" Done = False ds IntAna2d_AnaIntersection_8.cxx "<<std::endl;
-    done = false;
+    px4 = 0.0;
+  }
+  if (std::abs(px0) <= aResidue)
+  {
+    px0 = 0.0;
+  }
+
+  // A null polynomial: curve is a part of conic.
+  if (std::abs(px4) + std::abs(px3) + std::abs(px2) + std::abs(px1) + std::abs(px0)
+      < Epsilon(10000.0))
+  {
+    iden = true;
+    done = true;
     return;
   }
-  else
+
+  const MathPoly::PolyResult aRoots = MathPoly::General({px4, px3, px2, px1, px0});
+  if (!aRoots.IsSolved())
   {
-    if (Sol.InfiniteRoots())
-    {
-      iden = true;
-      done = true;
-      return;
-    }
-    // We have X=(CosH(t)*major_radius)/2, Y=(SinH(t)*minor_radius)/2
-    //         the resolution is in S=Exp(t)
-    nbp                = Sol.NbSolutions();
-    int nb_sol_valides = 0;
-    for (i = 1; i <= nbp; i++)
-    {
-      S = Sol.Value(i);
-      if (S > RealEpsilon())
-      {
-        tx = 0.5 * major_radius * (S + 1 / S);
-        ty = 0.5 * minor_radius * (S - 1 / S);
-
-        //--- Are we on the correct branch of the Hyperbola?
-        //--------------- VERIF-VALIDITY-INTERSECTION ----------
-        //--- We assume that the deviation on curve1 is zero
-        //--- (the point was obtained by parameterization)
-        //--- ??? the tolerance was set to 1e-10 ?????????????
-
-        nb_sol_valides++;
-        Coord_Ancien_Repere(tx, ty, Axe_rep);
-        S = std::log(S);
-        if (!HIsDirect)
-        {
-          S = -S;
-        }
-        lpnt[nb_sol_valides - 1].SetValue(tx, ty, S);
-      }
-    }
-    nbp = nb_sol_valides;
-    Traitement_Points_Confondus(nbp, lpnt);
+    return;
   }
+
+  // We have X=(CosH(t)*major_radius)/2, Y=(SinH(t)*minor_radius)/2
+  //         the resolution is in S=Exp(t)
+  int nb_sol_valides = 0;
+  for (size_t aRoot = 0; aRoot < aRoots.NbRoots; aRoot++)
+  {
+    S = aRoots.Roots[aRoot];
+    if (S > RealEpsilon())
+    {
+      tx = 0.5 * major_radius * (S + 1 / S);
+      ty = 0.5 * minor_radius * (S - 1 / S);
+
+      //--- Are we on the correct branch of the Hyperbola?
+      //--------------- VERIF-VALIDITY-INTERSECTION ----------
+      //--- We assume that the deviation on curve1 is zero
+      //--- (the point was obtained by parameterization)
+      //--- ??? the tolerance was set to 1e-10 ?????????????
+
+      nb_sol_valides++;
+      Coord_Ancien_Repere(tx, ty, Axe_rep);
+      S = std::log(S);
+      if (!HIsDirect)
+      {
+        S = -S;
+      }
+      lpnt[nb_sol_valides - 1].SetValue(tx, ty, S);
+    }
+  }
+  nbp = nb_sol_valides;
+  Traitement_Points_Confondus(nbp, lpnt);
   done = true;
 }

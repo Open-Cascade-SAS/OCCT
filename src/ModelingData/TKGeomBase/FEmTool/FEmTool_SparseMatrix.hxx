@@ -22,7 +22,7 @@
 #include <Standard_Transient.hxx>
 #include <Standard_Real.hxx>
 #include <Standard_Integer.hxx>
-#include <math_Vector.hxx>
+#include <NCollection_Array1.hxx>
 
 //! Sparse Matrix definition
 class FEmTool_SparseMatrix : public Standard_Transient
@@ -37,22 +37,27 @@ public:
   Standard_EXPORT virtual bool Decompose() = 0;
 
   //! Direct Solve of AX = B
-  Standard_EXPORT virtual void Solve(const math_Vector& B, math_Vector& X) const = 0;
+  //! @param[in] B right part: RowNumber() elements with any bounds
+  //! @param[out] X solution: ColNumber() elements with any bounds
+  Standard_EXPORT virtual void Solve(const NCollection_Array1<double>& B,
+                                     NCollection_Array1<double>&       X) const = 0;
 
   //! Make Preparation to iterative solve
   Standard_EXPORT virtual bool Prepare() = 0;
 
   //! Iterative solve of AX = B
-  Standard_EXPORT virtual void Solve(const math_Vector& B,
-                                     const math_Vector& Init,
-                                     math_Vector&       X,
-                                     math_Vector&       Residual,
-                                     const double       Tolerance    = 1.0e-8,
-                                     const int          NbIterations = 50) const = 0;
+  Standard_EXPORT virtual void Solve(const NCollection_Array1<double>& B,
+                                     const NCollection_Array1<double>& Init,
+                                     NCollection_Array1<double>&       X,
+                                     NCollection_Array1<double>&       Residual,
+                                     const double                      Tolerance    = 1.0e-8,
+                                     const int                         NbIterations = 50) const = 0;
 
   //! returns the product of a SparseMatrix by a vector.
-  //! An exception is raised if the dimensions are different
-  Standard_EXPORT virtual void Multiplied(const math_Vector& X, math_Vector& MX) const = 0;
+  //! @param[in] X vector: ColNumber() elements with any bounds
+  //! @param[out] MX product: RowNumber() elements with any bounds. It must not be array X.
+  Standard_EXPORT virtual void Multiplied(const NCollection_Array1<double>& X,
+                                          NCollection_Array1<double>&       MX) const = 0;
 
   //! returns the row range of a matrix.
   Standard_EXPORT virtual int RowNumber() const = 0;

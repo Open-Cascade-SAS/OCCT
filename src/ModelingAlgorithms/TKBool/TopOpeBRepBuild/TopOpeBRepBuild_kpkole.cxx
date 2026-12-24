@@ -29,7 +29,6 @@
 #include <TopOpeBRepBuild_define.hxx>
 #include <TopOpeBRepBuild_HBuilder.hxx>
 #include <TopOpeBRepBuild_kpresu.hxx>
-#include <TopOpeBRepBuild_WireToFace.hxx>
 #include <TopOpeBRepDS_BuildTool.hxx>
 #include <TopOpeBRepDS_connex.hxx>
 #include <TopOpeBRepDS_CurveIterator.hxx>
@@ -40,24 +39,11 @@
 #include <TopOpeBRepTool_TOPOLOGY.hxx>
 #include <TopOpeBRepTool_ShapeExplorer.hxx>
 
-#ifdef OCCT_DEBUG
-
-void debiskole() {}
-#endif
-
 Standard_EXPORT bool FUNKP_KPiskolesh(const TopOpeBRepBuild_Builder&    BU,
                                       const TopOpeBRepDS_DataStructure& BDS,
                                       const TopoDS_Shape&               Sarg,
                                       NCollection_List<TopoDS_Shape>&   lShsd,
                                       NCollection_List<TopoDS_Shape>&   lfhsd);
-Standard_EXPORT void FUNKP_KPmakefaces(const TopOpeBRepBuild_Builder&        BU,
-                                       const TopoDS_Shape&                   Fac1,
-                                       const NCollection_List<TopoDS_Shape>& LF2,
-                                       const TopAbs_State                    Stfac1,
-                                       const TopAbs_State                    Stfac2,
-                                       const bool                            R1,
-                                       const bool                            R2,
-                                       NCollection_List<TopoDS_Shape>&       Lres);
 
 //=================================================================================================
 
@@ -784,105 +770,6 @@ void TopOpeBRepBuild_Builder::KPiskoleanalyse(const TopAbs_State Stfac1,
   }
 
 } // TopOpeBRepBuild_Builder::KPiskoleanalyse
-
-Standard_EXPORT void FUNKP_KPmakefaces(const TopOpeBRepBuild_Builder&        BU,
-                                       const TopoDS_Shape&                   Fac1,
-                                       const NCollection_List<TopoDS_Shape>& LF2,
-                                       const TopAbs_State                    Stfac1,
-                                       const TopAbs_State /*Stfac2*/,
-                                       const bool                      R1,
-                                       const bool                      R2,
-                                       NCollection_List<TopoDS_Shape>& Lres)
-{
-  // reconstruisons la face qui contient les autres
-  BRep_Builder BB;
-  TopoDS_Face  fac;
-  BB.MakeFace(fac);
-
-  int                            rankIN = 0;
-  NCollection_List<TopoDS_Shape> LFSO, LFDO;
-
-#ifdef OCCT_DEBUG
-  int  iF1;
-  bool tSPS = BU.GtraceSPS(Fac1, iF1);
-  if (tSPS)
-  {
-    BU.GdumpSHA(Fac1, (char*)"KPmakeFace ");
-    std::cout << std::endl;
-  }
-#endif
-
-  if (Stfac1 == TopAbs_OUT)
-  {
-    TopoDS_Shape aLocalShape = Fac1.EmptyCopied();
-    fac                      = TopoDS::Face(aLocalShape);
-    //    fac = TopoDS::Face(Fac1.EmptyCopied());
-    int rankF = BU.GShapeRank(Fac1);
-    rankIN    = (rankF) ? ((rankF == 1) ? 2 : 1) : 0;
-    BU.GFindSamDomSODO(Fac1, LFSO, LFDO);
-  }
-  else
-  {
-    throw Standard_ProgramError("KPmakeface Stfac1 != OUT");
-  }
-
-  if (rankIN == 0)
-  {
-    throw Standard_ProgramError("KPmakeface rankIN = 0");
-  }
-
-  NCollection_List<TopoDS_Shape> LFIN;
-  BU.GFindSameRank(LFSO, rankIN, LFIN);
-  BU.GFindSameRank(LFDO, rankIN, LFIN);
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    BU.GdumpSAMDOM(LFSO, (char*)"LESO : ");
-    BU.GdumpSAMDOM(LFDO, (char*)"LEDO : ");
-    BU.GdumpSAMDOM(LFIN, (char*)"LFIN : ");
-  }
-#endif
-
-  TopOpeBRepBuild_WireToFace wtof;
-
-  TopOpeBRepTool_ShapeExplorer wex1;
-  for (wex1.Init(Fac1, TopAbs_WIRE); wex1.More(); wex1.Next())
-  {
-    const TopoDS_Shape& wicur = wex1.Current();
-    TopoDS_Wire         wori  = TopoDS::Wire(wicur);
-    if (R1)
-    {
-      wori.Complement();
-    }
-    wtof.AddWire(wori);
-    // myBuildTool.AddFaceWire(fac,wori);
-  }
-
-  TopOpeBRepTool_ShapeExplorer wex2;
-  for (NCollection_List<TopoDS_Shape>::Iterator it2(LF2); it2.More(); it2.Next())
-  {
-    const TopoDS_Shape& Fac2 = it2.Value();
-    for (wex2.Init(Fac2, TopAbs_WIRE); wex2.More(); wex2.Next())
-    {
-      const TopoDS_Shape& wicur = wex2.Current();
-      TopoDS_Wire         wori  = TopoDS::Wire(wicur);
-      if (R2)
-      {
-        wori.Complement();
-      }
-      wtof.AddWire(wori);
-      // myBuildTool.AddFaceWire(fac,wori);
-    }
-  }
-
-  const TopoDS_Face& F1 = TopoDS::Face(Fac1);
-  wtof.MakeFaces(F1, Lres);
-#ifdef OCCT_DEBUG
-//  int nlres = Lres.Extent(); // DEB
-#endif
-
-} // FUNKP_KPmakefaces
 
 //=================================================================================================
 

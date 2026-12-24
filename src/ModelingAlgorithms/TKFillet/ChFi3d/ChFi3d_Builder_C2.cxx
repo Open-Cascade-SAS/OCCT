@@ -38,15 +38,12 @@
 #include <ChFiDS_Stripe.hxx>
 #include <NCollection_List.hxx>
 #include <ChFiDS_Spine.hxx>
-#include <Extrema_ExtPC.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
-#include <Geom_BoundedCurve.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_Surface.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomAdaptor_Surface.hxx>
-#include <GeomLib.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <Standard_NotImplemented.hxx>
@@ -256,28 +253,13 @@ bool ChFi3d_Builder::PerformTwoCornerbyInter(const int Index)
   }
 
   TopoDS_Edge pivot;
-  pivot                                 = CP1.Arc();
-  double                         parCP1 = CP1.ParameterOnArc();
-  double                         parCP2 = CP2.ParameterOnArc();
-  occ::handle<BRepAdaptor_Curve> Hpivot = new BRepAdaptor_Curve(pivot);
-  if (!pivot.IsSame(CP2.Arc()))
-  {
-    occ::handle<Geom_Curve> csau;
-    double                  ubid, vbid;
-    csau                              = BRep_Tool::Curve(pivot, ubid, vbid);
-    occ::handle<Geom_BoundedCurve> C1 = occ::down_cast<Geom_BoundedCurve>(csau);
-    if (!C1.IsNull())
-    {
-      GeomLib::ExtendCurveToPoint(C1, CP2.Point(), 1, false);
-      GeomAdaptor_Curve cad;
-      cad.Load(C1);
-      Extrema_ExtPC ext(CP2.Point(), cad, 1.e-4);
-      parCP2 = ext.Point(1).Parameter();
-    }
-  }
-  gp_Pnt psp1      = Hpivot->Value(parCP1);
-  gp_Pnt psp2      = Hpivot->Value(parCP2);
-  double sameparam = (psp1.Distance(psp2) < 10.0 * tolapp3d);
+  pivot                                    = CP1.Arc();
+  double                         parCP1    = CP1.ParameterOnArc();
+  double                         parCP2    = CP2.ParameterOnArc();
+  occ::handle<BRepAdaptor_Curve> Hpivot    = new BRepAdaptor_Curve(pivot);
+  gp_Pnt                         psp1      = Hpivot->Value(parCP1);
+  gp_Pnt                         psp2      = Hpivot->Value(parCP2);
+  double                         sameparam = (psp1.Distance(psp2) < 10.0 * tolapp3d);
 
   TopoDS_Face                              FF1 = TopoDS::Face(DStr.Shape(Fd1->Index(IFaArc1)));
   TopoDS_Face                              FF2 = TopoDS::Face(DStr.Shape(Fd2->Index(IFaArc2)));

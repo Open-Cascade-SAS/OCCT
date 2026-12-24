@@ -37,7 +37,6 @@
 #include <BRepBlend_AppFunc.hxx>
 #include <BRepBlend_AppFuncRst.hxx>
 #include <BRepBlend_AppFuncRstRst.hxx>
-#include <BRepBlend_AppSurf.hxx>
 #include <BRepBlend_AppSurface.hxx>
 #include <BRepBlend_ConstRad.hxx>
 #include <BRepBlend_ConstRadInv.hxx>
@@ -72,7 +71,7 @@
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 #include <IntRes2d_IntersectionPoint.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Precision.hxx>
 #include <TopExp.hxx>
 #include <TopoDS_Edge.hxx>
@@ -898,16 +897,6 @@ bool ChFi3d_Builder::StoreData(occ::handle<ChFiDS_SurfData>&         Data,
   }
 
   //  Modified by skv - Wed Jun  9 17:16:26 2004 OCC5898 Begin
-  //   gp_Pnt2d PUV = PCurveOnFace->Value((VFirst+VLast)/2.);
-  //   gp_Pnt P;
-  //   gp_Vec Du1,Du2,Dv1,Dv2;
-  //   Sref->D1(PUV.X(),PUV.Y(),P,Du1,Dv1);
-  //   Du1.Cross(Dv1);
-  //   if (Or1 == TopAbs_REVERSED) Du1.Reverse();
-  //   Surf->D1(UFirst,(VFirst+VLast)/2.,P,Du2,Dv2);
-  //   Du2.Cross(Dv2);
-  //   if (Du1.Dot(Du2)>0) Data->ChangeOrientation() = TopAbs_FORWARD;
-  //   else Data->ChangeOrientation() = TopAbs_REVERSED;
 
   double aDeltav = (VLast - VFirst) / 2.0;
 
@@ -1014,7 +1003,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                  const double                            TolGuide,
                                  double&                                 First,
                                  double&                                 Last,
-                                 const math_Vector&                      Soldep,
+                                 const NCollection_Array1<double>&       Soldep,
                                  const bool                              Inside,
                                  const bool                              Appro,
                                  const bool                              Forward,
@@ -1042,8 +1031,8 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   int    nbptmin = 3; // jlr
   int    Nbpnt   = 1;
   // the initial solution is reframed if necessary.
-  math_Vector ParSol(1, 3);
-  double      NewFirst = PFirst;
+  MathUtils_Vector ParSol(1, 3);
+  double           NewFirst = PFirst;
   if (RecP || RecS || RecRst)
   {
     if (!TheWalk.PerformFirstSection(Func,
@@ -1060,7 +1049,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                      RecP,
                                      RecS,
                                      NewFirst,
-                                     ParSol))
+                                     ParSol.ChangeArray1()))
     {
 #ifdef OCCT_DEBUG
       std::cout << "ChFi3d_Builder::ComputeData : calculation fail first section" << std::endl;
@@ -1070,7 +1059,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   }
   else
   {
-    ParSol = Soldep;
+    ParSol.ChangeArray1().Assign(Soldep);
   }
 
   while (again < 2)
@@ -1085,7 +1074,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                     tolapp3d,
                     tolapp2d,
                     TolGuide,
-                    ParSol,
+                    ParSol.Array1(),
                     Fleche,
                     Appro);
 
@@ -1183,7 +1172,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                  const double                            TolGuide,
                                  double&                                 First,
                                  double&                                 Last,
-                                 const math_Vector&                      Soldep,
+                                 const NCollection_Array1<double>&       Soldep,
                                  const bool                              Inside,
                                  const bool                              Appro,
                                  const bool                              Forward,
@@ -1212,8 +1201,8 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   int    nbptmin = 3; // jlr
   int    Nbpnt   = 0;
   // the initial solution is reframed if necessary.
-  math_Vector ParSol(1, 2);
-  double      NewFirst = PFirst;
+  MathUtils_Vector ParSol(1, 2);
+  double           NewFirst = PFirst;
   if (RecP1 || RecRst1 || RecP2 || RecRst2)
   {
     if (!TheWalk.PerformFirstSection(Func,
@@ -1231,7 +1220,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                      RecRst2,
                                      RecP2,
                                      NewFirst,
-                                     ParSol))
+                                     ParSol.ChangeArray1()))
     {
 #ifdef OCCT_DEBUG
       std::cout << "ChFi3d_Builder::ComputeData : fail calculation first section" << std::endl;
@@ -1241,7 +1230,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   }
   else
   {
-    ParSol = Soldep;
+    ParSol.ChangeArray1().Assign(Soldep);
   }
 
   while (again < 2)
@@ -1256,7 +1245,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                     MS,
                     tolapp3d,
                     TolGuide,
-                    ParSol,
+                    ParSol.Array1(),
                     Fleche,
                     Appro);
 
@@ -1351,7 +1340,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
                                const double                            TolGuide,
                                double&                                 First,
                                double&                                 Last,
-                               const math_Vector&                      Soldep,
+                               const NCollection_Array1<double>&       Soldep,
                                const int                               NbSecMin,
                                const bool                              Inside,
                                const bool                              Appro,
@@ -1376,8 +1365,8 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
   int    again = 0;
   int    Nbpnt = 0;
   // the starting solution is reframed if needed.
-  math_Vector ParSol(1, 3);
-  double      NewFirst = PFirst;
+  MathUtils_Vector ParSol(1, 3);
+  double           NewFirst = PFirst;
   if (RecP || RecS || RecRst)
   {
     if (!TheWalk.PerformFirstSection(Func,
@@ -1394,7 +1383,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
                                      RecP,
                                      RecS,
                                      NewFirst,
-                                     ParSol))
+                                     ParSol.ChangeArray1()))
     {
 #ifdef OCCT_DEBUG
 
@@ -1405,7 +1394,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
   }
   else
   {
-    ParSol = Soldep;
+    ParSol.ChangeArray1().Assign(Soldep);
   }
 
   while (again < 2)
@@ -1420,7 +1409,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
                     tolapp3d,
                     tolapp2d,
                     TolGuide,
-                    ParSol,
+                    ParSol.Array1(),
                     Fleche,
                     Appro);
     if (!TheWalk.IsDone())
@@ -1514,7 +1503,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
                                const double                            TolGuide,
                                double&                                 First,
                                double&                                 Last,
-                               const math_Vector&                      Soldep,
+                               const NCollection_Array1<double>&       Soldep,
                                const int                               NbSecMin,
                                const bool                              Inside,
                                const bool                              Appro,
@@ -1540,8 +1529,8 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
   int    again = 0;
   int    Nbpnt = 0;
   // The initial solution is reframed if necessary.
-  math_Vector ParSol(1, 2);
-  double      NewFirst = PFirst;
+  MathUtils_Vector ParSol(1, 2);
+  double           NewFirst = PFirst;
   if (RecP1 || RecRst1 || RecP2 || RecRst2)
   {
     if (!TheWalk.PerformFirstSection(Func,
@@ -1559,7 +1548,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
                                      RecRst2,
                                      RecP2,
                                      NewFirst,
-                                     ParSol))
+                                     ParSol.ChangeArray1()))
     {
 #ifdef OCCT_DEBUG
 
@@ -1570,7 +1559,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
   }
   else
   {
-    ParSol = Soldep;
+    ParSol.ChangeArray1().Assign(Soldep);
   }
 
   while (again < 2)
@@ -1585,7 +1574,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
                     MS,
                     tolapp3d,
                     TolGuide,
-                    ParSol,
+                    ParSol.Array1(),
                     Fleche,
                     Appro);
     if (!TheWalk.IsDone())
@@ -1679,7 +1668,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                  const bool                              Inside,
                                  const bool                              Appro,
                                  const bool                              Forward,
-                                 const math_Vector&                      Soldep,
+                                 const NCollection_Array1<double>&       Soldep,
                                  int&                                    intf,
                                  int&                                    intl,
                                  bool&                                   Gd1,
@@ -1773,7 +1762,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
       Blend_Point   BP;
       if (CompBlendPoint(V, E, param, F1, F2, BP))
       {
-        math_Vector vec(1, 4);
+        MathUtils_Vector vec(1, 4);
         BP.ParametersOnS1(vec(1), vec(2));
         BP.ParametersOnS2(vec(3), vec(4));
         Func.Set(param);
@@ -1791,7 +1780,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
       Blend_Point   BP;
       if (CompBlendPoint(V, E, param, F1, F2, BP))
       {
-        math_Vector vec(1, 4);
+        MathUtils_Vector vec(1, 4);
         BP.ParametersOnS1(vec(1), vec(2));
         BP.ParametersOnS2(vec(3), vec(4));
         Func.Set(param);
@@ -1805,8 +1794,8 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
 
   // The starting solution is reframed if necessary.
   //**********************************************//
-  math_Vector ParSol(1, 4);
-  double      NewFirst = PFirst;
+  MathUtils_Vector ParSol(1, 4);
+  double           NewFirst = PFirst;
   if (RecOnS1 || RecOnS2)
   {
     if (!TheWalk.PerformFirstSection(Func,
@@ -1819,7 +1808,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
                                      RecOnS1,
                                      RecOnS2,
                                      NewFirst,
-                                     ParSol))
+                                     ParSol.ChangeArray1()))
     {
 #ifdef OCCT_DEBUG
       std::cout << "ChFi3d_Builder::ComputeData : calculation fail first section" << std::endl;
@@ -1829,7 +1818,7 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
   }
   else
   {
-    ParSol = Soldep;
+    ParSol.ChangeArray1().Assign(Soldep);
   }
 
   // First the valid part is calculate, without caring for the extensions.
@@ -1860,7 +1849,16 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
         TolGuide = MS / 5;
       }
     }
-    TheWalk.Perform(Func, FInv, NewFirst, Target, MS, tolapp3d, TolGuide, ParSol, Fleche, Appro);
+    TheWalk.Perform(Func,
+                    FInv,
+                    NewFirst,
+                    Target,
+                    MS,
+                    tolapp3d,
+                    TolGuide,
+                    ParSol.Array1(),
+                    Fleche,
+                    Appro);
     if (!TheWalk.IsDone())
     {
 #ifdef OCCT_DEBUG
@@ -2128,15 +2126,6 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
           {
             // It is checked if it is not an obstacle.
             debcas1 = true;
-            // 	    if(!Spine.IsNull()) {
-            // 	      if(Spine->IsPeriodic()){
-            // 	        debobst1 = 1;
-            // 	      }
-            // 	      else{
-            // 		debobst1 = IsObst(Data->VertexFirstOnS1(),
-            // 				  Spine->FirstVertex(),myVEMap);
-            // 	      }
-            // 	    }
           }
         }
       }
@@ -2158,15 +2147,6 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
           {
             // It is checked if it is not an obstacle.
             debcas2 = true;
-            //             if(!Spine.IsNull()){
-            //               if(Spine->IsPeriodic()){
-            //                 debobst2 = 1;
-            //               }
-            //               else{
-            //                 debobst2 = IsObst(Data->VertexFirstOnS2(),
-            //                                   Spine->FirstVertex(),myVEMap);
-            //               }
-            //             }
           }
         }
       }
@@ -2270,10 +2250,6 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
           {
             // It is checked if it is not an obstacle.
             fincas1 = true;
-            // 	    if(!Spine.IsNull()){
-            // 	      finobst1 = IsObst(Data->VertexLastOnS1(),
-            // 				Spine->LastVertex(),myVEMap);
-            // 	    }
           }
         }
       }
@@ -2295,10 +2271,6 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
           {
             // On regarde si ce n'est pas un obstacle.
             fincas2 = true;
-            // 	    if(!Spine.IsNull()){
-            // 	      finobst2 = IsObst(Data->VertexLastOnS2(),
-            // 				Spine->LastVertex(),myVEMap);
-            // 	    }
           }
         }
       }
@@ -2514,7 +2486,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
                                const bool                              Inside,
                                const bool                              Appro,
                                const bool                              Forward,
-                               const math_Vector&                      Soldep,
+                               const NCollection_Array1<double>&       Soldep,
                                const int                               NbSecMin,
                                const bool                              RecOnS1,
                                const bool                              RecOnS2)
@@ -2541,8 +2513,8 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
   double Targetsov = Target;
   double u1sov = 0., u2sov = 0.;
   // on recadre la solution de depart a la demande.
-  math_Vector ParSol(1, 4);
-  double      NewFirst = PFirst;
+  MathUtils_Vector ParSol(1, 4);
+  double           NewFirst = PFirst;
   if (RecOnS1 || RecOnS2)
   {
     if (!TheWalk.PerformFirstSection(Func,
@@ -2555,7 +2527,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
                                      RecOnS1,
                                      RecOnS2,
                                      NewFirst,
-                                     ParSol))
+                                     ParSol.ChangeArray1()))
     {
 #ifdef OCCT_DEBUG
       std::cout << "ChFi3d_Builder::SimulData : calculation fail first section" << std::endl;
@@ -2565,7 +2537,7 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
   }
   else
   {
-    ParSol = Soldep;
+    ParSol.ChangeArray1().Assign(Soldep);
   }
   int again = 0;
   while (again < 3)
@@ -2584,7 +2556,16 @@ bool ChFi3d_Builder::SimulData(occ::handle<ChFiDS_SurfData>& /*Data*/,
       }
     }
 
-    TheWalk.Perform(Func, FInv, NewFirst, Target, MS, tolapp3d, TolGuide, ParSol, Fleche, Appro);
+    TheWalk.Perform(Func,
+                    FInv,
+                    NewFirst,
+                    Target,
+                    MS,
+                    tolapp3d,
+                    TolGuide,
+                    ParSol.Array1(),
+                    Fleche,
+                    Appro);
 
     if (!TheWalk.IsDone())
     {

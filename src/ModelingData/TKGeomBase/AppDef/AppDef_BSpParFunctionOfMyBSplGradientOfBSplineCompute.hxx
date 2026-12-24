@@ -24,21 +24,20 @@
 #include <AppDef_MultiLine.hxx>
 #include <Standard_Integer.hxx>
 #include <Standard_Real.hxx>
-#include <AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute.hxx>
+#include <AppDef_ParLeastSquareOfMyGradientOfCompute.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
-#include <math_MultipleVarFunctionWithGradient.hxx>
-#include <math_IntegerVector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_IntegerVector.hxx>
 #include <AppParCurves_Constraint.hxx>
 class AppDef_MultiLine;
 class AppDef_MyLineTool;
-class AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute;
+class AppDef_ParLeastSquareOfMyGradientOfCompute;
 class AppParCurves_MultiBSpCurve;
-class math_Matrix;
 
 class AppDef_BSpParFunctionOfMyBSplGradientOfBSplineCompute
-    : public math_MultipleVarFunctionWithGradient
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -50,31 +49,31 @@ public:
     const int                                                              FirstPoint,
     const int                                                              LastPoint,
     const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-    const math_Vector&                                                     Parameters,
+    const MathUtils_Vector&                                                Parameters,
     const NCollection_Array1<double>&                                      Knots,
     const NCollection_Array1<int>&                                         Mults,
     const int                                                              NbPol);
-
-  //! returns the number of variables of the function. It
-  //! corresponds to the number of MultiPoints.
-  Standard_EXPORT int NbVariables() const override;
 
   //! this method computes the new approximation of the
   //! MultiLine
   //! SSP and calculates F = sum (||Pui - Bi*Pi||2) for each
   //! point of the MultiLine.
-  Standard_EXPORT bool Value(const math_Vector& X, double& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, double& F);
 
   //! returns the gradient G of the sum above for the
   //! parameters Xi.
-  Standard_EXPORT bool Gradient(const math_Vector& X, math_Vector& G) override;
+  Standard_EXPORT bool Gradient(const MathUtils_Vector& X, MathUtils_Vector& G);
 
   //! returns the value F=sum(||Pui - Bi*Pi||)2.
   //! returns the value G = grad(F) for the parameters Xi.
-  Standard_EXPORT bool Values(const math_Vector& X, double& F, math_Vector& G) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, double& F, MathUtils_Vector& G);
+
+  //! Gauss-Newton estimate 1 / (2 * |C'(ui)|^2) of diagonal of inverse Hessian.
+  Standard_EXPORT bool InitialInverseHessian(const MathUtils_Vector& X,
+                                             MathUtils_Vector&       theDiagonal);
 
   //! returns the new parameters of the MultiLine.
-  Standard_EXPORT const math_Vector& NewParameters() const;
+  Standard_EXPORT const MathUtils_Vector& NewParameters() const;
 
   //! returns the MultiBSpCurve approximating the set after
   //! computing the value F or Grad(F).
@@ -94,17 +93,17 @@ public:
 
   //! returns the function matrix used to approximate the
   //! multiline.
-  Standard_EXPORT const math_Matrix& FunctionMatrix() const;
+  Standard_EXPORT const MathUtils_Matrix& FunctionMatrix() const;
 
   //! returns the derivative function matrix used to approximate the
   //! multiline.
-  Standard_EXPORT const math_Matrix& DerivativeFunctionMatrix() const;
+  Standard_EXPORT const MathUtils_Matrix& DerivativeFunctionMatrix() const;
 
   //! Returns the indexes of the first non null values of
   //! A and DA.
   //! The values are non null from Index(ieme point) +1
   //! to Index(ieme point) + degree +1.
-  Standard_EXPORT const math_IntegerVector& Index() const;
+  Standard_EXPORT const MathUtils_IntegerVector& Index() const;
 
   Standard_EXPORT AppParCurves_Constraint FirstConstraint(
     const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
@@ -121,25 +120,24 @@ public:
 protected:
   //! this method is used each time Value or Gradient is
   //! needed.
-  Standard_EXPORT void Perform(const math_Vector& X);
+  Standard_EXPORT void Perform(const MathUtils_Vector& X);
 
 private:
   bool                                                            Done;
   AppDef_MultiLine                                                MyMultiLine;
   AppParCurves_MultiBSpCurve                                      MyMultiBSpCurve;
   int                                                             nbpoles;
-  math_Vector                                                     myParameters;
+  MathUtils_Vector                                                myParameters;
   double                                                          FVal;
-  math_Vector                                                     ValGrad_F;
-  math_Matrix                                                     MyF;
-  math_Matrix                                                     PTLX;
-  math_Matrix                                                     PTLY;
-  math_Matrix                                                     PTLZ;
-  math_Matrix                                                     A;
-  math_Matrix                                                     DA;
-  AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute        MyLeastSquare;
+  MathUtils_Vector                                                ValGrad_F;
+  MathUtils_Matrix                                                MyF;
+  MathUtils_Matrix                                                PTLX;
+  MathUtils_Matrix                                                PTLY;
+  MathUtils_Matrix                                                PTLZ;
+  MathUtils_Matrix                                                A;
+  MathUtils_Matrix                                                DA;
+  AppDef_ParLeastSquareOfMyGradientOfCompute                      MyLeastSquare;
   bool                                                            Contraintes;
-  int                                                             NbP;
   int                                                             NbCu;
   int                                                             Adeb;
   int                                                             Afin;

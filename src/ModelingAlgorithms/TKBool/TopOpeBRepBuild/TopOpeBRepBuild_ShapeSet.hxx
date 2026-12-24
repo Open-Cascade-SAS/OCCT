@@ -118,13 +118,7 @@ public:
 
   Standard_EXPORT int MaxNumberSubShape(const TopoDS_Shape& Shape);
 
-  Standard_EXPORT void CheckShape(const bool checkshape);
-
-  Standard_EXPORT bool CheckShape() const;
-
   Standard_EXPORT bool CheckShape(const TopoDS_Shape& S, const bool checkgeom = false);
-
-  Standard_EXPORT void DumpName(Standard_OStream& OS, const TCollection_AsciiString& str) const;
 
   Standard_EXPORT void DumpCheck(Standard_OStream&              OS,
                                  const TCollection_AsciiString& str,
@@ -134,10 +128,6 @@ public:
   Standard_EXPORT virtual void DumpSS();
 
   Standard_EXPORT virtual void DumpBB();
-
-  Standard_EXPORT void DEBName(const TCollection_AsciiString& N);
-
-  Standard_EXPORT const TCollection_AsciiString& DEBName() const;
 
   Standard_EXPORT void DEBNumber(const int I);
 

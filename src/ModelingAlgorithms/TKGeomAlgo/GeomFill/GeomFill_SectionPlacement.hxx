@@ -77,8 +77,6 @@ public:
   Standard_EXPORT occ::handle<Geom_Curve> ModifiedSection(const bool WithTranslation) const;
 
 private:
-  Standard_EXPORT void SectionAxis(const gp_Mat& M, gp_Vec& T, gp_Vec& N, gp_Vec& BN) const;
-
   Standard_EXPORT bool Choix(const double Dist, const double Angle) const;
 
   bool                              done;

@@ -1,0 +1,242 @@
+// Copyright (c) 2025 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _AppParCurves_GradientSettings_HeaderFile
+#define _AppParCurves_GradientSettings_HeaderFile
+
+#include <MathOpt_BFGS.hxx>
+#include <AppParCurves_Constraint.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <GeomLib_SolverSettings.hxx>
+#include <AppParCurves_MultiCurve.hxx>
+#include <AppParCurves_MultiPoint.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_IntegerVector.hxx>
+#include <gp_XY.hxx>
+#include <gp_XYZ.hxx>
+#include <gp_Vec.hxx>
+#include <gp_Vec2d.hxx>
+#include <NCollection_Array1.hxx>
+#include <NCollection_LocalArray.hxx>
+
+//! Returns index of end pole if parameter of point is beyond this end of curve, or zero if it is
+//! within range. Basis function of an end pole is above one only beyond this end.
+//! @param[in] theBasis values of basis functions, one row for each point
+inline int AppParCurves_PassedEndPole(const MathUtils_Matrix& theBasis, const int thePoint)
+{
+  const int    aNbPoles = theBasis.UpperCol();
+  const double aFirst   = theBasis(thePoint, 1);
+  const double aLast    = theBasis(thePoint, aNbPoles);
+  if (std::max(aFirst, aLast) <= 1.0)
+  {
+    return 0;
+  }
+  return aFirst > aLast ? 1 : aNbPoles;
+}
+
+//! Returns settings of parameter optimization, with nearly exact line searches for few iterations.
+inline MathOpt::BFGSConfig AppParCurves_BFGSConfig(const int theNbIterations)
+{
+  MathOpt::BFGSConfig aConfig;
+  aConfig.MaxIterations = static_cast<uint32_t>(std::max(theNbIterations, 1));
+  GeomLib_SolverSettings::UseExactLineSearch(aConfig);
+  return aConfig;
+}
+
+//! Stops iterations when value stops changing or curve is within both tolerances.
+template <typename Function>
+struct AppParCurves_StopCondition
+{
+  const Function& Fit;   //!< function which keeps errors of its last evaluation
+  double          Tol3d; //!< largest accepted distance of 3d curves
+  double          Tol2d; //!< largest accepted distance of 2d curves
+
+  bool operator()(const MathOpt::IterationState& theState) const
+  {
+    const bool isStationary =
+      2.0 * std::abs(theState.Value - theState.PreviousValue)
+      <= 1.e-10 * (std::abs(theState.Value) + std::abs(theState.PreviousValue)) + 1.e-12;
+    return isStationary || (Fit.MaxError3d() <= Tol3d && Fit.MaxError2d() <= Tol2d);
+  }
+};
+
+//! Diagonal of inverse Gauss-Newton Hessian: 1 / (2 * |C'|^2) at each point, where C' is derivative
+//! of fitted multicurve. For a zero derivative, mean |C'|^2 of other points is used.
+//! @param[in] theDA derivatives of basis functions at points
+//! @param[in] theBand index of first pole of each point
+//! @param[in,out] theDiagonal sized to number of points
+//! @return false if every derivative is zero
+inline bool AppParCurves_InverseHessianDiagonal(const AppParCurves_MultiCurve& theCurve,
+                                                const MathUtils_Matrix&        theDA,
+                                                const MathUtils_IntegerVector& theBand,
+                                                const int                      theDegree,
+                                                const int                      theFirstPoint,
+                                                MathUtils_Vector&              theDiagonal)
+{
+  double aSum = 0.0;
+  size_t aNb  = 0;
+  for (size_t anOffset = 0; anOffset < theDiagonal.Size(); ++anOffset)
+  {
+    const int aPoint  = theFirstPoint + static_cast<int>(anOffset);
+    double    aSquare = 0.0;
+    for (int aCurveId = 1; aCurveId <= theCurve.NbCurves(); ++aCurveId)
+    {
+      gp_XYZ aTangent(0.0, 0.0, 0.0);
+      gp_XY  aTangent2d(0.0, 0.0);
+      for (int aPole = theBand(aPoint) + 1; aPole <= theBand(aPoint) + theDegree + 1; ++aPole)
+      {
+        if (theCurve.Dimension(aCurveId) == 3)
+        {
+          aTangent += theDA(aPoint, aPole) * theCurve.Value(aPole).Point(aCurveId).XYZ();
+        }
+        else
+        {
+          aTangent2d += theDA(aPoint, aPole) * theCurve.Value(aPole).Point2d(aCurveId).XY();
+        }
+      }
+      aSquare += aTangent.SquareModulus() + aTangent2d.SquareModulus();
+    }
+    theDiagonal.ChangeAt(anOffset) = aSquare;
+    if (aSquare > 0.0)
+    {
+      aSum += aSquare;
+      ++aNb;
+    }
+  }
+  if (aNb == 0)
+  {
+    return false;
+  }
+  for (size_t anOffset = 0; anOffset < theDiagonal.Size(); ++anOffset)
+  {
+    const double aSquare = theDiagonal.At(anOffset);
+    theDiagonal.ChangeAt(anOffset) =
+      0.5 / (aSquare > 0.0 ? aSquare : aSum / static_cast<double>(aNb));
+  }
+  return true;
+}
+
+//! Returns false if tangent of fit at a constrained end is directed against data. Data direction is
+//! taken to first point farther than tolerances, because closer points can be noise.
+//! @param[in] theConstraint constraint of checked end
+//! @param[in] theEnd point of checked end
+//! @param[in] theOtherEnd point of other end of range
+template <typename ToolLine, typename MultiLine>
+bool AppParCurves_IsForwardEnd(const MultiLine&               theLine,
+                               const AppParCurves_MultiCurve& theCurve,
+                               const AppParCurves_Constraint  theConstraint,
+                               const int                      theEnd,
+                               const int                      theOtherEnd,
+                               const double                   theTol3d,
+                               const double                   theTol2d)
+{
+  if (theConstraint < AppParCurves_TangencyPoint)
+  {
+    return true;
+  }
+  const int nbP3d  = ToolLine::NbP3d(theLine);
+  const int nbP2d  = ToolLine::NbP2d(theLine);
+  const int aSize  = std::max(nbP3d, 1);
+  const int aSize2 = std::max(nbP2d, 1);
+
+  NCollection_LocalArray<gp_Pnt, 8>   aPointBuffer(2 * aSize);
+  NCollection_LocalArray<gp_Pnt2d, 8> aPointBuffer2d(2 * aSize2);
+  NCollection_Array1<gp_Pnt>          anEnd(aPointBuffer[0], 1, aSize);
+  NCollection_Array1<gp_Pnt>          aFar(aPointBuffer[aSize], 1, aSize);
+  NCollection_Array1<gp_Pnt2d>        anEnd2d(aPointBuffer2d[0], 1, aSize2);
+  NCollection_Array1<gp_Pnt2d>        aFar2d(aPointBuffer2d[aSize2], 1, aSize2);
+
+  const auto getPoint = [&](const int                     thePoint,
+                            NCollection_Array1<gp_Pnt>&   thePoints,
+                            NCollection_Array1<gp_Pnt2d>& thePoints2d) {
+    if (nbP3d != 0 && nbP2d != 0)
+    {
+      ToolLine::Value(theLine, thePoint, thePoints, thePoints2d);
+    }
+    else if (nbP2d != 0)
+    {
+      ToolLine::Value(theLine, thePoint, thePoints2d);
+    }
+    else
+    {
+      ToolLine::Value(theLine, thePoint, thePoints);
+    }
+  };
+
+  getPoint(theEnd, anEnd, anEnd2d);
+  const int aStep = theEnd < theOtherEnd ? 1 : -1;
+  bool      isFar = false;
+  for (int aPoint = theEnd; !isFar && aPoint != theOtherEnd;)
+  {
+    aPoint += aStep;
+    getPoint(aPoint, aFar, aFar2d);
+    for (int anIdx = 1; anIdx <= nbP3d; ++anIdx)
+    {
+      isFar = isFar || anEnd(anIdx).Distance(aFar(anIdx)) > theTol3d;
+    }
+    for (int anIdx = 1; anIdx <= nbP2d; ++anIdx)
+    {
+      isFar = isFar || anEnd2d(anIdx).Distance(aFar2d(anIdx)) > theTol2d;
+    }
+  }
+
+  // Tangent of fit and data direction are both taken from end inwards.
+  const int                      aPole   = aStep > 0 ? 1 : theCurve.NbPoles();
+  const AppParCurves_MultiPoint& aFirst  = theCurve.Value(aPole);
+  const AppParCurves_MultiPoint& aSecond = theCurve.Value(aPole + aStep);
+  // One tangent length serves all curves, so their products are summed.
+  double aProduct = 0.0;
+  for (int anIdx = 1; anIdx <= nbP3d; ++anIdx)
+  {
+    aProduct +=
+      gp_Vec(aFirst.Point(anIdx), aSecond.Point(anIdx)).Dot(gp_Vec(anEnd(anIdx), aFar(anIdx)));
+  }
+  for (int anIdx = 1; anIdx <= nbP2d; ++anIdx)
+  {
+    aProduct += gp_Vec2d(aFirst.Point2d(nbP3d + anIdx), aSecond.Point2d(nbP3d + anIdx))
+                  .Dot(gp_Vec2d(anEnd2d(anIdx), aFar2d(anIdx)));
+  }
+  return aProduct >= 0.0;
+}
+
+//! Returns false if fit has a reversed tangent at a constrained end of range.
+template <typename ToolLine, typename MultiLine>
+bool AppParCurves_IsForwardFit(const MultiLine&               theLine,
+                               const AppParCurves_MultiCurve& theCurve,
+                               const AppParCurves_Constraint  theFirstConstraint,
+                               const AppParCurves_Constraint  theLastConstraint,
+                               const int                      theFirstPoint,
+                               const int                      theLastPoint,
+                               const double                   theTol3d,
+                               const double                   theTol2d)
+{
+  return AppParCurves_IsForwardEnd<ToolLine>(theLine,
+                                             theCurve,
+                                             theFirstConstraint,
+                                             theFirstPoint,
+                                             theLastPoint,
+                                             theTol3d,
+                                             theTol2d)
+         && AppParCurves_IsForwardEnd<ToolLine>(theLine,
+                                                theCurve,
+                                                theLastConstraint,
+                                                theLastPoint,
+                                                theFirstPoint,
+                                                theTol3d,
+                                                theTol2d);
+}
+
+#endif // _AppParCurves_GradientSettings_HeaderFile

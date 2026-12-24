@@ -139,10 +139,6 @@ private:
 
   Standard_EXPORT bool BuildAll(const GeomAbs_Shape Continuity, const int Degmax, const int Segmax);
 
-  Standard_EXPORT bool BuildProduct(const GeomAbs_Shape Continuity,
-                                    const int           Degmax,
-                                    const int           Segmax);
-
   Standard_EXPORT bool BuildKPart();
 
   double                                                      First;

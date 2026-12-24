@@ -127,14 +127,6 @@ private:
   //! indicates if the edge <E> is a closing edge on V of myFace
   Standard_EXPORT bool IsVClosed(const TopoDS_Shape& E) const;
 
-  Standard_EXPORT TCollection_AsciiString SNameVEE(const TopoDS_Shape& V,
-                                                   const TopoDS_Shape& E1,
-                                                   const TopoDS_Shape& E2) const;
-
-  Standard_EXPORT TCollection_AsciiString SNameVEL(const TopoDS_Shape&                   V,
-                                                   const TopoDS_Shape&                   E,
-                                                   const NCollection_List<TopoDS_Shape>& L) const;
-
   TopoDS_Face myFace;
 };
 

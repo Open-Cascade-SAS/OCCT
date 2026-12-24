@@ -17,24 +17,15 @@
 #include <MathUtils_Types.hxx>
 #include <MathUtils_Config.hxx>
 #include <MathUtils_Core.hxx>
-#include <MathUtils_Convergence.hxx>
 #include <MathRoot_Utils.hxx>
 
 #include <cmath>
 
 namespace MathRoot
 {
-using namespace MathUtils;
 
-//! Secant method for root finding.
-//! Does not require derivative, uses finite difference approximation.
-//! Converges superlinearly (order ~1.618, the golden ratio).
-//!
-//! Algorithm:
-//! 1. Start with two initial points x0, x1
-//! 2. Approximate derivative: f'(x) ~ (f(x1) - f(x0)) / (x1 - x0)
-//! 3. Newton-like update: x2 = x1 - f(x1) * (x1 - x0) / (f(x1) - f(x0))
-//! 4. Repeat with x0 = x1, x1 = x2
+//! Secant method from two initial points. Ends when residual is within FTolerance; XTolerance is
+//! not used.
 //!
 //! @tparam Function type with Value(double theX, double& theF) method
 //! @param theFunc function object providing only value
@@ -63,89 +54,46 @@ MathUtils::ScalarResult Secant(Function&                theFunc,
   double aF1 = 0.0;
 
   // Evaluate at initial points
-  if (!theFunc.Value(aX0, aF0))
+  aResult.Status = Utils::Evaluate(theFunc, aX0, aF0);
+  if (aResult.Status != MathUtils::Status::OK)
   {
-    aResult.Status = MathUtils::Status::CallbackError;
     return aResult;
   }
-  if (!std::isfinite(aF0))
+  aResult.Status = Utils::Evaluate(theFunc, aX1, aF1);
+  if (aResult.Status != MathUtils::Status::OK)
   {
-    aResult.Status = MathUtils::Status::NumericalError;
-    return aResult;
-  }
-  if (!theFunc.Value(aX1, aF1))
-  {
-    aResult.Status = MathUtils::Status::CallbackError;
-    return aResult;
-  }
-  if (!std::isfinite(aF1))
-  {
-    aResult.Status = MathUtils::Status::NumericalError;
     return aResult;
   }
 
   if (std::abs(aF0) <= theConfig.FTolerance)
   {
-    aResult.Status = MathUtils::Status::OK;
-    aResult.Root   = aX0;
-    aResult.Value  = aF0;
-    return aResult;
+    return {MathUtils::Status::OK, 0, aX0, aF0, {}};
   }
 
   for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
   {
-    aResult.NbIterations = anIter + 1;
-
     // Check convergence
     if (std::abs(aF1) <= theConfig.FTolerance)
     {
-      aResult.Status = MathUtils::Status::OK;
-      aResult.Root   = aX1;
-      aResult.Value  = aF1;
-      return aResult;
+      return {MathUtils::Status::OK, anIter + 1, aX1, aF1, {}};
     }
 
     // Secant step
     const double aDenom = aF1 - aF0;
     if (!std::isfinite(aDenom) || aDenom == 0.0)
     {
-      aResult.Status = MathUtils::Status::NumericalError;
-      aResult.Root   = aX1;
-      aResult.Value  = aF1;
-      return aResult;
+      return {MathUtils::Status::NumericalError, anIter + 1, aX1, aF1, {}};
     }
 
     const double aXNew = aX1 - (aF1 / aDenom) * (aX1 - aX0);
     if (!std::isfinite(aXNew))
     {
-      aResult.Status = MathUtils::Status::NumericalError;
-      aResult.Root   = aX1;
-      aResult.Value  = aF1;
-      return aResult;
+      return {MathUtils::Status::NumericalError, anIter + 1, aX1, aF1, {}};
     }
 
-    if (MathUtils::IsXConverged(aX1, aXNew, theConfig.XTolerance))
+    if (aXNew == aX1)
     {
-      double aFNew = 0.0;
-      if (!theFunc.Value(aXNew, aFNew))
-      {
-        aResult.Status = MathUtils::Status::CallbackError;
-        aResult.Root   = aX1;
-        aResult.Value  = aF1;
-        return aResult;
-      }
-      if (!std::isfinite(aFNew))
-      {
-        aResult.Status = MathUtils::Status::NumericalError;
-        aResult.Root   = aX1;
-        aResult.Value  = aF1;
-        return aResult;
-      }
-      aResult.Status = (std::abs(aFNew) <= theConfig.FTolerance) ? MathUtils::Status::OK
-                                                                 : MathUtils::Status::NotConverged;
-      aResult.Root   = aXNew;
-      aResult.Value  = aFNew;
-      return aResult;
+      return {MathUtils::Status::NotConverged, anIter + 1, aX1, aF1, {}};
     }
 
     // Update for next iteration
@@ -153,56 +101,44 @@ MathUtils::ScalarResult Secant(Function&                theFunc,
     aF0 = aF1;
     aX1 = aXNew;
 
-    if (!theFunc.Value(aX1, aF1))
+    const MathUtils::Status aStatus = Utils::Evaluate(theFunc, aX1, aF1);
+    if (aStatus != MathUtils::Status::OK)
     {
-      aResult.Status = MathUtils::Status::CallbackError;
-      aResult.Root   = aX0;
-      aResult.Value  = aF0;
-      return aResult;
-    }
-    if (!std::isfinite(aF1))
-    {
-      aResult.Status = MathUtils::Status::NumericalError;
-      aResult.Root   = aX0;
-      aResult.Value  = aF0;
-      return aResult;
+      return {aStatus, anIter + 1, aX0, aF0, {}};
     }
   }
 
-  aResult.Status = MathUtils::Status::MaxIterations;
-  aResult.Root   = aX1;
-  aResult.Value  = aF1;
-  return aResult;
+  // Point of last step has not been tested yet.
+  aResult.Status = std::abs(aF1) <= theConfig.FTolerance ? MathUtils::Status::OK
+                                                         : MathUtils::Status::MaxIterations;
+  return {aResult.Status, theConfig.MaxIterations, aX1, aF1, {}};
 }
 
 //! Secant method with automatic initial points.
-//! Creates second point by small perturbation of the initial guess.
+//! Second point is next to initial guess.
 //!
 //! @tparam Function type with Value(double theX, double& theF) method
 //! @param theFunc function object providing only value
 //! @param theX0 initial guess
 //! @param theConfig solver configuration
-//! @return result containing root location and convergence status
+//! @param theFirstStep distance of second point, relative to theX0 if |theX0| > 1; it must be small
+//!   compared with features of function
+//! @return result containing root location and convergence status; InvalidInput if second point is
+//!   not finite or is equal to first one
 template <typename Function>
 MathUtils::ScalarResult SecantAuto(Function&                theFunc,
                                    double                   theX0,
-                                   const MathUtils::Config& theConfig = MathUtils::Config())
+                                   const MathUtils::Config& theConfig    = MathUtils::Config(),
+                                   double                   theFirstStep = 0.01)
 {
-  if (!std::isfinite(theX0))
+  const double aX1 = theX0 + (std::abs(theX0) > 1.0 ? theFirstStep * theX0 : theFirstStep);
+  if (!std::isfinite(aX1) || aX1 == theX0)
   {
     MathUtils::ScalarResult aResult;
     aResult.Status = MathUtils::Status::InvalidInput;
     return aResult;
   }
-  // Create second point by small perturbation
-  const double aDelta = (std::abs(theX0) > 1.0) ? 0.01 * theX0 : 0.01;
-  if (!std::isfinite(theX0 + aDelta) || theX0 + aDelta == theX0)
-  {
-    MathUtils::ScalarResult aResult;
-    aResult.Status = MathUtils::Status::InvalidInput;
-    return aResult;
-  }
-  return Secant(theFunc, theX0, theX0 + aDelta, theConfig);
+  return Secant(theFunc, theX0, aX1, theConfig);
 }
 
 } // namespace MathRoot

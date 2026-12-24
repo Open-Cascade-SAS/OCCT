@@ -5,6 +5,7 @@ set(OCCT_MathSys_FILES
   MathSys_Types.hxx
   MathSys_LinearAlgebra.hxx
   MathSys_NewtonTypes.hxx
+  MathSys_Newton.cxx
   MathSys_Newton.hxx
   MathSys_Newton2D.hxx
   MathSys_Newton3D.hxx

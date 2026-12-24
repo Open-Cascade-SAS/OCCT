@@ -22,51 +22,50 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
-#include <math_FunctionSetWithDerivatives.hxx>
 #include <Standard_Integer.hxx>
 #include <Standard_Boolean.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_Real.hxx>
-class math_Matrix;
+class MathUtils_Matrix;
 
 //! Deferred class for a function used to compute a blending
 //! surface between two surfaces, using a guide line.
 //! This function is used to find a solution on a restriction
 //! of one of the surface.
-//! The vector <X> used in Value, Values and Derivatives methods
+//! Vector <X> used in Value and Values methods
 //! has to be the vector of the parametric coordinates t,w,U,V
 //! where t is the parameter on the curve on surface,
 //! w is the parameter on the guide line,
 //! U,V are the parametric coordinates of a point on the
 //! partner surface.
-class Blend_FuncInv : public math_FunctionSetWithDerivatives
+//!
+//! Vectors and matrices can have any lower bounds: access them with At() and ChangeAt().
+class Blend_FuncInv
 {
 public:
   DEFINE_STANDARD_ALLOC
 
+  virtual ~Blend_FuncInv() = default;
+
   //! Returns 4.
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT virtual int NbVariables() const;
 
   //! returns the number of equations of the function.
-  Standard_EXPORT int NbEquations() const override = 0;
+  Standard_EXPORT virtual int NbEquations() const = 0;
 
   //! computes the values <F> of the Functions for the
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override = 0;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override = 0;
+  Standard_EXPORT virtual bool Value(const MathUtils_Vector& X, MathUtils_Vector& F) = 0;
 
   //! returns the values <F> of the functions and the derivatives
   //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override = 0;
+  Standard_EXPORT virtual bool Values(const MathUtils_Vector& X,
+                                      MathUtils_Vector&       F,
+                                      MathUtils_Matrix&       D) = 0;
 
   //! Sets the CurveOnSurface on which a solution has
   //! to be found. If <OnFirst> is set to true,
@@ -78,17 +77,19 @@ public:
   //! Returns in the vector Tolerance the parametric tolerance
   //! for each of the 4 variables;
   //! Tol is the tolerance used in 3d space.
-  Standard_EXPORT virtual void GetTolerance(math_Vector& Tolerance, const double Tol) const = 0;
+  Standard_EXPORT virtual void GetTolerance(MathUtils_Vector& Tolerance,
+                                            const double      Tol) const = 0;
 
   //! Returns in the vector InfBound the lowest values allowed
   //! for each of the 4 variables.
   //! Returns in the vector SupBound the greatest values allowed
   //! for each of the 4 variables.
-  Standard_EXPORT virtual void GetBounds(math_Vector& InfBound, math_Vector& SupBound) const = 0;
+  Standard_EXPORT virtual void GetBounds(MathUtils_Vector& InfBound,
+                                         MathUtils_Vector& SupBound) const = 0;
 
   //! Returns true if Sol is a zero of the function.
   //! Tol is the tolerance used in 3d space.
-  Standard_EXPORT virtual bool IsSolution(const math_Vector& Sol, const double Tol) = 0;
+  Standard_EXPORT virtual bool IsSolution(const MathUtils_Vector& Sol, const double Tol) = 0;
 };
 
 #endif // _Blend_FuncInv_HeaderFile

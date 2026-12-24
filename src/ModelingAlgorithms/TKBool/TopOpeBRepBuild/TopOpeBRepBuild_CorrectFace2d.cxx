@@ -32,7 +32,6 @@
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom_Surface.hxx>
-#include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
 #include <Precision.hxx>
@@ -43,7 +42,6 @@
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
-#include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <TopOpeBRepBuild_CorrectFace2d.hxx>
 #include <TopOpeBRepBuild_Tools2d.hxx>
@@ -52,14 +50,6 @@
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
 #include <NCollection_Sequence.hxx>
-
-//=================================================================================================
-
-TopOpeBRepBuild_CorrectFace2d::TopOpeBRepBuild_CorrectFace2d()
-{
-  myIsDone      = false;
-  myErrorStatus = 1;
-}
 
 //=================================================================================================
 
@@ -73,50 +63,6 @@ TopOpeBRepBuild_CorrectFace2d::TopOpeBRepBuild_CorrectFace2d(
   myIsDone      = false;
   myErrorStatus = 1;
   myMap         = (void*)&aMap;
-}
-
-//=================================================================================================
-
-void TopOpeBRepBuild_CorrectFace2d::SetMapOfTrans2dInfo(
-  NCollection_IndexedDataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& aMap)
-{
-  myMap = (void*)&aMap;
-}
-
-//=================================================================================================
-
-NCollection_IndexedDataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&
-  TopOpeBRepBuild_CorrectFace2d::MapOfTrans2dInfo()
-{
-  return *(NCollection_IndexedDataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>*)myMap;
-}
-
-//=================================================================================================
-
-const TopoDS_Face& TopOpeBRepBuild_CorrectFace2d::Face() const
-{
-  return myFace;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepBuild_CorrectFace2d::IsDone() const
-{
-  return myIsDone;
-}
-
-//=================================================================================================
-
-int TopOpeBRepBuild_CorrectFace2d::ErrorStatus() const
-{
-  return myErrorStatus;
-}
-
-//=================================================================================================
-
-const TopoDS_Face& TopOpeBRepBuild_CorrectFace2d::CorrectedFace() const
-{
-  return myCorrectedFace;
 }
 
 //=================================================================================================
@@ -750,108 +696,6 @@ void TopOpeBRepBuild_CorrectFace2d::MakeHeadList(const TopoDS_Shape&            
     aTailList.Append(anEdge);
   }
   HeadList.Append(aTailList);
-}
-
-//=================================================================================================
-
-void TopOpeBRepBuild_CorrectFace2d::CheckList(const TopoDS_Face&              aFace,
-                                              NCollection_List<TopoDS_Shape>& HeadList)
-{
-  TopAbs_Orientation                       r1;
-  double                                   aDTolerance = Precision::Confusion();
-  NCollection_Sequence<TopoDS_Shape>       aSeq;
-  NCollection_List<TopoDS_Shape>::Iterator anIt(HeadList);
-  for (; anIt.More(); anIt.Next())
-  {
-    aSeq.Append(anIt.Value());
-  }
-
-  r1 = aSeq(1).Orientation();
-  int i, aNb = aSeq.Length();
-  // modified by NIZNHY-PKV Mon Apr 24 14:43:57 2000f
-  bool aFirstCheck = false;
-  if (r1 == TopAbs_REVERSED)
-  {
-    // when the orientation of the first edge is Revesed,
-    // and when everything in 2d is Ok :
-    // if at least one Forward edge  exists in the List
-    // we consider that no necessity to reverse
-    // the list (aFirstCheck=true) .
-
-    double   aD;
-    gp_Pnt2d PF, PL, PA, PB;
-
-    TopoDS_Edge aFstEdge = TopoDS::Edge(aSeq(1));
-    GetP2dFL(aFace, aFstEdge, PA, PB);
-    for (i = 2; i <= aNb; i++)
-    {
-      TopoDS_Edge anEdge = TopoDS::Edge(aSeq(i));
-      GetP2dFL(aFace, anEdge, PF, PL);
-
-      aD = PF.Distance(PB);
-      if (aD < aDTolerance)
-      {
-        PA = PF;
-        PB = PL;
-        if (anEdge.Orientation() == TopAbs_FORWARD)
-        {
-          aFirstCheck = true;
-          break;
-        }
-      }
-    }
-  }
-  // modified by NIZNHY-PKV Mon Apr 24 14:43:59 2000t
-
-  r1 = aSeq(1).Orientation();
-
-  TopoDS_Vertex aV1R, aV2F;
-
-  TopoDS_Edge     aFirstEdge = TopoDS::Edge(aSeq(1));
-  TopExp_Explorer anExp;
-  anExp.Init(aFirstEdge, TopAbs_VERTEX);
-  for (; anExp.More(); anExp.Next())
-  {
-    const TopoDS_Shape& aV1 = anExp.Current();
-    if (aV1.Orientation() == TopAbs_REVERSED)
-    {
-      aV1R = TopoDS::Vertex(aV1);
-      break;
-    }
-  }
-
-  TopoDS_Edge aSecondEdge = TopoDS::Edge(aSeq(2));
-  anExp.Init(aSecondEdge, TopAbs_VERTEX);
-  for (; anExp.More(); anExp.Next())
-  {
-    const TopoDS_Shape& aV1 = anExp.Current();
-    if (aV1.Orientation() == TopAbs_FORWARD)
-    {
-      aV2F = TopoDS::Vertex(aV1);
-      break;
-    }
-  }
-
-  gp_Pnt P1, P2;
-  P1 = BRep_Tool::Pnt(aV1R);
-  P2 = BRep_Tool::Pnt(aV2F);
-
-  // modified by NIZNHY-PKV Mon Apr 24 13:24:06 2000 f
-  double dist = P1.Distance(P2);
-  if ((!(dist < aDTolerance) && r1 == TopAbs_FORWARD) ||
-      //(r1==TopAbs_REVERSED)) {
-      (!aFirstCheck && r1 == TopAbs_REVERSED))
-  {
-    // modified by NIZNHY-PKV Mon Apr 24 14:28:06 2000 t
-    //  We have to reverse the order in list
-    aSeq.Append(aFirstEdge);
-    HeadList.Clear();
-    aNb = aSeq.Length();
-    for (i = aNb; i > 1; i--)
-    {
-      HeadList.Append(aSeq(i));
-    }
-  }
 }
 
 //=================================================================================================

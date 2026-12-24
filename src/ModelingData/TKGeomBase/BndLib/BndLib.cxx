@@ -44,6 +44,8 @@
 #include <Standard_Failure.hxx>
 #include <ElSLib.hxx>
 
+#include <algorithm>
+
 static int ComputeBox(const gp_Hypr& aHypr, const double aT1, const double aT2, Bnd_Box& aBox);
 
 namespace
@@ -919,9 +921,19 @@ void BndLib::Add(const gp_Parab& P, const double P1, const double P2, const doub
     else
     {
       B.Add(ElCLib::Value(P2, P));
-      if (P1 * P2 < 0)
+      // Tangent of parabola is normal to an axis: U * X / (2 * Focal) + Y = 0
+      const gp_XYZ aXDir = P.XAxis().Direction().XYZ();
+      const gp_XYZ aYDir = P.YAxis().Direction().XYZ();
+      for (int i = 1; i <= 3; i++)
       {
-        B.Add(ElCLib::Value(0., P));
+        if (aXDir.Coord(i) != 0.0)
+        {
+          const double aParameter = -2.0 * P.Focal() * aYDir.Coord(i) / aXDir.Coord(i);
+          if (aParameter > std::min(P1, P2) && aParameter < std::max(P1, P2))
+          {
+            B.Add(ElCLib::Value(aParameter, P));
+          }
+        }
       }
     }
   }
@@ -987,9 +999,19 @@ void BndLib::Add(const gp_Parab2d& P,
     else
     {
       B.Add(ElCLib::Value(P2, P));
-      if (P1 * P2 < 0)
+      // Tangent of parabola is normal to an axis: U * X / (2 * Focal) + Y = 0
+      const gp_XY aXDir = P.Axis().XDirection().XY();
+      const gp_XY aYDir = P.Axis().YDirection().XY();
+      for (int i = 1; i <= 2; i++)
       {
-        B.Add(ElCLib::Value(0., P));
+        if (aXDir.Coord(i) != 0.0)
+        {
+          const double aParameter = -2.0 * P.Focal() * aYDir.Coord(i) / aXDir.Coord(i);
+          if (aParameter > std::min(P1, P2) && aParameter < std::max(P1, P2))
+          {
+            B.Add(ElCLib::Value(aParameter, P));
+          }
+        }
       }
     }
   }

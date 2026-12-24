@@ -34,15 +34,6 @@ TopOpeBRepBuild_Area3dBuilder::TopOpeBRepBuild_Area3dBuilder() = default;
 
 //=================================================================================================
 
-TopOpeBRepBuild_Area3dBuilder::TopOpeBRepBuild_Area3dBuilder(TopOpeBRepBuild_LoopSet&        LS,
-                                                             TopOpeBRepBuild_LoopClassifier& LC,
-                                                             const bool ForceClass)
-{
-  InitAreaBuilder(LS, LC, ForceClass);
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_Area3dBuilder::InitAreaBuilder(TopOpeBRepBuild_LoopSet&        LS,
                                                     TopOpeBRepBuild_LoopClassifier& LC,
                                                     const bool                      ForceClass)

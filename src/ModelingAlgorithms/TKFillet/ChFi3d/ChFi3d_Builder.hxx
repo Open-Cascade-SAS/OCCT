@@ -17,6 +17,7 @@
 #ifndef _ChFi3d_Builder_HeaderFile
 #define _ChFi3d_Builder_HeaderFile
 
+#include <NCollection_Array1.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <GeomAbs_Shape.hxx>
@@ -28,7 +29,6 @@
 #include <NCollection_Sequence.hxx>
 #include <ChFiDS_StripeMap.hxx>
 #include <ChFiDS_ElSpine.hxx>
-#include <math_Vector.hxx>
 #include <TopoDS_Shape.hxx>
 #include <Standard_Integer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -216,7 +216,7 @@ protected:
                                          const bool                              Forward,
                                          const bool                              RecOnS1,
                                          const bool                              RecOnS2,
-                                         const math_Vector&                      Soldep,
+                                         const NCollection_Array1<double>&       Soldep,
                                          int&                                    Intf,
                                          int&                                    Intl) = 0;
 
@@ -243,7 +243,7 @@ protected:
                                          const bool                              RecP,
                                          const bool                              RecS,
                                          const bool                              RecRst,
-                                         const math_Vector&                      Soldep);
+                                         const NCollection_Array1<double>&       Soldep);
 
   Standard_EXPORT virtual void SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                          const occ::handle<ChFiDS_ElSpine>&      Guide,
@@ -268,7 +268,7 @@ protected:
                                          const bool                              RecP,
                                          const bool                              RecS,
                                          const bool                              RecRst,
-                                         const math_Vector&                      Soldep);
+                                         const NCollection_Array1<double>&       Soldep);
 
   Standard_EXPORT virtual void SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                          const occ::handle<ChFiDS_ElSpine>&      Guide,
@@ -299,7 +299,7 @@ protected:
                                          const bool                              RecRst1,
                                          const bool                              RecP2,
                                          const bool                              RecRst2,
-                                         const math_Vector&                      Soldep);
+                                         const NCollection_Array1<double>&       Soldep);
 
   Standard_EXPORT bool SimulData(occ::handle<ChFiDS_SurfData>&           Data,
                                  const occ::handle<ChFiDS_ElSpine>&      Guide,
@@ -320,7 +320,7 @@ protected:
                                  const bool                              Inside,
                                  const bool                              Appro,
                                  const bool                              Forward,
-                                 const math_Vector&                      Soldep,
+                                 const NCollection_Array1<double>&       Soldep,
                                  const int                               NbSecMin,
                                  const bool                              RecOnS1 = false,
                                  const bool                              RecOnS2 = false);
@@ -344,7 +344,7 @@ protected:
                                  const double                            TolGuide,
                                  double&                                 First,
                                  double&                                 Last,
-                                 const math_Vector&                      Soldep,
+                                 const NCollection_Array1<double>&       Soldep,
                                  const int                               NbSecMin,
                                  const bool                              Inside,
                                  const bool                              Appro,
@@ -375,7 +375,7 @@ protected:
                                  const double                            TolGuide,
                                  double&                                 First,
                                  double&                                 Last,
-                                 const math_Vector&                      Soldep,
+                                 const NCollection_Array1<double>&       Soldep,
                                  const int                               NbSecMin,
                                  const bool                              Inside,
                                  const bool                              Appro,
@@ -435,7 +435,7 @@ protected:
                                        const bool                                          Forward,
                                        const bool                                          RecOnS1,
                                        const bool                                          RecOnS2,
-                                       math_Vector&                                        Soldep,
+                                       NCollection_Array1<double>&                         Soldep,
                                        int&                                                Intf,
                                        int&                                                Intl,
                                        occ::handle<BRepAdaptor_Surface>&                   Surf1,
@@ -462,7 +462,7 @@ protected:
                                            const bool                              Forward,
                                            const bool                              RecOnS1,
                                            const bool                              RecOnS2,
-                                           const math_Vector&                      Soldep,
+                                           const NCollection_Array1<double>&       Soldep,
                                            int&                                    Intf,
                                            int&                                    Intl) = 0;
 
@@ -493,7 +493,7 @@ protected:
                                            const bool                              RecP,
                                            const bool                              RecS,
                                            const bool                              RecRst,
-                                           const math_Vector&                      Soldep);
+                                           const NCollection_Array1<double>&       Soldep);
 
   //! Method, implemented in inheritants, calculates
   //! the elements of construction of the surface (fillet
@@ -522,7 +522,7 @@ protected:
                                            const bool                              RecP,
                                            const bool                              RecS,
                                            const bool                              RecRst,
-                                           const math_Vector&                      Soldep);
+                                           const NCollection_Array1<double>&       Soldep);
 
   //! Method, implemented in inheritants, calculates
   //! the elements of construction of the surface (fillet
@@ -557,7 +557,7 @@ protected:
                                            const bool                              RecRst1,
                                            const bool                              RecP2,
                                            const bool                              RecRst2,
-                                           const math_Vector&                      Soldep);
+                                           const NCollection_Array1<double>&       Soldep);
 
   Standard_EXPORT virtual void PerformTwoCorner(const int Index) = 0;
 
@@ -584,7 +584,7 @@ protected:
                                                    const occ::handle<Adaptor3d_TopolTool>& I1,
                                                    const occ::handle<Adaptor3d_TopolTool>& I2,
                                                    const double                            Par,
-                                                   math_Vector&                            SolDep,
+                                                   NCollection_Array1<double>&             SolDep,
                                                    TopAbs_State&                           Pos1,
                                                    TopAbs_State& Pos2) const = 0;
 
@@ -618,7 +618,7 @@ protected:
                                    const bool                              Inside,
                                    const bool                              Appro,
                                    const bool                              Forward,
-                                   const math_Vector&                      Soldep,
+                                   const NCollection_Array1<double>&       Soldep,
                                    int&                                    Intf,
                                    int&                                    Intl,
                                    bool&                                   Gd1,
@@ -648,7 +648,7 @@ protected:
                                    const double                            TolGuide,
                                    double&                                 First,
                                    double&                                 Last,
-                                   const math_Vector&                      Soldep,
+                                   const NCollection_Array1<double>&       Soldep,
                                    const bool                              Inside,
                                    const bool                              Appro,
                                    const bool                              Forward,
@@ -679,7 +679,7 @@ protected:
                                    const double                            TolGuide,
                                    double&                                 First,
                                    double&                                 Last,
-                                   const math_Vector&                      Soldep,
+                                   const NCollection_Array1<double>&       Soldep,
                                    const bool                              Inside,
                                    const bool                              Appro,
                                    const bool                              Forward,

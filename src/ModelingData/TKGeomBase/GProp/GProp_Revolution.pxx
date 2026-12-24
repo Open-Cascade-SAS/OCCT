@@ -1,0 +1,199 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _GProp_Revolution_HeaderFile
+#define _GProp_Revolution_HeaderFile
+
+#include <GProp.hxx>
+#include <gp.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Mat.hxx>
+#include <gp_Pnt.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+//! Properties of elementary curves, surfaces and solids of revolution.
+//! A point has radius r and height z in meridian half plane, which turns around main axis of local
+//! frame.
+namespace GProp_Revolution
+{
+//! Integrals over meridian with measure dm of body per unit angle.
+struct Meridian
+{
+  double M  = 0.0; //!< integral of dm
+  double R  = 0.0; //!< integral of r dm
+  double Z  = 0.0; //!< integral of z dm
+  double RR = 0.0; //!< integral of r^2 dm
+  double RZ = 0.0; //!< integral of r z dm
+  double ZZ = 0.0; //!< integral of z^2 dm
+};
+
+//! Global properties in form which GProp_GProps stores.
+struct Properties
+{
+  double Mass = 0.0; //!< length, area or volume
+  gp_Pnt Centre;     //!< centre of mass relative to reference point
+  gp_Mat Inertia;    //!< matrix of inertia at reference point, global axes
+};
+
+//! Builds stored form from centre of mass and central inertia matrix, in global coordinates.
+inline Properties Store(const double  theMass,
+                        const gp_XYZ& theCentre,
+                        const gp_Mat& theCentralInertia,
+                        const gp_Pnt& theReference)
+{
+  Properties aProps;
+  aProps.Mass = theMass;
+  aProps.Centre.SetXYZ(theCentre - theReference.XYZ());
+  GProp::HOperator(aProps.Centre, gp::Origin(), theMass, aProps.Inertia);
+  aProps.Inertia = aProps.Inertia + theCentralInertia;
+  return aProps;
+}
+
+//! Returns properties of meridian turned from angle theFirst to angle theLast.
+inline Properties Revolve(const Meridian& theMeridian,
+                          const gp_Ax3&   theFrame,
+                          const double    theFirst,
+                          const double    theLast,
+                          const gp_Pnt&   theReference)
+{
+  const double aSin1 = std::sin(theFirst), aCos1 = std::cos(theFirst);
+  const double aSin2 = std::sin(theLast), aCos2 = std::cos(theLast);
+  // Integrals of 1, cos, sin, cos^2, sin^2 and cos sin over angle.
+  const double anAngle   = theLast - theFirst;
+  const double aCosInt   = aSin2 - aSin1;
+  const double aSinInt   = aCos1 - aCos2;
+  const double aDouble   = aSin2 * aCos2 - aSin1 * aCos1;
+  const double aCosCos   = (anAngle + aDouble) / 2.0;
+  const double aSinSin   = (anAngle - aDouble) / 2.0;
+  const double aCosSin   = (aSin2 * aSin2 - aSin1 * aSin1) / 2.0;
+  const double aMass     = anAngle * theMeridian.M;
+  const double anInverse = aMass != 0.0 ? 1.0 / aMass : 0.0;
+  const gp_XYZ aCentre(aCosInt * theMeridian.R * anInverse,
+                       aSinInt * theMeridian.R * anInverse,
+                       anAngle * theMeridian.Z * anInverse);
+
+  // Second moments at centre of mass, in local frame.
+  const double aXX = aCosCos * theMeridian.RR - aMass * aCentre.X() * aCentre.X();
+  const double aYY = aSinSin * theMeridian.RR - aMass * aCentre.Y() * aCentre.Y();
+  const double aZZ = anAngle * theMeridian.ZZ - aMass * aCentre.Z() * aCentre.Z();
+  const double aXY = aCosSin * theMeridian.RR - aMass * aCentre.X() * aCentre.Y();
+  const double aXZ = aCosInt * theMeridian.RZ - aMass * aCentre.X() * aCentre.Z();
+  const double aYZ = aSinInt * theMeridian.RZ - aMass * aCentre.Y() * aCentre.Z();
+  const gp_Mat aLocal(aYY + aZZ, -aXY, -aXZ, -aXY, aXX + aZZ, -aYZ, -aXZ, -aYZ, aXX + aYY);
+
+  const gp_XYZ aXDir = theFrame.XDirection().XYZ();
+  const gp_XYZ aYDir = theFrame.YDirection().XYZ();
+  const gp_XYZ aZDir = theFrame.Direction().XYZ();
+  gp_Mat       aRotation;
+  aRotation.SetCols(aXDir, aYDir, aZDir);
+  return Store(aMass,
+               theFrame.Location().XYZ() + aXDir * aCentre.X() + aYDir * aCentre.Y()
+                 + aZDir * aCentre.Z(),
+               aRotation.Multiplied(aLocal).Multiplied(aRotation.Transposed()),
+               theReference);
+}
+
+//! Meridian of a cylinder or cone, r = theRadius + v sin(a), z = v cos(a), v in [theV1, theV2].
+inline Meridian Conical(const double theRadius,
+                        const double theSemiAngle,
+                        const double theV1,
+                        const double theV2,
+                        const bool   theIsSolid)
+{
+  const double aSin = std::sin(theSemiAngle);
+  const double aCos = std::cos(theSemiAngle);
+  // Area contains |r|, so range of a surface is split at apex.
+  const double anApex = aSin != 0.0 ? -theRadius / aSin : theV1;
+  const double aSplit = std::clamp(anApex, std::min(theV1, theV2), std::max(theV1, theV2));
+
+  // Integrands are polynomials of degree 4 at most: three Gauss points are exact.
+  const double aNode       = std::sqrt(0.6);
+  const double aNodes[3]   = {-aNode, 0.0, aNode};
+  const double aWeights[3] = {5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0};
+
+  Meridian aMeridian;
+  for (const auto& [aLower, anUpper] : {std::pair(theV1, aSplit), std::pair(aSplit, theV2)})
+  {
+    for (int i = 0; i < 3; ++i)
+    {
+      const double aV    = (aLower + anUpper) / 2.0 + (anUpper - aLower) / 2.0 * aNodes[i];
+      const double aR    = theRadius + aV * aSin;
+      const double aZ    = aV * aCos;
+      const double aStep = (anUpper - aLower) / 2.0 * aWeights[i];
+      // Measure and its first and second radial moments over section at v.
+      const double aM0 = aStep * (theIsSolid ? aR * aR / 2.0 * aCos : std::abs(aR));
+      const double aM1 = aStep * (theIsSolid ? aR * aR * aR / 3.0 * aCos : aR * std::abs(aR));
+      const double aM2 =
+        aStep * (theIsSolid ? aR * aR * aR * aR / 4.0 * aCos : aR * aR * std::abs(aR));
+      aMeridian.M += aM0;
+      aMeridian.R += aM1;
+      aMeridian.Z += aM0 * aZ;
+      aMeridian.RR += aM2;
+      aMeridian.RZ += aM1 * aZ;
+      aMeridian.ZZ += aM0 * aZ * aZ;
+    }
+  }
+  return aMeridian;
+}
+
+//! Meridian of a sphere (zero major radius) or torus between two latitudes.
+inline Meridian Circular(const double theMajorRadius,
+                         const double theRadius,
+                         const double theFirst,
+                         const double theLast,
+                         const bool   theIsSolid)
+{
+  const double aSin1 = std::sin(theFirst), aCos1 = std::cos(theFirst);
+  const double aSin2 = std::sin(theLast), aCos2 = std::cos(theLast);
+  const double aCube1 = aSin1 * aSin1 * aSin1;
+  const double aCube2 = aSin2 * aSin2 * aSin2;
+  // aIij is integral of cos^i sin^j over latitude.
+  const double aDouble = aSin2 * aCos2 - aSin1 * aCos1;
+  const double aI00    = theLast - theFirst;
+  const double aI10    = aSin2 - aSin1;
+  const double aI01    = aCos1 - aCos2;
+  const double aI20    = (aI00 + aDouble) / 2.0;
+  const double aI02    = (aI00 - aDouble) / 2.0;
+  const double aI11    = (aSin2 * aSin2 - aSin1 * aSin1) / 2.0;
+  const double aI12    = (aCube2 - aCube1) / 3.0;
+  const double aI30    = aI10 - aI12;
+  const double aI21    = (aCos1 * aCos1 * aCos1 - aCos2 * aCos2 * aCos2) / 3.0;
+
+  // Surface term with power n of radius; solid integrates it over radius.
+  const auto aPow = [theRadius, theIsSolid](const int thePower) {
+    double aValue = 1.0;
+    for (int i = 0; i < thePower; ++i)
+    {
+      aValue *= theRadius;
+    }
+    return theIsSolid ? aValue * theRadius / (thePower + 1) : aValue;
+  };
+  const double a1 = aPow(1), a2 = aPow(2), a3 = aPow(3), a4 = aPow(4);
+  const double aMajor = theMajorRadius;
+
+  Meridian aMeridian;
+  aMeridian.M  = aMajor * a1 * aI00 + a2 * aI10;
+  aMeridian.R  = aMajor * aMajor * a1 * aI00 + 2.0 * aMajor * a2 * aI10 + a3 * aI20;
+  aMeridian.Z  = aMajor * a2 * aI01 + a3 * aI11;
+  aMeridian.RR = aMajor * aMajor * aMajor * a1 * aI00 + 3.0 * aMajor * aMajor * a2 * aI10
+                 + 3.0 * aMajor * a3 * aI20 + a4 * aI30;
+  aMeridian.RZ = aMajor * aMajor * a2 * aI01 + 2.0 * aMajor * a3 * aI11 + a4 * aI21;
+  aMeridian.ZZ = aMajor * a3 * aI02 + a4 * aI12;
+  return aMeridian;
+}
+} // namespace GProp_Revolution
+
+#endif // _GProp_Revolution_HeaderFile

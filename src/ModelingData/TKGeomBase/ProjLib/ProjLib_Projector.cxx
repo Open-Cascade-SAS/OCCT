@@ -193,10 +193,6 @@ void ProjLib_Projector::UFrame(const double CFirst,
 {
   if (myType == GeomAbs_Line)
   {
-    //  Modified by skv - Wed Aug 11 15:45:58 2004 OCC6272 Begin
-    //     if ( myLin.Direction().Y() == 0.) {
-    //  Modified by skv - Wed Aug 11 15:45:58 2004 OCC6272 End
-    //      gp_Pnt2d PFirst, PLast;
     gp_Pnt2d PFirst;
     PFirst = ElCLib::Value(CFirst, myLin);
     // PLast  = ElCLib::Value(CLast ,myLin);
@@ -217,10 +213,6 @@ void ProjLib_Projector::VFrame(const double CFirst,
 {
   if (myType == GeomAbs_Line)
   {
-    //  Modified by skv - Wed Aug 11 15:45:58 2004 OCC6272 Begin
-    //     if ( myLin.Direction().X() == 0.) {
-    //  Modified by skv - Wed Aug 11 15:45:58 2004 OCC6272 End
-    //      gp_Pnt2d PFirst, PLast;
     gp_Pnt2d PFirst;
     PFirst = ElCLib::Value(CFirst, myLin);
     // PLast  = ElCLib::Value(CLast ,myLin);

@@ -500,27 +500,6 @@ bool TopOpeBRepBuild_WireEdgeSet::IsVClosed(const TopoDS_Shape& E) const
 
 //=================================================================================================
 
-TCollection_AsciiString TopOpeBRepBuild_WireEdgeSet::SNameVEE(const TopoDS_Shape&,
-                                                              const TopoDS_Shape&,
-                                                              const TopoDS_Shape&) const
-{
-  TCollection_AsciiString str;
-  return str;
-}
-
-//=================================================================================================
-
-TCollection_AsciiString TopOpeBRepBuild_WireEdgeSet::SNameVEL(
-  const TopoDS_Shape&,
-  const TopoDS_Shape&,
-  const NCollection_List<TopoDS_Shape>&) const
-{
-  TCollection_AsciiString str;
-  return str;
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_WireEdgeSet::DumpSS() {}
 
 //=================================================================================================
