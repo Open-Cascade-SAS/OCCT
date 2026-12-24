@@ -151,6 +151,116 @@ private:
 
 //=================================================================================================
 
+class BRepMesh_Delaun::PolygonLinks
+{
+public:
+  size_t Size() const;
+
+  int Last() const;
+
+  void Append(const int theLinkInfo, const Bnd_B2d& theBox);
+
+  void RemoveLast();
+
+  void CopyTo(IMeshData::SequenceOfInteger& theLinks, IMeshData::SequenceOfBndB2d& theBoxes) const;
+
+  template <class Predicate>
+  bool HasOverlappingBeforeLast(const Bnd_B2d& theBox, const Predicate& thePredicate) const;
+
+private:
+  static size_t skipUnited(const size_t thePosition);
+
+private:
+  NCollection_LinearVector<int>     myLinks;
+  NCollection_LinearVector<Bnd_B2d> myBoxes;
+  NCollection_LinearVector<Bnd_B2d> myUnitedBoxes;
+};
+
+//=================================================================================================
+
+inline size_t BRepMesh_Delaun::PolygonLinks::Size() const
+{
+  return myLinks.Size();
+}
+
+//=================================================================================================
+
+inline int BRepMesh_Delaun::PolygonLinks::Last() const
+{
+  return myLinks.Last();
+}
+
+//=================================================================================================
+
+inline size_t BRepMesh_Delaun::PolygonLinks::skipUnited(const size_t thePosition)
+{
+  return thePosition & (thePosition - 1);
+}
+
+//=================================================================================================
+
+void BRepMesh_Delaun::PolygonLinks::Append(const int theLinkInfo, const Bnd_B2d& theBox)
+{
+  const size_t aPosition  = Size() + 1;
+  Bnd_B2d      aUnitedBox = theBox;
+  for (size_t aPrevious = Size(); aPrevious > skipUnited(aPosition);
+       aPrevious        = skipUnited(aPrevious))
+  {
+    aUnitedBox.Add(myUnitedBoxes[aPrevious - 1]);
+  }
+  myLinks.Append(theLinkInfo);
+  myBoxes.Append(theBox);
+  myUnitedBoxes.Append(aUnitedBox);
+}
+
+//=================================================================================================
+
+void BRepMesh_Delaun::PolygonLinks::RemoveLast()
+{
+  myLinks.EraseLast();
+  myBoxes.EraseLast();
+  myUnitedBoxes.EraseLast();
+}
+
+//=================================================================================================
+
+void BRepMesh_Delaun::PolygonLinks::CopyTo(IMeshData::SequenceOfInteger& theLinks,
+                                           IMeshData::SequenceOfBndB2d&  theBoxes) const
+{
+  for (size_t aLinkIt = 0; aLinkIt < myLinks.Size(); ++aLinkIt)
+  {
+    theLinks.Append(myLinks[aLinkIt]);
+    theBoxes.Append(myBoxes[aLinkIt]);
+  }
+}
+
+//=================================================================================================
+
+template <class Predicate>
+bool BRepMesh_Delaun::PolygonLinks::HasOverlappingBeforeLast(const Bnd_B2d&   theBox,
+                                                             const Predicate& thePredicate) const
+{
+  Bnd_B2d aRoundedBox = theBox;
+  aRoundedBox.Enlarge(Precision);
+
+  for (size_t aPosition = Size() - 1; aPosition > 0;)
+  {
+    if (aRoundedBox.IsOut(myUnitedBoxes[aPosition - 1]))
+    {
+      aPosition = skipUnited(aPosition);
+      continue;
+    }
+    if (!theBox.IsOut(myBoxes[aPosition - 1]) && thePredicate(myLinks[aPosition - 1]))
+    {
+      return true;
+    }
+    --aPosition;
+  }
+  return false;
+}
+
+//=================================================================================================
+
 BRepMesh_Delaun::BRepMesh_Delaun(const occ::handle<BRepMesh_DataStructureOfDelaun>& theOldMesh,
                                  const int                                          theCellsCountU,
                                  const int                                          theCellsCountV,
@@ -1175,17 +1285,14 @@ bool BRepMesh_Delaun::meshLeftPolygonOf(const int                       theStart
 
   const BRepMesh_Edge& aRefEdge = GetEdge(theStartEdgeId);
 
-  IMeshData::SequenceOfInteger aPolygon;
-  int                          aStartNode, aPivotNode;
+  int aStartNode, aPivotNode;
   if (isForward)
   {
-    aPolygon.Append(theStartEdgeId);
     aStartNode = aRefEdge.FirstNode();
     aPivotNode = aRefEdge.LastNode();
   }
   else
   {
-    aPolygon.Append(-theStartEdgeId);
     aStartNode = aRefEdge.LastNode();
     aPivotNode = aRefEdge.FirstNode();
   }
@@ -1203,8 +1310,10 @@ bool BRepMesh_Delaun::meshLeftPolygonOf(const int                       theStart
   // Auxiliary structures.
   // Bounding boxes of polygon links to be used for preliminary
   // analysis of intersections
-  IMeshData::SequenceOfBndB2d aBoxes;
-  fillBndBox(aBoxes, aStartEdgeVertexS, aPivotVertex);
+  Bnd_B2d aStartLinkBndBox;
+  UpdateBndBox(aStartEdgeVertexS.Coord(), aPivotVertex.Coord(), aStartLinkBndBox);
+  PolygonLinks aLinks;
+  aLinks.Append(isForward ? theStartEdgeId : -theStartEdgeId, aStartLinkBndBox);
 
   // Hanging ends
   IMeshData::MapOfInteger aDeadLinks;
@@ -1225,8 +1334,7 @@ bool BRepMesh_Delaun::meshLeftPolygonOf(const int                       theStart
                                           aPivotNode,
                                           aPivotVertex,
                                           aRefLinkDir,
-                                          aBoxes,
-                                          aPolygon,
+                                          aLinks,
                                           theSkipped,
                                           isSkipLeprous,
                                           aLeprousLinks,
@@ -1243,28 +1351,26 @@ bool BRepMesh_Delaun::meshLeftPolygonOf(const int                       theStart
       aPivotNode   = aNextPivotNode;
       aPivotVertex = GetVertex(aNextPivotNode);
 
-      aBoxes.Append(aNextLinkBndBox);
-      aPolygon.Append(aNextLinkId);
+      aLinks.Append(aNextLinkId, aNextLinkBndBox);
 
       isSkipLeprous = true;
     }
     else
     {
       // Nothing to do
-      if (aPolygon.Length() == 1)
+      if (aLinks.Size() == 1)
       {
         return false;
       }
 
       // Return to the previous point
-      int aDeadLinkId = std::abs(aPolygon.Last());
+      int aDeadLinkId = std::abs(aLinks.Last());
       aDeadLinks.Add(aDeadLinkId);
 
       aLeprousLinks.Remove(aDeadLinkId);
-      aPolygon.Remove(aPolygon.Length());
-      aBoxes.Remove(aBoxes.Length());
+      aLinks.RemoveLast();
 
-      int                  aPrevLinkInfo = aPolygon.Last();
+      int                  aPrevLinkInfo = aLinks.Last();
       const BRepMesh_Edge& aPrevLink     = GetEdge(std::abs(aPrevLinkInfo));
 
       if (aPrevLinkInfo > 0)
@@ -1285,10 +1391,14 @@ bool BRepMesh_Delaun::meshLeftPolygonOf(const int                       theStart
     }
   }
 
-  if (aPolygon.Length() < 3)
+  if (aLinks.Size() < 3)
   {
     return false;
   }
+
+  IMeshData::SequenceOfInteger aPolygon;
+  IMeshData::SequenceOfBndB2d  aBoxes;
+  aLinks.CopyTo(aPolygon, aBoxes);
 
   // Polygon that passes most of frontier backwards is outside of face.
   double aFrontierLength = 0.0;
@@ -1327,8 +1437,7 @@ int BRepMesh_Delaun::findNextPolygonLink(const int&                             
                                          const int&                             thePivotNode,
                                          const BRepMesh_Vertex&                 thePivotVertex,
                                          const gp_Vec2d&                        theRefLinkDir,
-                                         const IMeshData::SequenceOfBndB2d&     theBoxes,
-                                         const IMeshData::SequenceOfInteger&    thePolygon,
+                                         const PolygonLinks&                    theLinks,
                                          const Handle(IMeshData::MapOfInteger)& theSkipped,
                                          const bool&                            isSkipLeprous,
                                          IMeshData::MapOfInteger&               theLeprousLinks,
@@ -1411,15 +1520,17 @@ int BRepMesh_Delaun::findNextPolygonLink(const int&                             
     bool isCheckEndPoints = (anOtherNode != theFirstNode);
 
     Bnd_B2d aBox;
-    bool    isNotIntersect = checkIntersection(aNeighbourLink,
-                                            thePolygon,
-                                            theBoxes,
-                                            isCheckEndPoints,
-                                            isCheckPointOnEdge,
-                                            true,
-                                            aBox);
+    UpdateBndBox(GetVertex(aNeighbourLink.FirstNode()).Coord(),
+                 GetVertex(aNeighbourLink.LastNode()).Coord(),
+                 aBox);
+    const bool isIntersected = theLinks.HasOverlappingBeforeLast(aBox, [&](const int theLinkInfo) {
+      return areLinksIntersected(aNeighbourLink,
+                                 GetEdge(std::abs(theLinkInfo)),
+                                 isCheckEndPoints,
+                                 isCheckPointOnEdge);
+    });
 
-    if (isNotIntersect)
+    if (!isIntersected)
     {
       aMaxAngle = anAngle;
 
@@ -1446,49 +1557,45 @@ bool BRepMesh_Delaun::checkIntersection(const BRepMesh_Edge&                theL
                                         const IMeshData::SequenceOfBndB2d&  thePolyBoxes,
                                         const bool                          isConsiderEndPointTouch,
                                         const bool                          isConsiderPointOnEdge,
-                                        const bool                          isSkipLastEdge,
                                         Bnd_B2d&                            theLinkBndBox) const
 {
   UpdateBndBox(GetVertex(theLink.FirstNode()).Coord(),
                GetVertex(theLink.LastNode()).Coord(),
                theLinkBndBox);
 
-  int aPolyLen = thePolygon.Length();
-  // Don't check intersection with the last link
-  if (isSkipLastEdge)
+  for (int aPolyIt = 1; aPolyIt <= thePolygon.Length(); ++aPolyIt)
   {
-    --aPolyLen;
-  }
-
-  bool isFrontier = (theLink.Movability() == BRepMesh_Frontier);
-
-  for (int aPolyIt = 1; aPolyIt <= aPolyLen; ++aPolyIt)
-  {
-    if (!theLinkBndBox.IsOut(thePolyBoxes.Value(aPolyIt)))
+    // intersection is possible...
+    if (!theLinkBndBox.IsOut(thePolyBoxes.Value(aPolyIt))
+        && areLinksIntersected(theLink,
+                               GetEdge(std::abs(thePolygon(aPolyIt))),
+                               isConsiderEndPointTouch,
+                               isConsiderPointOnEdge))
     {
-      // intersection is possible...
-      int                  aPolyLinkId = std::abs(thePolygon(aPolyIt));
-      const BRepMesh_Edge& aPolyLink   = GetEdge(aPolyLinkId);
-
-      // skip intersections between frontier edges
-      if (aPolyLink.Movability() == BRepMesh_Frontier && isFrontier)
-      {
-        continue;
-      }
-
-      gp_Pnt2d                   anIntPnt;
-      BRepMesh_GeomTool::IntFlag aIntFlag =
-        intSegSeg(theLink, aPolyLink, isConsiderEndPointTouch, isConsiderPointOnEdge, anIntPnt);
-
-      if (aIntFlag != BRepMesh_GeomTool::NoIntersection)
-      {
-        return false;
-      }
+      return false;
     }
   }
 
   // Ok, no intersection
   return true;
+}
+
+//=================================================================================================
+
+bool BRepMesh_Delaun::areLinksIntersected(const BRepMesh_Edge& theLink,
+                                          const BRepMesh_Edge& thePolyLink,
+                                          const bool           isConsiderEndPointTouch,
+                                          const bool           isConsiderPointOnEdge) const
+{
+  // skip intersections between frontier edges
+  if (thePolyLink.Movability() == BRepMesh_Frontier && theLink.Movability() == BRepMesh_Frontier)
+  {
+    return false;
+  }
+
+  gp_Pnt2d anIntPnt;
+  return intSegSeg(theLink, thePolyLink, isConsiderEndPointTouch, isConsiderPointOnEdge, anIntPnt)
+         != BRepMesh_GeomTool::NoIntersection;
 }
 
 //=======================================================================
@@ -1690,7 +1797,7 @@ void BRepMesh_Delaun::killTrianglesAroundVertex(
       // take its triangles
       Bnd_B2d aBox;
       bool    isNotIntersect =
-        checkIntersection(aNeighborLink, thePolygon, thePolyBoxes, false, true, false, aBox);
+        checkIntersection(aNeighborLink, thePolygon, thePolyBoxes, false, true, aBox);
 
       if (isNotIntersect)
       {
@@ -1738,13 +1845,7 @@ void BRepMesh_Delaun::killTrianglesAroundVertex(
           0.5 * (GetVertex(theZombieNodeId).Coord() + GetVertex(anOtherNode).Coord());
         Bnd_B2d aBox;
         if (!isPointInsidePolygon(aMidPoint, thePolyVertices)
-            && checkIntersection(aNeighborLink,
-                                 thePolygon,
-                                 thePolyBoxes,
-                                 false,
-                                 false,
-                                 false,
-                                 aBox))
+            && checkIntersection(aNeighborLink, thePolygon, thePolyBoxes, false, false, aBox))
         {
           theSurvivedLinks.Add(aNeighborLinkId);
           continue;
@@ -1819,7 +1920,7 @@ void BRepMesh_Delaun::killTrianglesOnIntersectingLinks(
 
   Bnd_B2d aBox;
   bool    isNotIntersect =
-    checkIntersection(theLinkToCheck, thePolygon, thePolyBoxes, false, false, false, aBox);
+    checkIntersection(theLinkToCheck, thePolygon, thePolyBoxes, false, false, aBox);
 
   theSurvivedLinks.Add(theLinkToCheckId);
 

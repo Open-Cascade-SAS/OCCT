@@ -767,6 +767,30 @@ TEST(BRepMesh_DelaunTest, FrontierRecovery_ChordOutsidePolygon_KeepsItsTriangles
   EXPECT_NEAR(aMesh.MeshArea, aMesh.PolygonArea, 1.0e-12 * aMesh.PolygonArea);
 }
 
+TEST(BRepMesh_DelaunTest, FrontierRecovery_ThinWavyStrip_FillsWholePolygon)
+{
+  for (const int aNbSteps : {7, 64, 255})
+  {
+    SCOPED_TRACE(aNbSteps);
+    NCollection_Array1<gp_XY> aStrip(1, 2 * (aNbSteps + 1));
+    for (int aStep = 0; aStep <= aNbSteps; ++aStep)
+    {
+      const double aX = static_cast<double>(aStep) / aNbSteps;
+      const double aY = std::sin(8.0 * M_PI * aX);
+
+      aStrip(aStep + 1)                  = gp_XY(aX, aY);
+      aStrip(2 * (aNbSteps + 1) - aStep) = gp_XY(aX, aY + 0.01);
+    }
+    const NCollection_Array1<gp_XY>* const aLoops[] = {&aStrip};
+
+    const FrontierLoopsMesh aMesh = meshFrontierLoops(aLoops, 1);
+
+    EXPECT_TRUE(aMesh.IsFrontierMet);
+    EXPECT_TRUE(aMesh.IsOriented);
+    EXPECT_NEAR(aMesh.MeshArea, aMesh.PolygonArea, 1.0e-12);
+  }
+}
+
 TEST(BRepMesh_DelaunTest, HoleWithFreeChords_RemovesTrianglesInsideHole)
 {
   // Some triangles inside the hole touch no hole link after frontier adjustment:
