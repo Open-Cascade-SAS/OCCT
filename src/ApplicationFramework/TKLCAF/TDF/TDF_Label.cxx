@@ -546,7 +546,7 @@ void TDF_Label::AddToNode(TDF_LabelNode* const&             toNode,
                           const bool                        append) const
 {
   // check that modification is allowed
-  if (!toNode->Data()->IsModificationAllowed())
+  if (!toNode->Data()->IsModificationAllowed(anAttribute->ID()))
   {
     TCollection_AsciiString aMess;
     aMess = "Attribute \"";
@@ -594,7 +594,7 @@ void TDF_Label::ForgetFromNode(TDF_LabelNode* const&             fromNode,
                                const occ::handle<TDF_Attribute>& anAttribute) const
 {
   // check that modification is allowed
-  if (!fromNode->Data()->IsModificationAllowed())
+  if (!fromNode->Data()->IsModificationAllowed(anAttribute->ID()))
   {
     TCollection_AsciiString aMess;
     aMess = "Attribute \"";
