@@ -64,7 +64,6 @@ public:
 
   void operator()(const int theVectorIndex) const
   {
-    TopExp_Explorer exp;
     for (int aShapeIter = myArray[theVectorIndex].Lower();
          aShapeIter <= myArray[theVectorIndex].Upper();
          ++aShapeIter)
@@ -104,17 +103,18 @@ public:
           }
 
           NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> MapS;
-          for (exp.Init(aShape, TopAbs_VERTEX); exp.More(); exp.Next())
+          for (TopExp_Explorer exp(aShape, TopAbs_VERTEX); exp.More(); exp.Next())
           {
             const TopoDS_Shape&           aVertex      = exp.Current();
             occ::handle<BRepCheck_Result> aResOfVertex = myMap.FindFromKey(aVertex);
+            if (!MapS.Add(aVertex))
+            {
+              continue;
+            }
             try
             {
               OCC_CATCH_SIGNALS
-              if (MapS.Add(aVertex))
-              {
-                aResOfVertex->InContext(aShape);
-              }
+              aResOfVertex->InContext(aShape);
             }
             catch (Standard_Failure const& anException)
             {
@@ -138,16 +138,17 @@ public:
         }
         case TopAbs_FACE: {
           NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> MapS;
-          for (exp.Init(aShape, TopAbs_VERTEX); exp.More(); exp.Next())
+          for (TopExp_Explorer exp(aShape, TopAbs_VERTEX); exp.More(); exp.Next())
           {
             occ::handle<BRepCheck_Result> aFaceVertexRes = myMap.FindFromKey(exp.Current());
+            if (!MapS.Add(exp.Current()))
+            {
+              continue;
+            }
             try
             {
               OCC_CATCH_SIGNALS
-              if (MapS.Add(exp.Current()))
-              {
-                aFaceVertexRes->InContext(aShape);
-              }
+              aFaceVertexRes->InContext(aShape);
             }
             catch (Standard_Failure const& anException)
             {
@@ -167,37 +168,35 @@ public:
           bool performwire        = true;
           bool isInvalidTolerance = false;
           MapS.Clear();
-          for (exp.Init(aShape, TopAbs_EDGE); exp.More(); exp.Next())
+          for (TopExp_Explorer exp(aShape, TopAbs_EDGE); exp.More(); exp.Next())
           {
             const occ::handle<BRepCheck_Result>& aFaceEdgeRes = myMap.FindFromKey(exp.Current());
+            if (!MapS.Add(exp.Current()))
+            {
+              continue;
+            }
             try
             {
               OCC_CATCH_SIGNALS
-              if (MapS.Add(exp.Current()))
-              {
-                aFaceEdgeRes->InContext(aShape);
+              aFaceEdgeRes->InContext(aShape);
 
-                if (performwire)
+              if (performwire)
+              {
+                std::unique_lock<std::mutex> aLock(aFaceEdgeRes->myMutex, std::defer_lock);
+                if (aFaceEdgeRes->IsParallel())
                 {
-                  std::unique_lock<std::mutex> aLock(aFaceEdgeRes->myMutex, std::defer_lock);
-                  if (aFaceEdgeRes->IsParallel())
+                  aLock.lock();
+                }
+                if (aFaceEdgeRes->IsStatusOnShape(aShape))
+                {
+                  for (const BRepCheck_Status ste : aFaceEdgeRes->StatusOnShape(aShape))
                   {
-                    aLock.lock();
-                  }
-                  if (aFaceEdgeRes->IsStatusOnShape(aShape))
-                  {
-                    NCollection_List<BRepCheck_Status>::Iterator itl(
-                      aFaceEdgeRes->StatusOnShape(aShape));
-                    for (; itl.More(); itl.Next())
+                    if (ste == BRepCheck_NoCurveOnSurface || ste == BRepCheck_InvalidCurveOnSurface
+                        || ste == BRepCheck_InvalidRange
+                        || ste == BRepCheck_InvalidCurveOnClosedSurface)
                     {
-                      const BRepCheck_Status ste = itl.Value();
-                      if (ste == BRepCheck_NoCurveOnSurface
-                          || ste == BRepCheck_InvalidCurveOnSurface || ste == BRepCheck_InvalidRange
-                          || ste == BRepCheck_InvalidCurveOnClosedSurface)
-                      {
-                        performwire = false;
-                        break;
-                      }
+                      performwire = false;
+                      break;
                     }
                   }
                 }
@@ -219,7 +218,7 @@ public:
           }
 
           bool orientofwires = performwire;
-          for (exp.Init(aShape, TopAbs_WIRE); exp.More(); exp.Next())
+          for (TopExp_Explorer exp(aShape, TopAbs_WIRE); exp.More(); exp.Next())
           {
             const occ::handle<BRepCheck_Result>& aFaceWireRes = myMap.FindFromKey(exp.Current());
             try
@@ -236,12 +235,8 @@ public:
                 }
                 if (aFaceWireRes->IsStatusOnShape(aShape))
                 {
-                  const NCollection_List<BRepCheck_Status>& aStatusList =
-                    aFaceWireRes->StatusOnShape(aShape);
-                  NCollection_List<BRepCheck_Status>::Iterator itl(aStatusList);
-                  for (; itl.More(); itl.Next())
+                  for (const BRepCheck_Status ste : aFaceWireRes->StatusOnShape(aShape))
                   {
-                    BRepCheck_Status ste = itl.Value();
                     if (ste != BRepCheck_NoError)
                     {
                       orientofwires = false;
@@ -298,7 +293,7 @@ public:
               aResult->SetFailStatus(aShape);
             }
 
-            for (exp.Init(aShape, TopAbs_WIRE); exp.More(); exp.Next())
+            for (TopExp_Explorer exp(aShape, TopAbs_WIRE); exp.More(); exp.Next())
             {
               occ::handle<BRepCheck_Result> aFaceCatchRes = myMap.FindFromKey(exp.Current());
               if (!aFaceCatchRes.IsNull())
@@ -315,8 +310,7 @@ public:
           break;
         }
         case TopAbs_SOLID: {
-          exp.Init(aShape, TopAbs_SHELL);
-          for (; exp.More(); exp.Next())
+          for (TopExp_Explorer exp(aShape, TopAbs_SHELL); exp.More(); exp.Next())
           {
             const TopoDS_Shape&           aShell    = exp.Current();
             occ::handle<BRepCheck_Result> aSolidRes = myMap.FindFromKey(aShell);
@@ -517,11 +511,8 @@ bool BRepCheck_Analyzer::IsValid(const TopoDS_Shape& S) const
 
 bool BRepCheck_Analyzer::ValidSub(const TopoDS_Shape& S, const TopAbs_ShapeEnum SubType) const
 {
-  NCollection_List<BRepCheck_Status>::Iterator itl;
-  TopExp_Explorer                              exp;
-  for (exp.Init(S, SubType); exp.More(); exp.Next())
+  for (TopExp_Explorer exp(S, SubType); exp.More(); exp.Next())
   {
-    //  for (TopExp_Explorer exp(S,SubType);exp.More(); exp.Next()) {
     const occ::handle<BRepCheck_Result>& RV = myMap.FindFromKey(exp.Current());
     for (RV->InitContextIterator(); RV->MoreShapeInContext(); RV->NextShapeInContext())
     {
@@ -536,9 +527,9 @@ bool BRepCheck_Analyzer::ValidSub(const TopoDS_Shape& S, const TopAbs_ShapeEnum 
       break;
     }
 
-    for (itl.Initialize(RV->StatusOnShape()); itl.More(); itl.Next())
+    for (const BRepCheck_Status aStatus : RV->StatusOnShape())
     {
-      if (itl.Value() != BRepCheck_NoError)
+      if (aStatus != BRepCheck_NoError)
       {
         return false;
       }
