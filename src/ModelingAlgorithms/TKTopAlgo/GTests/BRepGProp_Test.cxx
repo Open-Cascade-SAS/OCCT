@@ -51,7 +51,7 @@
 #include <gp_XYZ.hxx>
 #include <GProp_GProps.hxx>
 #include <GProp_PrincipalProps.hxx>
-#include <math.hxx>
+#include <MathUtils_Gauss.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_LinearVector.hxx>
@@ -71,7 +71,7 @@
 #include <gp_Ax1.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <limits>
 #include <gtest/gtest.h>
 
@@ -124,9 +124,9 @@ void integrateSpans(const occ::handle<Geom_BSplineCurve>&   theCurve,
                     const NCollection_LinearVector<double>& theBreaks,
                     Func                                    theFunc)
 {
-  math_Vector aNodes(1, math::GaussPointsMax());
-  math_Vector aWeights(1, math::GaussPointsMax());
-  math::OrderedGaussPointsAndWeights(math::GaussPointsMax(), aNodes, aWeights);
+  MathUtils_Vector aNodes(1, MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
+  MathUtils_Vector aWeights(1, MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
+  MathUtils::GetGaussPointsAndWeights(MathUtils::THE_GAUSS_TABLE_MAX_ORDER, aNodes, aWeights);
   for (size_t aSpan = 0; aSpan + 1 < theBreaks.Size(); ++aSpan)
   {
     const double aHalf = 0.5 * (theBreaks[aSpan + 1] - theBreaks[aSpan]);
@@ -500,7 +500,7 @@ TEST(BRepGPropTest, AdaptiveVolumeProperties_Box)
 
 TEST(BRepGPropTest, AdaptiveNaturalBSplineSurface_ResizesIntervalArrays)
 {
-  const int                  aNbUIntervals = math::GaussPointsMax() + 1;
+  const int                  aNbUIntervals = MathUtils::THE_GAUSS_TABLE_MAX_ORDER + 1;
   const int                  aNbUPoles     = aNbUIntervals + 1;
   NCollection_Array2<gp_Pnt> aPoles(1, aNbUPoles, 1, 2);
   for (int aUIndex = 1; aUIndex <= aNbUPoles; ++aUIndex)
@@ -1278,7 +1278,7 @@ TEST(BRepGPropTest, RevolutionBSplineBasis_FullTurn_MatchesProfileIntegral)
 
 TEST(BRepGPropTest, AdaptiveTrimmedBSplineSurface_DenseKnots)
 {
-  const int                    aNbIntervals = 2 * math::GaussPointsMax();
+  const int                    aNbIntervals = 2 * MathUtils::THE_GAUSS_TABLE_MAX_ORDER;
   NCollection_Array2<gp_Pnt>   aPoles(1, aNbIntervals + 1, 1, 2);
   NCollection_Array1<double>   aUKnots(1, aNbIntervals + 1);
   NCollection_Array1<int>      aUMultiplicities(1, aNbIntervals + 1);

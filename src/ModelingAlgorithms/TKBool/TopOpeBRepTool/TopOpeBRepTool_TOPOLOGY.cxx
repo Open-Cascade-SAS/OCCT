@@ -25,18 +25,12 @@
 
 #include <Geom_TrimmedCurve.hxx>
 #include <BRepBndLib.hxx>
-#include <BndLib_Add2dCurve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Vec.hxx>
-#include <gp_Pln.hxx>
-#include <gp_Cylinder.hxx>
-#include <gp_Cone.hxx>
-#include <gp_Sphere.hxx>
-#include <gp_Torus.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -61,54 +55,6 @@
 
 // ----------------------------------------------------------------------
 
-// ----------------------------------------------------------------------
-Standard_EXPORT void FUN_tool_tolUV(const TopoDS_Face& F, double& tolu, double& tolv)
-{
-  double              tolF = BRep_Tool::Tolerance(TopoDS::Face(F));
-  BRepAdaptor_Surface BS(TopoDS::Face(F));
-  tolu = BS.UResolution(tolF);
-  tolv = BS.VResolution(tolF);
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_direct(const TopoDS_Face& F, bool& direct)
-{
-  BRepAdaptor_Surface BS(TopoDS::Face(F));
-  GeomAbs_SurfaceType ST    = BS.GetType();
-  bool                plane = (ST == GeomAbs_Plane);
-  bool                cyl   = (ST == GeomAbs_Cylinder);
-  bool                cone  = (ST == GeomAbs_Cone);
-  bool                sphe  = (ST == GeomAbs_Sphere);
-  bool                torus = (ST == GeomAbs_Torus);
-  if (plane)
-  {
-    const gp_Pln& plpl = BS.Plane();
-    direct             = plpl.Direct();
-  }
-  if (cyl)
-  {
-    const gp_Cylinder& cycy = BS.Cylinder();
-    direct                  = cycy.Direct();
-  }
-  if (cone)
-  {
-    const gp_Cone& coco = BS.Cone();
-    direct              = coco.Direct();
-  }
-  if (sphe)
-  {
-    const gp_Sphere& spsp = BS.Sphere();
-    direct                = spsp.Direct();
-  }
-  if (torus)
-  {
-    const gp_Torus& toto = BS.Torus();
-    direct               = toto.Direct();
-  }
-  bool ok = plane || cyl || cone || sphe || torus;
-  return ok;
-}
-
 /*// ----------------------------------------------------------------------
 Standard_EXPORT bool FUN_tool_IsUViso(const TopoDS_Shape& E,const TopoDS_Shape& F,
                      bool& isoU,bool& isoV,
@@ -121,44 +67,6 @@ Standard_EXPORT bool FUN_tool_IsUViso(const TopoDS_Shape& E,const TopoDS_Shape& 
   bool iso = FUN_tool_IsUViso(PC,isoU,isoV,d2d,o2d);
   return iso;
 }*/
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_geombounds(const TopoDS_Face& F,
-                                         double&            u1,
-                                         double&            u2,
-                                         double&            v1,
-                                         double&            v2)
-{
-  const occ::handle<Geom_Surface>& S = BRep_Tool::Surface(F);
-  if (S.IsNull())
-  {
-    return false;
-  }
-  S->Bounds(u1, u2, v1, v2);
-  return true;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_bounds(const TopoDS_Shape& Sh,
-                                     double&             u1,
-                                     double&             u2,
-                                     double&             v1,
-                                     //				                 double& v2)
-                                     double&)
-{
-  Bnd_Box2d          B2d;
-  const TopoDS_Face& F = TopoDS::Face(Sh);
-  TopExp_Explorer    ex(F, TopAbs_WIRE);
-  for (; ex.More(); ex.Next())
-  {
-    const TopoDS_Wire W = TopoDS::Wire(ex.Current());
-    Bnd_Box2d         newB2d;
-    FUN_tool_mkBnd2d(W, F, newB2d);
-    B2d.Add(newB2d);
-  }
-  B2d.Get(u1, v1, u2, v1);
-  return true;
-}
 
 // ----------------------------------------------------------------------
 Standard_EXPORT bool FUN_tool_isobounds(const TopoDS_Shape& Sh,
@@ -229,96 +137,6 @@ Standard_EXPORT bool FUN_tool_isobounds(const TopoDS_Shape& Sh,
 }
 
 // ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_outbounds(const TopoDS_Shape& Sh,
-                                        double&             u1,
-                                        double&             u2,
-                                        double&             v1,
-                                        double&             v2,
-                                        bool&               outbounds)
-{
-  occ::handle<Geom_Surface> S = TopOpeBRepTool_ShapeTool::BASISSURFACE(TopoDS::Face(Sh));
-  if (S.IsNull())
-  {
-    return false;
-  }
-  double uf, ul, vf, vl;
-  S->Bounds(uf, ul, vf, vl);
-
-  outbounds = false;
-  bool ok   = FUN_tool_bounds(Sh, u1, u2, v1, v2);
-  if (!ok)
-  {
-    return false;
-  }
-
-  const TopoDS_Face& F = TopoDS::Face(Sh);
-  bool               uclosed, vclosed;
-  double             uperiod, vperiod;
-  FUN_tool_closedS(F, uclosed, uperiod, vclosed, vperiod);
-  double tolp = 1.e-6;
-
-  if (uclosed)
-  {
-    double dd = u2 - u1;
-    if (dd > uperiod + tolp)
-    {
-      u1        = uf;
-      v1        = vf;
-      u2        = ul;
-      v2        = vl;
-      outbounds = true;
-    }
-  }
-  if (vclosed)
-  {
-    double dd = v2 - v1;
-    if (dd > vperiod + tolp)
-    {
-      u1        = uf;
-      v1        = vf;
-      u2        = ul;
-      v2        = vl;
-      outbounds = true;
-    }
-  }
-  return true;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_PinC(const gp_Pnt&            P,
-                                   const BRepAdaptor_Curve& BAC,
-                                   const double             pmin,
-                                   const double             pmax,
-                                   const double             tol)
-{
-  // returns true if <P> is on <C> under a given tolerance <tol>
-  bool          PinC = false;
-  Extrema_ExtPC ponc(P, BAC, pmin, pmax);
-  bool          ok = ponc.IsDone();
-  if (ok)
-  {
-    if (ponc.NbExt())
-    {
-      int    i  = FUN_tool_getindex(ponc);
-      double d2 = ponc.SquareDistance(i);
-      PinC      = (d2 <= tol * tol);
-    }
-  }
-  return PinC;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_PinC(const gp_Pnt& P, const BRepAdaptor_Curve& BAC, const double tol)
-{
-  // returns true if <P> is on <C> under a given tolerance <tol>
-  bool   PinC = false;
-  double pmin = BAC.FirstParameter();
-  double pmax = BAC.LastParameter();
-  PinC        = FUN_tool_PinC(P, BAC, pmin, pmax, tol);
-  return PinC;
-}
-
-// ----------------------------------------------------------------------
 Standard_EXPORT bool FUN_tool_value(const double par, const TopoDS_Edge& E, gp_Pnt& P)
 {
   BRepAdaptor_Curve BAC(E);
@@ -384,29 +202,6 @@ Standard_EXPORT TopAbs_State FUN_tool_staPinE(const gp_Pnt& P, const TopoDS_Edge
 #define CLOSING (3)
 
 // ----------------------------------------------------------------------
-Standard_EXPORT int FUN_tool_orientVinE(const TopoDS_Vertex& v, const TopoDS_Edge& e)
-{
-  int           result = 0;
-  TopoDS_Vertex vf, vl;
-  TopExp::Vertices(e, vf, vl);
-  bool visf = v.IsSame(vf);
-  bool visl = v.IsSame(vl);
-  if (visf)
-  {
-    result = FIRST;
-  }
-  if (visl)
-  {
-    result = LAST;
-  }
-  if (visf && visl)
-  {
-    result = CLOSING;
-  }
-  return result;
-}
-
-// ----------------------------------------------------------------------
 Standard_EXPORT bool FUN_tool_orientEinF(const TopoDS_Edge&  E,
                                          const TopoDS_Face&  F,
                                          TopAbs_Orientation& oriEinF)
@@ -445,24 +240,6 @@ Standard_EXPORT bool FUN_tool_orientEinFFORWARD(const TopoDS_Edge&  E,
     oriEinF = reso;
   }
   return ok;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_EboundF(const TopoDS_Edge& E, const TopoDS_Face& F)
-{
-  TopAbs_Orientation ori;
-  bool               ok = FUN_tool_orientEinFFORWARD(E, F, ori);
-  if (!ok)
-  {
-    return false;
-  }
-  bool closingE = BRep_Tool::IsClosed(E, F);
-  if (closingE)
-  {
-    return true;
-  }
-  bool notbound = (ori == TopAbs_INTERNAL) || (ori == TopAbs_EXTERNAL);
-  return notbound;
 }
 
 // ----------------------------------------------------------------------
@@ -547,50 +324,6 @@ Standard_EXPORT bool FUN_tool_nggeomF(const double&      paronE,
 }
 
 // ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_EtgF(const double&      paronE,
-                                   const TopoDS_Edge& E,
-                                   const gp_Pnt2d&    p2d,
-                                   const TopoDS_Face& F,
-                                   const double       tola)
-{
-  gp_Vec tgE;
-  bool   ok = TopOpeBRepTool_TOOL::TggeomE(paronE, E, tgE);
-  if (!ok)
-  {
-    return false; // NYIRAISE
-  }
-
-  gp_Vec ngF  = FUN_tool_nggeomF(p2d, F);
-  double prod = tgE.Dot(ngF);
-  bool   tgt  = std::abs(prod) < tola;
-  return tgt;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_EtgOOE(const double&      paronE,
-                                     const TopoDS_Edge& E,
-                                     const double&      paronOOE,
-                                     const TopoDS_Edge& OOE,
-                                     const double       tola)
-{
-  gp_Vec tgOOE;
-  bool   ok = TopOpeBRepTool_TOOL::TggeomE(paronOOE, OOE, tgOOE);
-  if (!ok)
-  {
-    return false; // NYIRAISE
-  }
-  gp_Vec tgE;
-  ok = TopOpeBRepTool_TOOL::TggeomE(paronE, E, tgE);
-  if (!ok)
-  {
-    return false; // NYIRAISE
-  }
-  double prod = tgOOE.Dot(tgE);
-  bool   tg   = (std::abs(1 - std::abs(prod)) < tola);
-  return tg;
-}
-
-// ----------------------------------------------------------------------
 Standard_EXPORT bool FUN_nearestISO(const TopoDS_Face& F,
                                     const double       xpar,
                                     const bool         isoU,
@@ -651,42 +384,6 @@ Standard_EXPORT bool FUN_nearestISO(const TopoDS_Face& F,
 }
 
 // ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_EitangenttoFe(const gp_Dir&      ngFe,
-                                            const TopoDS_Edge& Ei,
-                                            const double       parOnEi)
-{
-  // returns true if <Ei> is tangent to Fe at point
-  // p3d of param <parOnEi>,<ngFe> is normal to Fe at p3d.
-  gp_Vec tgEi;
-  bool   ok = TopOpeBRepTool_TOOL::TggeomE(parOnEi, Ei, tgEi);
-  if (!ok)
-  {
-    return false; // NYIRAISE
-  }
-
-  double prod    = ngFe.Dot(tgEi);
-  double tol     = Precision::Parametric(Precision::Confusion());
-  bool   tangent = (std::abs(prod) <= tol);
-  return tangent;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT GeomAbs_CurveType FUN_tool_typ(const TopoDS_Edge& E)
-{
-  BRepAdaptor_Curve BC(E);
-  GeomAbs_CurveType typ = BC.GetType();
-  return typ;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_line(const TopoDS_Edge& E)
-{
-  BRepAdaptor_Curve BC(E);
-  bool              line = (BC.GetType() == GeomAbs_Line);
-  return line;
-}
-
-// ----------------------------------------------------------------------
 Standard_EXPORT bool FUN_tool_plane(const TopoDS_Shape& F)
 {
   occ::handle<Geom_Surface> S = TopOpeBRepTool_ShapeTool::BASISSURFACE(TopoDS::Face(F));
@@ -728,60 +425,6 @@ Standard_EXPORT bool FUN_tool_closedS(const TopoDS_Shape& F)
   return closed;
 }
 
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_closedS(const TopoDS_Shape& F, bool& inU, double& xmin, double& xper)
-{
-  bool                      uclosed, vclosed;
-  double                    uperiod, vperiod;
-  occ::handle<Geom_Surface> S = TopOpeBRepTool_ShapeTool::BASISSURFACE(TopoDS::Face(F));
-  if (S.IsNull())
-  {
-    return false;
-  }
-  bool closed = FUN_tool_closed(S, uclosed, uperiod, vclosed, vperiod);
-  if (!closed)
-  {
-    return false;
-  }
-  double u1, u2, v1, v2;
-  S->Bounds(u1, u2, v1, v2);
-
-  inU  = uclosed;
-  xper = inU ? uperiod : vperiod;
-  xmin = inU ? u1 : v1;
-  return false;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT void FUN_tool_mkBnd2d(const TopoDS_Shape& W, const TopoDS_Shape& FF, Bnd_Box2d& B2d)
-{
-  // greater <B> with <W>'s UV representation on <F>
-  double          tol = 1.e-8;
-  Bnd_Box2d       newB2d;
-  TopExp_Explorer ex;
-  for (ex.Init(W, TopAbs_EDGE); ex.More(); ex.Next())
-  {
-    //  for (TopExp_Explorer ex(W,TopAbs_EDGE); ex.More(); ex.Next()) {
-    const TopoDS_Edge&        E = TopoDS::Edge(ex.Current());
-    const TopoDS_Face&        F = TopoDS::Face(FF);
-    double                    f, l, tolpc;
-    occ::handle<Geom2d_Curve> pc;
-    bool                      haspc = FC2D_HasCurveOnSurface(E, F);
-    if (!haspc)
-    {
-      double tolE         = BRep_Tool::Tolerance(E);
-      pc                  = FC2D_CurveOnSurface(E, F, f, l, tolpc);
-      double       newtol = std::max(tolE, tolpc);
-      BRep_Builder BB;
-      BB.UpdateEdge(E, pc, F, newtol);
-    }
-    BRepAdaptor_Curve2d BC2d(E, F);
-    BndLib_Add2dCurve::Add(BC2d, tol, newB2d);
-  } // ex(W,EDGE)
-
-  FUN_tool_UpdateBnd2d(B2d, newB2d);
-}
-
 //=================================================================================================
 
 // ----------------------------------------------------------------------
@@ -804,15 +447,6 @@ Standard_EXPORT bool FUN_tool_IsClosingE(const TopoDS_Edge&  E,
     return false;
   }
   return BRep_Tool::IsClosed(E, F);
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_ClosingE(const TopoDS_Edge& E,
-                                       const TopoDS_Wire& W,
-                                       const TopoDS_Face& F)
-{
-  bool clo = FUN_tool_IsClosingE(E, W, F);
-  return clo;
 }
 
 /*// ----------------------------------------------------------------------
@@ -845,96 +479,6 @@ Standard_EXPORT bool FUN_tool_inS(const TopoDS_Shape& subshape, const TopoDS_Sha
   TopExp::MapShapes(shape, sstyp, M);
   bool isbound = M.Contains(subshape);
   return isbound;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_Eshared(const TopoDS_Shape& v,
-                                      const TopoDS_Shape& F1,
-                                      const TopoDS_Shape& F2,
-                                      TopoDS_Shape&       Eshared)
-// purpose : finds out <Eshared> shared by <F1> and <F2>,
-//           with <V> bound of <Eshared>
-{
-  NCollection_List<TopoDS_Shape> e1s;
-  TopExp_Explorer                ex(F1, TopAbs_EDGE);
-  for (; ex.More(); ex.Next())
-  {
-    const TopoDS_Shape& e1   = ex.Current();
-    bool                e1ok = false;
-    TopExp_Explorer     exv(e1, TopAbs_VERTEX);
-    for (; exv.More(); exv.Next())
-    {
-      if (exv.Current().IsSame(v))
-      {
-        e1ok = true;
-        break;
-      }
-    }
-    if (e1ok)
-    {
-      e1s.Append(e1);
-    }
-  }
-  ex.Init(F2, TopAbs_EDGE);
-  for (; ex.More(); ex.Next())
-  {
-    const TopoDS_Shape&                      e2 = ex.Current();
-    NCollection_List<TopoDS_Shape>::Iterator it1(e1s);
-    for (; it1.More(); it1.Next())
-    {
-      if (it1.Value().IsSame(e2))
-      {
-        Eshared = e2;
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_parVonE(const TopoDS_Vertex& v, const TopoDS_Edge& E, double& par)
-{
-  double          tol    = Precision::Confusion();
-  bool            isVofE = false;
-  TopExp_Explorer ex;
-  for (ex.Init(E, TopAbs_VERTEX); ex.More(); ex.Next())
-  {
-    //  for (TopExp_Explorer ex(E,TopAbs_VERTEX); ex.More(); ex.Next()) {
-    isVofE = ex.Current().IsSame(v);
-    if (isVofE)
-    {
-      par = BRep_Tool::Parameter(TopoDS::Vertex(ex.Current()), E);
-      break;
-    }
-  }
-  if (!isVofE)
-  {
-    gp_Pnt pt = BRep_Tool::Pnt(v);
-    // <v> can share same domain with a vertex of <E>
-    for (ex.Init(E, TopAbs_VERTEX); ex.More(); ex.Next())
-    {
-      const TopoDS_Vertex& vex  = TopoDS::Vertex(ex.Current());
-      gp_Pnt               ptex = BRep_Tool::Pnt(vex);
-      if (ptex.IsEqual(pt, tol))
-      {
-        par = BRep_Tool::Parameter(vex, E);
-        return true;
-      }
-    }
-
-    //    double f,l;
-    BRepAdaptor_Curve BAC(E);
-    Extrema_ExtPC     pro(pt, BAC);
-    bool              done = pro.IsDone() && (pro.NbExt() > 0);
-    if (!done)
-    {
-      return false;
-    }
-    int i = FUN_tool_getindex(pro);
-    par   = pro.Point(i).Parameter();
-  }
-  return true;
 }
 
 // ----------------------------------------------------------------------
@@ -1045,72 +589,6 @@ Standard_EXPORT bool FUN_tool_paronEF(const TopoDS_Edge& E,
 }
 
 // ----------------------------------------------------------------------
-Standard_EXPORT gp_Dir FUN_tool_dirC(const double par, const BRepAdaptor_Curve& BAC)
-{
-  gp_Pnt p;
-  gp_Vec tgE;
-  BAC.D1(par, p, tgE);
-  gp_Dir dirC(tgE);
-  return dirC;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT gp_Vec FUN_tool_tggeomE(const double paronE, const TopoDS_Edge& E)
-{
-  bool isdgE = BRep_Tool::Degenerated(E);
-  if (isdgE)
-  {
-    return gp_Vec(0, 0, 0);
-  }
-  gp_Vec dirE(FUN_tool_dirC(paronE, E));
-  return dirE;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_line(const BRepAdaptor_Curve& BAC)
-{
-  bool line = (BAC.GetType() == GeomAbs_Line);
-  return line;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_quad(const TopoDS_Edge& E)
-{
-  BRepAdaptor_Curve BC(E);
-  GeomAbs_CurveType CT   = BC.GetType();
-  bool              quad = FUN_quadCT(CT);
-  return quad;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_quad(const BRepAdaptor_Curve& BAC)
-{
-  GeomAbs_CurveType CT     = BAC.GetType();
-  bool              isquad = false;
-  if (CT == GeomAbs_Line)
-  {
-    isquad = true;
-  }
-  if (CT == GeomAbs_Circle)
-  {
-    isquad = true;
-  }
-  if (CT == GeomAbs_Ellipse)
-  {
-    isquad = true;
-  }
-  if (CT == GeomAbs_Hyperbola)
-  {
-    isquad = true;
-  }
-  if (CT == GeomAbs_Parabola)
-  {
-    isquad = true;
-  }
-  return isquad;
-}
-
-// ----------------------------------------------------------------------
 Standard_EXPORT bool FUN_tool_quad(const TopoDS_Face& F)
 {
   occ::handle<Geom_Surface> S    = TopOpeBRepTool_ShapeTool::BASISSURFACE(F);
@@ -1133,14 +611,6 @@ Standard_EXPORT bool FUN_tool_findparinBAC(const BRepAdaptor_Curve& BAC, double&
   double t = 0.34567237;
   par      = (1 - t) * fE + t * lE;
   return true;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_findparinE(const TopoDS_Shape& E, double& par)
-{
-  BRepAdaptor_Curve BAC(TopoDS::Edge(E));
-  bool              r = FUN_tool_findparinBAC(BAC, par);
-  return r;
 }
 
 // ----------------------------------------------------------------------
@@ -1197,18 +667,6 @@ Standard_EXPORT double FUN_tool_maxtol(const TopoDS_Shape& S)
   FUN_tool_maxtol(S, TopAbs_EDGE, maxtol);
   FUN_tool_maxtol(S, TopAbs_VERTEX, maxtol);
   return maxtol;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT int FUN_tool_nbshapes(const TopoDS_Shape& S, const TopAbs_ShapeEnum& typ)
-{
-  TopExp_Explorer ex(S, typ);
-  int             i = 0;
-  for (; ex.More(); ex.Next())
-  {
-    i++;
-  }
-  return i;
 }
 
 // ----------------------------------------------------------------------
@@ -1344,15 +802,6 @@ Standard_EXPORT bool FUN_tool_SameOri(const TopoDS_Edge& E1, const TopoDS_Edge& 
 }
 
 // ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_haspc(const TopoDS_Edge& E, const TopoDS_Face& F)
-{
-  double                    f, l, tol;
-  occ::handle<Geom2d_Curve> C2d  = FC2D_CurveOnSurface(E, F, f, l, tol);
-  bool                      null = C2d.IsNull();
-  return !null;
-}
-
-// ----------------------------------------------------------------------
 Standard_EXPORT bool FUN_tool_pcurveonF(const TopoDS_Face& F, TopoDS_Edge& E)
 {
   double                  f, l;
@@ -1373,77 +822,6 @@ Standard_EXPORT bool FUN_tool_pcurveonF(const TopoDS_Face& F, TopoDS_Edge& E)
   BRep_Builder BB;
   BB.UpdateEdge(E, C2d, F, tolE);
   return true;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_pcurveonF(const TopoDS_Face&               fF,
-                                        TopoDS_Edge&                     faultyE,
-                                        const occ::handle<Geom2d_Curve>& C2d,
-                                        TopoDS_Face&                     newf)
-{
-  BRep_Builder                   BB;
-  TopExp_Explorer                exw(fF, TopAbs_WIRE);
-  NCollection_List<TopoDS_Shape> low;
-  bool                           hasnewf = false;
-  for (; exw.More(); exw.Next())
-  {
-    const TopoDS_Shape& w = exw.Current();
-
-    NCollection_List<TopoDS_Shape> loe;
-    bool                           hasneww = false;
-    TopExp_Explorer                exe(w, TopAbs_EDGE);
-    for (; exe.More(); exe.Next())
-    {
-      const TopoDS_Edge& e     = TopoDS::Edge(exe.Current());
-      bool               equal = e.IsEqual(faultyE);
-      if (!equal)
-      {
-        loe.Append(e);
-        continue;
-      }
-
-      double        tole = BRep_Tool::Tolerance(e);
-      TopoDS_Vertex vf, vl;
-      TopExp::Vertices(e, vf, vl);
-
-      TopoDS_Edge newe = faultyE;
-      //      TopoDS_Edge newe; FUN_ds_CopyEdge(e,newe); newe.Orientation(TopAbs_FORWARD);
-      //      vf.Orientation(TopAbs_FORWARD);  BB.Add(newe,vf); FUN_ds_Parameter(newe,vf,parf);
-      //      vl.Orientation(TopAbs_REVERSED); BB.Add(newe,vl); FUN_ds_Parameter(newe,vl,parl);
-      BB.UpdateEdge(newe, C2d, fF, tole);
-      newe.Orientation(e.Orientation());
-      loe.Append(newe);
-      hasneww = true;
-      hasnewf = true;
-    }
-    if (hasneww)
-    {
-      TopoDS_Wire neww;
-      bool        ok = FUN_tool_MakeWire(loe, neww);
-      if (!ok)
-      {
-        return false;
-      }
-      low.Append(neww);
-    }
-    else
-    {
-      low.Append(w);
-    }
-  } // exw
-  if (hasnewf)
-  {
-    TopoDS_Shape aLocalShape = fF.EmptyCopied();
-    newf                     = TopoDS::Face(aLocalShape);
-    //    newf = TopoDS::Face(fF.EmptyCopied());
-    for (NCollection_List<TopoDS_Shape>::Iterator itw(low); itw.More(); itw.Next())
-    {
-      const TopoDS_Shape w = itw.Value();
-      BB.Add(newf, w);
-    }
-    return true;
-  }
-  return false;
 }
 
 //=================================================================================================

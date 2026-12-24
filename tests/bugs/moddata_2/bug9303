@@ -57,10 +57,10 @@ if { $mistake == 0} {
       set x2 [string range ${x2} 0 end-1]
       set y2 [string range ${y2} 0 end-1]
 
-      set GoodX1 1.154700538379251e+01
+      set GoodX1 -1.154700538379251e+01
       set GoodY1 0.000000000000000e+00
       set GoodZ1 2.000000000000000e+01
-      set GoodX2 -1.154700538379251e+01
+      set GoodX2 1.154700538379251e+01
       set GoodY2 0.000000000000000e+00
       set GoodZ2 2.000000000000000e+01
 

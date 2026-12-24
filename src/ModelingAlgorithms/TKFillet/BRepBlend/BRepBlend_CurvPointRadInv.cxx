@@ -26,7 +26,7 @@
 #include <Adaptor3d_Curve.hxx>
 #include <BRepBlend_CurvPointRadInv.hxx>
 #include <gp_Pnt.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 
 //=================================================================================================
 
@@ -54,52 +54,46 @@ int BRepBlend_CurvPointRadInv::NbEquations() const
 
 //=================================================================================================
 
-bool BRepBlend_CurvPointRadInv::Value(const math_Vector& X, math_Vector& F)
+bool BRepBlend_CurvPointRadInv::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   double theD;
   gp_Pnt ptcur1, ptcur2;
   gp_Vec d1cur1, d1cur2;
   gp_XYZ nplan; //, ref;
-  curv1->D1(X(1), ptcur1, d1cur1);
+  curv1->D1(X.At(0), ptcur1, d1cur1);
   nplan = d1cur1.Normalized().XYZ();
   theD  = -(nplan.Dot(ptcur1.XYZ()));
-  curv2->D1(X(2), ptcur2, d1cur2);
-  F(1) = nplan.Dot(point.XYZ()) + theD;
-  F(2) = nplan.Dot(ptcur2.XYZ()) + theD;
+  curv2->D1(X.At(1), ptcur2, d1cur2);
+  F.ChangeAt(0) = nplan.Dot(point.XYZ()) + theD;
+  F.ChangeAt(1) = nplan.Dot(ptcur2.XYZ()) + theD;
   return true;
 }
 
 //=================================================================================================
 
-bool BRepBlend_CurvPointRadInv::Derivatives(const math_Vector& X, math_Matrix& D)
+bool BRepBlend_CurvPointRadInv::Values(const MathUtils_Vector& X,
+                                       MathUtils_Vector&       F,
+                                       MathUtils_Matrix&       D)
 {
   gp_Pnt ptcur1, ptcur2;
-  gp_Vec d1cur1, d2cur1, d1cur2, nplan, dnplan;
-  double dtheD, normd1cur1, unsurnormd1cur1;
+  gp_Vec d1cur1, d2cur1, d1cur2, dnplan;
+  curv1->D2(X.At(0), ptcur1, d1cur1, d2cur1);
+  curv2->D1(X.At(1), ptcur2, d1cur2);
 
-  curv1->D2(X(1), ptcur1, d1cur1, d2cur1);
-
-  normd1cur1      = d1cur1.Magnitude();
-  unsurnormd1cur1 = 1. / normd1cur1;
-  nplan           = unsurnormd1cur1 * d1cur1;
+  const gp_Vec nplan           = d1cur1.Normalized();
+  const double unsurnormd1cur1 = 1. / d1cur1.Magnitude();
+  const double theD            = -(nplan.XYZ().Dot(ptcur1.XYZ()));
   dnplan.SetLinearForm(-nplan.Dot(d2cur1), nplan, d2cur1);
   dnplan.Multiply(unsurnormd1cur1);
-  dtheD   = -nplan.XYZ().Dot(d1cur1.XYZ()) - dnplan.XYZ().Dot(ptcur1.XYZ());
-  D(1, 1) = dnplan.XYZ().Dot(point.XYZ()) + dtheD;
-  D(1, 2) = 0.;
-  curv2->D1(X(2), ptcur2, d1cur2);
-  D(2, 1) = dnplan.XYZ().Dot(ptcur2.XYZ()) + dtheD;
-  D(2, 2) = nplan.Dot(d1cur2);
+  const double dtheD = -nplan.XYZ().Dot(d1cur1.XYZ()) - dnplan.XYZ().Dot(ptcur1.XYZ());
 
-  return true;
-}
+  F.ChangeAt(0) = nplan.XYZ().Dot(point.XYZ()) + theD;
+  F.ChangeAt(1) = nplan.XYZ().Dot(ptcur2.XYZ()) + theD;
 
-//=================================================================================================
-
-bool BRepBlend_CurvPointRadInv::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
-{
-  Value(X, F);
-  Derivatives(X, D);
+  D.ChangeAt(0, 0) = dnplan.XYZ().Dot(point.XYZ()) + dtheD;
+  D.ChangeAt(0, 1) = 0.;
+  D.ChangeAt(1, 0) = dnplan.XYZ().Dot(ptcur2.XYZ()) + dtheD;
+  D.ChangeAt(1, 1) = nplan.Dot(d1cur2);
 
   return true;
 }
@@ -113,27 +107,28 @@ void BRepBlend_CurvPointRadInv::Set(const gp_Pnt& P)
 
 //=================================================================================================
 
-void BRepBlend_CurvPointRadInv::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BRepBlend_CurvPointRadInv::GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const
 {
-  Tolerance(1) = curv1->Resolution(Tol);
-  Tolerance(2) = curv2->Resolution(Tol);
+  Tolerance.ChangeAt(0) = curv1->Resolution(Tol);
+  Tolerance.ChangeAt(1) = curv2->Resolution(Tol);
 }
 
 //=================================================================================================
 
-void BRepBlend_CurvPointRadInv::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BRepBlend_CurvPointRadInv::GetBounds(MathUtils_Vector& InfBound,
+                                          MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = curv1->FirstParameter();
-  SupBound(1) = curv1->LastParameter();
-  InfBound(2) = curv2->FirstParameter();
-  SupBound(2) = curv2->LastParameter();
+  InfBound.ChangeAt(0) = curv1->FirstParameter();
+  SupBound.ChangeAt(0) = curv1->LastParameter();
+  InfBound.ChangeAt(1) = curv2->FirstParameter();
+  SupBound.ChangeAt(1) = curv2->LastParameter();
 }
 
 //=================================================================================================
 
-bool BRepBlend_CurvPointRadInv::IsSolution(const math_Vector& Sol, const double Tol)
+bool BRepBlend_CurvPointRadInv::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
-  math_Vector valsol(1, 2);
+  MathUtils_Vector valsol(1, 2);
   Value(Sol, valsol);
   return std::abs(valsol(1)) <= Tol && std::abs(valsol(2)) <= Tol;
 }

@@ -89,12 +89,6 @@ double TopOpeBRepBuild_Pave::Parameter() const
 }
 
 // modified by NIZHNY-MZV  Mon Feb 21 14:11:40 2000
-//=================================================================================================
-
-void TopOpeBRepBuild_Pave::Parameter(const double Par)
-{
-  myParam = Par;
-}
 
 //=================================================================================================
 

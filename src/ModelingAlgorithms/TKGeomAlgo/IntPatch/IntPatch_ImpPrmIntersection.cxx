@@ -45,8 +45,8 @@
 #include <NCollection_Array1.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopTrans_CurveTransition.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
 #ifndef OCCT_DEBUG
   #define No_Standard_RangeError
@@ -176,8 +176,18 @@ static IntPatch_SpecPntType IsSeamOrPole(const occ::handle<Adaptor3d_Surface>& t
 
     break;
     case GeomAbs_Sphere:
-    case GeomAbs_Cone:
-      return IntPatch_SPntPoleSeamU;
+    case GeomAbs_Cone: {
+      // Line can cross only seam if it is far from poles and apex. Arc of one walking step is
+      // assumed to be not longer than twice its chord.
+      const gp_Pnt& aRefP3d = theLine->Value(theRefIndex).Value();
+      const double  aReach  = 2.0 * aRefP3d.Distance(aP3d) + theTol3D;
+      const bool    isNearSingularity =
+        aType == GeomAbs_Cone
+             ? aRefP3d.Distance(theQSurf->Cone().Apex()) <= aReach
+             : aRefP3d.Distance(ElSLib::Value(0.0, M_PI_2, theQSurf->Sphere())) <= aReach
+              || aRefP3d.Distance(ElSLib::Value(0.0, -M_PI_2, theQSurf->Sphere())) <= aReach;
+      return isNearSingularity ? IntPatch_SPntPoleSeamU : IntPatch_SPntSeamU;
+    }
     default:
       break;
   }
@@ -250,10 +260,9 @@ void ComputeTangency(const IntPatch_TheSOnBounds&             solrst,
   gp_Pnt2d                            p2d;
   gp_Vec2d                            d2d;
   //
-  double      aX[2], aF[1], aD[1][2];
-  math_Vector X(aX, 1, 2);
-  math_Vector F(aF, 1, 1);
-  math_Matrix D(aD, 1, 1, 1, 2);
+  MathUtils_Vector X(1, 2);
+  MathUtils_Vector F(1, 1);
+  MathUtils_Matrix D(1, 1, 1, 2);
   //
   seqlength = 0;
   NbPoints  = solrst.NbPoints();
@@ -796,10 +805,9 @@ void IntPatch_ImpPrmIntersection::Perform(const occ::handle<Adaptor3d_Surface>& 
     }
     int aNbSamples = 0;
     aNbSamples     = T->NbSamples();
-    gp_Pnt2d    s2d;
-    gp_Pnt      s3d;
-    double      aValf[1], aUVap[2];
-    math_Vector Valf(aValf, 1, 1), UVap(aUVap, 1, 2);
+    gp_Pnt2d         s2d;
+    gp_Pnt           s3d;
+    MathUtils_Vector Valf(1, 1), UVap(1, 2);
     T->SamplePoint(1, s2d, s3d);
     UVap(1) = s2d.X();
     UVap(2) = s2d.Y();
@@ -886,10 +894,7 @@ void IntPatch_ImpPrmIntersection::Perform(const occ::handle<Adaptor3d_Surface>& 
       {
         int k  = 0;
         tgline = iwline->TangentVector(k);
-        if (k >= 1 && k <= Nbpts)
-        {
-        }
-        else
+        if (k < 1 || k > Nbpts)
         {
           k = Nbpts >> 1;
         }
@@ -991,13 +996,6 @@ void IntPatch_ImpPrmIntersection::Perform(const occ::handle<Adaptor3d_Surface>& 
               }
               U1 = U1 + aCf * aTwoPI;
             }
-            // was:
-            // if ((U1-AnU1) >  1.5*M_PI) {
-            //  U1-=M_PI+M_PI;
-            //}
-            // else if ((U1-AnU1) < -1.5*M_PI) {
-            //  U1+=M_PI+M_PI;
-            //}
             // modified by NIZNHY-PKV Fri Mar 28 15:06:11 2008t
           }
           //
@@ -2389,14 +2387,6 @@ static bool InsertSeamVertices(occ::handle<IntSurf_LineOn2S>& Line,
               result = true;
               break;
             }
-            else
-            {
-              // Line->InsertBefore(ip,Line->Value(ipn));
-              // Line->RemovePoint(ip+2);
-              // result = true;
-              // std::cout << "swap vertex " << std::endl;
-              // break;
-            }
           }
         }
       }
@@ -2485,10 +2475,7 @@ static void ToSmooth(const occ::handle<IntSurf_LineOn2S>& Line,
 
     if (doU && (fabs(U1) <= 1.e-9 || fabs(U1 - 2. * M_PI) <= 1.e-9))
     {
-      if (fabs(V1 - M_PI / 2.) <= 1.e-9 || fabs(V1 + M_PI / 2.) <= 1.e-9)
-      {
-      }
-      else
+      if (!(fabs(V1 - M_PI / 2.) <= 1.e-9 || fabs(V1 + M_PI / 2.) <= 1.e-9))
       {
         doU = false;
       }
@@ -2507,10 +2494,7 @@ static void ToSmooth(const occ::handle<IntSurf_LineOn2S>& Line,
 
     if (doU && (fabs(U1) <= 1.e-9 || fabs(U1 - 2. * M_PI) <= 1.e-9))
     {
-      if (fabs(V1 - Vapx) <= 1.e-9)
-      {
-      }
-      else
+      if (!(fabs(V1 - Vapx) <= 1.e-9))
       {
         doU = false;
       }
@@ -3357,7 +3341,7 @@ static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&  theLine,
             aRefPt.Parameters(aUQuadRef, aVQuadRef, aU0, aV0);
           }
 
-          math_Vector aTol(1, 3), aStartPoint(1, 3), anInfBound(1, 3), aSupBound(1, 3);
+          MathUtils_Vector aTol(1, 3), aStartPoint(1, 3), anInfBound(1, 3), aSupBound(1, 3);
 
           // Parameters on parametric surface
           double aUp = 0.0, aVp = 0.0, aUq = 0.0, aVq = 0.0;
@@ -3386,12 +3370,13 @@ static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&  theLine,
           IntPatch_SpecialPoints::AddPointOnUorVIso(theQSurf,
                                                     thePSurf,
                                                     aRefPt,
+                                                    theArcTol,
                                                     false,
                                                     0.0,
-                                                    aTol,
-                                                    aStartPoint,
-                                                    anInfBound,
-                                                    aSupBound,
+                                                    aTol.Array1(),
+                                                    aStartPoint.Array1(),
+                                                    anInfBound.Array1(),
+                                                    aSupBound.Array1(),
                                                     aNewPoint,
                                                     IsReversed);
         }
@@ -3448,7 +3433,7 @@ static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&  theLine,
             aRefPt.Parameters(aUQuadRef, aVQuadRef, aU0, aV0);
           }
 
-          math_Vector aTol(1, 3), aStartPoint(1, 3), anInfBound(1, 3), aSupBound(1, 3);
+          MathUtils_Vector aTol(1, 3), aStartPoint(1, 3), anInfBound(1, 3), aSupBound(1, 3);
 
           // Parameters on parametric surface
           double aUp = 0.0, aVp = 0.0, aUq = 0.0, aVq = 0.0;
@@ -3477,12 +3462,13 @@ static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&  theLine,
           IntPatch_SpecialPoints::AddPointOnUorVIso(theQSurf,
                                                     thePSurf,
                                                     aRefPt,
+                                                    theArcTol,
                                                     true,
                                                     0.0,
-                                                    aTol,
-                                                    aStartPoint,
-                                                    anInfBound,
-                                                    aSupBound,
+                                                    aTol.Array1(),
+                                                    aStartPoint.Array1(),
+                                                    anInfBound.Array1(),
+                                                    aSupBound.Array1(),
                                                     aNewPoint,
                                                     IsReversed);
         }
@@ -3570,14 +3556,6 @@ static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&  theLine,
     double D3F = 0., D3L = 0.;
     ToSmooth(sline, IsReversed, theQuad, true, D3F);
     ToSmooth(sline, IsReversed, theQuad, false, D3L);
-
-    // if(D3F <= 1.5e-7 && sline->NbPoints() >=3) {
-    //   D3F = sline->Value(2).Value().Distance(sline->Value(3).Value());
-    // }
-    // if(D3L <= 1.5e-7 && sline->NbPoints() >=3) {
-    //   D3L = sline->Value(sline->NbPoints()-1).Value().Distance(sline->
-    //                                   Value(sline->NbPoints()-2).Value());
-    // }
 
     if (addVF || addVL)
     {
@@ -3764,10 +3742,6 @@ static bool CheckSegmSegm(const double theRefParF,
 //=======================================================================
 // function : IsCoincide
 // purpose  : Check, if theLine is coincided with theArc (in 2d-space).
-//
-// Attention!!!
-//            Cases when theArc is not 2d-line adaptor are supported by
-//          TopOpeBRep classes only (i.e. are archaic).
 //=======================================================================
 bool IsCoincide(IntPatch_TheSurfFunction&              theFunc,
                 const occ::handle<IntPatch_PointLine>& theLine,
@@ -3835,7 +3809,7 @@ bool IsCoincide(IntPatch_TheSurfFunction&              theFunc,
   const double   aUAf = theArc->FirstParameter(), aUAl = theArc->LastParameter();
   const gp_Lin2d anArcLin(theArc->Line());
 
-  math_Vector aX(1, 2), aVal(1, 1);
+  MathUtils_Vector aX(1, 2), aVal(1, 1);
 
   for (int aPtID = 1; aPtID <= aNbPnts; aPtID++)
   {

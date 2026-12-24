@@ -43,9 +43,10 @@
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
-#include <math_Jacobi.hxx>
-#include <math_Matrix.hxx>
+#include <MathLin_Jacobi.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Standard_NoSuchObject.hxx>
+#include <StdFail_NotDone.hxx>
 #include <gp_Pnt2d.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
@@ -394,7 +395,7 @@ gp_Vec GeomPlate_BuildAveragePlane::DefPlan(const int NOption)
 
 void GeomPlate_BuildAveragePlane::BasePlan(const gp_Vec& OZ)
 {
-  math_Matrix M(1, 3, 1, 3);
+  MathUtils_Matrix M(1, 3, 1, 3);
   M.Init(0.);
   gp_Vec Proj;
   int    i, nb = myPts->Length();
@@ -417,21 +418,23 @@ void GeomPlate_BuildAveragePlane::BasePlan(const gp_Vec& OZ)
     M(1, 3) += Proj.Coord(1) * Proj.Coord(3);
     M(2, 3) += Proj.Coord(2) * Proj.Coord(3);
   }
-  M(2, 1) = M(1, 2);
-  M(3, 1) = M(1, 3);
-  M(3, 2) = M(2, 3);
-  math_Jacobi J(M);
-  double      n1, n2, n3;
-  math_Vector V1(1, 3), V2(1, 3), V3(1, 3);
-  n1 = J.Value(1);
-  n2 = J.Value(2);
-  n3 = J.Value(3);
+  M(2, 1)                              = M(1, 2);
+  M(3, 1)                              = M(1, 3);
+  M(3, 2)                              = M(2, 3);
+  const MathUtils::EigenResult aJacobi = MathLin::Jacobi(M);
+  if (!aJacobi.IsDone())
+  {
+    throw StdFail_NotDone("GeomPlate_BuildAveragePlane: eigen decomposition failed");
+  }
+  double n1, n2, n3;
+  n1 = aJacobi.EigenValues->At(0);
+  n2 = aJacobi.EigenValues->At(1);
+  n3 = aJacobi.EigenValues->At(2);
 
   double r1 = std::min(std::min(n1, n2), n3), r2;
-  int    m1, m2, m3;
+  int    m2, m3;
   if (r1 == n1)
   {
-    m1 = 1;
     r2 = std::min(n2, n3);
     if (r2 == n2)
     {
@@ -448,7 +451,6 @@ void GeomPlate_BuildAveragePlane::BasePlan(const gp_Vec& OZ)
   {
     if (r1 == n2)
     {
-      m1 = 2;
       r2 = std::min(n1, n3);
       if (r2 == n1)
       {
@@ -463,7 +465,6 @@ void GeomPlate_BuildAveragePlane::BasePlan(const gp_Vec& OZ)
     }
     else
     {
-      m1 = 3;
       r2 = std::min(n1, n2);
       if (r2 == n1)
       {
@@ -477,21 +478,22 @@ void GeomPlate_BuildAveragePlane::BasePlan(const gp_Vec& OZ)
       }
     }
   }
-  J.Vector(m1, V1);
-  J.Vector(m2, V2);
-  J.Vector(m3, V3);
+  // Eigenvectors are columns of result.
+  const MathUtils_Matrix& aVectors = *aJacobi.EigenVectors;
+  const gp_XYZ V2(aVectors.At(0, m2 - 1), aVectors.At(1, m2 - 1), aVectors.At(2, m2 - 1));
+  const gp_XYZ V3(aVectors.At(0, m3 - 1), aVectors.At(1, m3 - 1), aVectors.At(2, m3 - 1));
 
   if (((std::abs(n1) <= myTol) && (std::abs(n2) <= myTol))
       || ((std::abs(n2) <= myTol) && (std::abs(n3) <= myTol))
       || ((std::abs(n1) <= myTol) && (std::abs(n3) <= myTol)))
   {
-    myOX.SetCoord(V3(1), V3(2), V3(3));
+    myOX.SetXYZ(V3);
     myOY = OZ ^ myOX;
   }
   else
   {
-    myOX.SetCoord(V3(1), V3(2), V3(3));
-    myOY.SetCoord(V2(1), V2(2), V2(3));
+    myOX.SetXYZ(V3);
+    myOY.SetXYZ(V2);
   }
 }
 

@@ -33,7 +33,7 @@
 #include <StdFail_NotDone.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 GeomFill_PolynomialConvertor::GeomFill_PolynomialConvertor()
     : Ordre(8),
@@ -56,7 +56,7 @@ void GeomFill_PolynomialConvertor::Init()
 
   // BH = B * H where B is the monomial-to-BSpline conversion matrix on [-1,1], degree 7,
   // and H is the Hermite coefficients matrix. Both are mathematical constants computed once.
-  static const math_Matrix THE_BH_MATRIX = []() {
+  static const MathUtils_Matrix THE_BH_MATRIX = []() {
     constexpr int              anOrdre = 8;
     NCollection_Array1<double> aCoeffs(1, anOrdre * anOrdre);
     NCollection_Array1<double> anInter(1, 2), aTrueInter(1, 2);
@@ -77,7 +77,7 @@ void GeomFill_PolynomialConvertor::Init()
                                              anInter,
                                              aTrueInter);
     const NCollection_Array2<double>& aPoles = aConverter.Poles();
-    math_Matrix                       aB(1, anOrdre, 1, anOrdre);
+    MathUtils_Matrix                  aB(1, anOrdre, 1, anOrdre);
     for (int jj = 1; jj <= anOrdre; jj++)
     {
       for (int ii = 1; ii <= anOrdre; ii++)
@@ -95,10 +95,10 @@ void GeomFill_PolynomialConvertor::Init()
       }
     }
 
-    math_Matrix aH(1, anOrdre, 1, anOrdre);
-    PLib::HermiteCoefficients(-1, 1, anOrdre / 2 - 1, anOrdre / 2 - 1, aH);
+    MathUtils_Matrix aH(1, anOrdre, 1, anOrdre);
+    PLib::HermiteCoefficients(-1, 1, anOrdre / 2 - 1, anOrdre / 2 - 1, aH.ChangeArray2());
     aH.Transpose();
-    return math_Matrix(aB * aH);
+    return MathUtils_Matrix(aB * aH);
   }();
 
   BH     = THE_BH_MATRIX;
@@ -111,12 +111,12 @@ void GeomFill_PolynomialConvertor::Section(const gp_Pnt&               FirstPnt,
                                            const double                Angle,
                                            NCollection_Array1<gp_Pnt>& Poles) const
 {
-  math_Vector Vx(1, Ordre), Vy(1, Ordre);
-  math_Vector Px(1, Ordre), Py(1, Ordre);
-  int         ii;
-  double      Cos_b = std::cos(Angle), Sin_b = std::sin(Angle);
-  double      beta, beta2, beta3;
-  gp_Vec      V1(Center, FirstPnt), V2;
+  MathUtils_Vector Vx(1, Ordre), Vy(1, Ordre);
+  MathUtils_Vector Px(1, Ordre), Py(1, Ordre);
+  int              ii;
+  double           Cos_b = std::cos(Angle), Sin_b = std::sin(Angle);
+  double           beta, beta2, beta3;
+  gp_Vec           V1(Center, FirstPnt), V2;
   V2    = Dir ^ V1;
   beta  = Angle / 2;
   beta2 = beta * beta;
@@ -167,12 +167,12 @@ void GeomFill_PolynomialConvertor::Section(const gp_Pnt&               FirstPnt,
                                            NCollection_Array1<gp_Pnt>& Poles,
                                            NCollection_Array1<gp_Vec>& DPoles) const
 {
-  math_Vector Vx(1, Ordre), Vy(1, Ordre), DVx(1, Ordre), DVy(1, Ordre);
-  math_Vector Px(1, Ordre), Py(1, Ordre), DPx(1, Ordre), DPy(1, Ordre);
-  int         ii;
-  double      Cos_b = std::cos(Angle), Sin_b = std::sin(Angle);
-  double      beta, beta2, beta3, bprim;
-  gp_Vec      V1(Center, FirstPnt), V1Prim, V2;
+  MathUtils_Vector Vx(1, Ordre), Vy(1, Ordre), DVx(1, Ordre), DVy(1, Ordre);
+  MathUtils_Vector Px(1, Ordre), Py(1, Ordre), DPx(1, Ordre), DPy(1, Ordre);
+  int              ii;
+  double           Cos_b = std::cos(Angle), Sin_b = std::sin(Angle);
+  double           beta, beta2, beta3, bprim;
+  gp_Vec           V1(Center, FirstPnt), V1Prim, V2;
   V2    = Dir ^ V1;
   beta  = Angle / 2;
   bprim = DAngle / 2;
@@ -256,9 +256,9 @@ void GeomFill_PolynomialConvertor::Section(const gp_Pnt&               FirstPnt,
                                            NCollection_Array1<gp_Vec>& DPoles,
                                            NCollection_Array1<gp_Vec>& D2Poles) const
 {
-  math_Vector Vx(1, Ordre), Vy(1, Ordre), DVx(1, Ordre), DVy(1, Ordre), D2Vx(1, Ordre),
+  MathUtils_Vector Vx(1, Ordre), Vy(1, Ordre), DVx(1, Ordre), DVy(1, Ordre), D2Vx(1, Ordre),
     D2Vy(1, Ordre);
-  math_Vector Px(1, Ordre), Py(1, Ordre), DPx(1, Ordre), DPy(1, Ordre), D2Px(1, Ordre),
+  MathUtils_Vector Px(1, Ordre), Py(1, Ordre), DPx(1, Ordre), DPy(1, Ordre), D2Px(1, Ordre),
     D2Py(1, Ordre);
 
   int    ii;

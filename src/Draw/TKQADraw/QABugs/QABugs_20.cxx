@@ -74,7 +74,6 @@
 #include <TDataStd_AsciiString.hxx>
 #include <TDataStd_Name.hxx>
 #include <AppCont_Function.hxx>
-#include <math_ComputeKronrodPointsAndWeights.hxx>
 
 #include <limits>
 
@@ -1154,6 +1153,8 @@ static int OCC29195(Draw_Interpretor&, int theArgC, const char** theArgV)
 // Class is used in OCC30435
 #include <Adaptor3d_Curve.hxx>
 
+namespace
+{
 class CurveEvaluator : public AppCont_Function
 
 {
@@ -1189,6 +1190,7 @@ public:
     return true;
   }
 };
+} // namespace
 
 #include <GeomAdaptor_Curve.hxx>
 #include <Approx_FitAndDivide.hxx>

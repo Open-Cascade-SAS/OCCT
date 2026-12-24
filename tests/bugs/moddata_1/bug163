@@ -16,16 +16,26 @@ line l -120 -100 400 0 0 1
 mksurface s res
 
 set che [extrema l s]
-set err [llength $che]
 
 # Amount Check
-if { $err != 1} {
+if { [regexp -all {is point|ext_} $che] != 1 } {
     puts "Error: Invalid extrema number"
 }
 
 set status 0
-set info [dump ext_1]
-regexp "Parameters : 0 +(\[-0-9*\.+eE\]+)" $info full extLength
+
+# The line crosses the surface in two points, the minimal distance is 0 in both of them.
+# "extrema" makes no curve if the two points of an extremum are equal.
+if { [regexp {is point : +([-0-9.+eE]+) +([-0-9.+eE]+) +([-0-9.+eE]+)} $che full pntX pntY pntZ] } {
+    set good_z 450.950055393
+    if { abs($pntZ - 392.030381592) < abs($pntZ - $good_z) } {
+        set good_z 392.030381592
+    }
+    checkpoint "Intersection point" [list $pntX $pntY $pntZ] [list -120 -100 $good_z] 1.0e-7
+    set extLength 0
+} else {
+    regexp "Parameters : 0 +(\[-0-9*\.+eE\]+)" [dump ext_1] full extLength
+}
 
 # Test max
 if { $extLength > 35 && $extLength < 36} {
@@ -35,7 +45,7 @@ if { $extLength > 35 && $extLength < 36} {
 }
 
 # Test min
-if {$extLength > 0 && $extLength < 1} {
+if {$extLength >= 0 && $extLength < 1} {
     set good_dist 0.0
     checkreal "Min distance:" ${extLength} ${good_dist} 0.01 0.01
     set status 1

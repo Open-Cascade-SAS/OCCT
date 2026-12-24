@@ -24,94 +24,45 @@
 
 namespace MathRoot
 {
-using namespace MathUtils;
 
-//! Safeguarded Brent method for root finding.
-//! Combines inverse quadratic interpolation, secant steps, and bisection safeguards.
-//!
-//! Algorithm:
-//! 1. Start with an ordered bracket [a, b] whose endpoint values have opposite signs
-//! 2. Keep the best estimate at b and the opposite side of the bracket at c
-//! 3. Attempt inverse quadratic interpolation (or secant interpolation with two points)
-//! 4. If interpolation is unsafe, use bisection
-//! 5. Report success when either the residual or bracket is within tolerance
-//!
-//! @tparam Function type with Value(double theX, double& theF) method
-//! @param theFunc function to find root of
-//! @param theLower lower bound of bracket (f(theLower) and f(theUpper) must have opposite signs)
-//! @param theUpper upper bound of bracket
-//! @param theConfig solver configuration
-//! @return result containing root location and convergence status
-template <typename Function>
-MathUtils::ScalarResult Brent(Function&                theFunc,
-                              double                   theLower,
-                              double                   theUpper,
-                              const MathUtils::Config& theConfig = MathUtils::Config())
+//! Configuration of Brent() with a relative tolerance on root.
+struct BrentConfig : MathUtils::Config
 {
-  MathUtils::ScalarResult aResult;
+  //! Stops when half bracket is not above 2 * RelativeStep * |x| + XTolerance / 2.
+  double RelativeStep = std::numeric_limits<double>::epsilon();
+};
 
-  if (!Utils::IsValidBounds(theLower, theUpper) || !Utils::IsValidConfig(theConfig))
-  {
-    aResult.Status = MathUtils::Status::InvalidInput;
-    return aResult;
-  }
+namespace Utils
+{
 
-  double aA  = theLower;
-  double aB  = theUpper;
-  double aC  = aB;
-  double aFa = 0.0;
-  double aFb = 0.0;
-  double aFc = 0.0;
+//! Brent() for a bracket whose end values are known.
+//! @param[in] theEvaluate function object Status(double theX, double& theF); a status which is not
+//! OK ends iterations and is returned
+//! @param[in] theA first end of bracket
+//! @param[in] theFa value at theA, finite
+//! @param[in] theB second end of bracket
+//! @param[in] theFb value at theB, finite, its sign differs from that of theFa
+//! @param[in] theConfig tolerances and iteration limit
+template <typename TheEvaluator>
+MathUtils::ScalarResult BrentLoop(TheEvaluator&&     theEvaluate,
+                                  double             theA,
+                                  double             theFa,
+                                  double             theB,
+                                  double             theFb,
+                                  const BrentConfig& theConfig)
+{
+  double aA  = theA;
+  double aB  = theB;
+  double aC  = theB;
+  double aFa = theFa;
+  double aFb = theFb;
+  double aFc = theFb;
   double aD  = 0.0;
   double anE = 0.0;
 
-  if (!theFunc.Value(aA, aFa))
-  {
-    aResult.Status = MathUtils::Status::CallbackError;
-    return aResult;
-  }
-  if (!std::isfinite(aFa))
-  {
-    aResult.Status = MathUtils::Status::NumericalError;
-    return aResult;
-  }
-  if (!theFunc.Value(aB, aFb))
-  {
-    aResult.Status = MathUtils::Status::CallbackError;
-    return aResult;
-  }
-  if (!std::isfinite(aFb))
-  {
-    aResult.Status = MathUtils::Status::NumericalError;
-    return aResult;
-  }
-
-  if (std::abs(aFa) <= theConfig.FTolerance)
-  {
-    aResult.Status = MathUtils::Status::OK;
-    aResult.Root   = aA;
-    aResult.Value  = aFa;
-    return aResult;
-  }
-  if (std::abs(aFb) <= theConfig.FTolerance)
-  {
-    aResult.Status = MathUtils::Status::OK;
-    aResult.Root   = aB;
-    aResult.Value  = aFb;
-    return aResult;
-  }
-  if (!Utils::HaveOppositeSigns(aFa, aFb))
-  {
-    aResult.Status = MathUtils::Status::InvalidInput;
-    return aResult;
-  }
-
-  aFc = aFb;
   for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
   {
-    aResult.NbIterations = anIter + 1;
-
-    if (!Utils::HaveOppositeSigns(aFb, aFc))
+    if (!Utils::HaveDifferentSignBits(aFb, aFc))
     {
       aC  = aA;
       aFc = aFa;
@@ -128,15 +79,11 @@ MathUtils::ScalarResult Brent(Function&                theFunc,
       aFc = aFa;
     }
 
-    const double aTol =
-      2.0 * std::numeric_limits<double>::epsilon() * std::abs(aB) + 0.5 * theConfig.XTolerance;
-    const double aXm = Utils::Midpoint(aC, -aB);
+    const double aTol = 2.0 * theConfig.RelativeStep * std::abs(aB) + 0.5 * theConfig.XTolerance;
+    const double aXm  = Utils::Midpoint(aC, -aB);
     if (std::abs(aXm) <= aTol || std::abs(aFb) <= theConfig.FTolerance)
     {
-      aResult.Status = MathUtils::Status::OK;
-      aResult.Root   = aB;
-      aResult.Value  = aFb;
-      return aResult;
+      return {MathUtils::Status::OK, anIter + 1, aB, aFb, {}};
     }
 
     if (std::abs(anE) >= aTol && std::abs(aFa) > std::abs(aFb))
@@ -191,28 +138,95 @@ MathUtils::ScalarResult Brent(Function&                theFunc,
       aB += aXm > 0.0 ? std::abs(aTol) : -std::abs(aTol);
     }
 
-    if (!std::isfinite(aB))
+    const MathUtils::Status aStatus =
+      std::isfinite(aB) ? theEvaluate(aB, aFb) : MathUtils::Status::NumericalError;
+    if (aStatus != MathUtils::Status::OK)
     {
-      aResult.Status = MathUtils::Status::NumericalError;
-      return aResult;
-    }
-    if (!theFunc.Value(aB, aFb))
-    {
-      aResult.Status = MathUtils::Status::CallbackError;
-      return aResult;
-    }
-    if (!std::isfinite(aFb))
-    {
-      aResult.Status = MathUtils::Status::NumericalError;
-      return aResult;
+      return {aStatus, anIter + 1, aA, aFa, {}};
     }
   }
 
-  // Maximum iterations reached
-  aResult.Status = MathUtils::Status::MaxIterations;
-  aResult.Root   = aB;
-  aResult.Value  = aFb;
-  return aResult;
+  // Point of last step has not been tested yet.
+  const MathUtils::Status aStatus = std::abs(aFb) <= theConfig.FTolerance
+                                      ? MathUtils::Status::OK
+                                      : MathUtils::Status::MaxIterations;
+  return {aStatus, theConfig.MaxIterations, aB, aFb, {}};
+}
+
+} // namespace Utils
+
+//! Brent's method for a continuous function with a valid bracket. Ends when residual or bracket is
+//! within its tolerance.
+//!
+//! @tparam Function type with Value(double theX, double& theF) method
+//! @param theFunc function to find root of
+//! @param theLower lower bound of bracket (f(theLower) and f(theUpper) must have opposite signs)
+//! @param theUpper upper bound of bracket
+//! @param theConfig solver configuration
+//! @return result containing root location and convergence status
+template <typename Function>
+MathUtils::ScalarResult Brent(Function&          theFunc,
+                              double             theLower,
+                              double             theUpper,
+                              const BrentConfig& theConfig)
+{
+  MathUtils::ScalarResult aResult;
+
+  if (!Utils::IsValidBounds(theLower, theUpper) || !Utils::IsValidConfig(theConfig))
+  {
+    aResult.Status = MathUtils::Status::InvalidInput;
+    return aResult;
+  }
+
+  double aFa = 0.0;
+  double aFb = 0.0;
+
+  aResult.Status = Utils::Evaluate(theFunc, theLower, aFa);
+  if (aResult.Status == MathUtils::Status::OK)
+  {
+    aResult.Status = Utils::Evaluate(theFunc, theUpper, aFb);
+  }
+  if (aResult.Status != MathUtils::Status::OK)
+  {
+    return aResult;
+  }
+
+  if (std::abs(aFa) <= theConfig.FTolerance)
+  {
+    return {MathUtils::Status::OK, 0, theLower, aFa, {}};
+  }
+  if (std::abs(aFb) <= theConfig.FTolerance)
+  {
+    return {MathUtils::Status::OK, 0, theUpper, aFb, {}};
+  }
+  if (!Utils::HaveDifferentSignBits(aFa, aFb))
+  {
+    aResult.Status = MathUtils::Status::InvalidInput;
+    return aResult;
+  }
+
+  return Utils::BrentLoop(
+    [&](double theX, double& theF) { return Utils::Evaluate(theFunc, theX, theF); },
+    theLower,
+    aFa,
+    theUpper,
+    aFb,
+    theConfig);
+}
+
+//! Brent() with default RelativeStep.
+//! @tparam Function type with bool Value(double theX, double& theF)
+//! @param[in] theConfig XTolerance, FTolerance and iteration limit
+//! @return InvalidInput if bounds are not ordered or function does not change sign
+template <typename Function>
+MathUtils::ScalarResult Brent(Function&                theFunc,
+                              double                   theLower,
+                              double                   theUpper,
+                              const MathUtils::Config& theConfig = MathUtils::Config())
+{
+  BrentConfig aConfig;
+  static_cast<MathUtils::Config&>(aConfig) = theConfig;
+  return Brent(theFunc, theLower, theUpper, aConfig);
 }
 
 } // namespace MathRoot

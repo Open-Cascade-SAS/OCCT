@@ -34,19 +34,11 @@ public:
 
   Standard_EXPORT TopOpeBRepDS_Point(const gp_Pnt& P, const double T);
 
-  Standard_EXPORT TopOpeBRepDS_Point(const TopoDS_Shape& S);
-
-  Standard_EXPORT bool IsEqual(const TopOpeBRepDS_Point& other) const;
-
   Standard_EXPORT const gp_Pnt& Point() const;
-
-  Standard_EXPORT gp_Pnt& ChangePoint();
 
   Standard_EXPORT double Tolerance() const;
 
   Standard_EXPORT void Tolerance(const double Tol);
-
-  Standard_EXPORT bool Keep() const;
 
   Standard_EXPORT void ChangeKeep(const bool B);
 

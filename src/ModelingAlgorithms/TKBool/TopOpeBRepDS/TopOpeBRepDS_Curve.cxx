@@ -89,15 +89,6 @@ void TopOpeBRepDS_Curve::SetSCI(const occ::handle<TopOpeBRepDS_Interference>& SC
 
 //=================================================================================================
 
-void TopOpeBRepDS_Curve::GetSCI(occ::handle<TopOpeBRepDS_Interference>& theI1,
-                                occ::handle<TopOpeBRepDS_Interference>& theI2) const
-{
-  theI1 = GetSCI1();
-  theI2 = GetSCI2();
-}
-
-//=================================================================================================
-
 const occ::handle<TopOpeBRepDS_Interference>& TopOpeBRepDS_Curve::GetSCI1() const
 {
   return mySCI1;
@@ -135,21 +126,7 @@ const TopoDS_Shape& TopOpeBRepDS_Curve::Shape1() const
 
 //=================================================================================================
 
-TopoDS_Shape& TopOpeBRepDS_Curve::ChangeShape1()
-{
-  return myS1;
-}
-
-//=================================================================================================
-
 const TopoDS_Shape& TopOpeBRepDS_Curve::Shape2() const
-{
-  return myS2;
-}
-
-//=================================================================================================
-
-TopoDS_Shape& TopOpeBRepDS_Curve::ChangeShape2()
 {
   return myS2;
 }
@@ -303,13 +280,6 @@ void TopOpeBRepDS_Curve::Curve2(const occ::handle<Geom2d_Curve>& PC2)
 bool TopOpeBRepDS_Curve::IsWalk() const
 {
   return myIsWalk;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_Curve::ChangeIsWalk(const bool B)
-{
-  myIsWalk = B;
 }
 
 //=================================================================================================

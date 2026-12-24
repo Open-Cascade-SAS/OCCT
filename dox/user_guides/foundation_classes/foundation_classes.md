@@ -1425,33 +1425,27 @@ Math primitives and algorithms available in Open CASCADE Technology include:
 
 @subsection occt_occt_fcug_4_2 Vectors and Matrices
 
-The Vectors and Matrices component provides a C++ implementation of the fundamental types *math_Vector* and *math_Matrix*, which are regularly used to define more complex data structures.
+The Vectors and Matrices component provides a C++ implementation of the fundamental types *MathUtils_Vector* and *MathUtils_Matrix*, which are regularly used to define more complex data structures.
 
-@note **Modern alternative.** New code should prefer the *MathLin* solvers under
-`src/FoundationClasses/TKMath/MathLin/` (`MathLin_Gauss`, `MathLin_Householder`,
-`MathLin_SVD`, etc.). The convenience entry point `MathLin::Solve(A, b)` returns a zero-based
-`MathUtils::LinearResult` with an optional `Solution` and a `Status` enum. Modern solver dimensions
-and indices use `size_t`; iteration counters use `uint32_t`. These APIs do not preserve the stateful
-interface or result indexing of the legacy *math_** solver classes, which remain supported.
+@note Linear algebra solvers are in the *MathLin* package (`MathLin_Gauss`, `MathLin_Householder`,
+`MathLin_SVD`, etc.). The convenience entry point `MathLin::Solve(A, b)` returns a
+`MathUtils::LinearResult` with an optional `Solution` and a `Status` enum. Root finding is provided
+by *MathRoot*, minimization by the *MathOpt* algorithms (BFGS, FRPR, Powell, Newton, particle swarm,
+Lipschitz and Uzawa). Systems of non-linear equations are solved with
+`MathSys::Newton` and `MathSys::NewtonBounded`.
 
-The <i>math_Vector</i> and <i>math_Matrix</i> classes provide commonly used mathematical algorithms which include:
+The <i>MathUtils_Vector</i> and <i>MathUtils_Matrix</i> classes store the values and provide basic calculations with vectors and matrices.
+The algorithms, such as solvers and the computation of eigenvalues, are functions of the packages described in @ref occt_occt_fcug_4_6 "Common Math Algorithms".
 
-  * Basic calculations involving vectors and matrices;
-  * Computation of eigenvalues and eigenvectors of a square matrix;
-  * Solvers for a set of linear algebraic equations;
-  * Algorithms to find the roots of a set of non-linear equations;
-  * Algorithms to find the minimum function of one or more independent variables.
-
-These classes also provide a data structure to represent any expression, relation, or function used in mathematics, including the assignment of variables.
-
-Vectors and matrices have arbitrary ranges which must be defined at declaration time and cannot be changed after declaration.
+Vectors and matrices have arbitrary ranges which are defined at declaration time.
+Assignment does not change the range. The method *Resize* of a vector changes it.
 
 ~~~~{.cpp}
-math_Vector aVec (1, 3);
+MathUtils_Vector aVec (1, 3);
 // a vector of dimension 3 with range (1..3)
-math_Matrix aMat (0, 2, 0, 2);
+MathUtils_Matrix aMat (0, 2, 0, 2);
 // a matrix of dimension 3x3 with range (0..2, 0..2)
-math_Vector aVec (N1, N2);
+MathUtils_Vector aVecN (N1, N2);
 // a vector of dimension N2-N1+1 with range (N1..N2)
 ~~~~
 
@@ -1459,7 +1453,7 @@ Vector and Matrix objects use value semantics.
 In other words, they cannot be shared and are copied through assignment.
 
 ~~~~{.cpp}
-math_Vector aVec1 (1, 3), aVec2 (0, 2);
+MathUtils_Vector aVec1 (1, 3), aVec2 (0, 2);
 aVec2 = aVec1;
 // aVec1 is copied into aVec2; a modification of aVec1 does not affect aVec2
 ~~~~
@@ -1467,8 +1461,8 @@ aVec2 = aVec1;
 Vector and Matrix values may be initialized and obtained using indexes which must lie within the range definition of the vector or the matrix.
 
 ~~~~{.cpp}
-math_Vector aVec (1, 3);
-math_Matrix aMat (1, 3, 1, 3);
+MathUtils_Vector aVec (1, 3);
+MathUtils_Matrix aMat (1, 3, 1, 3);
 double aValue;
 
 aVec (2) = 1.0;
@@ -1478,13 +1472,14 @@ aValue = aMat (2, 2);
 ~~~~
 
 Some operations on Vector and Matrix objects may not be legal.
-In this case an exception is raised.
+In this case an exception is raised if the checks are compiled in.
+Release builds define *No_Exception* by default and do not check: the caller must ensure valid ranges and dimensions.
 Two standard exceptions are used:
   * *Standard_DimensionError* exception is raised when two matrices or vectors involved in an operation are of incompatible dimensions.
-  * *Standard_RangeError* exception is raised if an access outside the range definition of a vector or of a matrix is attempted.
+  * *Standard_RangeError* exception (its subclass *Standard_OutOfRange*) is raised if an access outside the range definition of a vector or of a matrix is attempted.
 
 ~~~~{.cpp}
-math_Vector aVec1 (1, 3), aVec2 (1, 2), aVec3 (0, 2);
+MathUtils_Vector aVec1 (1, 3), aVec2 (1, 2), aVec3 (0, 2);
 aVec1 = aVec2;   // error: Standard_DimensionError is raised
 aVec1 = aVec3;   // OK: ranges are not equal but dimensions are compatible
 aVec1 (0) = 2.0; // error: Standard_RangeError is raised
@@ -1558,132 +1553,80 @@ The common math algorithms library provides a C++  implementation of the most fr
   * Algorithms to find roots of one, or of a set, of non-linear equations,
   * An algorithm to find the eigenvalues and eigenvectors of a square matrix.
 
-All mathematical algorithms are implemented using the same principles.
-They contain:
- * A constructor performing all, or most of, the calculation, given the appropriate arguments.
-   All relevant information is stored inside the resulting object, so that all subsequent calculations or interrogations will be solved in the most efficient way.
- * A function *IsDone* returning the boolean true if the calculation was successful.
- * A set of functions, specific to each algorithm, enabling all the various results to be obtained.
-   Calling these functions is legal only if the function *IsDone* answers **true**, otherwise the exception *StdFail_NotDone* is raised.
+The algorithms are free functions of the packages *MathLin* (linear algebra), *MathRoot* (roots
+of equations), *MathPoly* (polynomial roots), *MathOpt* (minimization), *MathInteg* (integration)
+and *MathSys* (systems of equations).
+They follow the same principles:
+ * A function performs the calculation and returns a result structure, such as
+   *MathUtils::ScalarResult* or *MathUtils::LinearResult*.
+ * The field *Status* describes the outcome, and *IsDone* returns **true** if the calculation
+   was successful.
+ * The computed values are optional fields. Read them only after checking *IsDone*.
+ * Functions to be solved are passed as any object with the methods required by the algorithm,
+   for example *Value* or *Values*, returning **false** if the evaluation failed.
+   No base class is required.
 
-The example below demonstrates the use of the math_Gauss class, which implements the Gauss solution for a set of linear equations.
-The following definition is an extract from the header file of the class *math_Gauss*:
-
-~~~~{.cpp}
-class math_Gauss
-{
-public:
-  math_Gauss (const math_Matrix& A);
-  bool IsDone() const;
-  void Solve (const math_Vector& B, math_Vector& X) const;
-};
-~~~~
-
-Now the main program uses the math_Gauss class to solve the equations _a*x1=b1_ and _a*x2=b2_:
+The example below demonstrates LU decomposition of a matrix, which is computed once and then used
+to solve the equations _a*x1=b1_ and _a*x2=b2_:
 
 ~~~~{.cpp}
-#include <math_Vector.hxx> 
-#include <math_Matrix.hxx>
+#include <MathLin_Gauss.hxx>
+
 int main()
 {
-  math_Matrix a(1, 3, 1, 3);
-  math_Vector b1(1, 3), b2(1, 3);
-  math_Vector x1(1, 3), x2(1, 3);
+  MathUtils_Matrix a(1, 3, 1, 3);
+  MathUtils_Vector b1(1, 3), b2(1, 3);
   // a, b1 and b2 are set here to the appropriate values
   ...
 
-  math_Gauss aSol(a);        // computation of the LU decomposition of A
-  if (aSol.IsDone())         // is it OK ?
+  const MathLin::LUResult aLU = MathLin::LU(a); // LU decomposition of a
+  if (!aLU.IsDone())
   {
-    aSol.Solve(b1, x1);      // yes, so compute x1
-    aSol.Solve(b2, x2);      // then x2
-    ...
+    return 1; // the matrix is singular or the input is invalid
   }
-  else                       // it is not OK:
+
+  const MathUtils::LinearResult x1 = MathLin::Solve(aLU, b1);
+  const MathUtils::LinearResult x2 = MathLin::Solve(aLU, b2);
+  if (x1.IsDone() && x2.IsDone())
   {
-    // fix up
-    aSol.Solve(b1, x1);      // error:
-    // StdFail_NotDone is raised
+    const double aFirst = x1.Solution->At(0); // At() takes zero-based offsets
   }
+  return 0;
 }
 ~~~~
 
-The next example demonstrates the use of the *math_BissecNewton* class, which implements a combination of the Newton and Bissection algorithms to find the root of a function known to lie between two bounds.
-The definition is an extract from the header file of the class *math_BissecNewton*:
+The next example demonstrates *MathRoot::BisectionNewton*, which combines the Newton and bisection
+algorithms to find the root of a function known to lie between two bounds.
+The function must provide the method _Values_, which computes the value and the derivative.
+The sample finds the root of the equation _f(x)=x**2-4_ in the interval [1.5, 2.5].
 
 ~~~~{.cpp}
-class math_BissecNewton
+#include <MathRoot_Bisection.hxx>
+
+struct Parabola
 {
-public:
-  math_BissecNewton (const double tolx);
-  void Perform (math_FunctionWithDerivative& f,
-                const double bound1,
-                const double bound2,
-                const int nbIterations = 100);
-  bool IsDone() const;
-  double Root() const;
-}; 
-~~~~
-
-The abstract class *math_FunctionWithDerivative* describes the services which have to be implemented for the function _f_ which is to be used by a *math_BissecNewton* algorithm.
-The following definition corresponds to the header file of the abstract class *math_FunctionWithDerivative*:
-
-~~~~{.cpp}
-class math_FunctionWithDerivative
-{
-public:
-  virtual bool Value (const double x, double& f) = 0;
-  virtual bool Derivative (const double x, double& d) = 0;
-  virtual bool Values (const double x, double& f, double& d) = 0;
-};
-~~~~
-
-Now the test sample uses the *math_BissecNewton* class to find the root of the equation _f(x)=x**2-4_ in the interval [1.5, 2.5].
-The function to solve is implemented in the class *myFunction* which inherits from the class *math_FunctionWithDerivative*, then the main program finds the required root.
-
-~~~~{.cpp}
-#include <math_BissecNewton.hxx>
-#include <math_FunctionWithDerivative.hxx>
-class myFunction : public math_FunctionWithDerivative
-{
-  double myCoefA, myCoefB, myCoefC;
-
-public:
-  myFunction (const double theA, const double theB, const double theC)
-  : myCoefA(theA), myCoefB(theB), myCoefC(theC) {}
-
-  virtual bool Value (const double x, double& f) override
+  bool Values(const double theX, double& theF, double& theDF)
   {
-    f = myCoefA * x * x + myCoefB * x + myCoefC;
-    return true;
-  }
-
-  virtual bool Derivative (const double x, double& d) override
-  {
-    d = myCoefA * x * 2.0 + myCoefB;
-    return true;
-  }
-
-  virtual bool Values (const double x, double& f, double& d) override
-  {
-    f = myCoefA * x * x + myCoefB * x + myCoefC;
-    d = myCoefA * x *  2.0 + myCoefB;
+    theF  = theX * theX - 4.0;
+    theDF = 2.0 * theX;
     return true;
   }
 };
 
 int main()
 {
-  myFunction aFunc (1.0, 0.0, -4.0); // f(x) = x^2 - 4, root at x=2
-  math_BissecNewton aSol (0.000001);
-  aSol.Perform (aFunc, 1.5, 2.5);
-  if (aSol.IsDone()) // is it OK ?
+  Parabola          aFunc;
+  MathUtils::Config aConfig;
+  aConfig.XTolerance = 1.0e-6;
+
+  const MathUtils::ScalarResult aResult =
+    MathRoot::BisectionNewton(aFunc, 1.5, 2.5, aConfig);
+  if (aResult.IsDone())
   {
-    double x = aSol.Root(); // yes
+    const double aRoot = *aResult.Root; // 2.0
   }
-  else // no
-  {
-  }
+  return 0;
+}
 ~~~~
 
 @subsection occt_occt_fcug_4_7 Precision

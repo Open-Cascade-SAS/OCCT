@@ -20,13 +20,12 @@
 #include <Standard.hxx>
 #include <Standard_Type.hxx>
 
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Standard_Integer.hxx>
 #include <FEmTool_ElementaryCriterion.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_HArray2.hxx>
-#include <math_Vector.hxx>
 
 //! Criterium of LinearTension To Hermit-Jacobi elements
 class FEmTool_LinearTension : public FEmTool_ElementaryCriterion
@@ -39,15 +38,17 @@ public:
 
   Standard_EXPORT double Value() override;
 
-  Standard_EXPORT void Hessian(const int Dimension1, const int Dimension2, math_Matrix& H) override;
+  Standard_EXPORT void Hessian(const int                   Dimension1,
+                               const int                   Dimension2,
+                               NCollection_Array2<double>& H) override;
 
-  Standard_EXPORT void Gradient(const int Dimension, math_Vector& G) override;
+  Standard_EXPORT void Gradient(const int Dimension, NCollection_Array1<double>& G) override;
 
   DEFINE_STANDARD_RTTIEXT(FEmTool_LinearTension, FEmTool_ElementaryCriterion)
 
 private:
-  math_Matrix RefMatrix;
-  int         myOrder;
+  MathUtils_Matrix RefMatrix;
+  int              myOrder;
 };
 
 #endif // _FEmTool_LinearTension_HeaderFile

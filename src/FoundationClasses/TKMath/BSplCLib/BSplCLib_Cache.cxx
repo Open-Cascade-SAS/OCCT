@@ -23,14 +23,46 @@
 #include <BSplCLib_Cache.hxx>
 #include <BSplCLib.hxx>
 
-#include <NCollection_LocalArray.hxx>
-
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <gp_Pnt2d.hxx>
 
+#include <algorithm>
+
 IMPLEMENT_STANDARD_RTTIEXT(BSplCLib_Cache, Standard_Transient)
+
+namespace
+{
+
+//! Evaluates polynomials and their derivatives up to theOrder by curve parameter.
+template <int theOrder, int theSize>
+void evaluatePolynomials(const double  theLocalParam,
+                         const int     theDegree,
+                         const double  theSpanLength,
+                         const double& theCoeffs,
+                         double (&theResult)[theSize])
+{
+  constexpr int aDimension = theSize / (theOrder + 1);
+  // Derivatives above degree are zero.
+  const int aMaxOrder = std::min(theOrder, theDegree);
+  std::fill(theResult + (aMaxOrder + 1) * aDimension, theResult + theSize, 0.0);
+  PLib::EvalPolynomial(theLocalParam, aMaxOrder, theDegree, aDimension, theCoeffs, theResult[0]);
+
+  // Use division by span length instead of multiplication by precomputed inverse
+  // for better numerical stability with very small span lengths
+  double aFactor = 1.0;
+  for (int anOrder = 1; anOrder <= aMaxOrder; ++anOrder)
+  {
+    aFactor /= theSpanLength;
+    for (int aCoord = 0; aCoord < aDimension; ++aCoord)
+    {
+      theResult[aDimension * anOrder + aCoord] *= aFactor;
+    }
+  }
+}
+
+} // namespace
 
 //=================================================================================================
 
@@ -127,70 +159,27 @@ void BSplCLib_Cache::BuildCache(const double&                     theParameter,
 
 //=================================================================================================
 
-void BSplCLib_Cache::calculateDerivative(double  theParameter,
-                                         int     theDerivative,
-                                         double* theDerivArray) const
+template <int theOrder, int theDimension>
+void BSplCLib_Cache::evaluate(const double theLocalParam,
+                              double (&theResult)[theDimension * (theOrder + 1)]) const
 {
-  double aLocalParam = myParams.PeriodicNormalization(theParameter);
-  aLocalParam        = (aLocalParam - myParams.SpanStart) / myParams.SpanLength;
-  calculateDerivativeLocal(aLocalParam, theDerivative, theDerivArray);
-}
-
-//=================================================================================================
-
-void BSplCLib_Cache::calculateDerivativeLocal(double  theLocalParam,
-                                              int     theDerivative,
-                                              double* theDerivArray) const
-{
-  const int aDimension = myRowLength;
-
-  // Temporary container. The maximal size of this container is defined by:
-  //    1) maximal derivative for cache evaluation, which is 3, plus one row for function values,
-  //    2) and maximal dimension of the point, which is 3, plus one column for weights.
-  double aTmpContainer[16];
-
-  // When the PLib::RationalDerivative needs to be called, use temporary container
-  double* aPntDeriv = myIsRational ? aTmpContainer : theDerivArray;
-
-  // When the degree of curve is lesser than the requested derivative,
-  // nullify array cells corresponding to greater derivatives
-  int aDerivative = theDerivative;
-  if (!myIsRational && myParams.Degree < theDerivative)
-  {
-    aDerivative = myParams.Degree;
-    for (int ind = myParams.Degree * aDimension; ind < (theDerivative + 1) * aDimension; ind++)
-    {
-      aPntDeriv[ind] = 0.0;
-    }
-  }
-
-  PLib::EvalPolynomial(theLocalParam,
-                       aDerivative,
-                       myParams.Degree,
-                       aDimension,
-                       myPolesWeightsBuffer[0],
-                       aPntDeriv[0]);
-
-  // Unnormalize derivatives since those are computed normalized
-  // Use division by SpanLength instead of multiplication by precomputed inverse
-  // for better numerical stability with very small span lengths
-  double aFactor = 1.0;
-  for (int deriv = 1; deriv <= aDerivative; deriv++)
-  {
-    aFactor /= myParams.SpanLength;
-    for (int ind = 0; ind < aDimension; ind++)
-    {
-      aPntDeriv[aDimension * deriv + ind] *= aFactor;
-    }
-  }
-
   if (myIsRational)
   {
-    PLib::RationalDerivative(aDerivative,
-                             aDerivative,
-                             aDimension - 1,
-                             aPntDeriv[0],
-                             theDerivArray[0]);
+    double aHomogeneous[(theDimension + 1) * (theOrder + 1)];
+    evaluatePolynomials<theOrder>(theLocalParam,
+                                  myParams.Degree,
+                                  myParams.SpanLength,
+                                  myPolesWeightsBuffer[0],
+                                  aHomogeneous);
+    PLib::RationalDerivative(theOrder, theOrder, theDimension, aHomogeneous[0], theResult[0]);
+  }
+  else
+  {
+    evaluatePolynomials<theOrder>(theLocalParam,
+                                  myParams.Degree,
+                                  myParams.SpanLength,
+                                  myPolesWeightsBuffer[0],
+                                  theResult);
   }
 }
 
@@ -251,12 +240,11 @@ void BSplCLib_Cache::D1(const double& theParameter, gp_Pnt& thePoint, gp_Vec& th
 
 void BSplCLib_Cache::D1Local(double theLocalParam, gp_Pnt& thePoint, gp_Vec& theTangent) const
 {
-  double aDerivArray[8];
-  calculateDerivativeLocal(theLocalParam, 1, aDerivArray);
+  double aResult[6];
+  evaluate<1, 3>(theLocalParam, aResult);
 
-  const int aDim = myIsRational ? myRowLength - 1 : myRowLength;
-  thePoint.SetCoord(aDerivArray[0], aDerivArray[1], aDerivArray[2]);
-  theTangent.SetCoord(aDerivArray[aDim], aDerivArray[aDim + 1], aDerivArray[aDim + 2]);
+  thePoint.SetCoord(aResult[0], aResult[1], aResult[2]);
+  theTangent.SetCoord(aResult[3], aResult[4], aResult[5]);
 }
 
 void BSplCLib_Cache::D2(const double& theParameter,
@@ -286,14 +274,12 @@ void BSplCLib_Cache::D2Local(double  theLocalParam,
                              gp_Vec& theTangent,
                              gp_Vec& theCurvature) const
 {
-  double aDerivArray[12];
-  calculateDerivativeLocal(theLocalParam, 2, aDerivArray);
+  double aResult[9];
+  evaluate<2, 3>(theLocalParam, aResult);
 
-  const int aDim   = myIsRational ? myRowLength - 1 : myRowLength;
-  const int aShift = aDim << 1;
-  thePoint.SetCoord(aDerivArray[0], aDerivArray[1], aDerivArray[2]);
-  theTangent.SetCoord(aDerivArray[aDim], aDerivArray[aDim + 1], aDerivArray[aDim + 2]);
-  theCurvature.SetCoord(aDerivArray[aShift], aDerivArray[aShift + 1], aDerivArray[aShift + 2]);
+  thePoint.SetCoord(aResult[0], aResult[1], aResult[2]);
+  theTangent.SetCoord(aResult[3], aResult[4], aResult[5]);
+  theCurvature.SetCoord(aResult[6], aResult[7], aResult[8]);
 }
 
 void BSplCLib_Cache::D3(const double& theParameter,
@@ -326,16 +312,13 @@ void BSplCLib_Cache::D3Local(double  theLocalParam,
                              gp_Vec& theCurvature,
                              gp_Vec& theTorsion) const
 {
-  double aDerivArray[16];
-  calculateDerivativeLocal(theLocalParam, 3, aDerivArray);
+  double aResult[12];
+  evaluate<3, 3>(theLocalParam, aResult);
 
-  const int aDim    = myIsRational ? myRowLength - 1 : myRowLength;
-  const int aShift2 = aDim << 1;
-  const int aShift3 = aShift2 + aDim;
-  thePoint.SetCoord(aDerivArray[0], aDerivArray[1], aDerivArray[2]);
-  theTangent.SetCoord(aDerivArray[aDim], aDerivArray[aDim + 1], aDerivArray[aDim + 2]);
-  theCurvature.SetCoord(aDerivArray[aShift2], aDerivArray[aShift2 + 1], aDerivArray[aShift2 + 2]);
-  theTorsion.SetCoord(aDerivArray[aShift3], aDerivArray[aShift3 + 1], aDerivArray[aShift3 + 2]);
+  thePoint.SetCoord(aResult[0], aResult[1], aResult[2]);
+  theTangent.SetCoord(aResult[3], aResult[4], aResult[5]);
+  theCurvature.SetCoord(aResult[6], aResult[7], aResult[8]);
+  theTorsion.SetCoord(aResult[9], aResult[10], aResult[11]);
 }
 
 //=================================================================================================
@@ -362,12 +345,11 @@ void BSplCLib_Cache::D0Local(double theLocalParam, gp_Pnt2d& thePoint) const
 
 void BSplCLib_Cache::D1Local(double theLocalParam, gp_Pnt2d& thePoint, gp_Vec2d& theTangent) const
 {
-  double aDerivArray[8];
-  calculateDerivativeLocal(theLocalParam, 1, aDerivArray);
+  double aResult[4];
+  evaluate<1, 2>(theLocalParam, aResult);
 
-  const int aDim = myIsRational ? myRowLength - 1 : myRowLength;
-  thePoint.SetCoord(aDerivArray[0], aDerivArray[1]);
-  theTangent.SetCoord(aDerivArray[aDim], aDerivArray[aDim + 1]);
+  thePoint.SetCoord(aResult[0], aResult[1]);
+  theTangent.SetCoord(aResult[2], aResult[3]);
 }
 
 //=================================================================================================
@@ -377,14 +359,12 @@ void BSplCLib_Cache::D2Local(double    theLocalParam,
                              gp_Vec2d& theTangent,
                              gp_Vec2d& theCurvature) const
 {
-  double aDerivArray[12];
-  calculateDerivativeLocal(theLocalParam, 2, aDerivArray);
+  double aResult[6];
+  evaluate<2, 2>(theLocalParam, aResult);
 
-  const int aDim   = myIsRational ? myRowLength - 1 : myRowLength;
-  const int aShift = aDim << 1;
-  thePoint.SetCoord(aDerivArray[0], aDerivArray[1]);
-  theTangent.SetCoord(aDerivArray[aDim], aDerivArray[aDim + 1]);
-  theCurvature.SetCoord(aDerivArray[aShift], aDerivArray[aShift + 1]);
+  thePoint.SetCoord(aResult[0], aResult[1]);
+  theTangent.SetCoord(aResult[2], aResult[3]);
+  theCurvature.SetCoord(aResult[4], aResult[5]);
 }
 
 //=================================================================================================
@@ -395,14 +375,11 @@ void BSplCLib_Cache::D3Local(double    theLocalParam,
                              gp_Vec2d& theCurvature,
                              gp_Vec2d& theTorsion) const
 {
-  double aDerivArray[16];
-  calculateDerivativeLocal(theLocalParam, 3, aDerivArray);
+  double aResult[8];
+  evaluate<3, 2>(theLocalParam, aResult);
 
-  const int aDim    = myIsRational ? myRowLength - 1 : myRowLength;
-  const int aShift2 = aDim << 1;
-  const int aShift3 = aShift2 + aDim;
-  thePoint.SetCoord(aDerivArray[0], aDerivArray[1]);
-  theTangent.SetCoord(aDerivArray[aDim], aDerivArray[aDim + 1]);
-  theCurvature.SetCoord(aDerivArray[aShift2], aDerivArray[aShift2 + 1]);
-  theTorsion.SetCoord(aDerivArray[aShift3], aDerivArray[aShift3 + 1]);
+  thePoint.SetCoord(aResult[0], aResult[1]);
+  theTangent.SetCoord(aResult[2], aResult[3]);
+  theCurvature.SetCoord(aResult[4], aResult[5]);
+  theTorsion.SetCoord(aResult[6], aResult[7]);
 }

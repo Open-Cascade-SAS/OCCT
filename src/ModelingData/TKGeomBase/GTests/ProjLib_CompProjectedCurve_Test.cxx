@@ -11,7 +11,9 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <Standard_DomainError.hxx>
 #include <gtest/gtest.h>
+#include <Approx_CurveOnSurface.hxx>
 #include <Geom2d_Curve.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <GeomAdaptor_Curve.hxx>
@@ -35,6 +37,7 @@
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -387,4 +390,241 @@ TEST(ProjLib_CompProjectedCurveTest, ProjectionDerivativesIncludeNormalOffsetCur
   EXPECT_NEAR(aD2.D1.Y(), 0.0, aDerivativeTolerance);
   EXPECT_NEAR(aD2.D2.X(), -2.0, 2.0 * aDerivativeTolerance);
   EXPECT_NEAR(aD2.D2.Y(), 0.0, aDerivativeTolerance);
+}
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, EvalD0_AroundBranchEnd_ReturnsProjections)
+{
+  // u is a root of 2u^3 - 3u - t; negative branch ends at t = sqrt(2).
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles.ChangeAt(0)                            = gp_Pnt(-3.0, 9.0, 0.0);
+  aPoles.ChangeAt(1)                            = gp_Pnt(0.0, -9.0, 0.0);
+  aPoles.ChangeAt(2)                            = gp_Pnt(3.0, 9.0, 0.0);
+  const occ::handle<Geom_BezierCurve>    aBasis = new Geom_BezierCurve(aPoles);
+  const occ::handle<GeomAdaptor_Surface> aSurface =
+    new GeomAdaptor_Surface(new Geom_SurfaceOfLinearExtrusion(aBasis, gp_Dir(0.0, 0.0, 1.0)),
+                            0.0,
+                            1.0,
+                            -1.0,
+                            1.0);
+  const occ::handle<GeomAdaptor_Curve> aCurve =
+    new GeomAdaptor_Curve(new Geom_Line(gp_Pnt(0.0, 2.0, 0.0), gp_Dir(1.0, 0.0, 0.0)), -3.0, 3.0);
+  constexpr double                 aTolerance = 1.0e-7;
+  const ProjLib_CompProjectedCurve aProjection(aSurface, aCurve, aTolerance, aTolerance);
+  ASSERT_GE(aProjection.NbCurves(), 1);
+
+  for (int aCurveIndex = 1; aCurveIndex <= aProjection.NbCurves(); ++aCurveIndex)
+  {
+    double aFirst = 0.0;
+    double aLast  = 0.0;
+    aProjection.Bounds(aCurveIndex, aFirst, aLast);
+    constexpr int aNbSamples = 2000;
+    for (int i = 0; i <= aNbSamples; ++i)
+    {
+      const double   aT     = aFirst + (aLast - aFirst) * i / aNbSamples;
+      const gp_Pnt2d aPoint = aProjection.EvalD0(aT);
+      const double   aU     = 6.0 * aPoint.X() - 3.0;
+      // Point is within a few tolerances of a root, and slope of polynomial is below 60.
+      EXPECT_NEAR(2.0 * aU * aU * aU - 3.0 * aU, aT, 1.0e-4) << "t = " << aT;
+      EXPECT_NEAR(aPoint.Y(), 0.0, 10.0 * aTolerance) << "t = " << aT;
+    }
+  }
+
+  for (const double aStep : {1.0e-6, 1.0e-5, 1.0e-4, 1.0e-3})
+  {
+    const double aU = 6.0 * aProjection.EvalD0(std::sqrt(2.0) + aStep).X() - 3.0;
+    EXPECT_NEAR(aU, 2.0 * std::sqrt(0.5), aStep) << "step = " << aStep;
+  }
+}
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, Init_BranchEndsInsideSurface_PartCanBeApproximated)
+{
+  // u is a root of 2u^3 - 3u - t; negative branch ends at t = sqrt(2).
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles.ChangeAt(0)                            = gp_Pnt(-3.0, 9.0, 0.0);
+  aPoles.ChangeAt(1)                            = gp_Pnt(0.0, -9.0, 0.0);
+  aPoles.ChangeAt(2)                            = gp_Pnt(3.0, 9.0, 0.0);
+  const occ::handle<Geom_BezierCurve>    aBasis = new Geom_BezierCurve(aPoles);
+  const occ::handle<GeomAdaptor_Surface> aSurface =
+    new GeomAdaptor_Surface(new Geom_SurfaceOfLinearExtrusion(aBasis, gp_Dir(0.0, 0.0, 1.0)),
+                            0.0,
+                            1.0,
+                            -1.0,
+                            1.0);
+  const occ::handle<GeomAdaptor_Curve> aCurve =
+    new GeomAdaptor_Curve(new Geom_Line(gp_Pnt(0.0, 2.0, 0.0), gp_Dir(1.0, 0.0, 0.0)), -3.0, 3.0);
+  const occ::handle<ProjLib_CompProjectedCurve> aProjection =
+    new ProjLib_CompProjectedCurve(aSurface, aCurve, 1.0e-7, 1.0e-7);
+  ASSERT_EQ(aProjection->NbCurves(), 2);
+
+  double aFirst = 0.0, aLast = 0.0;
+  aProjection->Bounds(1, aFirst, aLast);
+  EXPECT_NEAR(aLast, std::sqrt(2.0), 1.0e-5);
+
+  constexpr double      aTolerance = 1.0e-4;
+  Approx_CurveOnSurface anApprox(aProjection, aSurface, aFirst, aLast, aTolerance);
+  anApprox.Perform(16, 14, GeomAbs_C2);
+  ASSERT_TRUE(anApprox.HasResult());
+  EXPECT_LT(anApprox.MaxError3d(), 10.0 * aTolerance);
+}
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, Init_BranchEndsInsideSurface_CoversAllPerpendicularFeet)
+{
+  // A line over an extruded Bezier profile. Where line passes a centre of curvature, a branch of
+  // projections ends inside surface, and next one overlaps it.
+  struct Profile
+  {
+    double Ordinates[5]; // Y of Bezier poles, whose X is their index from 0
+    double LineY;        // Y of projected line, which is parallel to X axis
+    double First;        // start of curve range over which profile has a perpendicular foot
+  };
+
+  const Profile aProfiles[] = {{{2.0, 0.0, -3.0, -1.0, -1.0}, 1.0, 0.0},
+                               {{1.0, 0.0, 2.0, 2.0, -2.0}, 2.0, 0.5233},
+                               {{1.0, 2.0, -2.0, -1.0, 2.0}, 2.0, 0.0},
+                               {{0.0, 1.0, 1.0, -3.0, 2.0}, 2.0, 0.0}};
+  for (const Profile& aProfile : aProfiles)
+  {
+    SCOPED_TRACE(testing::Message() << "profile " << (&aProfile - aProfiles));
+    NCollection_Array1<gp_Pnt> aPoles(1, 5);
+    for (size_t i = 0; i < 5; ++i)
+    {
+      aPoles.ChangeAt(i) = gp_Pnt(static_cast<double>(i), aProfile.Ordinates[i], 0.0);
+    }
+    const occ::handle<Geom_BezierCurve>    aBasis = new Geom_BezierCurve(aPoles);
+    const occ::handle<GeomAdaptor_Surface> aSurface =
+      new GeomAdaptor_Surface(new Geom_SurfaceOfLinearExtrusion(aBasis, gp_Dir(0.0, 0.0, 1.0)),
+                              0.0,
+                              1.0,
+                              -1.0,
+                              1.0);
+    constexpr double                     aLastParam = 4.0;
+    const occ::handle<GeomAdaptor_Curve> aCurve =
+      new GeomAdaptor_Curve(new Geom_Line(gp_Pnt(0.0, aProfile.LineY, 0.0), gp_Dir(1.0, 0.0, 0.0)),
+                            0.0,
+                            aLastParam);
+    const ProjLib_CompProjectedCurve aProjection(aSurface, aCurve, 1.0e-7, 1.0e-7);
+    ASSERT_GE(aProjection.NbCurves(), 1);
+
+    double aCovered = aProfile.First;
+    for (int aPart = 1; aPart <= aProjection.NbCurves(); ++aPart)
+    {
+      double aFirst = 0.0;
+      double aLast  = 0.0;
+      aProjection.Bounds(aPart, aFirst, aLast);
+      EXPECT_NEAR(aFirst, aCovered, 1.0e-4);
+      aCovered = aLast;
+
+      gp_Pnt        aPrevious;
+      constexpr int aNbSamples = 2000;
+      for (int i = 0; i <= aNbSamples; ++i)
+      {
+        const double aT               = std::min(aLast, aFirst + (aLast - aFirst) * i / aNbSamples);
+        const auto [aPoint, aTangent] = aBasis->EvalD1(aProjection.EvalD0(aT).X());
+        const gp_Vec anOffset(aCurve->EvalD0(aT), aPoint);
+        EXPECT_NEAR(anOffset.Dot(aTangent) / aTangent.Magnitude(), 0.0, 1.0e-4) << "t = " << aT;
+        if (i > 0)
+        {
+          // Point moves as square root of parameter near end of a branch.
+          EXPECT_LT(aPoint.Distance(aPrevious), 0.2) << "t = " << aT;
+        }
+        aPrevious = aPoint;
+      }
+    }
+    EXPECT_NEAR(aCovered, aLastParam, 1.0e-7);
+  }
+}
+
+//==================================================================================================
+
+namespace
+{
+// Line above trough z = x^2: below height 1.45 a minimum foot near x = 1 overlaps a saddle.
+ProjLib_CompProjectedCurve projectAboveTrough(const double theFirstU = 0.0)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 2);
+  for (int aColumn = 1; aColumn <= 2; ++aColumn)
+  {
+    const double aY    = 2.0 * (aColumn - 1);
+    aPoles(1, aColumn) = gp_Pnt(-1.0, aY, 1.0);
+    aPoles(2, aColumn) = gp_Pnt(0.0, aY, -1.0);
+    aPoles(3, aColumn) = gp_Pnt(1.0, aY, 1.0);
+  }
+  NCollection_Array1<gp_Pnt> aLine(1, 2);
+  aLine(1) = gp_Pnt(0.1, 0.5, 2.0);
+  aLine(2) = gp_Pnt(0.1, 1.5, 0.0);
+  const occ::handle<GeomAdaptor_Surface> aSurface =
+    new GeomAdaptor_Surface(new Geom_BezierSurface(aPoles), theFirstU, 1.0, 0.0, 1.0);
+  return ProjLib_CompProjectedCurve(aSurface,
+                                    new GeomAdaptor_Curve(new Geom_BezierCurve(aLine)),
+                                    1.0e-7,
+                                    1.0e-7);
+}
+} // namespace
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, Init_MinimumOverlapsSaddle_MinimumKeepsItsRange)
+{
+  const ProjLib_CompProjectedCurve aProjection = projectAboveTrough();
+  ASSERT_EQ(aProjection.NbCurves(), 2);
+
+  double aFirst = 0.0, aLast = 0.0;
+  aProjection.Bounds(1, aFirst, aLast);
+  EXPECT_NEAR(aFirst, 0.0, Precision::PConfusion());
+  EXPECT_NEAR(aLast, 0.275, 1.0e-6);
+  aProjection.Bounds(2, aFirst, aLast);
+  EXPECT_NEAR(aFirst, 0.275, 1.0e-6);
+  EXPECT_NEAR(aLast, 1.0, Precision::PConfusion());
+
+  // Foot of saddle point is near middle, foot of minimum on side x > 0.
+  EXPECT_NEAR(aProjection.EvalD0(0.2).X(), 0.5, 0.05);
+  for (const double aParameter : {0.3, 0.5, 0.62, 0.9})
+  {
+    const double aX = 2.0 * aProjection.EvalD0(aParameter).X() - 1.0;
+    EXPECT_GT(aX, 0.0);
+    EXPECT_NEAR(aX - 0.1 + 2.0 * aX * (aX * aX - 2.0 + 2.0 * aParameter), 0.0, 1.0e-6);
+  }
+}
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, Init_SaddleLeavesSurface_SaddleKeepsItsRange)
+{
+  constexpr double                 aFirstU     = 0.45;
+  const ProjLib_CompProjectedCurve aProjection = projectAboveTrough(aFirstU);
+  ASSERT_EQ(aProjection.NbCurves(), 2);
+
+  double aFirst = 0.0, aLast = 0.0, aNextFirst = 0.0, aNextLast = 0.0;
+  aProjection.Bounds(1, aFirst, aLast);
+  aProjection.Bounds(2, aNextFirst, aNextLast);
+  EXPECT_NEAR(aFirst, 0.0, Precision::PConfusion());
+  EXPECT_NEAR(aNextFirst, aLast, 1.0e-6);
+  EXPECT_NEAR(aNextLast, 1.0, Precision::PConfusion());
+  // Saddle point is followed to bound of surface, past start of minimum.
+  EXPECT_GT(aLast, 0.4);
+  EXPECT_NEAR(aProjection.EvalD0(aLast).X(), aFirstU, 1.0e-5);
+}
+
+//==================================================================================================
+
+TEST(ProjLib_CompProjectedCurveTest, EvalD0_BetweenNeighbourParts_ReturnsProjection)
+{
+  const ProjLib_CompProjectedCurve aProjection = projectAboveTrough();
+  ASSERT_EQ(aProjection.NbCurves(), 2);
+
+  double aFirst = 0.0, aLast = 0.0, aNextFirst = 0.0, aNextLast = 0.0;
+  aProjection.Bounds(1, aFirst, aLast);
+  aProjection.Bounds(2, aNextFirst, aNextLast);
+  ASSERT_LE(aNextFirst - aLast, Precision::PConfusion());
+  // Line has Y coordinate 0.5 + t, and surface V = Y / 2.
+  const double aMiddle = 0.5 * (aLast + aNextFirst);
+  EXPECT_NEAR(aProjection.EvalD0(aMiddle).Y(), 0.5 * (0.5 + aMiddle), 1.0e-6);
+  EXPECT_NEAR(aProjection.EvalD0(aNextLast + 0.5 * Precision::PConfusion()).Y(), 0.75, 1.0e-6);
+  EXPECT_THROW(static_cast<void>(aProjection.EvalD0(aNextLast + 0.1)), Standard_DomainError);
 }

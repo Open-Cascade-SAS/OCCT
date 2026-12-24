@@ -816,9 +816,10 @@ TEST_F(ExtremaPC_BSplineCurveTest, ShortCellsPreserveInteriorMinimumInBothPaths)
   const gp_Pnt            aQuery(1.5, 0.0, 0.0);
   ExtremaPC_GridEvaluator aGrid;
   aGrid.SetParams(ExtremaPC_GridEvaluator::BuildUniformParams(
-    0.0,
-    aSpan,
-    ExtremaPC::THE_BSPLINE_SPAN_MULTIPLIER * (aDegree + 1) + 1));
+                    0.0,
+                    aSpan,
+                    ExtremaPC::THE_BSPLINE_SPAN_MULTIPLIER * (aDegree + 1) + 1)
+                    .ToArray1());
   ExtremaPC_BSplineCurve   anEvaluator(aCurve);
   const ExtremaPC::Result& aDirect = aGrid.Perform(anAdaptor,
                                                    aQuery,

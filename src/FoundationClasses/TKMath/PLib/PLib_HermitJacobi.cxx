@@ -28,7 +28,7 @@
 #include <PLib_HermitJacobi.hxx>
 #include <PLib_JacobiPolynomial.hxx>
 #include <Standard_Type.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 
 namespace
 {
@@ -59,37 +59,37 @@ inline const double& GetWCoefficients(const int theNivConstr)
   }
 }
 
-const math_Matrix& GetHermiteMatrix_C0()
+const MathUtils_Matrix& GetHermiteMatrix_C0()
 {
-  static const math_Matrix aMatrix = []() {
-    math_Matrix aResult(1, 2, 1, 2);
-    PLib::HermiteCoefficients(-1., 1., 0, 0, aResult);
+  static const MathUtils_Matrix aMatrix = []() {
+    MathUtils_Matrix aResult(1, 2, 1, 2);
+    PLib::HermiteCoefficients(-1., 1., 0, 0, aResult.ChangeArray2());
     return aResult;
   }();
   return aMatrix;
 }
 
-const math_Matrix& GetHermiteMatrix_C1()
+const MathUtils_Matrix& GetHermiteMatrix_C1()
 {
-  static const math_Matrix aMatrix = []() {
-    math_Matrix aResult(1, 4, 1, 4);
-    PLib::HermiteCoefficients(-1., 1., 1, 1, aResult);
+  static const MathUtils_Matrix aMatrix = []() {
+    MathUtils_Matrix aResult(1, 4, 1, 4);
+    PLib::HermiteCoefficients(-1., 1., 1, 1, aResult.ChangeArray2());
     return aResult;
   }();
   return aMatrix;
 }
 
-const math_Matrix& GetHermiteMatrix_C2()
+const MathUtils_Matrix& GetHermiteMatrix_C2()
 {
-  static const math_Matrix aMatrix = []() {
-    math_Matrix aResult(1, 6, 1, 6);
-    PLib::HermiteCoefficients(-1., 1., 2, 2, aResult);
+  static const MathUtils_Matrix aMatrix = []() {
+    MathUtils_Matrix aResult(1, 6, 1, 6);
+    PLib::HermiteCoefficients(-1., 1., 2, 2, aResult.ChangeArray2());
     return aResult;
   }();
   return aMatrix;
 }
 
-inline const math_Matrix& GetHermiteMatrix(const int theNivConstr)
+inline const MathUtils_Matrix& GetHermiteMatrix(const int theNivConstr)
 {
   switch (theNivConstr)
   {
@@ -154,7 +154,7 @@ void PLib_HermitJacobi::ToCoefficients(const int                         Dimensi
   int    aNivConstr = this->NivConstr(), aDegreeH = 2 * aNivConstr + 1;
   int    ibegHJC = HermJacCoeff.Lower(), kdim;
 
-  const math_Matrix& aHermiteMatrix = GetHermiteMatrix(aNivConstr);
+  const MathUtils_Matrix& aHermiteMatrix = GetHermiteMatrix(aNivConstr);
 
   NCollection_Array1<double> AuxCoeff(0, (Degree + 1) * Dimension - 1);
   AuxCoeff.Init(0.);
@@ -222,14 +222,14 @@ void PLib_HermitJacobi::D0123(const int                   NDeriv,
   int    aJacDegree = aWorkDegree - aDegreeH - 1;
   double W0;
 
-  const math_Matrix& aHermiteMatrix = GetHermiteMatrix(aNivConstr);
+  const MathUtils_Matrix& aHermiteMatrix = GetHermiteMatrix(aNivConstr);
 
   NCollection_Array1<double> JacValue0(jac0[0], 0, std::max(0, aJacDegree));
   NCollection_Array1<double> WValues(wvalues[0], 0, NDeriv);
   WValues.Init(0.);
 
   // Evaluation des polynomes d'hermite
-  math_Matrix HermitValues(0, aDegreeH, 0, NDeriv, 0.);
+  MathUtils_Matrix HermitValues(0, aDegreeH, 0, NDeriv, 0.);
   if (NDeriv == 0)
   {
     for (i = 0; i <= aDegreeH; i++)

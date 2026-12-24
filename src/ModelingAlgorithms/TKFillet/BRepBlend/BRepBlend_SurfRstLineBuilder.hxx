@@ -17,8 +17,9 @@
 #ifndef _BRepBlend_SurfRstLineBuilder_HeaderFile
 #define _BRepBlend_SurfRstLineBuilder_HeaderFile
 
+#include <NCollection_Array1.hxx>
 #include <Adaptor3d_Surface.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Blend_Point.hxx>
 #include <Blend_Status.hxx>
 #include <TopAbs_State.hxx>
@@ -73,35 +74,35 @@ public:
                                                const occ::handle<Adaptor2d_Curve2d>&   Rst,
                                                const occ::handle<Adaptor3d_TopolTool>& Domain2);
 
-  Standard_EXPORT void Perform(Blend_SurfRstFunction&  Func,
-                               Blend_FuncInv&          Finv,
-                               Blend_SurfPointFuncInv& FinvP,
-                               Blend_SurfCurvFuncInv&  FinvC,
-                               const double            Pdep,
-                               const double            Pmax,
-                               const double            MaxStep,
-                               const double            Tol3d,
-                               const double            Tol2d,
-                               const double            TolGuide,
-                               const math_Vector&      Soldep,
-                               const double            Fleche,
-                               const bool              Appro = false);
+  Standard_EXPORT void Perform(Blend_SurfRstFunction&            Func,
+                               Blend_FuncInv&                    Finv,
+                               Blend_SurfPointFuncInv&           FinvP,
+                               Blend_SurfCurvFuncInv&            FinvC,
+                               const double                      Pdep,
+                               const double                      Pmax,
+                               const double                      MaxStep,
+                               const double                      Tol3d,
+                               const double                      Tol2d,
+                               const double                      TolGuide,
+                               const NCollection_Array1<double>& Soldep,
+                               const double                      Fleche,
+                               const bool                        Appro = false);
 
-  Standard_EXPORT bool PerformFirstSection(Blend_SurfRstFunction&  Func,
-                                           Blend_FuncInv&          Finv,
-                                           Blend_SurfPointFuncInv& FinvP,
-                                           Blend_SurfCurvFuncInv&  FinvC,
-                                           const double            Pdep,
-                                           const double            Pmax,
-                                           const math_Vector&      Soldep,
-                                           const double            Tol3d,
-                                           const double            Tol2d,
-                                           const double            TolGuide,
-                                           const bool              RecRst,
-                                           const bool              RecP,
-                                           const bool              RecS,
-                                           double&                 Psol,
-                                           math_Vector&            ParSol);
+  Standard_EXPORT bool PerformFirstSection(Blend_SurfRstFunction&            Func,
+                                           Blend_FuncInv&                    Finv,
+                                           Blend_SurfPointFuncInv&           FinvP,
+                                           Blend_SurfCurvFuncInv&            FinvC,
+                                           const double                      Pdep,
+                                           const double                      Pmax,
+                                           const NCollection_Array1<double>& Soldep,
+                                           const double                      Tol3d,
+                                           const double                      Tol2d,
+                                           const double                      TolGuide,
+                                           const bool                        RecRst,
+                                           const bool                        RecP,
+                                           const bool                        RecS,
+                                           double&                           Psol,
+                                           NCollection_Array1<double>&       ParSol);
 
   Standard_EXPORT bool Complete(Blend_SurfRstFunction&  Func,
                                 Blend_FuncInv&          Finv,
@@ -109,11 +110,11 @@ public:
                                 Blend_SurfCurvFuncInv&  FinvC,
                                 const double            Pmin);
 
-  Standard_EXPORT int ArcToRecadre(const math_Vector& Sol,
-                                   const int          PrevIndex,
-                                   gp_Pnt2d&          pt2d,
-                                   gp_Pnt2d&          lastpt2d,
-                                   double&            ponarc);
+  Standard_EXPORT int ArcToRecadre(const NCollection_Array1<double>& Sol,
+                                   const int                         PrevIndex,
+                                   gp_Pnt2d&                         pt2d,
+                                   gp_Pnt2d&                         lastpt2d,
+                                   double&                           ponarc);
 
   bool IsDone() const;
 
@@ -131,19 +132,19 @@ private:
                                        const double            Bound);
 
   Standard_EXPORT bool Recadre(Blend_SurfCurvFuncInv&          FinvC,
-                               math_Vector&                    Solinv,
+                               NCollection_Array1<double>&     Solinv,
                                occ::handle<Adaptor2d_Curve2d>& Arc,
                                bool&                           IsVtx,
                                occ::handle<Adaptor3d_HVertex>& Vtx);
 
   Standard_EXPORT bool Recadre(Blend_SurfRstFunction&          Func,
                                Blend_FuncInv&                  Finv,
-                               math_Vector&                    Solinv,
+                               NCollection_Array1<double>&     Solinv,
                                bool&                           IsVtx,
                                occ::handle<Adaptor3d_HVertex>& Vtx);
 
   Standard_EXPORT bool Recadre(Blend_SurfPointFuncInv&         FinvP,
-                               math_Vector&                    Solinv,
+                               NCollection_Array1<double>&     Solinv,
                                bool&                           IsVtx,
                                occ::handle<Adaptor3d_HVertex>& Vtx);
 
@@ -175,7 +176,7 @@ private:
 
   bool                             done;
   occ::handle<BRepBlend_Line>      line;
-  math_Vector                      sol;
+  MathUtils_Vector                 sol;
   occ::handle<Adaptor3d_Surface>   surf1;
   occ::handle<Adaptor3d_TopolTool> domain1;
   occ::handle<Adaptor3d_Surface>   surf2;

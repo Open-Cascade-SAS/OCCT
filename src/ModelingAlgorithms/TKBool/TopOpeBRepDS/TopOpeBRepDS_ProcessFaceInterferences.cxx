@@ -47,7 +47,6 @@
 #include <TopoDS_Shape.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopOpeBRepTool_ShapeClassifier.hxx>
-#include <TopOpeBRepDS_ShapeShapeInterference.hxx>
 
 Standard_EXPORT void FUN_UNKFstasta(const TopoDS_Face&              FF,
                                     const TopoDS_Face&              FS,
@@ -61,11 +60,6 @@ Standard_EXPORT void FUN_UNKFstasta(const TopoDS_Face&              FF,
 #define MAKEFEI(IJKLM) (occ::down_cast<TopOpeBRepDS_FaceEdgeInterference>(IJKLM))
 
 Standard_EXPORT bool FUN_Parameters(const gp_Pnt& Pnt, const TopoDS_Shape& F, double& u, double& v);
-Standard_EXPORT bool FUN_Parameters(const double&       Param,
-                                    const TopoDS_Shape& E,
-                                    const TopoDS_Shape& F,
-                                    double&             u,
-                                    double&             v);
 
 //=======================================================================
 // 3D
@@ -148,141 +142,6 @@ Standard_EXPORT bool FUN_mkTonF(const TopoDS_Face&       F,
   }
   return true;
 }
-
-//------------------------------------------------------
-// FUN_edgeofface :  True si le edge E est un edge de F
-Standard_EXPORT bool FUN_edgeofface
-  //------------------------------------------------------
-  (const TopoDS_Shape& E, const TopoDS_Shape& F)
-{
-  bool            isv = false;
-  TopExp_Explorer ex;
-  for (ex.Init(F, TopAbs_EDGE); ex.More(); ex.Next())
-  {
-    //  for (TopExp_Explorer ex(F,TopAbs_EDGE); ex.More(); ex.Next())
-    if (ex.Current().IsSame(E))
-    {
-      isv = true;
-      break;
-    }
-  }
-  return isv;
-}
-
-//------------------------------------------------------
-Standard_EXPORT bool FUN_keepFinterference
-  //------------------------------------------------------
-  (const TopOpeBRepDS_DataStructure&             DS,
-   const occ::handle<TopOpeBRepDS_Interference>& I,
-   const TopoDS_Shape&                           F)
-{
-  TopOpeBRepDS_Kind GT1, ST1;
-  int               G1, S1;
-  FDS_data(I, GT1, G1, ST1, S1);
-
-  bool res = true;
-  if (I->IsKind(STANDARD_TYPE(TopOpeBRepDS_FaceEdgeInterference)))
-  {
-
-    const TopoDS_Shape& EG = DS.Shape(I->Geometry());
-    // I rejetee si son edge-geometrie est une arete de la face qui accede I.
-    bool k3 = !::FUN_edgeofface(EG, F);
-    res     = res && k3;
-  }
-
-  return res;
-}
-
-//------------------------------------------------------
-Standard_EXPORT void FUN_unkeepFdoubleGBoundinterferences
-  //------------------------------------------------------
-  (NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI,
-   const TopOpeBRepDS_DataStructure& /*BDS*/,
-   const int)
-{
-  //                 BDS.Shape(SIX);
-  NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator it1;
-
-  // process interferences of LI with VERTEX geometry
-
-  it1.Initialize(LI);
-  while (it1.More())
-  {
-    occ::handle<TopOpeBRepDS_Interference>& I1 = it1.ChangeValue();
-    TopOpeBRepDS_Kind                       GT1, ST1;
-    int                                     G1, S1;
-    const TopOpeBRepDS_Transition&          T1     = I1->Transition();
-    bool                                    isunk1 = T1.IsUnknown();
-    if (isunk1)
-    {
-      it1.Next();
-      continue;
-    }
-
-    FDS_data(I1, GT1, G1, ST1, S1);
-    occ::handle<TopOpeBRepDS_ShapeShapeInterference> SSI1 =
-      occ::down_cast<TopOpeBRepDS_ShapeShapeInterference>(I1);
-    if (SSI1.IsNull())
-    {
-      it1.Next();
-      continue;
-    }
-
-    bool isB1 = SSI1->GBound();
-
-    NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator it2(it1);
-    it2.Next();
-    bool cond1 = false;
-    bool cond2 = false;
-
-    while (it2.More())
-    {
-      const occ::handle<TopOpeBRepDS_Interference>& I2 = it2.Value();
-      TopOpeBRepDS_Kind                             GT2, ST2;
-      int                                           G2, S2;
-      const TopOpeBRepDS_Transition&                T2     = I2->Transition();
-      bool                                          isunk2 = T2.IsUnknown();
-      if (isunk2)
-      {
-        it2.Next();
-        continue;
-      }
-
-      FDS_data(I2, GT2, G2, ST2, S2);
-      occ::handle<TopOpeBRepDS_ShapeShapeInterference> SSI2 =
-        occ::down_cast<TopOpeBRepDS_ShapeShapeInterference>(I2);
-      if (SSI2.IsNull())
-      {
-        it2.Next();
-        continue;
-      }
-
-      bool isB2 = SSI2->GBound();
-      cond2     = (GT2 == GT1 && GT1 == TopOpeBRepDS_EDGE && G2 == G1 && ST2 == ST1
-               && ST1 == TopOpeBRepDS_FACE && S2 != S1 && isB1 && isB2);
-
-      if (cond2)
-      {
-        cond1 = true;
-        LI.Remove(it2);
-      }
-      else
-      {
-        it2.Next();
-      }
-    } // it2.More()
-
-    if (cond1)
-    {
-      LI.Remove(it1);
-    }
-    else
-    {
-      it1.Next();
-    }
-  } // it1.More()
-
-} // FUN_unkeepFdoubleGBoundinterferences
 
 //------------------------------------------------------
 Standard_EXPORT void FUN_resolveFUNKNOWN

@@ -89,7 +89,7 @@ void ApproxInt_Approx::Parameters(const ApproxInt_TheMultiLine&    Line,
                                   const int                        firstP,
                                   const int                        lastP,
                                   const Approx_ParametrizationType Par,
-                                  math_Vector&                     TheParameters)
+                                  NCollection_Array1<double>&      TheParameters)
 {
   int    i, j, nbP2d, nbP3d;
   double dist;
@@ -166,7 +166,6 @@ void ApproxInt_Approx::Parameters(const ApproxInt_TheMultiLine&    Line,
 ApproxInt_Approx::ApproxInt_Approx()
     : myComputeLine(4, 8, 0.001, 0.001, 5),
       myComputeLineBezier(4, 8, 0.001, 0.001, 5),
-      myWithTangency(true),
       myTol3d(0.001),
       myTol2d(0.001),
       myDegMin(4),
@@ -406,7 +405,6 @@ void ApproxInt_Approx::SetParameters(const double                     Tol3d,
                                      const Approx_ParametrizationType Parametrization)
 {
   myData.myNbPntMax = NbPntMax;
-  myWithTangency    = ApproxWithTangency;
   myTol3d           = Tol3d / RatioTol;
   myTol2d           = Tol2d / RatioTol;
   myDegMin          = DegMin;
@@ -604,7 +602,7 @@ void ApproxInt_Approx::buildKnots(const occ::handle<TheWLine>& theline, void* co
   int aMinNbPnts = myData.myNbPntMax;
 
   // Expected parametrization.
-  math_Vector aPars(myData.indicemin, myData.indicemax);
+  NCollection_Array1<double> aPars(myData.indicemin, myData.indicemax);
   Parameters(aTestLine, myData.indicemin, myData.indicemax, myData.parametrization, aPars);
 
   ApproxInt_KnotTools::BuildKnots(aPntXYZ,

@@ -25,78 +25,115 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <Extrema_GenExtSS.hxx>
+
 #include <Extrema_POnSurf.hxx>
 #include <GeomGridEval_Surface.hxx>
-#include <math_BFGS.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_MultipleVarFunctionWithGradient.hxx>
-#include <math_Vector.hxx>
+#include <Precision.hxx>
+#include <GeomLib_SystemSolver.hxx>
+#include <Extrema_DistanceMinimizer.pxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
 #include <NCollection_Array1.hxx>
 
-//! This class represents distance objective function for surface / surface.
-class Extrema_FuncDistSS : public math_MultipleVarFunctionWithGradient
+#include <algorithm>
+#include <array>
+#include <optional>
+
+namespace
+{
+//! Square distance between points of two surfaces for variables (u1, v1, u2, v2).
+class Extrema_FuncDistSS
 {
 public:
-  DEFINE_STANDARD_ALLOC
-
-  Standard_EXPORT Extrema_FuncDistSS(const Adaptor3d_Surface& S1, const Adaptor3d_Surface& S2)
-      : myS1(&S1),
-        myS2(&S2)
+  Extrema_FuncDistSS(const Adaptor3d_Surface& theS1, const Adaptor3d_Surface& theS2)
+      : myS1(theS1),
+        myS2(theS2)
   {
   }
 
-  Standard_EXPORT int NbVariables() const override { return 4; }
+  bool Value(const MathUtils_Vector& theX, double& theValue);
 
-  Standard_EXPORT bool Value(const math_Vector& X, double& F) override
-  {
-    F = myS1->Value(X(1), X(2)).SquareDistance(myS2->Value(X(3), X(4)));
-    return true;
-  }
+  bool Gradient(const MathUtils_Vector& theX, MathUtils_Vector& theGradient);
 
-  Standard_EXPORT bool Gradient(const math_Vector& X, math_Vector& G) override
-  {
-    gp_Pnt P1, P2;
-    gp_Vec Du1s1, Dv1s1;
-    gp_Vec Du2s2, Dv2s2;
-    myS1->D1(X(1), X(2), P1, Du1s1, Dv1s1);
-    myS2->D1(X(3), X(4), P2, Du2s2, Dv2s2);
+  bool Values(const MathUtils_Vector& theX, double& theValue, MathUtils_Vector& theGradient);
 
-    gp_Vec P1P2(P2, P1);
-
-    G(1) = P1P2.Dot(Du1s1);
-    G(2) = P1P2.Dot(Dv1s1);
-    G(3) = -P1P2.Dot(Du2s2);
-    G(4) = -P1P2.Dot(Dv2s2);
-
-    return true;
-  }
-
-  Standard_EXPORT bool Values(const math_Vector& X, double& F, math_Vector& G) override
-  {
-    F = myS1->Value(X(1), X(2)).SquareDistance(myS2->Value(X(3), X(4)));
-
-    gp_Pnt P1, P2;
-    gp_Vec Du1s1, Dv1s1;
-    gp_Vec Du2s2, Dv2s2;
-    myS1->D1(X(1), X(2), P1, Du1s1, Dv1s1);
-    myS2->D1(X(3), X(4), P2, Du2s2, Dv2s2);
-
-    gp_Vec P1P2(P2, P1);
-
-    G(1) = P1P2.Dot(Du1s1);
-    G(2) = P1P2.Dot(Dv1s1);
-    G(3) = -P1P2.Dot(Du2s2);
-    G(4) = -P1P2.Dot(Dv2s2);
-
-    return true;
-  }
+  // Gauss-Newton estimate of diagonal of inverse Hessian at point of last gradient.
+  bool InitialInverseHessian(const MathUtils_Vector& theX, MathUtils_Vector& theDiagonal);
 
 private:
-  const Adaptor3d_Surface* myS1;
-  const Adaptor3d_Surface* myS2;
+  const Adaptor3d_Surface& myS1;
+  const Adaptor3d_Surface& myS2;
+  std::array<double, 4>    mySquares{}; // squared U1, V1, U2, V2 derivatives at last gradient
 };
+
+//==================================================================================================
+
+bool Extrema_FuncDistSS::Value(const MathUtils_Vector& theX, double& theValue)
+{
+  theValue = myS1.Value(theX.At(0), theX.At(1)).SquareDistance(myS2.Value(theX.At(2), theX.At(3)));
+  return true;
+}
+
+//==================================================================================================
+
+bool Extrema_FuncDistSS::Gradient(const MathUtils_Vector& theX, MathUtils_Vector& theGradient)
+{
+  double aValue = 0.0;
+  return Values(theX, aValue, theGradient);
+}
+
+//==================================================================================================
+
+bool Extrema_FuncDistSS::Values(const MathUtils_Vector& theX,
+                                double&                 theValue,
+                                MathUtils_Vector&       theGradient)
+{
+  gp_Pnt aP1, aP2;
+  gp_Vec aD1U1, aD1V1, aD1U2, aD1V2;
+  myS1.D1(theX.At(0), theX.At(1), aP1, aD1U1, aD1V1);
+  myS2.D1(theX.At(2), theX.At(3), aP2, aD1U2, aD1V2);
+
+  const gp_Vec aVec(aP2, aP1);
+  theValue                = aVec.SquareMagnitude();
+  theGradient.ChangeAt(0) = 2.0 * aVec.Dot(aD1U1);
+  theGradient.ChangeAt(1) = 2.0 * aVec.Dot(aD1V1);
+  theGradient.ChangeAt(2) = -2.0 * aVec.Dot(aD1U2);
+  theGradient.ChangeAt(3) = -2.0 * aVec.Dot(aD1V2);
+  mySquares               = {aD1U1.SquareMagnitude(),
+                             aD1V1.SquareMagnitude(),
+                             aD1U2.SquareMagnitude(),
+                             aD1V2.SquareMagnitude()};
+  return true;
+}
+
+//==================================================================================================
+
+bool Extrema_FuncDistSS::InitialInverseHessian(const MathUtils_Vector&,
+                                               MathUtils_Vector& theDiagonal)
+{
+  for (size_t anIdx = 0; anIdx < mySquares.size(); ++anIdx)
+  {
+    if (mySquares[anIdx] > Precision::SquareConfusion())
+    {
+      theDiagonal.ChangeAt(anIdx) = 0.5 / mySquares[anIdx];
+    }
+  }
+  return true;
+}
+
+//==================================================================================================
+
+// Returns period of a variable if its range covers whole period, else 0.
+double wholePeriod(const double            thePeriod,
+                   const MathUtils_Vector& theLower,
+                   const MathUtils_Vector& theUpper,
+                   const size_t            theIndex)
+{
+  const double aRange = theUpper.At(theIndex) - theLower.At(theIndex);
+  return aRange >= thePeriod - Precision::PConfusion() ? thePeriod : 0.0;
+}
+} // namespace
 
 //=================================================================================================
 
@@ -116,7 +153,6 @@ Extrema_GenExtSS::Extrema_GenExtSS()
       myS2(nullptr)
 {
   myDone = false;
-  myInit = false;
 }
 
 //=================================================================================================
@@ -189,11 +225,12 @@ void Extrema_GenExtSS::Initialize(const Adaptor3d_Surface& S2,
   mypoints2 = new NCollection_HArray2<gp_Pnt>(0, NbU + 1, 0, NbV + 1);
   myusample = NbU;
   myvsample = NbV;
-  myu2min   = U2min;
-  myu2sup   = U2sup;
-  myv2min   = V2min;
-  myv2sup   = V2sup;
-  mytol2    = Tol2;
+  // Bounds can be given in reversed order.
+  myu2min = std::min(U2min, U2sup);
+  myu2sup = std::max(U2min, U2sup);
+  myv2min = std::min(V2min, V2sup);
+  myv2sup = std::max(V2min, V2sup);
+  mytol2  = Tol2;
 
   // Parametrage de l echantillon sur S2
 
@@ -256,10 +293,12 @@ void Extrema_GenExtSS::Perform(const Adaptor3d_Surface& S1,
                                const double             Tol1)
 {
   myF.Initialize(S1, *myS2);
-  myu1min = U1min;
-  myu1sup = U1sup;
-  myv1min = V1min;
-  myv1sup = V1sup;
+  myExtrema.Clear();
+  // Bounds can be given in reversed order.
+  myu1min = std::min(U1min, U1sup);
+  myu1sup = std::max(U1min, U1sup);
+  myv1min = std::min(V1min, V1sup);
+  myv1sup = std::max(V1min, V1sup);
   mytol1  = Tol1;
 
   double U1, V1, U2, V2;
@@ -320,12 +359,12 @@ void Extrema_GenExtSS::Perform(const Adaptor3d_Surface& S1,
      b.a) Initialisations:
   */
 
-  math_Vector Tol(1, 4);
+  MathUtils_Vector Tol(1, 4);
   Tol(1) = mytol1;
   Tol(2) = mytol1;
   Tol(3) = mytol2;
   Tol(4) = mytol2;
-  math_Vector UV(1, 4), UVinf(1, 4), UVsup(1, 4);
+  MathUtils_Vector UV(1, 4), UVinf(1, 4), UVsup(1, 4);
   UVinf(1) = myu1min;
   UVinf(2) = myv1min;
   UVinf(3) = myu2min;
@@ -383,33 +422,53 @@ void Extrema_GenExtSS::Perform(const Adaptor3d_Surface& S1,
   UV(3) = U20 + (N2Umin - 1) * PasU2;
   UV(4) = V20 + (N2Vmin - 1) * PasV2;
 
-  Extrema_FuncDistSS aGFSS(S1, *myS2);
-  math_BFGS          aBFGSSolver(4);
-  aBFGSSolver.Perform(aGFSS, UV);
-  if (aBFGSSolver.IsDone())
+  // If a range covers whole period, extend it by half of period, so that search can cross seam.
+  const double aPeriods[] = {
+    wholePeriod(S1.IsUPeriodic() ? S1.UPeriod() : 0.0, UVinf, UVsup, 0),
+    wholePeriod(S1.IsVPeriodic() ? S1.VPeriod() : 0.0, UVinf, UVsup, 1),
+    wholePeriod(myS2->IsUPeriodic() ? myS2->UPeriod() : 0.0, UVinf, UVsup, 2),
+    wholePeriod(myS2->IsVPeriodic() ? myS2->VPeriod() : 0.0, UVinf, UVsup, 3)};
+  MathUtils_Vector aLower = UVinf, anUpper = UVsup;
+  for (size_t anIdx = 0; anIdx < 4; ++anIdx)
   {
-    aBFGSSolver.Location(UV);
-
-    //  Store result in myF.
-    myF.Value(UV, UV);
-    myF.GetStateNumber();
+    aLower.ChangeAt(anIdx) -= 0.5 * aPeriods[anIdx];
+    anUpper.ChangeAt(anIdx) += 0.5 * aPeriods[anIdx];
   }
-  else
+  Extrema_FuncDistSS                                      aGFSS(S1, *myS2);
+  const std::optional<Extrema_DistanceMinimizer::Minimum> aNearest =
+    Extrema_DistanceMinimizer::Minimize(aGFSS, UV, aLower, anUpper);
+  if (aNearest)
   {
-    // If optimum is not computed successfully then compute by old approach.
+    for (size_t anIdx = 0; anIdx < aNearest->Point.Size(); ++anIdx)
+    {
+      double& aVariable = UV.ChangeAt(anIdx);
+      aVariable         = aNearest->Point.At(anIdx);
+      if (aVariable < UVinf.At(anIdx))
+      {
+        aVariable += aPeriods[anIdx];
+      }
+      else if (aVariable > UVsup.At(anIdx))
+      {
+        aVariable -= aPeriods[anIdx];
+      }
+      aVariable = std::clamp(aVariable, UVinf.At(anIdx), UVsup.At(anIdx));
+    }
 
-    // Restore initial point.
-    UV(1) = U10 + (N1Umin - 1) * PasU1;
-    UV(2) = V10 + (N1Vmin - 1) * PasV1;
-    UV(3) = U20 + (N2Umin - 1) * PasU2;
-    UV(4) = V20 + (N2Vmin - 1) * PasV2;
-
-    math_FunctionSetRoot SR1(myF, Tol);
-    SR1.Perform(myF, UV, UVinf, UVsup);
+    // If solution of equations is farther than minimum or not evaluated, minimum itself is stored.
+    double                      aMinimum = 0.0, aSolved = 0.0;
+    const MathSys::SystemResult aRoot = GeomLib_SystemSolver::SolveStep(myF, UV, Tol, UVinf, UVsup);
+    aGFSS.Value(UV, aMinimum);
+    bool isEvaluated = true;
+    if (!aRoot.Residual.has_value() || !aGFSS.Value(*aRoot.Solution, aSolved) || aSolved > aMinimum)
+    {
+      MathUtils_Vector aValues(1, 4);
+      isEvaluated = myF.Value(UV, aValues);
+    }
+    if (isEvaluated)
+    {
+      addExtremum();
+    }
   }
-
-  // math_FunctionSetRoot SR1(myF, Tol);
-  // SR1.Perform(myF, UV, UVinf, UVsup);
 
   UV(1) = U10 + (N1Umax - 1) * PasU1;
   UV(2) = V10 + (N1Vmax - 1) * PasV1;
@@ -419,10 +478,20 @@ void Extrema_GenExtSS::Perform(const Adaptor3d_Surface& S1,
   // It is impossible to compute max distance in the same manner,
   // since for the distance functional for max have bad definition.
   // So, for max computation old approach is used.
-  math_FunctionSetRoot SR2(myF, Tol);
-  SR2.Perform(myF, UV, UVinf, UVsup);
+  // Result of an unfinished search is also used. Residual is missing only if evaluation failed.
+  if (GeomLib_SystemSolver::SolveStep(myF, UV, Tol, UVinf, UVsup).Residual.has_value())
+  {
+    addExtremum();
+  }
 
   myDone = true;
+}
+
+//=================================================================================================
+
+void Extrema_GenExtSS::addExtremum()
+{
+  myExtrema.Append({myF.PointOnS1(), myF.PointOnS2(), myF.SquareDistance()});
 }
 
 //=================================================================================================
@@ -440,7 +509,7 @@ int Extrema_GenExtSS::NbExt() const
   {
     throw StdFail_NotDone();
   }
-  return myF.NbExt();
+  return static_cast<int>(myExtrema.Size());
 }
 
 //=================================================================================================
@@ -452,7 +521,7 @@ double Extrema_GenExtSS::SquareDistance(const int N) const
     throw Standard_OutOfRange();
   }
 
-  return myF.SquareDistance(N);
+  return myExtrema.Value(static_cast<size_t>(N - 1)).SquareDistance;
 }
 
 //=================================================================================================
@@ -464,7 +533,7 @@ const Extrema_POnSurf& Extrema_GenExtSS::PointOnS1(const int N) const
     throw Standard_OutOfRange();
   }
 
-  return myF.PointOnS1(N);
+  return myExtrema.Value(static_cast<size_t>(N - 1)).PointOnS1;
 }
 
 //=================================================================================================
@@ -476,5 +545,5 @@ const Extrema_POnSurf& Extrema_GenExtSS::PointOnS2(const int N) const
     throw Standard_OutOfRange();
   }
 
-  return myF.PointOnS2(N);
+  return myExtrema.Value(static_cast<size_t>(N - 1)).PointOnS2;
 }

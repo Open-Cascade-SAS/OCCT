@@ -270,30 +270,10 @@ void IntPatch_InterferencePolyhedron::Intersect(const int                  Tri1,
     int edTT[3];
 
     // Initializations
-    //--for (iObj=0; iObj<3; iObj++) {
-    //  parO[iObj]=parT[iObj]=-1.;
-    //  edOT[iObj]=edTT[iObj]=1;
-    //--}
     parO[0] = parT[0] = parO[1] = parT[1] = parO[2] = parT[2] = -1.0;
     edOT[0] = edTT[0] = edOT[1] = edTT[1] = edOT[2] = edTT[2] = 1;
 
     // Singularite VERTEX VERTEX
-    // for (iObj=0; iObj<3; iObj++) {
-    //  for (iToo=0; iToo<3; iToo++) {
-    //	if (dpOpT[iObj][iToo] <= floatGap) {
-    //	  piOT.Append(Intf_SectionPoint(IntPatch_PolyhedronTool::Point(FirstPol, OI[iObj]),
-    //					Intf_VERTEX, OI[iObj], 0, 0.,
-    //					Intf_VERTEX, TI[iToo], 0, 0.,
-    //					Incidence));
-    //	  parO[iObj]=0.;
-    //	  parT[iToo]=0.;
-    //	  edOT[Pourcent3[iObj+2]]=0; edOT[iObj]=0;
-    //	  edTT[Pourcent3[iToo+2]]=0; edTT[iToo]=0;
-    //	  nbpiOT++; nbpiO++; nbpiT++;
-    //	}
-    // }
-    //}
-    //---------------------------->
     for (iObj = 0; iObj < 3; iObj++)
     {
       for (iToo = 0; iToo < 3; iToo++)
@@ -814,11 +794,6 @@ void IntPatch_InterferencePolyhedron::Intersect(const int                  Tri1,
             if (d < Tolerance)
             {
               Insert(piOT(-ideb), piOT(-ifin));
-              //-- std::cout<<"Insertion Point IntPatch_InterferencePolyhedron 1,2 d="<<d<<"
-              // Tol="<<Tolerance<<" num:"<<++nisp<<std::endl;
-              //-- piOT(-ideb).Dump(1);  piOT(-ifin).Dump(0);
-              //-- std::cout<<"point p"<<++nisp<<" "<<piOT(-ideb).Pnt().X()<<"
-              //"<<piOT(-ideb).Pnt().Y()<<" "<<piOT(-ideb).Pnt().Z()<<std::endl;
             }
             else
             {

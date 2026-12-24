@@ -53,15 +53,7 @@ public:
                            const bool                                    Eisnew,
                            const occ::handle<TopOpeBRepDS_Interference>& I);
 
-  Standard_EXPORT void Add(const TopoDS_Shape&                           E,
-                           const TopOpeBRepDS_Curve&                     C,
-                           const occ::handle<TopOpeBRepDS_Interference>& I);
-
   Standard_EXPORT void SetEdgePntPar(const gp_Pnt& P, const double par);
-
-  Standard_EXPORT void GetEdgePntPar(gp_Pnt& P, double& par) const;
-
-  Standard_EXPORT bool IsEdgePntParDef() const;
 
   Standard_EXPORT void Transition(const occ::handle<TopOpeBRepDS_Interference>& I) const;
 

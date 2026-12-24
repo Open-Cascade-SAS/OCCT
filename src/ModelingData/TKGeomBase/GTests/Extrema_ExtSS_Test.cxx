@@ -11,6 +11,9 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <algorithm>
+#include <NCollection_Array2.hxx>
+#include <Geom_BezierSurface.hxx>
 #include <Extrema_ExtSS.hxx>
 #include <Extrema_POnSurf.hxx>
 #include <GeomAdaptor_Surface.hxx>
@@ -91,4 +94,60 @@ TEST(Extrema_ExtSS_Test, Points_NotDone_Throws)
 
   ASSERT_FALSE(aExt.IsDone());
   EXPECT_THROW(aExt.Points(1, aP1, aP2), StdFail_NotDone);
+}
+
+namespace
+{
+// Bezier patch of degree 2 over a unit grid of poles with given heights.
+occ::handle<Geom_BezierSurface> makeWavyPatch(const double (&theHeights)[9], const double theStartX)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 3);
+  for (size_t i = 0; i < 3; ++i)
+  {
+    for (size_t j = 0; j < 3; ++j)
+    {
+      aPoles.ChangeAt(i, j) =
+        gp_Pnt(theStartX + static_cast<double>(i), static_cast<double>(j), theHeights[3 * i + j]);
+    }
+  }
+  return new Geom_BezierSurface(aPoles);
+}
+} // namespace
+
+//==================================================================================================
+
+TEST(Extrema_ExtSS_Test, Perform_NearestPointsOnBounds_FindsNearestDistance)
+{
+  // At nearest points distance still decreases across bounds of both patches.
+  struct Case
+  {
+    double Heights1[9]; // Z of poles of first patch, V index is fastest
+    double Heights2[9]; // Z of poles of second patch, V index is fastest
+    double Distance;    // between a pole on boundary of each patch
+  };
+
+  const Case aCases[] = {{{-2.0, -1.0, 1.0, 0.0, 2.0, 0.0, 0.0, -1.0, 2.0},
+                          {4.0, 3.0, 3.0, 4.0, 3.0, 4.0, 2.0, 4.0, 3.0},
+                          std::sqrt(2.0)},
+                         {{-2.0, 2.0, -1.0, 1.0, 2.0, -1.0, 2.0, -1.0, 0.0},
+                          {3.0, 4.0, 4.0, 3.0, 3.0, 3.0, 4.0, 3.0, 2.0},
+                          std::sqrt(3.0)}};
+  for (const Case& aCase : aCases)
+  {
+    SCOPED_TRACE(aCase.Distance);
+    const GeomAdaptor_Surface aSurface1(makeWavyPatch(aCase.Heights1, 0.0));
+    const GeomAdaptor_Surface aSurface2(makeWavyPatch(aCase.Heights2, -1.0));
+    const Extrema_ExtSS       anExtrema(aSurface1,
+                                  aSurface2,
+                                  Precision::PConfusion(),
+                                  Precision::PConfusion());
+    ASSERT_TRUE(anExtrema.IsDone());
+    ASSERT_GE(anExtrema.NbExt(), 1);
+    double aDistance = RealLast();
+    for (int i = 1; i <= anExtrema.NbExt(); ++i)
+    {
+      aDistance = std::min(aDistance, std::sqrt(anExtrema.SquareDistance(i)));
+    }
+    EXPECT_NEAR(aDistance, aCase.Distance, 1.0e-5);
+  }
 }

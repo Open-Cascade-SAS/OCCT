@@ -26,49 +26,51 @@
 #include <NCollection_HArray1.hxx>
 #include <Standard_Integer.hxx>
 #include <gp_XY.hxx>
-#include <math_MultipleVarFunctionWithHessian.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_Real.hxx>
-class math_Matrix;
 class gp_Pnt2d;
 
 //! necessary methodes to compute the energy of an FairCurve.
-class FairCurve_Energy : public math_MultipleVarFunctionWithHessian
+class FairCurve_Energy
 {
 public:
   DEFINE_STANDARD_ALLOC
 
+  virtual ~FairCurve_Energy() = default;
+
   //! returns the number of variables of the energy.
-  int NbVariables() const override;
+  int NbVariables() const;
 
   //! computes the values of the Energys E for the
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, double& E) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, double& E);
 
   //! computes the gradient <G> of the energys for the
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Gradient(const math_Vector& X, math_Vector& G) override;
+  Standard_EXPORT bool Gradient(const MathUtils_Vector& X, MathUtils_Vector& G);
 
   //! computes the Energy <E> and the gradient <G> of the
   //! energy for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, double& E, math_Vector& G) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, double& E, MathUtils_Vector& G);
 
   //! computes the Energy <E>, the gradient <G> and the
   //! Hessian <H> of the energy for the variable <X>.
   //! Returns True if the computation was done
   //! successfully, False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X,
-                              double&            E,
-                              math_Vector&       G,
-                              math_Matrix&       H) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X,
+                              double&                 E,
+                              MathUtils_Vector&       G,
+                              MathUtils_Matrix&       H);
 
   //! compute the variables <X> which correspond with the field <MyPoles>
-  Standard_EXPORT virtual bool Variable(math_Vector& X) const;
+  Standard_EXPORT virtual bool Variable(MathUtils_Vector& X) const;
 
   //! return the poles
   const occ::handle<NCollection_HArray1<gp_Pnt2d>>& Poles() const;
@@ -87,13 +89,13 @@ protected:
                                    const double Curvature2   = 0);
 
   //! It is use internally to make the Gradient Vector <G>
-  Standard_EXPORT void Gradient1(const math_Vector& TheVector, math_Vector& G);
+  Standard_EXPORT void Gradient1(const MathUtils_Vector& TheVector, MathUtils_Vector& G);
 
   //! It is use internally to make the Hessian Matrix <H>
-  Standard_EXPORT void Hessian1(const math_Vector& TheVector, math_Matrix& H);
+  Standard_EXPORT void Hessian1(const MathUtils_Vector& TheVector, MathUtils_Matrix& H);
 
   //! compute the poles which correspond with the variable X
-  Standard_EXPORT virtual void ComputePoles(const math_Vector& X);
+  Standard_EXPORT virtual void ComputePoles(const MathUtils_Vector& X);
 
   int Indice(const int i, const int j) const;
 
@@ -111,7 +113,7 @@ protected:
                                       gp_Pnt2d&       P2) const;
 
   //! compute the energy (and derivatives) in intermediate format
-  Standard_EXPORT virtual bool Compute(const int DerivativeOrder, math_Vector& Result) = 0;
+  Standard_EXPORT virtual bool Compute(const int DerivativeOrder, MathUtils_Vector& Result) = 0;
 
   occ::handle<NCollection_HArray1<gp_Pnt2d>> MyPoles;
   int                                        MyContrOrder1;
@@ -123,8 +125,8 @@ private:
   int                       MyNbValues;
   NCollection_Array1<gp_XY> MyLinearForm;
   NCollection_Array1<gp_XY> MyQuadForm;
-  math_Vector               MyGradient;
-  math_Vector               MyHessian;
+  MathUtils_Vector          MyGradient;
+  MathUtils_Vector          MyHessian;
 };
 
 #include <FairCurve_Energy.lxx>

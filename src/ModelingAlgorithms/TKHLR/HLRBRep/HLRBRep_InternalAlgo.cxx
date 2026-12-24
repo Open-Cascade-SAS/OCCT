@@ -703,25 +703,6 @@ void HLRBRep_InternalAlgo::HideSelected(const int I, const bool SideFace)
     }
 
     //-- ======================================================================
-    /*    bool TriOk; //-- a refaire
-        do {
-          int t,tp1;
-          TriOk=true;
-          for(t=1,tp1=2;t<nf;t++,tp1++) {
-        if(Val(Index(t))<Val(Index(tp1))) {
-          int q=Index(t); Index(t)=Index(tp1); Index(tp1)=q;
-          TriOk=false;
-        }
-        else if(Val(Index(t))==Val(Index(tp1))) {
-          if(Size(Index(t))<Size(Index(tp1))) {
-            int q=Index(t); Index(t)=Index(tp1); Index(tp1)=q;
-            TriOk=false;
-          }
-        }
-          }
-        }
-        while(TriOk==false);
-    */
     //-- ======================================================================
     if (nf > 2)
     {

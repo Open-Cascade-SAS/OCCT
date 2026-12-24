@@ -1,0 +1,274 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _GccAna_Circ2dTangencyRad_HeaderFile
+#define _GccAna_Circ2dTangencyRad_HeaderFile
+
+#include <ElCLib.hxx>
+#include <GccAna_Circ2dTangency.pxx>
+#include <GccEnt_Position.hxx>
+#include <gp.hxx>
+#include <gp_Ax2d.hxx>
+#include <gp_Circ2d.hxx>
+#include <gp_Dir2d.hxx>
+#include <gp_Lin2d.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_Vec2d.hxx>
+#include <IntAna2d_AnaIntersection.hxx>
+#include <IntAna2d_IntPoint.hxx>
+#include <NCollection_LinearVector.hxx>
+#include <Precision.hxx>
+#include <Standard_Real.hxx>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+//! Circles of a given radius tangent to two arguments.
+namespace GccAna_Circ2dTangency
+{
+//! Returns rounding error of a distance for coordinates and a length of this size.
+inline double RoundingOf(const gp_Pnt2d& thePoint, const double theLength)
+{
+  return 16.0 * RealEpsilon()
+         * std::max({std::abs(thePoint.X()), std::abs(thePoint.Y()), theLength});
+}
+
+//! Centres of circles of one radius tangent to one argument in one position.
+struct Locus
+{
+  bool            IsLine = false;                //!< Centres are on Line, otherwise on a circle.
+  gp_Lin2d        Line;                          //!< Set if IsLine is true.
+  gp_Pnt2d        Center;                        //!< Centre of locus circle, if not IsLine.
+  double          Radius   = 0.0;                //!< Radius of locus circle, if not IsLine.
+  GccEnt_Position Position = GccEnt_noqualifier; //!< Position of solutions relative to argument.
+};
+
+//! Loci admitted by one argument.
+struct Loci
+{
+  std::array<Locus, 2> Values;       //!< Only first NbValues elements are set.
+  size_t               NbValues = 0; //!< Number of set elements in Values.
+};
+
+//! Returns loci of centres for argument as qualified. Enclosed or enclosing one is first.
+inline Loci LociOf(const Argument& theArgument, const double theRadius, const double theTolerance)
+{
+  Loci                  aLoci;
+  const GccEnt_Position aQualifier    = theArgument.Qualifier;
+  const bool            isUnqualified = aQualifier == GccEnt_unqualified;
+  switch (theArgument.Type)
+  {
+    case Argument::Kind::Circle: {
+      const gp_Pnt2d aCenter       = theArgument.Circle.Location();
+      const double   anArgRadius   = theArgument.Circle.Radius();
+      const bool     isWithinReach = theRadius <= anArgRadius + theTolerance;
+      // A circle not larger than argument can only be enclosed, a larger one only enclose.
+      if ((aQualifier == GccEnt_enclosed && isWithinReach)
+          || (aQualifier == GccEnt_enclosing && theRadius >= anArgRadius - theTolerance)
+          || isUnqualified)
+      {
+        const GccEnt_Position aPosition =
+          !isUnqualified ? aQualifier : (isWithinReach ? GccEnt_enclosed : GccEnt_enclosing);
+        aLoci.Values[aLoci.NbValues++] = {false,
+                                          gp_Lin2d(),
+                                          aCenter,
+                                          std::abs(anArgRadius - theRadius),
+                                          aPosition};
+      }
+      if (aQualifier == GccEnt_outside || isUnqualified)
+      {
+        aLoci.Values[aLoci.NbValues++] = {false,
+                                          gp_Lin2d(),
+                                          aCenter,
+                                          anArgRadius + theRadius,
+                                          GccEnt_outside};
+      }
+      break;
+    }
+    case Argument::Kind::Line: {
+      const gp_Dir2d aDirection = theArgument.Line.Direction();
+      const gp_Vec2d aNormal(-aDirection.Y(), aDirection.X());
+      for (const GccEnt_Position aPosition : {GccEnt_enclosed, GccEnt_outside})
+      {
+        if (isUnqualified || aQualifier == aPosition)
+        {
+          const double   anOffset = aPosition == GccEnt_enclosed ? theRadius : -theRadius;
+          const gp_Lin2d aLine(theArgument.Line.Location().Translated(aNormal * anOffset),
+                               aDirection);
+          aLoci.Values[aLoci.NbValues++] = {true, aLine, gp_Pnt2d(), 0.0, aPosition};
+        }
+      }
+      break;
+    }
+    case Argument::Kind::Point: {
+      aLoci.Values[aLoci.NbValues++] = {false,
+                                        gp_Lin2d(),
+                                        theArgument.Point,
+                                        theRadius,
+                                        GccEnt_noqualifier};
+      break;
+    }
+  }
+  return aLoci;
+}
+
+//! Visits common points of two loci; touching loci give one point, coinciding ones none.
+template <class Visitor>
+void VisitCommonPoints(const Locus&  theFirst,
+                       const Locus&  theSecond,
+                       const double  theTolerance,
+                       const Visitor theVisitor)
+{
+  const auto aReport = [&](const IntAna2d_AnaIntersection& theIntersection) {
+    for (int i = 1;
+         theIntersection.IsDone() && !theIntersection.IsEmpty() && i <= theIntersection.NbPoints();
+         ++i)
+    {
+      theVisitor(theIntersection.Point(i).Value());
+    }
+  };
+
+  if (theFirst.IsLine && theSecond.IsLine)
+  {
+    aReport(IntAna2d_AnaIntersection(theFirst.Line, theSecond.Line));
+    return;
+  }
+  if (theFirst.IsLine || theSecond.IsLine)
+  {
+    const gp_Lin2d& aLine     = theFirst.IsLine ? theFirst.Line : theSecond.Line;
+    const Locus&    aCircle   = theFirst.IsLine ? theSecond : theFirst;
+    const gp_Pnt2d  aFoot     = ElCLib::Value(ElCLib::Parameter(aLine, aCircle.Center), aLine);
+    const double    aDistance = aCircle.Center.Distance(aFoot);
+    if (aDistance - aCircle.Radius > theTolerance)
+    {
+      return;
+    }
+    if (aDistance >= aCircle.Radius - RoundingOf(aFoot, aCircle.Radius))
+    {
+      // Midway between line and circle.
+      gp_Pnt2d aPoint = aFoot;
+      if (aDistance > gp::Resolution())
+      {
+        aPoint.Translate(gp_Vec2d(aFoot, aCircle.Center)
+                         * (0.5 * (aDistance - aCircle.Radius) / aDistance));
+      }
+      theVisitor(aPoint);
+      return;
+    }
+    aReport(IntAna2d_AnaIntersection(
+      aLine,
+      gp_Circ2d(gp_Ax2d(aCircle.Center, gp_Dir2d(gp_Dir2d::D::X)), aCircle.Radius)));
+    return;
+  }
+
+  const gp_Vec2d aDelta(theFirst.Center, theSecond.Center);
+  const double   aDistance = aDelta.Magnitude();
+  if (aDistance <= theTolerance)
+  {
+    return;
+  }
+  const double aR1     = theFirst.Radius;
+  const double aR2     = theSecond.Radius;
+  const double anOuter = aDistance - aR1 - aR2;
+  const double anInner = std::abs(aR1 - aR2) - aDistance;
+  if (anOuter > theTolerance || anInner > theTolerance)
+  {
+    return;
+  }
+  const double aRounding =
+    std::max(RoundingOf(theFirst.Center, aR1), RoundingOf(theSecond.Center, aR2));
+  if (anOuter >= -aRounding || anInner >= -aRounding)
+  {
+    // Midway between closest points of two circles, along line of centres.
+    double anAbscissa = aR1 + 0.5 * anOuter;
+    if (anOuter < -aRounding)
+    {
+      anAbscissa = aR1 > aR2 ? 0.5 * (aR1 + aDistance + aR2) : 0.5 * (aDistance - aR2 - aR1);
+    }
+    theVisitor(theFirst.Center.Translated(aDelta * (anAbscissa / aDistance)));
+    return;
+  }
+  const gp_Dir2d aXDirection(gp_Dir2d::D::X);
+  aReport(IntAna2d_AnaIntersection(gp_Circ2d(gp_Ax2d(theFirst.Center, aXDirection), aR1),
+                                   gp_Circ2d(gp_Ax2d(theSecond.Center, aXDirection), aR2)));
+}
+
+//! Returns distinct circles tangent to both arguments. For two circles order depends on qualifiers.
+inline NCollection_LinearVector<Solution> SolveForRadius(const Argument& theFirst,
+                                                         const Argument& theSecond,
+                                                         const double    theRadius,
+                                                         const double    theTolerance)
+{
+  const auto aRank = [](const GccEnt_Position theQualifier) {
+    return theQualifier == GccEnt_enclosed    ? 0
+           : theQualifier == GccEnt_enclosing ? 1
+           : theQualifier == GccEnt_outside   ? 2
+                                              : 3;
+  };
+  const bool isSecondLeading = theFirst.Type == Argument::Kind::Circle
+                               && theSecond.Type == Argument::Kind::Circle
+                               && aRank(theSecond.Qualifier) < aRank(theFirst.Qualifier);
+
+  NCollection_LinearVector<Solution> aSolutions;
+  const double                       aConfusion  = std::max(theTolerance, Precision::Confusion());
+  const Loci                         aFirstLoci  = LociOf(theFirst, theRadius, theTolerance);
+  const Loci                         aSecondLoci = LociOf(theSecond, theRadius, theTolerance);
+  const Loci&                        aLeading    = isSecondLeading ? aSecondLoci : aFirstLoci;
+  const Loci&                        aFollowing  = isSecondLeading ? aFirstLoci : aSecondLoci;
+  for (size_t i = 0; i < aLeading.NbValues; ++i)
+  {
+    for (size_t j = 0; j < aFollowing.NbValues; ++j)
+    {
+      const Locus& aFirst  = isSecondLeading ? aFollowing.Values[j] : aLeading.Values[i];
+      const Locus& aSecond = isSecondLeading ? aLeading.Values[i] : aFollowing.Values[j];
+      VisitCommonPoints(aLeading.Values[i],
+                        aFollowing.Values[j],
+                        theTolerance,
+                        [&](const gp_Pnt2d& theCenter) {
+                          for (const Solution& aStored : aSolutions)
+                          {
+                            if (aStored.Circle.Location().Distance(theCenter) <= aConfusion)
+                            {
+                              return;
+                            }
+                          }
+                          Solution aSolution;
+                          aSolution.Circle =
+                            gp_Circ2d(gp_Ax2d(theCenter, gp_Dir2d(gp_Dir2d::D::X)), theRadius);
+                          aSolution.Position1 = aFirst.Position;
+                          aSolution.Position2 = aSecond.Position;
+                          SetTangencies(theFirst,
+                                        {theRadius, aFirst.Position},
+                                        theSecond,
+                                        {theRadius, aSecond.Position},
+                                        theTolerance,
+                                        aSolution);
+                          // A solution equal to an argument has no single position to it.
+                          if (aSolution.IsSame1)
+                          {
+                            aSolution.Position1 = theFirst.Qualifier;
+                          }
+                          if (aSolution.IsSame2)
+                          {
+                            aSolution.Position2 = theSecond.Qualifier;
+                          }
+                          aSolutions.Append(aSolution);
+                        });
+    }
+  }
+  return aSolutions;
+}
+} // namespace GccAna_Circ2dTangency
+
+#endif // _GccAna_Circ2dTangencyRad_HeaderFile

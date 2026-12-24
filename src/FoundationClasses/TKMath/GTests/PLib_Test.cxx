@@ -612,3 +612,34 @@ TEST_F(PLibTest, FirstDerivativeInPlaceAcrossComponentDimensions)
     }
   }
 }
+
+TEST_F(PLibTest, HermiteCoefficients_ArrayBounds_ColumnsStartAtLowerBound)
+{
+  // Rows: value and derivative at 0, value and derivative at 1. Columns: powers of parameter.
+  const double anExpected[4][4] = {{1.0, 0.0, -3.0, 2.0},
+                                   {0.0, 1.0, -2.0, 1.0},
+                                   {0.0, 0.0, 3.0, -2.0},
+                                   {0.0, 0.0, -1.0, 1.0}};
+
+  NCollection_Array2<double> anExact(1, 4, 1, 4);
+  NCollection_Array2<double> aZeroBasedColumns(1, 4, 0, 3);
+  NCollection_Array2<double> aLarge(1, 6, 1, 7);
+  aLarge.Init(-7.0);
+  ASSERT_TRUE(PLib::HermiteCoefficients(0.0, 1.0, 1, 1, anExact));
+  ASSERT_TRUE(PLib::HermiteCoefficients(0.0, 1.0, 1, 1, aZeroBasedColumns));
+  ASSERT_TRUE(PLib::HermiteCoefficients(0.0, 1.0, 1, 1, aLarge));
+  for (int aRow = 1; aRow <= 6; ++aRow)
+  {
+    for (int aCol = 1; aCol <= 7; ++aCol)
+    {
+      if (aRow > 4 || aCol > 4)
+      {
+        EXPECT_EQ(aLarge(aRow, aCol), -7.0);
+        continue;
+      }
+      EXPECT_NEAR(anExact(aRow, aCol), anExpected[aRow - 1][aCol - 1], 1.0e-14);
+      EXPECT_EQ(aLarge(aRow, aCol), anExact(aRow, aCol));
+      EXPECT_EQ(aZeroBasedColumns(aRow, aCol - 1), anExact(aRow, aCol));
+    }
+  }
+}

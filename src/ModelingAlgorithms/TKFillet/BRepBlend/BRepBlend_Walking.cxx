@@ -31,8 +31,6 @@
 #include <Adaptor3d_TopolTool.hxx>
 #include <BRepBlend_BlendTool.hxx>
 #include <BRepBlend_Extremity.hxx>
-#include <BRepBlend_HCurve2dTool.hxx>
-#include <BRepBlend_HCurveTool.hxx>
 #include <BRepBlend_Line.hxx>
 #include <BRepBlend_PointOnRst.hxx>
 #include <Blend_FuncInv.hxx>
@@ -43,17 +41,84 @@
 #include <ChFiDS_ElSpine.hxx>
 #include <Extrema_ExtPC.hxx>
 #include <Extrema_ExtPS.hxx>
+#include <GeomLib_SystemSolver.hxx>
+#include <MathLin_LeastSquares.hxx>
 #include <IntSurf.hxx>
 #include <IntSurf_Transition.hxx>
 #include <Precision.hxx>
+#include <Standard_OStream.hxx>
 #include <StdFail_NotDone.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <NCollection_Array2.hxx>
 #include <gce_MakePln.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_Gauss.hxx>
+
+#include <algorithm>
+
+namespace
+{
+
+//==================================================================================================
+
+//! Returns true if solver stopped at a minimum of residual which is not a root.
+bool isMinimumWithoutRoot(Blend_Function&              theFunc,
+                          const MathSys::SystemResult& theSolve,
+                          const MathUtils_Vector&      theTolerance,
+                          const MathUtils_Vector&      theLower,
+                          const MathUtils_Vector&      theUpper)
+{
+  if (!theSolve.IsStationary || theSolve.IsRoot)
+  {
+    return false;
+  }
+
+  const MathUtils_Vector& aPoint    = *theSolve.Solution;
+  const MathUtils_Vector& aResidual = *theSolve.Residual;
+  const size_t            aSize     = aPoint.Size();
+  MathUtils_Vector        aRightSide(aSize);
+  for (size_t i = 0; i < aSize; ++i)
+  {
+    aRightSide.ChangeAt(i) = -aResidual.At(i);
+  }
+  const MathLin::LeastSquaresResult aStep =
+    MathLin::LeastSquares(*theSolve.Jacobian, aRightSide, MathLin::LeastSquaresMethod::SVD);
+  if (!aStep.IsDone())
+  {
+    return false;
+  }
+
+  MathUtils_Vector aNext(aSize);
+  bool             isWithinTolerance = true;
+  for (size_t i = 0; i < aSize; ++i)
+  {
+    const double aMove = aStep.Solution->At(i);
+    if ((aPoint.At(i) <= theLower.At(i) && aMove < 0.0)
+        || (aPoint.At(i) >= theUpper.At(i) && aMove > 0.0))
+    {
+      return false;
+    }
+    aNext.ChangeAt(i) = std::clamp(aPoint.At(i) + aMove, theLower.At(i), theUpper.At(i));
+    isWithinTolerance = isWithinTolerance && std::abs(aMove) <= theTolerance.At(i);
+  }
+  if (isWithinTolerance)
+  {
+    return false;
+  }
+
+  MathUtils_Vector aNextResidual(aSize);
+  if (!theFunc.Value(aNext, aNextResidual) || aNextResidual.Norm() >= aResidual.Norm())
+  {
+    return true;
+  }
+  // Function keeps data of its last evaluation: evaluate it again at solution.
+  MathUtils_Matrix aJacobian = *theSolve.Jacobian;
+  theFunc.Values(aPoint, aNextResidual, aJacobian);
+  return false;
+}
+} // namespace
+
+//==================================================================================================
 
 BRepBlend_Walking::BRepBlend_Walking(const occ::handle<Adaptor3d_Surface>&   Surf1,
                                      const occ::handle<Adaptor3d_Surface>&   Surf2,
@@ -114,17 +179,20 @@ void BRepBlend_Walking::AddSingularPoint(const Blend_Point& P)
   }
 }
 
-void BRepBlend_Walking::Perform(Blend_Function&    Func,
-                                Blend_FuncInv&     FuncInv,
-                                const double       Pdep,
-                                const double       Pmax,
-                                const double       MaxStep,
-                                const double       Tol3d,
-                                const double       TolGuide,
-                                const math_Vector& ParDep,
-                                const double       Fleche,
-                                const bool         Appro)
+void BRepBlend_Walking::Perform(Blend_Function&                   Func,
+                                Blend_FuncInv&                    FuncInv,
+                                const double                      Pdep,
+                                const double                      Pmax,
+                                const double                      MaxStep,
+                                const double                      Tol3d,
+                                const double                      TolGuide,
+                                const NCollection_Array1<double>& theParDep,
+                                const double                      Fleche,
+                                const bool                        Appro)
 {
+  const MathUtils_Vector ParDep(
+    NCollection_Array1<double>(theParDep.First(), theParDep.Lower(), theParDep.Upper()));
+
   done               = false;
   iscomplete         = false;
   comptra            = false;
@@ -159,19 +227,19 @@ void BRepBlend_Walking::Perform(Blend_Function&    Func,
 
   if (Appro)
   {
-    TopAbs_State situ1, situ2;
-    math_Vector  tolerance(1, 4), infbound(1, 4), supbound(1, 4);
+    TopAbs_State     situ1, situ2;
+    MathUtils_Vector tolerance(1, 4), infbound(1, 4), supbound(1, 4);
     Func.GetTolerance(tolerance, tolpoint3d);
     Func.GetBounds(infbound, supbound);
-    math_FunctionSetRoot rsnld(Func, tolerance, 30);
 
-    rsnld.Perform(Func, ParDep, infbound, supbound);
+    const MathSys::SystemResult aSolve =
+      GeomLib_SystemSolver::SolveStep(Func, ParDep, tolerance, infbound, supbound, 30);
 
-    if (!rsnld.IsDone())
+    if (!aSolve.IsDone())
     {
       return;
     }
-    rsnld.Root(sol);
+    sol = *aSolve.Solution;
 
     if (clasonS1)
     {
@@ -240,14 +308,17 @@ void BRepBlend_Walking::Perform(Blend_Function&    Func,
   done = true;
 }
 
-bool BRepBlend_Walking::PerformFirstSection(Blend_Function& Func,
-                                            const double    Pdep,
-                                            math_Vector&    ParDep,
-                                            const double    Tol3d,
-                                            const double    TolGuide,
-                                            TopAbs_State&   Pos1,
-                                            TopAbs_State&   Pos2)
+bool BRepBlend_Walking::PerformFirstSection(Blend_Function&             Func,
+                                            const double                Pdep,
+                                            NCollection_Array1<double>& theParDep,
+                                            const double                Tol3d,
+                                            const double                TolGuide,
+                                            TopAbs_State&               Pos1,
+                                            TopAbs_State&               Pos2)
 {
+  MathUtils_Vector ParDep(
+    NCollection_Array1<double>(theParDep.ChangeFirst(), theParDep.Lower(), theParDep.Upper()));
+
   iscomplete = false;
   comptra    = false;
   line       = new BRepBlend_Line();
@@ -259,22 +330,32 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function& Func,
   param = Pdep;
   Func.Set(param);
 
-  math_Vector tolerance(1, 4), infbound(1, 4), supbound(1, 4);
+  MathUtils_Vector tolerance(1, 4), infbound(1, 4), supbound(1, 4);
   Func.GetTolerance(tolerance, tolpoint3d);
   Func.GetBounds(infbound, supbound);
-  math_FunctionSetRoot rsnld(Func, tolerance, 30);
 
-  rsnld.Perform(Func, ParDep, infbound, supbound);
+  const MathSys::SystemResult aSolve =
+    GeomLib_SystemSolver::SolveStep(Func, ParDep, tolerance, infbound, supbound, 30);
 
-  if (!rsnld.IsDone())
+  if (!aSolve.IsDone())
   {
     return false;
   }
-  rsnld.Root(sol);
-  ParDep = sol;
-  Pos1   = domain1->Classify(gp_Pnt2d(sol(1), sol(2)), std::min(tolerance(1), tolerance(2)), false);
-  Pos2   = domain2->Classify(gp_Pnt2d(sol(3), sol(4)), std::min(tolerance(3), tolerance(4)), false);
-  if (Pos1 != TopAbs_IN || Pos2 != TopAbs_IN)
+  sol = *aSolve.Solution;
+  const TopAbs_State aState1 =
+    domain1->Classify(gp_Pnt2d(sol(1), sol(2)), std::min(tolerance(1), tolerance(2)), false);
+  const TopAbs_State aState2 =
+    domain2->Classify(gp_Pnt2d(sol(3), sol(4)), std::min(tolerance(3), tolerance(4)), false);
+  const bool isInside = aState1 == TopAbs_IN && aState2 == TopAbs_IN;
+  // A point outside of domains is accepted: caller continues from it on next face.
+  if (isInside && isMinimumWithoutRoot(Func, aSolve, tolerance, infbound, supbound))
+  {
+    return false;
+  }
+  theParDep.Assign(sol.Array1());
+  Pos1 = aState1;
+  Pos2 = aState2;
+  if (!isInside)
   {
     return false;
   }
@@ -283,19 +364,22 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function& Func,
   return true;
 }
 
-bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
-                                            Blend_FuncInv&     FuncInv,
-                                            const double       Pdep,
-                                            const double       Pmax,
-                                            const math_Vector& ParDep,
-                                            const double       Tol3d,
-                                            const double       TolGuide,
-                                            const bool         RecOnS1,
-                                            const bool         RecOnS2,
-                                            double&            Psol,
-                                            math_Vector&       ParSol)
+bool BRepBlend_Walking::PerformFirstSection(Blend_Function&                   Func,
+                                            Blend_FuncInv&                    FuncInv,
+                                            const double                      Pdep,
+                                            const double                      Pmax,
+                                            const NCollection_Array1<double>& theParDep,
+                                            const double                      Tol3d,
+                                            const double                      TolGuide,
+                                            const bool                        RecOnS1,
+                                            const bool                        RecOnS2,
+                                            double&                           Psol,
+                                            NCollection_Array1<double>&       ParSol)
 
 {
+  const MathUtils_Vector ParDep(
+    NCollection_Array1<double>(theParDep.First(), theParDep.Lower(), theParDep.Upper()));
+
   iscomplete = false;
   comptra    = false;
   line       = new BRepBlend_Line();
@@ -320,8 +404,8 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
   param = Pdep;
   Func.Set(param);
 
-  math_Vector                    tolerance(1, 4), infbound(1, 4), supbound(1, 4);
-  math_Vector                    solrst1(1, 4), solrst2(1, 4);
+  MathUtils_Vector               tolerance(1, 4), infbound(1, 4), supbound(1, 4);
+  MathUtils_Vector               solrst1(1, 4), solrst2(1, 4);
   BRepBlend_Extremity            Ext1, Ext2;
   int                            Index1 = 0, Index2 = 0, nbarc;
   bool                           Isvtx1 = false, Isvtx2 = false;
@@ -332,25 +416,35 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
 
   Func.GetTolerance(tolerance, tolpoint3d);
   Func.GetBounds(infbound, supbound);
-  math_FunctionSetRoot rsnld(Func, tolerance, 30);
 
-  rsnld.Perform(Func, ParDep, infbound, supbound);
+  const MathSys::SystemResult aSolve =
+    GeomLib_SystemSolver::SolveStep(Func, ParDep, tolerance, infbound, supbound, 30);
 
-  if (!rsnld.IsDone())
+  // Start point from Recadre() can be inexact, so result does not have to be an exact root.
+  if (!aSolve.Solution.has_value())
   {
     return false;
   }
-  rsnld.Root(sol);
-
+  sol = *aSolve.Solution;
   w1 = w2 = Pmax;
 
-  recad1 = RecOnS1 && Recadre(FuncInv, true, sol, solrst1, Index1, Isvtx1, Vtx1, extrapol);
+  recad1 =
+    RecOnS1
+    && Recadre(FuncInv, true, sol.Array1(), solrst1.ChangeArray1(), Index1, Isvtx1, Vtx1, extrapol);
   if (recad1)
   {
     w1 = solrst1(2);
   }
 
-  recad2 = RecOnS2 && Recadre(FuncInv, false, sol, solrst2, Index2, Isvtx2, Vtx2, extrapol);
+  recad2 = RecOnS2
+           && Recadre(FuncInv,
+                      false,
+                      sol.Array1(),
+                      solrst2.ChangeArray1(),
+                      Index2,
+                      Isvtx2,
+                      Vtx2,
+                      extrapol);
   if (recad2)
   {
     w2 = solrst2(2);
@@ -386,7 +480,7 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
         nbarc++;
         recdomain1->Next();
       }
-      p2d       = BRepBlend_HCurve2dTool::Value(recdomain1->Value(), solrst1(1));
+      p2d       = recdomain1->Value()->Value(solrst1(1));
       ParSol(1) = p2d.X();
       ParSol(2) = p2d.Y();
       ParSol(3) = solrst1(3);
@@ -405,7 +499,7 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
         nbarc++;
         recdomain2->Next();
       }
-      p2d       = BRepBlend_HCurve2dTool::Value(recdomain2->Value(), solrst2(1));
+      p2d       = recdomain2->Value()->Value(solrst2(1));
       ParSol(1) = solrst2(3);
       ParSol(2) = solrst2(4);
       ParSol(3) = p2d.X();
@@ -424,7 +518,7 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
       nbarc++;
       recdomain1->Next();
     }
-    p2d                = BRepBlend_HCurve2dTool::Value(recdomain1->Value(), solrst1(1));
+    p2d                = recdomain1->Value()->Value(solrst1(1));
     ParSol(1)          = p2d.X();
     ParSol(2)          = p2d.Y();
     ParSol(3)          = solrst1(3);
@@ -456,7 +550,7 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
       nbarc++;
       recdomain2->Next();
     }
-    p2d                = BRepBlend_HCurve2dTool::Value(recdomain2->Value(), solrst2(1));
+    p2d                = recdomain2->Value()->Value(solrst2(1));
     ParSol(1)          = solrst2(3);
     ParSol(2)          = solrst2(4);
     ParSol(3)          = p2d.X();
@@ -477,7 +571,7 @@ bool BRepBlend_Walking::PerformFirstSection(Blend_Function&    Func,
   }
 
   Psol = param;
-  sol  = ParSol;
+  sol.ChangeArray1().Assign(ParSol);
   Func.Set(param);
   State = TestArret(Func, State, false);
   switch (State)
@@ -759,8 +853,8 @@ Blend_Status BRepBlend_Walking::TestArret(Blend_Function&    Function,
       {
         // On verifie juste que le pas n'est pas trop grand
         // (Cas des prolongements foireux)
-        double      curparamu, curparamv, prevparamu, prevparamv;
-        math_Vector inf(1, 4), sup(1, 4);
+        double           curparamu, curparamv, prevparamu, prevparamv;
+        MathUtils_Vector inf(1, 4), sup(1, 4);
         Function.GetBounds(inf, sup);
         sup -= inf;
         sup *= 0.05; // Pas max : 5% du domaine
@@ -1058,12 +1152,12 @@ Blend_Status BRepBlend_Walking::CheckDeflection(const bool OnFirst, const Blend_
   return Blend_OK;
 }
 
-int BRepBlend_Walking::ArcToRecadre(const bool         OnFirst,
-                                    const math_Vector& theSol,
-                                    const int          PrevIndex,
-                                    gp_Pnt2d&          lastpt2d,
-                                    gp_Pnt2d&          pt2d,
-                                    double&            ponarc)
+int BRepBlend_Walking::ArcToRecadre(const bool                        OnFirst,
+                                    const NCollection_Array1<double>& theSol,
+                                    const int                         PrevIndex,
+                                    gp_Pnt2d&                         lastpt2d,
+                                    gp_Pnt2d&                         pt2d,
+                                    double&                           ponarc)
 {
   int                              IndexSol = 0, nbarc = 0;
   bool                             ok      = false;
@@ -1136,16 +1230,19 @@ int BRepBlend_Walking::ArcToRecadre(const bool         OnFirst,
   return IndexSol;
 }
 
-bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
-                                const bool                      OnFirst,
-                                const math_Vector&              theSol,
-                                math_Vector&                    solrst,
-                                int&                            Indexsol,
-                                bool&                           IsVtx,
-                                occ::handle<Adaptor3d_HVertex>& Vtx,
-                                const double                    Extrap)
+bool BRepBlend_Walking::Recadre(Blend_FuncInv&                    FuncInv,
+                                const bool                        OnFirst,
+                                const NCollection_Array1<double>& theSol,
+                                NCollection_Array1<double>&       theSolrst,
+                                int&                              Indexsol,
+                                bool&                             IsVtx,
+                                occ::handle<Adaptor3d_HVertex>&   Vtx,
+                                const double                      Extrap)
 
 {
+  MathUtils_Vector solrst(
+    NCollection_Array1<double>(theSolrst.ChangeFirst(), theSolrst.Lower(), theSolrst.Upper()));
+
   bool jalons_Trouve = false;
   bool recadre       = true, ok;
   bool byinter       = (line->NbPoints() != 0);
@@ -1155,7 +1252,7 @@ bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
   double   dist, prm, pmin, vtol;
   gp_Pnt2d pt2d, lastpt2d;
 
-  math_Vector toler(1, 4), infb(1, 4), supb(1, 4), valsol(1, 4);
+  MathUtils_Vector toler(1, 4), infb(1, 4), supb(1, 4), valsol(1, 4);
 
   occ::handle<Adaptor2d_Curve2d>   thecur;
   occ::handle<Adaptor3d_TopolTool> Iter;
@@ -1202,7 +1299,7 @@ bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
   supb(2) += Extrap;
 
   FuncInv.GetTolerance(toler, 0.1 * tolpoint3d); // Il vaut mieux garder un peu de marge
-  math_FunctionSetRoot rsnld(FuncInv, toler, 35);
+  const MathUtils_Vector aSolverTol = toler;
   toler *= 10; // Mais on fait les tests correctements
 
   // Calcul d'un point d'init
@@ -1403,8 +1500,9 @@ bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
   if (!jalons_Trouve)
   {
     // Resolution...
-    rsnld.Perform(FuncInv, solrst, infb, supb);
-    if (!rsnld.IsDone())
+    const MathSys::SystemResult aSolve =
+      GeomLib_SystemSolver::SolveStep(FuncInv, solrst, aSolverTol, infb, supb, 35);
+    if (!aSolve.IsDone())
     {
 #ifdef OCCT_DEBUG
       std::cout << "Walking::Recadre : RSNLD not done " << std::endl;
@@ -1413,7 +1511,7 @@ bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
     }
     else
     {
-      rsnld.Root(solrst);
+      solrst  = *aSolve.Solution;
       recadre = FuncInv.IsSolution(solrst, tolpoint3d);
     }
   }
@@ -1451,12 +1549,13 @@ bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
     FuncInv.Set(OnFirst, thecur);
     FuncInv.GetBounds(infb, supb);
     FuncInv.GetTolerance(toler, 0.1 * tolpoint3d); // Il vaut mieux garder un peu de marge
-    math_FunctionSetRoot aRsnld(FuncInv, toler, 35);
+    const MathUtils_Vector aSecondSolverTol = toler;
     toler *= 10; // Mais on fait les tests correctements
     // Resolution...
-    aRsnld.Perform(FuncInv, solrst, infb, supb);
+    const MathSys::SystemResult aSecondSolve =
+      GeomLib_SystemSolver::SolveStep(FuncInv, solrst, aSecondSolverTol, infb, supb, 35);
 
-    if (!aRsnld.IsDone())
+    if (!aSecondSolve.IsDone())
     {
 #ifdef OCCT_DEBUG
       std::cout << "Walking::Recadre : RSNLD not done " << std::endl;
@@ -1465,7 +1564,7 @@ bool BRepBlend_Walking::Recadre(Blend_FuncInv&                  FuncInv,
     }
     else
     {
-      aRsnld.Root(solrst);
+      solrst  = *aSecondSolve.Solution;
       recadre = FuncInv.IsSolution(solrst, tolpoint3d);
     }
   }
@@ -1548,7 +1647,7 @@ void BRepBlend_Walking::Transition(const bool                            OnFirst
   gp_Dir             thenormal;
   CSLib_NormalStatus stat;
 
-  BRepBlend_HCurve2dTool::D1(A, Param, p2d, dp2d);
+  A->D1(Param, p2d, dp2d);
   if (OnFirst)
   {
     Adaptor3d_HSurfaceTool::D1(surf1, p2d.X(), p2d.Y(), pbid, d1u, d1v);
@@ -1749,14 +1848,14 @@ static void RecadreIfPeriodic(double&      NewU,
   }
 }
 
-static void evalpinit(math_Vector&       parinit,
-                      const Blend_Point& previousP,
-                      const double       parprec,
-                      const double       param,
-                      const math_Vector& infbound,
-                      const math_Vector& supbound,
-                      const bool         classonS1,
-                      const bool         classonS2)
+static void evalpinit(MathUtils_Vector&       parinit,
+                      const Blend_Point&      previousP,
+                      const double            parprec,
+                      const double            param,
+                      const MathUtils_Vector& infbound,
+                      const MathUtils_Vector& supbound,
+                      const bool              classonS1,
+                      const bool              classonS2)
 {
   if (previousP.IsTangencyPoint())
   {
@@ -1852,8 +1951,8 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
   bool                           Arrive, recad1, recad2, control;
   bool                           Isvtx1 = false, Isvtx2 = false, echecrecad;
   gp_Pnt2d                       p2d;
-  math_Vector                    tolerance(1, 4), infbound(1, 4), supbound(1, 4), parinit(1, 4);
-  math_Vector                    solrst1(1, 4), solrst2(1, 4);
+  MathUtils_Vector               tolerance(1, 4), infbound(1, 4), supbound(1, 4), parinit(1, 4);
+  MathUtils_Vector               solrst1(1, 4), solrst2(1, 4);
   occ::handle<Adaptor3d_HVertex> Vtx1, Vtx2;
   BRepBlend_Extremity            Ext1, Ext2;
 
@@ -1862,7 +1961,6 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
   Func.GetTolerance(tolerance, tolpoint3d);
   Func.GetBounds(infbound, supbound);
 
-  math_FunctionSetRoot rsnld(Func, tolerance, 30);
   parinit = sol;
 
   Arrive = false;
@@ -1911,16 +2009,17 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
 
     bool bonpoint = true;
     Func.Set(param);
-    rsnld.Perform(Func, parinit, infbound, supbound);
+    const MathSys::SystemResult aSolve =
+      GeomLib_SystemSolver::SolveStep(Func, parinit, tolerance, infbound, supbound, 30);
 
-    if (!rsnld.IsDone())
+    if (!aSolve.IsDone())
     {
       State    = Blend_StepTooLarge;
       bonpoint = false;
     }
     else
     {
-      rsnld.Root(sol);
+      sol = *aSolve.Solution;
 
       if (clasonS1)
       {
@@ -1941,6 +2040,13 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
         situ2 = TopAbs_IN;
       }
     }
+    // An outside point is not tested: boundary crossing is searched from it below.
+    if (bonpoint && situ1 == TopAbs_IN && situ2 == TopAbs_IN
+        && isMinimumWithoutRoot(Func, aSolve, tolerance, infbound, supbound))
+    {
+      State    = Blend_StepTooLarge;
+      bonpoint = false;
+    }
     if (bonpoint && line->NbPoints() == 1 && (situ1 != TopAbs_IN || situ2 != TopAbs_IN))
     {
       State    = Blend_StepTooLarge;
@@ -1959,7 +2065,7 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
         // pb inverse sur surf1
         // Si le recadrage s'effectue dans le sens de la progression a une tolerance pres,
         // on a pris la mauvaise solution.
-        recad1 = Recadre(FuncInv, true, sol, solrst1, Index1, Isvtx1, Vtx1);
+        recad1 = Recadre(FuncInv, true, sol.Array1(), solrst1.ChangeArray1(), Index1, Isvtx1, Vtx1);
 
         if (recad1)
         {
@@ -1989,7 +2095,8 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
         // pb inverse sur surf2
         // Si le recadrage s'effectue dans le sens de la progression a une tolerance pres,
         // on a pris la mauvaise solution.
-        recad2 = Recadre(FuncInv, false, sol, solrst2, Index2, Isvtx2, Vtx2);
+        recad2 =
+          Recadre(FuncInv, false, sol.Array1(), solrst2.ChangeArray1(), Index2, Isvtx2, Vtx2);
 
         if (recad2)
         {
@@ -2078,11 +2185,11 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
           State = Blend_OnRst12;
           param = (w1 + w2) / 2;
           gp_Pnt Pnt1, Pnt2;
-          p2d                     = BRepBlend_HCurve2dTool::Value(recdomain1->Value(), solrst1(1));
+          p2d                     = recdomain1->Value()->Value(solrst1(1));
           sol(1)                  = p2d.X();
           sol(2)                  = p2d.Y();
           Pnt1                    = Adaptor3d_HSurfaceTool::Value(surf1, sol(1), sol(2));
-          p2d                     = BRepBlend_HCurve2dTool::Value(recdomain2->Value(), solrst2(1));
+          p2d                     = recdomain2->Value()->Value(solrst2(1));
           sol(3)                  = p2d.X();
           sol(4)                  = p2d.Y();
           Pnt2                    = Adaptor3d_HSurfaceTool::Value(surf2, sol(3), sol(4));
@@ -2172,7 +2279,7 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
             nbarc++;
             recdomain1->Next();
           }
-          p2d                = BRepBlend_HCurve2dTool::Value(recdomain1->Value(), solrst1(1));
+          p2d                = recdomain1->Value()->Value(solrst1(1));
           sol(1)             = p2d.X();
           sol(2)             = p2d.Y();
           sol(3)             = solrst1(3);
@@ -2209,7 +2316,7 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
             nbarc++;
             recdomain2->Next();
           }
-          p2d                = BRepBlend_HCurve2dTool::Value(recdomain2->Value(), solrst2(1));
+          p2d                = recdomain2->Value()->Value(solrst2(1));
           sol(1)             = solrst2(3);
           sol(2)             = solrst2(4);
           sol(3)             = p2d.X();
@@ -2520,14 +2627,14 @@ bool BRepBlend_Walking::CorrectExtremityOnOneRst(const int     IndexOfRst,
   // Correct point on surface 2
   // First we find right <param>
   double Ends[2];
-  Ends[0]                = BRepBlend_HCurve2dTool::FirstParameter(DomainOfRst->Value());
-  Ends[1]                = BRepBlend_HCurve2dTool::LastParameter(DomainOfRst->Value());
+  Ends[0]                = DomainOfRst->Value()->FirstParameter();
+  Ends[1]                = DomainOfRst->Value()->LastParameter();
   double GlobalMinSqDist = Precision::Infinite();
   double ParamOnGuide    = 0;
   gp_Pnt PointOnGuide;
   for (int k = 0; k < 2; k++)
   {
-    gp_Pnt2d      P2dOnEnd = BRepBlend_HCurve2dTool::Value(DomainOfRst->Value(), Ends[k]);
+    gp_Pnt2d      P2dOnEnd = DomainOfRst->Value()->Value(Ends[k]);
     gp_Pnt        PntOnEnd = Adaptor3d_HSurfaceTool::Value(SurfOfRst, P2dOnEnd.X(), P2dOnEnd.Y());
     Extrema_ExtPC projoncurv(PntOnEnd, theElSpine);
     if (!projoncurv.IsDone())

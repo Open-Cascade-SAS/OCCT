@@ -136,8 +136,6 @@ IntPatch_PolyArc::IntPatch_PolyArc(const occ::handle<Adaptor2d_Curve2d>& Line,
       {
         // MSV: take the previous and the next segments too, because of
         //      we check only the middle point (see BUC60946)
-        // if(IndexInf>i) IndexInf=i-1;
-        // if(IndexSup<i) IndexSup=i;
         if (IndexInf > i)
         {
           IndexInf = std::max(i - 2, 1);

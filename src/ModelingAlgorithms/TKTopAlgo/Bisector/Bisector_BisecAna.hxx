@@ -98,11 +98,6 @@ public:
 
   Standard_EXPORT bool IsExtendAtEnd() const override;
 
-  //! Trim <me> by a domain defined by the curve <Cu>.
-  //! This domain is the set of the points which are
-  //! nearest from <Cu> than the extremitis of <Cu>.
-  Standard_EXPORT void SetTrim(const occ::handle<Geom2d_Curve>& Cu);
-
   //! Trim <me> by a domain defined by uf and ul
   Standard_EXPORT void SetTrim(const double uf, const double ul);
 

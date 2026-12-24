@@ -14,37 +14,46 @@
 #ifndef _MathInteg_Kronrod_HeaderFile
 #define _MathInteg_Kronrod_HeaderFile
 
-// Include wrapper for Gauss-Kronrod weights BEFORE namespace MathInteg is defined
-#include <MathUtils_GaussKronrodWeights.hxx>
-
-#include <MathUtils_Types.hxx>
-#include <MathUtils_Config.hxx>
 #include <MathUtils_Core.hxx>
-#include <Precision.hxx>
+#include <MathInteg_Utils.hxx>
+#include <MathUtils_Config.hxx>
+#include <MathUtils_FunctorScalar.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_GaussKronrodWeights.hxx>
 #include <Standard_Real.hxx>
 
 #include <NCollection_LinearVector.hxx>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <optional>
 
 namespace MathInteg
 {
-using namespace MathUtils;
+using MathUtils::IntegConfig;
+using MathUtils::IntegResult;
+using MathUtils::QuadratureHalfRule;
+using MathUtils::Status;
 
-//! Largest Gauss order supported by the Gauss-Kronrod weight generator.
-constexpr size_t THE_KRONROD_MAX_GAUSS_ORDER = 30;
+//! Largest Gauss order accepted by Gauss-Kronrod solvers.
+inline constexpr size_t THE_KRONROD_MAX_GAUSS_ORDER =
+  (MathUtils::THE_KRONROD_TABLE_MAX_NB_POINTS - 1) / 2;
 //! Initial Gauss order used by automatic order selection.
-constexpr size_t THE_KRONROD_AUTO_INITIAL_ORDER = 7;
-//! Order increment used by automatic order selection.
-constexpr size_t THE_KRONROD_AUTO_ORDER_STEP = 4;
-//! Adaptive work limit used after automatic order selection is exhausted.
-constexpr uint32_t THE_KRONROD_AUTO_MAX_ITERATIONS = 50;
+inline constexpr size_t THE_KRONROD_AUTO_INITIAL_ORDER = 7;
+//! Default iteration limit of adaptive part of KronrodAuto().
+inline constexpr uint32_t THE_KRONROD_AUTO_MAX_ITERATIONS = 50;
+//! Smallest error estimate relative to integral of |f| (QUADPACK).
+inline constexpr double THE_KRONROD_ROUNDOFF_LIMIT = 50.0 * MathUtils::THE_EPSILON;
 
 //! Configuration for Gauss-Kronrod integration.
 struct KronrodConfig : IntegConfig
 {
   size_t NbGaussPoints = THE_KRONROD_AUTO_INITIAL_ORDER; //!< Gauss points; Kronrod uses 2n+1
-  bool   Adaptive      = true;                           //!< Whether to use adaptive subdivision
+
+  //! If true, stops early when noise limits accuracy; integral of a fast oscillation can then be
+  //! inaccurate.
+  bool StopIfUnresolved = false;
 
   //! Default constructor.
   KronrodConfig() = default;
@@ -54,6 +63,15 @@ struct KronrodConfig : IntegConfig
       : IntegConfig(theTolerance, theMaxIter)
   {
   }
+};
+
+//! Result of KronrodRule().
+struct KronrodRuleResult : IntegResult
+{
+  //! Integral of |f|, if done
+  double AbsIntegral = 0.0;
+  //! Integral of |f - mean of f|, if done; equal to error if rule does not resolve f
+  double Variation = 0.0;
 };
 
 //! Apply Gauss-Kronrod rule to a single interval.
@@ -66,51 +84,36 @@ struct KronrodConfig : IntegConfig
 //! @param theFunc function to integrate
 //! @param theLower lower integration bound
 //! @param theUpper upper integration bound
-//! @param theNbGauss number of Gauss points (determines rule order)
-//! @return integration result with error estimate
+//! @param theNbGauss number of Gauss points, 1 to 30 (determines rule order)
+//! @return integral with error estimate, see KronrodRuleResult
 template <typename Function>
-IntegResult KronrodRule(Function& theFunc, double theLower, double theUpper, size_t theNbGauss = 7)
+KronrodRuleResult KronrodRule(Function& theFunc,
+                              double    theLower,
+                              double    theUpper,
+                              size_t    theNbGauss = 7)
 {
-  IntegResult aResult;
+  // QUADPACK factor of ratio of Gauss-Kronrod difference to variation of function.
+  constexpr double THE_KRONROD_ERROR_SCALE = 200.0;
+  // QUADPACK exponent of scaled ratio.
+  constexpr double THE_KRONROD_ERROR_EXPONENT = 1.5;
 
-  if (theNbGauss == 0 || theNbGauss > THE_KRONROD_MAX_GAUSS_ORDER || !std::isfinite(theLower)
-      || !std::isfinite(theUpper) || !std::isfinite(theUpper - theLower))
+  KronrodRuleResult aResult;
+  if (const std::optional<KronrodRuleResult> aSpecial =
+        Utils::IntegrateSpecialBounds<KronrodRuleResult>(
+          theLower,
+          theUpper,
+          theNbGauss != 0 && theNbGauss <= THE_KRONROD_MAX_GAUSS_ORDER,
+          [&] { return KronrodRule(theFunc, theUpper, theLower, theNbGauss); }))
   {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
-  if (theLower == theUpper)
-  {
-    aResult.Status        = Status::OK;
-    aResult.Value         = 0.0;
-    aResult.AbsoluteError = 0.0;
-    return aResult;
-  }
-  if (theLower > theUpper)
-  {
-    aResult = KronrodRule(theFunc, theUpper, theLower, theNbGauss);
-    if (aResult.Value)
-    {
-      *aResult.Value = -*aResult.Value;
-    }
-    return aResult;
+    return *aSpecial;
   }
 
   // Number of Kronrod points = 2*n + 1
   const size_t aNbKronrod = 2 * theNbGauss + 1;
 
-  // Get Gauss-Kronrod points and weights using global ::math class
-  math_Vector aGaussP(theNbGauss);
-  math_Vector aGaussW(theNbGauss);
-  math_Vector aKronrodP(aNbKronrod);
-  math_Vector aKronrodW(aNbKronrod);
-
-  if (!GetKronrodPointsAndWeights(static_cast<int>(aNbKronrod), aKronrodP, aKronrodW)
-      || !GetOrderedGaussPointsAndWeights(static_cast<int>(theNbGauss), aGaussP, aGaussW))
-  {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
+  // Index i of a half rule is its point -Points[i]; last one is zero.
+  const QuadratureHalfRule aGauss   = MathUtils::GetGaussHalfRule(theNbGauss);
+  const QuadratureHalfRule aKronrod = MathUtils::GetKronrodHalfRule(aNbKronrod);
 
   // Transform interval [theLower, theUpper] to [-1, 1]
   const double aHalfLen = 0.5 * (theUpper - theLower);
@@ -138,13 +141,13 @@ IntegResult KronrodRule(Function& theFunc, double theLower, double theUpper, siz
   };
 
   // Function values at symmetric points
-  math_Vector aF1(aHalfCount);
-  math_Vector aF2(aHalfCount);
+  std::array<double, THE_KRONROD_MAX_GAUSS_ORDER> aF1;
+  std::array<double, THE_KRONROD_MAX_GAUSS_ORDER> aF2;
 
   // Offsets corresponding to Gauss points embedded in the Kronrod rule.
   for (size_t i = 1; i + 1 < aHalfCount; i += 2)
   {
-    const double aDx   = aHalfLen * aKronrodP.At(i);
+    const double aDx   = -aHalfLen * aKronrod.HalfPoint(i);
     double       aVal1 = 0.0, aVal2 = 0.0;
 
     const Status aStatus1 = anEvaluate(aMid + aDx, aVal1);
@@ -160,11 +163,11 @@ IntegResult KronrodRule(Function& theFunc, double theLower, double theUpper, siz
       return aResult;
     }
 
-    aF1.ChangeAt(i) = aVal1;
-    aF2.ChangeAt(i) = aVal2;
-    aGaussVal += (aVal1 + aVal2) * aGaussW.At(i / 2);
-    aKronrodVal += (aVal1 + aVal2) * aKronrodW.At(i);
-    anAbsVal += (std::abs(aVal1) + std::abs(aVal2)) * aKronrodW.At(i);
+    aF1[i] = aVal1;
+    aF2[i] = aVal2;
+    aGaussVal += (aVal1 + aVal2) * aGauss.HalfWeight(i / 2);
+    aKronrodVal += (aVal1 + aVal2) * aKronrod.HalfWeight(i);
+    anAbsVal += (std::abs(aVal1) + std::abs(aVal2)) * aKronrod.HalfWeight(i);
   }
 
   // Center point
@@ -176,19 +179,19 @@ IntegResult KronrodRule(Function& theFunc, double theLower, double theUpper, siz
     return aResult;
   }
 
-  aKronrodVal += aFc * aKronrodW.At(aHalfCount - 1);
-  anAbsVal += std::abs(aFc) * aKronrodW.At(aHalfCount - 1);
+  aKronrodVal += aFc * aKronrod.HalfWeight(aHalfCount - 1);
+  anAbsVal += std::abs(aFc) * aKronrod.HalfWeight(aHalfCount - 1);
 
   // Check if center is also a Gauss point
   if (aHalfCount % 2 == 0)
   {
-    aGaussVal += aFc * aGaussW.At(aHalfCount / 2 - 1);
+    aGaussVal += aFc * aGauss.HalfWeight(aHalfCount / 2 - 1);
   }
 
   // Offsets corresponding to Kronrod-only points.
   for (size_t i = 0; i + 1 < aHalfCount; i += 2)
   {
-    const double aDx   = aHalfLen * aKronrodP.At(i);
+    const double aDx   = -aHalfLen * aKronrod.HalfPoint(i);
     double       aVal1 = 0.0, aVal2 = 0.0;
 
     const Status aStatus1 = anEvaluate(aMid + aDx, aVal1);
@@ -204,19 +207,19 @@ IntegResult KronrodRule(Function& theFunc, double theLower, double theUpper, siz
       return aResult;
     }
 
-    aF1.ChangeAt(i) = aVal1;
-    aF2.ChangeAt(i) = aVal2;
-    aKronrodVal += (aVal1 + aVal2) * aKronrodW.At(i);
-    anAbsVal += (std::abs(aVal1) + std::abs(aVal2)) * aKronrodW.At(i);
+    aF1[i] = aVal1;
+    aF2[i] = aVal2;
+    aKronrodVal += (aVal1 + aVal2) * aKronrod.HalfWeight(i);
+    anAbsVal += (std::abs(aVal1) + std::abs(aVal2)) * aKronrod.HalfWeight(i);
   }
 
   // QUADPACK-style error estimation:
   // Compute asc = integral of |f(x) - mean|, which measures function variability
   const double aMean = 0.5 * aKronrodVal;
-  double       aAsc  = std::abs(aFc - aMean) * aKronrodW.At(aHalfCount - 1);
+  double       aAsc  = std::abs(aFc - aMean) * aKronrod.HalfWeight(aHalfCount - 1);
   for (size_t i = 0; i + 1 < aHalfCount; ++i)
   {
-    aAsc += aKronrodW.At(i) * (std::abs(aF1.At(i) - aMean) + std::abs(aF2.At(i) - aMean));
+    aAsc += aKronrod.HalfWeight(i) * (std::abs(aF1[i] - aMean) + std::abs(aF2[i] - aMean));
   }
 
   // Scale by interval half-length
@@ -238,23 +241,22 @@ IntegResult KronrodRule(Function& theFunc, double theLower, double theUpper, siz
   // QUADPACK rescales the embedded-rule difference using the function variability.
   if (aAsc != 0.0 && aAbsError != 0.0)
   {
-    const double aScale = std::pow(200.0 * aAbsError / aAsc, 1.5);
-    aAbsError           = aAsc * std::min(1.0, aScale);
+    const double aScale =
+      std::pow(THE_KRONROD_ERROR_SCALE * aAbsError / aAsc, THE_KRONROD_ERROR_EXPONENT);
+    aAbsError = aAsc * std::min(1.0, aScale);
   }
   // QUADPACK limits unrealistically small estimates using the absolute integral estimate.
-  if (anAbsVal > RealSmall() / (50.0 * Precision::Computational()))
+  if (anAbsVal > RealSmall() / THE_KRONROD_ROUNDOFF_LIMIT)
   {
-    aAbsError = std::max(aAbsError, 50.0 * Precision::Computational() * anAbsVal);
+    aAbsError = std::max(aAbsError, THE_KRONROD_ROUNDOFF_LIMIT * anAbsVal);
   }
 
+  aResult.AbsIntegral   = anAbsVal;
+  aResult.Variation     = aAsc;
   aResult.Status        = Status::OK;
   aResult.Value         = aKronrodVal;
   aResult.AbsoluteError = aAbsError;
-  if (std::abs(aKronrodVal) > Precision::Computational())
-  {
-    aResult.RelativeError = aAbsError / std::abs(aKronrodVal);
-  }
-  aResult.NbIterations = 1;
+  aResult.NbIterations  = 1;
   return aResult;
 }
 
@@ -276,57 +278,46 @@ IntegResult Kronrod(Function&            theFunc,
                     double               theUpper,
                     const KronrodConfig& theConfig = KronrodConfig())
 {
-  IntegResult aResult;
+  // Number of bisections without a change of value and error which end refinement, QUADPACK.
+  constexpr uint32_t THE_KRONROD_MAX_UNCHANGED = 6;
+  // Number of bisections with a larger error which end refinement, QUADPACK.
+  constexpr uint32_t THE_KRONROD_MAX_GROWN = 20;
+  // Number of intervals up to which a larger error is not counted, QUADPACK.
+  constexpr size_t THE_KRONROD_NB_FIRST_INTERVALS = 10;
+  // Relative change of value of an interval which counts as none, QUADPACK.
+  constexpr double THE_KRONROD_SAME_VALUE = 1.0e-5;
+  // Ratio of errors above which error is not reduced, QUADPACK.
+  constexpr double THE_KRONROD_SAME_ERROR = 0.99;
 
-  if (!std::isfinite(theLower) || !std::isfinite(theUpper) || !std::isfinite(theUpper - theLower)
-      || theConfig.NbGaussPoints < 1 || theConfig.NbGaussPoints > THE_KRONROD_MAX_GAUSS_ORDER
-      || !std::isfinite(theConfig.Tolerance) || theConfig.Tolerance <= 0.0
-      || theConfig.MaxIterations < 1)
+  const bool isValidConfig = theConfig.IsValid() && theConfig.NbGaussPoints != 0
+                             && theConfig.NbGaussPoints <= THE_KRONROD_MAX_GAUSS_ORDER;
+  if (const std::optional<IntegResult> aSpecial =
+        Utils::IntegrateSpecialBounds(theLower, theUpper, isValidConfig, [&] {
+          return Kronrod(theFunc, theUpper, theLower, theConfig);
+        }))
   {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
-  if (theLower == theUpper)
-  {
-    aResult.Status        = Status::OK;
-    aResult.Value         = 0.0;
-    aResult.AbsoluteError = 0.0;
-    return aResult;
-  }
-  if (theLower > theUpper)
-  {
-    aResult = Kronrod(theFunc, theUpper, theLower, theConfig);
-    if (aResult.Value)
-    {
-      *aResult.Value = -*aResult.Value;
-    }
-    return aResult;
+    return *aSpecial;
   }
 
-  if (!theConfig.Adaptive)
-  {
-    // Single application of Kronrod rule
-    return KronrodRule(theFunc, theLower, theUpper, theConfig.NbGaussPoints);
-  }
-
-  // Adaptive integration using a heap of intervals
-  struct Interval
-  {
-    double Lower;
-    double Upper;
-    double Value;
-    double Error;
-  };
-
-  // Initialize with the whole interval
-  IntegResult anInitResult = KronrodRule(theFunc, theLower, theUpper, theConfig.NbGaussPoints);
+  const KronrodRuleResult anInitResult =
+    KronrodRule(theFunc, theLower, theUpper, theConfig.NbGaussPoints);
   if (!anInitResult.IsDone())
   {
     return anInitResult;
   }
 
-  NCollection_LinearVector<Interval> aHeap;
-  aHeap.Append({theLower, theUpper, *anInitResult.Value, *anInitResult.AbsoluteError});
+  const double anAbsIntegral = anInitResult.AbsIntegral;
+  if (Utils::IsConverged(*anInitResult.AbsoluteError,
+                         *anInitResult.Value,
+                         anAbsIntegral,
+                         theConfig.Tolerance))
+  {
+    return anInitResult;
+  }
+
+  // Worst interval is found by a linear search.
+  NCollection_LinearVector<Utils::Interval> anIntervals;
+  anIntervals.Append({theLower, theUpper, *anInitResult.Value, *anInitResult.AbsoluteError});
 
   double   aTotalValue  = *anInitResult.Value;
   double   aTotalError  = *anInitResult.AbsoluteError;
@@ -334,154 +325,149 @@ IntegResult Kronrod(Function&            theFunc,
   uint32_t aIterations  = 1;
   bool     isStagnated  = false;
 
-  const auto isConverged = [&](double theError, double theValue) {
-    const double anAbsValue = std::abs(theValue);
-    return anAbsValue > Precision::Computational() ? theError <= theConfig.Tolerance * anAbsValue
-                                                   : theError <= theConfig.Tolerance;
+  // Bisections which do not reduce error show that rounding limits accuracy (QUADPACK).
+  uint32_t aNbUnchanged = 0;
+  uint32_t aNbGrown     = 0;
+
+  // Current sums with given status.
+  const auto aFinish = [&](const Status theStatus) {
+    IntegResult aResult;
+    aResult.Status        = theStatus;
+    aResult.Value         = aTotalValue;
+    aResult.AbsoluteError = aTotalError;
+    aResult.NbPoints      = aTotalPoints;
+    aResult.NbIterations  = aIterations;
+    return aResult;
   };
 
-  // Adaptive refinement
   while (aIterations < theConfig.MaxIterations)
   {
-    // Check convergence
-    if (isConverged(aTotalError, aTotalValue))
+    if (Utils::IsConverged(aTotalError, aTotalValue, anAbsIntegral, theConfig.Tolerance))
     {
       break;
     }
+    if (aTotalError <= 2.0 * THE_KRONROD_ROUNDOFF_LIMIT * anAbsIntegral
+        || aNbUnchanged >= THE_KRONROD_MAX_UNCHANGED || aNbGrown >= THE_KRONROD_MAX_GROWN)
+    {
+      isStagnated = true;
+      break;
+    }
 
-    // Find interval with largest error
     size_t aMaxIdx   = 0;
     double aMaxError = 0.0;
-    for (size_t i = 0; i < aHeap.Size(); ++i)
+    for (size_t i = 0; i < anIntervals.Size(); ++i)
     {
-      if (aHeap.Value(i).Error > aMaxError)
+      if (anIntervals.Value(i).Error > aMaxError)
       {
-        aMaxError = aHeap.Value(i).Error;
+        aMaxError = anIntervals.Value(i).Error;
         aMaxIdx   = i;
       }
     }
 
-    // Bisect the interval with largest error (copy to avoid reference invalidation)
-    const Interval aWorst  = aHeap.Value(aMaxIdx);
-    const double   aBisMid = aWorst.Lower + 0.5 * (aWorst.Upper - aWorst.Lower);
+    // Copy is needed, because appending below can relocate elements.
+    const Utils::Interval aWorst  = anIntervals.Value(aMaxIdx);
+    const double          aBisMid = aWorst.Lower + 0.5 * (aWorst.Upper - aWorst.Lower);
     if (!(aBisMid > aWorst.Lower && aBisMid < aWorst.Upper))
     {
       isStagnated = true;
       break;
     }
 
-    IntegResult aLeftResult = KronrodRule(theFunc, aWorst.Lower, aBisMid, theConfig.NbGaussPoints);
+    const KronrodRuleResult aLeftResult =
+      KronrodRule(theFunc, aWorst.Lower, aBisMid, theConfig.NbGaussPoints);
     aTotalPoints += aLeftResult.NbPoints;
     if (!aLeftResult.IsDone())
     {
-      aResult.Status        = aLeftResult.Status;
-      aResult.Value         = aTotalValue;
-      aResult.AbsoluteError = aTotalError;
-      aResult.NbPoints      = aTotalPoints;
-      if (std::abs(aTotalValue) > Precision::Computational())
-      {
-        aResult.RelativeError = aTotalError / std::abs(aTotalValue);
-      }
-      aResult.NbIterations = aIterations;
-      return aResult;
+      return aFinish(aLeftResult.Status);
     }
 
-    IntegResult aRightResult = KronrodRule(theFunc, aBisMid, aWorst.Upper, theConfig.NbGaussPoints);
+    const KronrodRuleResult aRightResult =
+      KronrodRule(theFunc, aBisMid, aWorst.Upper, theConfig.NbGaussPoints);
     aTotalPoints += aRightResult.NbPoints;
     if (!aRightResult.IsDone())
     {
-      aResult.Status        = aRightResult.Status;
-      aResult.Value         = aTotalValue;
-      aResult.AbsoluteError = aTotalError;
-      if (std::abs(aTotalValue) > Precision::Computational())
-      {
-        aResult.RelativeError = aTotalError / std::abs(aTotalValue);
-      }
-      aResult.NbPoints     = aTotalPoints;
-      aResult.NbIterations = aIterations;
-      return aResult;
+      return aFinish(aRightResult.Status);
     }
 
-    // Update totals
+    const double aBothValue = *aLeftResult.Value + *aRightResult.Value;
+    const double aBothError = *aLeftResult.AbsoluteError + *aRightResult.AbsoluteError;
+    const bool   isCounted  = theConfig.StopIfUnresolved
+                           || (*aLeftResult.AbsoluteError != aLeftResult.Variation
+                               && *aRightResult.AbsoluteError != aRightResult.Variation);
+    if (isCounted
+        && std::abs(aBothValue - aWorst.Value) <= THE_KRONROD_SAME_VALUE * std::abs(aBothValue)
+        && aBothError >= THE_KRONROD_SAME_ERROR * aWorst.Error)
+    {
+      ++aNbUnchanged;
+    }
+    if (isCounted && anIntervals.Size() > THE_KRONROD_NB_FIRST_INTERVALS
+        && aBothError > aWorst.Error)
+    {
+      ++aNbGrown;
+    }
+
     aTotalValue -= aWorst.Value;
     aTotalError -= aWorst.Error;
-    aTotalValue += *aLeftResult.Value + *aRightResult.Value;
-    aTotalError += *aLeftResult.AbsoluteError + *aRightResult.AbsoluteError;
+    aTotalValue += aBothValue;
+    aTotalError += aBothError;
     aTotalError = std::max(0.0, aTotalError);
     ++aIterations;
 
-    // Replace the worst interval with the two new intervals
-    aHeap.ChangeValue(
+    anIntervals.ChangeValue(
       aMaxIdx) = {aWorst.Lower, aBisMid, *aLeftResult.Value, *aLeftResult.AbsoluteError};
-    aHeap.Append({aBisMid, aWorst.Upper, *aRightResult.Value, *aRightResult.AbsoluteError});
+    anIntervals.Append({aBisMid, aWorst.Upper, *aRightResult.Value, *aRightResult.AbsoluteError});
   }
 
-  const bool hasConverged = isConverged(aTotalError, aTotalValue);
-  aResult.Status =
-    hasConverged ? Status::OK : (isStagnated ? Status::NotConverged : Status::MaxIterations);
-  aResult.Value         = aTotalValue;
-  aResult.AbsoluteError = aTotalError;
-  if (std::abs(aTotalValue) > Precision::Computational())
-  {
-    aResult.RelativeError = aTotalError / std::abs(aTotalValue);
-  }
-  aResult.NbPoints     = aTotalPoints;
-  aResult.NbIterations = aIterations;
-  return aResult;
+  const bool hasConverged =
+    Utils::IsConverged(aTotalError, aTotalValue, anAbsIntegral, theConfig.Tolerance);
+  return aFinish(hasConverged ? Status::OK
+                              : (isStagnated ? Status::NotConverged : Status::MaxIterations));
 }
 
 //! Gauss-Kronrod integration with automatic order selection.
-//!
-//! Starts with a low-order rule and increases the order until
-//! the tolerance is met or the maximum order is reached.
+//! Applies single rules of Gauss order 7, 11, ... up to theMaxOrder, then adaptive Kronrod().
 //!
 //! @tparam Function type with Value(double theX, double& theF) method
 //! @param theFunc function to integrate
 //! @param theLower lower integration bound
 //! @param theUpper upper integration bound
 //! @param theTolerance relative tolerance
-//! @param theMaxOrder maximum Gauss order to try
+//! @param theMaxOrder largest Gauss order to try, 7 to 30; orders grow by 4
+//! @param theMaxIterations iteration limit of adaptive integration
 //! @return integration result
 template <typename Function>
 IntegResult KronrodAuto(Function& theFunc,
                         double    theLower,
                         double    theUpper,
-                        double    theTolerance = 1.0e-10,
-                        size_t    theMaxOrder  = THE_KRONROD_MAX_GAUSS_ORDER)
+                        double    theTolerance     = IntegConfig().Tolerance,
+                        size_t    theMaxOrder      = THE_KRONROD_MAX_GAUSS_ORDER,
+                        uint32_t  theMaxIterations = THE_KRONROD_AUTO_MAX_ITERATIONS)
 {
-  IntegResult aBestResult;
-  aBestResult.Status  = Status::NotConverged;
-  size_t aTotalPoints = 0;
+  // Order increment used by automatic order selection.
+  constexpr size_t THE_KRONROD_AUTO_ORDER_STEP = 4;
 
-  if (!std::isfinite(theLower) || !std::isfinite(theUpper) || !std::isfinite(theUpper - theLower)
-      || !std::isfinite(theTolerance) || theTolerance <= 0.0
-      || theMaxOrder < THE_KRONROD_AUTO_INITIAL_ORDER || theMaxOrder > THE_KRONROD_MAX_GAUSS_ORDER)
+  const KronrodConfig aConfig(theTolerance, theMaxIterations);
+  const bool isValidConfig = aConfig.IsValid() && theMaxOrder >= THE_KRONROD_AUTO_INITIAL_ORDER
+                             && theMaxOrder <= THE_KRONROD_MAX_GAUSS_ORDER;
+  if (const std::optional<IntegResult> aSpecial =
+        Utils::IntegrateSpecialBounds(theLower, theUpper, isValidConfig, [&] {
+          return KronrodAuto(theFunc,
+                             theUpper,
+                             theLower,
+                             theTolerance,
+                             theMaxOrder,
+                             theMaxIterations);
+        }))
   {
-    aBestResult.Status = Status::InvalidInput;
-    return aBestResult;
-  }
-  if (theLower == theUpper)
-  {
-    aBestResult.Status        = Status::OK;
-    aBestResult.Value         = 0.0;
-    aBestResult.AbsoluteError = 0.0;
-    return aBestResult;
-  }
-  if (theLower > theUpper)
-  {
-    aBestResult = KronrodAuto(theFunc, theUpper, theLower, theTolerance, theMaxOrder);
-    if (aBestResult.Value)
-    {
-      *aBestResult.Value = -*aBestResult.Value;
-    }
-    return aBestResult;
+    return *aSpecial;
   }
 
   // Try increasing orders
+  size_t aTotalPoints = 0;
   for (size_t aOrder = THE_KRONROD_AUTO_INITIAL_ORDER; aOrder <= theMaxOrder;
        aOrder += THE_KRONROD_AUTO_ORDER_STEP)
   {
-    IntegResult aResult = KronrodRule(theFunc, theLower, theUpper, aOrder);
+    KronrodRuleResult aResult = KronrodRule(theFunc, theLower, theUpper, aOrder);
     aTotalPoints += aResult.NbPoints;
     if (!aResult.IsDone())
     {
@@ -489,27 +475,16 @@ IntegResult KronrodAuto(Function& theFunc,
       return aResult;
     }
 
-    aBestResult = aResult;
-
     // Check if tolerance is met
-    const double anAbsValue  = std::abs(*aResult.Value);
-    const bool   isConverged = aResult.AbsoluteError
-                             && (anAbsValue > Precision::Computational()
-                                   ? *aResult.AbsoluteError <= theTolerance * anAbsValue
-                                   : *aResult.AbsoluteError <= theTolerance);
-    if (isConverged)
+    if (Utils::IsConverged(*aResult.AbsoluteError,
+                           *aResult.Value,
+                           aResult.AbsIntegral,
+                           theTolerance))
     {
       aResult.NbPoints = aTotalPoints;
       return aResult;
     }
   }
-
-  // If fixed order didn't work, try adaptive
-  KronrodConfig aConfig;
-  aConfig.Tolerance     = theTolerance;
-  aConfig.NbGaussPoints = THE_KRONROD_AUTO_INITIAL_ORDER;
-  aConfig.Adaptive      = true;
-  aConfig.MaxIterations = THE_KRONROD_AUTO_MAX_ITERATIONS;
 
   IntegResult aResult = Kronrod(theFunc, theLower, theUpper, aConfig);
   aResult.NbPoints += aTotalPoints;
@@ -537,42 +512,21 @@ IntegResult KronrodSemiInfinite(Function&            theFunc,
     return aResult;
   }
 
-  class TransformedFunc
-  {
-  public:
-    TransformedFunc(Function& theF, double theA)
-        : myFunc(theF),
-          myA(theA)
+  auto aTransformed = MathUtils::MakeScalar([&](const double theT, double& theF) {
+    if (theT >= 1.0)
     {
-    }
-
-    bool Value(double theT, double& theF)
-    {
-      if (theT >= 1.0)
-      {
-        theF = 0.0;
-        return true;
-      }
-
-      const double aX     = myA + theT / (1.0 - theT);
-      const double aJacob = 1.0 / MathUtils::Sqr(1.0 - theT);
-
-      double aFx = 0.0;
-      if (!myFunc.Value(aX, aFx))
-      {
-        return false;
-      }
-
-      theF = aFx * aJacob;
+      theF = 0.0;
       return true;
     }
-
-  private:
-    Function& myFunc;
-    double    myA;
-  };
-
-  TransformedFunc aTransformed(theFunc, theLower);
+    const double aRest = 1.0 - theT;
+    double       aFx   = 0.0;
+    if (!theFunc.Value(theLower + theT / aRest, aFx))
+    {
+      return false;
+    }
+    theF = aFx * (1.0 / MathUtils::Sqr(aRest));
+    return true;
+  });
   return Kronrod(aTransformed, 0.0, 1.0, theConfig);
 }
 
@@ -588,41 +542,21 @@ IntegResult KronrodSemiInfinite(Function&            theFunc,
 template <typename Function>
 IntegResult KronrodInfinite(Function& theFunc, const KronrodConfig& theConfig = KronrodConfig())
 {
-  class TransformedFunc
-  {
-  public:
-    TransformedFunc(Function& theF)
-        : myFunc(theF)
+  auto aTransformed = MathUtils::MakeScalar([&](const double theT, double& theF) {
+    if (std::abs(theT) >= 1.0)
     {
-    }
-
-    bool Value(double theT, double& theF)
-    {
-      if (std::abs(theT) >= 1.0)
-      {
-        theF = 0.0;
-        return true;
-      }
-
-      const double aT2    = theT * theT;
-      const double aX     = theT / (1.0 - aT2);
-      const double aJacob = (1.0 + aT2) / MathUtils::Sqr(1.0 - aT2);
-
-      double aFx = 0.0;
-      if (!myFunc.Value(aX, aFx))
-      {
-        return false;
-      }
-
-      theF = aFx * aJacob;
+      theF = 0.0;
       return true;
     }
-
-  private:
-    Function& myFunc;
-  };
-
-  TransformedFunc aTransformed(theFunc);
+    const double aT2 = theT * theT;
+    double       aFx = 0.0;
+    if (!theFunc.Value(theT / (1.0 - aT2), aFx))
+    {
+      return false;
+    }
+    theF = aFx * ((1.0 + aT2) / MathUtils::Sqr(1.0 - aT2));
+    return true;
+  });
   return Kronrod(aTransformed, -1.0, 1.0, theConfig);
 }
 

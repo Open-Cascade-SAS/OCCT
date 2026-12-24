@@ -41,12 +41,6 @@ public:
 
   Standard_EXPORT TopOpeBRepBuild_Area2dBuilder();
 
-  //! Creates a Area2dBuilder to build faces on
-  //! the (wires,blocks of edge) of <LS>, using the classifier <LC>.
-  Standard_EXPORT TopOpeBRepBuild_Area2dBuilder(TopOpeBRepBuild_LoopSet&        LS,
-                                                TopOpeBRepBuild_LoopClassifier& LC,
-                                                const bool                      ForceClass = false);
-
   //! Sets a Area1dBuilder to find the areas of
   //! the shapes described by <LS> using the classifier <LC>.
   Standard_EXPORT void InitAreaBuilder(TopOpeBRepBuild_LoopSet&        LS,

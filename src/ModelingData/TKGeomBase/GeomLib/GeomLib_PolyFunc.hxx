@@ -21,36 +21,39 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
-#include <math_Vector.hxx>
-#include <math_FunctionWithDerivative.hxx>
+#include <MathUtils_Vector.hxx>
+#include <NCollection_Array1.hxx>
 
-//! Polynomial Function
-class GeomLib_PolyFunc : public math_FunctionWithDerivative
+//! Derivative of a polynomial, with its own derivative, as a function of one variable.
+class GeomLib_PolyFunc
 {
 public:
   DEFINE_STANDARD_ALLOC
 
-  Standard_EXPORT GeomLib_PolyFunc(const math_Vector& Coeffs);
+  //! Sets function to derivative of a polynomial.
+  //! @param[in] Coeffs coefficients of polynomial, constant one first: at least two values with
+  //!   lower bound 1
+  Standard_EXPORT GeomLib_PolyFunc(const NCollection_Array1<double>& Coeffs);
 
   //! computes the value <F>of the function for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Value(const double X, double& F) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
   //! computes the derivative <D> of the function
   //! for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Derivative(const double X, double& D) override;
+  Standard_EXPORT bool Derivative(const double X, double& D);
 
   //! computes the value <F> and the derivative <D> of the
   //! function for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Values(const double X, double& F, double& D) override;
+  Standard_EXPORT bool Values(const double X, double& F, double& D);
 
 private:
-  math_Vector myCoeffs;
+  MathUtils_Vector myCoeffs; //!< coefficients of derivative, constant one first
 };
 
 #endif // _GeomLib_PolyFunc_HeaderFile

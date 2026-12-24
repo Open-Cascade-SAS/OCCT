@@ -24,6 +24,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <GccAna_Circ2d2TanOn.hxx>
+#include <GccAna_Circ2dTangency.pxx>
 #include <GccEnt_BadQualifier.hxx>
 #include <GccEnt_QualifiedCirc.hxx>
 #include <GccEnt_QualifiedLin.hxx>
@@ -47,20 +48,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
                                                const double                    Param1,
                                                const double                    Param2,
                                                const double                    ParamOn)
-    : WellDone(false),
-      cirsol(1, 8),
-      qualifier1(1, 8),
-      qualifier2(1, 8),
-      TheSame1(1, 8),
-      TheSame2(1, 8),
-      pnttg1sol(1, 8),
-      pnttg2sol(1, 8),
-      pntcen(1, 8),
-      par1sol(1, 8),
-      par2sol(1, 8),
-      pararg1(1, 8),
-      pararg2(1, 8),
-      parcen3(1, 8)
+    : WellDone(false)
 {
   Geom2dAdaptor_Curve              C1    = Qualified1.Qualified();
   Geom2dAdaptor_Curve              C2    = Qualified2.Qualified();
@@ -101,7 +89,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
             WellDone = CircAna.IsDone();
             if (WellDone)
             {
-              NbrSol = CircAna.NbSolutions();
+              setNbSolutions(CircAna.NbSolutions());
               for (int i = 1; i <= NbrSol; i++)
               {
                 CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -119,7 +107,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
             WellDone = CircAna.IsDone();
             if (WellDone)
             {
-              NbrSol = CircAna.NbSolutions();
+              setNbSolutions(CircAna.NbSolutions());
               for (int i = 1; i <= NbrSol; i++)
               {
                 CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -142,7 +130,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
             WellDone = CircAna.IsDone();
             if (WellDone)
             {
-              NbrSol = CircAna.NbSolutions();
+              setNbSolutions(CircAna.NbSolutions());
               for (int i = 1; i <= NbrSol; i++)
               {
                 CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -160,7 +148,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
             WellDone = CircAna.IsDone();
             if (WellDone)
             {
-              NbrSol = CircAna.NbSolutions();
+              setNbSolutions(CircAna.NbSolutions());
               for (int i = 1; i <= NbrSol; i++)
               {
                 CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -189,7 +177,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
             WellDone = CircAna.IsDone();
             if (WellDone)
             {
-              NbrSol = CircAna.NbSolutions();
+              setNbSolutions(CircAna.NbSolutions());
               for (int i = 1; i <= NbrSol; i++)
               {
                 CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -208,7 +196,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
             WellDone = CircAna.IsDone();
             if (WellDone)
             {
-              NbrSol = CircAna.NbSolutions();
+              setNbSolutions(CircAna.NbSolutions());
               for (int i = 1; i <= NbrSol; i++)
               {
                 CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -232,7 +220,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
             WellDone = CircAna.IsDone();
             if (WellDone)
             {
-              NbrSol = CircAna.NbSolutions();
+              setNbSolutions(CircAna.NbSolutions());
               for (int i = 1; i <= NbrSol; i++)
               {
                 CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -250,7 +238,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
             WellDone = CircAna.IsDone();
             if (WellDone)
             {
-              NbrSol = CircAna.NbSolutions();
+              setNbSolutions(CircAna.NbSolutions());
               for (int i = 1; i <= NbrSol; i++)
               {
                 CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -282,7 +270,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
           WellDone = CircGeo.IsDone();
           if (WellDone)
           {
-            NbrSol = CircGeo.NbSolutions();
+            setNbSolutions(CircGeo.NbSolutions());
             for (int i = 1; i <= NbrSol; i++)
             {
               CircGeo.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -299,7 +287,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
           WellDone = CircGeo.IsDone();
           if (WellDone)
           {
-            NbrSol = CircGeo.NbSolutions();
+            setNbSolutions(CircGeo.NbSolutions());
             for (int i = 1; i <= NbrSol; i++)
             {
               CircGeo.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -322,7 +310,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
           WellDone = CircGeo.IsDone();
           if (WellDone)
           {
-            NbrSol = CircGeo.NbSolutions();
+            setNbSolutions(CircGeo.NbSolutions());
             for (int i = 1; i <= NbrSol; i++)
             {
               CircGeo.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -340,7 +328,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
           WellDone = CircGeo.IsDone();
           if (WellDone)
           {
-            NbrSol = CircGeo.NbSolutions();
+            setNbSolutions(CircGeo.NbSolutions());
             for (int i = 1; i <= NbrSol; i++)
             {
               CircGeo.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -365,37 +353,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
         WellDone = Circ.IsDone();
         if (WellDone)
         {
-          NbrSol    = 1;
-          cirsol(1) = Circ.ThisSolution();
-          if (Circ.IsTheSame1())
-          {
-            TheSame1(1) = 1;
-          }
-          else
-          {
-            TheSame1(1) = 0;
-          }
-          if (Circ.IsTheSame2())
-          {
-            TheSame2(1) = 1;
-          }
-          else
-          {
-            TheSame2(1) = 0;
-          }
-          Circ.Tangency1(par1sol(1), pararg1(1), pnttg1sol(1));
-          Circ.Tangency2(par2sol(1), pararg2(1), pnttg2sol(1));
-        }
-      }
-      else
-      {
-        occ::handle<Geom2d_Line> LLon = occ::down_cast<Geom2d_Line>(Con);
-        Geom2dGcc_Circ2d2TanOnIter
-          Circ(Qc1, Qc2, LLon->Lin2d(), Param1, Param2, ParamOn, Tolerance);
-        WellDone = Circ.IsDone();
-        if (WellDone)
-        {
-          NbrSol    = 1;
+          setNbSolutions(1);
           cirsol(1) = Circ.ThisSolution();
           if (Circ.IsTheSame1())
           {
@@ -416,34 +374,71 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve& Q
           Circ.WhichQualifier(qualifier1(1), qualifier2(1));
           Circ.Tangency1(par1sol(1), pararg1(1), pnttg1sol(1));
           Circ.Tangency2(par2sol(1), pararg2(1), pnttg2sol(1));
+          Circ.CenterOn3(parcen3(1), pntcen(1));
+        }
+      }
+      else
+      {
+        occ::handle<Geom2d_Line> LLon = occ::down_cast<Geom2d_Line>(Con);
+        Geom2dGcc_Circ2d2TanOnIter
+          Circ(Qc1, Qc2, LLon->Lin2d(), Param1, Param2, ParamOn, Tolerance);
+        WellDone = Circ.IsDone();
+        if (WellDone)
+        {
+          setNbSolutions(1);
+          cirsol(1) = Circ.ThisSolution();
+          if (Circ.IsTheSame1())
+          {
+            TheSame1(1) = 1;
+          }
+          else
+          {
+            TheSame1(1) = 0;
+          }
+          if (Circ.IsTheSame2())
+          {
+            TheSame2(1) = 1;
+          }
+          else
+          {
+            TheSame2(1) = 0;
+          }
+          Circ.WhichQualifier(qualifier1(1), qualifier2(1));
+          Circ.Tangency1(par1sol(1), pararg1(1), pnttg1sol(1));
+          Circ.Tangency2(par2sol(1), pararg2(1), pnttg2sol(1));
+          Circ.CenterOn3(parcen3(1), pntcen(1));
         }
       }
     }
-    Geom2dGcc_Circ2d2TanOnIter Circ(Qc1, Qc2, OnCurve, Param1, Param2, ParamOn, Tolerance);
-    WellDone = Circ.IsDone();
-    if (WellDone)
+    else
     {
-      NbrSol    = 1;
-      cirsol(1) = Circ.ThisSolution();
-      if (Circ.IsTheSame1())
+      Geom2dGcc_Circ2d2TanOnIter Circ(Qc1, Qc2, OnCurve, Param1, Param2, ParamOn, Tolerance);
+      WellDone = Circ.IsDone();
+      if (WellDone)
       {
-        TheSame1(1) = 1;
+        setNbSolutions(1);
+        cirsol(1) = Circ.ThisSolution();
+        if (Circ.IsTheSame1())
+        {
+          TheSame1(1) = 1;
+        }
+        else
+        {
+          TheSame1(1) = 0;
+        }
+        if (Circ.IsTheSame2())
+        {
+          TheSame2(1) = 1;
+        }
+        else
+        {
+          TheSame2(1) = 0;
+        }
+        Circ.WhichQualifier(qualifier1(1), qualifier2(1));
+        Circ.Tangency1(par1sol(1), pararg1(1), pnttg1sol(1));
+        Circ.Tangency2(par2sol(1), pararg2(1), pnttg2sol(1));
+        Circ.CenterOn3(parcen3(1), pntcen(1));
       }
-      else
-      {
-        TheSame1(1) = 0;
-      }
-      if (Circ.IsTheSame2())
-      {
-        TheSame2(1) = 1;
-      }
-      else
-      {
-        TheSame2(1) = 0;
-      }
-      Circ.WhichQualifier(qualifier1(1), qualifier2(1));
-      Circ.Tangency1(par1sol(1), pararg1(1), pnttg1sol(1));
-      Circ.Tangency2(par2sol(1), pararg2(1), pnttg2sol(1));
     }
   }
 }
@@ -454,20 +449,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
                                                const double                     Tolerance,
                                                const double                     Param1,
                                                const double                     ParamOn)
-    : WellDone(false),
-      cirsol(1, 8),
-      qualifier1(1, 8),
-      qualifier2(1, 8),
-      TheSame1(1, 8),
-      TheSame2(1, 8),
-      pnttg1sol(1, 8),
-      pnttg2sol(1, 8),
-      pntcen(1, 8),
-      par1sol(1, 8),
-      par2sol(1, 8),
-      pararg1(1, 8),
-      pararg2(1, 8),
-      parcen3(1, 8)
+    : WellDone(false)
 {
   Geom2dAdaptor_Curve              C1    = Qualified1.Qualified();
   GeomAbs_CurveType                Type1 = C1.GetType();
@@ -498,7 +480,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
           WellDone = CircAna.IsDone();
           if (WellDone)
           {
-            NbrSol = CircAna.NbSolutions();
+            setNbSolutions(CircAna.NbSolutions());
             for (int i = 1; i <= NbrSol; i++)
             {
               CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -513,7 +495,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
           WellDone = CircAna.IsDone();
           if (WellDone)
           {
-            NbrSol = CircAna.NbSolutions();
+            setNbSolutions(CircAna.NbSolutions());
             for (int i = 1; i <= NbrSol; i++)
             {
               CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -534,7 +516,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
           WellDone = CircAna.IsDone();
           if (WellDone)
           {
-            NbrSol = CircAna.NbSolutions();
+            setNbSolutions(CircAna.NbSolutions());
             for (int i = 1; i <= NbrSol; i++)
             {
               CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -549,7 +531,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
           WellDone = CircAna.IsDone();
           if (WellDone)
           {
-            NbrSol = CircAna.NbSolutions();
+            setNbSolutions(CircAna.NbSolutions());
             for (int i = 1; i <= NbrSol; i++)
             {
               CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -574,7 +556,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
         WellDone = CircGeo.IsDone();
         if (WellDone)
         {
-          NbrSol = CircGeo.NbSolutions();
+          setNbSolutions(CircGeo.NbSolutions());
           for (int i = 1; i <= NbrSol; i++)
           {
             CircGeo.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -591,7 +573,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
         WellDone = CircGeo.IsDone();
         if (WellDone)
         {
-          NbrSol = CircGeo.NbSolutions();
+          setNbSolutions(CircGeo.NbSolutions());
           for (int i = 1; i <= NbrSol; i++)
           {
             CircGeo.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -618,7 +600,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
         WellDone = Circ.IsDone();
         if (WellDone)
         {
-          NbrSol    = 1;
+          setNbSolutions(1);
           cirsol(1) = Circ.ThisSolution();
           if (Circ.IsTheSame1())
           {
@@ -631,6 +613,8 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
           Circ.WhichQualifier(qualifier1(1), qualifier2(1));
           Circ.Tangency1(par1sol(1), pararg1(1), pnttg1sol(1));
           Circ.Tangency2(par2sol(1), pararg2(1), pnttg2sol(1));
+          TheSame2(1) = 0;
+          Circ.CenterOn3(parcen3(1), pntcen(1));
         }
       }
       else
@@ -645,7 +629,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
         WellDone = Circ.IsDone();
         if (WellDone)
         {
-          NbrSol    = 1;
+          setNbSolutions(1);
           cirsol(1) = Circ.ThisSolution();
           if (Circ.IsTheSame1())
           {
@@ -658,6 +642,8 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
           Circ.WhichQualifier(qualifier1(1), qualifier2(1));
           Circ.Tangency1(par1sol(1), pararg1(1), pnttg1sol(1));
           Circ.Tangency2(par2sol(1), pararg2(1), pnttg2sol(1));
+          TheSame2(1) = 0;
+          Circ.CenterOn3(parcen3(1), pntcen(1));
         }
       }
     }
@@ -667,7 +653,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
       WellDone = Circ.IsDone();
       if (WellDone)
       {
-        NbrSol    = 1;
+        setNbSolutions(1);
         cirsol(1) = Circ.ThisSolution();
         if (Circ.IsTheSame1())
         {
@@ -688,6 +674,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const Geom2dGcc_QualifiedCurve&  
         Circ.WhichQualifier(qualifier1(1), qualifier2(1));
         Circ.Tangency1(par1sol(1), pararg1(1), pnttg1sol(1));
         Circ.Tangency2(par2sol(1), pararg2(1), pnttg2sol(1));
+        Circ.CenterOn3(parcen3(1), pntcen(1));
       }
     }
   }
@@ -697,20 +684,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const occ::handle<Geom2d_Point>& 
                                                const occ::handle<Geom2d_Point>& Point2,
                                                const Geom2dAdaptor_Curve&       OnCurve,
                                                const double                     Tolerance)
-    : WellDone(false),
-      cirsol(1, 8),
-      qualifier1(1, 8),
-      qualifier2(1, 8),
-      TheSame1(1, 8),
-      TheSame2(1, 8),
-      pnttg1sol(1, 8),
-      pnttg2sol(1, 8),
-      pntcen(1, 8),
-      par1sol(1, 8),
-      par2sol(1, 8),
-      pararg1(1, 8),
-      pararg2(1, 8),
-      parcen3(1, 8)
+    : WellDone(false)
 {
   GeomAbs_CurveType                Type3 = OnCurve.GetType();
   const occ::handle<Geom2d_Curve>& Con   = OnCurve.Curve();
@@ -732,7 +706,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const occ::handle<Geom2d_Point>& 
       WellDone = CircAna.IsDone();
       if (WellDone)
       {
-        NbrSol = CircAna.NbSolutions();
+        setNbSolutions(CircAna.NbSolutions());
         for (int i = 1; i <= NbrSol; i++)
         {
           CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -747,7 +721,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const occ::handle<Geom2d_Point>& 
       WellDone = CircAna.IsDone();
       if (WellDone)
       {
-        NbrSol = CircAna.NbSolutions();
+        setNbSolutions(CircAna.NbSolutions());
         for (int i = 1; i <= NbrSol; i++)
         {
           CircAna.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -767,7 +741,7 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const occ::handle<Geom2d_Point>& 
     WellDone = CircGeo.IsDone();
     if (WellDone)
     {
-      NbrSol = CircGeo.NbSolutions();
+      setNbSolutions(CircGeo.NbSolutions());
       for (int i = 1; i <= NbrSol; i++)
       {
         CircGeo.WhichQualifier(i, qualifier1(i), qualifier2(i));
@@ -775,6 +749,31 @@ Geom2dGcc_Circ2d2TanOn::Geom2dGcc_Circ2d2TanOn(const occ::handle<Geom2d_Point>& 
       Results(CircGeo);
     }
   }
+}
+
+//==================================================================================================
+
+void Geom2dGcc_Circ2d2TanOn::setNbSolutions(const int theNbSolutions)
+{
+  NbrSol = theNbSolutions;
+  if (NbrSol == 0)
+  {
+    return;
+  }
+  const GccAna_Circ2dTangency::SolutionArrays anArrays{cirsol,
+                                                       qualifier1,
+                                                       qualifier2,
+                                                       TheSame1,
+                                                       TheSame2,
+                                                       pnttg1sol,
+                                                       pnttg2sol,
+                                                       pntcen,
+                                                       par1sol,
+                                                       par2sol,
+                                                       pararg1,
+                                                       pararg2,
+                                                       parcen3};
+  anArrays.Resize(NbrSol);
 }
 
 void Geom2dGcc_Circ2d2TanOn::Results(const GccAna_Circ2d2TanOn& Circ)

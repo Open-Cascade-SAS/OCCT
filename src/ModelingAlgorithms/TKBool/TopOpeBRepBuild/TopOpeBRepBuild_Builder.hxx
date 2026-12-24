@@ -80,8 +80,6 @@ public:
 
   Standard_EXPORT virtual ~TopOpeBRepBuild_Builder();
 
-  Standard_EXPORT TopOpeBRepDS_BuildTool& ChangeBuildTool();
-
   Standard_EXPORT const TopOpeBRepDS_BuildTool& BuildTool() const;
 
   //! Stores the data structure <HDS>,
@@ -103,36 +101,6 @@ public:
   //! Does NOT clear the handled DS.
   Standard_EXPORT virtual void Clear();
 
-  //! Merges the two edges <S1> and <S2> keeping the
-  //! parts in each edge of states <TB1> and <TB2>.
-  //! Booleans onA, onB, onAB indicate whether parts of edges
-  //! found as state ON respectively on first, second, and both
-  //! shapes must be (or not) built.
-  Standard_EXPORT void MergeEdges(const NCollection_List<TopoDS_Shape>& L1,
-                                  const TopAbs_State                    TB1,
-                                  const NCollection_List<TopoDS_Shape>& L2,
-                                  const TopAbs_State                    TB2,
-                                  const bool                            onA  = false,
-                                  const bool                            onB  = false,
-                                  const bool                            onAB = false);
-
-  //! Merges the two faces <S1> and <S2> keeping the
-  //! parts in each face of states <TB1> and <TB2>.
-  Standard_EXPORT void MergeFaces(const NCollection_List<TopoDS_Shape>& S1,
-                                  const TopAbs_State                    TB1,
-                                  const NCollection_List<TopoDS_Shape>& S2,
-                                  const TopAbs_State                    TB2,
-                                  const bool                            onA  = false,
-                                  const bool                            onB  = false,
-                                  const bool                            onAB = false);
-
-  //! Merges the two solids <S1> and <S2> keeping the
-  //! parts in each solid of states <TB1> and <TB2>.
-  Standard_EXPORT void MergeSolids(const TopoDS_Shape& S1,
-                                   const TopAbs_State  TB1,
-                                   const TopoDS_Shape& S2,
-                                   const TopAbs_State  TB2);
-
   //! Merges the two shapes <S1> and <S2> keeping the
   //! parts of states <TB1>,<TB2> in <S1>,<S2>.
   Standard_EXPORT void MergeShapes(const TopoDS_Shape& S1,
@@ -141,10 +109,6 @@ public:
                                    const TopAbs_State  TB2);
 
   Standard_EXPORT void End();
-
-  Standard_EXPORT bool Classify() const;
-
-  Standard_EXPORT void ChangeClassify(const bool B);
 
   //! Merges the solid <S> keeping the
   //! parts of state <TB>.
@@ -188,17 +152,6 @@ public:
   //! of the two arguments S1,S2 of Perform()
   Standard_EXPORT void SectionEdges(NCollection_List<TopoDS_Shape>& L);
 
-  //! Fills anAncMap with pairs (edge,ancestor edge) for each
-  //! split from the map aMapON for the shape object identified
-  //! by ShapeRank
-  Standard_EXPORT void FillSecEdgeAncestorMap(
-    const int                                                                 aShapeRank,
-    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>&             aMapON,
-    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& anAncMap) const;
-
-  //! return all section edges.
-  Standard_EXPORT void Section(NCollection_List<TopoDS_Shape>& L);
-
   Standard_EXPORT const NCollection_List<TopoDS_Shape>& Section();
 
   //! update the DS by creating new geometries.
@@ -213,11 +166,6 @@ public:
                                             TopOpeBRepDS_ListOfShapeOn1State,
                                             TopTools_ShapeMapHasher>&
                         MSplit(const TopAbs_State s) const;
-
-  Standard_EXPORT NCollection_DataMap<TopoDS_Shape,
-                                      TopOpeBRepDS_ListOfShapeOn1State,
-                                      TopTools_ShapeMapHasher>&
-                  ChangeMSplit(const TopAbs_State s);
 
   Standard_EXPORT void MakeEdges(const TopoDS_Shape&             E,
                                  TopOpeBRepBuild_EdgeBuilder&    B,
@@ -263,16 +211,9 @@ public:
   Standard_EXPORT void FindSameDomain(NCollection_List<TopoDS_Shape>& L1,
                                       NCollection_List<TopoDS_Shape>& L2) const;
 
-  Standard_EXPORT void FindSameDomainSameOrientation(NCollection_List<TopoDS_Shape>& LSO,
-                                                     NCollection_List<TopoDS_Shape>& LDO) const;
-
   Standard_EXPORT void MapShapes(const TopoDS_Shape& S1, const TopoDS_Shape& S2);
 
   Standard_EXPORT void ClearMaps();
-
-  Standard_EXPORT void FindSameRank(const NCollection_List<TopoDS_Shape>& L1,
-                                    const int                             R,
-                                    NCollection_List<TopoDS_Shape>&       L2) const;
 
   Standard_EXPORT int ShapeRank(const TopoDS_Shape& S) const;
 
@@ -415,14 +356,6 @@ public:
                                              const TopOpeBRepBuild_GTopo&          G,
                                              TopOpeBRepBuild_ShellFaceSet&         SFS);
 
-  Standard_EXPORT void GFillSurfaceTopologySFS(const TopoDS_Shape&           SO1,
-                                               const TopOpeBRepBuild_GTopo&  G,
-                                               TopOpeBRepBuild_ShellFaceSet& SFS);
-
-  Standard_EXPORT void GFillSurfaceTopologySFS(const TopOpeBRepDS_SurfaceIterator& IT,
-                                               const TopOpeBRepBuild_GTopo&        G,
-                                               TopOpeBRepBuild_ShellFaceSet&       SFS) const;
-
   Standard_EXPORT virtual void GFillShellSFS(const TopoDS_Shape&                   SH1,
                                              const NCollection_List<TopoDS_Shape>& LSO2,
                                              const TopOpeBRepBuild_GTopo&          G,
@@ -438,34 +371,13 @@ public:
                                      const TopOpeBRepBuild_GTopo&          G,
                                      TopOpeBRepBuild_ShellFaceSet&         SFS);
 
-  Standard_EXPORT void GMergeFaceSFS(const TopoDS_Shape&           F,
-                                     const TopOpeBRepBuild_GTopo&  G,
-                                     TopOpeBRepBuild_ShellFaceSet& SFS);
-
   Standard_EXPORT void GSplitFace(const TopoDS_Shape&                   F,
                                   const TopOpeBRepBuild_GTopo&          G,
                                   const NCollection_List<TopoDS_Shape>& LSclass);
 
-  Standard_EXPORT void AddONPatchesSFS(const TopOpeBRepBuild_GTopo&  G,
-                                       TopOpeBRepBuild_ShellFaceSet& SFS);
-
-  Standard_EXPORT void FillOnPatches(const NCollection_List<TopoDS_Shape>&       anEdgesON,
-                                     const TopoDS_Shape&                         aBaseFace,
-                                     const NCollection_IndexedMap<TopoDS_Shape>& avoidMap);
-
-  Standard_EXPORT void FindFacesTouchingEdge(const TopoDS_Shape&             aFace,
-                                             const TopoDS_Shape&             anEdge,
-                                             const int                       aShRank,
-                                             NCollection_List<TopoDS_Shape>& aFaces) const;
-
   Standard_EXPORT void GMergeFaces(const NCollection_List<TopoDS_Shape>& LF1,
                                    const NCollection_List<TopoDS_Shape>& LF2,
                                    const TopOpeBRepBuild_GTopo&          G);
-
-  Standard_EXPORT void GFillFacesWES(const NCollection_List<TopoDS_Shape>& LF1,
-                                     const NCollection_List<TopoDS_Shape>& LF2,
-                                     const TopOpeBRepBuild_GTopo&          G,
-                                     TopOpeBRepBuild_WireEdgeSet&          WES);
 
   Standard_EXPORT void GFillFacesWESK(const NCollection_List<TopoDS_Shape>& LF1,
                                       const NCollection_List<TopoDS_Shape>& LF2,
@@ -519,15 +431,6 @@ public:
                                   const TopOpeBRepBuild_GTopo&          G,
                                   const NCollection_List<TopoDS_Shape>& LSclass);
 
-  Standard_EXPORT void GMergeEdges(const NCollection_List<TopoDS_Shape>& LE1,
-                                   const NCollection_List<TopoDS_Shape>& LE2,
-                                   const TopOpeBRepBuild_GTopo&          G);
-
-  Standard_EXPORT void GFillEdgesPVS(const NCollection_List<TopoDS_Shape>& LE1,
-                                     const NCollection_List<TopoDS_Shape>& LE2,
-                                     const TopOpeBRepBuild_GTopo&          G,
-                                     TopOpeBRepBuild_PaveSet&              PVS);
-
   Standard_EXPORT void GFillEdgePVS(const TopoDS_Shape&                   E,
                                     const NCollection_List<TopoDS_Shape>& LE2,
                                     const TopOpeBRepBuild_GTopo&          G,
@@ -563,10 +466,6 @@ public:
                                    const NCollection_List<TopoDS_Shape>& Lin,
                                    NCollection_List<TopoDS_Shape>&       Lou);
 
-  Standard_EXPORT void GSFSMakeSolids(const TopoDS_Shape&             SOF,
-                                      TopOpeBRepBuild_ShellFaceSet&   SFS,
-                                      NCollection_List<TopoDS_Shape>& LOSO);
-
   Standard_EXPORT void GSOBUMakeSolids(const TopoDS_Shape&             SOF,
                                        TopOpeBRepBuild_SolidBuilder&   SOBU,
                                        NCollection_List<TopoDS_Shape>& LOSO);
@@ -589,10 +488,6 @@ public:
                                       const TopoDS_Shape&             newFace,
                                       NCollection_List<TopoDS_Shape>& LOF);
 
-  Standard_EXPORT void RegularizeSolids(const TopoDS_Shape&                   SS,
-                                        const NCollection_List<TopoDS_Shape>& lnewSolid,
-                                        NCollection_List<TopoDS_Shape>&       LOS);
-
   Standard_EXPORT void RegularizeSolid(const TopoDS_Shape&             SS,
                                        const TopoDS_Shape&             newSolid,
                                        NCollection_List<TopoDS_Shape>& LOS);
@@ -608,10 +503,6 @@ public:
   Standard_EXPORT bool GToSplit(const TopoDS_Shape& S, const TopAbs_State TB) const;
 
   Standard_EXPORT bool GToMerge(const TopoDS_Shape& S) const;
-
-  Standard_EXPORT static bool GTakeCommonOfSame(const TopOpeBRepBuild_GTopo& G);
-
-  Standard_EXPORT static bool GTakeCommonOfDiff(const TopOpeBRepBuild_GTopo& G);
 
   Standard_EXPORT void GFindSamDom(const TopoDS_Shape&             S,
                                    NCollection_List<TopoDS_Shape>& L1,
@@ -664,11 +555,6 @@ public:
 
   Standard_EXPORT void GdumpSHAORIGEO(const TopoDS_Shape& S, void* const str = nullptr) const;
 
-  Standard_EXPORT void GdumpSHASTA(const int                      iS,
-                                   const TopAbs_State             T,
-                                   const TCollection_AsciiString& a = "",
-                                   const TCollection_AsciiString& b = "") const;
-
   Standard_EXPORT void GdumpSHASTA(const TopoDS_Shape&            S,
                                    const TopAbs_State             T,
                                    const TCollection_AsciiString& a = "",
@@ -683,14 +569,8 @@ public:
 
   Standard_EXPORT void GdumpEDG(const TopoDS_Shape& S, void* const str = nullptr) const;
 
-  Standard_EXPORT void GdumpEDGVER(const TopoDS_Shape& E,
-                                   const TopoDS_Shape& V,
-                                   void* const         str = nullptr) const;
-
   Standard_EXPORT void GdumpSAMDOM(const NCollection_List<TopoDS_Shape>& L,
                                    void* const                           str = nullptr) const;
-
-  Standard_EXPORT void GdumpEXP(const TopOpeBRepTool_ShapeExplorer& E) const;
 
   Standard_EXPORT void GdumpSOBU(TopOpeBRepBuild_SolidBuilder& SB) const;
 
@@ -701,8 +581,6 @@ public:
   Standard_EXPORT bool GtraceSPS(const int iS) const;
 
   Standard_EXPORT bool GtraceSPS(const int iS, const int jS) const;
-
-  Standard_EXPORT bool GtraceSPS(const TopoDS_Shape& S) const;
 
   Standard_EXPORT bool GtraceSPS(const TopoDS_Shape& S, int& IS) const;
 
@@ -721,8 +599,6 @@ public:
   Standard_EXPORT static void PrintOri(const TopoDS_Shape& S);
 
   Standard_EXPORT static TCollection_AsciiString StringState(const TopAbs_State S);
-
-  Standard_EXPORT static bool GcheckNBOUNDS(const TopoDS_Shape& E);
 
   friend class TopOpeBRepBuild_HBuilder;
   friend void FUNBUILD_ANCESTORRANKPREPARE(TopOpeBRepBuild_Builder&,
@@ -755,11 +631,6 @@ protected:
                                   const TopAbs_State  TB1,
                                   const TopAbs_State  TB2);
 
-  //! Split <E1> keeping the parts of state <TB1>.
-  Standard_EXPORT void SplitEdge2(const TopoDS_Shape& E1,
-                                  const TopAbs_State  TB1,
-                                  const TopAbs_State  TB2);
-
   //! Split <F1> keeping the parts of state <TB1>.
   //! Merge faces with same domain, keeping parts of
   //! state <TB2>.
@@ -768,10 +639,6 @@ protected:
                                  const TopAbs_State  TB2);
 
   Standard_EXPORT void SplitFace1(const TopoDS_Shape& F1,
-                                  const TopAbs_State  TB1,
-                                  const TopAbs_State  TB2);
-
-  Standard_EXPORT void SplitFace2(const TopoDS_Shape& F1,
                                   const TopAbs_State  TB1,
                                   const TopAbs_State  TB2);
 
@@ -887,9 +754,7 @@ protected:
     myMergedON;
   NCollection_DataMap<TopoDS_Shape, TopOpeBRepDS_ListOfShapeOn1State, TopTools_ShapeMapHasher>
                                  myMergedOUT;
-  NCollection_List<TopoDS_Shape> myListOfSolid;
   NCollection_List<TopoDS_Shape> myListOfFace;
-  NCollection_List<TopoDS_Shape> myListOfEdge;
   NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
     myFSplits;
   NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
@@ -899,13 +764,10 @@ protected:
   NCollection_List<TopoDS_Shape>                                mySection;
   TopoDS_Solid                                                  mySolidReference;
   TopoDS_Solid                                                  mySolidToFill;
-  NCollection_List<TopoDS_Shape>                                myFaceAvoid;
   TopoDS_Face                                                   myFaceReference;
   TopoDS_Face                                                   myFaceToFill;
   NCollection_List<TopoDS_Shape>                                myEdgeAvoid;
   TopoDS_Edge                                                   myEdgeReference;
-  TopoDS_Edge                                                   myEdgeToFill;
-  NCollection_List<TopoDS_Shape>                                myVertexAvoid;
   NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> myMAP1;
   NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> myMAP2;
   int                                                           myIsKPart;
@@ -933,8 +795,6 @@ protected:
   NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
                                                                 myAncestorRankEdgeFaces2;
   NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> myAncestorRankFaceEdges;
-  NCollection_IndexedDataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> myONFacesMap;
-  NCollection_IndexedMap<TopoDS_Shape>                                            myONElemMap;
 };
 
 #endif // _TopOpeBRepBuild_Builder_HeaderFile

@@ -20,4 +20,5 @@ set(OCCT_IntAna_FILES
   IntAna_Quadric.cxx
   IntAna_Quadric.hxx
   IntAna_ResultType.hxx
+  IntAna_RoundingErrors.pxx
 )

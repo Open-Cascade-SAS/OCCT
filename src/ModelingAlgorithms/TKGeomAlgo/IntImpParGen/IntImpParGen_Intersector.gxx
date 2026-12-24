@@ -23,9 +23,9 @@
 #include <IntRes2d_Position.hxx>
 
 #include <IntImpParGen.hxx>
+#include <IntImpParGen_FindAllRoots.pxx>
 
-#include <math_FunctionSample.hxx>
-#include <math_FunctionAllRoots.hxx>
+#include <MathRoot_All.hxx>
 
 #include <NCollection_Array1.hxx>
 #include <gp.hxx>
@@ -35,7 +35,6 @@
 #define EPSDIST Tol
 #define EPSNUL TolConf
 #define EPSX ParTool::EpsX(TheParCurve)
-#define NB_ECHANTILLONS
 
 //=================================================================================================
 
@@ -295,11 +294,14 @@ void IntImpParGen_Intersector::Perform(const ImpTool&         TheImpTool,
     EpsX = (TheParCurveDomain.LastParameter() - TheParCurveDomain.FirstParameter()) * 0.01;
   }
 
-  math_FunctionSample Sample2(TheParCurveDomain.FirstParameter(),
-                              TheParCurveDomain.LastParameter(),
-                              nb_echantillons);
-
-  math_FunctionAllRoots Sol(TheImpParTool, Sample2, EpsX, EpsDist, EpsNul);
+  const MathRoot::AllRootsResult Sol =
+    IntImpParGen_FindAllRoots::Perform(TheImpParTool,
+                                       TheParCurveDomain.FirstParameter(),
+                                       TheParCurveDomain.LastParameter(),
+                                       nb_echantillons,
+                                       std::max(EpsX, 0.0),
+                                       EpsDist,
+                                       EpsNul);
 
   if (!Sol.IsDone())
   {
@@ -307,15 +309,15 @@ void IntImpParGen_Intersector::Perform(const ImpTool&         TheImpTool,
     return;
   }
 
-  nb_segments_solution = Sol.NbIntervals();
-  nb_points_solution   = Sol.NbPoints();
+  nb_segments_solution = static_cast<int>(Sol.NbIntervals());
+  nb_points_solution   = static_cast<int>(Sol.NbRoots());
 
   //--------------------------------------------------------------------
   //--   T r a i t e m e n t    d e s   P o i n t s   S o l u t i o n s
   for (i = 1; i <= nb_points_solution; i++)
   {
     gp_Pnt2d Pt;
-    param2 = Sol.GetPoint(i);
+    param2 = Sol.Roots.Value(i - 1);
     param1 = FindU(param2, Pt, TheParCurve, TheImpTool);
 
     if (TheImpCurveDomain.IsClosed())
@@ -397,7 +399,8 @@ void IntImpParGen_Intersector::Perform(const ImpTool&         TheImpTool,
     double   param1_inf, param1_sup;
     gp_Pnt2d Ptemp;
 
-    Sol.GetInterval(j, param2_inf, param2_sup);
+    param2_inf = Sol.NullIntervals.Value(j - 1).A;
+    param2_sup = Sol.NullIntervals.Value(j - 1).B;
     param1_inf = FindU(param2_inf, Ptemp, TheParCurve, TheImpTool);
     param1_sup = FindU(param2_sup, Ptemp, TheParCurve, TheImpTool);
 

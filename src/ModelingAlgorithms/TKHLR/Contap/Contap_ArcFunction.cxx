@@ -23,9 +23,9 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <Adaptor2d_Curve2d.hxx>
 #include <Contap_ArcFunction.hxx>
 #include <Contap_HContTool.hxx>
-#include <Contap_HCurve2dTool.hxx>
 #include <Contap_SurfProps.hxx>
 #include <gp_Dir.hxx>
 #include <IntSurf_Quadric.hxx>
@@ -64,7 +64,7 @@ void Contap_ArcFunction::Set(const occ::handle<Adaptor3d_Surface>& S)
 bool Contap_ArcFunction::Value(const double U, double& F)
 {
   // gp_Vec d1u,d1v;
-  gp_Pnt2d pt2d(Contap_HCurve2dTool::Value(myArc, U));
+  gp_Pnt2d pt2d(myArc->Value(U));
   //  Adaptor3d_HSurfaceTool::D1(mySurf,pt2d.X(),pt2d.Y(),solpt,d1u,d1v);
   //  gp_Vec norm(d1u.Crossed(d1v));
   gp_Vec norm;
@@ -97,7 +97,7 @@ bool Contap_ArcFunction::Derivative(const double U, double& D)
   gp_Vec2d d2d;
   double   dfu = 0., dfv = 0.;
   //  gp_Vec d1u,d1v,d2u,d2v,d2uv;
-  Contap_HCurve2dTool::D1(myArc, U, pt2d, d2d);
+  myArc->D1(U, pt2d, d2d);
   //  Adaptor3d_HSurfaceTool::D2(mySurf,pt2d.X(),pt2d.Y(),solpt,d1u,d1v,d2u,d2v,d2uv);
   gp_Vec norm, dnu, dnv;
   Contap_SurfProps::NormAndDn(mySurf, pt2d.X(), pt2d.Y(), solpt, norm, dnu, dnv);
@@ -120,13 +120,6 @@ bool Contap_ArcFunction::Derivative(const double U, double& D)
     }
     break;
     case Contap_DraftStd: {
-      /*
-      gp_Vec norm(d1u.Crossed(d1v).Normalized());
-      gp_Vec dnorm(d2u.Crossed(d1v) + d1u.Crossed(d2uv));
-      dfu = (dnorm.Dot(myDir)-myCosAng*dnorm.Dot(norm))/myMean;
-      dnorm = d2uv.Crossed(d1v) + d1u.Crossed(d2v);
-      dfv = (dnorm.Dot(myDir)-myCosAng*dnorm.Dot(norm))/myMean;
-      */
       norm.Normalize();
       dfu = (dnu.Dot(myDir) - myCosAng * dnu.Dot(norm)) / myMean;
       dfv = (dnv.Dot(myDir) - myCosAng * dnv.Dot(norm)) / myMean;
@@ -146,7 +139,7 @@ bool Contap_ArcFunction::Values(const double U, double& F, double& D)
   gp_Vec2d d2d;
   double   dfu = 0., dfv = 0.;
   // gp_Vec d1u,d1v,d2u,d2v,d2uv;
-  Contap_HCurve2dTool::D1(myArc, U, pt2d, d2d);
+  myArc->D1(U, pt2d, d2d);
   //  Adaptor3d_HSurfaceTool::D2(mySurf,pt2d.X(),pt2d.Y(),solpt,d1u,d1v,d2u,d2v,d2uv);
   //  gp_Vec norm(d1u.Crossed(d1v));
   gp_Vec norm, dnu, dnv;
@@ -174,12 +167,6 @@ bool Contap_ArcFunction::Values(const double U, double& F, double& D)
     case Contap_DraftStd: {
       F = (norm.Dot(myDir) - myCosAng * norm.Magnitude()) / myMean;
       norm.Normalize();
-      /*
-      gp_Vec dnorm(d2u.Crossed(d1v) + d1u.Crossed(d2uv));
-      dfu = (dnorm.Dot(myDir)-myCosAng*dnorm.Dot(norm))/myMean;
-      dnorm = d2uv.Crossed(d1v) + d1u.Crossed(d2v);
-      dfv = (dnorm.Dot(myDir)-myCosAng*dnorm.Dot(norm))/myMean;
-      */
       dfu = (dnu.Dot(myDir) - myCosAng * dnu.Dot(norm)) / myMean;
       dfv = (dnv.Dot(myDir) - myCosAng * dnv.Dot(norm)) / myMean;
     }
@@ -191,12 +178,6 @@ bool Contap_ArcFunction::Values(const double U, double& F, double& D)
 
   D = d2d.X() * dfu + d2d.Y() * dfv;
   return true;
-}
-
-int Contap_ArcFunction::GetStateNumber()
-{
-  seqpt.Append(solpt);
-  return seqpt.Length();
 }
 
 int Contap_ArcFunction::NbSamples() const

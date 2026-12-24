@@ -78,6 +78,8 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <NCollection_Map.hxx>
 
+#include <cmath>
+
 namespace
 {
 using ShapeListMap =
@@ -944,29 +946,59 @@ bool BRepFeat_RibSlot::ExtremeFaces(const bool                     RevolRib,
     scur.Clear();
     scur.Append(cc);
     ASI.Perform(scur);
-    double lastpar, firstpar;
+    double lastpar = 0.0, firstpar = 0.0;
     if (ASI.IsDone() && ASI.NbPoints(1) >= 2)
     {
-      lastpar       = ASI.Point(1, ASI.NbPoints(1)).Parameter();
-      int lastindex = ASI.NbPoints(1);
-      if (lastpar > l)
-      {
-        for (int jj = ASI.NbPoints(1) - 1; jj >= 1; jj--)
+      // An intersection at profile end can have a parameter slightly above l.
+      const double aParTol = GeomAdaptor_Curve(cc).Resolution(Precision::Confusion());
+      const double aMaxPar = l + aParTol;
+
+      // Parameter of an intersection. On a periodic curve it is moved to a period ending at
+      // aMaxPar, so that an intersection at profile start is not found one period later.
+      const auto aParameterOf = [&](const int theIndex) {
+        const double aPar = ASI.Point(1, theIndex).Parameter();
+        if (!cc->IsPeriodic())
         {
-          double par = ASI.Point(1, jj).Parameter();
-          if (par <= l)
-          {
-            lastpar   = par;
-            lastindex = jj;
-            break;
-          }
+          return aPar;
+        }
+        const double aMoved = ElCLib::InPeriod(aPar, aMaxPar - cc->Period(), aMaxPar);
+        return aMoved != aPar && std::abs(aMoved - f) <= aParTol ? f : aMoved;
+      };
+
+      // Last intersection which is not after profile end.
+      int lastindex = 0;
+      for (int jj = 1; jj <= ASI.NbPoints(1); jj++)
+      {
+        const double aPar = aParameterOf(jj);
+        if (aPar <= aMaxPar && (lastindex == 0 || aPar >= lastpar))
+        {
+          lastindex = jj;
+          lastpar   = aPar;
         }
       }
-      int firstindex = lastindex - 1;
-      firstpar       = ASI.Point(1, firstindex).Parameter();
+      if (lastindex == 0)
+      {
+        lastindex = ASI.NbPoints(1);
+        lastpar   = aParameterOf(lastindex);
+      }
 
       if (FirstFace.IsNull())
       {
+        // Nearest intersection before last one. Last one can be reported for several faces.
+        int firstindex = 0;
+        for (int jj = 1; jj <= ASI.NbPoints(1); jj++)
+        {
+          const double aPar = aParameterOf(jj);
+          if (aPar < lastpar - aParTol && (firstindex == 0 || aPar >= firstpar))
+          {
+            firstindex = jj;
+            firstpar   = aPar;
+          }
+        }
+        if (firstindex == 0)
+        {
+          return false;
+        }
         FirstFace = ASI.Point(1, firstindex).Face();
         cc->D0(firstpar, firstpoint);
         BRepLib_MakeVertex v1(firstpoint);
@@ -1299,7 +1331,7 @@ void BRepFeat_RibSlot::PtOnEdgeVertex(const bool          RevolRib,
         TestOK = true;
       }
     }
-    if (TestOK && proj.Distance(1) <= BRep_Tool::Tolerance(e))
+    if (TestOK && proj.LowerDistance() <= BRep_Tool::Tolerance(e))
     {
       PtOnEdge          = true;
       OnEdge            = e;

@@ -20,10 +20,14 @@
 #include <Bnd_Sphere.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <Extrema_POnSurfParams.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_UBTreeFiller.hxx>
 #include <NCollection_Handle.hxx>
+#include <gp_Pnt.hxx>
+
+#include <array>
 #include <Extrema_FuncPSNorm.hxx>
 #include <Extrema_ExtFlag.hxx>
 #include <Extrema_ExtAlgo.hxx>
@@ -33,6 +37,8 @@ class Adaptor3d_Surface;
 //! It calculates all the extremum distances
 //! between a point and a surface.
 //! These distances can be minimum or maximum.
+//! Minima include nearest points on boundary of surface domain. Segment to such a point is not
+//! always perpendicular to surface. A full period has no boundary.
 class Extrema_GenExtPS
 {
 public:
@@ -128,9 +134,47 @@ public:
   Standard_EXPORT const Extrema_POnSurf& Point(const int N) const;
 
 private:
+  //! Found extremum.
+  struct Extremum
+  {
+    Extrema_POnSurf Point;          //!< point on surface with its U and V
+    double          SquareDistance; //!< square distance to given point
+  };
+
   Standard_EXPORT void BuildTree();
 
-  Standard_EXPORT void FindSolution(const gp_Pnt& P, const Extrema_POnSurfParams& theParams);
+  //! Search one extremum from a point of surface and store it.
+  //! @param[in] theIsMin true to search a minimum, also on bounds and on lines where surface is
+  //! only C0; false to search a maximum
+  void FindSolution(const gp_Pnt&                thePoint,
+                    const Extrema_POnSurfParams& theStart,
+                    const bool                   theIsMin);
+
+  //! Choose C1 piece in one direction in which distance decreases (or increases).
+  //! @param[in] theDir 0 for U, 1 for V
+  //! @param[in] theIsMin true to decrease distance
+  //! @param[in,out] theUV point; its coordinate is moved to exact end of chosen piece
+  //! @param[out] theLower lower end of piece
+  //! @param[out] theUpper upper end of piece
+  //! @return false if theUV is on an end of a piece, and no side of it is better
+  bool choosePiece(const gp_Pnt&               thePoint,
+                   const size_t                theDir,
+                   const bool                  theIsMin,
+                   NCollection_Array1<double>& theUV,
+                   NCollection_Array1<double>& theLower,
+                   NCollection_Array1<double>& theUpper);
+
+  //! Go along an isoparametric line to a minimum, at most to next node of grid.
+  //! @param[in] theDir direction of line, 0 for U, 1 for V
+  //! @param[in,out] theUV start and result
+  //! @return false if there is no minimum up to node
+  bool solveLine(const size_t                      theDir,
+                 NCollection_Array1<double>&       theUV,
+                 const NCollection_Array1<double>& theLower,
+                 const NCollection_Array1<double>& theUpper);
+
+  //! Store surface point as an extremum, unless an equal point is stored already.
+  void addExtremum(const double theU, const double theV);
 
   //! Selection of points to build grid, depending on the type of surface
   Standard_EXPORT void GetGridPoints(const Adaptor3d_Surface& theSurf);
@@ -143,8 +187,7 @@ private:
     const bool                   IsUEdge,
     const Extrema_POnSurfParams& theParam0,
     const Extrema_POnSurfParams& theParam1,
-    const gp_Pnt&                thePoints,
-    const double                 theDiffTol);
+    const gp_Pnt&                thePoints);
 
 private:
   // disallow copies
@@ -167,15 +210,19 @@ private:
   NCollection_Handle<NCollection_UBTree<int, Bnd_Sphere>> mySphereUBTree;
   occ::handle<NCollection_HArray1<Bnd_Sphere>>            mySphereArray;
   Extrema_FuncPSNorm                                      myF;
-  const Adaptor3d_Surface*                                myS;
-  Extrema_ExtFlag                                         myFlag;
-  Extrema_ExtAlgo                                         myAlgo;
-  occ::handle<NCollection_HArray1<double>>                myUParams;
-  occ::handle<NCollection_HArray1<double>>                myVParams;
-  NCollection_Array2<Extrema_POnSurfParams>               myFacePntParams;
-  NCollection_Array2<Extrema_POnSurfParams>               myUEdgePntParams;
-  NCollection_Array2<Extrema_POnSurfParams>               myVEdgePntParams;
-  Extrema_POnSurfParams                                   myGridParam;
+  NCollection_LinearVector<Extremum> myExtrema; //!< Found extrema, public indices start from 1.
+  const Adaptor3d_Surface*           myS;
+  Extrema_ExtFlag                    myFlag;
+  Extrema_ExtAlgo                    myAlgo;
+  occ::handle<NCollection_HArray1<double>>  myUParams;
+  occ::handle<NCollection_HArray1<double>>  myVParams;
+  NCollection_Array2<Extrema_POnSurfParams> myFacePntParams;
+  NCollection_Array2<Extrema_POnSurfParams> myUEdgePntParams;
+  NCollection_Array2<Extrema_POnSurfParams> myVEdgePntParams;
+  Extrema_POnSurfParams                     myGridParam;
+  //! Ends of C1 pieces in U and V, including bounds of domain.
+  std::array<NCollection_LinearVector<double>, 2> myBreaks;
+  std::array<bool, 2> myIsClosed; //!< For U and V: true if both bounds are one line.
 };
 
 #endif // _Extrema_GenExtPS_HeaderFile

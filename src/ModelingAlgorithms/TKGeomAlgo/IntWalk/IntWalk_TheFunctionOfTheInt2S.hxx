@@ -21,16 +21,16 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <IntImp_ConstIsoparametric.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
+#include <Standard_DefineAlloc.hxx>
 #include <NCollection_Array1.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Dir2d.hxx>
 
 class Adaptor3d_HSurfaceTool;
-class math_Matrix;
+class MathUtils_Matrix;
 
-class IntWalk_TheFunctionOfTheInt2S : public math_FunctionSetWithDerivatives
+class IntWalk_TheFunctionOfTheInt2S
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -38,29 +38,27 @@ public:
   Standard_EXPORT IntWalk_TheFunctionOfTheInt2S(const occ::handle<Adaptor3d_Surface>& S1,
                                                 const occ::handle<Adaptor3d_Surface>& S2);
 
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
-
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D);
 
   Standard_EXPORT void ComputeParameters(const IntImp_ConstIsoparametric   ChoixIso,
                                          const NCollection_Array1<double>& Param,
-                                         math_Vector&                      UVap,
-                                         math_Vector&                      BornInf,
-                                         math_Vector&                      BornSup,
-                                         math_Vector&                      Tolerance);
+                                         MathUtils_Vector&                 UVap,
+                                         MathUtils_Vector&                 BornInf,
+                                         MathUtils_Vector&                 BornSup,
+                                         MathUtils_Vector&                 Tolerance);
 
   //! returns somme des fi*fi
   double Root() const;
 
   gp_Pnt Point() const;
 
-  Standard_EXPORT bool IsTangent(const math_Vector&          UVap,
+  Standard_EXPORT bool IsTangent(const MathUtils_Vector&     UVap,
                                  NCollection_Array1<double>& Param,
                                  IntImp_ConstIsoparametric&  BestChoix);
 

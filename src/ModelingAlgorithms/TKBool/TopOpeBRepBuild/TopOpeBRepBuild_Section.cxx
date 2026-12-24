@@ -584,115 +584,6 @@ void TopOpeBRepBuild_Builder::SplitSectionEdges()
     }
   } // 3
 
-  BRep_Builder BB;
-  for (i = 1; i <= n; i++)
-  { // 4
-    const TopoDS_Edge& E = TopoDS::Edge(BDS.SectionEdge(i));
-    if (E.IsNull())
-    {
-      continue;
-    }
-#ifdef OCCT_DEBUG
-    int  idebE;
-    bool tSPS = GtraceSPS(E, idebE);
-    if (tSPS)
-      debsplitsemess(idebE);
-#endif
-    const NCollection_List<TopoDS_Shape>& lesd = BDS.ShapeSameDomain(E);
-    if (lesd.IsEmpty())
-    {
-      continue;
-    }
-
-    int iE = BDS.Shape(E);
-#ifdef OCCT_DEBUG
-//    int rE = BDS.AncestorRank(E);
-#endif
-    int RE = BDS.SameDomainRef(E);
-    if (iE != RE)
-    {
-      continue;
-    }
-
-    NCollection_List<TopoDS_Shape>           lF;
-    NCollection_List<TopoDS_Shape>::Iterator itlesd;
-    for (itlesd.Initialize(lesd); itlesd.More(); itlesd.Next())
-    {
-      const TopoDS_Edge& esd = TopoDS::Edge(itlesd.Value());
-#ifdef OCCT_DEBUG
-//      int iesd = BDS.Shape(esd);
-#endif
-      const NCollection_List<TopoDS_Shape>& lf =
-        FDSCNX_EdgeConnexitySameShape(esd, myDataStructure);
-      GCopyList(lf, lF);
-    }
-#ifdef OCCT_DEBUG
-//    int nlF = lF.Extent();
-#endif
-
-    NCollection_List<TopoDS_Shape>&          lon  = ChangeSplit(E, TopAbs_ON);
-    double                                   tolE = BRep_Tool::Tolerance(E);
-    NCollection_List<TopoDS_Shape>::Iterator it(lF);
-    for (; it.More(); it.Next())
-    {
-      const TopoDS_Face& F  = TopoDS::Face(it.Value());
-      int                iF = BDS.Shape(F);
-      int                rF = BDS.AncestorRank(iF);
-
-      TopoDS_Edge esdF;
-      bool        besdF = false; // NYI pointer on esdF
-      for (itlesd.Initialize(lesd); itlesd.More(); itlesd.Next())
-      {
-        const TopoDS_Edge& esd  = TopoDS::Edge(itlesd.Value());
-        int                iesd = BDS.Shape(esd);
-        int                resd = BDS.AncestorRank(iesd);
-        if (resd == rF)
-        {
-          TopExp_Explorer ex;
-          for (ex.Init(F, TopAbs_EDGE); ex.More(); ex.Next())
-          {
-            //	  for (TopExp_Explorer ex(F,TopAbs_EDGE);ex.More();ex.Next()) {
-            const TopoDS_Shape& ee = ex.Current();
-            bool                eq = (ee.IsEqual(esd));
-            if (eq)
-            {
-              esdF  = esd;
-              besdF = true;
-              break;
-            }
-          }
-        }
-        if (besdF)
-        {
-          break;
-        }
-      }
-
-      NCollection_List<TopoDS_Shape>::Iterator itlon(lon);
-      for (; itlon.More(); itlon.Next())
-      {
-        TopoDS_Edge& eon = TopoDS::Edge(itlon.ChangeValue());
-        double       f, l;
-        bool         hasPC = FC2D_HasCurveOnSurface(eon, F);
-        if (hasPC)
-        {
-          continue;
-        }
-        //	double tolpc; MGhc2 PC = FC2D_CurveOnSurface(eon,F,esdF,f,l,tolpc);
-        // clang-format off
-	double tolpc; MGhc2 PC = FC2D_CurveOnSurface(eon,F,esdF,f,l,tolpc,true);//xpu051198 :PRO15049
-        // clang-format on
-        hasPC = (!PC.IsNull());
-        if (!hasPC)
-        {
-          throw Standard_ProgramError("TopOpeBRepBuild_Builder::SSE null PC on F");
-        }
-        double tol = std::max(tolE, tolpc);
-        BB.UpdateEdge(eon, PC, F, tol);
-      }
-    }
-  } // 4
-
   int nsha = BDS.NbShapes();
   for (i = 1; i <= nsha; i++)
   { // 5
@@ -1226,13 +1117,6 @@ const NCollection_List<TopoDS_Shape>& TopOpeBRepBuild_Builder::Section()
 
 //=================================================================================================
 
-void TopOpeBRepBuild_Builder::Section(NCollection_List<TopoDS_Shape>& L)
-{
-  L = Section();
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_Builder::SectionCurves(NCollection_List<TopoDS_Shape>& LSE)
 {
   TopOpeBRepDS_CurveExplorer cex(myDataStructure->DS());
@@ -1330,45 +1214,3 @@ void TopOpeBRepBuild_Builder::SectionEdges(NCollection_List<TopoDS_Shape>& LSE)
     }
   } // for i [1..nes]
 } // SectionEdges
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::FillSecEdgeAncestorMap(
-  const int                                                                 aShapeRank,
-  const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>&             aMapON,
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& anAncMap) const
-{
-  const TopOpeBRepDS_DataStructure& BDS = myDataStructure->DS();
-
-  int i, nse = BDS.NbSectionEdges();
-  for (i = 1; i <= nse; i++)
-  {
-    const TopoDS_Shape& es = BDS.SectionEdge(i);
-    if (es.IsNull() || ShapeRank(es) != aShapeRank)
-    {
-      continue;
-    }
-    if (aMapON.Contains(es))
-    {
-      anAncMap.Bind(es, es);
-      continue;
-    }
-    TopAbs_State states[3] = {TopAbs_IN, TopAbs_ON, TopAbs_OUT};
-    for (int j = 0; j < 3; j++)
-    {
-      //      bool isSplit = IsSplit(es,states[j]);
-      if (IsSplit(es, states[j]))
-      {
-        NCollection_List<TopoDS_Shape>::Iterator it(Splits(es, states[j]));
-        for (; it.More(); it.Next())
-        {
-          const TopoDS_Shape& aS = it.Value();
-          if (aMapON.Contains(aS))
-          {
-            anAncMap.Bind(aS, es);
-          }
-        }
-      }
-    }
-  }
-}

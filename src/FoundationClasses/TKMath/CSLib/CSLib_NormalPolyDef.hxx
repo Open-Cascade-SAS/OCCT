@@ -21,7 +21,6 @@
 #include <Standard_DefineAlloc.hxx>
 
 #include <NCollection_Array1.hxx>
-#include <math_FunctionWithDerivative.hxx>
 
 //! Polynomial definition for surface normal computation at singular points.
 //!
@@ -36,7 +35,7 @@
 //!
 //! This is used internally by CSLib::Normal() to find the normal direction
 //! at singular surface points by solving for zeros of this polynomial.
-class CSLib_NormalPolyDef : public math_FunctionWithDerivative
+class CSLib_NormalPolyDef
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -54,7 +53,7 @@ public:
   //! @param[in]  theX Input variable (angle in radians)
   //! @param[out] theF Computed function value
   //! @return true if calculation was successful, false otherwise
-  Standard_EXPORT bool Value(const double theX, double& theF) override;
+  Standard_EXPORT bool Value(const double theX, double& theF);
 
   //! Computes the derivative of the function for the given variable.
   //!
@@ -63,7 +62,7 @@ public:
   //! @param[in]  theX Input variable (angle in radians)
   //! @param[out] theD Computed derivative value
   //! @return true if calculation was successful, false otherwise
-  Standard_EXPORT bool Derivative(const double theX, double& theD) override;
+  Standard_EXPORT bool Derivative(const double theX, double& theD);
 
   //! Computes both the value and derivative of the function.
   //!
@@ -74,7 +73,7 @@ public:
   //! @param[out] theF Computed function value
   //! @param[out] theD Computed derivative value
   //! @return true if calculation was successful, false otherwise
-  Standard_EXPORT bool Values(const double theX, double& theF, double& theD) override;
+  Standard_EXPORT bool Values(const double theX, double& theF, double& theD);
 
 private:
   int                        myK0;    //!< Polynomial degree

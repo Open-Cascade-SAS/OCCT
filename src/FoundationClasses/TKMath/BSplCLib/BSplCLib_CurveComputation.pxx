@@ -26,7 +26,7 @@
 #include <Standard_ConstructionError.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <PLib.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 
 #include <cmath>
 #include <algorithm>
@@ -289,38 +289,20 @@ struct BSplCLib_CurveTraits
   }
 };
 
-//! Stack-allocated arrays for knot/multiplicity pairs.
-//! Size=1: single knot constructor (knotValue, multiplicity)
-//! Size=2: Bezier constructor (degree) with knots {0,1} and mults {degree+1, degree+1}
-//! @tparam Size number of knots in the array (1 or 2)
-template <int Size>
+//! Stack-allocated knots {0, 1} and multiplicities {degree + 1, degree + 1} of a Bezier curve.
 struct BSplCLib_KnotArrays
 {
-  static_assert(Size == 1 || Size == 2, "BSplCLib_KnotArrays: Size must be 1 or 2");
-
-  //! Constructor for single knot (Size=1)
-  template <int N = Size, typename = typename std::enable_if<N == 1>::type>
-  BSplCLib_KnotArrays(double theKnotValue, int theMultiplicity)
-      : myKnotBuffer{theKnotValue},
-        myMultBuffer{theMultiplicity},
-        Knot(myKnotBuffer[0], 1, Size),
-        Mult(myMultBuffer[0], 1, Size)
-  {
-  }
-
-  //! Constructor for Bezier knots (Size=2)
-  template <int N = Size, typename = typename std::enable_if<N == 2>::type>
-  BSplCLib_KnotArrays(int theDegree)
+  explicit BSplCLib_KnotArrays(const int theDegree)
       : myKnotBuffer{0.0, 1.0},
         myMultBuffer{theDegree + 1, theDegree + 1},
-        Knot(myKnotBuffer[0], 1, Size),
-        Mult(myMultBuffer[0], 1, Size)
+        Knot(myKnotBuffer[0], 1, 2),
+        Mult(myMultBuffer[0], 1, 2)
   {
   }
 
 private:
-  double myKnotBuffer[Size];
-  int    myMultBuffer[Size];
+  double myKnotBuffer[2];
+  int    myMultBuffer[2];
 
 public:
   NCollection_Array1<double> Knot;
@@ -517,91 +499,6 @@ void BSplCLib_InsertKnots(const int                         Degree,
   {
     PLib::GetPoles(newpoles, NewPoles);
   }
-}
-
-// Inserts a single knot into the B-spline curve
-// @param[in] U - parameter value of the knot to insert
-// @param[in] UMult - multiplicity of the knot
-// @param[in] Degree - degree of the B-spline
-// @param[in] Periodic - whether the curve is periodic
-// @param[in] Poles - original poles
-// @param[in] Weights - optional weights for rational curves
-// @param[in] Knots - original knot sequence
-// @param[in] Mults - original multiplicities
-// @param[out] NewPoles - resulting poles
-// @param[out] NewWeights - resulting weights
-template <typename Point, typename Vector, typename Array1OfPoints, int Dimension>
-void BSplCLib_InsertKnot(const int,
-                         const double                      U,
-                         const int                         UMult,
-                         const int                         Degree,
-                         const bool                        Periodic,
-                         const Array1OfPoints&             Poles,
-                         const NCollection_Array1<double>* Weights,
-                         const NCollection_Array1<double>& Knots,
-                         const NCollection_Array1<int>&    Mults,
-                         Array1OfPoints&                   NewPoles,
-                         NCollection_Array1<double>*       NewWeights)
-{
-  BSplCLib_KnotArrays<1>     aSingleKnot(U, UMult);
-  NCollection_Array1<double> aNewKnots(1, Knots.Length() + 1);
-  NCollection_Array1<int>    aNewMults(1, Knots.Length() + 1);
-  BSplCLib_InsertKnots<Point, Vector, Array1OfPoints, Dimension>(Degree,
-                                                                 Periodic,
-                                                                 Poles,
-                                                                 Weights,
-                                                                 Knots,
-                                                                 Mults,
-                                                                 aSingleKnot.Knot,
-                                                                 &aSingleKnot.Mult,
-                                                                 NewPoles,
-                                                                 NewWeights,
-                                                                 aNewKnots,
-                                                                 aNewMults,
-                                                                 Epsilon(U),
-                                                                 true);
-}
-
-// Raises the multiplicity of a knot in the B-spline curve
-// @param[in] KnotIndex - index of the knot
-// @param[in] Mult - target multiplicity
-// @param[in] Degree - degree of the B-spline
-// @param[in] Periodic - whether the curve is periodic
-// @param[in] Poles - original poles
-// @param[in] Weights - optional weights for rational curves
-// @param[in] Knots - knot sequence
-// @param[in] Mults - original multiplicities
-// @param[out] NewPoles - resulting poles
-// @param[out] NewWeights - resulting weights
-template <typename Point, typename Vector, typename Array1OfPoints, int Dimension>
-void BSplCLib_RaiseMultiplicity(const int                         KnotIndex,
-                                const int                         Mult,
-                                const int                         Degree,
-                                const bool                        Periodic,
-                                const Array1OfPoints&             Poles,
-                                const NCollection_Array1<double>* Weights,
-                                const NCollection_Array1<double>& Knots,
-                                const NCollection_Array1<int>&    Mults,
-                                Array1OfPoints&                   NewPoles,
-                                NCollection_Array1<double>*       NewWeights)
-{
-  BSplCLib_KnotArrays<1>     aSingleKnot(Knots(KnotIndex), Mult - Mults(KnotIndex));
-  NCollection_Array1<double> aNewKnots(1, Knots.Length());
-  NCollection_Array1<int>    aNewMults(1, Knots.Length());
-  BSplCLib_InsertKnots<Point, Vector, Array1OfPoints, Dimension>(Degree,
-                                                                 Periodic,
-                                                                 Poles,
-                                                                 Weights,
-                                                                 Knots,
-                                                                 Mults,
-                                                                 aSingleKnot.Knot,
-                                                                 &aSingleKnot.Mult,
-                                                                 NewPoles,
-                                                                 NewWeights,
-                                                                 aNewKnots,
-                                                                 aNewMults,
-                                                                 Epsilon(Knots(KnotIndex)),
-                                                                 true);
 }
 
 // Increases the degree of the B-spline curve
@@ -1284,10 +1181,10 @@ void BSplCLib_DN(const double                      U,
 // @param[in,out] PolesArray - poles array containing right-hand side and receiving solution
 // @returns error status
 template <typename Point, typename Vector, typename Array1OfPoints, int Dimension>
-int BSplCLib_SolveBandedSystem(const math_Matrix& Matrix,
-                               const int          UpperBandWidth,
-                               const int          LowerBandWidth,
-                               Array1OfPoints&    PolesArray)
+int BSplCLib_SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                               const int                         UpperBandWidth,
+                               const int                         LowerBandWidth,
+                               Array1OfPoints&                   PolesArray)
 {
   double* PArray;
   PArray = (double*)&PolesArray(PolesArray.Lower());
@@ -1304,12 +1201,12 @@ int BSplCLib_SolveBandedSystem(const math_Matrix& Matrix,
 // @param[in,out] WeightsArray - weights array
 // @returns error status
 template <typename Point, typename Vector, typename Array1OfPoints, int Dimension>
-int BSplCLib_SolveBandedSystem(const math_Matrix&          Matrix,
-                               const int                   UpperBandWidth,
-                               const int                   LowerBandWidth,
-                               const bool                  HomogeneousFlag,
-                               Array1OfPoints&             PolesArray,
-                               NCollection_Array1<double>& WeightsArray)
+int BSplCLib_SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                               const int                         UpperBandWidth,
+                               const int                         LowerBandWidth,
+                               const bool                        HomogeneousFlag,
+                               Array1OfPoints&                   PolesArray,
+                               NCollection_Array1<double>&       WeightsArray)
 {
   double *PArray, *WArray;
   PArray = (double*)&PolesArray(PolesArray.Lower());
@@ -1396,265 +1293,6 @@ void BSplCLib_Eval(const double                      Parameter,
   {
     aPoint.SetCoord(kk + 1, P[kk]);
   }
-}
-
-// Evaluates the point on cached B-spline curve at parameter
-// @param[in] Parameter - parameter value
-// @param[in] Degree - degree of the polynomial
-// @param[in] CacheParameter - cache parameter offset
-// @param[in] SpanLenght - span length
-// @param[in] PolesArray - cached poles array
-// @param[in] WeightsArray - optional cached weights
-// @param[out] aPoint - resulting point
-template <typename Point, typename Vector, typename Array1OfPoints, int Dimension>
-void BSplCLib_CacheD0(const double                      Parameter,
-                      const int                         Degree,
-                      const double                      CacheParameter,
-                      const double                      SpanLenght,
-                      const Array1OfPoints&             PolesArray,
-                      const NCollection_Array1<double>* WeightsArray,
-                      Point&                            aPoint)
-{
-  using Traits = BSplCLib_CurveTraits<Point, Vector, Array1OfPoints, Dimension>;
-
-  double  NewParameter, Inverse;
-  double* PArray  = (double*)&(PolesArray(PolesArray.Lower()));
-  double* myPoint = (double*)&aPoint;
-  NewParameter    = (Parameter - CacheParameter) / SpanLenght;
-  PLib::NoDerivativeEvalPolynomial(NewParameter,
-                                   Degree,
-                                   Dimension,
-                                   Degree * Dimension,
-                                   PArray[0],
-                                   myPoint[0]);
-  if (WeightsArray != nullptr)
-  {
-    const NCollection_Array1<double>& refWeights = *WeightsArray;
-    double*                           WArray     = (double*)&refWeights(refWeights.Lower());
-    PLib::NoDerivativeEvalPolynomial(NewParameter, Degree, 1, Degree, WArray[0], Inverse);
-
-    Inverse = 1.0e0 / Inverse;
-    Traits::ModifyCoordsScale(myPoint, Inverse);
-  }
-}
-
-// Evaluates the point and first derivative on cached B-spline curve at parameter
-// @param[in] Parameter - parameter value
-// @param[in] Degree - degree of the polynomial
-// @param[in] CacheParameter - cache parameter offset
-// @param[in] SpanLenght - span length
-// @param[in] PolesArray - cached poles array
-// @param[in] WeightsArray - optional cached weights
-// @param[out] aPoint - resulting point
-// @param[out] aVector - first derivative vector
-template <typename Point, typename Vector, typename Array1OfPoints, int Dimension>
-void BSplCLib_CacheD1(const double                      Parameter,
-                      const int                         Degree,
-                      const double                      CacheParameter,
-                      const double                      SpanLenght,
-                      const Array1OfPoints&             PolesArray,
-                      const NCollection_Array1<double>* WeightsArray,
-                      Point&                            aPoint,
-                      Vector&                           aVector)
-{
-  using Traits = BSplCLib_CurveTraits<Point, Vector, Array1OfPoints, Dimension>;
-
-  double LocalPDerivatives[Dimension << 1];
-  double LocalWDerivatives[2], NewParameter;
-
-  double* PArray   = (double*)&(PolesArray(PolesArray.Lower()));
-  double* myPoint  = (double*)&aPoint;
-  double* myVector = (double*)&aVector;
-  NewParameter     = (Parameter - CacheParameter) / SpanLenght;
-  PLib::EvalPolynomial(NewParameter, 1, Degree, Dimension, PArray[0], LocalPDerivatives[0]);
-
-  Traits::ModifyCoordsDivide(LocalPDerivatives + Dimension, SpanLenght);
-
-  if (WeightsArray != nullptr)
-  {
-    const NCollection_Array1<double>& refWeights = *WeightsArray;
-    double*                           WArray     = (double*)&refWeights(refWeights.Lower());
-    PLib::EvalPolynomial(NewParameter, 1, Degree, 1, WArray[0], LocalWDerivatives[0]);
-
-    LocalWDerivatives[1] /= SpanLenght;
-
-    PLib::RationalDerivatives(1,
-                              Dimension,
-                              LocalPDerivatives[0],
-                              LocalWDerivatives[0],
-                              LocalPDerivatives[0]);
-  }
-
-  Traits::CopyCoords(myPoint, LocalPDerivatives);
-  Traits::CopyCoords(myVector, LocalPDerivatives + Dimension);
-}
-
-// Evaluates the point and first two derivatives on cached B-spline curve at parameter
-// @param[in] Parameter - parameter value
-// @param[in] Degree - degree of the polynomial
-// @param[in] CacheParameter - cache parameter offset
-// @param[in] SpanLenght - span length
-// @param[in] PolesArray - cached poles array
-// @param[in] WeightsArray - optional cached weights
-// @param[out] aPoint - resulting point
-// @param[out] aVector1 - first derivative vector
-// @param[out] aVector2 - second derivative vector
-template <typename Point, typename Vector, typename Array1OfPoints, int Dimension>
-void BSplCLib_CacheD2(const double                      Parameter,
-                      const int                         Degree,
-                      const double                      CacheParameter,
-                      const double                      SpanLenght,
-                      const Array1OfPoints&             PolesArray,
-                      const NCollection_Array1<double>* WeightsArray,
-                      Point&                            aPoint,
-                      Vector&                           aVector1,
-                      Vector&                           aVector2)
-{
-  using Traits = BSplCLib_CurveTraits<Point, Vector, Array1OfPoints, Dimension>;
-
-  int     ii, Index, EndIndex;
-  double  LocalPDerivatives[(Dimension << 1) + Dimension];
-  double  LocalWDerivatives[3], NewParameter, Factor;
-  double* PArray    = (double*)&(PolesArray(PolesArray.Lower()));
-  double* myPoint   = (double*)&aPoint;
-  double* myVector1 = (double*)&aVector1;
-  double* myVector2 = (double*)&aVector2;
-  NewParameter      = (Parameter - CacheParameter) / SpanLenght;
-  PLib::EvalPolynomial(NewParameter, 2, Degree, Dimension, PArray[0], LocalPDerivatives[0]);
-
-  Factor   = 1.0e0 / SpanLenght;
-  Index    = Dimension;
-  EndIndex = std::min(2, Degree);
-
-  for (ii = 1; ii <= EndIndex; ii++)
-  {
-    Traits::ModifyCoordsScale(LocalPDerivatives + Index, Factor);
-    Factor /= SpanLenght;
-    Index += Dimension;
-  }
-
-  Index = (Degree + 1) * Dimension;
-  for (ii = Degree; ii < 2; ii++)
-  {
-    Traits::NullifyCoords(LocalPDerivatives + Index);
-    Index += Dimension;
-  }
-
-  if (WeightsArray != nullptr)
-  {
-    const NCollection_Array1<double>& refWeights = *WeightsArray;
-    double*                           WArray     = (double*)&refWeights(refWeights.Lower());
-
-    PLib::EvalPolynomial(NewParameter, 2, Degree, 1, WArray[0], LocalWDerivatives[0]);
-
-    for (ii = Degree + 1; ii <= 2; ii++)
-    {
-      LocalWDerivatives[ii] = 0.0e0;
-    }
-
-    Factor = 1.0e0 / SpanLenght;
-
-    for (ii = 1; ii <= EndIndex; ii++)
-    {
-      LocalWDerivatives[ii] *= Factor;
-      Factor /= SpanLenght;
-    }
-    PLib::RationalDerivatives(2,
-                              Dimension,
-                              LocalPDerivatives[0],
-                              LocalWDerivatives[0],
-                              LocalPDerivatives[0]);
-  }
-
-  Traits::CopyCoords(myPoint, LocalPDerivatives);
-  Traits::CopyCoords(myVector1, LocalPDerivatives + Dimension);
-  Traits::CopyCoords(myVector2, LocalPDerivatives + Dimension * 2);
-}
-
-// Evaluates the point and first three derivatives on cached B-spline curve at parameter
-// @param[in] Parameter - parameter value
-// @param[in] Degree - degree of the polynomial
-// @param[in] CacheParameter - cache parameter offset
-// @param[in] SpanLenght - span length
-// @param[in] PolesArray - cached poles array
-// @param[in] WeightsArray - optional cached weights
-// @param[out] aPoint - resulting point
-// @param[out] aVector1 - first derivative vector
-// @param[out] aVector2 - second derivative vector
-// @param[out] aVector3 - third derivative vector
-template <typename Point, typename Vector, typename Array1OfPoints, int Dimension>
-void BSplCLib_CacheD3(const double                      Parameter,
-                      const int                         Degree,
-                      const double                      CacheParameter,
-                      const double                      SpanLenght,
-                      const Array1OfPoints&             PolesArray,
-                      const NCollection_Array1<double>* WeightsArray,
-                      Point&                            aPoint,
-                      Vector&                           aVector1,
-                      Vector&                           aVector2,
-                      Vector&                           aVector3)
-{
-  using Traits = BSplCLib_CurveTraits<Point, Vector, Array1OfPoints, Dimension>;
-
-  int     ii, Index, EndIndex;
-  double  LocalPDerivatives[Dimension << 2];
-  double  LocalWDerivatives[4], Factor, NewParameter;
-  double* PArray    = (double*)&(PolesArray(PolesArray.Lower()));
-  double* myPoint   = (double*)&aPoint;
-  double* myVector1 = (double*)&aVector1;
-  double* myVector2 = (double*)&aVector2;
-  double* myVector3 = (double*)&aVector3;
-  NewParameter      = (Parameter - CacheParameter) / SpanLenght;
-  PLib::EvalPolynomial(NewParameter, 3, Degree, Dimension, PArray[0], LocalPDerivatives[0]);
-
-  Index = (Degree + 1) * Dimension;
-  for (ii = Degree; ii < 3; ii++)
-  {
-    Traits::NullifyCoords(LocalPDerivatives + Index);
-    Index += Dimension;
-  }
-
-  Factor   = 1.0e0 / SpanLenght;
-  Index    = Dimension;
-  EndIndex = std::min(3, Degree);
-
-  for (ii = 1; ii <= EndIndex; ii++)
-  {
-    Traits::ModifyCoordsScale(LocalPDerivatives + Index, Factor);
-    Factor /= SpanLenght;
-    Index += Dimension;
-  }
-
-  if (WeightsArray != nullptr)
-  {
-    const NCollection_Array1<double>& refWeights = *WeightsArray;
-    double*                           WArray     = (double*)&refWeights(refWeights.Lower());
-
-    PLib::EvalPolynomial(NewParameter, 3, Degree, 1, WArray[0], LocalWDerivatives[0]);
-
-    Factor = 1.0e0 / SpanLenght;
-
-    for (ii = 1; ii <= EndIndex; ii++)
-    {
-      LocalWDerivatives[ii] *= Factor;
-      Factor /= SpanLenght;
-    }
-
-    for (ii = (Degree + 1); ii <= 3; ii++)
-    {
-      LocalWDerivatives[ii] = 0.0e0;
-    }
-    PLib::RationalDerivatives(3,
-                              Dimension,
-                              LocalPDerivatives[0],
-                              LocalWDerivatives[0],
-                              LocalPDerivatives[0]);
-  }
-
-  Traits::CopyCoords(myPoint, LocalPDerivatives);
-  Traits::CopyCoords(myVector1, LocalPDerivatives + Dimension);
-  Traits::CopyCoords(myVector2, LocalPDerivatives + Dimension * 2);
-  Traits::CopyCoords(myVector3, LocalPDerivatives + Dimension * 3);
 }
 
 // Builds cache for efficient B-spline evaluation (Point version)
@@ -1900,10 +1538,14 @@ void BSplCLib_MovePoint(const double                      U,
                         Array1OfPoints&                   NewPoles)
 {
   // calculate the BSplineBasis in the parameter U
-  int         FirstNonZeroBsplineIndex;
-  math_Matrix BSplineBasis(1, 1, 1, Degree + 1);
-  int         ErrorCode =
-    BSplCLib::EvalBsplineBasis(0, Degree + 1, FlatKnots, U, FirstNonZeroBsplineIndex, BSplineBasis);
+  int              FirstNonZeroBsplineIndex;
+  MathUtils_Matrix BSplineBasis(1, 1, 1, Degree + 1);
+  int              ErrorCode = BSplCLib::EvalBsplineBasis(0,
+                                             Degree + 1,
+                                             FlatKnots,
+                                             U,
+                                             FirstNonZeroBsplineIndex,
+                                             BSplineBasis.ChangeArray2());
   if (ErrorCode != 0)
   {
     FirstIndex = 0;
@@ -2186,33 +1828,6 @@ void BSplCLib_FunctionReparameterise(const BSplCLib_EvaluatorFunction& FunctionP
                                    theStatus);
 }
 
-// Computes coefficients of a Bezier curve from poles (Bezier syntax wrapper)
-// Uses stack-allocated flat knots for efficiency.
-// @param[in] Poles - Bezier poles array
-// @param[in] Weights - optional weights for rational curves
-// @param[out] CachePoles - cached poles array
-// @param[out] CacheWeights - cached weights array
-template <typename Point, typename Vector, typename Array1OfPoints, int Dimension>
-void BSplCLib_PolesCoefficients_Bezier(const Array1OfPoints&             Poles,
-                                       const NCollection_Array1<double>* Weights,
-                                       Array1OfPoints&                   CachePoles,
-                                       NCollection_Array1<double>*       CacheWeights)
-{
-  const int                  aDegree = Poles.Length() - 1;
-  NCollection_Array1<double> aBidFlatKnots(BSplCLib::FlatBezierKnots(aDegree),
-                                           1,
-                                           2 * (aDegree + 1));
-  BSplCLib_BuildCache<Point, Vector, Array1OfPoints, Dimension>(0.,
-                                                                1.,
-                                                                false,
-                                                                aDegree,
-                                                                aBidFlatKnots,
-                                                                Poles,
-                                                                Weights,
-                                                                CachePoles,
-                                                                CacheWeights);
-}
-
 // Increases the degree of a Bezier curve (Bezier syntax wrapper)
 // Uses stack-allocated knot arrays for efficiency.
 // @param[in] NewDegree - new degree
@@ -2227,8 +1842,8 @@ void BSplCLib_IncreaseDegree_Bezier(const int                         NewDegree,
                                     Array1OfPoints&                   NewPoles,
                                     NCollection_Array1<double>*       NewWeights)
 {
-  const int              aDegree = Poles.Length() - 1;
-  BSplCLib_KnotArrays<2> aBezierKnots(aDegree);
+  const int           aDegree = Poles.Length() - 1;
+  BSplCLib_KnotArrays aBezierKnots(aDegree);
   BSplCLib_IncreaseDegree<Point, Vector, Array1OfPoints, Dimension>(aDegree,
                                                                     NewDegree,
                                                                     false,

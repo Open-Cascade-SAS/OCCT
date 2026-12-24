@@ -25,7 +25,6 @@
 #include <Geom2d_OffsetCurve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <GeomAbs_Shape.hxx>
-#include <math_Vector.hxx>
 #include <MathRoot_Multiple.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_LinearVector.hxx>
@@ -51,8 +50,8 @@ public:
   ExtremaPC2d_GridEvaluator() = default;
 
   //! Stores ordered parameter values defining the numerical search partition.
-  //! @param[in] theParams ordered parameter values
-  void SetParams(const math_Vector& theParams)
+  //! @param[in] theParams ordered parameter values, with any bounds; they are copied
+  void SetParams(const NCollection_Array1<double>& theParams)
   {
     const size_t aNbParams = theParams.Size();
     if (aNbParams == 0)
@@ -241,22 +240,25 @@ public:
   }
 
   //! Builds a uniform parameter partition.
-  static math_Vector BuildUniformParams(double theUMin, double theUMax, size_t theNbSamples)
+  static NCollection_LinearVector<double> BuildUniformParams(double theUMin,
+                                                             double theUMax,
+                                                             size_t theNbSamples)
   {
     Standard_RangeError_Raise_if(theNbSamples < 2, "ExtremaPC2d_GridEvaluator::BuildUniformParams");
-    math_Vector  aParams(theNbSamples);
+    NCollection_LinearVector<double> aParams(theNbSamples);
     const double aStep = (theUMax - theUMin) / static_cast<double>(theNbSamples - 1);
-    for (size_t anIndex = 0; anIndex < theNbSamples; ++anIndex)
+    for (size_t anIndex = 0; anIndex + 1 < theNbSamples; ++anIndex)
     {
-      aParams.ChangeAt(anIndex) = theUMin + static_cast<double>(anIndex) * aStep;
+      aParams.Append(theUMin + static_cast<double>(anIndex) * aStep);
     }
-    aParams.ChangeAt(theNbSamples - 1) = theUMax;
+    aParams.Append(theUMax);
     return aParams;
   }
 
   //! Builds a deflection-aware partition within each C2-smooth curve interval.
-  static math_Vector BuildCurveAwareParams(const Adaptor2d_Curve2d&     theCurve,
-                                           const ExtremaPC2d::Domain1D& theDomain)
+  static NCollection_LinearVector<double> BuildCurveAwareParams(
+    const Adaptor2d_Curve2d&     theCurve,
+    const ExtremaPC2d::Domain1D& theDomain)
   {
     try
     {
@@ -299,12 +301,7 @@ public:
         }
       }
 
-      math_Vector aResult(aParameters.Size());
-      for (size_t anIndex = 0; anIndex < aParameters.Size(); ++anIndex)
-      {
-        aResult.ChangeAt(anIndex) = aParameters.Value(anIndex);
-      }
-      return aResult;
+      return aParameters;
     }
     catch (const Standard_Failure&)
     {

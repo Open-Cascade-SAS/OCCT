@@ -33,9 +33,6 @@
 
 #include "BSplCLib_CurveComputation.pxx"
 
-#define No_Standard_RangeError
-#define No_Standard_OutOfRange
-
 //=================================================================================================
 
 void BSplCLib::IncreaseDegree(const int                         NewDegree,
@@ -68,40 +65,13 @@ void BSplCLib::IncreaseDegree(const int                           NewDegree,
 
 //=================================================================================================
 
-void BSplCLib::PolesCoefficients(const NCollection_Array1<gp_Pnt>& Poles,
-                                 const NCollection_Array1<double>* Weights,
-                                 NCollection_Array1<gp_Pnt>&       CachePoles,
-                                 NCollection_Array1<double>*       CacheWeights)
-{
-  BSplCLib_PolesCoefficients_Bezier<gp_Pnt, gp_Vec, NCollection_Array1<gp_Pnt>, 3>(Poles,
-                                                                                   Weights,
-                                                                                   CachePoles,
-                                                                                   CacheWeights);
-}
-
-//=================================================================================================
-
-void BSplCLib::PolesCoefficients(const NCollection_Array1<gp_Pnt2d>& Poles,
-                                 const NCollection_Array1<double>*   Weights,
-                                 NCollection_Array1<gp_Pnt2d>&       CachePoles,
-                                 NCollection_Array1<double>*         CacheWeights)
-{
-  BSplCLib_PolesCoefficients_Bezier<gp_Pnt2d, gp_Vec2d, NCollection_Array1<gp_Pnt2d>, 2>(
-    Poles,
-    Weights,
-    CachePoles,
-    CacheWeights);
-}
-
-//=================================================================================================
-
 void BSplCLib::D0(const double                      U,
                   const NCollection_Array1<gp_Pnt>& Poles,
                   const NCollection_Array1<double>* Weights,
                   gp_Pnt&                           P)
 {
-  const int              aDegree = Poles.Length() - 1;
-  BSplCLib_KnotArrays<2> aBezierKnots(aDegree);
+  const int           aDegree = Poles.Length() - 1;
+  BSplCLib_KnotArrays aBezierKnots(aDegree);
   BSplCLib::D0(U, 1, aDegree, false, Poles, Weights, aBezierKnots.Knot, &aBezierKnots.Mult, P);
 }
 
@@ -112,8 +82,8 @@ void BSplCLib::D0(const double                        U,
                   const NCollection_Array1<double>*   Weights,
                   gp_Pnt2d&                           P)
 {
-  const int              aDegree = Poles.Length() - 1;
-  BSplCLib_KnotArrays<2> aBezierKnots(aDegree);
+  const int           aDegree = Poles.Length() - 1;
+  BSplCLib_KnotArrays aBezierKnots(aDegree);
   BSplCLib::D0(U, 1, aDegree, false, Poles, Weights, aBezierKnots.Knot, &aBezierKnots.Mult, P);
 }
 
@@ -125,8 +95,8 @@ void BSplCLib::D1(const double                      U,
                   gp_Pnt&                           P,
                   gp_Vec&                           V)
 {
-  const int              aDegree = Poles.Length() - 1;
-  BSplCLib_KnotArrays<2> aBezierKnots(aDegree);
+  const int           aDegree = Poles.Length() - 1;
+  BSplCLib_KnotArrays aBezierKnots(aDegree);
   BSplCLib::D1(U, 1, aDegree, false, Poles, Weights, aBezierKnots.Knot, &aBezierKnots.Mult, P, V);
 }
 
@@ -138,8 +108,8 @@ void BSplCLib::D1(const double                        U,
                   gp_Pnt2d&                           P,
                   gp_Vec2d&                           V)
 {
-  const int              aDegree = Poles.Length() - 1;
-  BSplCLib_KnotArrays<2> aBezierKnots(aDegree);
+  const int           aDegree = Poles.Length() - 1;
+  BSplCLib_KnotArrays aBezierKnots(aDegree);
   BSplCLib::D1(U, 1, aDegree, false, Poles, Weights, aBezierKnots.Knot, &aBezierKnots.Mult, P, V);
 }
 
@@ -152,8 +122,8 @@ void BSplCLib::D2(const double                      U,
                   gp_Vec&                           V1,
                   gp_Vec&                           V2)
 {
-  const int              aDegree = Poles.Length() - 1;
-  BSplCLib_KnotArrays<2> aBezierKnots(aDegree);
+  const int           aDegree = Poles.Length() - 1;
+  BSplCLib_KnotArrays aBezierKnots(aDegree);
   BSplCLib::D2(U,
                1,
                aDegree,
@@ -176,8 +146,8 @@ void BSplCLib::D2(const double                        U,
                   gp_Vec2d&                           V1,
                   gp_Vec2d&                           V2)
 {
-  const int              aDegree = Poles.Length() - 1;
-  BSplCLib_KnotArrays<2> aBezierKnots(aDegree);
+  const int           aDegree = Poles.Length() - 1;
+  BSplCLib_KnotArrays aBezierKnots(aDegree);
   BSplCLib::D2(U,
                1,
                aDegree,
@@ -201,8 +171,8 @@ void BSplCLib::D3(const double                      U,
                   gp_Vec&                           V2,
                   gp_Vec&                           V3)
 {
-  const int              aDegree = Poles.Length() - 1;
-  BSplCLib_KnotArrays<2> aBezierKnots(aDegree);
+  const int           aDegree = Poles.Length() - 1;
+  BSplCLib_KnotArrays aBezierKnots(aDegree);
   BSplCLib::D3(U,
                1,
                aDegree,
@@ -227,8 +197,8 @@ void BSplCLib::D3(const double                        U,
                   gp_Vec2d&                           V2,
                   gp_Vec2d&                           V3)
 {
-  const int              aDegree = Poles.Length() - 1;
-  BSplCLib_KnotArrays<2> aBezierKnots(aDegree);
+  const int           aDegree = Poles.Length() - 1;
+  BSplCLib_KnotArrays aBezierKnots(aDegree);
   BSplCLib::D3(U,
                1,
                aDegree,

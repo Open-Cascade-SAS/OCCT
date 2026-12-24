@@ -62,7 +62,7 @@
 #include <gp_XY.hxx>
 #include <Law_Composite.hxx>
 #include <Law_Function.hxx>
-#include <math_FunctionRoot.hxx>
+#include <MathRoot_Newton.hxx>
 #include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Standard_Failure.hxx>
@@ -73,6 +73,7 @@
 #include <TopOpeBRepDS_Curve.hxx>
 #include <TopOpeBRepDS_HDataStructure.hxx>
 #include <TopOpeBRepDS_Surface.hxx>
+#include <GeomLib_SolverSettings.hxx>
 
 static double MaxRad(const occ::handle<ChFiDS_FilSpine>& fsp,
 
@@ -89,24 +90,6 @@ static double MaxRad(const occ::handle<ChFiDS_FilSpine>& fsp,
   { // 2,3: case of sequence ParAndRad and(or) Laws
     return (fsp->MaxRadFromSeqAndLaws());
   }
-
-  /*
-   occ::handle<ChFiDS_ElSpine> HGuide = fsp->ElSpine(IE);
-   double la = HGuide->LastParameter(), fi = HGuide->FirstParameter();
-   double longueur = la - fi,  temp, w;
-  //#ifndef OCCT_DEBUG
-   double radiussect = 0.;
-  //#else
-  // double radiussect;
-  //#endif
-   occ::handle<Law_Composite> lc = fsp->Law(HGuide);
-   for(int i = 0; i <= 5; i++){
-     w = fi + i*longueur*0.2;
-     temp = lc->Value(w);
-     if(temp>radiussect) radiussect = temp;
-   }
-   return  radiussect;
-  */
 }
 
 static void SimulParams(const occ::handle<ChFiDS_ElSpine>&  HGuide,
@@ -559,7 +542,7 @@ bool ChFi3d_FilBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                   const bool                              Forward,
                                   const bool                              RecOnS1,
                                   const bool                              RecOnS2,
-                                  const math_Vector&                      Soldep,
+                                  const NCollection_Array1<double>&       Soldep,
                                   int&                                    intf,
                                   int&                                    intl)
 {
@@ -787,16 +770,16 @@ void ChFi3d_FilBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                   const occ::handle<Adaptor3d_TopolTool>& I2,
                                   const TopAbs_Orientation                Or2,
                                   const double /*Fleche*/,
-                                  const double       TolGuide,
-                                  double&            First,
-                                  double&            Last,
-                                  const bool         Inside,
-                                  const bool         Appro,
-                                  const bool         Forward,
-                                  const bool         RecP,
-                                  const bool         RecS,
-                                  const bool         RecRst,
-                                  const math_Vector& Soldep)
+                                  const double                      TolGuide,
+                                  double&                           First,
+                                  double&                           Last,
+                                  const bool                        Inside,
+                                  const bool                        Appro,
+                                  const bool                        Forward,
+                                  const bool                        RecP,
+                                  const bool                        RecS,
+                                  const bool                        RecRst,
+                                  const NCollection_Array1<double>& Soldep)
 {
   occ::handle<ChFiDS_FilSpine> fsp = occ::down_cast<ChFiDS_FilSpine>(Spine);
   if (fsp.IsNull())
@@ -1019,16 +1002,16 @@ void ChFi3d_FilBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                   const occ::handle<BRepAdaptor_Curve2d>& PCref2,
                                   bool&                                   Decroch2,
                                   const double /*Arrow*/,
-                                  const double       TolGuide,
-                                  double&            First,
-                                  double&            Last,
-                                  const bool         Inside,
-                                  const bool         Appro,
-                                  const bool         Forward,
-                                  const bool         RecP,
-                                  const bool         RecS,
-                                  const bool         RecRst,
-                                  const math_Vector& Soldep)
+                                  const double                      TolGuide,
+                                  double&                           First,
+                                  double&                           Last,
+                                  const bool                        Inside,
+                                  const bool                        Appro,
+                                  const bool                        Forward,
+                                  const bool                        RecP,
+                                  const bool                        RecS,
+                                  const bool                        RecRst,
+                                  const NCollection_Array1<double>& Soldep)
 {
   occ::handle<ChFiDS_FilSpine> fsp = occ::down_cast<ChFiDS_FilSpine>(Spine);
   if (fsp.IsNull())
@@ -1256,17 +1239,17 @@ void ChFi3d_FilBuilder::SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                   bool&                                   Decroch2,
                                   const TopAbs_Orientation                Or2,
                                   const double /*Fleche*/,
-                                  const double       TolGuide,
-                                  double&            First,
-                                  double&            Last,
-                                  const bool         Inside,
-                                  const bool         Appro,
-                                  const bool         Forward,
-                                  const bool         RecP1,
-                                  const bool         RecRst1,
-                                  const bool         RecP2,
-                                  const bool         RecRst2,
-                                  const math_Vector& Soldep)
+                                  const double                      TolGuide,
+                                  double&                           First,
+                                  double&                           Last,
+                                  const bool                        Inside,
+                                  const bool                        Appro,
+                                  const bool                        Forward,
+                                  const bool                        RecP1,
+                                  const bool                        RecRst1,
+                                  const bool                        RecP2,
+                                  const bool                        RecRst2,
+                                  const NCollection_Array1<double>& Soldep)
 {
   occ::handle<ChFiDS_FilSpine> fsp = occ::down_cast<ChFiDS_FilSpine>(Spine);
   if (fsp.IsNull())
@@ -1493,7 +1476,7 @@ bool ChFi3d_FilBuilder::PerformFirstSection(const occ::handle<ChFiDS_Spine>&    
                                             const occ::handle<Adaptor3d_TopolTool>& I1,
                                             const occ::handle<Adaptor3d_TopolTool>& I2,
                                             const double                            Par,
-                                            math_Vector&                            SolDep,
+                                            NCollection_Array1<double>&             SolDep,
                                             TopAbs_State&                           Pos1,
                                             TopAbs_State&                           Pos2) const
 {
@@ -1541,7 +1524,7 @@ bool ChFi3d_FilBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_Surf
                                     const bool                                          Forward,
                                     const bool                                          RecOnS1,
                                     const bool                                          RecOnS2,
-                                    const math_Vector&                                  Soldep,
+                                    const NCollection_Array1<double>&                   Soldep,
                                     int&                                                intf,
                                     int&                                                intl)
 {
@@ -1696,7 +1679,7 @@ void ChFi3d_FilBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_Surf
                                     const bool                                          RecP,
                                     const bool                                          RecS,
                                     const bool                                          RecRst,
-                                    const math_Vector&                                  Soldep)
+                                    const NCollection_Array1<double>&                   Soldep)
 {
   occ::handle<ChFiDS_SurfData> Data = SeqData(1);
   occ::handle<ChFiDS_FilSpine> fsp  = occ::down_cast<ChFiDS_FilSpine>(Spine);
@@ -1869,7 +1852,7 @@ void ChFi3d_FilBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_Surf
                                     const bool                                          RecP,
                                     const bool                                          RecS,
                                     const bool                                          RecRst,
-                                    const math_Vector&                                  Soldep)
+                                    const NCollection_Array1<double>&                   Soldep)
 {
   occ::handle<ChFiDS_SurfData> Data = SeqData(1);
   occ::handle<ChFiDS_FilSpine> fsp  = occ::down_cast<ChFiDS_FilSpine>(Spine);
@@ -2049,7 +2032,7 @@ void ChFi3d_FilBuilder::PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_Surf
                                     const bool                                          RecRst1,
                                     const bool                                          RecP2,
                                     const bool                                          RecRst2,
-                                    const math_Vector&                                  Soldep)
+                                    const NCollection_Array1<double>&                   Soldep)
 {
   occ::handle<ChFiDS_SurfData> Data = SeqData(1);
   occ::handle<ChFiDS_FilSpine> fsp  = occ::down_cast<ChFiDS_FilSpine>(Spine);
@@ -2287,15 +2270,16 @@ void ChFi3d_FilBuilder::SplitSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDa
     if ((courant < precedant) && (courant < suivant))
     {
       // (1.3) Find the exact minimum
-      math_FunctionRoot Resol(Fonc,
-                              (a + c) / 2,
-                              tol2d, // Surf->VResolution(toleps),
-                              a,
-                              c,
-                              50);
+      MathRoot::NewtonInBoundsConfig aConfig;
+      aConfig.XTolerance   = std::abs(tol2d); // Surf->VResolution(toleps),
+      const double aLower  = std::min(a, c);
+      const double anUpper = std::max(a, c);
+      aConfig.MaxStep      = GeomLib_SolverSettings::StepLimit(aLower, anUpper);
+      const MathUtils::ScalarResult Resol =
+        MathRoot::NewtonInBounds(Fonc, (a + c) / 2, aLower, anUpper, aConfig);
       if (Resol.IsDone())
       {
-        const double racine = Resol.Root();
+        const double racine = *Resol.Root;
         // SearchSing finds a stationary squared distance, not a zero-width section.
         // Its residual vanishes at every local minimum, including regular narrow fillets.
         if (Courbe1->EvalD0(racine).SquareDistance(Courbe2->EvalD0(racine)) < tolapp3d * tolapp3d)
@@ -2316,12 +2300,6 @@ void ChFi3d_FilBuilder::SplitSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfDa
             }
           }
         }
-      }
-      else
-      {
-#ifdef CHFI3D_DEB
-        std::cout << "Failed calculation of the minimum length" << std::endl;
-#endif
       }
     }
     // update if non duplication
@@ -2451,10 +2429,6 @@ void ChFi3d_FilBuilder::ExtentTwoCorner(const TopoDS_Vertex&                    
     {
       TopoDS_Edge E = ChFi3d_EdgeFromV1(V, itel.Value(), Sens);
       rad           = MaxRad(fsp, E);
-      /*
-      IE = ChFi3d_IndexOfSurfData(V,itel.Value(),Sens);
-      rad = MaxRad(fsp, IE);
-      */
     }
     rad *= 1.5;
     if (rad > dU)

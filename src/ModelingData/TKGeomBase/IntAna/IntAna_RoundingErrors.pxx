@@ -1,0 +1,72 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef IntAna_RoundingErrors_HeaderFile
+#define IntAna_RoundingErrors_HeaderFile
+
+#include <gp_XYZ.hxx>
+#include <MathRoot_Trig.hxx>
+#include <MathUtils_Core.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+
+//! Rounding errors of coefficients of a conic or a quadric after a change of frame.
+struct IntAna_RoundingErrors
+{
+  double Second;   //!< Error of a coefficient of second degree.
+  double Linear;   //!< Error of a linear coefficient.
+  double Constant; //!< Error of constant term.
+
+  //! Computes errors from coefficients before change and from origin of new frame.
+  IntAna_RoundingErrors(const std::initializer_list<double> theSecond,
+                        const std::initializer_list<double> theLinear,
+                        const double                        theConstant,
+                        const gp_XYZ&                       theOrigin)
+  {
+    const double aDistance =
+      std::abs(theOrigin.X()) + std::abs(theOrigin.Y()) + std::abs(theOrigin.Z());
+    Second   = THE_ROUNDING * MaxAbs(theSecond);
+    Linear   = Second * aDistance + THE_ROUNDING * MaxAbs(theLinear);
+    Constant = Linear * aDistance + THE_ROUNDING * std::abs(theConstant);
+  }
+
+  //! Returns error of equation at points of a circle around origin.
+  //! @param[in] theRadius radius of circle or major radius of ellipse
+  double OnCircle(const double theRadius) const
+  {
+    return (3.0 * Second * theRadius + 4.0 * Linear) * theRadius + Constant;
+  }
+
+  //! Returns residue limit for MathRoot::Trigonometric() from error of a coefficient.
+  static double ResidueLimit(const double theError)
+  {
+    return std::max(MathRoot::THE_TRIG_RESIDUE_TOLERANCE, theError);
+  }
+
+  static double MaxAbs(const std::initializer_list<double> theValues)
+  {
+    double aMax = 0.0;
+    for (const double aValue : theValues)
+    {
+      aMax = std::max(aMax, std::abs(aValue));
+    }
+    return aMax;
+  }
+
+  //! Relative rounding error of a coefficient.
+  static constexpr double THE_ROUNDING = 4.0 * MathUtils::THE_EPSILON;
+};
+
+#endif // IntAna_RoundingErrors_HeaderFile

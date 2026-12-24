@@ -34,6 +34,7 @@
 #include <GeomFill_DegeneratedBound.hxx>
 #include <GeomFill_TgtOnCoons.hxx>
 #include <gp_XYZ.hxx>
+#include <Precision.hxx>
 #include <Law.hxx>
 #include <Law_BSpFunc.hxx>
 #include <Law_BSpline.hxx>
@@ -43,6 +44,8 @@
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
+
+#include <algorithm>
 
 #ifdef OCCT_DEBUG
 Standard_IMPORT void Law_draw1dcurve(const NCollection_Array1<double>& pol,
@@ -1312,29 +1315,23 @@ bool GeomFill_ConstrainedFilling::CheckTgte(const int I)
   // On prend 13 points le long du bord et on verifie que le triedre
   // forme par la tangente a la courbe la normale et la tangente du
   // peigne ne change pas d orientation.
-  double ll = 1. / 12., pmix = 0;
+  double ll = 1. / 12., aMinProduct = 0., aMaxProduct = 0.;
   for (int iu = 0; iu < 13; iu++)
   {
     double uu = iu * ll;
     gp_Pnt pbid;
     gp_Vec tgte;
     bou->D1(uu, pbid, tgte);
-    gp_Vec norm   = bou->Norm(uu);
-    gp_Vec vfield = tgalg[I]->Value(uu);
-    if (iu == 0)
-    {
-      pmix = vfield.Dot(tgte.Crossed(norm));
-    }
-    else
-    {
-      double pmixcur = vfield.Dot(tgte.Crossed(norm));
-      if (pmix * pmixcur < 0.)
-      {
-        return false;
-      }
-    }
+    gp_Vec       norm     = bou->Norm(uu);
+    gp_Vec       vfield   = tgalg[I]->Value(uu);
+    const double aProduct = vfield.Dot(tgte.Crossed(norm));
+    aMinProduct           = std::min(aMinProduct, aProduct);
+    aMaxProduct           = std::max(aMaxProduct, aProduct);
   }
-  return true;
+  // Field can vanish at a corner, where sign of product depends on rounding.
+  const double aNoise =
+    Precision::Angular() * std::max(std::abs(aMinProduct), std::abs(aMaxProduct));
+  return aMinProduct >= -aNoise || aMaxProduct <= aNoise;
 }
 
 //=================================================================================================

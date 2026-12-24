@@ -16,26 +16,6 @@
 
 #include <Adaptor3d_HVertex.hxx>
 
-inline bool BRepBlend_BlendTool::SingularOnUMin(const occ::handle<Adaptor3d_Surface>&)
-{
-  return false;
-}
-
-inline bool BRepBlend_BlendTool::SingularOnUMax(const occ::handle<Adaptor3d_Surface>&)
-{
-  return false;
-}
-
-inline bool BRepBlend_BlendTool::SingularOnVMin(const occ::handle<Adaptor3d_Surface>&)
-{
-  return false;
-}
-
-inline bool BRepBlend_BlendTool::SingularOnVMax(const occ::handle<Adaptor3d_Surface>&)
-{
-  return false;
-}
-
 inline double BRepBlend_BlendTool::Tolerance(const occ::handle<Adaptor3d_HVertex>& V,
                                              const occ::handle<Adaptor2d_Curve2d>& A)
 {

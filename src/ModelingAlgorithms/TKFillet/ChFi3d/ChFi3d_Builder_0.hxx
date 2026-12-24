@@ -30,6 +30,7 @@
 #include <NCollection_List.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_Map.hxx>
+#include <Extrema_ExtPC.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopAbs_Orientation.hxx>
@@ -417,17 +418,17 @@ TopoDS_Edge ChFi3d_EdgeFromV1(const TopoDS_Vertex&              V1,
 
 double ChFi3d_ConvTol2dToTol3d(const occ::handle<Adaptor3d_Surface>& S, const double tol2d);
 
-bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
-                          const occ::handle<Adaptor3d_Surface>& S2,
-                          const NCollection_Array1<double>&     Pardeb,
-                          const NCollection_Array1<double>&     Parfin,
-                          occ::handle<Geom_Curve>&              C3d,
-                          occ::handle<Geom2d_Curve>&            Pc1,
-                          occ::handle<Geom2d_Curve>&            Pc2,
-                          const double                          tol3d,
-                          const double                          tol2d,
-                          double&                               tolreached,
-                          const bool                            wholeCurv = true);
+Standard_EXPORT bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
+                                          const occ::handle<Adaptor3d_Surface>& S2,
+                                          const NCollection_Array1<double>&     Pardeb,
+                                          const NCollection_Array1<double>&     Parfin,
+                                          occ::handle<Geom_Curve>&              C3d,
+                                          occ::handle<Geom2d_Curve>&            Pc1,
+                                          occ::handle<Geom2d_Curve>&            Pc2,
+                                          const double                          tol3d,
+                                          const double                          tol2d,
+                                          double&                               tolreached,
+                                          const bool                            wholeCurv = true);
 
 bool ChFi3d_IntCS(const occ::handle<Adaptor3d_Surface>& S,
                   const occ::handle<Adaptor3d_Curve>&   C,
@@ -473,6 +474,10 @@ bool ChFi3d_SearchFD(TopOpeBRepDS_DataStructure&       DStr,
                      int&                              jf2);
 
 void ChFi3d_Parameters(const occ::handle<Geom_Surface>& S, const gp_Pnt& p3d, double& u, double& v);
+
+//! Returns curve parameter of nearest extremum, first one if several are equally near.
+//! @param[in] theExtrema point-curve extrema, at least one has to exist
+double ChFi3d_NearestParameter(const Extrema_ExtPC& theExtrema);
 
 void ChFi3d_TrimCurve(const occ::handle<Geom_Curve>&  gc,
                       const gp_Pnt&                   FirstP,

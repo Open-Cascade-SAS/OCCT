@@ -25,10 +25,18 @@
 #include <NCollection_Array1.hxx>
 #include <GccEnt_Position.hxx>
 #include <gp_Pnt2d.hxx>
+
+#include <array>
+
 class GccEnt_QualifiedCirc;
 class GccEnt_QualifiedLin;
 class gp_Pnt2d;
 class gp_Circ2d;
+
+namespace GccAna_Circ2dTangency
+{
+struct Argument;
+}
 
 //! This class implements the algorithms used to
 //! create 2d circles tangent to 3 points/lines/circles.
@@ -238,6 +246,25 @@ public:
   Standard_EXPORT bool IsTheSame3(const int Index) const;
 
 private:
+  //! Appends circles at theCenter which are tangent to all arguments as qualified.
+  void addTangent(const std::array<const GccAna_Circ2dTangency::Argument*, 3>& theArguments,
+                  const gp_Pnt2d&                                              theCenter,
+                  const double                                                 theTolerance);
+
+  //! Appends a circle which touches arguments in given positions, if it is not known yet.
+  void append(const std::array<const GccAna_Circ2dTangency::Argument*, 3>& theArguments,
+              const std::array<GccEnt_Position, 3>&                        thePositions,
+              const gp_Pnt2d&                                              theCenter,
+              const double                                                 theRadius,
+              const double                                                 theTolerance);
+
+  //! Returns true if this circle is already stored.
+  bool isKnown(const std::array<const GccAna_Circ2dTangency::Argument*, 3>& theArguments,
+               const std::array<GccEnt_Position, 3>&                        thePositions,
+               const gp_Pnt2d&                                              theCenter,
+               const double                                                 theRadius,
+               const double                                                 theTolerance) const;
+
   bool                                WellDone;
   int                                 NbrSol;
   NCollection_Array1<gp_Circ2d>       cirsol;

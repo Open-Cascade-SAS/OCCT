@@ -48,10 +48,3 @@ double TopOpeBRepDS_CurvePointInterference::Parameter() const
 {
   return myParam;
 }
-
-//=================================================================================================
-
-void TopOpeBRepDS_CurvePointInterference::Parameter(const double P)
-{
-  myParam = P;
-}

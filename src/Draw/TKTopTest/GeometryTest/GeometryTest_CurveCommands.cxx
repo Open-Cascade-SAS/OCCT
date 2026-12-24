@@ -86,6 +86,7 @@
 
 #include <Geom_Surface.hxx>
 #include <cstdio>
+#include <optional>
 #include <Geom_BSplineCurve.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
@@ -893,14 +894,15 @@ static int movelaw(Draw_Interpretor& di, int n, const char** a)
 }
 
 // Static method computing deviation of curve and polyline
-#include <math_PSO.hxx>
-#include <math_PSOParticlesPool.hxx>
-#include <math_MultipleVarFunction.hxx>
-#include <math_BrentMinimum.hxx>
+#include <MathOpt_SampledBrent.hxx>
 
-static double CompLocalDev(const Adaptor3d_Curve& theCurve, const double u1, const double u2);
+//! Largest distance of curve on [u1, u2] from its chord; no value if evaluation fails.
+static std::optional<double> CompLocalDev(const Adaptor3d_Curve& theCurve,
+                                          const double           u1,
+                                          const double           u2);
 
-static void ComputeDeviation(const Adaptor3d_Curve&                theCurve,
+//! Finds span of polyline with largest deviation; returns false if it cannot be computed.
+static bool ComputeDeviation(const Adaptor3d_Curve&                theCurve,
                              const occ::handle<Geom_BSplineCurve>& thePnts,
                              double&                               theDmax,
                              double&                               theUfMax,
@@ -919,71 +921,39 @@ static void ComputeDeviation(const Adaptor3d_Curve&                theCurve,
   int i;
   for (i = 1; i < nbp; ++i)
   {
-    double u1 = aKnots(i), u2 = aKnots(i + 1);
-    double d = CompLocalDev(theCurve, u1, u2);
-    if (d > theDmax)
+    double                      u1 = aKnots(i), u2 = aKnots(i + 1);
+    const std::optional<double> aDeviation = CompLocalDev(theCurve, u1, u2);
+    if (!aDeviation.has_value())
     {
-      theDmax  = d;
+      return false;
+    }
+    if (*aDeviation > theDmax)
+    {
+      theDmax  = *aDeviation;
       theImax  = i;
       theUfMax = u1;
       theUlMax = u2;
     }
   }
+  return true;
 }
 
-double CompLocalDev(const Adaptor3d_Curve& theCurve, const double u1, const double u2)
+//==================================================================================================
+
+std::optional<double> CompLocalDev(const Adaptor3d_Curve& theCurve,
+                                   const double           u1,
+                                   const double           u2)
 {
-  math_Vector aLowBorder(1, 1);
-  math_Vector aUppBorder(1, 1);
-  math_Vector aSteps(1, 1);
-  //
-  aLowBorder(1) = u1;
-  aUppBorder(1) = u2;
-  // clang-format off
-  aSteps(1) =(aUppBorder(1) - aLowBorder(1)) * 0.01; // Run PSO on even distribution with 100 points.
-  //
-  GCPnts_DistFunction aFunc1(theCurve,  u1, u2);
-  //
-  double aValue;
-  math_Vector aT(1,1);
-  GCPnts_DistFunctionMV aFunc(aFunc1);
+  GCPnts_DistFunction aFunc(theCurve, u1, u2);
 
-  math_PSO aFinder(&aFunc, aLowBorder, aUppBorder, aSteps); // Choose 32 best points from 100 above.
-  // clang-format on
-  aFinder.Perform(aSteps, aValue, aT);
-  double d = 0.;
-
-  double d1, d2;
-  double x1 = std::max(u1, aT(1) - aSteps(1));
-  bool   Ok = aFunc1.Value(x1, d1);
-  if (!Ok)
-  {
-    return std::sqrt(-aValue);
-  }
-  double x2 = std::min(u2, aT(1) + aSteps(1));
-  Ok        = aFunc1.Value(x2, d2);
-  if (!Ok)
-  {
-    return std::sqrt(-aValue);
-  }
-  if (d1 <= aValue || d2 <= aValue)
-  {
-    double dmin = std::min(d1, std::min(aValue, d2));
-    return std::sqrt(-dmin);
-  }
-
-  math_BrentMinimum anOptLoc(Precision::PConfusion());
-  anOptLoc.Perform(aFunc1, x1, aT(1), x2);
-
-  if (anOptLoc.IsDone())
-  {
-    d = -anOptLoc.Minimum();
-  }
-  else
-  {
-    d = -aValue;
-  }
-  return std::sqrt(d);
+  constexpr int     THE_NB_SAMPLES = 100;
+  MathUtils::Config aConfig;
+  aConfig.XTolerance = Precision::PConfusion();
+  const MathUtils::ScalarResult aMinimum =
+    MathOpt::SampledBrent(aFunc, u1, u2, THE_NB_SAMPLES, aConfig);
+  // Function is negated square distance to chord.
+  return aMinimum.Value.has_value() ? std::optional<double>(std::sqrt(-*aMinimum.Value))
+                                    : std::nullopt;
 }
 
 //=================================================================================================
@@ -1053,7 +1023,11 @@ static int crvpoints(Draw_Interpretor& di, int /*n*/, const char** a)
   int    imax = 0;
 
   // check deviation
-  ComputeDeviation(*aHCurve, aPnts, dmax, ufmax, ulmax, imax);
+  if (!ComputeDeviation(*aHCurve, aPnts, dmax, ufmax, ulmax, imax))
+  {
+    Message::SendFail() << "the deviation cannot be computed";
+    return 1;
+  }
   di << "Max defl: " << dmax << " " << ufmax << " " << ulmax << " " << imax << "\n";
 
   return 0;
@@ -1129,7 +1103,11 @@ static int crvtpoints(Draw_Interpretor& di, int n, const char** a)
   int    imax = 0;
 
   // check deviation
-  ComputeDeviation(*aHCurve, aPnts, dmax, ufmax, ulmax, imax);
+  if (!ComputeDeviation(*aHCurve, aPnts, dmax, ufmax, ulmax, imax))
+  {
+    Message::SendFail() << "the deviation cannot be computed";
+    return 1;
+  }
   //
   di << "Max defl: " << dmax << " " << ufmax << " " << ulmax << " " << imax << "\n";
 
@@ -1525,7 +1503,11 @@ static int mypoints(Draw_Interpretor& di, int /*n*/, const char** a)
   double dmax = 0., ufmax = 0., ulmax = 0.;
   int    imax = 0;
 
-  ComputeDeviation(GeomAdaptor_Curve(C), aPnts, dmax, ufmax, ulmax, imax);
+  if (!ComputeDeviation(GeomAdaptor_Curve(C), aPnts, dmax, ufmax, ulmax, imax))
+  {
+    Message::SendFail() << "the deviation cannot be computed";
+    return 1;
+  }
   di << "Max defl: " << dmax << " " << ufmax << " " << ulmax << " " << imax << "\n";
 
   return 0;

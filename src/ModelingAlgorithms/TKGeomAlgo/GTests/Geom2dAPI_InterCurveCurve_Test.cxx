@@ -22,8 +22,7 @@
 #include <gp_Ax2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Dir2d.hxx>
-#include <math_NewtonFunctionRoot.hxx>
-#include <math_TrigonometricEquationFunction.hxx>
+#include <MathRoot_Newton.hxx>
 #include <Standard_NullObject.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <Precision.hxx>
@@ -191,6 +190,25 @@ occ::handle<Geom2d_BSplineCurve> createOCC23706Curve2(const bool thePerturbed)
   }
   return new Geom2d_BSplineCurve(aPoles, aWeights, aKnots, aMultiplicities, 2);
 }
+
+//! Trigonometric equation A*cos(x)^2 + 2*B*cos(x)*sin(x) + C*cos(x) + D*sin(x) + E = 0.
+struct TrigonometricEquation
+{
+  double A; //!< coefficient of cos(x)^2
+  double B; //!< half of coefficient of cos(x)*sin(x)
+  double C; //!< coefficient of cos(x)
+  double D; //!< coefficient of sin(x)
+  double E; //!< constant term
+
+  bool Values(const double theX, double& theF, double& theDF) const
+  {
+    const double aCos = std::cos(theX);
+    const double aSin = std::sin(theX);
+    theF              = aCos * (A * aCos + 2.0 * B * aSin + C) + D * aSin + E;
+    theDF = 2.0 * (B * (aCos * aCos - aSin * aSin) - A * aCos * aSin) - C * aSin + D * aCos;
+    return true;
+  }
+};
 } // namespace
 
 TEST(Geom2dAPI_InterCurveCurve_Test, OCC29289_EllipseIntersectionNewtonRoot)
@@ -213,7 +231,7 @@ TEST(Geom2dAPI_InterCurveCurve_Test, OCC29289_EllipseIntersectionNewtonRoot)
   C = -.5;
   D = -.25;
   E = -.25;
-  math_TrigonometricEquationFunction MyF(A, B, C, D, E);
+  const TrigonometricEquation MyF{A, B, C, D, E};
 
   double Tol1  = 1.e-15;
   double Eps   = 1.5e-12;
@@ -228,10 +246,15 @@ TEST(Geom2dAPI_InterCurveCurve_Test, OCC29289_EllipseIntersectionNewtonRoot)
     double X    = Teta - 0.1 * (Teta - TetaPrev);
     TetaPrev    = Teta;
 
-    math_NewtonFunctionRoot Resol(MyF, X, Tol1, Eps, Nit[i - 1]);
+    MathRoot::NewtonInBoundsConfig aConfig;
+    aConfig.XTolerance        = Tol1;
+    aConfig.ResidualTolerance = Eps;
+    aConfig.MaxIterations     = static_cast<uint32_t>(Nit[i - 1]);
+    const MathUtils::ScalarResult Resol =
+      MathRoot::NewtonInBounds(MyF, X, RealFirst(), RealLast(), aConfig);
     ASSERT_TRUE(Resol.IsDone()) << "Error: Newton is not done for " << Teta;
 
-    double TetaNewton = Resol.Root();
+    const double TetaNewton = *Resol.Root;
     EXPECT_LE(std::abs(Teta - TetaNewton), 1.e-7) << "Error: Newton root is wrong for " << Teta;
   }
 }

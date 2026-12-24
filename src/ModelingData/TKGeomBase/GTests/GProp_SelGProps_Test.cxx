@@ -20,8 +20,8 @@
 #include <gp_Mat.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_XYZ.hxx>
-#include <math.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <gtest/gtest.h>
 
@@ -47,9 +47,10 @@ PatchMoments integratePatch(const std::function<gp_XYZ(double, double, double&)>
                             const double                                          theV1,
                             const double                                          theV2)
 {
-  constexpr int aNbNodes = 16;
-  math_Vector   aNodes(1, aNbNodes), aWeights(1, aNbNodes);
-  math::OrderedGaussPointsAndWeights(aNbNodes, aNodes, aWeights);
+  constexpr int    aNbNodes = 16;
+  MathUtils_Vector aNodes(1, aNbNodes);
+  MathUtils_Vector aWeights(1, aNbNodes);
+  EXPECT_TRUE(MathUtils::GetGaussPointsAndWeights(aNbNodes, aNodes, aWeights));
 
   PatchMoments aRes;
   for (int i = 1; i <= aNbNodes; ++i)

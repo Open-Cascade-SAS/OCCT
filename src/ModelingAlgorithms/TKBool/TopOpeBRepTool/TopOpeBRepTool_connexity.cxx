@@ -67,20 +67,6 @@ TopOpeBRepTool_connexity::TopOpeBRepTool_connexity(const TopoDS_Shape& Key)
 {
 }
 
-//=================================================================================================
-
-void TopOpeBRepTool_connexity::SetKey(const TopoDS_Shape& Key)
-{
-  theKey = Key;
-}
-
-//=================================================================================================
-
-const TopoDS_Shape& TopOpeBRepTool_connexity::Key() const
-{
-  return theKey;
-}
-
 /*static int FUN_toI(const TopAbs_Orientation& O)
 {
   int Index = 0;
@@ -112,15 +98,6 @@ int TopOpeBRepTool_connexity::AllItems(NCollection_List<TopoDS_Shape>& Item) con
     Item.Append(copy);
   }
   return Item.Extent();
-}
-
-//=================================================================================================
-
-void TopOpeBRepTool_connexity::AddItem(const int OriKey, const NCollection_List<TopoDS_Shape>& Item)
-{
-  NCollection_List<TopoDS_Shape> copy;
-  copy.Assign(Item);
-  theItems(OriKey).Append(copy);
 }
 
 void TopOpeBRepTool_connexity::AddItem(const int OriKey, const TopoDS_Shape& Item)

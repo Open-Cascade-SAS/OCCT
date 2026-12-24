@@ -22,25 +22,23 @@
 #include <NCollection_Map.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Matrix.hxx>
+#include <GeomLib_SystemSolver.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <gp_Vec2d.hxx>
 
 namespace
 {
 // Correct a predicted point along the normal to the marching direction in UV.
 // The surface functions fill only the first equation and Jacobian row.
-class IntWalk_MarchFunction : public math_FunctionSetWithDerivatives
+class IntWalk_MarchFunction
 {
 public:
   explicit IntWalk_MarchFunction(TheIWFunction& theFunction);
-  void Set(const math_Vector& thePoint, const gp_Dir2d& theDirection);
-  int  NbVariables() const override;
-  int  NbEquations() const override;
-  bool Value(const math_Vector& theX, math_Vector& theF) override;
-  bool Derivatives(const math_Vector& theX, math_Matrix& theD) override;
-  bool Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD) override;
+  void Set(const MathUtils_Vector& thePoint, const gp_Dir2d& theDirection);
+  int  NbVariables() const;
+  int  NbEquations() const;
+  bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF);
+  bool Values(const MathUtils_Vector& theX, MathUtils_Vector& theF, MathUtils_Matrix& theD);
 
 private:
   TheIWFunction& myFunction;  //!< Surface intersection equation.
@@ -57,9 +55,9 @@ IntWalk_MarchFunction::IntWalk_MarchFunction(TheIWFunction& theFunction)
 
 //==================================================================================================
 
-void IntWalk_MarchFunction::Set(const math_Vector& thePoint, const gp_Dir2d& theDirection)
+void IntWalk_MarchFunction::Set(const MathUtils_Vector& thePoint, const gp_Dir2d& theDirection)
 {
-  myPoint.SetCoord(thePoint(1), thePoint(2));
+  myPoint.SetCoord(thePoint.At(0), thePoint.At(1));
   myDirection = theDirection;
 }
 
@@ -79,40 +77,29 @@ int IntWalk_MarchFunction::NbEquations() const
 
 //==================================================================================================
 
-bool IntWalk_MarchFunction::Value(const math_Vector& theX, math_Vector& theF)
+bool IntWalk_MarchFunction::Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
 {
   if (!myFunction.Value(theX, theF))
   {
     return false;
   }
-  theF(2) = gp_Vec2d(myPoint, gp_Pnt2d(theX(1), theX(2))).Dot(gp_Vec2d(myDirection));
+  theF.ChangeAt(1) = gp_Vec2d(myPoint, gp_Pnt2d(theX.At(0), theX.At(1))).Dot(gp_Vec2d(myDirection));
   return true;
 }
 
 //==================================================================================================
 
-bool IntWalk_MarchFunction::Derivatives(const math_Vector& theX, math_Matrix& theD)
-{
-  if (!myFunction.Derivatives(theX, theD))
-  {
-    return false;
-  }
-  theD(2, 1) = myDirection.X();
-  theD(2, 2) = myDirection.Y();
-  return true;
-}
-
-//==================================================================================================
-
-bool IntWalk_MarchFunction::Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD)
+bool IntWalk_MarchFunction::Values(const MathUtils_Vector& theX,
+                                   MathUtils_Vector&       theF,
+                                   MathUtils_Matrix&       theD)
 {
   if (!myFunction.Values(theX, theF, theD))
   {
     return false;
   }
-  theF(2)    = gp_Vec2d(myPoint, gp_Pnt2d(theX(1), theX(2))).Dot(gp_Vec2d(myDirection));
-  theD(2, 1) = myDirection.X();
-  theD(2, 2) = myDirection.Y();
+  theF.ChangeAt(1) = gp_Vec2d(myPoint, gp_Pnt2d(theX.At(0), theX.At(1))).Dot(gp_Vec2d(myDirection));
+  theD.ChangeAt(1, 0) = myDirection.X();
+  theD.ChangeAt(1, 1) = myDirection.Y();
   return true;
 }
 } // namespace
@@ -163,7 +150,7 @@ static bool IsTangentExtCheck(TheIWFunction& theFunc,
                                   std::min(theV + theStepV, theVsup),
                                   std::max(theV - theStepV, theVinf)};
 
-  math_Vector aX(1, 2), aVal(1, 1);
+  MathUtils_Vector aX(1, 2), aVal(1, 1);
 
   for (int i = 0; i < aNbItems; i++)
   {
@@ -495,7 +482,7 @@ void IntWalk_IWalking::Perform(const ThePOPIterator& Pnts1,
   #define No_Standard_OutOfRange
 #endif
 
-static void CutVectorByTolerances(gp_Vec2d& theVector, const math_Vector& theTolerance)
+static void CutVectorByTolerances(gp_Vec2d& theVector, const MathUtils_Vector& theTolerance)
 {
   if (std::abs(theVector.X()) < theTolerance(1))
     theVector.SetX(0.);
@@ -508,10 +495,10 @@ static void CutVectorByTolerances(gp_Vec2d& theVector, const math_Vector& theTol
 // Location of point (u, v) in the natural domain of a surface AND update
 // of couple (u, v) for the calculation of the next point.
 //
-bool IntWalk_IWalking::Cadrage(math_Vector& BornInf,
-                               math_Vector& BornSup,
-                               math_Vector& UVap,
-                               double&      Step,
+bool IntWalk_IWalking::Cadrage(MathUtils_Vector& BornInf,
+                               MathUtils_Vector& BornSup,
+                               MathUtils_Vector& UVap,
+                               double&           Step,
                                //   double& StepV,
                                const int StepSign) const
 
@@ -520,7 +507,7 @@ bool IntWalk_IWalking::Cadrage(math_Vector& BornInf,
 // 1) check if the process point is out of the natural domain of the surface.
 // 2) if yes the approximated point is located on border taking the best direction
 // the step and a limit blocating one of the parameters during the recent call of
-// FunctionSetRoot are modified;
+// the system solver are modified;
 // 3) couple (u, v) is recomputed by approximation for the calculation of the next point.
 // 4) return true if location, false if no location.
 {
@@ -694,7 +681,7 @@ bool IntWalk_IWalking::Cadrage(math_Vector& BornInf,
 bool IntWalk_IWalking::TestArretPassage(const NCollection_Sequence<double>& Umult,
                                         const NCollection_Sequence<double>& Vmult,
                                         TheIWFunction&                      sp,
-                                        math_Vector&                        UV,
+                                        MathUtils_Vector&                   UV,
                                         int&                                Irang)
 
 // Umult et Vmult : table of stop (or crossing) points on border,
@@ -820,12 +807,6 @@ bool IntWalk_IWalking::TestArretPassage(const NCollection_Sequence<double>& Umul
           {
             i_candidates.Append((int)i);
             SqDist_candidates.Append(Dup * Dup + Dvp * Dvp);
-            /*
-        Irang=i;
-        Arrive = true;
-        UV(1) = Utest;
-        UV(2) = Vtest;
-        */
           }
           else if (nbMultiplicities[i] > 0 && i_candidates.IsEmpty())
           {
@@ -871,9 +852,8 @@ bool IntWalk_IWalking::TestArretPassage(const NCollection_Sequence<double>& Umul
   if (Arrive)
   {
     // The point and derivatives must belong to the selected stop parameters.
-    double      aF[1], aD[1][2];
-    math_Vector aValue(aF, 1, 1);
-    math_Matrix aDerivative(aD, 1, 1, 1, 2);
+    MathUtils_Vector aValue(1, 1);
+    MathUtils_Matrix aDerivative(1, 1, 1, 2);
     sp.Values(UV, aValue, aDerivative);
   }
   return Arrive;
@@ -881,7 +861,7 @@ bool IntWalk_IWalking::TestArretPassage(const NCollection_Sequence<double>& Umul
 
 bool IntWalk_IWalking::TestArretPassage(const NCollection_Sequence<double>& Umult,
                                         const NCollection_Sequence<double>& Vmult,
-                                        const math_Vector&                  UV,
+                                        const MathUtils_Vector&             UV,
                                         const int                           Index,
                                         int&                                Irang)
 {
@@ -1067,10 +1047,10 @@ bool IntWalk_IWalking::TestArretPassage(const NCollection_Sequence<double>& Umul
   return Arrive;
 }
 
-bool IntWalk_IWalking::TestArretAjout(TheIWFunction&   sp,
-                                      math_Vector&     UV,
-                                      int&             Irang,
-                                      IntSurf_PntOn2S& Psol)
+bool IntWalk_IWalking::TestArretAjout(TheIWFunction&    sp,
+                                      MathUtils_Vector& UV,
+                                      int&              Irang,
+                                      IntSurf_PntOn2S&  Psol)
 
 // test of stop on added points
 // these are the points on the natural biorder that were not given at input
@@ -1124,9 +1104,8 @@ bool IntWalk_IWalking::TestArretAjout(TheIWFunction&   sp,
         Arrive = true;
         UV(1)  = U1;
         UV(2)  = V1;
-        double      abidF[1], abidD[1][2];
-        math_Vector bidF(abidF, 1, 1);
-        math_Matrix bidD(abidD, 1, 1, 1, 2);
+        MathUtils_Vector bidF(1, 1);
+        MathUtils_Matrix bidD(1, 1, 1, 2);
         sp.Values(UV, bidF, bidD);
         break;
       }
@@ -1139,7 +1118,7 @@ void IntWalk_IWalking::FillPntsInHoles(TheIWFunction&                           
                                        NCollection_Sequence<int>&                   CopySeqAlone,
                                        NCollection_Sequence<IntSurf_InteriorPoint>& PntsInHoles)
 {
-  math_Vector BornInf(1, 2), BornSup(1, 2);
+  MathUtils_Vector BornInf(1, 2), BornSup(1, 2);
   BornInf(1) = Um;
   BornSup(1) = UM;
   BornInf(2) = Vm;
@@ -1215,14 +1194,14 @@ void IntWalk_IWalking::FillPntsInHoles(TheIWFunction&                           
       ToRemove = true;
     else // real curve
     {
-      math_Vector UVap(1, 2), UV(1, 2);
+      MathUtils_Vector UVap(1, 2), UV(1, 2);
       UVap(1) = (P2d1.X() + P2d2.X()) / 2;
       UVap(2) = (P2d1.Y() + P2d2.Y()) / 2;
-      math_FunctionSetRoot Rsnld(sp, tolerance);
-      Rsnld.Perform(sp, UVap, BornInf, BornSup);
-      if (Rsnld.IsDone() && std::abs(sp.Root()) <= sp.Tolerance() && !sp.IsTangent())
+      const MathSys::SystemResult aResult =
+        GeomLib_SystemSolver::SolveStep(sp, UVap, tolerance, BornInf, BornSup);
+      if (aResult.IsDone() && std::abs(sp.Root()) <= sp.Tolerance() && !sp.IsTangent())
       {
-        Rsnld.Root(UV);
+        UV = *aResult.Solution;
         gp_Pnt2d Pmid(UV(1), UV(2));
         gp_Vec2d P1P2(P2d1, P2d2);
         gp_Vec2d P1Pmid(P2d1, Pmid);
@@ -1289,7 +1268,7 @@ void IntWalk_IWalking::TestArretCadre(const NCollection_Sequence<double>&   Umul
                                       const NCollection_Sequence<double>&   Vmult,
                                       const occ::handle<IntWalk_TheIWLine>& Line,
                                       TheIWFunction&                        sp,
-                                      math_Vector&                          UV,
+                                      MathUtils_Vector&                     UV,
                                       int&                                  Irang)
 
 // test of stop when located on border.
@@ -1398,9 +1377,8 @@ void IntWalk_IWalking::TestArretCadre(const NCollection_Sequence<double>&   Umul
         }
         if (Found)
         {
-          double      abidF[1], abidD[1][2];
-          math_Vector bidF(abidF, 1, 1);
-          math_Matrix bidD(abidD, 1, 1, 1, 2);
+          MathUtils_Vector bidF(1, 1);
+          MathUtils_Matrix bidD(1, 1, 1, 2);
           sp.Values(UV, bidF, bidD);
           int NBP = Line->NbPoints();
           int Indextg;
@@ -1491,9 +1469,8 @@ void IntWalk_IWalking::TestArretCadre(const NCollection_Sequence<double>&   Umul
       if (Found)
       {
         Irang = -Irang; // jag 941017
-        double      abidF[1], abidD[1][2];
-        math_Vector bidF(abidF, 1, 1);
-        math_Matrix bidD(abidD, 1, 1, 1, 2);
+        MathUtils_Vector bidF(1, 1);
+        MathUtils_Matrix bidD(1, 1, 1, 2);
         sp.Values(UV, bidF, bidD);
         return;
       }
@@ -1510,9 +1487,9 @@ static bool TestPassedSolutionWithNegativeState(const IntWalk_VectorOfWalkingDat
                                                 const double&                       prevUp,
                                                 const double&                       prevVp,
                                                 const IntWalk_VectorOfInteger& nbMultiplicities,
-                                                const math_Vector&             tolerance,
+                                                const MathUtils_Vector&        tolerance,
                                                 TheIWFunction&                 sp,
-                                                math_Vector&                   UV,
+                                                MathUtils_Vector&              UV,
                                                 int&                           Irang);
 // modified by NIZHNY-MKK  Thu Nov  2 15:07:39 2000.END
 
@@ -1549,14 +1526,13 @@ void IntWalk_IWalking::ComputeOpenLine(const NCollection_Sequence<double>& Umult
 //    end of conditions.
 
 {
-  int             I = 0, N = 0, SaveN = 0;
-  double          aBornInf[2] = {}, aBornSup[2] = {}, aUVap[2] = {};
-  math_Vector     BornInf(aBornInf, 1, 2), BornSup(aBornSup, 1, 2), UVap(aUVap, 1, 2);
-  double          PasC = 0.0, PasCu = 0.0, PasCv = 0.0;
-  bool            Arrive     = false; // shows if the line ends
-  bool            Cadre      = false; // shows if one is on border of the domain
-  bool            ArretAjout = false; // shows if one is on added point
-  IntSurf_PntOn2S Psol;
+  int                            I = 0, N = 0, SaveN = 0;
+  MathUtils_Vector               BornInf(1, 2, 0.0), BornSup(1, 2, 0.0), UVap(1, 2, 0.0);
+  double                         PasC = 0.0, PasCu = 0.0, PasCv = 0.0;
+  bool                           Arrive     = false; // shows if the line ends
+  bool                           Cadre      = false; // shows if one is on border of the domain
+  bool                           ArretAjout = false; // shows if one is on added point
+  IntSurf_PntOn2S                Psol;
   occ::handle<IntWalk_TheIWLine> CurrentLine; // line under construction
   bool                           Tgtend = false;
 
@@ -1574,9 +1550,7 @@ void IntWalk_IWalking::ComputeOpenLine(const NCollection_Sequence<double>& Umult
   BornInf(2) = Vm;
   BornSup(2) = VM;
 
-  math_FunctionSetRoot  Rsnld(Func, tolerance);
   IntWalk_MarchFunction aMarchFunction(Func);
-  math_FunctionSetRoot  aCorrector(aMarchFunction, tolerance);
   int                   nbPath = Pnts1.Length();
 
   // modified by NIZHNY-MKK  Fri Oct 27 12:32:34 2000.BEGIN
@@ -1603,7 +1577,7 @@ void IntWalk_IWalking::ComputeOpenLine(const NCollection_Sequence<double>& Umult
       UVap(2) = wd1[I].vstart;
       MakeWalkingPoint(11, UVap(1), UVap(2), Func, previousPoint);
 
-      if (IsPointOnLine(previousPoint, BornInf, BornSup, Rsnld, aFuncForDuplicate))
+      if (IsPointOnLine(previousPoint, BornInf, BornSup, aFuncForDuplicate))
       {
         wd1[I].etat = -std::abs(wd1[I].etat); // mark point as processed
         continue;
@@ -1683,13 +1657,14 @@ void IntWalk_IWalking::ComputeOpenLine(const NCollection_Sequence<double>& Umult
         Chronrsnld.Start();
 #endif
 
-        math_FunctionSetRoot& aSolver = Cadre ? Rsnld : aCorrector;
+        MathSys::SystemResult aResult;
         if (Cadre)
-          Rsnld.Perform(Func, UVap, BornInf, BornSup);
+          aResult = GeomLib_SystemSolver::SolveStep(Func, UVap, tolerance, BornInf, BornSup);
         else
         {
           aMarchFunction.Set(UVap, previousd2d);
-          aCorrector.Perform(aMarchFunction, UVap, BornInf, BornSup);
+          aResult =
+            GeomLib_SystemSolver::SolveStep(aMarchFunction, UVap, tolerance, BornInf, BornSup);
         }
 
 #ifdef CHRONO
@@ -1700,7 +1675,7 @@ void IntWalk_IWalking::ComputeOpenLine(const NCollection_Sequence<double>& Umult
         BornSup(1) = UM;
         BornInf(2) = Vm;
         BornSup(2) = VM;
-        if (aSolver.IsDone())
+        if (aResult.IsDone())
         {
           if (std::abs(Func.Root()) > Func.Tolerance())
           {
@@ -1725,8 +1700,8 @@ void IntWalk_IWalking::ComputeOpenLine(const NCollection_Sequence<double>& Umult
           else
           { // test stop
             aNbBadRootIter = 0;
-            aSolver.Root(UVap);
-            Arrive = TestArretPassage(Umult, Vmult, Func, UVap, N);
+            UVap           = *aResult.Solution;
+            Arrive         = TestArretPassage(Umult, Vmult, Func, UVap, N);
             if (Arrive)
             {
               Cadre = false;
@@ -2050,9 +2025,9 @@ static bool TestPassedSolutionWithNegativeState(const IntWalk_VectorOfWalkingDat
                                                 const double&                       prevUp,
                                                 const double&                       prevVp,
                                                 const IntWalk_VectorOfInteger& nbMultiplicities,
-                                                const math_Vector&             tolerance,
+                                                const MathUtils_Vector&        tolerance,
                                                 TheIWFunction&                 sp,
-                                                math_Vector&                   UV,
+                                                MathUtils_Vector&              UV,
                                                 int&                           Irang)
 {
   bool   Arrive = false;
@@ -2105,9 +2080,8 @@ static bool TestPassedSolutionWithNegativeState(const IntWalk_VectorOfWalkingDat
         }
         if (Arrive)
         {
-          double      abidF[1], abidD[1][2];
-          math_Vector bidF(abidF, 1, 1);
-          math_Matrix bidD(abidD, 1, 1, 1, 2);
+          MathUtils_Vector bidF(1, 1);
+          MathUtils_Matrix bidD(1, 1, 1, 2);
           sp.Values(UV, bidF, bidD);
           break;
         }
@@ -2148,9 +2122,8 @@ void IntWalk_IWalking::ComputeCloseLine(const NCollection_Sequence<double>& Umul
 // ********************************************************************
 {
   int                            I = 0, N = 0, SaveN = 0;
-  double                         aBornInf[2] = {}, aBornSup[2] = {}, aUVap[2] = {};
-  math_Vector                    BornInf(aBornInf, 1, 2), BornSup(aBornSup, 1, 2);
-  math_Vector                    Uvap(aUVap, 1, 2);  // parameters of current approach
+  MathUtils_Vector               BornInf(1, 2, 0.0), BornSup(1, 2, 0.0);
+  MathUtils_Vector               Uvap(1, 2, 0.0);    // parameters of current approach
   double                         PasC       = 0.0;   // step of advancement on the tangent
   double                         PasCu      = 0.0;   // step of advancement current by U
   double                         PasCv      = 0.0;   // step of advancement current by V
@@ -2179,22 +2152,20 @@ void IntWalk_IWalking::ComputeCloseLine(const NCollection_Sequence<double>& Umul
   BornInf(2) = Vm;
   BornSup(2) = VM;
 
-  math_FunctionSetRoot  Rsnld(Func, tolerance);
   IntWalk_MarchFunction aMarchFunction(Func);
-  math_FunctionSetRoot  aCorrector(aMarchFunction, tolerance);
   int                   nbLoop = Pnts2.Length();
 
   // Check borders for degeneracy:
-  math_Matrix D(1, 1, 1, 2);
-  const int   aNbSamplePnt                = 10;
-  bool        isLeftDegeneratedBorder[2]  = {true, true};
-  bool        isRightDegeneratedBorder[2] = {true, true};
-  math_Vector aStep(1, 2);
+  MathUtils_Matrix D(1, 1, 1, 2);
+  const int        aNbSamplePnt                = 10;
+  bool             isLeftDegeneratedBorder[2]  = {true, true};
+  bool             isRightDegeneratedBorder[2] = {true, true};
+  MathUtils_Vector aStep(1, 2);
   aStep = (BornSup - BornInf) / (aNbSamplePnt - 1);
   for (int aBorderIdx = 1; aBorderIdx <= 2; aBorderIdx++)
   {
-    int         aChangeIdx = aBorderIdx == 2 ? 1 : 2;
-    math_Vector UV(1, 2);
+    int              aChangeIdx = aBorderIdx == 2 ? 1 : 2;
+    MathUtils_Vector UV(1, 2);
 
     // Left border.
     UV(aBorderIdx) = BornInf(aBorderIdx);
@@ -2237,7 +2208,7 @@ void IntWalk_IWalking::ComputeCloseLine(const NCollection_Sequence<double>& Umul
                              wd2[I].ustart,
                              wd2[I].vstart);
 
-      if (IsPointOnLine(previousPoint, BornInf, BornSup, Rsnld, aFuncForDuplicate))
+      if (IsPointOnLine(previousPoint, BornInf, BornSup, aFuncForDuplicate))
       {
         wd2[I].etat = -wd2[I].etat; // mark point as processed
         continue;
@@ -2288,13 +2259,14 @@ void IntWalk_IWalking::ComputeCloseLine(const NCollection_Sequence<double>& Umul
         Chronrsnld.Start();
 #endif
 
-        math_FunctionSetRoot& aSolver = Cadre ? Rsnld : aCorrector;
+        MathSys::SystemResult aResult;
         if (Cadre)
-          Rsnld.Perform(Func, Uvap, BornInf, BornSup);
+          aResult = GeomLib_SystemSolver::SolveStep(Func, Uvap, tolerance, BornInf, BornSup);
         else
         {
           aMarchFunction.Set(Uvap, previousd2d);
-          aCorrector.Perform(aMarchFunction, Uvap, BornInf, BornSup);
+          aResult =
+            GeomLib_SystemSolver::SolveStep(aMarchFunction, Uvap, tolerance, BornInf, BornSup);
         }
 
 #ifdef CHRONO
@@ -2306,7 +2278,7 @@ void IntWalk_IWalking::ComputeCloseLine(const NCollection_Sequence<double>& Umul
         BornSup(1) = UM;
         BornInf(2) = Vm;
         BornSup(2) = VM;
-        if (aSolver.IsDone())
+        if (aResult.IsDone())
         {
           if (std::abs(Func.Root()) > Func.Tolerance())
           { // no solution for the tolerance
@@ -2345,21 +2317,12 @@ void IntWalk_IWalking::ComputeCloseLine(const NCollection_Sequence<double>& Umul
                 seqAjout.Append(lines.Length() + 1);
                 Tgtend = true;
               }
-              /*
-              Arrive = true;
-              CurrentLine->AddStatusFirstLast(false,
-                false,false);
-              Rajout = true;
-              seqAlone.Append(lines.Length()+1);
-              seqAjout.Append(lines.Length()+1);
-              Tgtend = true;
-              */
             }
           }
           else
           { // there is a solution
             aNbBadRootIter = 0;
-            aSolver.Root(Uvap);
+            Uvap           = *aResult.Solution;
 
             // Avoid uninitialized memory access.
             if (CurrentLine->NbPoints() > 2)
@@ -2723,15 +2686,6 @@ void IntWalk_IWalking::ComputeCloseLine(const NCollection_Sequence<double>& Umul
               seqAlone.Append(lines.Length() + 1);
               seqAjout.Append(lines.Length() + 1);
             }
-            /*
-            Arrive = true;
-            CurrentLine->AddStatusFirstLast(false,false,
-              false);
-            Tgtend = true;
-            Rajout = true;
-            seqAlone.Append(lines.Length()+1);
-            seqAjout.Append(lines.Length()+1);
-            */
           }
         }
 
@@ -2755,7 +2709,7 @@ void IntWalk_IWalking::ComputeCloseLine(const NCollection_Sequence<double>& Umul
 IntWalk_StatusDeflection IntWalk_IWalking::TestDeflection(
   TheIWFunction&                 sp,
   const bool                     Finished,
-  const math_Vector&             UV,
+  const MathUtils_Vector&        UV,
   const IntWalk_StatusDeflection StatusPrecedent,
   int&                           NbDivision,
   double&                        Step,
@@ -2788,7 +2742,7 @@ IntWalk_StatusDeflection IntWalk_IWalking::TestDeflection(
   //---------------------------------------------------------------------------------
   //-- lbr le 4 Avril 95 : it is possible that the status returns points confused
   //-- if epsilon is great enough (1e-11). In this case one loops
-  //-- without ever changing the values sent to Rsnld.
+  //-- without ever changing the values sent to the system solver.
   //---------------------------------------------------------------------------------
   double Paramu = 0.0, Paramv = 0.0;
 
@@ -3077,10 +3031,9 @@ void IntWalk_IWalking::MakeWalkingPoint(const int        Case,
   }
   else if (Case == 11 || Case == 12)
   {
-    double      aUV[2] = {}, aFF[1] = {}, aDD[1][2] = {};
-    math_Vector UV(aUV, 1, 2);
-    math_Vector FF(aFF, 1, 1);
-    math_Matrix DD(aDD, 1, 1, 1, 2);
+    MathUtils_Vector UV(1, 2, 0.0);
+    MathUtils_Vector FF(1, 1, 0.0);
+    MathUtils_Matrix DD(1, 1, 1, 2, 0.0);
     UV(1) = U;
     UV(2) = V;
     sp.Values(UV, FF, DD);
@@ -3102,10 +3055,9 @@ void IntWalk_IWalking::OpenLine(const int                             N,
 {
   ThePointOfPath PathPnt;
 
-  double      aUV[2], aFF[1], aDD[1][2];
-  math_Vector UV(aUV, 1, 2);
-  math_Vector FF(aFF, 1, 1);
-  math_Matrix DD(aDD, 1, 1, 1, 2);
+  MathUtils_Vector UV(1, 2);
+  MathUtils_Vector FF(1, 1);
+  MathUtils_Matrix DD(1, 1, 1, 2);
 
   previousPoint = Line->Value(1);
   if (!reversed)
@@ -3192,17 +3144,16 @@ bool IntWalk_IWalking::IsPointOnLine(const gp_Pnt2d& theP2d, const int Irang)
 //==================================================================================
 // function : IsPointOnLine
 // purpose  : Projects thePOn2S on the nearest segment of the already computed line.
-//           The retrieved projection point (aPa) is refined using theSolver.
+//           Retrieved projection point (aPa) is refined by system solver.
 //            After the refinement, we will obtain a point aPb.
 //            If thePOn2S is quite far from aPb then thePOn2S is not
 //            in the line.
 //           Every already computed line is checked.
 //==================================================================================
-bool IntWalk_IWalking::IsPointOnLine(const IntSurf_PntOn2S& thePOn2S,
-                                     const math_Vector&     theInfBounds,
-                                     const math_Vector&     theSupBounds,
-                                     math_FunctionSetRoot&  theSolver,
-                                     TheIWFunction&         theFunc)
+bool IntWalk_IWalking::IsPointOnLine(const IntSurf_PntOn2S&  thePOn2S,
+                                     const MathUtils_Vector& theInfBounds,
+                                     const MathUtils_Vector& theSupBounds,
+                                     TheIWFunction&          theFunc)
 {
   const double  eps  = Epsilon(1.);
   const gp_Pnt& aP3d = thePOn2S.Value();
@@ -3270,14 +3221,15 @@ bool IntWalk_IWalking::IsPointOnLine(const IntSurf_PntOn2S& thePOn2S,
     if (aMinSqDist > Precision::Infinite())
       continue;
 
-    math_Vector aVecPrms(1, 2);
+    MathUtils_Vector aVecPrms(1, 2);
     aVecPrms(1) = aUMin;
     aVecPrms(2) = aVMin;
-    theSolver.Perform(theFunc, aVecPrms, theInfBounds, theSupBounds);
-    if (!theSolver.IsDone())
+    const MathSys::SystemResult aResult =
+      GeomLib_SystemSolver::SolveStep(theFunc, aVecPrms, tolerance, theInfBounds, theSupBounds);
+    if (!aResult.IsDone())
       continue;
 
-    theSolver.Root(aVecPrms);
+    aVecPrms = *aResult.Solution;
 
     const gp_Pnt aPa(theFunc.PSurface()->Value(aUMin, aVMin)),
       aPb(theFunc.PSurface()->Value(aVecPrms(1), aVecPrms(2)));

@@ -30,7 +30,7 @@
 #include <ElCLib.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Standard_NotImplemented.hxx>
 
 //=================================================================================================
@@ -63,14 +63,14 @@ void BlendFunc_Chamfer::Set(const double Param)
 
 //=================================================================================================
 
-bool BlendFunc_Chamfer::IsSolution(const math_Vector& Sol, const double Tol)
+bool BlendFunc_Chamfer::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
-  math_Vector Sol1(1, 2), Sol2(1, 2);
+  MathUtils_Vector Sol1(1, 2), Sol2(1, 2);
 
-  Sol1(1) = Sol(1);
-  Sol1(2) = Sol(2);
-  Sol2(1) = Sol(3);
-  Sol2(2) = Sol(4);
+  Sol1(1) = Sol.At(0);
+  Sol1(2) = Sol.At(1);
+  Sol2(1) = Sol.At(2);
+  Sol2(2) = Sol.At(3);
 
   bool issol = corde1.IsSolution(Sol1, Tol);
   issol      = issol && corde2.IsSolution(Sol2, Tol);
@@ -85,54 +85,55 @@ bool BlendFunc_Chamfer::IsSolution(const math_Vector& Sol, const double Tol)
 
 //=================================================================================================
 
-bool BlendFunc_Chamfer::Value(const math_Vector& X, math_Vector& F)
+bool BlendFunc_Chamfer::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
-  math_Vector x(1, 2), f(1, 2);
+  MathUtils_Vector x(1, 2), f(1, 2);
 
-  x(1) = X(1);
-  x(2) = X(2);
+  x(1) = X.At(0);
+  x(2) = X.At(1);
   corde1.Value(x, f);
-  F(1) = f(1);
-  F(2) = f(2);
+  F.ChangeAt(0) = f(1);
+  F.ChangeAt(1) = f(2);
 
-  x(1) = X(3);
-  x(2) = X(4);
+  x(1) = X.At(2);
+  x(2) = X.At(3);
   corde2.Value(x, f);
-  F(3) = f(1);
-  F(4) = f(2);
+  F.ChangeAt(2) = f(1);
+  F.ChangeAt(3) = f(2);
 
   return true;
 }
 
 //=================================================================================================
 
-bool BlendFunc_Chamfer::Derivatives(const math_Vector& X, math_Matrix& D)
+bool BlendFunc_Chamfer::Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D)
 {
-  int         i, j;
-  math_Vector x(1, 2);
-  math_Matrix d(1, 2, 1, 2);
+  MathUtils_Vector x(1, 2), f(1, 2);
+  MathUtils_Matrix d(1, 2, 1, 2);
 
-  x(1) = X(1);
-  x(2) = X(2);
-  corde1.Derivatives(x, d);
-  for (i = 1; i < 3; i++)
+  x(1) = X.At(0);
+  x(2) = X.At(1);
+  corde1.Values(x, f, d);
+  for (size_t i = 0; i < 2; ++i)
   {
-    for (j = 1; j < 3; j++)
+    F.ChangeAt(i) = f.At(i);
+    for (size_t j = 0; j < 2; ++j)
     {
-      D(i, j)     = d(i, j);
-      D(i, j + 2) = 0.;
+      D.ChangeAt(i, j)     = d.At(i, j);
+      D.ChangeAt(i, j + 2) = 0.;
     }
   }
 
-  x(1) = X(3);
-  x(2) = X(4);
-  corde2.Derivatives(x, d);
-  for (i = 1; i < 3; i++)
+  x(1) = X.At(2);
+  x(2) = X.At(3);
+  corde2.Values(x, f, d);
+  for (size_t i = 0; i < 2; ++i)
   {
-    for (j = 1; j < 3; j++)
+    F.ChangeAt(i + 2) = f.At(i);
+    for (size_t j = 0; j < 2; ++j)
     {
-      D(i + 2, j + 2) = d(i, j);
-      D(i + 2, j)     = 0.;
+      D.ChangeAt(i + 2, j + 2) = d.At(i, j);
+      D.ChangeAt(i + 2, j)     = 0.;
     }
   }
 

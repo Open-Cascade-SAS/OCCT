@@ -262,25 +262,6 @@ static void GetInterferingTriangles(IntPolyh_ArrayOfTriangles&                  
 //=================================================================================================
 
 IntPolyh_MaillageAffinage::IntPolyh_MaillageAffinage(const occ::handle<Adaptor3d_Surface>& Surface1,
-                                                     const occ::handle<Adaptor3d_Surface>& Surface2,
-                                                     const int)
-    : MaSurface1(Surface1),
-      MaSurface2(Surface2),
-      NbSamplesU1(10),
-      NbSamplesU2(10),
-      NbSamplesV1(10),
-      NbSamplesV2(10),
-      FlecheMax1(0.0),
-      FlecheMax2(0.0),
-      FlecheMin1(0.0),
-      FlecheMin2(0.0),
-      myEnlargeZone(false)
-{
-}
-
-//=================================================================================================
-
-IntPolyh_MaillageAffinage::IntPolyh_MaillageAffinage(const occ::handle<Adaptor3d_Surface>& Surface1,
                                                      const int                             NbSU1,
                                                      const int                             NbSV1,
                                                      const occ::handle<Adaptor3d_Surface>& Surface2,
@@ -338,20 +319,6 @@ void IntPolyh_MaillageAffinage::FillArrayOfPnt(const int SurfID)
   MakeSampling(SurfID, aUpars, aVpars);
   // Fill array of points
   FillArrayOfPnt(SurfID, aUpars, aVpars);
-}
-
-//=======================================================================
-// function : FillArrayOfPnt
-// purpose  : Compute points on one surface and fill an array of points
-//           FILL AN ARRAY OF POINTS
-//=======================================================================
-void IntPolyh_MaillageAffinage::FillArrayOfPnt(const int SurfID, const bool isShiftFwd)
-{
-  // Make sampling
-  NCollection_Array1<double> aUpars, aVpars;
-  MakeSampling(SurfID, aUpars, aVpars);
-  // Fill array of points
-  FillArrayOfPnt(SurfID, isShiftFwd, aUpars, aVpars);
 }
 
 //=======================================================================
@@ -487,28 +454,6 @@ void IntPolyh_MaillageAffinage::FillArrayOfPnt(const int                        
   aBox.Get(a1, a2, a3, b1, b2, b3);
   aBox.Update(a1 - Tol, a2 - Tol, a3 - Tol, b1 + Tol, b2 + Tol, b3 + Tol);
   aBox.Enlarge(MyTolerance);
-}
-
-//=======================================================================
-// function : FillArrayOfPnt
-// purpose  : Compute points on one surface and fill an array of points
-//=======================================================================
-void IntPolyh_MaillageAffinage::FillArrayOfPnt(const int                         SurfID,
-                                               const bool                        isShiftFwd,
-                                               const NCollection_Array1<double>& Upars,
-                                               const NCollection_Array1<double>& Vpars,
-                                               const double*                     theDeflTol)
-{
-  occ::handle<Adaptor3d_Surface> aS = (SurfID == 1) ? MaSurface1 : MaSurface2;
-  // Compute the tolerance
-  double aTol =
-    theDeflTol != nullptr ? *theDeflTol : IntPolyh_Tools::ComputeDeflection(aS, Upars, Vpars);
-  // Fill array of point normal
-  IntPolyh_ArrayOfPointNormal aPoints;
-  IntPolyh_Tools::FillArrayOfPointNormal(aS, Upars, Vpars, aPoints);
-
-  // Fill array of points
-  FillArrayOfPnt(1, isShiftFwd, aPoints, Upars, Vpars, aTol);
 }
 
 //=================================================================================================
@@ -1028,64 +973,6 @@ void IntPolyh_MaillageAffinage::FillArrayOfTriangles(const int SurfID)
   const int FinTT = TTriangles.NbItems();
   if (FinTT == 0)
   {
-  }
-}
-
-//=======================================================================
-// function : CommonPartRefinement
-// purpose  : Refine systematicaly all marked triangles of both surfaces
-//           REFINING OF THE COMMON
-//=======================================================================
-void IntPolyh_MaillageAffinage::CommonPartRefinement()
-{
-  int FinInit1 = TTriangles1.NbItems();
-  for (int i = 0; i < FinInit1; i++)
-  {
-    if (TTriangles1[i].IsIntersectionPossible())
-    {
-      TTriangles1[i].MiddleRefinement(i, MaSurface1, TPoints1, TTriangles1, TEdges1);
-    }
-  }
-
-  int FinInit2 = TTriangles2.NbItems();
-  for (int ii = 0; ii < FinInit2; ii++)
-  {
-    if (TTriangles2[ii].IsIntersectionPossible())
-    {
-      TTriangles2[ii].MiddleRefinement(ii, MaSurface2, TPoints2, TTriangles2, TEdges2);
-    }
-  }
-}
-
-//=======================================================================
-// function : LocalSurfaceRefinement
-// purpose  : Refine systematicaly all marked triangles of ONE surface
-//=======================================================================
-void IntPolyh_MaillageAffinage::LocalSurfaceRefinement(const int SurfID)
-{
-  // refine locally, but systematically the chosen surface
-  if (SurfID == 1)
-  {
-    const int FinInit1 = TTriangles1.NbItems();
-    for (int i = 0; i < FinInit1; i++)
-    {
-      if (TTriangles1[i].IsIntersectionPossible())
-      {
-        TTriangles1[i].MiddleRefinement(i, MaSurface1, TPoints1, TTriangles1, TEdges1);
-      }
-    }
-  }
-  //
-  if (SurfID == 2)
-  {
-    const int FinInit2 = TTriangles2.NbItems();
-    for (int ii = 0; ii < FinInit2; ii++)
-    {
-      if (TTriangles2[ii].IsIntersectionPossible())
-      {
-        TTriangles2[ii].MiddleRefinement(ii, MaSurface2, TPoints2, TTriangles2, TEdges2);
-      }
-    }
   }
 }
 
@@ -3793,28 +3680,6 @@ int IntPolyh_MaillageAffinage::GetNextChainStartPoint(const IntPolyh_StartPoint&
 
 //=================================================================================================
 
-const IntPolyh_ArrayOfPoints& IntPolyh_MaillageAffinage::GetArrayOfPoints(const int SurfID) const
-{
-  if (SurfID == 1)
-  {
-    return (TPoints1);
-  }
-  return (TPoints2);
-}
-
-//=================================================================================================
-
-const IntPolyh_ArrayOfEdges& IntPolyh_MaillageAffinage::GetArrayOfEdges(const int SurfID) const
-{
-  if (SurfID == 1)
-  {
-    return (TEdges1);
-  }
-  return (TEdges2);
-}
-
-//=================================================================================================
-
 const IntPolyh_ArrayOfTriangles& IntPolyh_MaillageAffinage::GetArrayOfTriangles(
   const int SurfID) const
 {
@@ -3848,27 +3713,6 @@ NCollection_List<IntPolyh_Couple>& IntPolyh_MaillageAffinage::GetCouples()
 void IntPolyh_MaillageAffinage::SetEnlargeZone(const bool EnlargeZone)
 {
   myEnlargeZone = EnlargeZone;
-}
-
-//=================================================================================================
-
-bool IntPolyh_MaillageAffinage::GetEnlargeZone() const
-{
-  return myEnlargeZone;
-}
-
-//=================================================================================================
-
-double IntPolyh_MaillageAffinage::GetMinDeflection(const int SurfID) const
-{
-  return (SurfID == 1) ? FlecheMin1 : FlecheMin2;
-}
-
-//=================================================================================================
-
-double IntPolyh_MaillageAffinage::GetMaxDeflection(const int SurfID) const
-{
-  return (SurfID == 1) ? FlecheMax1 : FlecheMax2;
 }
 
 //=================================================================================================

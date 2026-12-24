@@ -27,7 +27,6 @@
 #include <gp_Pnt2d.hxx>
 #include <Standard_Boolean.hxx>
 #include <GeomAbs_Shape.hxx>
-class math_Matrix;
 
 //! PLib means Polynomial functions library. This pk
 //! provides basic computation functions for
@@ -312,14 +311,8 @@ public:
   //! This build the coefficient of Hermite's polynomes on
   //! [FirstParameter, LastParameter]
   //!
-  //! if j <= FirstOrder+1 then
-  //!
-  //! MatrixCoefs[i, j] = ith coefficient of the polynome H0,j-1
-  //!
-  //! else
-  //!
-  //! MatrixCoefs[i, j] = ith coefficient of the polynome H1,k
-  //! with k = j - FirstOrder - 2
+  //! Row i has coefficients of H0,i-1 if i <= FirstOrder + 1, else of H1,i-FirstOrder-2.
+  //! MatrixCoefs has rows from 1 and at least FirstOrder + LastOrder + 2 rows and columns.
   //!
   //! return false if
   //! - |FirstParameter| > 100
@@ -327,11 +320,11 @@ public:
   //! - |FirstParameter| +|LastParameter| < 1/100
   //! -   |LastParameter - FirstParameter|
   //! / (|FirstParameter| +|LastParameter|)  < 1/100
-  Standard_EXPORT static bool HermiteCoefficients(const double FirstParameter,
-                                                  const double LastParameter,
-                                                  const int    FirstOrder,
-                                                  const int    LastOrder,
-                                                  math_Matrix& MatrixCoefs);
+  Standard_EXPORT static bool HermiteCoefficients(const double                FirstParameter,
+                                                  const double                LastParameter,
+                                                  const int                   FirstOrder,
+                                                  const int                   LastOrder,
+                                                  NCollection_Array2<double>& MatrixCoefs);
 
   Standard_EXPORT static void CoefficientsPoles(const NCollection_Array1<gp_Pnt>& Coefs,
                                                 const NCollection_Array1<double>* WCoefs,
@@ -342,11 +335,6 @@ public:
                                                 const NCollection_Array1<double>*   WCoefs,
                                                 NCollection_Array1<gp_Pnt2d>&       Poles,
                                                 NCollection_Array1<double>*         WPoles);
-
-  Standard_EXPORT static void CoefficientsPoles(const NCollection_Array1<double>& Coefs,
-                                                const NCollection_Array1<double>* WCoefs,
-                                                NCollection_Array1<double>&       Poles,
-                                                NCollection_Array1<double>*       WPoles);
 
   Standard_EXPORT static void CoefficientsPoles(const int                         dim,
                                                 const NCollection_Array1<double>& Coefs,
@@ -363,11 +351,6 @@ public:
                                        const double                  U2,
                                        NCollection_Array1<gp_Pnt2d>& Coeffs,
                                        NCollection_Array1<double>*   WCoeffs);
-
-  Standard_EXPORT static void Trimming(const double                U1,
-                                       const double                U2,
-                                       NCollection_Array1<double>& Coeffs,
-                                       NCollection_Array1<double>* WCoeffs);
 
   Standard_EXPORT static void Trimming(const double                U1,
                                        const double                U2,

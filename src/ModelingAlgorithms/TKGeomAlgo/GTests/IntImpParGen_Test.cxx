@@ -11,7 +11,14 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <Geom2dInt_TheIntersectorOfTheIntConicCurveOfGInter.hxx>
+#include <Geom2d_BezierCurve.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
+#include <IntCurve_IConicTool.hxx>
 #include <IntImpParGen.hxx>
+#include <IntRes2d_Domain.hxx>
+#include <NCollection_Array1.hxx>
+#include <gp_Lin2d.hxx>
 #include <IntRes2d_Transition.hxx>
 #include <gp_Vec2d.hxx>
 #include <Precision.hxx>
@@ -294,5 +301,45 @@ TEST(IntImpParGenTest, DetermineTransition_CurvatureComparisonExceedsDoubleRange
     EXPECT_EQ(aTransition2.TransitionType(), IntRes2d_Touch);
     EXPECT_EQ(aTransition1.Situation(), IntRes2d_Unknown);
     EXPECT_EQ(aTransition2.Situation(), IntRes2d_Unknown);
+  }
+}
+
+//==================================================================================================
+
+// A parametric domain whose ends coincide is examined as one point.
+TEST(IntImpParGenTest, ParametricDomainOfZeroLength_IsDone)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 3);
+  aPoles(1) = gp_Pnt2d(0.0, -1.0);
+  aPoles(2) = gp_Pnt2d(1.0, 0.0);
+  aPoles(3) = gp_Pnt2d(2.0, 1.0);
+  const Geom2dAdaptor_Curve aCurve(new Geom2d_BezierCurve(aPoles));
+  const IntCurve_IConicTool aLine(gp_Lin2d(gp_Pnt2d(0.0, 0.0), gp_Dir2d(1.0, 0.0)));
+
+  const IntRes2d_Domain aLineDomain(gp_Pnt2d(-5.0, 0.0),
+                                    -5.0,
+                                    1.e-7,
+                                    gp_Pnt2d(5.0, 0.0),
+                                    5.0,
+                                    1.e-7);
+
+  // Curve meets line at parameter 0.5.
+  for (const double aParameter : {0.5, 0.25})
+  {
+    SCOPED_TRACE(aParameter);
+    const IntRes2d_Domain                                    aCurveDomain(aCurve.Value(aParameter),
+                                       aParameter,
+                                       1.e-7,
+                                       aCurve.Value(aParameter),
+                                       aParameter,
+                                       1.e-7);
+    const Geom2dInt_TheIntersectorOfTheIntConicCurveOfGInter anIntersector(aLine,
+                                                                           aLineDomain,
+                                                                           aCurve,
+                                                                           aCurveDomain,
+                                                                           1.e-7,
+                                                                           1.e-7);
+    ASSERT_TRUE(anIntersector.IsDone());
+    EXPECT_EQ(anIntersector.NbPoints() + anIntersector.NbSegments(), aParameter == 0.5 ? 1 : 0);
   }
 }

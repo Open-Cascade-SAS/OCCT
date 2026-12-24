@@ -17,8 +17,8 @@
 #include <MathUtils_Types.hxx>
 #include <MathUtils_Config.hxx>
 #include <MathUtils_Core.hxx>
-#include <MathUtils_LineSearch.hxx>
 #include <MathUtils_Random.hxx>
+#include <MathOpt_Brent.hxx>
 #include <MathOpt_Utils.hxx>
 
 #include <NCollection_DynamicArray.hxx>
@@ -26,19 +26,22 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
+#include <utility>
 
 namespace MathOpt
 {
-using namespace MathUtils;
+using MathUtils::Config;
+using MathUtils::ScalarResult;
+using MathUtils::Status;
+using MathUtils::VectorResult;
 
-//! Initialization mode for PSO particles.
-enum class PSOInitMode
+namespace Utils
 {
-  RandomOnly,      //!< All particles randomly initialized (default)
-  SeededOnly,      //!< Initialize from seed particles only
-  SeededPlusRandom //!< Seed particles + remaining random
-};
+//! Velocity factor of a particle which hits a bound: it turns back with half speed.
+inline constexpr double THE_PSO_BOUNCE_FACTOR = -0.5;
+} // namespace Utils
 
 //! Boundary handling mode for particles leaving the search space.
 enum class PSOBoundaryMode
@@ -48,27 +51,21 @@ enum class PSOBoundaryMode
   Wrap     //!< Periodic wrap into bounds
 };
 
-//! Inertia weight schedule.
-enum class PSOInertiaSchedule
-{
-  Constant,   //!< Fixed omega (default)
-  LinearDecay //!< Linear decay from Omega to OmegaMin over iterations
-};
-
 //! Seed particle for PSO initialization.
 struct PSOSeedParticle
 {
-  math_Vector                Position; //!< Initial position (will be clamped to bounds)
-  std::optional<double>      Value;    //!< Advisory value; the callback is always evaluated
-  std::optional<math_Vector> Velocity; //!< Initial velocity (nullopt = generate bounded random)
+  MathUtils_Vector      Position; //!< Initial position (will be clamped to bounds)
+  std::optional<double> Value;    //!< Value at Position, used with PSOConfig::TrustSeedValues
+  std::optional<MathUtils_Vector>
+    Velocity; //!< Initial velocity (nullopt = generate bounded random)
 
-  PSOSeedParticle(const math_Vector& thePos)
-      : Position(thePos)
+  explicit PSOSeedParticle(MathUtils_Vector thePos)
+      : Position(std::move(thePos))
   {
   }
 
-  PSOSeedParticle(const math_Vector& thePos, const double theValue)
-      : Position(thePos),
+  PSOSeedParticle(MathUtils_Vector thePos, const double theValue)
+      : Position(std::move(thePos)),
         Value(theValue)
   {
   }
@@ -80,54 +77,185 @@ struct PSOStats
   size_t                NbFunctionEvals       = 0; //!< Total function evaluations
   uint32_t              NbIterations          = 0; //!< Iterations performed
   size_t                NbBoundaryCorrections = 0; //!< Boundary corrections applied
-  size_t                NbStagnationEvents    = 0; //!< Times stagnation was detected
-  size_t                NbRestarts            = 0; //!< Restarts performed
+  uint32_t              NbStagnationEvents    = 0; //!< Times stagnation was detected
+  uint32_t              NbRestarts            = 0; //!< Restarts performed
   std::optional<double> InitialBest;               //!< Best value after initialization
   std::optional<double> FinalBest;                 //!< Best value at termination
 };
 
 //! Configuration for Particle Swarm Optimization.
-struct PSOConfig : NDimConfig
+//! Only MaxIterations and Tolerance of common settings are read; Tolerance limits improvement
+//! relative to spread of present values.
+struct PSOConfig : Config
 {
-  size_t       NbParticles   = 40;  //!< Number of particles in the swarm
-  double       Omega         = 0.7; //!< Inertia weight (velocity decay)
-  double       PhiPersonal   = 1.5; //!< Personal best attraction coefficient
-  double       PhiGlobal     = 1.5; //!< Global best attraction coefficient
-  double       VelocityClamp = 0.5; //!< Max velocity as fraction of search space
-  unsigned int Seed          = 6;   //!< Random seed for reproducibility
+  size_t   NbParticles   = 40;  //!< Number of particles in the swarm
+  double   Omega         = 0.7; //!< Inertia weight (velocity decay)
+  double   PhiPersonal   = 1.5; //!< Personal best attraction coefficient
+  double   PhiGlobal     = 1.5; //!< Global best attraction coefficient
+  double   VelocityClamp = 0.5; //!< Max velocity as fraction of search space
+  uint32_t Seed          = 6;   //!< Random seed for reproducibility
 
-  PSOInitMode           InitMode        = PSOInitMode::RandomOnly;
-  PSOBoundaryMode       BoundaryMode    = PSOBoundaryMode::Clamp;
-  PSOInertiaSchedule    InertiaSchedule = PSOInertiaSchedule::Constant;
-  double                OmegaMin        = 0.4; //!< Min inertia for LinearDecay
-  uint32_t              MinIterations   = 0;   //!< Completed updates before stagnation checks
-  std::optional<double> TargetValue;  //!< Early stop if best <= target (nullopt = disabled)
-  bool     AllowPartialDomain = true; //!< Accept a best point despite rejected evaluations
-  double   NoImproveTol       = 0.0;  //!< Relative current-fitness-spread tolerance (0 = Tolerance)
-  uint32_t NoImproveIters     = 10;   //!< Stagnation iteration threshold
-  double   RestartFraction    = 0.0;  //!< Fraction of particles to reinitialize (0 = none)
-  uint32_t MaxRestarts        = 0;    //!< Maximum restart count (0 = unlimited)
-  uint32_t PolishBudgetPerDim = 50;   //!< Max polishing evals per dimension (0 = none)
+  //! If true, particles without own seed start near seeds, not at random; requires seeds.
+  bool            IsFilledFromSeeds = false;
+  PSOBoundaryMode BoundaryMode      = PSOBoundaryMode::Clamp;
+  //! If set, inertia changes linearly from Omega to this value over MaxIterations.
+  std::optional<double> OmegaMin;
+  uint32_t              MinIterations = 0; //!< Completed updates before stagnation checks
+  std::optional<double> TargetValue;       //!< Early stop if best <= target (nullopt = disabled)
+  bool     AllowPartialDomain = true;      //!< Accept a best point despite rejected evaluations
+  uint32_t NoImproveIters     = 10;        //!< Stagnation iteration threshold
+  double   RestartFraction    = 0.0;       //!< Fraction of particles to reinitialize (0 = none)
+  //! Largest number of restarts; not limited if not set.
+  std::optional<uint32_t> MaxRestarts;
+  uint32_t                PolishBudgetPerDim = 50; //!< Max polishing evals per dimension (0 = none)
+
+  //! Largest initial speed along each coordinate, not above limit given by VelocityClamp.
+  std::optional<MathUtils_Vector> InitialVelocityScale;
+
+  //! If true, given values of seeds inside bounds are used without evaluation.
+  bool TrustSeedValues = false;
 
   //! Default constructor.
   PSOConfig()
-      : NDimConfig(1.0e-8, 100, true)
+      : Config(1.0e-8, 100)
   {
   }
 
   //! Constructor with parameters.
   PSOConfig(size_t theNbParticles, uint32_t theMaxIter = 100, double theTolerance = 1.0e-8)
-      : NDimConfig(theTolerance, theMaxIter, true),
+      : Config(theTolerance, theMaxIter),
         NbParticles(theNbParticles)
   {
   }
 };
 
-//! Coordinate-wise polishing using Brent's 1D minimization.
-//! For each dimension, performs Brent's method directly on the single coordinate,
-//! modifying only one element of the position vector per evaluation (zero-allocation).
+//! Returns best points of a regular grid as seeds; failed points are skipped.
 //!
-//! @tparam Function type with Value(const math_Vector&, double&) method
+//! @tparam Function type with Value(const MathUtils_Vector&, double&) method
+//! @param[in] theFunc function to minimize
+//! @param[in] theLowerBounds first grid point
+//! @param[in] theUpperBounds largest grid coordinates
+//! @param[in] theSteps positive grid step of each dimension
+//! @param[in] theNbSeeds largest number of seeds
+//! @param[out] theSeeds receives seeds, previous contents are removed
+//! @return number of function evaluations, also if no seed was found; no value for invalid input
+template <typename Function>
+std::optional<size_t> PSOGridSeeds(Function&                                  theFunc,
+                                   const MathUtils_Vector&                    theLowerBounds,
+                                   const MathUtils_Vector&                    theUpperBounds,
+                                   const MathUtils_Vector&                    theSteps,
+                                   size_t                                     theNbSeeds,
+                                   NCollection_DynamicArray<PSOSeedParticle>& theSeeds)
+{
+  // Smaller steps do not change a coordinate of unit size.
+  constexpr double THE_MIN_STEP = 1.0e-15;
+  // A coordinate which cannot be advanced is set above every upper bound.
+  constexpr double THE_EXHAUSTED = std::numeric_limits<double>::infinity();
+
+  theSeeds.Clear(true);
+  const size_t aNbDims = theLowerBounds.Size();
+  if (aNbDims == 0 || theUpperBounds.Size() != aNbDims || theSteps.Size() != aNbDims
+      || theNbSeeds == 0 || !Utils::IsFinite(theLowerBounds) || !Utils::IsFinite(theUpperBounds)
+      || !Utils::IsFinite(theSteps))
+  {
+    return std::nullopt;
+  }
+
+  NCollection_LinearVector<double> aValues(theNbSeeds, 0.0);
+  NCollection_LinearVector<double> aPositions(theNbSeeds * aNbDims, 0.0);
+  size_t                           aWorst         = 0;
+  size_t                           aNbStored      = 0;
+  size_t                           aNbEvaluations = 0;
+  MathUtils_Vector                 aPoint         = theLowerBounds;
+
+  for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
+  {
+    if (!(theSteps.At(aDimIdx) > 0.0))
+    {
+      return std::nullopt;
+    }
+  }
+
+  const auto anAdvance = [&](size_t theDim) {
+    const double aNext      = aPoint.At(theDim) + std::max(theSteps.At(theDim), THE_MIN_STEP);
+    aPoint.ChangeAt(theDim) = aNext > aPoint.At(theDim) ? aNext : THE_EXHAUSTED;
+  };
+
+  do
+  {
+    double aValue = 0.0;
+    ++aNbEvaluations;
+    if (theFunc.Value(aPoint, aValue) && std::isfinite(aValue)
+        && (aNbStored < theNbSeeds || aValue < aValues.Value(aWorst)))
+    {
+      // Free slots are filled first, then largest value is replaced.
+      if (aNbStored < theNbSeeds)
+      {
+        aWorst = aNbStored++;
+      }
+      aValues.ChangeValue(aWorst) = aValue;
+      for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
+      {
+        aPositions.ChangeValue(aWorst * aNbDims + aDimIdx) = aPoint.At(aDimIdx);
+      }
+      if (aNbStored == theNbSeeds)
+      {
+        aWorst = static_cast<size_t>(std::max_element(aValues.cbegin(), aValues.cend())
+                                     - aValues.cbegin());
+      }
+    }
+
+    anAdvance(0);
+    for (size_t aDimIdx = 0; aDimIdx + 1 < aNbDims; ++aDimIdx)
+    {
+      if (!(aPoint.At(aDimIdx) > theUpperBounds.At(aDimIdx)))
+      {
+        break;
+      }
+      aPoint.ChangeAt(aDimIdx) = theLowerBounds.At(aDimIdx);
+      anAdvance(aDimIdx + 1);
+    }
+  } while (!(aPoint.At(aNbDims - 1) > theUpperBounds.At(aNbDims - 1)));
+
+  if (aNbStored > 0)
+  {
+    theSeeds.SetIncrement(aNbStored);
+  }
+  for (size_t aSeedIdx = 0; aSeedIdx < aNbStored; ++aSeedIdx)
+  {
+    MathUtils_Vector aPosition(aNbDims);
+    for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
+    {
+      aPosition.ChangeAt(aDimIdx) = aPositions.Value(aSeedIdx * aNbDims + aDimIdx);
+    }
+    theSeeds.EmplaceAppend(std::move(aPosition), aValues.Value(aSeedIdx));
+  }
+  return aNbEvaluations;
+}
+
+namespace Utils
+{
+//! Function of one coordinate of a point, with other coordinates kept.
+template <typename Function>
+struct AlongCoordinate
+{
+  Function&         Func;
+  MathUtils_Vector& Point;
+  size_t            Index;
+  size_t&           NbEvaluations;
+
+  bool Value(double theX, double& theValue)
+  {
+    Point.ChangeAt(Index) = theX;
+    ++NbEvaluations;
+    return Func.Value(Point, theValue);
+  }
+};
+} // namespace Utils
+
+//! Improves one coordinate at a time by Brent minimization, without allocations.
+//!
+//! @tparam Function type with Value(const MathUtils_Vector&, double&) method
 //! @param theFunc function to minimize
 //! @param thePosition current best position (updated in place)
 //! @param theValue current best value (updated in place)
@@ -137,14 +265,14 @@ struct PSOConfig : NDimConfig
 //! @param theMaxPolishEvals maximum total function evaluations for polishing
 //! @param theEvalCount output: number of function evaluations used
 template <typename Function>
-void PolishCoordinateWise(Function&          theFunc,
-                          math_Vector&       thePosition,
-                          double&            theValue,
-                          const math_Vector& theLowerBounds,
-                          const math_Vector& theUpperBounds,
-                          double             theTolerance,
-                          size_t             theMaxPolishEvals,
-                          size_t&            theEvalCount)
+void PolishCoordinateWise(Function&               theFunc,
+                          MathUtils_Vector&       thePosition,
+                          double&                 theValue,
+                          const MathUtils_Vector& theLowerBounds,
+                          const MathUtils_Vector& theUpperBounds,
+                          double                  theTolerance,
+                          size_t                  theMaxPolishEvals,
+                          size_t&                 theEvalCount)
 {
   theEvalCount = 0;
 
@@ -155,28 +283,8 @@ void PolishCoordinateWise(Function&          theFunc,
   const uint32_t aPerCoordLimit =
     static_cast<uint32_t>(std::max<size_t>(1, theMaxPolishEvals / (aNbDims * aNbPasses)));
 
-  for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
-  {
-    if (theEvalCount >= theMaxPolishEvals)
-    {
-      break;
-    }
-
-    const uint32_t aMaxIter =
-      static_cast<uint32_t>(std::min<size_t>(aPerCoordLimit, theMaxPolishEvals - theEvalCount));
-    BrentAlongCoordinate(theFunc,
-                         thePosition,
-                         aDimIdx,
-                         theLowerBounds.At(aDimIdx),
-                         theUpperBounds.At(aDimIdx),
-                         theValue,
-                         theTolerance,
-                         aMaxIter,
-                         theEvalCount);
-  }
-
-  // Second pass for non-separable functions - dimensions may interact
-  if (theEvalCount < theMaxPolishEvals && aNbDims > 1)
+  // Second pass is for non-separable functions, where dimensions interact.
+  for (size_t aPass = 0; aPass < aNbPasses; ++aPass)
   {
     for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
     {
@@ -187,81 +295,67 @@ void PolishCoordinateWise(Function&          theFunc,
 
       const uint32_t aMaxIter =
         static_cast<uint32_t>(std::min<size_t>(aPerCoordLimit, theMaxPolishEvals - theEvalCount));
-      BrentAlongCoordinate(theFunc,
-                           thePosition,
-                           aDimIdx,
-                           theLowerBounds.At(aDimIdx),
-                           theUpperBounds.At(aDimIdx),
-                           theValue,
-                           theTolerance,
-                           aMaxIter,
-                           theEvalCount);
+      const double aStart = thePosition.At(aDimIdx);
+      BrentConfig  aConfig;
+      aConfig.XTolerance    = theTolerance;
+      aConfig.MaxIterations = aMaxIter;
+      aConfig.InitialPoint  = aStart;
+      aConfig.InitialValue  = theValue;
+      Utils::AlongCoordinate<Function> aFunction{theFunc, thePosition, aDimIdx, theEvalCount};
+      const ScalarResult               aResult =
+        Brent(aFunction, theLowerBounds.At(aDimIdx), theUpperBounds.At(aDimIdx), aConfig);
+      // Best point is kept also if a later evaluation fails.
+      const bool isImproved         = aResult.Value && *aResult.Value < theValue;
+      thePosition.ChangeAt(aDimIdx) = isImproved ? *aResult.Root : aStart;
+      if (isImproved)
+      {
+        theValue = *aResult.Value;
+      }
     }
   }
 }
 
-//! Particle Swarm Optimization for global minimization.
+//! Particle swarm minimization in a box; result depends on random seed.
 //!
-//! PSO is a stochastic, population-based optimization algorithm inspired
-//! by social behavior of bird flocking or fish schooling.
-//!
-//! Algorithm:
-//! 1. Initialize particles with random positions and velocities
-//! 2. Evaluate fitness (function value) for each particle
-//! 3. Update each particle's personal best if current position is better
-//! 4. Update global best across all particles
-//! 5. Update velocities: v = omega*v + c1*r1*(pbest-x) + c2*r2*(gbest-x)
-//! 6. Update positions: x = x + v
-//! 7. Repeat until convergence or max iterations
-//!
-//! Properties:
-//! - Gradient-free: does not require derivatives
-//! - Global: can escape local minima
-//! - Stochastic: results depend on random initialization
-//! - Bound-constrained: handles box constraints naturally
-//!
-//! @tparam Function type with Value(const math_Vector&, double&) method
+//! @tparam Function type with Value(const MathUtils_Vector&, double&) method
 //! @param theFunc function to minimize
 //! @param theLowerBounds lower bounds for each variable
 //! @param theUpperBounds upper bounds for each variable
 //! @param theConfig PSO configuration
-//! @param theSeeds optional seed particles for initialization
+//! @param theSeeds optional starting points of first particles
 //! @param theStats optional output statistics
 //! @return result containing best solution found
 template <typename Function>
 VectorResult PSO(Function&                                        theFunc,
-                 const math_Vector&                               theLowerBounds,
-                 const math_Vector&                               theUpperBounds,
-                 const PSOConfig&                                 theConfig,
-                 const NCollection_DynamicArray<PSOSeedParticle>* theSeeds,
-                 PSOStats*                                        theStats = nullptr)
+                 const MathUtils_Vector&                          theLowerBounds,
+                 const MathUtils_Vector&                          theUpperBounds,
+                 const PSOConfig&                                 theConfig = PSOConfig(),
+                 const NCollection_DynamicArray<PSOSeedParticle>* theSeeds  = nullptr,
+                 PSOStats*                                        theStats  = nullptr)
 {
+  // Half width of random shift of a repeated seed, relative to box.
+  constexpr double THE_SEED_JITTER = 0.1;
+
   VectorResult aResult;
 
   const size_t aNbDims = theLowerBounds.Size();
 
-  if (!Utils::IsValidConfig(theConfig) || !Utils::IsValidBounds(theLowerBounds, theUpperBounds))
+  if (!theConfig.IsValid() || !Utils::IsValidBounds(theLowerBounds, theUpperBounds))
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
 
-  const size_t aNbParticles    = theConfig.NbParticles;
-  const bool   isInitModeValid = theConfig.InitMode == PSOInitMode::RandomOnly
-                               || theConfig.InitMode == PSOInitMode::SeededOnly
-                               || theConfig.InitMode == PSOInitMode::SeededPlusRandom;
-  const bool isBoundaryModeValid = theConfig.BoundaryMode == PSOBoundaryMode::Clamp
+  const size_t aNbParticles        = theConfig.NbParticles;
+  const bool   isBoundaryModeValid = theConfig.BoundaryMode == PSOBoundaryMode::Clamp
                                    || theConfig.BoundaryMode == PSOBoundaryMode::Reflect
                                    || theConfig.BoundaryMode == PSOBoundaryMode::Wrap;
-  const bool isScheduleValid = theConfig.InertiaSchedule == PSOInertiaSchedule::Constant
-                               || theConfig.InertiaSchedule == PSOInertiaSchedule::LinearDecay;
-  if (aNbParticles == 0 || !isInitModeValid || !isBoundaryModeValid || !isScheduleValid
-      || !std::isfinite(theConfig.Omega) || !std::isfinite(theConfig.OmegaMin)
+  if (aNbParticles == 0 || !isBoundaryModeValid || !std::isfinite(theConfig.Omega)
+      || (theConfig.OmegaMin && !std::isfinite(*theConfig.OmegaMin))
       || !std::isfinite(theConfig.PhiPersonal) || theConfig.PhiPersonal < 0.0
       || !std::isfinite(theConfig.PhiGlobal) || theConfig.PhiGlobal < 0.0
       || !std::isfinite(theConfig.VelocityClamp) || theConfig.VelocityClamp < 0.0
-      || theConfig.MinIterations > theConfig.MaxIterations || !std::isfinite(theConfig.NoImproveTol)
-      || theConfig.NoImproveTol < 0.0 || theConfig.NoImproveIters == 0
+      || theConfig.MinIterations > theConfig.MaxIterations || theConfig.NoImproveIters == 0
       || !std::isfinite(theConfig.RestartFraction) || theConfig.RestartFraction < 0.0
       || theConfig.RestartFraction > 1.0
       || (theConfig.TargetValue.has_value() && !std::isfinite(*theConfig.TargetValue)))
@@ -270,12 +364,26 @@ VectorResult PSO(Function&                                        theFunc,
     return aResult;
   }
 
-  // Initialize stats
+  if (theConfig.InitialVelocityScale.has_value())
+  {
+    const MathUtils_Vector& aScale = *theConfig.InitialVelocityScale;
+    if (aScale.Size() != aNbDims || !Utils::IsFinite(aScale))
+    {
+      aResult.Status = Status::InvalidInput;
+      return aResult;
+    }
+    for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
+    {
+      if (aScale.At(aDimIdx) < 0.0)
+      {
+        aResult.Status = Status::InvalidInput;
+        return aResult;
+      }
+    }
+  }
+
   PSOStats                         aLocalStats;
   Utils::CheckedFunction<Function> aCheckedFunc(theFunc);
-
-  auto aLowerBound = [&](size_t theIndex) { return theLowerBounds.At(theIndex); };
-  auto aUpperBound = [&](size_t theIndex) { return theUpperBounds.At(theIndex); };
 
   const size_t aSwarmSize = aNbParticles * aNbDims;
   if (aSwarmSize / aNbDims != aNbParticles)
@@ -287,88 +395,107 @@ VectorResult PSO(Function&                                        theFunc,
   NCollection_LinearVector<double>                aVelocities(aSwarmSize, 0.0);
   NCollection_LinearVector<double>                aBestPositions(aSwarmSize, 0.0);
   NCollection_LinearVector<std::optional<double>> aBestValues(aNbParticles, std::nullopt);
+  // Function value at present position of each particle.
+  NCollection_LinearVector<std::optional<double>> aValues(aNbParticles, std::nullopt);
 
-  // Random number generator
   MathUtils::RandomGenerator aRNG(theConfig.Seed);
 
   // Compute velocity limits
-  math_Vector aVelMax(aNbDims);
-  math_Vector aRange(aNbDims);
+  MathUtils_Vector aVelMax(aNbDims);
+  MathUtils_Vector aRange(aNbDims);
   for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
   {
-    aRange.ChangeAt(aDimIdx)  = aUpperBound(aDimIdx) - aLowerBound(aDimIdx);
+    aRange.ChangeAt(aDimIdx)  = theUpperBounds.At(aDimIdx) - theLowerBounds.At(aDimIdx);
     aVelMax.ChangeAt(aDimIdx) = theConfig.VelocityClamp * aRange.At(aDimIdx);
   }
 
+  MathUtils_Vector aVelInit = aVelMax;
+  if (theConfig.InitialVelocityScale.has_value())
+  {
+    for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
+    {
+      aVelInit.ChangeAt(aDimIdx) =
+        std::min(theConfig.InitialVelocityScale->At(aDimIdx), aVelMax.At(aDimIdx));
+    }
+  }
+
   // Initialize particles
-  math_Vector           aGlobalBest(aNbDims);
+  MathUtils_Vector      aGlobalBest(aNbDims);
   std::optional<double> aGlobalBestValue;
 
   // Determine how many particles are seeded
   const size_t aNbSeeds = (theSeeds != nullptr) ? theSeeds->Size() : 0;
   size_t       aSeeded  = 0;
 
-  // Validate seed dimensions and index ranges
-  if (aNbSeeds > 0)
+  for (size_t aSeedIdx = 0; aSeedIdx < aNbSeeds; ++aSeedIdx)
   {
-    for (size_t aSeedIdx = 0; aSeedIdx < aNbSeeds; ++aSeedIdx)
+    const PSOSeedParticle& aSeed = theSeeds->Value(aSeedIdx);
+    if (aSeed.Position.Size() != aNbDims || !Utils::IsFinite(aSeed.Position)
+        || (aSeed.Velocity.has_value()
+            && (aSeed.Velocity->Size() != aNbDims || !Utils::IsFinite(*aSeed.Velocity)))
+        || (aSeed.Value.has_value() && !std::isfinite(*aSeed.Value)))
     {
-      const PSOSeedParticle& aSeed = theSeeds->Value(aSeedIdx);
-      if (aSeed.Position.Size() != aNbDims)
-      {
-        aResult.Status = Status::InvalidInput;
-        return aResult;
-      }
-      if (aSeed.Velocity.has_value() && aSeed.Velocity->Size() != aNbDims)
-      {
-        aResult.Status = Status::InvalidInput;
-        return aResult;
-      }
-      if (!Utils::IsFinite(aSeed.Position)
-          || (aSeed.Velocity.has_value() && !Utils::IsFinite(*aSeed.Velocity))
-          || (aSeed.Value.has_value() && !std::isfinite(*aSeed.Value)))
-      {
-        aResult.Status = Status::InvalidInput;
-        return aResult;
-      }
+      aResult.Status = Status::InvalidInput;
+      return aResult;
     }
   }
 
-  // Validate SeededOnly requires at least one seed
-  if (theConfig.InitMode == PSOInitMode::SeededOnly && aNbSeeds == 0)
+  if (theConfig.IsFilledFromSeeds && aNbSeeds == 0)
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
 
-  if (aNbSeeds > 0
-      && (theConfig.InitMode == PSOInitMode::SeededPlusRandom
-          || theConfig.InitMode == PSOInitMode::SeededOnly))
+  // Evaluates function; theValue is reset if evaluation fails.
+  const auto anEvaluate = [&](const MathUtils_Vector& thePosition,
+                              std::optional<double>&  theValue) {
+    double aFunctionValue = 0.0;
+    if (aCheckedFunc.Value(thePosition, aFunctionValue))
+    {
+      theValue = aFunctionValue;
+    }
+    else
+    {
+      theValue.reset();
+    }
+    ++aLocalStats.NbFunctionEvals;
+  };
+  // Makes position of a new particle its personal best and updates global best.
+  const auto aSetPersonalBest = [&](const MathUtils_Vector&      thePosition,
+                                    const std::optional<double>& theValue,
+                                    MathUtils_Vector&            theBestPosition) {
+    theBestPosition = thePosition;
+    if (theValue && (!aGlobalBestValue || *theValue < *aGlobalBestValue))
+    {
+      aGlobalBestValue = *theValue;
+      aGlobalBest      = theBestPosition;
+    }
+  };
+
+  if (aNbSeeds > 0)
   {
     // Initialize from seeds
     const size_t aNbDirect = std::min(aNbSeeds, aNbParticles);
     for (size_t aSeedIdx = 0; aSeedIdx < aNbDirect; ++aSeedIdx)
     {
-      const PSOSeedParticle& aSeed    = theSeeds->Value(aSeedIdx);
-      const size_t           anOffset = aSeedIdx * aNbDims;
-      math_Vector aPosition(&aPositions.ChangeValue(anOffset), 0, static_cast<int>(aNbDims) - 1);
-      math_Vector aVelocity(&aVelocities.ChangeValue(anOffset), 0, static_cast<int>(aNbDims) - 1);
-      math_Vector aBestPosition(&aBestPositions.ChangeValue(anOffset),
-                                0,
-                                static_cast<int>(aNbDims) - 1);
-      std::optional<double>& aBestValue = aBestValues.ChangeValue(aSeedIdx);
+      const PSOSeedParticle& aSeed         = theSeeds->Value(aSeedIdx);
+      MathUtils_Vector       aPosition     = Utils::RowView(aPositions, aSeedIdx, aNbDims);
+      MathUtils_Vector       aVelocity     = Utils::RowView(aVelocities, aSeedIdx, aNbDims);
+      MathUtils_Vector       aBestPosition = Utils::RowView(aBestPositions, aSeedIdx, aNbDims);
+      std::optional<double>& aBestValue    = aBestValues.ChangeValue(aSeedIdx);
 
       for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
       {
-        const double aClamped =
-          MathUtils::Clamp(aSeed.Position.At(aDimIdx), aLowerBound(aDimIdx), aUpperBound(aDimIdx));
+        const double aClamped       = MathUtils::Clamp(aSeed.Position.At(aDimIdx),
+                                                 theLowerBounds.At(aDimIdx),
+                                                 theUpperBounds.At(aDimIdx));
         aPosition.ChangeAt(aDimIdx) = aClamped;
       }
 
       // Use seed velocity or generate random
       if (aSeed.Velocity.has_value())
       {
-        const math_Vector& aSeedVel = *aSeed.Velocity;
+        const MathUtils_Vector& aSeedVel = *aSeed.Velocity;
         for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
         {
           aVelocity.ChangeAt(aDimIdx) =
@@ -379,67 +506,53 @@ VectorResult PSO(Function&                                        theFunc,
       {
         for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
         {
-          aVelocity.ChangeAt(aDimIdx) = (2.0 * aRNG.NextReal() - 1.0) * aVelMax.At(aDimIdx);
+          aVelocity.ChangeAt(aDimIdx) = (2.0 * aRNG.NextReal() - 1.0) * aVelInit.At(aDimIdx);
         }
       }
 
-      // Always verify fitness at the actual initial position.
-      double aFunctionValue = 0.0;
-      if (aCheckedFunc.Value(aPosition, aFunctionValue))
+      bool isTrusted = theConfig.TrustSeedValues && aSeed.Value.has_value();
+      for (size_t aDimIdx = 0; isTrusted && aDimIdx < aNbDims; ++aDimIdx)
       {
-        aBestValue = aFunctionValue;
+        isTrusted = aPosition.At(aDimIdx) == aSeed.Position.At(aDimIdx);
       }
-      ++aLocalStats.NbFunctionEvals;
-
-      aBestPosition = aPosition;
-
-      if (aBestValue && (!aGlobalBestValue || *aBestValue < *aGlobalBestValue))
+      if (isTrusted)
       {
-        aGlobalBestValue = *aBestValue;
-        aGlobalBest      = aBestPosition;
+        aBestValue = *aSeed.Value;
       }
+      else
+      {
+        anEvaluate(aPosition, aBestValue);
+      }
+      aValues.ChangeValue(aSeedIdx) = aBestValue;
+      aSetPersonalBest(aPosition, aBestValue, aBestPosition);
     }
     aSeeded = aNbDirect;
 
-    // For SeededOnly: if seeds < NbParticles, jitter best seeds to fill
-    if (theConfig.InitMode == PSOInitMode::SeededOnly && aSeeded < aNbParticles)
+    if (theConfig.IsFilledFromSeeds && aSeeded < aNbParticles)
     {
       for (size_t aPartIdx = aSeeded; aPartIdx < aNbParticles; ++aPartIdx)
       {
-        const size_t anOffset = aPartIdx * aNbDims;
-        math_Vector  aPosition(&aPositions.ChangeValue(anOffset), 0, static_cast<int>(aNbDims) - 1);
-        math_Vector aVelocity(&aVelocities.ChangeValue(anOffset), 0, static_cast<int>(aNbDims) - 1);
-        math_Vector aBestPosition(&aBestPositions.ChangeValue(anOffset),
-                                  0,
-                                  static_cast<int>(aNbDims) - 1);
-        std::optional<double>& aBestValue = aBestValues.ChangeValue(aPartIdx);
+        MathUtils_Vector       aPosition     = Utils::RowView(aPositions, aPartIdx, aNbDims);
+        MathUtils_Vector       aVelocity     = Utils::RowView(aVelocities, aPartIdx, aNbDims);
+        MathUtils_Vector       aBestPosition = Utils::RowView(aBestPositions, aPartIdx, aNbDims);
+        std::optional<double>& aBestValue    = aBestValues.ChangeValue(aPartIdx);
         // Pick a seed to jitter (round-robin)
         const size_t           aSrcIdx = aPartIdx % aSeeded;
         const PSOSeedParticle& aSrc    = theSeeds->Value(aSrcIdx);
 
         for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
         {
-          const double aJitter        = (2.0 * aRNG.NextReal() - 1.0) * 0.1 * aRange.At(aDimIdx);
+          const double aJitter =
+            (2.0 * aRNG.NextReal() - 1.0) * THE_SEED_JITTER * aRange.At(aDimIdx);
           aPosition.ChangeAt(aDimIdx) = MathUtils::Clamp(aSrc.Position.At(aDimIdx) + aJitter,
-                                                         aLowerBound(aDimIdx),
-                                                         aUpperBound(aDimIdx));
-          aVelocity.ChangeAt(aDimIdx) = (2.0 * aRNG.NextReal() - 1.0) * aVelMax.At(aDimIdx);
+                                                         theLowerBounds.At(aDimIdx),
+                                                         theUpperBounds.At(aDimIdx));
+          aVelocity.ChangeAt(aDimIdx) = (2.0 * aRNG.NextReal() - 1.0) * aVelInit.At(aDimIdx);
         }
 
-        double aFunctionValue = 0.0;
-        if (aCheckedFunc.Value(aPosition, aFunctionValue))
-        {
-          aBestValue = aFunctionValue;
-        }
-        ++aLocalStats.NbFunctionEvals;
-
-        aBestPosition = aPosition;
-
-        if (aBestValue && (!aGlobalBestValue || *aBestValue < *aGlobalBestValue))
-        {
-          aGlobalBestValue = *aBestValue;
-          aGlobalBest      = aBestPosition;
-        }
+        anEvaluate(aPosition, aBestValue);
+        aValues.ChangeValue(aPartIdx) = aBestValue;
+        aSetPersonalBest(aPosition, aBestValue, aBestPosition);
       }
       aSeeded = aNbParticles;
     }
@@ -448,41 +561,28 @@ VectorResult PSO(Function&                                        theFunc,
   // Fill remaining particles randomly
   for (size_t aPartIdx = aSeeded; aPartIdx < aNbParticles; ++aPartIdx)
   {
-    const size_t anOffset = aPartIdx * aNbDims;
-    math_Vector  aPosition(&aPositions.ChangeValue(anOffset), 0, static_cast<int>(aNbDims) - 1);
-    math_Vector  aVelocity(&aVelocities.ChangeValue(anOffset), 0, static_cast<int>(aNbDims) - 1);
-    math_Vector  aBestPosition(&aBestPositions.ChangeValue(anOffset),
-                              0,
-                              static_cast<int>(aNbDims) - 1);
-    std::optional<double>& aBestValue = aBestValues.ChangeValue(aPartIdx);
+    MathUtils_Vector       aPosition     = Utils::RowView(aPositions, aPartIdx, aNbDims);
+    MathUtils_Vector       aVelocity     = Utils::RowView(aVelocities, aPartIdx, aNbDims);
+    MathUtils_Vector       aBestPosition = Utils::RowView(aBestPositions, aPartIdx, aNbDims);
+    std::optional<double>& aBestValue    = aBestValues.ChangeValue(aPartIdx);
     for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
     {
-      aPosition.ChangeAt(aDimIdx) = aLowerBound(aDimIdx) + aRNG.NextReal() * aRange.At(aDimIdx);
-      aVelocity.ChangeAt(aDimIdx) = (2.0 * aRNG.NextReal() - 1.0) * aVelMax.At(aDimIdx);
+      aPosition.ChangeAt(aDimIdx) =
+        theLowerBounds.At(aDimIdx) + aRNG.NextReal() * aRange.At(aDimIdx);
+      aVelocity.ChangeAt(aDimIdx) = (2.0 * aRNG.NextReal() - 1.0) * aVelInit.At(aDimIdx);
     }
 
-    double aFunctionValue = 0.0;
-    if (aCheckedFunc.Value(aPosition, aFunctionValue))
-    {
-      aBestValue = aFunctionValue;
-    }
-    ++aLocalStats.NbFunctionEvals;
-
-    aBestPosition = aPosition;
-
-    if (aBestValue && (!aGlobalBestValue || *aBestValue < *aGlobalBestValue))
-    {
-      aGlobalBestValue = *aBestValue;
-      aGlobalBest      = aBestPosition;
-    }
+    anEvaluate(aPosition, aBestValue);
+    aValues.ChangeValue(aPartIdx) = aBestValue;
+    aSetPersonalBest(aPosition, aBestValue, aBestPosition);
   }
 
   aLocalStats.InitialBest = aGlobalBestValue;
 
   if (!aGlobalBestValue)
   {
-    aResult.Status = aCheckedFunc.FailureStatus != Status::OK ? aCheckedFunc.FailureStatus
-                                                              : Status::NumericalError;
+    aResult.Status = aCheckedFunc.FailureStatus() != Status::OK ? aCheckedFunc.FailureStatus()
+                                                                : Status::NumericalError;
     if (theStats != nullptr)
     {
       *theStats = aLocalStats;
@@ -498,24 +598,24 @@ VectorResult PSO(Function&                                        theFunc,
   }
 
   // Main PSO loop
-  double       aPrevBest        = *aGlobalBestValue;
-  uint32_t     aStagnationCount = 0;
-  bool         isConverged      = false;
-  const double aStagnTol =
-    (theConfig.NoImproveTol > 0.0) ? theConfig.NoImproveTol : theConfig.Tolerance;
+  double   aPrevBest        = *aGlobalBestValue;
+  uint32_t aStagnationCount = 0;
+  bool     isConverged      = false;
 
-  for (uint32_t anIter = 0; anIter < theConfig.MaxIterations
-                            && (theConfig.AllowPartialDomain || !aCheckedFunc.HadFailure);
+  // A starting particle may already meet target value.
+  isConverged = theConfig.TargetValue.has_value() && *aGlobalBestValue <= *theConfig.TargetValue;
+  for (uint32_t anIter = 0; !isConverged && anIter < theConfig.MaxIterations
+                            && (theConfig.AllowPartialDomain || !aCheckedFunc.HadFailure());
        ++anIter)
   {
     aResult.NbIterations = anIter + 1;
 
     // Compute inertia weight
     double anOmega = theConfig.Omega;
-    if (theConfig.InertiaSchedule == PSOInertiaSchedule::LinearDecay)
+    if (theConfig.OmegaMin)
     {
       anOmega = theConfig.Omega
-                - (theConfig.Omega - theConfig.OmegaMin) * static_cast<double>(anIter)
+                - (theConfig.Omega - *theConfig.OmegaMin) * static_cast<double>(anIter)
                     / static_cast<double>(theConfig.MaxIterations);
     }
 
@@ -525,13 +625,10 @@ VectorResult PSO(Function&                                        theFunc,
     // Update each particle
     for (size_t aPartIdx = 0; aPartIdx < aNbParticles; ++aPartIdx)
     {
-      const size_t anOffset = aPartIdx * aNbDims;
-      math_Vector  aPosition(&aPositions.ChangeValue(anOffset), 0, static_cast<int>(aNbDims) - 1);
-      math_Vector  aVelocity(&aVelocities.ChangeValue(anOffset), 0, static_cast<int>(aNbDims) - 1);
-      math_Vector  aBestPosition(&aBestPositions.ChangeValue(anOffset),
-                                0,
-                                static_cast<int>(aNbDims) - 1);
-      std::optional<double>& aBestValue = aBestValues.ChangeValue(aPartIdx);
+      MathUtils_Vector       aPosition     = Utils::RowView(aPositions, aPartIdx, aNbDims);
+      MathUtils_Vector       aVelocity     = Utils::RowView(aVelocities, aPartIdx, aNbDims);
+      MathUtils_Vector       aBestPosition = Utils::RowView(aBestPositions, aPartIdx, aNbDims);
+      std::optional<double>& aBestValue    = aBestValues.ChangeValue(aPartIdx);
 
       // Update velocity
       for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
@@ -550,67 +647,72 @@ VectorResult PSO(Function&                                        theFunc,
       }
 
       // Update position with boundary handling
+      bool isMoved = false;
       for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
       {
         double aXnew = aPosition.At(aDimIdx) + aVelocity.At(aDimIdx);
 
-        if (aXnew < aLowerBound(aDimIdx) || aXnew > aUpperBound(aDimIdx))
+        if (aXnew < theLowerBounds.At(aDimIdx) || aXnew > theUpperBounds.At(aDimIdx))
         {
           ++aLocalStats.NbBoundaryCorrections;
 
           switch (theConfig.BoundaryMode)
           {
             case PSOBoundaryMode::Clamp: {
-              aXnew = MathUtils::Clamp(aXnew, aLowerBound(aDimIdx), aUpperBound(aDimIdx));
-              aVelocity.ChangeAt(aDimIdx) = -0.5 * aVelocity.At(aDimIdx);
+              aXnew =
+                MathUtils::Clamp(aXnew, theLowerBounds.At(aDimIdx), theUpperBounds.At(aDimIdx));
+              aVelocity.ChangeAt(aDimIdx) = Utils::THE_PSO_BOUNCE_FACTOR * aVelocity.At(aDimIdx);
               break;
             }
             case PSOBoundaryMode::Reflect: {
-              if (aXnew < aLowerBound(aDimIdx))
+              if (aXnew < theLowerBounds.At(aDimIdx))
               {
-                aXnew = 2.0 * aLowerBound(aDimIdx) - aXnew;
+                aXnew = 2.0 * theLowerBounds.At(aDimIdx) - aXnew;
               }
               else
               {
-                aXnew = 2.0 * aUpperBound(aDimIdx) - aXnew;
+                aXnew = 2.0 * theUpperBounds.At(aDimIdx) - aXnew;
               }
               // Re-clamp in case reflection overshoots the other bound
-              aXnew = MathUtils::Clamp(aXnew, aLowerBound(aDimIdx), aUpperBound(aDimIdx));
-              aVelocity.ChangeAt(aDimIdx) = -0.5 * aVelocity.At(aDimIdx);
+              aXnew =
+                MathUtils::Clamp(aXnew, theLowerBounds.At(aDimIdx), theUpperBounds.At(aDimIdx));
+              aVelocity.ChangeAt(aDimIdx) = Utils::THE_PSO_BOUNCE_FACTOR * aVelocity.At(aDimIdx);
               break;
             }
             case PSOBoundaryMode::Wrap: {
               const double aRangeSize = aRange.At(aDimIdx);
-              aXnew                   = aXnew - aLowerBound(aDimIdx);
+              aXnew                   = aXnew - theLowerBounds.At(aDimIdx);
               aXnew                   = std::fmod(aXnew, aRangeSize);
               if (aXnew < 0.0)
               {
                 aXnew += aRangeSize;
               }
-              aXnew += aLowerBound(aDimIdx);
+              aXnew += theLowerBounds.At(aDimIdx);
               break;
             }
           }
         }
 
+        isMoved                     = isMoved || aXnew != aPosition.At(aDimIdx);
         aPosition.ChangeAt(aDimIdx) = aXnew;
       }
 
-      // Evaluate fitness
-      double     aFunctionValue = 0.0;
-      const bool isCurrentValid = aCheckedFunc.Value(aPosition, aFunctionValue);
-      ++aLocalStats.NbFunctionEvals;
-
-      if (isCurrentValid)
+      // A particle which does not move keeps its value.
+      std::optional<double>& aValue = aValues.ChangeValue(aPartIdx);
+      if (isMoved)
       {
-        aCurrentMin = aCurrentMin ? std::min(*aCurrentMin, aFunctionValue) : aFunctionValue;
-        aCurrentMax = aCurrentMax ? std::max(*aCurrentMax, aFunctionValue) : aFunctionValue;
+        anEvaluate(aPosition, aValue);
       }
 
-      // Current fitness is needed only for this comparison; retain personal bests.
-      if (isCurrentValid && (!aBestValue || aFunctionValue < *aBestValue))
+      if (aValue)
       {
-        aBestValue    = aFunctionValue;
+        aCurrentMin = aCurrentMin ? std::min(*aCurrentMin, *aValue) : *aValue;
+        aCurrentMax = aCurrentMax ? std::max(*aCurrentMax, *aValue) : *aValue;
+      }
+
+      if (aValue && (!aBestValue || *aValue < *aBestValue))
+      {
+        aBestValue    = aValue;
         aBestPosition = aPosition;
       }
 
@@ -629,9 +731,7 @@ VectorResult PSO(Function&                                        theFunc,
       break;
     }
 
-    // Use current particle fitness spread rather than personal-best history.
-    // Differences make the criterion independent of an arbitrary objective offset;
-    // halving before subtraction avoids overflow for large opposite-sign values.
+    // Factor 0.5 avoids overflow.
     const double aFitnessSpread =
       aCurrentMin && aCurrentMax ? std::max(0.0, 0.5 * *aCurrentMax - 0.5 * *aCurrentMin) : 0.0;
     const double aBestImprovement = std::max(0.0, 0.5 * aPrevBest - 0.5 * *aGlobalBestValue);
@@ -639,7 +739,7 @@ VectorResult PSO(Function&                                        theFunc,
     // Check for convergence (stagnation) after minimum iterations
     if (aResult.NbIterations > theConfig.MinIterations)
     {
-      if (aCurrentMin && aBestImprovement <= aStagnTol * aFitnessSpread)
+      if (aCurrentMin && aBestImprovement <= theConfig.Tolerance * aFitnessSpread)
       {
         ++aStagnationCount;
         if (aStagnationCount >= theConfig.NoImproveIters)
@@ -648,7 +748,7 @@ VectorResult PSO(Function&                                        theFunc,
 
           // Restart logic
           if (theConfig.RestartFraction > 0.0
-              && (theConfig.MaxRestarts == 0 || aLocalStats.NbRestarts < theConfig.MaxRestarts))
+              && (!theConfig.MaxRestarts || aLocalStats.NbRestarts < *theConfig.MaxRestarts))
           {
             // Reinitialize the requested worst particles while preserving one best particle.
             size_t aNbRestart =
@@ -675,13 +775,11 @@ VectorResult PSO(Function&                                        theFunc,
               }
             }
 
-            const size_t aBestIndex = aBestIdx.value_or(aNbParticles);
-
             // Collect every particle except the preserved best.
             aWorstIndices.Clear(false);
             for (size_t aCollIdx = 0; aCollIdx < aNbParticles; ++aCollIdx)
             {
-              if (aCollIdx != aBestIndex)
+              if (aBestIdx != aCollIdx)
               {
                 aWorstIndices.Append(aCollIdx);
               }
@@ -702,43 +800,21 @@ VectorResult PSO(Function&                                        theFunc,
 
             for (size_t aRestIdx = 0; aRestIdx < aNbRestart; ++aRestIdx)
             {
-              const size_t           aRestartIdx = aWorstIndices.Value(aRestIdx);
-              const size_t           anOffset    = aRestartIdx * aNbDims;
-              math_Vector            aPosition(&aPositions.ChangeValue(anOffset),
-                                    0,
-                                    static_cast<int>(aNbDims) - 1);
-              math_Vector            aVelocity(&aVelocities.ChangeValue(anOffset),
-                                    0,
-                                    static_cast<int>(aNbDims) - 1);
-              math_Vector            aBestPosition(&aBestPositions.ChangeValue(anOffset),
-                                        0,
-                                        static_cast<int>(aNbDims) - 1);
+              const size_t     aRestartIdx   = aWorstIndices.Value(aRestIdx);
+              MathUtils_Vector aPosition     = Utils::RowView(aPositions, aRestartIdx, aNbDims);
+              MathUtils_Vector aVelocity     = Utils::RowView(aVelocities, aRestartIdx, aNbDims);
+              MathUtils_Vector aBestPosition = Utils::RowView(aBestPositions, aRestartIdx, aNbDims);
               std::optional<double>& aBestValue = aBestValues.ChangeValue(aRestartIdx);
               for (size_t aDimIdx = 0; aDimIdx < aNbDims; ++aDimIdx)
               {
                 aPosition.ChangeAt(aDimIdx) =
-                  aLowerBound(aDimIdx) + aRNG.NextReal() * aRange.At(aDimIdx);
-                aVelocity.ChangeAt(aDimIdx) = (2.0 * aRNG.NextReal() - 1.0) * aVelMax.At(aDimIdx);
+                  theLowerBounds.At(aDimIdx) + aRNG.NextReal() * aRange.At(aDimIdx);
+                aVelocity.ChangeAt(aDimIdx) = (2.0 * aRNG.NextReal() - 1.0) * aVelInit.At(aDimIdx);
               }
 
-              double aFunctionValue = 0.0;
-              if (aCheckedFunc.Value(aPosition, aFunctionValue))
-              {
-                aBestValue = aFunctionValue;
-              }
-              else
-              {
-                aBestValue.reset();
-              }
-              ++aLocalStats.NbFunctionEvals;
-
-              aBestPosition = aPosition;
-
-              if (aBestValue && *aBestValue < *aGlobalBestValue)
-              {
-                aGlobalBestValue = *aBestValue;
-                aGlobalBest      = aBestPosition;
-              }
+              anEvaluate(aPosition, aBestValue);
+              aValues.ChangeValue(aRestartIdx) = aBestValue;
+              aSetPersonalBest(aPosition, aBestValue, aBestPosition);
             }
           }
           else
@@ -760,7 +836,7 @@ VectorResult PSO(Function&                                        theFunc,
   // Polish the global best using coordinate-wise Brent's method
   size_t aPolishEvals = 0;
   if (theConfig.PolishBudgetPerDim > 0
-      && (theConfig.AllowPartialDomain || !aCheckedFunc.HadFailure))
+      && (theConfig.AllowPartialDomain || !aCheckedFunc.HadFailure()))
   {
     PolishCoordinateWise(aCheckedFunc,
                          aGlobalBest,
@@ -781,29 +857,12 @@ VectorResult PSO(Function&                                        theFunc,
     *theStats = aLocalStats;
   }
 
-  aResult.Status   = !theConfig.AllowPartialDomain && aCheckedFunc.HadFailure
-                       ? aCheckedFunc.FailureStatus
+  aResult.Status   = !theConfig.AllowPartialDomain && aCheckedFunc.HadFailure()
+                       ? aCheckedFunc.FailureStatus()
                        : (isConverged ? Status::OK : Status::MaxIterations);
   aResult.Solution = aGlobalBest;
   aResult.Value    = *aGlobalBestValue;
   return aResult;
-}
-
-//! Particle Swarm Optimization for global minimization (basic overload).
-//!
-//! @tparam Function type with Value(const math_Vector&, double&) method
-//! @param theFunc function to minimize
-//! @param theLowerBounds lower bounds for each variable
-//! @param theUpperBounds upper bounds for each variable
-//! @param theConfig PSO configuration
-//! @return result containing best solution found
-template <typename Function>
-VectorResult PSO(Function&          theFunc,
-                 const math_Vector& theLowerBounds,
-                 const math_Vector& theUpperBounds,
-                 const PSOConfig&   theConfig = PSOConfig())
-{
-  return PSO(theFunc, theLowerBounds, theUpperBounds, theConfig, nullptr, nullptr);
 }
 
 } // namespace MathOpt

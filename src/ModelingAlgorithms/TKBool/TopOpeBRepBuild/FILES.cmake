@@ -20,7 +20,6 @@ set(OCCT_TopOpeBRepBuild_FILES
   TopOpeBRepBuild_Builder.hxx
   TopOpeBRepBuild_Builder1.cxx
   TopOpeBRepBuild_Builder1.hxx
-  TopOpeBRepBuild_Builder1_1.cxx
   TopOpeBRepBuild_Builder1_2.cxx
   TopOpeBRepBuild_BuilderON.cxx
   TopOpeBRepBuild_BuilderON.hxx
@@ -47,8 +46,6 @@ set(OCCT_TopOpeBRepBuild_FILES
   TopOpeBRepBuild_FuseFace.cxx
   TopOpeBRepBuild_FuseFace.hxx
   TopOpeBRepBuild_FuseFace.lxx
-  TopOpeBRepBuild_GIter.cxx
-  TopOpeBRepBuild_GIter.hxx
   TopOpeBRepBuild_Grid.cxx
   TopOpeBRepBuild_Griddump.cxx
   TopOpeBRepBuild_GridEE.cxx
@@ -104,7 +101,6 @@ set(OCCT_TopOpeBRepBuild_FILES
   TopOpeBRepBuild_Tools.hxx
   TopOpeBRepBuild_Tools2d.cxx
   TopOpeBRepBuild_Tools2d.hxx
-  TopOpeBRepBuild_Tools_1.cxx
   TopOpeBRepBuild_VertexInfo.cxx
   TopOpeBRepBuild_VertexInfo.hxx
   TopOpeBRepBuild_WireEdgeClassifier.cxx

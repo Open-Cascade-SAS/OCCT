@@ -45,13 +45,6 @@ public:
 
   double Tolerance() const { return myTolerance; }
 
-  //! Update the tolerance
-  void Tolerance(double theTol) { myTolerance = theTol; }
-
-  bool Keep() const { return myKeep; }
-
-  void ChangeKeep(bool theToKeep) { myKeep = theToKeep; }
-
 private:
   occ::handle<Geom_Surface> mySurface;
   double                    myTolerance;

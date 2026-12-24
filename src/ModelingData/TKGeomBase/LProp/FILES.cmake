@@ -2,7 +2,6 @@
 set(OCCT_LProp_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 
 set(OCCT_LProp_FILES
-  LProp_BadContinuity.hxx
   LProp_CIType.hxx
   LProp_CLProps3d.hxx
   LProp_CurAndInf.cxx

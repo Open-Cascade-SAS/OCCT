@@ -46,23 +46,6 @@ TopOpeBRepBuild_ShapeListOfShape::TopOpeBRepBuild_ShapeListOfShape() = default;
 
 //=================================================================================================
 
-TopOpeBRepBuild_ShapeListOfShape::TopOpeBRepBuild_ShapeListOfShape(const TopoDS_Shape& S)
-{
-  myShape = S;
-}
-
-//=================================================================================================
-
-TopOpeBRepBuild_ShapeListOfShape::TopOpeBRepBuild_ShapeListOfShape(
-  const TopoDS_Shape&                   S,
-  const NCollection_List<TopoDS_Shape>& L)
-{
-  myShape = S;
-  myList  = L;
-}
-
-//=================================================================================================
-
 const NCollection_List<TopoDS_Shape>& TopOpeBRepBuild_ShapeListOfShape::List() const
 {
   return myList;

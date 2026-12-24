@@ -32,10 +32,6 @@ IMPLEMENT_STANDARD_RTTIEXT(TopOpeBRepDS_SurfaceCurveInterference, TopOpeBRepDS_I
 
 //=================================================================================================
 
-TopOpeBRepDS_SurfaceCurveInterference::TopOpeBRepDS_SurfaceCurveInterference() = default;
-
-//=================================================================================================
-
 TopOpeBRepDS_SurfaceCurveInterference::TopOpeBRepDS_SurfaceCurveInterference(
   const TopOpeBRepDS_Transition&   T,
   const TopOpeBRepDS_Kind          ST,

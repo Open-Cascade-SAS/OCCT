@@ -14,7 +14,6 @@
 #ifndef _GeomGridEval_BezierSurface_HeaderFile
 #define _GeomGridEval_BezierSurface_HeaderFile
 
-#include <BSplSLib_Cache.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <GeomGridEval.hxx>
 #include <NCollection_Array1.hxx>
@@ -24,8 +23,7 @@
 
 //! @brief Efficient batch evaluator for Bezier surface grid points.
 //!
-//! Uses BSplSLib_Cache for optimized polynomial evaluation.
-//! Bezier surfaces are treated as single-span B-spline surfaces.
+//! Surface is evaluated as a B-spline surface with one span.
 //!
 //! Usage:
 //! @code
@@ -91,8 +89,7 @@ public:
     const NCollection_Array1<double>& theVParams) const;
 
   //! Evaluate partial derivative d^(NU+NV)S/(dU^NU dV^NV) at all grid points.
-  //! For orders 1-3, reuses EvaluateGridD1/D2/D3.
-  //! For orders > 3, uses geometry DN method.
+  //! Orders above degree give zero, except for a rational surface.
   //! @param[in] theUParams array of U parameter values
   //! @param[in] theVParams array of V parameter values
   //! @param[in] theNU derivative order in U direction

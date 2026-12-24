@@ -14,38 +14,59 @@
 #ifndef _MathLin_Gauss_HeaderFile
 #define _MathLin_Gauss_HeaderFile
 
+#include <MathUtils_Finite.hxx>
 #include <MathUtils_Types.hxx>
-#include <MathUtils_Config.hxx>
-#include <MathUtils_Core.hxx>
 #include <MathLin_Utils.hxx>
-#include <math_Vector.hxx>
-#include <math_Matrix.hxx>
-#include <math_IntegerVector.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_IntegerVector.hxx>
+#include <Message_ProgressScope.hxx>
 
 #include <cmath>
+#include <optional>
+#include <utility>
 
 namespace MathLin
 {
-using namespace MathUtils;
+using MathUtils::InverseResult;
+using MathUtils::LinearMultipleResult;
+using MathUtils::LinearResult;
+using MathUtils::Status;
+
+//! Meaning of pivot limit in LU() and in functions which call it.
+enum class PivotCriterion
+{
+  //! Relative to largest element of pivot row, not less than dimension * machine precision.
+  Relative,
+  //! Absolute, in matrix element units; matrix is singular if a pivot or a whole row is not above
+  //! it.
+  Absolute
+};
 
 //! Result for LU decomposition.
+//! Assignment requires results of equal dimensions.
 struct LUResult
 {
-  MathUtils::Status                 Status = MathUtils::Status::NotConverged;
-  std::optional<math_Matrix>        LU;    //!< Combined L and U matrices
-  std::optional<math_IntegerVector> Pivot; //!< Pivot indices
-  std::optional<double>             Determinant;
-  int                               Sign        = 1; //!< Sign from row interchanges
-  size_t                            RowLower    = 0;
-  size_t                            ColLower    = 0;
-  size_t                            Dimension   = 0;
-  double                            MinAbsPivot = 0.0;
-  double                            MaxAbsPivot = 0.0;
-  std::optional<double>             ConditionEstimate; //!< Pivot-based conditioning diagnostic
+  MathUtils::Status                      Status = MathUtils::Status::NotConverged;
+  std::optional<MathUtils_Matrix>        LU;    //!< Combined L and U matrices
+  std::optional<MathUtils_IntegerVector> Pivot; //!< Zero-based row exchanged with row k at step k
+  std::optional<double>                  Determinant;
+  int                                    Sign = 1; //!< Sign from row interchanges
 
   bool IsDone() const { return Status == MathUtils::Status::OK; }
 
   explicit operator bool() const { return IsDone(); }
+
+  //! Product of diagonal of LU with sign of row interchanges; it can overflow. Requires IsDone().
+  double DiagonalProduct() const
+  {
+    double aProduct = static_cast<double>(Sign);
+    for (size_t i = 0; i < LU->RowSize(); ++i)
+    {
+      aProduct *= LU->At(i, i);
+    }
+    return aProduct;
+  }
 };
 
 //! Perform LU decomposition of matrix A with partial pivoting.
@@ -53,34 +74,42 @@ struct LUResult
 //! and U is upper triangular. The result stores L and U in a combined matrix.
 //!
 //! @param theA input square matrix
-//! @param theTolerance relative pivot tolerance
+//! @param theMinPivot pivot limit, not negative; default is Utils::THE_PIVOT_TOLERANCE for relative
+//!   and THE_ABSOLUTE_MIN_PIVOT for absolute criterion
+//! @param theCriterion meaning of pivot limit
+//! @param theProgress progress range; a user break gives Status::UserAborted
 //! @return LU decomposition result
-inline LUResult LU(const math_Matrix& theA, double theTolerance = 1.0e-15)
+inline LUResult LU(const MathUtils_Matrix&      theA,
+                   const std::optional<double>  theMinPivot  = std::nullopt,
+                   const PivotCriterion         theCriterion = PivotCriterion::Relative,
+                   const Message_ProgressRange& theProgress  = Message_ProgressRange())
 {
   LUResult aResult;
 
   const size_t aRowCount = theA.RowSize();
   const size_t aColCount = theA.ColSize();
 
-  const double aRelTol = Utils::RelativeTolerance(theTolerance, aRowCount);
-  if (aRowCount != aColCount || aRowCount == 0 || aRelTol < 0.0 || !Utils::IsFinite(theA))
+  const bool   isAbsolute = theCriterion == PivotCriterion::Absolute;
+  const double aDefault   = isAbsolute ? THE_ABSOLUTE_MIN_PIVOT : Utils::THE_PIVOT_TOLERANCE;
+  const double aMinPivot  = theMinPivot.has_value() ? *theMinPivot : aDefault;
+  const std::optional<double> aRelTol = Utils::RelativeTolerance(aMinPivot, aRowCount);
+  if (aRowCount != aColCount || aRowCount == 0 || !aRelTol || !MathUtils::IsFinite(theA))
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
+  // Matrix is singular if largest element of a row is not above this limit.
+  const double aRowLimit = isAbsolute ? aMinPivot : 0.0;
 
-  aResult.LU        = math_Matrix(aRowCount, aRowCount);
-  aResult.Pivot     = math_IntegerVector(aRowCount);
-  aResult.Sign      = 1;
-  aResult.RowLower  = 0;
-  aResult.ColLower  = 0;
-  aResult.Dimension = aRowCount;
+  aResult.LU.emplace(aRowCount, aRowCount);
+  aResult.Pivot.emplace(aRowCount);
 
-  math_Matrix&        aLU    = *aResult.LU;
-  math_IntegerVector& aPivot = *aResult.Pivot;
+  MathUtils_Matrix&        aLU    = *aResult.LU;
+  MathUtils_IntegerVector& aPivot = *aResult.Pivot;
 
   // Row scales for implicit pivoting and scale-relative singularity detection.
-  math_Vector aRowScale(aRowCount);
+  MathUtils_Vector aRowScale(aRowCount);
+  MathUtils_Vector aRowWeight(aRowCount); // reciprocals of scales, used to compare candidates
   for (size_t i = 0; i < aRowCount; ++i)
   {
     double aMax = 0.0;
@@ -93,32 +122,39 @@ inline LUResult LU(const math_Matrix& theA, double theTolerance = 1.0e-15)
         aMax = aAbs;
       }
     }
-    if (aMax == 0.0)
+    if (aMax <= aRowLimit)
     {
       aResult.Status = Status::Singular;
       return aResult;
     }
-    aRowScale[i] = aMax;
+    aRowScale[i]  = aMax;
+    aRowWeight[i] = 1.0 / aMax;
   }
 
-  // Crout's algorithm with partial pivoting
-  for (size_t k = 0; k < aRowCount; ++k)
+  // Gaussian elimination with implicitly scaled partial pivoting
+  Message_ProgressScope aScope(theProgress, "MathLin LU", static_cast<double>(aRowCount));
+  for (size_t k = 0; k < aRowCount; ++k, aScope.Next())
   {
-    // Find pivot
+    if (!aScope.More())
+    {
+      aResult.Status = Status::UserAborted;
+      return aResult;
+    }
+
     double aMaxScaled = 0.0;
     size_t aPivotRow  = k;
 
     for (size_t i = k; i < aRowCount; ++i)
     {
-      const double aScaled = std::abs(aLU.At(i, k)) / aRowScale[i];
-      if (aScaled > aMaxScaled)
+      // ">=" selects last of equal candidates.
+      const double aScaled = aRowWeight[i] * std::abs(aLU.At(i, k));
+      if (aScaled >= aMaxScaled)
       {
         aMaxScaled = aScaled;
         aPivotRow  = i;
       }
     }
 
-    // Swap rows if needed
     if (aPivotRow != k)
     {
       for (size_t j = 0; j < aRowCount; ++j)
@@ -127,10 +163,10 @@ inline LUResult LU(const math_Matrix& theA, double theTolerance = 1.0e-15)
       }
       aResult.Sign = -aResult.Sign;
       std::swap(aRowScale[aPivotRow], aRowScale[k]);
+      std::swap(aRowWeight[aPivotRow], aRowWeight[k]);
     }
     aPivot[k] = static_cast<int>(aPivotRow);
 
-    // Check for singular matrix
     const double anAbsPivot   = std::abs(aLU.At(k, k));
     const double aScaledPivot = anAbsPivot / aRowScale[k];
     if (!std::isfinite(anAbsPivot) || !std::isfinite(aScaledPivot))
@@ -138,19 +174,20 @@ inline LUResult LU(const math_Matrix& theA, double theTolerance = 1.0e-15)
       aResult.Status = Status::NumericalError;
       return aResult;
     }
-    if (aScaledPivot <= aRelTol)
+    if (isAbsolute ? anAbsPivot <= aMinPivot : aScaledPivot <= *aRelTol)
     {
       aResult.Status = Status::Singular;
       return aResult;
     }
 
-    // Eliminate below diagonal
-    aResult.MaxAbsPivot = std::max(aResult.MaxAbsPivot, anAbsPivot);
-    aResult.MinAbsPivot = k == 0 ? anAbsPivot : std::min(aResult.MinAbsPivot, anAbsPivot);
+    const double aPivotValue   = aLU.At(k, k);
+    const double aPivotInverse = 1.0 / aPivotValue;
+    const bool   isReciprocal  = isAbsolute && std::isfinite(aPivotInverse);
     for (size_t i = k + 1; i < aRowCount; ++i)
     {
-      aLU.ChangeAt(i, k) /= aLU.At(k, k);
-      const double aFactor = aLU.At(i, k);
+      const double aFactor =
+        isReciprocal ? aLU.At(i, k) * aPivotInverse : aLU.At(i, k) / aPivotValue;
+      aLU.ChangeAt(i, k) = aFactor;
       for (size_t j = k + 1; j < aRowCount; ++j)
       {
         aLU.ChangeAt(i, j) -= aFactor * aLU.At(k, j);
@@ -158,26 +195,102 @@ inline LUResult LU(const math_Matrix& theA, double theTolerance = 1.0e-15)
     }
   }
 
-  // Compute determinant
-  aResult.Determinant = static_cast<double>(aResult.Sign);
-  for (size_t i = 0; i < aRowCount; ++i)
+  // Determinant is not set if it overflows or underflows.
+  const double aDeterminant = aResult.DiagonalProduct();
+  if (std::isfinite(aDeterminant) && aDeterminant != 0.0)
   {
-    const double aDiagonal = aLU.At(i, i);
-    *aResult.Determinant *= aDiagonal;
-    if (!std::isfinite(*aResult.Determinant) || (*aResult.Determinant == 0.0 && aDiagonal != 0.0))
-    {
-      aResult.Determinant.reset();
-      break;
-    }
-  }
-
-  const double aConditionEstimate = aResult.MaxAbsPivot / aResult.MinAbsPivot;
-  if (std::isfinite(aConditionEstimate))
-  {
-    aResult.ConditionEstimate = aConditionEstimate;
+    aResult.Determinant = aDeterminant;
   }
 
   aResult.Status = Status::OK;
+  return aResult;
+}
+
+//! LU() with default pivot limit.
+//! @param theA input square matrix
+//! @param theCriterion meaning of pivot limit
+//! @param theProgress progress range, see LU() above
+//! @return LU decomposition result
+inline LUResult LU(const MathUtils_Matrix&      theA,
+                   const PivotCriterion         theCriterion,
+                   const Message_ProgressRange& theProgress = Message_ProgressRange())
+{
+  return LU(theA, std::nullopt, theCriterion, theProgress);
+}
+
+//! Solves Ax = b in place without allocation. Non-finite entries of theVector are not rejected.
+//! @param theLU successful result of LU()
+//! @param theVector right-hand side on input, solution on output; any lower bound
+//! @return OK; NumericalError if solution is not finite; InvalidInput for a wrong vector size or
+//!   status of a failed decomposition, theVector is then unchanged
+inline MathUtils::Status SolveInPlace(const LUResult& theLU, MathUtils_Vector& theVector)
+{
+  if (!theLU.IsDone())
+  {
+    return theLU.Status;
+  }
+
+  const size_t aN = theLU.LU->RowSize();
+  if (theVector.Size() != aN)
+  {
+    return Status::InvalidInput;
+  }
+
+  const MathUtils_Matrix&        aLU    = *theLU.LU;
+  const MathUtils_IntegerVector& aPivot = *theLU.Pivot;
+
+  // Forward substitution with row interchanges.
+  for (size_t i = 0; i < aN; ++i)
+  {
+    const size_t aPivotIdx        = static_cast<size_t>(aPivot[i]);
+    double       aSum             = theVector.At(aPivotIdx);
+    theVector.ChangeAt(aPivotIdx) = theVector.At(i);
+    for (size_t j = 0; j < i; ++j)
+    {
+      aSum -= aLU.At(i, j) * theVector.At(j);
+    }
+    theVector.ChangeAt(i) = aSum;
+  }
+
+  // Back substitution (solve Ux = y).
+  for (size_t i = aN; i-- > 0;)
+  {
+    double aSum = theVector.At(i);
+    for (size_t j = i + 1; j < aN; ++j)
+    {
+      aSum -= aLU.At(i, j) * theVector.At(j);
+    }
+    theVector.ChangeAt(i) = aSum / aLU.At(i, i);
+  }
+
+  return MathUtils::IsFinite(theVector) ? Status::OK : Status::NumericalError;
+}
+
+//! Solves Ax = b from an LU decomposition.
+//! @param theLU successful result of LU()
+//! @param theB right-hand side vector
+//! @return solution and determinant; InvalidInput if theB has a wrong size or non-finite entries
+inline LinearResult Solve(const LUResult& theLU, const MathUtils_Vector& theB)
+{
+  LinearResult aResult;
+  if (!theLU.IsDone())
+  {
+    aResult.Status = theLU.Status;
+    return aResult;
+  }
+  if (theB.Size() != theLU.LU->RowSize() || !MathUtils::IsFinite(theB))
+  {
+    aResult.Status = Status::InvalidInput;
+    return aResult;
+  }
+
+  aResult.Solution.emplace(theB.Size());
+  for (size_t i = 0; i < theB.Size(); ++i)
+  {
+    (*aResult.Solution)[i] = theB.At(i);
+  }
+  aResult.Status      = SolveInPlace(theLU, *aResult.Solution);
+  aResult.Determinant = theLU.Determinant;
   return aResult;
 }
 
@@ -185,249 +298,144 @@ inline LUResult LU(const math_Matrix& theA, double theTolerance = 1.0e-15)
 //!
 //! @param theA coefficient matrix (square)
 //! @param theB right-hand side vector
-//! @param theMinPivot minimum pivot value
+//! @param theMinPivot pivot limit, see LU()
+//! @param theCriterion meaning of pivot limit
 //! @return result containing solution vector
-inline LinearResult Solve(const math_Matrix& theA,
-                          const math_Vector& theB,
-                          double             theMinPivot = 1.0e-15)
+inline LinearResult Solve(const MathUtils_Matrix&     theA,
+                          const MathUtils_Vector&     theB,
+                          const std::optional<double> theMinPivot  = std::nullopt,
+                          const PivotCriterion        theCriterion = PivotCriterion::Relative)
 {
-  LinearResult aResult;
-
-  // Perform LU decomposition
-  LUResult aLURes = LU(theA, theMinPivot);
-  if (!aLURes.IsDone())
-  {
-    aResult.Status = aLURes.Status;
-    return aResult;
-  }
-
-  const size_t aN = theA.RowSize();
-  if (theB.Size() != aN || !Utils::IsFinite(theB))
-  {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
-
-  const math_Matrix&        aLU    = *aLURes.LU;
-  const math_IntegerVector& aPivot = *aLURes.Pivot;
-
-  math_Vector aX(aN);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    aX[i] = theB.At(i);
-  }
-
-  // Forward substitution with in-place permutation (matches legacy LU_Solve)
-  for (size_t i = 0; i < aN; ++i)
-  {
-    const size_t aPivotIdx = static_cast<size_t>(aPivot[i]);
-    double       aSum      = aX[aPivotIdx];
-    aX[aPivotIdx]          = aX[i]; // Swap elements in-place
-
-    for (size_t j = 0; j < i; ++j)
-    {
-      aSum -= aLU.At(i, j) * aX[j];
-    }
-    aX[i] = aSum;
-  }
-
-  // Back substitution (solve Ux = y)
-  for (size_t i = aN; i-- > 0;)
-  {
-    double aSum = aX[i];
-    for (size_t j = i + 1; j < aN; ++j)
-    {
-      aSum -= aLU.At(i, j) * aX[j];
-    }
-    aX[i] = aSum / aLU.At(i, i);
-  }
-
-  aResult.Solution.emplace(aN);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    (*aResult.Solution)[i] = aX[i];
-  }
-  aResult.Status      = Utils::IsFinite(*aResult.Solution) ? Status::OK : Status::NumericalError;
-  aResult.Determinant = aLURes.Determinant;
-  return aResult;
+  return Solve(LU(theA, theMinPivot, theCriterion), theB);
 }
 
-//! Solve multiple linear systems AX = B where B is a matrix.
-//! Each column of B is a separate right-hand side.
-//!
-//! @param theA coefficient matrix (square)
+//! Solves AX = B from an LU decomposition, one right-hand side per column of B.
+//! @param theLU successful result of LU()
 //! @param theB right-hand side matrix
-//! @param theMinPivot minimum pivot value
-//! @return result containing solution matrix
-inline LinearMultipleResult SolveMultiple(const math_Matrix& theA,
-                                          const math_Matrix& theB,
-                                          double             theMinPivot = 1.0e-15)
+//! @return solutions and determinant; InvalidInput if theB has a wrong number of rows or non-finite
+//!   entries
+inline LinearMultipleResult SolveMultiple(const LUResult& theLU, const MathUtils_Matrix& theB)
 {
   LinearMultipleResult aResult;
-
-  // Perform LU decomposition
-  LUResult aLURes = LU(theA, theMinPivot);
-  if (!aLURes.IsDone())
+  if (!theLU.IsDone())
   {
-    aResult.Status = aLURes.Status;
+    aResult.Status = theLU.Status;
     return aResult;
   }
 
-  const size_t aN = theA.RowSize();
-  if (theB.RowSize() != aN || !Utils::IsFinite(theB))
+  const size_t aN = theLU.LU->RowSize();
+  if (theB.RowSize() != aN || !MathUtils::IsFinite(theB))
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
 
-  const math_Matrix&        aLU    = *aLURes.LU;
-  const math_IntegerVector& aPivot = *aLURes.Pivot;
-
-  // Solve for each column of B
-  math_Matrix aX(theA.ColSize(), theB.ColSize());
-
+  MathUtils_Matrix aX(aN, theB.ColSize());
+  MathUtils_Vector aWork(aN);
   for (size_t aCol = 0; aCol < theB.ColSize(); ++aCol)
   {
-    // Extract column as working vector
-    math_Vector aWork(aN);
     for (size_t i = 0; i < aN; ++i)
     {
       aWork[i] = theB.At(i, aCol);
     }
-
-    // Forward substitution with in-place permutation
-    for (size_t i = 0; i < aN; ++i)
-    {
-      const size_t aPivotIdx = static_cast<size_t>(aPivot[i]);
-      double       aSum      = aWork[aPivotIdx];
-      aWork[aPivotIdx]       = aWork[i]; // Swap elements in-place
-
-      for (size_t j = 0; j < i; ++j)
-      {
-        aSum -= aLU.At(i, j) * aWork[j];
-      }
-      aWork[i] = aSum;
-    }
-
-    // Back substitution
-    for (size_t i = aN; i-- > 0;)
-    {
-      double aSum = aWork[i];
-      for (size_t j = i + 1; j < aN; ++j)
-      {
-        aSum -= aLU.At(i, j) * aWork[j];
-      }
-      aWork[i] = aSum / aLU.At(i, i);
-    }
-
-    // Copy result to output matrix
+    // Finiteness of whole solution is checked once below.
+    SolveInPlace(theLU, aWork);
     for (size_t i = 0; i < aN; ++i)
     {
       aX.ChangeAt(i, aCol) = aWork[i];
     }
   }
 
-  aResult.Status      = Utils::IsFinite(aX) ? Status::OK : Status::NumericalError;
-  aResult.Determinant = aLURes.Determinant;
-  aResult.Solutions   = aX;
+  aResult.Status      = MathUtils::IsFinite(aX) ? Status::OK : Status::NumericalError;
+  aResult.Determinant = theLU.Determinant;
+  aResult.Solutions   = std::move(aX);
   return aResult;
+}
+
+//! Solves AX = B for several right-hand sides, columns of B.
+//!
+//! @param theA coefficient matrix (square)
+//! @param theB right-hand side matrix
+//! @param theMinPivot pivot limit, see LU()
+//! @param theCriterion meaning of pivot limit
+//! @return result containing solution matrix
+inline LinearMultipleResult SolveMultiple(
+  const MathUtils_Matrix&     theA,
+  const MathUtils_Matrix&     theB,
+  const std::optional<double> theMinPivot  = std::nullopt,
+  const PivotCriterion        theCriterion = PivotCriterion::Relative)
+{
+  return SolveMultiple(LU(theA, theMinPivot, theCriterion), theB);
 }
 
 //! Compute determinant of matrix A.
 //!
 //! @param theA input square matrix
-//! @param theMinPivot minimum pivot value
+//! @param theMinPivot pivot limit, see LU()
+//! @param theCriterion meaning of pivot limit
 //! @return result containing determinant value
-inline LinearResult Determinant(const math_Matrix& theA, double theMinPivot = 1.0e-15)
+inline LinearResult Determinant(const MathUtils_Matrix&     theA,
+                                const std::optional<double> theMinPivot  = std::nullopt,
+                                const PivotCriterion        theCriterion = PivotCriterion::Relative)
 {
   LinearResult aResult;
 
-  LUResult aLURes = LU(theA, theMinPivot);
+  const LUResult aLURes = LU(theA, theMinPivot, theCriterion);
   if (!aLURes.IsDone())
   {
     aResult.Status = aLURes.Status;
     return aResult;
   }
 
-  aResult.Status      = Status::OK;
   aResult.Determinant = aLURes.Determinant;
-  if (!aResult.Determinant.has_value())
-  {
-    aResult.Status = Status::NumericalError;
-  }
+  aResult.Status      = aResult.Determinant.has_value() ? Status::OK : Status::NumericalError;
   return aResult;
 }
 
-//! Compute inverse of matrix A.
-//!
-//! @param theA input square matrix
-//! @param theMinPivot minimum pivot value
-//! @return result containing inverse matrix
-inline InverseResult Invert(const math_Matrix& theA, double theMinPivot = 1.0e-15)
+//! Inverse matrix from an LU decomposition.
+//! @param theLU successful result of LU()
+//! @return inverse and determinant; NumericalError (with computed matrix) if inverse is not finite
+inline InverseResult Invert(const LUResult& theLU)
 {
   InverseResult aResult;
-
-  // Perform LU decomposition
-  LUResult aLURes = LU(theA, theMinPivot);
-  if (!aLURes.IsDone())
+  if (!theLU.IsDone())
   {
-    aResult.Status = aLURes.Status;
+    aResult.Status = theLU.Status;
     return aResult;
   }
 
-  const math_Matrix&        aLU    = *aLURes.LU;
-  const math_IntegerVector& aPivot = *aLURes.Pivot;
-
-  // Compute inverse column by column using LU_Solve approach
-  const size_t aN = theA.RowSize();
-  math_Matrix  aInv(theA.ColSize(), theA.RowSize(), 0.0);
-  math_Vector  aCol(aN);
-
+  const size_t     aN = theLU.LU->RowSize();
+  MathUtils_Matrix aInv(aN, aN);
+  MathUtils_Vector aCol(aN);
   for (size_t aColIdx = 0; aColIdx < aN; ++aColIdx)
   {
-    // Initialize column as unit vector
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aCol[i] = 0.0;
-    }
+    aCol.Init(0.0);
     aCol[aColIdx] = 1.0;
-
-    // Forward substitution with in-place permutation
-    for (size_t i = 0; i < aN; ++i)
-    {
-      const size_t aPivotIdx = static_cast<size_t>(aPivot[i]);
-      double       aSum      = aCol[aPivotIdx];
-      aCol[aPivotIdx]        = aCol[i]; // Swap elements in-place
-
-      for (size_t j = 0; j < i; ++j)
-      {
-        aSum -= aLU.At(i, j) * aCol[j];
-      }
-      aCol[i] = aSum;
-    }
-
-    // Back substitution
-    for (size_t i = aN; i-- > 0;)
-    {
-      double aSum = aCol[i];
-      for (size_t j = i + 1; j < aN; ++j)
-      {
-        aSum -= aLU.At(i, j) * aCol[j];
-      }
-      aCol[i] = aSum / aLU.At(i, i);
-    }
-
-    // Copy result to inverse matrix
+    // Finiteness of whole inverse is checked once below.
+    SolveInPlace(theLU, aCol);
     for (size_t i = 0; i < aN; ++i)
     {
       aInv.ChangeAt(i, aColIdx) = aCol[i];
     }
   }
 
-  aResult.Status      = Utils::IsFinite(aInv) ? Status::OK : Status::NumericalError;
-  aResult.Inverse     = aInv;
-  aResult.Determinant = aLURes.Determinant;
+  aResult.Status      = MathUtils::IsFinite(aInv) ? Status::OK : Status::NumericalError;
+  aResult.Inverse     = std::move(aInv);
+  aResult.Determinant = theLU.Determinant;
   return aResult;
+}
+
+//! Compute inverse of matrix A.
+//!
+//! @param theA input square matrix
+//! @param theMinPivot pivot limit, see LU()
+//! @param theCriterion meaning of pivot limit
+//! @return result containing inverse matrix
+inline InverseResult Invert(const MathUtils_Matrix&     theA,
+                            const std::optional<double> theMinPivot  = std::nullopt,
+                            const PivotCriterion        theCriterion = PivotCriterion::Relative)
+{
+  return Invert(LU(theA, theMinPivot, theCriterion));
 }
 
 } // namespace MathLin

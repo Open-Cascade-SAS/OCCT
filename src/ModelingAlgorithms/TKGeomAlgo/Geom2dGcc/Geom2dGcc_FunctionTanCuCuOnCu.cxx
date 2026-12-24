@@ -30,104 +30,104 @@
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Standard_ConstructionError.hxx>
 
-void Geom2dGcc_FunctionTanCuCuOnCu::InitDerivative(const math_Vector& X,
-                                                   gp_Pnt2d&          Point1,
-                                                   gp_Pnt2d&          Point2,
-                                                   gp_Pnt2d&          Point3,
-                                                   gp_Vec2d&          Tan1,
-                                                   gp_Vec2d&          Tan2,
-                                                   gp_Vec2d&          Tan3,
-                                                   gp_Vec2d&          D21,
-                                                   gp_Vec2d&          D22,
-                                                   gp_Vec2d&          D23)
+void Geom2dGcc_FunctionTanCuCuOnCu::InitDerivative(const MathUtils_Vector& X,
+                                                   gp_Pnt2d&               Point1,
+                                                   gp_Pnt2d&               Point2,
+                                                   gp_Pnt2d&               Point3,
+                                                   gp_Vec2d&               Tan1,
+                                                   gp_Vec2d&               Tan2,
+                                                   gp_Vec2d&               Tan3,
+                                                   gp_Vec2d&               D21,
+                                                   gp_Vec2d&               D22,
+                                                   gp_Vec2d&               D23)
 {
   switch (TheType)
   {
     case Geom2dGcc_CuCuOnCu: {
-      Geom2dGcc_CurveTool::D2(Curv1, X(1), Point1, Tan1, D21);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      Geom2dGcc_CurveTool::D2(Curvon, X(3), Point3, Tan3, D23);
+      Geom2dGcc_CurveTool::D2(Curv1, X.At(0), Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      Geom2dGcc_CurveTool::D2(Curvon, X.At(2), Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_CiCuOnCu: {
-      ElCLib::D2(X(1), Circ1, Point1, Tan1, D21);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      Geom2dGcc_CurveTool::D2(Curvon, X(3), Point3, Tan3, D23);
+      ElCLib::D2(X.At(0), Circ1, Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      Geom2dGcc_CurveTool::D2(Curvon, X.At(2), Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_LiCuOnCu: {
-      ElCLib::D1(X(1), Lin1, Point1, Tan1);
+      ElCLib::D1(X.At(0), Lin1, Point1, Tan1);
       D21 = gp_Vec2d(0., 0.);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      Geom2dGcc_CurveTool::D2(Curvon, X(3), Point3, Tan3, D23);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      Geom2dGcc_CurveTool::D2(Curvon, X.At(2), Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_CuPtOnCu: {
-      Geom2dGcc_CurveTool::D2(Curv1, X(1), Point1, Tan1, D21);
-      Geom2dGcc_CurveTool::D2(Curvon, X(3), Point3, Tan3, D23);
+      Geom2dGcc_CurveTool::D2(Curv1, X.At(0), Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curvon, X.At(1), Point3, Tan3, D23);
       Point2 = Pnt2;
       Tan2   = gp_Vec2d(0., 0.);
       D22    = gp_Vec2d(0., 0.);
     }
     break;
     case Geom2dGcc_CuCuOnCi: {
-      Geom2dGcc_CurveTool::D2(Curv1, X(1), Point1, Tan1, D21);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      ElCLib::D2(X(3), Circon, Point3, Tan3, D23);
+      Geom2dGcc_CurveTool::D2(Curv1, X.At(0), Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      ElCLib::D2(X.At(2), Circon, Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_CiCuOnCi: {
-      ElCLib::D2(X(1), Circ1, Point1, Tan1, D21);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      ElCLib::D2(X(3), Circon, Point3, Tan3, D23);
+      ElCLib::D2(X.At(0), Circ1, Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      ElCLib::D2(X.At(2), Circon, Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_LiCuOnCi: {
-      ElCLib::D1(X(1), Lin1, Point1, Tan1);
+      ElCLib::D1(X.At(0), Lin1, Point1, Tan1);
       D21 = gp_Vec2d(0., 0.);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      ElCLib::D2(X(3), Circon, Point3, Tan3, D23);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      ElCLib::D2(X.At(2), Circon, Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_CuPtOnCi: {
-      Geom2dGcc_CurveTool::D2(Curv1, X(1), Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curv1, X.At(0), Point1, Tan1, D21);
       Point2 = Pnt2;
       Tan2   = gp_Vec2d(0., 0.);
       D22    = gp_Vec2d(0., 0.);
-      ElCLib::D2(X(3), Circon, Point3, Tan3, D23);
+      ElCLib::D2(X.At(1), Circon, Point3, Tan3, D23);
     }
     break;
     case Geom2dGcc_CuCuOnLi: {
-      Geom2dGcc_CurveTool::D2(Curv1, X(1), Point1, Tan1, D21);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      ElCLib::D1(X(3), Linon, Point3, Tan3);
+      Geom2dGcc_CurveTool::D2(Curv1, X.At(0), Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      ElCLib::D1(X.At(2), Linon, Point3, Tan3);
       D23 = gp_Vec2d(0., 0.);
     }
     break;
     case Geom2dGcc_CiCuOnLi: {
-      ElCLib::D2(X(1), Circ1, Point1, Tan1, D21);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
-      ElCLib::D1(X(3), Linon, Point3, Tan3);
+      ElCLib::D2(X.At(0), Circ1, Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
+      ElCLib::D1(X.At(2), Linon, Point3, Tan3);
       D23 = gp_Vec2d(0., 0.);
     }
     break;
     case Geom2dGcc_LiCuOnLi: {
-      ElCLib::D1(X(1), Lin1, Point1, Tan1);
-      Geom2dGcc_CurveTool::D2(Curv2, X(2), Point2, Tan2, D22);
+      ElCLib::D1(X.At(0), Lin1, Point1, Tan1);
+      Geom2dGcc_CurveTool::D2(Curv2, X.At(1), Point2, Tan2, D22);
       D21 = gp_Vec2d(0., 0.);
-      ElCLib::D1(X(3), Linon, Point3, Tan3);
+      ElCLib::D1(X.At(2), Linon, Point3, Tan3);
       D23 = gp_Vec2d(0., 0.);
     }
     break;
     case Geom2dGcc_CuPtOnLi: {
-      Geom2dGcc_CurveTool::D2(Curv1, X(1), Point1, Tan1, D21);
+      Geom2dGcc_CurveTool::D2(Curv1, X.At(0), Point1, Tan1, D21);
       Point2 = Pnt2;
       Tan2   = gp_Vec2d(0., 0.);
       D22    = gp_Vec2d(0., 0.);
-      ElCLib::D1(X(3), Linon, Point3, Tan3);
+      ElCLib::D1(X.At(1), Linon, Point3, Tan3);
       D23 = gp_Vec2d(0., 0.);
     }
     break;
@@ -254,7 +254,7 @@ Geom2dGcc_FunctionTanCuCuOnCu::Geom2dGcc_FunctionTanCuCuOnCu(const gp_Circ2d&   
   Curv2    = C2;
   Circon   = OnCi;
   FirstRad = Rad;
-  TheType  = Geom2dGcc_CuCuOnCi;
+  TheType  = Geom2dGcc_CiCuOnCi;
 }
 
 Geom2dGcc_FunctionTanCuCuOnCu::Geom2dGcc_FunctionTanCuCuOnCu(const gp_Lin2d&            L1,
@@ -283,19 +283,73 @@ Geom2dGcc_FunctionTanCuCuOnCu::Geom2dGcc_FunctionTanCuCuOnCu(const Geom2dAdaptor
 
 int Geom2dGcc_FunctionTanCuCuOnCu::NbVariables() const
 {
-  return 4;
+  return isPointForm() ? 3 : 4;
 }
 
 int Geom2dGcc_FunctionTanCuCuOnCu::NbEquations() const
 {
-  return 4;
+  return isPointForm() ? 3 : 4;
 }
 
-bool Geom2dGcc_FunctionTanCuCuOnCu::Value(const math_Vector& X, math_Vector& Fval)
+//==================================================================================================
+
+bool Geom2dGcc_FunctionTanCuCuOnCu::isPointForm() const
+{
+  return TheType == Geom2dGcc_CuPtOnCu || TheType == Geom2dGcc_CuPtOnCi
+         || TheType == Geom2dGcc_CuPtOnLi;
+}
+
+//==================================================================================================
+
+void Geom2dGcc_FunctionTanCuCuOnCu::pointFormValues(const double      theRadius,
+                                                    const gp_Vec2d&   theP2P3,
+                                                    const gp_Vec2d&   theP3P1,
+                                                    const gp_Vec2d&   theTan1,
+                                                    MathUtils_Vector& theF) const
+{
+  theF.ChangeAt(0) = (theP3P1.Dot(theP3P1) - theRadius * theRadius) / (FirstRad * FirstRad);
+  theF.ChangeAt(1) = (theP2P3.Dot(theP2P3) - theRadius * theRadius) / (FirstRad * FirstRad);
+  theF.ChangeAt(2) = theP3P1.Dot(theTan1) / (theTan1.Magnitude() * FirstRad);
+}
+
+//==================================================================================================
+
+void Geom2dGcc_FunctionTanCuCuOnCu::pointFormDerivatives(const double      theRadius,
+                                                         const gp_Vec2d&   theP2P3,
+                                                         const gp_Vec2d&   theP3P1,
+                                                         const gp_Vec2d&   theTan1,
+                                                         const gp_Vec2d&   theTan3,
+                                                         const gp_Vec2d&   theD21,
+                                                         MathUtils_Matrix& theD) const
+{
+  const double aScale = FirstRad * FirstRad;
+  const double aNorm  = theTan1.Magnitude();
+
+  theD.ChangeAt(0, 0) = 2. * theTan1.Dot(theP3P1) / aScale;
+  theD.ChangeAt(0, 1) = -2. * theTan3.Dot(theP3P1) / aScale;
+  theD.ChangeAt(0, 2) = -2. * theRadius / aScale;
+
+  theD.ChangeAt(1, 0) = 0.;
+  theD.ChangeAt(1, 1) = 2. * theTan3.Dot(theP2P3) / aScale;
+  theD.ChangeAt(1, 2) = -2. * theRadius / aScale;
+
+  theD.ChangeAt(2, 0) =
+    (theP3P1.Dot(theD21) + theTan1.Dot(theTan1)) / (FirstRad * aNorm)
+    - (theP3P1.Dot(theTan1) * theD21.Dot(theTan1)) / (FirstRad * aNorm * aNorm * aNorm);
+  theD.ChangeAt(2, 1) = -theTan3.Dot(theTan1) / (FirstRad * aNorm);
+  theD.ChangeAt(2, 2) = 0.;
+}
+
+bool Geom2dGcc_FunctionTanCuCuOnCu::Value(const MathUtils_Vector& X, MathUtils_Vector& Fval)
 {
   gp_Pnt2d Point1, Point2, Point3;
   gp_Vec2d Tan1, Tan2, Tan3, D21, D22, D23;
   InitDerivative(X, Point1, Point2, Point3, Tan1, Tan2, Tan3, D21, D22, D23);
+  if (isPointForm())
+  {
+    pointFormValues(X.At(2), gp_Vec2d(Point2, Point3), gp_Vec2d(Point3, Point1), Tan1, Fval);
+    return true;
+  }
   // pipj (normes) et PiPj (non Normes).
   gp_Vec2d P1P2(Point1, Point2);
   gp_Vec2d P2P3(Point2, Point3);
@@ -310,65 +364,29 @@ bool Geom2dGcc_FunctionTanCuCuOnCu::Value(const math_Vector& X, math_Vector& Fva
   double nnor2 = Tan2.Magnitude();
   // Fonctions Fui.
   // ==============
-  Fval(1) = (P3P1.Dot(P3P1) - X(4) * X(4)) / (FirstRad * FirstRad);
-  Fval(2) = (P2P3.Dot(P2P3) - X(4) * X(4)) / (FirstRad * FirstRad);
-  Fval(3) = P3P1.Dot(Tan1) / (nnor1 * FirstRad);
-  Fval(4) = P2P3.Dot(Tan2) / (nnor2 * FirstRad);
+  Fval.ChangeAt(0) = (P3P1.Dot(P3P1) - X.At(3) * X.At(3)) / (FirstRad * FirstRad);
+  Fval.ChangeAt(1) = (P2P3.Dot(P2P3) - X.At(3) * X.At(3)) / (FirstRad * FirstRad);
+  Fval.ChangeAt(2) = P3P1.Dot(Tan1) / (nnor1 * FirstRad);
+  Fval.ChangeAt(3) = P2P3.Dot(Tan2) / (nnor2 * FirstRad);
   return true;
 }
 
-bool Geom2dGcc_FunctionTanCuCuOnCu::Derivatives(const math_Vector& X, math_Matrix& Deriv)
+bool Geom2dGcc_FunctionTanCuCuOnCu::Values(const MathUtils_Vector& X,
+                                           MathUtils_Vector&       Fval,
+                                           MathUtils_Matrix&       Deriv)
 {
   gp_Pnt2d Point1, Point2, Point3;
   gp_Vec2d Tan1, Tan2, Tan3;
   gp_Vec2d D21, D22, D23;
   InitDerivative(X, Point1, Point2, Point3, Tan1, Tan2, Tan3, D21, D22, D23);
-  // pipj (normes) et PiPj (non Normes).
-  gp_Vec2d P1P2(Point1, Point2);
-  gp_Vec2d P2P3(Point2, Point3);
-  gp_Vec2d P3P1(Point3, Point1);
-  gp_Vec2d p1p2, p2p3, p3p1;
-  //  if (FirstRad < 1.) {FirstRad = 1.; }
-  p1p2 = P1P2 / FirstRad;
-  p2p3 = P2P3 / FirstRad;
-  p3p1 = P3P1 / FirstRad;
-  // normales au courbes normees Nori et non nromees nori et norme des nori.
-  double nnor1 = Tan1.Magnitude();
-  double nnor2 = Tan2.Magnitude();
-  // Derivees dFui/uj  1 <= ui <= 3 , 1 <= uj <= 3
-  // =============================================
-  Deriv(1, 1) = 2. * Tan1.Dot(P3P1) / (FirstRad * FirstRad);
-  Deriv(1, 2) = 0.;
-  Deriv(1, 3) = -2. * Tan3.Dot(P3P1) / (FirstRad * FirstRad);
-  Deriv(1, 4) = -2. * X(4) / (FirstRad * FirstRad);
-
-  Deriv(2, 1) = 0.;
-  Deriv(2, 2) = -2. * Tan2.Dot(P2P3) / (FirstRad * FirstRad);
-  Deriv(2, 3) = 2. * Tan3.Dot(P2P3) / (FirstRad * FirstRad);
-  Deriv(2, 4) = -2. * X(4) / (FirstRad * FirstRad);
-
-  Deriv(3, 1) = (P3P1.Dot(D21) + Tan1.Dot(Tan1)) / (FirstRad * nnor1)
-                - (P3P1.Dot(Tan1) * D21.Dot(Tan1)) / (FirstRad * nnor1 * nnor1 * nnor1);
-  Deriv(3, 2) = 0.;
-  Deriv(3, 3) = -(Tan3.Dot(Tan1)) / (FirstRad * nnor1);
-  Deriv(3, 4) = 0.;
-
-  Deriv(4, 1) = 0.;
-  Deriv(4, 2) = (P2P3.Dot(D22) - Tan2.Dot(Tan2)) / (FirstRad * nnor2)
-                - P2P3.Dot(Tan2) * Tan2.Dot(D22) / (FirstRad * nnor2 * nnor2 * nnor2);
-  Deriv(4, 3) = Tan3.Dot(Tan2) / (FirstRad * nnor1);
-  Deriv(4, 4) = 0.;
-  return true;
-}
-
-bool Geom2dGcc_FunctionTanCuCuOnCu::Values(const math_Vector& X,
-                                           math_Vector&       Fval,
-                                           math_Matrix&       Deriv)
-{
-  gp_Pnt2d Point1, Point2, Point3;
-  gp_Vec2d Tan1, Tan2, Tan3;
-  gp_Vec2d D21, D22, D23;
-  InitDerivative(X, Point1, Point2, Point3, Tan1, Tan2, Tan3, D21, D22, D23);
+  if (isPointForm())
+  {
+    const gp_Vec2d aP2P3(Point2, Point3);
+    const gp_Vec2d aP3P1(Point3, Point1);
+    pointFormValues(X.At(2), aP2P3, aP3P1, Tan1, Fval);
+    pointFormDerivatives(X.At(2), aP2P3, aP3P1, Tan1, Tan3, D21, Deriv);
+    return true;
+  }
   // pipj (normes) et PiPj (non Normes).
   gp_Vec2d P1P2(Point1, Point2);
   gp_Vec2d P2P3(Point2, Point3);
@@ -383,32 +401,32 @@ bool Geom2dGcc_FunctionTanCuCuOnCu::Values(const math_Vector& X,
   double nnor2 = Tan2.Magnitude();
   // Fonctions Fui.
   // ==============
-  Fval(1) = (P3P1.Dot(P3P1) - X(4) * X(4)) / (FirstRad * FirstRad);
-  Fval(2) = (P2P3.Dot(P2P3) - X(4) * X(4)) / (FirstRad * FirstRad);
-  Fval(3) = P3P1.Dot(Tan1) / (nnor1 * FirstRad);
-  Fval(4) = P2P3.Dot(Tan2) / (nnor2 * FirstRad);
+  Fval.ChangeAt(0) = (P3P1.Dot(P3P1) - X.At(3) * X.At(3)) / (FirstRad * FirstRad);
+  Fval.ChangeAt(1) = (P2P3.Dot(P2P3) - X.At(3) * X.At(3)) / (FirstRad * FirstRad);
+  Fval.ChangeAt(2) = P3P1.Dot(Tan1) / (nnor1 * FirstRad);
+  Fval.ChangeAt(3) = P2P3.Dot(Tan2) / (nnor2 * FirstRad);
   // Derivees dFui/uj  1 <= ui <= 3 , 1 <= uj <= 3
   // =============================================
-  Deriv(1, 1) = 2. * Tan1.Dot(P3P1) / (FirstRad * FirstRad);
-  Deriv(1, 2) = 0.;
-  Deriv(1, 3) = -2. * Tan3.Dot(P3P1) / (FirstRad * FirstRad);
-  Deriv(1, 4) = -2. * X(4) / (FirstRad * FirstRad);
+  Deriv.ChangeAt(0, 0) = 2. * Tan1.Dot(P3P1) / (FirstRad * FirstRad);
+  Deriv.ChangeAt(0, 1) = 0.;
+  Deriv.ChangeAt(0, 2) = -2. * Tan3.Dot(P3P1) / (FirstRad * FirstRad);
+  Deriv.ChangeAt(0, 3) = -2. * X.At(3) / (FirstRad * FirstRad);
 
-  Deriv(2, 1) = 0.;
-  Deriv(2, 2) = -2. * Tan2.Dot(P2P3) / (FirstRad * FirstRad);
-  Deriv(2, 3) = 2. * Tan3.Dot(P2P3) / (FirstRad * FirstRad);
-  Deriv(2, 4) = -2. * X(4) / (FirstRad * FirstRad);
+  Deriv.ChangeAt(1, 0) = 0.;
+  Deriv.ChangeAt(1, 1) = -2. * Tan2.Dot(P2P3) / (FirstRad * FirstRad);
+  Deriv.ChangeAt(1, 2) = 2. * Tan3.Dot(P2P3) / (FirstRad * FirstRad);
+  Deriv.ChangeAt(1, 3) = -2. * X.At(3) / (FirstRad * FirstRad);
 
-  Deriv(3, 1) = (P3P1.Dot(D21) + Tan1.Dot(Tan1)) / (FirstRad * nnor1)
-                - (P3P1.Dot(Tan1) * D21.Dot(Tan1)) / (FirstRad * nnor1 * nnor1 * nnor1);
-  Deriv(3, 2) = 0.;
-  Deriv(3, 3) = -(Tan3.Dot(Tan1)) / (FirstRad * nnor1);
-  Deriv(3, 4) = 0.;
+  Deriv.ChangeAt(2, 0) = (P3P1.Dot(D21) + Tan1.Dot(Tan1)) / (FirstRad * nnor1)
+                         - (P3P1.Dot(Tan1) * D21.Dot(Tan1)) / (FirstRad * nnor1 * nnor1 * nnor1);
+  Deriv.ChangeAt(2, 1) = 0.;
+  Deriv.ChangeAt(2, 2) = -(Tan3.Dot(Tan1)) / (FirstRad * nnor1);
+  Deriv.ChangeAt(2, 3) = 0.;
 
-  Deriv(4, 1) = 0.;
-  Deriv(4, 2) = (P2P3.Dot(D22) - Tan2.Dot(Tan2)) / (FirstRad * nnor2)
-                - P2P3.Dot(Tan2) * Tan2.Dot(D22) / (FirstRad * nnor2 * nnor2 * nnor2);
-  Deriv(4, 3) = Tan3.Dot(Tan2) / (FirstRad * nnor1);
-  Deriv(4, 4) = 0.;
+  Deriv.ChangeAt(3, 0) = 0.;
+  Deriv.ChangeAt(3, 1) = (P2P3.Dot(D22) - Tan2.Dot(Tan2)) / (FirstRad * nnor2)
+                         - P2P3.Dot(Tan2) * Tan2.Dot(D22) / (FirstRad * nnor2 * nnor2 * nnor2);
+  Deriv.ChangeAt(3, 2) = Tan3.Dot(Tan2) / (FirstRad * nnor2);
+  Deriv.ChangeAt(3, 3) = 0.;
   return true;
 }

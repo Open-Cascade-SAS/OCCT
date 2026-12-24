@@ -55,7 +55,6 @@
 #include <gp_Vec.hxx>
 #include <gp_XYZ.hxx>
 #include <IntAna_Curve.hxx>
-#include <math_DirectPolynomialRoots.hxx>
 #include <Precision.hxx>
 #include <Standard_DomainError.hxx>
 
@@ -337,7 +336,7 @@ void IntAna_Curve::InternalUVValue(const double theta,
     Z2Cte + sint * (Z2Sin + sint * Z2SinSin) + cost * (Z2Cos + cost * Z2CosCos) + Z2CosSin * aSin2t;
 
   const double aDA =
-    cost * Z2Sin - sint * Z2Cos + aSin2t * (Z2SinSin - Z2CosCos) + aCos2t * (Z2CosSin * Z2CosSin);
+    cost * Z2Sin - sint * Z2Cos + aSin2t * (Z2SinSin - Z2CosCos) + aCos2t * (Z2CosSin + Z2CosSin);
 
   B =
     Z1Cte + sint * (Z1Sin + sint * Z1SinSin) + cost * (Z1Cos + cost * Z1CosCos) + Z1CosSin * aSin2t;

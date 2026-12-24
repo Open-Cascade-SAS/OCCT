@@ -64,7 +64,6 @@
 #include <GeomConvert_ApproxSurface.hxx>
 #include <GeomConvert_CompCurveToBSplineCurve.hxx>
 #include <GeomLib_DenominatorMultiplier.hxx>
-#include <GeomLib_LogSample.hxx>
 #include <GeomLib_MakeCurvefromApprox.hxx>
 #include <GeomLib_PolyFunc.hxx>
 #include <gp_Ax2.hxx>
@@ -86,16 +85,16 @@
 #include <gp_TrsfForm.hxx>
 #include <gp_Vec.hxx>
 #include <Hermit.hxx>
-#include <math.hxx>
-#include <math_FunctionAllRoots.hxx>
-#include <math_FunctionSample.hxx>
-#include <math_Jacobi.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathLin_Jacobi.hxx>
+#include <MathRoot_All.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <PLib.hxx>
 #include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Standard_NotImplemented.hxx>
+#include <StdFail_NotDone.hxx>
 #include <NCollection_Array1.hxx>
 #include <gp_XYZ.hxx>
 #include <NCollection_Array2.hxx>
@@ -112,7 +111,7 @@ namespace
 constexpr int    THE_MAX_EXTENSION_CONTINUITY    = 3;
 constexpr double THE_LAMBDA_MIN_FACTOR           = 1.0e-3;
 constexpr double THE_LAMBDA_MAX_FACTOR           = 50.0;
-constexpr int    THE_LAMBDA_SAMPLE_COUNT         = 100;
+constexpr size_t THE_LAMBDA_SAMPLE_COUNT         = 100;
 constexpr double THE_LAMBDA_ROOT_VALUE_TOLERANCE = 1.0e-15;
 constexpr double THE_CURVE_EXTENSION_TOLERANCE   = 1.0e-6;
 constexpr int    THE_CURVE_SPEED_SAMPLE_COUNT    = 9;
@@ -138,6 +137,24 @@ constexpr double THE_CONE_NORMAL_ANGULAR_TOLERANCE = 1.0e-4;
 // Geometric sampling.
 constexpr int THE_CLOSEDNESS_SAMPLE_COUNT = 23;
 constexpr int THE_ISOLINE_CHECK_SEGMENTS  = 23;
+
+//=================================================================================================
+
+//! Samples of [theFirst, theLast] in geometric progression, for 0 < theFirst < theLast.
+MathUtils_Vector logarithmicSamples(const double theFirst,
+                                    const double theLast,
+                                    const size_t theNbSamples)
+{
+  const double     aRate = std::log(theLast / theFirst) / (theNbSamples - 1);
+  MathUtils_Vector aSamples(theNbSamples);
+  aSamples.ChangeAt(0) = theFirst;
+  for (size_t i = 1; i < theNbSamples - 1; ++i)
+  {
+    aSamples.ChangeAt(i) = theFirst * std::exp(aRate * i);
+  }
+  aSamples.ChangeAt(theNbSamples - 1) = theLast;
+  return aSamples;
+}
 } // namespace
 
 static bool CompareWeightPoles(const NCollection_Array1<gp_Pnt>&       thePoles1,
@@ -147,17 +164,17 @@ static bool CompareWeightPoles(const NCollection_Array1<gp_Pnt>&       thePoles1
                                const double                            theTol);
 
 //=================================================================================================
-static void ComputeLambda(const math_Matrix& Constraint,
-                          const math_Matrix& Hermit,
-                          const double       Length,
-                          double&            Lambda)
+static void ComputeLambda(const MathUtils_Matrix& Constraint,
+                          const MathUtils_Matrix& Hermit,
+                          const double            Length,
+                          double&                 Lambda)
 {
   const size_t aHermiteOrder = Hermit.RowSize();
   const int    Continuity    = static_cast<int>(aHermiteOrder) - 2;
   int          ip;
 
   // Minimization
-  math_Matrix HDer(aHermiteOrder - 1, aHermiteOrder);
+  MathUtils_Matrix HDer(aHermiteOrder - 1, aHermiteOrder);
   for (size_t aColumn = 0; aColumn < aHermiteOrder; ++aColumn)
   {
     for (size_t aRow = 0; aRow + 1 < aHermiteOrder; ++aRow)
@@ -166,11 +183,11 @@ static void ComputeLambda(const math_Matrix& Constraint,
     }
   }
 
-  math_Vector V(1, static_cast<int>(aHermiteOrder));
-  math_Vector Vec1(1, Constraint.RowNumber());
-  math_Vector Vec2(1, Constraint.RowNumber());
-  math_Vector Vec3(1, Constraint.RowNumber());
-  math_Vector Vec4(1, Constraint.RowNumber());
+  MathUtils_Vector V(1, static_cast<int>(aHermiteOrder));
+  MathUtils_Vector Vec1(1, Constraint.RowNumber());
+  MathUtils_Vector Vec2(1, Constraint.RowNumber());
+  MathUtils_Vector Vec3(1, Constraint.RowNumber());
+  MathUtils_Vector Vec4(1, Constraint.RowNumber());
 
   double* polynome = &HDer.ChangeAt(0, 0);
   double* valhder  = &V(1);
@@ -178,11 +195,10 @@ static void ComputeLambda(const math_Matrix& Constraint,
   Vec2 /= Length;
   double t, squared1 = Vec2.Norm2(), GW;
 
-  int         GOrdre = 4 + 4 * Continuity, DDim = Continuity * (Continuity + 2);
-  math_Vector GaussP(1, GOrdre), GaussW(1, GOrdre), pol2(1, 2 * Continuity + 1),
+  int              GOrdre = 4 + 4 * Continuity, DDim = Continuity * (Continuity + 2);
+  MathUtils_Vector GaussP(1, GOrdre), GaussW(1, GOrdre), pol2(1, 2 * Continuity + 1),
     pol4(1, 4 * Continuity + 1);
-  math::GaussPoints(GOrdre, GaussP);
-  math::GaussWeights(GOrdre, GaussW);
+  MathUtils::GetSymmetricGaussPointsAndWeights(GOrdre, GaussP, GaussW);
   pol4.Init(0.);
 
   for (ip = 1; ip <= GOrdre; ip++)
@@ -214,18 +230,18 @@ static void ComputeLambda(const math_Matrix& Constraint,
     // C'(t) - C'(0)
 
     pol2(1) = Vec1.Norm2();
-    pol2(2) = 2 * (Vec1.Multiplied(Vec2));
+    pol2(2) = 2 * (Vec1 * Vec2);
     pol2(3) = Vec2.Norm2() - squared1;
     if (Continuity > 1)
     {
-      pol2(3) += 2 * (Vec1.Multiplied(Vec3));
-      pol2(4) = 2 * (Vec2.Multiplied(Vec3));
+      pol2(3) += 2 * (Vec1 * Vec3);
+      pol2(4) = 2 * (Vec2 * Vec3);
       pol2(5) = Vec3.Norm2();
       if (Continuity > 2)
       {
-        pol2(4) += 2 * (Vec1.Multiplied(Vec4));
-        pol2(5) += 2 * (Vec2.Multiplied(Vec4));
-        pol2(6) = 2 * (Vec3.Multiplied(Vec4));
+        pol2(4) += 2 * (Vec1 * Vec4);
+        pol2(5) += 2 * (Vec2 * Vec4);
+        pol2(6) = 2 * (Vec3 * Vec4);
         pol2(7) = Vec4.Norm2();
       }
     }
@@ -249,26 +265,28 @@ static void ComputeLambda(const math_Matrix& Constraint,
   if (EMin > Precision::Confusion())
   {
     // Search for extrema of the function
-    GeomLib_PolyFunc      FF(pol4);
-    GeomLib_LogSample     S(Lambda * THE_LAMBDA_MIN_FACTOR,
-                        Lambda * THE_LAMBDA_MAX_FACTOR,
-                        THE_LAMBDA_SAMPLE_COUNT);
-    math_FunctionAllRoots Solve(FF,
-                                S,
-                                Precision::Confusion(),
-                                Precision::Confusion() * (Length + 1),
-                                THE_LAMBDA_ROOT_VALUE_TOLERANCE);
-    if (Solve.IsDone())
+    GeomLib_PolyFunc               FF(pol4.Array1());
+    const MathRoot::AllRootsResult aRoots =
+      MathRoot::FindAllRootsWithIntervals(FF,
+                                          logarithmicSamples(Lambda * THE_LAMBDA_MIN_FACTOR,
+                                                             Lambda * THE_LAMBDA_MAX_FACTOR,
+                                                             THE_LAMBDA_SAMPLE_COUNT),
+                                          Precision::Confusion(),
+                                          Precision::Confusion() * (Length + 1),
+                                          THE_LAMBDA_ROOT_VALUE_TOLERANCE);
+    // If energy has no extrema, for example if it is constant, initial estimate is kept.
+    if (!aRoots.IsDone())
     {
-      for (int aPointIndex = 1; aPointIndex <= Solve.NbPoints(); ++aPointIndex)
+      return;
+    }
+    for (const double aRoot : aRoots.Roots)
+    {
+      t = aRoot;
+      PLib::NoDerivativeEvalPolynomial(t, pol4.Length() - 1, 1, pol4.Length() - 1, pol4(1), E);
+      if (E < EMin)
       {
-        t = Solve.GetPoint(aPointIndex);
-        PLib::NoDerivativeEvalPolynomial(t, pol4.Length() - 1, 1, pol4.Length() - 1, pol4(1), E);
-        if (E < EMin)
-        {
-          Lambda = t;
-          EMin   = E;
-        }
+        Lambda = t;
+        EMin   = E;
       }
     }
   }
@@ -1120,8 +1138,8 @@ void GeomLib::AdjustExtremity(occ::handle<Geom_BoundedCurve>& Curve,
   PolesDef.ChangeLast().ChangeCoord() = (Ti.Last() - Ti.First()) * aLastDerivativeCorrection.XYZ();
 
   // Interpolation of constraints
-  math_Matrix Mat(1, 4, 1, 4);
-  if (!PLib::HermiteCoefficients(0., 1., 1, 1, Mat))
+  MathUtils_Matrix Mat(1, 4, 1, 4);
+  if (!PLib::HermiteCoefficients(0., 1., 1, 1, Mat.ChangeArray2()))
   {
     throw Standard_ConstructionError();
   }
@@ -1190,11 +1208,11 @@ void GeomLib::ExtendCurveToPoint(occ::handle<Geom_BoundedCurve>& Curve,
   {
     return;
   }
-  const int   aConstraintCount = Continuity + 2;
-  double      Ubord, Tol = THE_CURVE_EXTENSION_TOLERANCE;
-  math_Matrix MatCoefs(1, aConstraintCount, 1, aConstraintCount);
-  double      Lambda, L1;
-  int         ii;
+  const int        aConstraintCount = Continuity + 2;
+  double           Ubord, Tol = THE_CURVE_EXTENSION_TOLERANCE;
+  MathUtils_Matrix MatCoefs(1, aConstraintCount, 1, aConstraintCount);
+  double           Lambda, L1;
+  int              ii;
   // Convert the input (preserving the parameterization if possible)
   GeomConvert_CompCurveToBSplineCurve Concat(Curve, Convert_QuasiAngular);
 
@@ -1213,7 +1231,7 @@ void GeomLib::ExtendCurveToPoint(occ::handle<Geom_BoundedCurve>& Curve,
                             1, // The Bounds
                             Continuity,
                             0, // The constraint orders
-                            MatCoefs);
+                            MatCoefs.ChangeArray2());
 
   const auto [aBoundaryPoint, aBoundaryD1, aBoundaryD2, aBoundaryD3] = Curve->EvalD3(Ubord);
   const double aDerivativeDirection                                  = After ? 1.0 : -1.0;
@@ -1253,7 +1271,7 @@ void GeomLib::ExtendCurveToPoint(occ::handle<Geom_BoundedCurve>& Curve,
   }
 
   // Optimization of Lambda
-  math_Matrix Cons(1, 3, 1, aConstraintCount);
+  MathUtils_Matrix Cons(1, 3, 1, aConstraintCount);
   Cons(1, 1)                = aBoundaryPoint.X();
   Cons(2, 1)                = aBoundaryPoint.Y();
   Cons(3, 1)                = aBoundaryPoint.Z();
@@ -1829,7 +1847,7 @@ void GeomLib::Inertia(const NCollection_Array1<gp_Pnt>& Points,
 
   GB /= nb;
 
-  math_Matrix M(1, 3, 1, 3);
+  MathUtils_Matrix M(1, 3, 1, 3);
   M.Init(0.);
   for (const gp_Pnt& aPoint : Points)
   {
@@ -1848,20 +1866,21 @@ void GeomLib::Inertia(const NCollection_Array1<gp_Pnt>& Points,
 
   M /= nb;
 
-  math_Jacobi J(M);
-  if (!J.IsDone())
+  const MathUtils::EigenResult anEigen = MathLin::Jacobi(M);
+  if (!anEigen.IsDone())
   {
 #ifdef OCCT_DEBUG
     std::cout << "Erreur dans Jacobbi" << std::endl;
     M.Dump(std::cout);
 #endif
+    throw StdFail_NotDone("GeomLib::Inertia: eigenvalue computation failed");
   }
 
   double n1, n2, n3;
 
-  n1 = J.Value(1);
-  n2 = J.Value(2);
-  n3 = J.Value(3);
+  n1 = anEigen.EigenValues->At(0);
+  n2 = anEigen.EigenValues->At(1);
+  n3 = anEigen.EigenValues->At(2);
 
   double r1 = std::min(std::min(n1, n2), n3), r2;
   int    m1, m2, m3;
@@ -1914,17 +1933,17 @@ void GeomLib::Inertia(const NCollection_Array1<gp_Pnt>& Points,
     }
   }
 
-  math_Vector V2(1, 3), V3(1, 3);
-  J.Vector(m2, V2);
-  J.Vector(m3, V3);
+  MathUtils_Vector V2(1, 3), V3(1, 3);
+  V2 = anEigen.EigenVectors->Col(m2 - 1);
+  V3 = anEigen.EigenVectors->Col(m3 - 1);
 
   Bary.SetXYZ(GB);
   XDir.SetCoord(V3(1), V3(2), V3(3));
   YDir.SetCoord(V2(1), V2(2), V2(3));
 
-  Zgap = sqrt(std::abs(J.Value(m1)));
-  Ygap = sqrt(std::abs(J.Value(m2)));
-  Xgap = sqrt(std::abs(J.Value(m3)));
+  Zgap = sqrt(std::abs(anEigen.EigenValues->At(m1 - 1)));
+  Ygap = sqrt(std::abs(anEigen.EigenValues->At(m2 - 1)));
+  Xgap = sqrt(std::abs(anEigen.EigenValues->At(m3 - 1)));
 }
 
 //=================================================================================================

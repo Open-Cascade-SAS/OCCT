@@ -20,15 +20,15 @@
 #include <Adaptor3d_Surface.hxx>
 #include <gp_Pnt.hxx>
 #include <Blend_SurfPointFuncInv.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
-class math_Matrix;
+class MathUtils_Matrix;
 
 //! Function of reframing between a point and a surface.
 //! This function is used to find a solution on a done
 //! point of the curve when using SurfRstConsRad or
 //! CSConstRad...
-//! The vector <X> used in Value, Values and Derivatives
+//! Vector <X> used in Value and Values
 //! methods has to be the vector of the parametric
 //! coordinates w, U, V where w is the parameter on the
 //! guide line, U,V are the parametric coordinates of a
@@ -50,19 +50,15 @@ public:
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F) override;
 
   //! returns the values <F> of the functions and the derivatives
   //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X,
+                              MathUtils_Vector&       F,
+                              MathUtils_Matrix&       D) override;
 
   //! Set the Point on which a solution has to be found.
   Standard_EXPORT void Set(const gp_Pnt& P) override;
@@ -70,17 +66,18 @@ public:
   //! Returns in the vector Tolerance the parametric tolerance
   //! for each of the 3 variables;
   //! Tol is the tolerance used in 3d space.
-  Standard_EXPORT void GetTolerance(math_Vector& Tolerance, const double Tol) const override;
+  Standard_EXPORT void GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const override;
 
   //! Returns in the vector InfBound the lowest values allowed
   //! for each of the 3 variables.
   //! Returns in the vector SupBound the greatest values allowed
   //! for each of the 3 variables.
-  Standard_EXPORT void GetBounds(math_Vector& InfBound, math_Vector& SupBound) const override;
+  Standard_EXPORT void GetBounds(MathUtils_Vector& InfBound,
+                                 MathUtils_Vector& SupBound) const override;
 
   //! Returns true if Sol is a zero of the function.
   //! Tol is the tolerance used in 3d space.
-  Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
+  Standard_EXPORT bool IsSolution(const MathUtils_Vector& Sol, const double Tol) override;
 
 private:
   occ::handle<Adaptor3d_Surface> surf;

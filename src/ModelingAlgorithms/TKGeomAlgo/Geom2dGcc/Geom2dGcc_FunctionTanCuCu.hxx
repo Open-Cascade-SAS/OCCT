@@ -23,15 +23,14 @@
 #include <Geom2dAdaptor_Curve.hxx>
 #include <gp_Circ2d.hxx>
 #include <Geom2dGcc_Type3.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 class gp_Pnt2d;
 class gp_Vec2d;
-class math_Matrix;
+class MathUtils_Matrix;
 
 //! This abstract class describes a Function of 1 Variable
 //! used to find a line tangent to two curves.
-class Geom2dGcc_FunctionTanCuCu : public math_FunctionSetWithDerivatives
+class Geom2dGcc_FunctionTanCuCu
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -42,35 +41,32 @@ public:
   Standard_EXPORT Geom2dGcc_FunctionTanCuCu(const gp_Circ2d&           Circ1,
                                             const Geom2dAdaptor_Curve& Curv2);
 
-  Standard_EXPORT void InitDerivative(const math_Vector& X,
-                                      gp_Pnt2d&          Point1,
-                                      gp_Pnt2d&          Point2,
-                                      gp_Vec2d&          Tan1,
-                                      gp_Vec2d&          Tan2,
-                                      gp_Vec2d&          D21,
-                                      gp_Vec2d&          D22);
+  Standard_EXPORT void InitDerivative(const MathUtils_Vector& X,
+                                      gp_Pnt2d&               Point1,
+                                      gp_Pnt2d&               Point2,
+                                      gp_Vec2d&               Tan1,
+                                      gp_Vec2d&               Tan2,
+                                      gp_Vec2d&               D21,
+                                      gp_Vec2d&               D22);
 
   //! returns the number of variables of the function.
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
   //! returns the number of equations of the function.
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
   //! Computes the value of the function F for the variable X.
   //! It returns True if the computation is successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
-
-  //! Computes the derivative of the function F for the variable X.
-  //! It returns True if the computation is successfully done,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& Deriv) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
   //! Computes the value and the derivative of the function F
   //! for the variable X.
   //! It returns True if the computation is successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& Deriv) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X,
+                              MathUtils_Vector&       F,
+                              MathUtils_Matrix&       Deriv);
 
 private:
   Geom2dAdaptor_Curve TheCurve1;

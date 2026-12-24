@@ -761,18 +761,6 @@ bool GeomFill_CorrectedFrenet::D1(const double Param,
 
   DBiNormal.SetLinearForm(1, DTangent.Crossed(Normal), Tangent.Crossed(DNormal));
 
-  // for test
-  /*  gp_Vec FDN, Tf, Nf, BNf;
-    double h;
-    h = 1.0e-8;
-    if (Param + h > myTrimmed->LastParameter()) h = -h;
-    D0(Param + h, Tf, Nf, BNf);
-    FDN = (Nf - Normal)/h;
-    std::cout<<"Param = "<<Param<<std::endl;
-    std::cout<<"DN = ("<<DNormal.X()<<", "<<DNormal.Y()<<", "<<DNormal.Z()<<")"<<std::endl;
-    std::cout<<"FDN = ("<<FDN.X()<<", "<<FDN.Y()<<", "<<FDN.Z()<<")"<<std::endl;
-  */
-
   return true;
 }
 
@@ -871,24 +859,6 @@ bool GeomFill_CorrectedFrenet::D2(const double Param,
                            DTangent.Crossed(DNormal),
                            Tangent.Crossed(D2Normal));
 
-  // for test
-  /*  gp_Vec FD2N, FD2T, FD2BN, Tf, DTf, Nf, DNf, BNf, DBNf;
-    double h;
-    h = 1.0e-8;
-    if (Param + h > myTrimmed->LastParameter()) h = -h;
-    D1(Param + h, Tf, DTf, Nf, DNf, BNf, DBNf);
-    FD2N = (DNf - DNormal)/h;
-    FD2T = (DTf - DTangent)/h;
-    FD2BN = (DBNf - DBiNormal)/h;
-    std::cout<<"Param = "<<Param<<std::endl;
-    std::cout<<"D2N = ("<<D2Normal.X()<<", "<<D2Normal.Y()<<", "<<D2Normal.Z()<<")"<<std::endl;
-    std::cout<<"FD2N = ("<<FD2N.X()<<", "<<FD2N.Y()<<", "<<FD2N.Z()<<")"<<std::endl<<std::endl;
-    std::cout<<"D2T = ("<<D2Tangent.X()<<", "<<D2Tangent.Y()<<", "<<D2Tangent.Z()<<")"<<std::endl;
-    std::cout<<"FD2T = ("<<FD2T.X()<<", "<<FD2T.Y()<<", "<<FD2T.Z()<<")"<<std::endl<<std::endl;
-    std::cout<<"D2BN = ("<<D2BiNormal.X()<<", "<<D2BiNormal.Y()<<",
-    "<<D2BiNormal.Z()<<")"<<std::endl; std::cout<<"FD2BN = ("<<FD2BN.X()<<", "<<FD2BN.Y()<<",
-    "<<FD2BN.Z()<<")"<<std::endl<<std::endl;
-  */
   //
   return true;
 }

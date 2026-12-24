@@ -41,7 +41,6 @@
 #include <Intf_PIType.hxx>
 #include <Intf_SectionPoint.hxx>
 #include <Intf_TangentZone.hxx>
-#include <math_FunctionSetRoot.hxx>
 #include <NCollection_DynamicArray.hxx>
 #include <NCollection_LinearVector.hxx>
 #include <Precision.hxx>
@@ -1403,7 +1402,6 @@ template <typename ExactInterType,
           typename SurfaceType,
           typename SurfaceTool>
 void ProcessSortedPoints(ExactInterType&                                              theExactInter,
-                         math_FunctionSetRoot&                                        theRsnld,
                          const SortedStartPoints&                                     thePoints,
                          const double                                                 theU0,
                          const double                                                 theU1,
@@ -1440,7 +1438,7 @@ void ProcessSortedPoints(ExactInterType&                                        
 
     if (std::abs(u - su) > ptol || std::abs(v - sv) > ptol || std::abs(w - sw) > ptol)
     {
-      theExactInter.Perform(u, v, w, theRsnld, theU0, theU1, theV0, theV1, theWinf, theWsup);
+      theExactInter.Perform(u, v, w, theU0, theU1, theV0, theV1, theWinf, theWsup);
       if (theExactInter.IsDone() && !theExactInter.IsEmpty())
       {
         w = theExactInter.ParameterOnCurve();

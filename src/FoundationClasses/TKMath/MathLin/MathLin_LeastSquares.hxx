@@ -14,23 +14,23 @@
 #ifndef _MathLin_LeastSquares_HeaderFile
 #define _MathLin_LeastSquares_HeaderFile
 
+#include <MathUtils_Finite.hxx>
 #include <MathUtils_Types.hxx>
-#include <MathUtils_Config.hxx>
 #include <MathLin_Gauss.hxx>
 #include <MathLin_SVD.hxx>
 #include <MathLin_Householder.hxx>
-#include <MathUtils_Core.hxx>
 #include <MathLin_Utils.hxx>
-#include <Standard_Real.hxx>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace MathLin
 {
-using namespace MathUtils;
+using MathUtils::LinearResult;
+using MathUtils::Status;
 
 //! Method for solving least squares problems.
 enum class LeastSquaresMethod
@@ -41,14 +41,15 @@ enum class LeastSquaresMethod
 };
 
 //! Result for least squares problems.
+//! Assignment requires results of equal dimensions.
 struct LeastSquaresResult
 {
-  MathUtils::Status          Status = MathUtils::Status::NotConverged;
-  std::optional<math_Vector> Solution;        //!< Least squares solution x
-  std::optional<double>      Residual;        //!< ||Ax - b||_2 (L2 norm of residual)
-  std::optional<double>      ResidualSq;      //!< ||Ax - b||_2^2 (squared residual)
-  size_t                     Rank = 0;        //!< Rank estimate reported by the selected method
-  std::optional<double>      ConditionNumber; //!< Decomposition-based conditioning diagnostic
+  MathUtils::Status               Status = MathUtils::Status::NotConverged;
+  std::optional<MathUtils_Vector> Solution; //!< Least squares solution x
+  std::optional<double>           Residual; //!< ||Ax - b||_2 of solved system
+  std::optional<size_t>           Rank;     //!< Rank of A, if method computes it
+  //! Condition number (SVD) or its lower estimate (QR); not set for normal equations or low rank.
+  std::optional<double> ConditionNumber;
 
   //! Returns true when the computation completed successfully.
   bool IsDone() const { return Status == MathUtils::Status::OK; }
@@ -56,6 +57,28 @@ struct LeastSquaresResult
   //! Returns the computation success status.
   explicit operator bool() const { return IsDone(); }
 };
+
+namespace LeastSquaresDetail
+{
+//! Default smallest parameter of OptimalRegularization(), relative to largest squared sigma.
+inline constexpr double THE_GCV_LAMBDA_MIN = 1.0e-10;
+//! Default largest parameter of OptimalRegularization(), relative to largest squared sigma.
+inline constexpr double THE_GCV_LAMBDA_MAX = 1.0e2;
+//! Default number of regularization parameters tried by OptimalRegularization().
+inline constexpr size_t THE_GCV_NB_POINTS = 20;
+
+//! Stores residual norm and OK, or NumericalError if there is no residual.
+inline void SetResidual(LeastSquaresResult& theResult, const std::optional<double>& theResidual)
+{
+  if (!theResidual.has_value())
+  {
+    theResult.Status = MathUtils::Status::NumericalError;
+    return;
+  }
+  theResult.Residual = theResidual;
+  theResult.Status   = MathUtils::Status::OK;
+}
+} // namespace LeastSquaresDetail
 
 //! Solve overdetermined linear least squares: minimize ||Ax - b||_2.
 //!
@@ -70,20 +93,21 @@ struct LeastSquaresResult
 //! @param theA coefficient matrix (m x n, m >= n)
 //! @param theB right-hand side vector (length m)
 //! @param theMethod solution method (default: QR)
-//! @param theTolerance for rank/singularity detection
+//! @param theTolerance relative tolerance of rank detection; NormalEquations applies it to pivots
+//!   of A^T*A
 //! @return least squares result
-inline LeastSquaresResult LeastSquares(const math_Matrix& theA,
-                                       const math_Vector& theB,
-                                       LeastSquaresMethod theMethod    = LeastSquaresMethod::QR,
-                                       double             theTolerance = 1.0e-15)
+inline LeastSquaresResult LeastSquares(const MathUtils_Matrix& theA,
+                                       const MathUtils_Vector& theB,
+                                       LeastSquaresMethod      theMethod = LeastSquaresMethod::QR,
+                                       double theTolerance = Utils::THE_PIVOT_TOLERANCE)
 {
   LeastSquaresResult aResult;
 
   const size_t aM = theA.RowSize();
   const size_t aN = theA.ColSize();
 
-  // Check dimensions
-  if (aN == 0 || aM < aN || theB.Size() != aM || !Utils::IsFinite(theA) || !Utils::IsFinite(theB))
+  // Solvers below check that elements of A are finite.
+  if (aN == 0 || aM < aN || theB.Size() != aM || !MathUtils::IsFinite(theB))
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
@@ -94,60 +118,28 @@ inline LeastSquaresResult LeastSquares(const math_Matrix& theA,
   switch (theMethod)
   {
     case LeastSquaresMethod::NormalEquations: {
-      // Form normal equations: A^T * A * x = A^T * b
-      math_Matrix aAtA(aN, aN, 0.0);
-      math_Vector aAtb(aN, 0.0);
+      // Normal equations A^T * A * x = A^T * b
+      MathUtils_Matrix aAtA(aN, aN, 0.0);
+      MathUtils_Vector aAtb(aN, 0.0);
 
-      // Compute A^T * A
-      for (size_t i = 0; i < aN; ++i)
+      aAtA.TMultiply(theA, theA);
+      aAtb.TMultiply(theA, theB);
+
+      aLinResult = Solve(aAtA, aAtb, theTolerance);
+      if (aLinResult.IsDone())
       {
-        for (size_t j = 0; j < aN; ++j)
-        {
-          double aSum = 0.0;
-          for (size_t k = 0; k < aM; ++k)
-          {
-            aSum += theA.At(k, i) * theA.At(k, j);
-          }
-          aAtA.ChangeAt(i, j) = aSum;
-        }
+        aResult.Rank = aN;
       }
-
-      // Compute A^T * b
-      for (size_t i = 0; i < aN; ++i)
-      {
-        double aSum = 0.0;
-        for (size_t k = 0; k < aM; ++k)
-        {
-          aSum += theA.At(k, i) * theB.At(k);
-        }
-        aAtb[i] = aSum;
-      }
-
-      // Solve the normal equations
-      aLinResult   = Solve(aAtA, aAtb, theTolerance);
-      aResult.Rank = (aLinResult.IsDone()) ? aN : 0;
     }
     break;
 
     case LeastSquaresMethod::QR: {
-      // Borrow the mutable copy as one column; preserve the caller's vector.
-      math_Vector    aRhs(theB);
-      math_Matrix    aTransformed(&aRhs.ChangeAt(0), 0, aRhs.Length() - 1, 0, 0);
-      const QRResult aQR = HouseholderDetail::TransformQR(theA, aTransformed, theTolerance);
-      if (!aQR.IsDone())
+      const QRResult aQR =
+        HouseholderDetail::SolveColumnQR(theA, theB, theTolerance, 0.0, aLinResult);
+      if (aQR.IsDone())
       {
-        aResult.Status = aQR.Status;
-        return aResult;
-      }
-      aResult.Rank                    = aQR.Rank;
-      aResult.ConditionNumber         = aQR.ConditionEstimate;
-      const LinearMultipleResult aFit = HouseholderDetail::SolveTransformedQR(aQR, aTransformed);
-      aLinResult.Status               = aFit.Status;
-      if (aFit.IsDone())
-      {
-        // Copy the view before the temporary solution matrix leaves scope.
-        const math_Vector aSolution(&aFit.Solutions->At(0, 0), 0, theA.ColNumber() - 1);
-        aLinResult.Solution = aSolution;
+        aResult.Rank            = aQR.Rank;
+        aResult.ConditionNumber = aQR.ConditionEstimate;
       }
     }
     break;
@@ -161,7 +153,7 @@ inline LeastSquaresResult LeastSquares(const math_Matrix& theA,
       }
       aResult.Rank            = aSVD.Rank;
       aResult.ConditionNumber = aSVD.ConditionNumber;
-      aLinResult              = SVDDetail::SolveDecomposed(aSVD, theB);
+      aLinResult              = SolveSVD(aSVD, theB, theTolerance);
     }
     break;
   }
@@ -174,26 +166,11 @@ inline LeastSquaresResult LeastSquares(const math_Matrix& theA,
 
   aResult.Solution = std::move(aLinResult.Solution);
 
-  const std::optional<double> aResidual = Utils::ResidualNorm(theA, *aResult.Solution, theB);
-  if (!aResidual.has_value())
-  {
-    aResult.Status = Status::NumericalError;
-    return aResult;
-  }
-  const double aMaxNormWithFiniteSquare = std::sqrt(RealLast());
-  if (*aResidual <= aMaxNormWithFiniteSquare)
-  {
-    aResult.ResidualSq = *aResidual * *aResidual;
-  }
-  aResult.Residual = aResidual;
-  aResult.Status   = Status::OK;
+  LeastSquaresDetail::SetResidual(aResult, Utils::ResidualNorm(theA, *aResult.Solution, theB));
   return aResult;
 }
 
-//! Solve weighted least squares: minimize ||W^{1/2}(Ax - b)||_2.
-//!
-//! Equivalent to minimizing sum of w_i * (a_i^T * x - b_i)^2
-//! where w_i are the weights.
+//! Solve weighted least squares: minimize ||W^{1/2}(Ax - b)||_2, which is stored in Residual.
 //!
 //! @param theA coefficient matrix (m x n)
 //! @param theB right-hand side vector (length m)
@@ -202,25 +179,23 @@ inline LeastSquaresResult LeastSquares(const math_Matrix& theA,
 //! @param theTolerance for rank detection
 //! @return weighted least squares result
 inline LeastSquaresResult WeightedLeastSquares(
-  const math_Matrix& theA,
-  const math_Vector& theB,
-  const math_Vector& theW,
-  LeastSquaresMethod theMethod    = LeastSquaresMethod::QR,
-  double             theTolerance = 1.0e-15)
+  const MathUtils_Matrix& theA,
+  const MathUtils_Vector& theB,
+  const MathUtils_Vector& theW,
+  LeastSquaresMethod      theMethod    = LeastSquaresMethod::QR,
+  double                  theTolerance = Utils::THE_PIVOT_TOLERANCE)
 {
   LeastSquaresResult aResult;
 
   const size_t aM = theA.RowSize();
   const size_t aN = theA.ColSize();
 
-  // Check dimensions
-  if (theB.Size() != aM || theW.Size() != aM || !Utils::IsFinite(theW))
+  if (theB.Size() != aM || theW.Size() != aM || !MathUtils::IsFinite(theW))
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
 
-  // Check weights are positive
   for (size_t i = 0; i < theW.Size(); ++i)
   {
     if (theW[i] <= 0.0)
@@ -230,9 +205,9 @@ inline LeastSquaresResult WeightedLeastSquares(
     }
   }
 
-  // Apply weights: A' = W^{1/2} * A, b' = W^{1/2} * b
-  math_Matrix aWA(aM, aN);
-  math_Vector aWB(aM);
+  // A' = W^{1/2} * A, b' = W^{1/2} * b
+  MathUtils_Matrix aWA(aM, aN);
+  MathUtils_Vector aWB(aM);
 
   for (size_t i = 0; i < aM; ++i)
   {
@@ -244,7 +219,6 @@ inline LeastSquaresResult WeightedLeastSquares(
     aWB[i] = aSqrtW * theB.At(i);
   }
 
-  // Solve weighted system
   return LeastSquares(aWA, aWB, theMethod, theTolerance);
 }
 
@@ -261,24 +235,18 @@ inline LeastSquaresResult WeightedLeastSquares(
 //! @param[in] theTolerance relative rank threshold; also the cutoff when lambda is zero
 //! @return result with an owned solution and the numerical rank of A
 //! Invalid inputs and numerical failures are reported in Status.
-inline LeastSquaresResult RegularizedLeastSquares(const math_Matrix& theA,
-                                                  const math_Vector& theB,
-                                                  double             theLambda,
-                                                  double             theTolerance = 1.0e-15)
+inline LeastSquaresResult RegularizedLeastSquares(const MathUtils_Matrix& theA,
+                                                  const MathUtils_Vector& theB,
+                                                  double                  theLambda,
+                                                  double theTolerance = Utils::THE_PIVOT_TOLERANCE)
 {
   LeastSquaresResult aResult;
 
   const size_t aM = theA.RowSize();
   const size_t aN = theA.ColSize();
 
-  // Check dimensions
-  if (theB.Size() != aM || !Utils::IsFinite(theA) || !Utils::IsFinite(theB))
-  {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
-
-  if (!std::isfinite(theLambda) || theLambda < 0.0)
+  if (theB.Size() != aM || !MathUtils::IsFinite(theB) || !std::isfinite(theLambda)
+      || theLambda < 0.0)
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
@@ -290,10 +258,10 @@ inline LeastSquaresResult RegularizedLeastSquares(const math_Matrix& theA,
     aResult.Status = aSVD.Status;
     return aResult;
   }
-  const math_Matrix& aU = *aSVD.U;
-  const math_Vector& aS = *aSVD.SingularValues;
-  const math_Matrix& aV = *aSVD.V;
-  math_Vector        aFiltered(aN, 0.0);
+  const MathUtils_Matrix& aU = *aSVD.U;
+  const MathUtils_Vector& aS = *aSVD.SingularValues;
+  const MathUtils_Matrix& aV = *aSVD.V;
+  MathUtils_Vector        aFiltered(aN, 0.0);
   for (size_t j = 0; j < aN; ++j)
   {
     double aProjection = 0.0;
@@ -307,7 +275,7 @@ inline LeastSquaresResult RegularizedLeastSquares(const math_Matrix& theA,
                              : 1.0 / (aSigma + theLambda / aSigma);
     aFiltered[j]         = aFilter * aProjection;
   }
-  aResult.Solution = math_Vector(aN, 0.0);
+  aResult.Solution = MathUtils_Vector(aN, 0.0);
   for (size_t i = 0; i < aN; ++i)
   {
     for (size_t j = 0; j < aN; ++j)
@@ -318,19 +286,12 @@ inline LeastSquaresResult RegularizedLeastSquares(const math_Matrix& theA,
   aResult.Rank            = aSVD.Rank;
   aResult.ConditionNumber = aSVD.ConditionNumber;
 
-  const std::optional<double> aResidual = Utils::ResidualNorm(theA, *aResult.Solution, theB);
-  if (!aResidual.has_value() || !Utils::IsFinite(*aResult.Solution))
+  if (!MathUtils::IsFinite(*aResult.Solution))
   {
     aResult.Status = Status::NumericalError;
     return aResult;
   }
-  const double aMaxNormWithFiniteSquare = std::sqrt(RealLast());
-  if (*aResidual <= aMaxNormWithFiniteSquare)
-  {
-    aResult.ResidualSq = *aResidual * *aResidual;
-  }
-  aResult.Residual = aResidual;
-  aResult.Status   = Status::OK;
+  LeastSquaresDetail::SetResidual(aResult, Utils::ResidualNorm(theA, *aResult.Solution, theB));
   return aResult;
 }
 
@@ -339,22 +300,24 @@ inline LeastSquaresResult RegularizedLeastSquares(const math_Matrix& theA,
 //! Minimizes ||(I-H_lambda)b||_2^2 / (m-tr(H_lambda))^2 on a logarithmic grid,
 //! where H_lambda is the ridge-regression influence matrix. GCV is a rotation-invariant
 //! approximation to leave-one-out cross-validation and does not minimize training error.
+//! Grid is relative to squared largest singular value s^2 of A.
 //!
 //! @param theA coefficient matrix
 //! @param theB right-hand side vector
-//! @param theLambdaMin minimum lambda to consider
-//! @param theLambdaMax maximum lambda to consider
+//! @param theLambdaMin smallest value of lambda / s^2
+//! @param theLambdaMax largest value of lambda / s^2
 //! @param theNbPoints number of lambda values to try
-//! @return optimal regularization parameter, or no value if no finite score can be evaluated
-inline std::optional<double> OptimalRegularization(const math_Matrix& theA,
-                                                   const math_Vector& theB,
-                                                   double             theLambdaMin = 1.0e-10,
-                                                   double             theLambdaMax = 1.0e2,
-                                                   size_t             theNbPoints  = 20)
+//! @return lambda for RegularizedLeastSquares(), or no value if no finite score or lambda is found
+inline std::optional<double> OptimalRegularization(
+  const MathUtils_Matrix& theA,
+  const MathUtils_Vector& theB,
+  double                  theLambdaMin = LeastSquaresDetail::THE_GCV_LAMBDA_MIN,
+  double                  theLambdaMax = LeastSquaresDetail::THE_GCV_LAMBDA_MAX,
+  size_t                  theNbPoints  = LeastSquaresDetail::THE_GCV_NB_POINTS)
 {
-  if (theA.RowSize() < theA.ColSize() || theB.Size() != theA.RowSize() || !Utils::IsFinite(theA)
-      || !Utils::IsFinite(theB) || !std::isfinite(theLambdaMin) || !std::isfinite(theLambdaMax)
-      || theLambdaMin <= 0.0 || theLambdaMax < theLambdaMin || theNbPoints < 2)
+  if (theA.RowSize() < theA.ColSize() || theB.Size() != theA.RowSize()
+      || !std::isfinite(theLambdaMin) || !std::isfinite(theLambdaMax) || theLambdaMin <= 0.0
+      || theLambdaMax < theLambdaMin || theNbPoints < 2)
   {
     return std::nullopt;
   }
@@ -365,13 +328,13 @@ inline std::optional<double> OptimalRegularization(const math_Matrix& theA,
     return std::nullopt;
   }
 
-  const math_Matrix& aU = *aSVD.U;
-  const math_Vector& aS = *aSVD.SingularValues;
-  const size_t       aM = theA.RowSize();
-  const size_t       aN = theA.ColSize();
-  math_Vector        aProjection(aS.Size(), 0.0);
-  double             aBScale = 0.0;
-  double             aBSumSq = 1.0;
+  const MathUtils_Matrix& aU = *aSVD.U;
+  const MathUtils_Vector& aS = *aSVD.SingularValues;
+  const size_t            aM = theA.RowSize();
+  const size_t            aN = theA.ColSize();
+  MathUtils_Vector        aProjection(aS.Size(), 0.0);
+  double                  aBScale = 0.0;
+  double                  aBSumSq = 1.0;
   for (size_t i = 0; i < aM; ++i)
   {
     if (!Utils::AccumulateNorm(theB.At(i), aBScale, aBSumSq))
@@ -397,7 +360,7 @@ inline std::optional<double> OptimalRegularization(const math_Matrix& theA,
   }
   aOrthogonalResidualSq = std::max(0.0, aOrthogonalResidualSq);
 
-  std::optional<double> aBestLambda;
+  std::optional<double> aBestLambda; // relative to square of largest singular value
   double                aBestScore = std::numeric_limits<double>::infinity();
 
   // Logarithmic grid search
@@ -413,7 +376,12 @@ inline std::optional<double> OptimalRegularization(const math_Matrix& theA,
     for (size_t j = 0; j < aS.Size(); ++j)
     {
       const double aSigma  = aS[j];
-      const double aFilter = aSigma == 0.0 ? 0.0 : 1.0 / (1.0 + (aLambda / aSigma) / aSigma);
+      double       aFilter = 0.0;
+      if (aSigma != 0.0)
+      {
+        const double aRatio = aS[0] / aSigma;
+        aFilter             = 1.0 / (1.0 + aLambda * aRatio * aRatio);
+      }
       const double aResidualProjection = (1.0 - aFilter) * aProjection[j];
       aResidualSq += aResidualProjection * aResidualProjection;
       aTrace += aFilter;
@@ -428,7 +396,12 @@ inline std::optional<double> OptimalRegularization(const math_Matrix& theA,
     }
   }
 
-  return aBestLambda;
+  if (!aBestLambda.has_value())
+  {
+    return std::nullopt;
+  }
+  const double aResult = *aBestLambda * aS[0] * aS[0];
+  return std::isfinite(aResult) ? std::optional<double>(aResult) : std::nullopt;
 }
 
 } // namespace MathLin

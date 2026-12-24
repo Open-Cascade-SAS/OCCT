@@ -42,8 +42,9 @@
 #include <IntRes2d_Intersection.hxx>
 #include <IntRes2d_IntersectionPoint.hxx>
 #include <IntRes2d_Transition.hxx>
-#include <math_BissecNewton.hxx>
+#include <MathRoot_Bisection.hxx>
 #include <Precision.hxx>
+#include <algorithm>
 #include <gp_Dir2d.hxx>
 #include <gp_Vec2d.hxx>
 
@@ -304,8 +305,7 @@ void Bisector_Inter::SinglePerform(const occ::handle<Geom2d_Curve>& CBis1,
     NeighbourPerform(occ::down_cast<Bisector_BisecCC>(Bis1),
                      D1,
                      occ::down_cast<Bisector_BisecCC>(Bis2),
-                     D2,
-                     Tol);
+                     D2);
   }
   else
   {
@@ -347,8 +347,7 @@ void Bisector_Inter::SinglePerform(const occ::handle<Geom2d_Curve>& CBis1,
 void Bisector_Inter::NeighbourPerform(const occ::handle<Bisector_BisecCC>& Bis1,
                                       const IntRes2d_Domain&               D1,
                                       const occ::handle<Bisector_BisecCC>& Bis2,
-                                      const IntRes2d_Domain&               D2,
-                                      const double                         Tol)
+                                      const IntRes2d_Domain&               D2)
 {
   double           USol, U1, U2, Dist;
   double           UMin = 0., UMax = 0.;
@@ -382,12 +381,16 @@ void Bisector_Inter::NeighbourPerform(const occ::handle<Bisector_BisecCC>& Bis1,
   // Solution F = 0 to find the common point.
   Bisector_FunctionInter Fint(Guide, Bis1, BisTemp);
 
-  math_BissecNewton aSolution(Tol);
-  aSolution.Perform(Fint, UMin, UMax, 20);
+  MathUtils::Config aConfig;
+  // Distances can change a lot within Tol, so root is found to machine precision.
+  aConfig.XTolerance = Epsilon(std::max(std::abs(UMin), std::abs(UMax)));
+  aConfig.FTolerance = RealEpsilon();
+  const MathUtils::ScalarResult aSolution =
+    MathRoot::BisectionNewton(Fint, std::min(UMin, UMax), std::max(UMin, UMax), aConfig);
 
   if (aSolution.IsDone())
   {
-    USol = aSolution.Root();
+    USol = *aSolution.Root;
   }
   else
   {

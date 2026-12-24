@@ -27,19 +27,17 @@
 #include <Standard_Integer.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
 #include <AppParCurves_Constraint.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 class GeomInt_TheMultiLineOfWLApprox;
 class GeomInt_TheMultiLineToolOfWLApprox;
 class GeomInt_MyBSplGradientOfTheComputeLineOfWLApprox;
-class GeomInt_BSpParLeastSquareOfMyBSplGradientOfTheComputeLineOfWLApprox;
+class GeomInt_ParLeastSquareOfMyGradientOfTheComputeLineBezierOfWLApprox;
 class GeomInt_BSpParFunctionOfMyBSplGradientOfTheComputeLineOfWLApprox;
-class GeomInt_BSpGradient_BFGSOfMyBSplGradientOfTheComputeLineOfWLApprox;
-class GeomInt_MyGradientbisOfTheComputeLineOfWLApprox;
-class GeomInt_ParLeastSquareOfMyGradientbisOfTheComputeLineOfWLApprox;
-class GeomInt_ResConstraintOfMyGradientbisOfTheComputeLineOfWLApprox;
-class GeomInt_ParFunctionOfMyGradientbisOfTheComputeLineOfWLApprox;
-class GeomInt_Gradient_BFGSOfMyGradientbisOfTheComputeLineOfWLApprox;
+class GeomInt_MyGradientOfTheComputeLineBezierOfWLApprox;
+class GeomInt_ParLeastSquareOfMyGradientOfTheComputeLineBezierOfWLApprox;
+class GeomInt_ResConstraintOfMyGradientOfTheComputeLineBezierOfWLApprox;
+class GeomInt_ParFunctionOfMyGradientOfTheComputeLineBezierOfWLApprox;
 class AppParCurves_MultiBSpCurve;
 class AppParCurves_MultiCurve;
 
@@ -75,7 +73,7 @@ public:
   //! If <Squares> is True, the computation will be done with
   //! no iteration at all.
   Standard_EXPORT GeomInt_TheComputeLineOfWLApprox(const GeomInt_TheMultiLineOfWLApprox& Line,
-                                                   const math_Vector&                    Parameters,
+                                                   const NCollection_Array1<double>&     Parameters,
                                                    const int    degreemin    = 4,
                                                    const int    degreemax    = 8,
                                                    const double Tolerance3d  = 1.0e-03,
@@ -85,14 +83,16 @@ public:
                                                    const bool   Squares      = false);
 
   //! Initializes the fields of the algorithm.
-  Standard_EXPORT GeomInt_TheComputeLineOfWLApprox(const math_Vector& Parameters,
-                                                   const int          degreemin    = 4,
-                                                   const int          degreemax    = 8,
-                                                   const double       Tolerance3d  = 1.0e-03,
-                                                   const double       Tolerance2d  = 1.0e-06,
-                                                   const int          NbIterations = 5,
-                                                   const bool         cutting      = true,
-                                                   const bool         Squares      = false);
+  //! @param[in] Parameters parameter of each point of line, in ascending order. Its bounds are
+  //!   indices of points; values are copied.
+  Standard_EXPORT GeomInt_TheComputeLineOfWLApprox(const NCollection_Array1<double>& Parameters,
+                                                   const int                         degreemin = 4,
+                                                   const int                         degreemax = 8,
+                                                   const double Tolerance3d  = 1.0e-03,
+                                                   const double Tolerance2d  = 1.0e-06,
+                                                   const int    NbIterations = 5,
+                                                   const bool   cutting      = true,
+                                                   const bool   Squares      = false);
 
   //! Initializes the fields of the algorithm.
   Standard_EXPORT GeomInt_TheComputeLineOfWLApprox(
@@ -125,7 +125,9 @@ public:
 
   //! The approximation will begin with the
   //! set of parameters <ThePar>.
-  Standard_EXPORT void SetParameters(const math_Vector& ThePar);
+  //! @param[in] ThePar parameter of each point of line, in ascending order. Its bounds are indices
+  //!   of points; values are copied.
+  Standard_EXPORT void SetParameters(const NCollection_Array1<double>& ThePar);
 
   //! The approximation will be done with the
   //! set of knots <Knots>. The multiplicities will be set
@@ -183,7 +185,7 @@ private:
   Standard_EXPORT bool Compute(const GeomInt_TheMultiLineOfWLApprox& Line,
                                const int                             fpt,
                                const int                             lpt,
-                               math_Vector&                          Para,
+                               MathUtils_Vector&                     Para,
                                const NCollection_Array1<double>&     Knots,
                                NCollection_Array1<int>&              Mults,
                                bool&                                 theCanRefine);
@@ -197,32 +199,32 @@ private:
   Standard_EXPORT void Parameters(const GeomInt_TheMultiLineOfWLApprox& Line,
                                   const int                             firstP,
                                   const int                             LastP,
-                                  math_Vector&                          TheParameters) const;
+                                  MathUtils_Vector&                     TheParameters) const;
 
   Standard_EXPORT double SearchFirstLambda(const GeomInt_TheMultiLineOfWLApprox& Line,
-                                           const math_Vector&                    Para,
+                                           const MathUtils_Vector&               Para,
                                            const NCollection_Array1<double>&     Knots,
-                                           const math_Vector&                    V,
+                                           const MathUtils_Vector&               V,
                                            const int                             index) const;
 
   Standard_EXPORT double SearchLastLambda(const GeomInt_TheMultiLineOfWLApprox& Line,
-                                          const math_Vector&                    Para,
+                                          const MathUtils_Vector&               Para,
                                           const NCollection_Array1<double>&     Knots,
-                                          const math_Vector&                    V,
+                                          const MathUtils_Vector&               V,
                                           const int                             index) const;
 
   Standard_EXPORT void TangencyVector(const GeomInt_TheMultiLineOfWLApprox& Line,
                                       const AppParCurves_MultiCurve&        C,
                                       const double                          U,
-                                      math_Vector&                          V) const;
+                                      MathUtils_Vector&                     V) const;
 
   Standard_EXPORT void FirstTangencyVector(const GeomInt_TheMultiLineOfWLApprox& Line,
                                            const int                             index,
-                                           math_Vector&                          V) const;
+                                           MathUtils_Vector&                     V) const;
 
   Standard_EXPORT void LastTangencyVector(const GeomInt_TheMultiLineOfWLApprox& Line,
                                           const int                             index,
-                                          math_Vector&                          V) const;
+                                          MathUtils_Vector&                     V) const;
 
   Standard_EXPORT void FindRealConstraints(const GeomInt_TheMultiLineOfWLApprox& Line);
 

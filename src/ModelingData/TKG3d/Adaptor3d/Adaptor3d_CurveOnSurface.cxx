@@ -51,7 +51,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_FunctionRoots.hxx>
+#include <MathRoot_Multiple.hxx>
 #include <Precision.hxx>
 #include <Standard_Assert.hxx>
 #include <Standard_DomainError.hxx>
@@ -1020,18 +1020,16 @@ GeomAbs_Shape Adaptor3d_CurveOnSurface::Continuity() const
 // Auxiliary: adds roots of equation to sorted sequence of parameters
 // along curve, keeping it sorted and avoiding repetitions (within tolerance Tol)
 static void AddIntervals(const occ::handle<NCollection_HSequence<double>>& theParameters,
-                         const math_FunctionRoots&                         theRoots,
+                         const MathRoot::MultipleResult&                   theRoots,
                          double                                            theTol)
 {
-  if (!theRoots.IsDone() || theRoots.IsAllNull())
+  if (!theRoots.IsDone() || theRoots.IsAllNull)
   {
     return;
   }
 
-  int nsol = theRoots.NbSolutions();
-  for (int i = 1; i <= nsol; i++)
+  for (const double param : theRoots.Roots)
   {
-    double param = theRoots.Value(i);
     if (param <= theParameters->Value(1) || param - theParameters->Value(1) < theTol)
     { // skip param if equal to or less than theParameters(1)
       continue;
@@ -1072,8 +1070,8 @@ int Adaptor3d_CurveOnSurface::NbIntervals(const GeomAbs_Shape S) const
   NCollection_Array1<double> TabV(TabBuf(nu + 2), 1, nv + 1);
   NCollection_Array1<double> TabC(TabBuf(nu + nv + 3), 1, nc + 1);
 
-  int    NbSample = 20;
-  double U, V, Tdeb, Tfin;
+  constexpr size_t NbSample = 20;
+  double           U, V, Tdeb, Tfin;
   Tdeb = myCurve->FirstParameter();
   Tfin = myCurve->LastParameter();
 
@@ -1089,6 +1087,12 @@ int Adaptor3d_CurveOnSurface::NbIntervals(const GeomAbs_Shape S) const
   {
     aIntervals->Append(TabC(i));
   }
+  MathRoot::MultipleConfig aRootConfig;
+  aRootConfig.NbSamples     = NbSample;
+  aRootConfig.XTolerance    = Tol;
+  aRootConfig.FTolerance    = Tol;
+  aRootConfig.NullTolerance = Tol;
+
   // Every surface knot bounds a polynomial patch in a CN partition.
   const double aMergeTolerance = S == GeomAbs_CN ? 0.0 : Tol;
 
@@ -1098,8 +1102,12 @@ int Adaptor3d_CurveOnSurface::NbIntervals(const GeomAbs_Shape S) const
     for (int iu = 2; iu <= nu; iu++)
     {
       U = TabU.Value(iu);
-      Adaptor3d_InterFunc Func(myCurve, U, 1);
-      math_FunctionRoots  Resol(Func, Tdeb, Tfin, NbSample, Tol, Tol, Tol, 0.);
+      Adaptor3d_InterFunc            Func(myCurve, U, 1);
+      const MathRoot::MultipleResult Resol =
+        MathRoot::FindAllRootsWithDerivative(Func,
+                                             std::min(Tdeb, Tfin),
+                                             std::max(Tdeb, Tfin),
+                                             aRootConfig);
       AddIntervals(aIntervals, Resol, aMergeTolerance);
     }
   }
@@ -1109,8 +1117,12 @@ int Adaptor3d_CurveOnSurface::NbIntervals(const GeomAbs_Shape S) const
     for (int iv = 2; iv <= nv; iv++)
     {
       V = TabV.Value(iv);
-      Adaptor3d_InterFunc Func(myCurve, V, 2);
-      math_FunctionRoots  Resol(Func, Tdeb, Tfin, NbSample, Tol, Tol, Tol, 0.);
+      Adaptor3d_InterFunc            Func(myCurve, V, 2);
+      const MathRoot::MultipleResult Resol =
+        MathRoot::FindAllRootsWithDerivative(Func,
+                                             std::min(Tdeb, Tfin),
+                                             std::max(Tdeb, Tfin),
+                                             aRootConfig);
       AddIntervals(aIntervals, Resol, aMergeTolerance);
     }
   }

@@ -135,8 +135,6 @@ public:
   //! Cross
   Standard_EXPORT void Cross(const IntPolyh_Point& P1, const IntPolyh_Point& P2);
   //! Dump
-  Standard_EXPORT void Dump() const;
-  //! Dump
   Standard_EXPORT void Dump(const int i) const;
 
   //! Sets the degenerated flag

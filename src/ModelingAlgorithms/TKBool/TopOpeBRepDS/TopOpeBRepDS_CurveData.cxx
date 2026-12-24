@@ -28,10 +28,6 @@
 
 //=================================================================================================
 
-TopOpeBRepDS_CurveData::TopOpeBRepDS_CurveData() = default;
-
-//=================================================================================================
-
 TopOpeBRepDS_CurveData::TopOpeBRepDS_CurveData(const TopOpeBRepDS_Curve& C)
     : myCurve(C)
 {

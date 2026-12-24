@@ -33,8 +33,6 @@ public:
 
   Standard_EXPORT TopOpeBRepBuild_ShellToSolid();
 
-  Standard_EXPORT void Init();
-
   Standard_EXPORT void AddShell(const TopoDS_Shell& Sh);
 
   Standard_EXPORT void MakeSolids(const TopoDS_Solid& So, NCollection_List<TopoDS_Shape>& LSo);

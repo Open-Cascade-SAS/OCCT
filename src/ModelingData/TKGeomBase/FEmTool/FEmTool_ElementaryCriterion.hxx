@@ -24,8 +24,7 @@
 #include <Standard_Real.hxx>
 #include <Standard_Transient.hxx>
 #include <Standard_Integer.hxx>
-#include <math_Vector.hxx>
-class math_Matrix;
+#include <NCollection_Array1.hxx>
 
 //! defined J Criteria to used in minimisation
 class FEmTool_ElementaryCriterion : public Standard_Transient
@@ -50,12 +49,17 @@ public:
   //! To Compute J(E) the coefficients of Hessian matrix of
   //! J(E) which are crossed derivatives in dimensions <Dim1>
   //! and <Dim2>.
-  //! If DependenceTable(Dimension1,Dimension2) is False
-  Standard_EXPORT virtual void Hessian(const int Dim1, const int Dim2, math_Matrix& H) = 0;
+  //! DependenceTable()(Dim1, Dim2) must not be zero.
+  //! @param[out] H square array whose rows and columns start at 0. It gets coefficients up to
+  //!   degree of criterion, and zeros behind them.
+  Standard_EXPORT virtual void Hessian(const int                   Dim1,
+                                       const int                   Dim2,
+                                       NCollection_Array2<double>& H) = 0;
 
   //! To Compute the coefficients in the dimension <dim>
   //! of the J(E)'s Gradient where E is the current Element
-  Standard_EXPORT virtual void Gradient(const int Dim, math_Vector& G) = 0;
+  //! @param[out] G array with any bounds and one element for each coefficient of Element
+  Standard_EXPORT virtual void Gradient(const int Dim, NCollection_Array1<double>& G) = 0;
 
   DEFINE_STANDARD_RTTIEXT(FEmTool_ElementaryCriterion, Standard_Transient)
 

@@ -29,7 +29,6 @@
 #include <NCollection_HArray1.hxx>
 #include <ChFiDS_SurfData.hxx>
 #include <NCollection_Sequence.hxx>
-#include <math_Vector.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopAbs_State.hxx>
 
@@ -146,7 +145,7 @@ protected:
                                  const bool                              Forward,
                                  const bool                              RecOnS1,
                                  const bool                              RecOnS2,
-                                 const math_Vector&                      Soldep,
+                                 const NCollection_Array1<double>&       Soldep,
                                  int&                                    Intf,
                                  int&                                    Intl) override;
 
@@ -173,7 +172,7 @@ protected:
                                  const bool                              RecP,
                                  const bool                              RecS,
                                  const bool                              RecRst,
-                                 const math_Vector&                      Soldep) override;
+                                 const NCollection_Array1<double>&       Soldep) override;
 
   Standard_EXPORT void SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                  const occ::handle<ChFiDS_ElSpine>&      Guide,
@@ -198,7 +197,7 @@ protected:
                                  const bool                              RecP,
                                  const bool                              RecS,
                                  const bool                              RecRst,
-                                 const math_Vector&                      Soldep) override;
+                                 const NCollection_Array1<double>&       Soldep) override;
 
   Standard_EXPORT void SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                  const occ::handle<ChFiDS_ElSpine>&      Guide,
@@ -229,7 +228,7 @@ protected:
                                  const bool                              RecRst1,
                                  const bool                              RecP2,
                                  const bool                              RecRst2,
-                                 const math_Vector&                      Soldep) override;
+                                 const NCollection_Array1<double>&       Soldep) override;
 
   Standard_EXPORT bool PerformFirstSection(const occ::handle<ChFiDS_Spine>&        S,
                                            const occ::handle<ChFiDS_ElSpine>&      HGuide,
@@ -239,7 +238,7 @@ protected:
                                            const occ::handle<Adaptor3d_TopolTool>& I1,
                                            const occ::handle<Adaptor3d_TopolTool>& I2,
                                            const double                            Par,
-                                           math_Vector&                            SolDep,
+                                           NCollection_Array1<double>&             SolDep,
                                            TopAbs_State&                           Pos1,
                                            TopAbs_State& Pos2) const override;
 
@@ -263,7 +262,7 @@ protected:
                                    const bool                                          Forward,
                                    const bool                                          RecOnS1,
                                    const bool                                          RecOnS2,
-                                   const math_Vector&                                  Soldep,
+                                   const NCollection_Array1<double>&                   Soldep,
                                    int&                                                Intf,
                                    int& Intl) override;
 
@@ -291,7 +290,7 @@ protected:
                                    const bool                                          RecP,
                                    const bool                                          RecS,
                                    const bool                                          RecRst,
-                                   const math_Vector& Soldep) override;
+                                   const NCollection_Array1<double>& Soldep) override;
 
   Standard_EXPORT void PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfData>>& SeqData,
                                    const occ::handle<ChFiDS_ElSpine>&                  Guide,
@@ -317,7 +316,7 @@ protected:
                                    const bool                                          RecP,
                                    const bool                                          RecS,
                                    const bool                                          RecRst,
-                                   const math_Vector& Soldep) override;
+                                   const NCollection_Array1<double>& Soldep) override;
 
   Standard_EXPORT void PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfData>>& Data,
                                    const occ::handle<ChFiDS_ElSpine>&                  Guide,
@@ -349,7 +348,7 @@ protected:
                                    const bool                                          RecRst1,
                                    const bool                                          RecP2,
                                    const bool                                          RecRst2,
-                                   const math_Vector& Soldep) override;
+                                   const NCollection_Array1<double>& Soldep) override;
 
   //! Method to split an singular SurfData in several non
   //! singular SurfData..

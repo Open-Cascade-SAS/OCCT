@@ -25,14 +25,14 @@ TEST(TopOpeBRepTool_ShapeClassifierTest, DefaultStateIsInitialized)
 {
   TopOpeBRepTool_ShapeClassifier aClassifier;
 
-  EXPECT_EQ(aClassifier.SameDomain(), -1);
   EXPECT_EQ(aClassifier.State(), TopAbs_UNKNOWN);
 }
 
-TEST(TopOpeBRepTool_ShapeClassifierTest, ClassifiesPointUsingConstructorReference)
+TEST(TopOpeBRepTool_ShapeClassifierTest, ClassifiesPointWithReferenceFace)
 {
   const TopoDS_Face aFace = BRepBuilderAPI_MakeFace(gp_Pln(gp::XOY()), 0.0, 10.0, 0.0, 10.0).Face();
-  TopOpeBRepTool_ShapeClassifier aClassifier(aFace);
+  TopOpeBRepTool_ShapeClassifier aClassifier;
+  aClassifier.SetReference(aFace);
 
   aClassifier.StateP2DReference(gp_Pnt2d(5.0, 5.0));
 

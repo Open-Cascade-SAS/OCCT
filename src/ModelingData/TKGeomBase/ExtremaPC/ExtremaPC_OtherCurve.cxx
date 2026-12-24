@@ -52,9 +52,10 @@ void ExtremaPC_OtherCurve::buildParams()
     return;
   }
 
-  math_Vector aParams = ExtremaPC_GridEvaluator::BuildCurveAwareParams(*myCurve, myDomain);
+  const NCollection_LinearVector<double> aParams =
+    ExtremaPC_GridEvaluator::BuildCurveAwareParams(*myCurve, myDomain);
 
-  myEvaluator.SetParams(aParams);
+  myEvaluator.SetParams(aParams.ToArray1());
 }
 
 //==================================================================================================

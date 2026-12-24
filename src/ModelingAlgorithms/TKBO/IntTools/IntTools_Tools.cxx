@@ -781,8 +781,10 @@ bool IntTools_Tools::ComputeTolerance(const occ::handle<Geom_Curve>&   theCurve3
   // to the more precise minimum point. As result, this curve with the
   // tolerance computed earlier will become invalid.
   const double anEps = (1.0 + 1.0e-5);
-  theMaxDist         = anEps * aCS.MaxDistance();
   theMaxPar          = aCS.MaxParameter();
+  // Points of curve and surface are both rounded at the scale of their coordinates.
+  const double aMagnitude = theCurve3D->EvalD0(theMaxPar).XYZ().Modulus();
+  theMaxDist              = anEps * aCS.MaxDistance() + 2.0 * Epsilon(aMagnitude);
   //
   return true;
 }

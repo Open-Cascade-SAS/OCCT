@@ -16,6 +16,7 @@
 #include <MathSys_Newton4D.hxx>
 
 #include <array>
+#include <optional>
 
 class MathSys_Newton4DTest : public testing::Test
 {
@@ -55,8 +56,7 @@ TEST_F(MathSys_Newton4DTest, Solve4D_LinearSystem)
     return true;
   };
 
-  MathSys::NewtonBoundsN<4> aBounds;
-  aBounds.HasBounds = false;
+  const std::optional<MathSys::NewtonBoundsN<4>> aBounds;
 
   MathSys::NewtonOptions aOptions;
   aOptions.FTolerance = THE_TOL;
@@ -128,8 +128,7 @@ TEST_F(MathSys_Newton4DTest, Solve4D_SmallStepAtRoot_ReturnsOK)
     return true;
   };
 
-  MathSys::NewtonBoundsN<4> aBounds;
-  aBounds.HasBounds = false;
+  const std::optional<MathSys::NewtonBoundsN<4>> aBounds;
 
   MathSys::NewtonOptions aOptions;
   aOptions.FTolerance    = 1.0e-12;
@@ -147,7 +146,7 @@ TEST_F(MathSys_Newton4DTest, Solve4D_SmallStepAtRoot_ReturnsOK)
   EXPECT_NEAR(aResult.X[3], 4.0, 1.0e-14);
 }
 
-TEST_F(MathSys_Newton4DTest, Solve4D_TinyStepLargeResidual_ReturnsMaxIterations)
+TEST_F(MathSys_Newton4DTest, Solve4D_TinyStepLargeResidual_ReturnsNotConverged)
 {
   auto aFunc = [](double /*theX1*/,
                   double /*theX2*/,
@@ -170,8 +169,7 @@ TEST_F(MathSys_Newton4DTest, Solve4D_TinyStepLargeResidual_ReturnsMaxIterations)
     return true;
   };
 
-  MathSys::NewtonBoundsN<4> aBounds;
-  aBounds.HasBounds = false;
+  const std::optional<MathSys::NewtonBoundsN<4>> aBounds;
 
   MathSys::NewtonOptions aOptions;
   aOptions.FTolerance       = 1.0e-8;
@@ -182,8 +180,8 @@ TEST_F(MathSys_Newton4DTest, Solve4D_TinyStepLargeResidual_ReturnsMaxIterations)
   const MathSys::NewtonResultN<4> aResult =
     MathSys::Solve4D(aFunc, {0.0, 0.0, 0.0, 0.0}, aBounds, aOptions);
   EXPECT_FALSE(aResult.IsDone());
-  EXPECT_EQ(aResult.Status, MathUtils::Status::MaxIterations);
-  EXPECT_GT(aResult.ResidualNorm, 1.0e-2);
+  EXPECT_EQ(aResult.Status, MathUtils::Status::NotConverged);
+  EXPECT_GT(aResult.ResidualNorm.value(), 1.0e-2);
 }
 
 TEST_F(MathSys_Newton4DTest, Solve4D_InvalidInput)
@@ -278,7 +276,7 @@ TEST_F(MathSys_Newton4DTest, SolveSurfaceSurfaceExtrema4D_Smoke)
   {
     EXPECT_NEAR(aParameter, 0.0, 1.0e-8);
   }
-  EXPECT_NEAR(aResult.ResidualNorm, 0.0, 1.0e-12);
+  EXPECT_NEAR(aResult.ResidualNorm.value(), 0.0, 1.0e-12);
 }
 
 TEST_F(MathSys_Newton4DTest, Solve4D_ScaleRelativeJacobian)
@@ -297,9 +295,8 @@ TEST_F(MathSys_Newton4DTest, Solve4D_ScaleRelativeJacobian)
       }
       return true;
     };
-  MathSys::NewtonBoundsN<4> aBounds;
-  aBounds.HasBounds = false;
-  MathSys::NewtonOptions aOptions;
+  const std::optional<MathSys::NewtonBoundsN<4>> aBounds;
+  MathSys::NewtonOptions                         aOptions;
   aOptions.FTolerance   = 1.0e-12;
   aOptions.MaxStepRatio = 10.0;
   const MathSys::NewtonResultN<4> aResult =
@@ -328,8 +325,7 @@ TEST_F(MathSys_Newton4DTest, HeterogeneousUnboundedSystemTakesFullNewtonStep)
       }
       return true;
     };
-  MathSys::NewtonBoundsN<4> aBounds;
-  aBounds.HasBounds = false;
+  const std::optional<MathSys::NewtonBoundsN<4>> aBounds;
 
   const MathSys::NewtonResultN<4> aResult = MathSys::Solve4D(aFunc, {0.0, 0.0, 0.0, 0.0}, aBounds);
   ASSERT_TRUE(aResult.IsDone());
@@ -337,4 +333,32 @@ TEST_F(MathSys_Newton4DTest, HeterogeneousUnboundedSystemTakesFullNewtonStep)
   EXPECT_DOUBLE_EQ(aResult.X[1], -200.0);
   EXPECT_DOUBLE_EQ(aResult.X[2], 300.0);
   EXPECT_DOUBLE_EQ(aResult.X[3], -400.0);
+}
+
+TEST_F(MathSys_Newton4DTest, SingularJacobian_LeastNormStepFindsRoot)
+{
+  // Last equation repeats first one, so that roots form a line.
+  const auto aFunc =
+    [](double theX, double theY, double theZ, double theT, double theF[4], double theJ[4][4]) {
+      const double aX[4] = {theX, theY, theZ, theT};
+      for (size_t aRow = 0; aRow < 4; ++aRow)
+      {
+        const size_t anIndex = aRow % 3;
+        for (size_t aCol = 0; aCol < 4; ++aCol)
+        {
+          theJ[aRow][aCol] = aCol == anIndex || aCol == 3 ? 1.0 : 0.0;
+        }
+        theF[aRow] = aX[anIndex] + aX[3] - static_cast<double>(anIndex + 1);
+      }
+      return true;
+    };
+  const std::optional<MathSys::NewtonBoundsN<4>> aBounds;
+
+  const MathSys::NewtonResultN<4> aResult = MathSys::Solve4D(aFunc, {0.0, 0.0, 0.0, 0.0}, aBounds);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_LE(aResult.NbIterations, 3u);
+  for (size_t anIndex = 0; anIndex < 3; ++anIndex)
+  {
+    EXPECT_NEAR(aResult.X[anIndex] + aResult.X[3], static_cast<double>(anIndex + 1), 1.0e-10);
+  }
 }

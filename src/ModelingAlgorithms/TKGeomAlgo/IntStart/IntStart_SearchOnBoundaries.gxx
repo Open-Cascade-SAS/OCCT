@@ -13,7 +13,7 @@
 // commercial license or contractual agreement.
 
 #include <algorithm>
-#include <memory>
+#include <optional>
 #include <TopoDS_Edge.hxx>
 #include <Geom_Curve.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -41,18 +41,15 @@
 #include <Extrema_POnCurv.hxx>
 #include <IntCurveSurface_HInter.hxx>
 
-#include <math_FunctionSample.hxx>
-#include <math_FunctionAllRoots.hxx>
+#include <MathOpt_Brent.hxx>
+#include <IntImpParGen_FindAllRoots.pxx>
+#include <MathRoot_All.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Sequence.hxx>
 
 //  Modified by skv - Tue Aug 31 12:13:51 2004 OCC569
 
 #include <IntSurf_Quadric.hxx>
-#include <math_Function.hxx>
-#include <math_BrentMinimum.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
 #include <NCollection_Array1.hxx>
 
 #ifdef OCCT_DEBUG
@@ -102,7 +99,9 @@ static int TreatLC(const TheArc&                    A,
 
 static bool IsRegularity(const TheArc& A, const occ::handle<TheTopolTool>& aDomain);
 
-class MinFunction : public math_Function
+namespace
+{
+class MinFunction
 {
 public:
   MinFunction(TheFunction& theFunc)
@@ -110,7 +109,7 @@ public:
 
   // returns value of the one-dimension-function when parameter
   // is equal to theX
-  virtual bool Value(const double theX, double& theFVal)
+  bool Value(const double theX, double& theFVal)
   {
     if (!myFunc->Value(theX, theFVal))
       return false;
@@ -119,12 +118,10 @@ public:
     return true;
   }
 
-  // see analogical method for abstract owner class math_Function
-  virtual int GetStateNumber() { return 0; }
-
 private:
   TheFunction* myFunc;
 };
+} // namespace
 
 //=================================================================================================
 
@@ -140,7 +137,6 @@ void FindVertex(const TheArc&                    A,
 
   TheVertex vtx;
   double    param, valf;
-  int       itemp;
 
   Domain->Initialize(A);
   Domain->InitVertexIterator();
@@ -156,8 +152,7 @@ void FindVertex(const TheArc&                    A,
     Func.Value(param, valf);
     if (std::abs(valf) <= Toler)
     {
-      itemp = Func.GetStateNumber();
-      pnt.Append(IntStart_ThePathPoint(Func.Valpoint(itemp), Toler, vtx, A, param));
+      pnt.Append(IntStart_ThePathPoint(Func.LastComputedPoint(), Toler, vtx, A, param));
       // Solution is added
     }
     Domain->NextVertex();
@@ -188,44 +183,6 @@ bool IsDegenerated(const IntSurf_Quadric& theQuadric)
   return false;
 }
 
-class SolInfo
-{
-public:
-  SolInfo()
-      : myMathIndex(-1),
-        myValue(RealLast())
-  {
-  }
-
-  void Init(const math_FunctionAllRoots& theSolution, const int theIndex)
-  {
-    myMathIndex = theIndex;
-    myValue     = theSolution.GetPoint(theIndex);
-  }
-
-  void Init(const IntCurveSurface_HInter& theSolution, const int theIndex)
-  {
-    myMathIndex = theIndex;
-    myValue     = theSolution.Point(theIndex).W();
-  }
-
-  double Value() const { return myValue; }
-
-  int Index() const { return myMathIndex; }
-
-  bool operator>(const SolInfo& theOther) const { return myValue > theOther.myValue; }
-
-  bool operator<(const SolInfo& theOther) const { return myValue < theOther.myValue; }
-
-  bool operator==(const SolInfo& theOther) const { return myValue == theOther.myValue; }
-
-  double& ChangeValue() { return myValue; }
-
-private:
-  int    myMathIndex;
-  double myValue;
-};
-
 static void BoundedArc(const TheArc&                    A,
                        const occ::handle<TheTopolTool>& Domain,
                        const double                     Pdeb,
@@ -239,7 +196,7 @@ static void BoundedArc(const TheArc&                    A,
                        const bool                       RecheckOnRegularity)
 {
   // Recherche des points solutions et des bouts d arc solution sur un arc donne.
-  // On utilise la fonction math_FunctionAllRoots. Ne convient donc que pour
+  // On utilise la fonction IntImpParGen_FindAllRoots::Perform. Ne convient donc que pour
   // des arcs ayant un point debut et un point de fin (intervalle ferme de
   // parametrage).
 
@@ -247,10 +204,7 @@ static void BoundedArc(const TheArc&                    A,
 
   gp_Pnt ptdeb, ptfin;
   double pardeb = 0., parfin = 0.;
-  int    ideb, ifin, range, ranged, rangef;
-
-  // Creer l echantillonage (math_FunctionSample ou classe heritant)
-  // Appel a math_FunctionAllRoots
+  int    range, ranged, rangef;
 
   //@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
   //@@@ La Tolerance est asociee a l arc  ( Incoherence avec le cheminement )
@@ -344,9 +298,7 @@ static void BoundedArc(const TheArc&                    A,
     bool                         IsIntCSdone = false;
     NCollection_Sequence<double> Params;
 
-    std::unique_ptr<math_FunctionAllRoots> pSol;
-
-    math_FunctionSample Echant(Pdeb, Pfin, NbEchant);
+    std::optional<MathRoot::AllRootsResult> pSol;
 
     bool aelargir = true;
     // modified by NIZNHY-PKV Thu Apr 12 09:25:19 2001 f
@@ -357,7 +309,7 @@ static void BoundedArc(const TheArc&                    A,
     // modified by NIZNHY-PKV Thu Apr 12 09:25:23 2001 t
     for (i = 1; i <= NbEchant && aelargir; i++)
     {
-      double u = Echant.GetParameter(i);
+      const double u = ((NbEchant - i) * Pdeb + (i - 1) * Pfin) / (NbEchant - 1);
       if (Func.Value(u, dist))
       {
         if (dist > maxdist || -dist > maxdist)
@@ -474,44 +426,49 @@ static void BoundedArc(const TheArc&                    A,
 
     if (!IsIntCSdone)
     {
-      pSol.reset(new math_FunctionAllRoots(Func,
-                                           Echant,
-                                           EpsX,
-                                           maxdist,
-                                           maxdist)); //-- TolBoundary,nTolTangency);
+      pSol = IntImpParGen_FindAllRoots::Perform(Func,
+                                                Pdeb,
+                                                Pfin,
+                                                NbEchant,
+                                                std::max(EpsX, 0.0),
+                                                maxdist,
+                                                maxdist); //-- TolBoundary,nTolTangency);
 
       if (!pSol->IsDone())
       {
         throw Standard_Failure();
       }
 
-      Nbp = pSol->NbPoints();
+      MathRoot::AddTouchPoints(Func, Pdeb, Pfin, Precision::PConfusion(), *pSol);
+      Nbp = static_cast<int>(pSol->NbRoots());
     }
     //
     // jgv: build solution on the whole boundary
     if (RecheckOnRegularity && Nbp > 0 && IsRegularity(A, Domain))
     {
-      // double theTol = Domain->MaxTolerance(A);
-      // theTol += theTol;
-      double                theTol = 5.e-4;
-      math_FunctionAllRoots SolAgain(Func,
-                                     Echant,
-                                     EpsX,
-                                     theTol,
-                                     theTol); //-- TolBoundary,nTolTangency);
+      // Residual and tangency tolerance of search over whole boundary.
+      constexpr double               THE_REGULARITY_TOL = 5.e-4;
+      const MathRoot::AllRootsResult SolAgain =
+        IntImpParGen_FindAllRoots::Perform(Func,
+                                           Pdeb,
+                                           Pfin,
+                                           NbEchant,
+                                           std::max(EpsX, 0.0),
+                                           THE_REGULARITY_TOL,
+                                           THE_REGULARITY_TOL);
 
       if (!SolAgain.IsDone())
       {
         throw Standard_Failure();
       }
 
-      int Nbi_again = SolAgain.NbIntervals();
+      int Nbi_again = static_cast<int>(SolAgain.NbIntervals());
 
       if (Nbi_again > 0)
       {
         int    NbSamples     = 10;
         double delta         = (Pfin - Pdeb) / NbSamples;
-        double GlobalTol     = theTol * 10;
+        double GlobalTol     = THE_REGULARITY_TOL * 10;
         bool   SolOnBoundary = true;
         for (i = 0; i <= NbSamples; i++)
         {
@@ -532,24 +489,27 @@ static void BoundedArc(const TheArc&                    A,
             IntStart_TheSegment newseg;
             newseg.SetValue(A);
             // Recuperer point debut et fin, et leur parametre.
-            SolAgain.GetInterval(i, pardeb, parfin);
+            const MathRoot::NullInterval& anInterval = SolAgain.NullIntervals.Value(i - 1);
+            pardeb                                   = anInterval.A;
+            parfin                                   = anInterval.B;
 
             if (std::abs(pardeb - Pdeb) <= Precision::PConfusion())
               pardeb = Pdeb;
             if (std::abs(parfin - Pfin) <= Precision::PConfusion())
               parfin = Pfin;
 
-            SolAgain.GetIntervalState(i, ideb, ifin);
-
             //-- cout<<" Debug : IntStart_SearchOnBoundaries_1.gxx : i= "<<i<<" ParDeb:"<<pardeb<<"
             // ParFin:"<<parfin<<endl;
 
-            ptdeb = Func.Valpoint(ideb);
-            ptfin = Func.Valpoint(ifin);
+            double aValue = 0.0;
+            Func.Value(anInterval.A, aValue);
+            ptdeb = Func.LastComputedPoint();
+            Func.Value(anInterval.B, aValue);
+            ptfin = Func.LastComputedPoint();
 
-            PointProcess(ptdeb, pardeb, A, Domain, pnt, theTol, ranged);
+            PointProcess(ptdeb, pardeb, A, Domain, pnt, THE_REGULARITY_TOL, ranged);
             newseg.SetLimitPoint(pnt.Value(ranged), true);
-            PointProcess(ptfin, parfin, A, Domain, pnt, theTol, rangef);
+            PointProcess(ptfin, parfin, A, Domain, pnt, THE_REGULARITY_TOL, rangef);
             newseg.SetLimitPoint(pnt.Value(rangef), false);
             seg.Append(newseg);
           }
@@ -567,14 +527,14 @@ static void BoundedArc(const TheArc&                    A,
 
     if (Nbp)
     {
-      NCollection_Array1<SolInfo> aSI(1, Nbp);
+      NCollection_Array1<double> aSI(1, Nbp);
 
       for (i = 1; i <= Nbp; i++)
       {
         if (IsIntCSdone)
-          aSI(i).Init(IntCS, i);
+          aSI(i) = IntCS.Point(i).W();
         else
-          aSI(i).Init(*pSol, i);
+          aSI(i) = pSol->Roots.Value(static_cast<size_t>(i - 1));
       }
 
       std::sort(aSI.begin(), aSI.end());
@@ -598,8 +558,8 @@ static void BoundedArc(const TheArc&                    A,
         //
         for (i = 1; i < Nbp; i++)
         {
-          double parap1 = aSI(i + 1).Value();
-          para          = aSI(i).Value();
+          double parap1 = aSI(i + 1);
+          para          = aSI(i);
 
           double param = (para + parap1) * 0.5;
           double yf    = 0.0;
@@ -674,8 +634,8 @@ static void BoundedArc(const TheArc&                    A,
               }
               if (aTang)
               {
-                aSI(i).ChangeValue()     = Pdeb - 1;
-                aSI(i + 1).ChangeValue() = param;
+                aSI(i)     = Pdeb - 1;
+                aSI(i + 1) = param;
               }
             }
           }
@@ -683,7 +643,7 @@ static void BoundedArc(const TheArc&                    A,
 
         for (i = 1; i <= Nbp; i++)
         {
-          para = aSI(i).Value();
+          para = aSI(i);
           if ((para - Pdeb) < EpsX || (Pfin - para) < EpsX)
             continue;
 
@@ -692,20 +652,7 @@ static void BoundedArc(const TheArc&                    A,
 
           dist = std::abs(dist);
 
-          int anIndx = -1;
-          // const double aParam = Sol->GetPoint(aSI(i).Index());
-          const double aParam = aSI(i).Value();
-          if (dist < maxdist)
-          {
-            if (!IsIntCSdone
-                && (std::abs(aParam - Pdeb) <= Precision::PConfusion()
-                    || std::abs(aParam - Pfin) <= Precision::PConfusion()))
-            {
-              anIndx = pSol->GetPointState(aSI(i).Index());
-            }
-          }
-
-          gp_Pnt aPnt(anIndx < 0 ? Func.LastComputedPoint() : Func.Valpoint(anIndx));
+          gp_Pnt aPnt(Func.LastComputedPoint());
 
           if (dist > 0.1 * Precision::Confusion())
           {
@@ -717,16 +664,23 @@ static void BoundedArc(const TheArc&                    A,
 
             // All members in TabSol array has already been sorted in increase order.
             // Now, we limit precise boundaries in order to avoid changing this order.
-            const double aFPar = (i == 1) ? Pdeb : (para + aSI(i - 1).Value()) / 2.0;
-            const double aLPar = (i == Nbp) ? Pfin : (para + aSI(i + 1).Value()) / 2.0;
+            const double aFPar = (i == 1) ? Pdeb : (para + aSI(i - 1)) / 2.0;
+            const double aLPar = (i == Nbp) ? Pfin : (para + aSI(i + 1)) / 2.0;
 
-            MinFunction       aNewFunc(Func);
-            math_BrentMinimum aMin(Precision::Confusion());
+            constexpr double THE_FOOT_ABSOLUTE_TOLERANCE = 1.0e-12;
 
-            aMin.Perform(aNewFunc, aFPar, para, aLPar);
+            MinFunction          aNewFunc(Func);
+            MathOpt::BrentConfig aConfig;
+            aConfig.XTolerance                 = Precision::Confusion();
+            aConfig.AbsoluteTolerance          = THE_FOOT_ABSOLUTE_TOLERANCE;
+            aConfig.InitialPoint               = para;
+            const MathUtils::ScalarResult aMin = MathOpt::Brent(aNewFunc,
+                                                                std::min({aFPar, para, aLPar}),
+                                                                std::max({aFPar, para, aLPar}),
+                                                                aConfig);
             if (aMin.IsDone())
             {
-              para = aMin.Location();
+              para = *aMin.Root;
               const gp_Pnt2d aP2d(A->Value(para));
               aPnt = Func.Surface()->Value(aP2d.X(), aP2d.Y());
             }
@@ -742,7 +696,7 @@ static void BoundedArc(const TheArc&                    A,
     //   Ajouter intervalle dans la liste des segments
 
     if (!IsIntCSdone)
-      Nbi = pSol->NbIntervals();
+      Nbi = static_cast<int>(pSol->NbIntervals());
 
     if (!RecheckOnRegularity && Nbp)
     {
@@ -769,14 +723,18 @@ static void BoundedArc(const TheArc&                    A,
       }
       else
       {
-        pSol->GetInterval(i, pardeb, parfin);
-        pSol->GetIntervalState(i, ideb, ifin);
+        const MathRoot::NullInterval& anInterval = pSol->NullIntervals.Value(i - 1);
+        pardeb                                   = anInterval.A;
+        parfin                                   = anInterval.B;
 
         //-- cout<<" Debug : IntStart_SearchOnBoundaries_1.gxx : i= "<<i<<" ParDeb:"<<pardeb<<"
         // ParFin:"<<parfin<<endl;
 
-        ptdeb = Func.Valpoint(ideb);
-        ptfin = Func.Valpoint(ifin);
+        double aValue = 0.0;
+        Func.Value(anInterval.A, aValue);
+        ptdeb = Func.LastComputedPoint();
+        Func.Value(anInterval.B, aValue);
+        ptfin = Func.LastComputedPoint();
       }
 
       PointProcess(ptdeb, pardeb, A, Domain, pnt, TolBoundary, ranged);

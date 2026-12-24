@@ -4,6 +4,7 @@ set(OCCT_BlendFunc_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 set(OCCT_BlendFunc_FILES
   BlendFunc.cxx
   BlendFunc.hxx
+  BlendFunc_LinearSystem.pxx
   BlendFunc_GenChamfer.cxx
   BlendFunc_GenChamfer.hxx
   BlendFunc_GenChamfInv.cxx

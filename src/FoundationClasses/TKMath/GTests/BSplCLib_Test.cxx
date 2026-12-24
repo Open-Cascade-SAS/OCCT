@@ -13,7 +13,7 @@
 
 #include <BSplCLib.hxx>
 #include <Standard_OutOfRange.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_LocalArray.hxx>
 #include <gp_Pnt2d.hxx>
@@ -1108,9 +1108,9 @@ TEST(BSplCLibTest, BasisInitializesAllDerivativeRows)
 {
   double                           aKnotData[] = {0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0};
   const NCollection_Array1<double> aKnots(aKnotData[0], 1, 8);
-  math_Matrix                      aBasis(1, 4, 1, 4, std::nan(""));
+  MathUtils_Matrix                 aBasis(1, 4, 1, 4, std::nan(""));
   int                              aFirst = 0;
-  ASSERT_EQ(BSplCLib::EvalBsplineBasis(3, 4, aKnots, 0.25, aFirst, aBasis), 0);
+  ASSERT_EQ(BSplCLib::EvalBsplineBasis(3, 4, aKnots, 0.25, aFirst, aBasis.ChangeArray2()), 0);
   for (size_t aDerivative = 0; aDerivative < 4; ++aDerivative)
   {
     double aSum = 0.0;
@@ -1334,15 +1334,78 @@ TEST(BSplCLibTest, FlatKnotsPeriodicExplicitLastSpanKeepsSeamSide)
     double    aNewParameter = 0.0;
     const int aSpan = locateFlatKnotSpan(aFlatKnots, aDegree, true, aParameter, 0, aNewParameter);
     EXPECT_NEAR(aNewParameter, 0.5, 1.0e-12) << "U=" << aParameter;
-    math_Matrix aBasis(1, 2, 1, 2);
-    int         aFirst = 0;
-    ASSERT_EQ(BSplCLib::EvalBsplineBasis(1, 2, aFlatKnots, aParameter, aFirst, aBasis, true), 0);
+    MathUtils_Matrix aBasis(1, 2, 1, 2);
+    int              aFirst = 0;
+    ASSERT_EQ(
+      BSplCLib::EvalBsplineBasis(1, 2, aFlatKnots, aParameter, aFirst, aBasis.ChangeArray2(), true),
+      0);
     EXPECT_DOUBLE_EQ(aBasis(1, 1), 0.5);
     EXPECT_DOUBLE_EQ(aBasis(1, 2), 0.5);
     EXPECT_EQ(aSpan, 2) << "U=" << aParameter;
     BSplCLib::D1(aParameter, 0, aDegree, true, aPoles, nullptr, aFlatKnots, nullptr, aPoint, aD1);
     EXPECT_NEAR(aPoint.X(), 0.5, 1.0e-12) << "U=" << aParameter;
     EXPECT_NEAR(aD1.X(), 1.0, 1.0e-12) << "U=" << aParameter;
+  }
+}
+
+TEST(BSplCLibTest, EvalBsplineBasis_ArrayBounds_LargerArrayAndWrongLowerBound)
+{
+  const double                     aKnotData[] = {0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0};
+  const NCollection_Array1<double> aKnots(aKnotData[0], 1, 7);
+  NCollection_Array2<double>       anExact(1, 2, 1, 3);
+  NCollection_Array2<double>       aLarge(1, 5, 1, 6);
+  aLarge.Init(-7.0);
+  int aFirst = 0, aFirstOfLarge = 0;
+  ASSERT_EQ(BSplCLib::EvalBsplineBasis(1, 3, aKnots, 1.25, aFirst, anExact), 0);
+  ASSERT_EQ(BSplCLib::EvalBsplineBasis(1, 3, aKnots, 1.25, aFirstOfLarge, aLarge), 0);
+  EXPECT_EQ(aFirst, aFirstOfLarge);
+  for (int aRow = 1; aRow <= 5; ++aRow)
+  {
+    for (int aCol = 1; aCol <= 6; ++aCol)
+    {
+      EXPECT_EQ(aLarge(aRow, aCol), aRow <= 2 && aCol <= 3 ? anExact(aRow, aCol) : -7.0);
+    }
+  }
+
+  NCollection_Array2<double> aZeroBased(0, 1, 0, 2);
+  NCollection_Array2<double> aRowsFromTwo(2, 3, 1, 3);
+  NCollection_Array2<double> aNarrow(1, 2, 1, 2);
+  EXPECT_EQ(BSplCLib::EvalBsplineBasis(1, 3, aKnots, 1.25, aFirst, aZeroBased), 1);
+  EXPECT_EQ(BSplCLib::EvalBsplineBasis(1, 3, aKnots, 1.25, aFirst, aRowsFromTwo), 1);
+  EXPECT_EQ(BSplCLib::EvalBsplineBasis(1, 3, aKnots, 1.25, aFirst, aNarrow), 1);
+}
+
+TEST(BSplCLibTest, BandedSystem_ArrayBounds_DimensionsAreExact)
+{
+  const double                     aKnotData[]  = {0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0};
+  const double                     aParamData[] = {0.0, 0.5, 1.5, 2.0};
+  const NCollection_Array1<double> aKnots(aKnotData[0], 1, 7);
+  const NCollection_Array1<double> aParams(aParamData[0], 1, 4);
+  NCollection_Array1<int>          anOrders(1, 4);
+  anOrders.Init(0);
+  NCollection_Array2<double> aMatrix(1, 4, 1, 5);
+  int                        anUpper = 0, aLower = 0, aPivot = 0;
+  ASSERT_EQ(BSplCLib::BuildBSpMatrix(aParams, anOrders, aKnots, 2, aMatrix, anUpper, aLower), 0);
+  ASSERT_EQ(anUpper, 2);
+  ASSERT_EQ(aLower, 2);
+
+  NCollection_Array2<double> aWide(1, 4, 1, 6);
+  NCollection_Array2<double> aHigh(1, 5, 1, 5);
+  NCollection_Array2<double> aZeroBased(0, 3, 0, 4);
+  EXPECT_EQ(BSplCLib::BuildBSpMatrix(aParams, anOrders, aKnots, 2, aWide, anUpper, aLower), 1);
+  EXPECT_EQ(BSplCLib::BuildBSpMatrix(aParams, anOrders, aKnots, 2, aHigh, anUpper, aLower), 1);
+  EXPECT_EQ(BSplCLib::BuildBSpMatrix(aParams, anOrders, aKnots, 2, aZeroBased, anUpper, aLower), 1);
+
+  ASSERT_EQ(BSplCLib::FactorBandedMatrix(aMatrix, anUpper, aLower, aPivot), 0);
+  // A pole of curve C(t) = t * t is product of two neighbouring inner knots.
+  double aPoles[] = {0.0, 0.25, 2.25, 4.0};
+  EXPECT_EQ(BSplCLib::SolveBandedSystem(aWide, anUpper, aLower, 1, aPoles[0]), 1);
+  EXPECT_EQ(BSplCLib::SolveBandedSystem(aZeroBased, anUpper, aLower, 1, aPoles[0]), 1);
+  ASSERT_EQ(BSplCLib::SolveBandedSystem(aMatrix, anUpper, aLower, 1, aPoles[0]), 0);
+  const double anExpected[] = {0.0, 0.0, 2.0, 4.0};
+  for (size_t aPole = 0; aPole < 4; ++aPole)
+  {
+    EXPECT_NEAR(aPoles[aPole], anExpected[aPole], 1.0e-14);
   }
 }
 
@@ -1399,11 +1462,16 @@ TEST(BSplCLibTest, EvalBsplineBasis_AutomaticSideExtrapolatesOverEmptyEndSpans)
     const int                                                  aSpan = aParameter < 4.0 ? 4 : 5;
     const std::array<std::array<double, anOrder>, aNbDers + 1> aReference =
       spanBasisDerivatives<aDegree, aNbDers>(aValues, aSpan, aParameter);
-    math_Matrix aBasis(1, aNbDers + 1, 1, anOrder);
-    int         aFirst = 0;
-    ASSERT_EQ(
-      BSplCLib::EvalBsplineBasis(aNbDers, anOrder, aFlatKnots, aParameter, aFirst, aBasis, false),
-      0)
+    MathUtils_Matrix aBasis(1, aNbDers + 1, 1, anOrder);
+    int              aFirst = 0;
+    ASSERT_EQ(BSplCLib::EvalBsplineBasis(aNbDers,
+                                         anOrder,
+                                         aFlatKnots,
+                                         aParameter,
+                                         aFirst,
+                                         aBasis.ChangeArray2(),
+                                         false),
+              0)
       << "U=" << aParameter;
     EXPECT_EQ(aFirst, aSpan - aDegree + 1) << "U=" << aParameter;
     for (int aRow = 0; aRow <= aNbDers; ++aRow)

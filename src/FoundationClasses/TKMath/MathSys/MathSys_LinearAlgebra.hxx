@@ -14,276 +14,398 @@
 #ifndef _MathSys_LinearAlgebra_HeaderFile
 #define _MathSys_LinearAlgebra_HeaderFile
 
-#include <MathLin_Gauss.hxx>
+#include <MathUtils_Finite.hxx>
 #include <MathLin_SVD.hxx>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <type_traits>
+#include <utility>
 
 namespace MathSys
 {
 namespace Utils
 {
 
+//! Relative size below which a singular value, a pivot or a sum is rounding.
 constexpr double THE_RANK_TOL = 64.0 * std::numeric_limits<double>::epsilon();
 
-//! Accumulate a Euclidean norm without avoidable overflow or underflow.
-inline double SafeNorm(const math_Vector& theVector)
+//! Euclidean norm of theValue(0) .. theValue(theSize - 1) without avoidable overflow.
+template <typename TheAccessor>
+inline double EuclideanNorm(const size_t theSize, const TheAccessor& theValue)
 {
-  double aNorm = 0.0;
-  for (size_t anIndex = 0; anIndex < theVector.Size(); ++anIndex)
+  double aSum = 0.0;
+  for (size_t anIndex = 0; anIndex < theSize; ++anIndex)
   {
-    aNorm = std::hypot(aNorm, theVector.At(anIndex));
+    const double aValue = theValue(anIndex);
+    aSum += aValue * aValue;
+  }
+  if (aSum > 1.0e-280 && aSum < 1.0e280)
+  {
+    return std::sqrt(aSum);
+  }
+  double aNorm = 0.0;
+  for (size_t anIndex = 0; anIndex < theSize; ++anIndex)
+  {
+    aNorm = std::hypot(aNorm, theValue(anIndex));
   }
   return aNorm;
 }
 
-//! Check all vector entries for finite values.
-inline bool IsFinite(const math_Vector& theVector)
+//! Accumulate a Euclidean norm without avoidable overflow or underflow.
+inline double SafeNorm(const MathUtils_Vector& theVector)
 {
-  for (size_t anIndex = 0; anIndex < theVector.Size(); ++anIndex)
-  {
-    if (!std::isfinite(theVector.At(anIndex)))
-    {
-      return false;
-    }
-  }
-  return true;
+  return EuclideanNorm(theVector.Size(),
+                       [&](const size_t theIndex) { return theVector.At(theIndex); });
 }
 
-//! Check all matrix entries for finite values.
-inline bool IsFinite(const math_Matrix& theMatrix)
+//! Result of SolveLinearized().
+struct LinearStep
 {
-  for (size_t aRow = 0; aRow < theMatrix.RowSize(); ++aRow)
+  MathUtils::Status               Status = MathUtils::Status::NotConverged;
+  std::optional<MathUtils_Vector> Solution; //!< Set if status is OK
+  size_t                          Rank = 0; //!< Rank of matrix, 0 if it was not decomposed
+};
+
+//! Divides each column by its norm; a zero column is left as it is.
+//! @param[out] theScale divisors, one for each column
+inline void ScaleColumns(MathUtils_Matrix& theMatrix, MathUtils_Vector& theScale)
+{
+  for (size_t aCol = 0; aCol < theMatrix.ColSize(); ++aCol)
   {
-    for (size_t aCol = 0; aCol < theMatrix.ColSize(); ++aCol)
+    double aNorm = 0.0;
+    for (size_t aRow = 0; aRow < theMatrix.RowSize(); ++aRow)
     {
-      if (!std::isfinite(theMatrix.At(aRow, aCol)))
+      aNorm = std::hypot(aNorm, theMatrix.At(aRow, aCol));
+    }
+    theScale.ChangeAt(aCol) = aNorm > 0.0 ? aNorm : 1.0;
+    for (size_t aRow = 0; aRow < theMatrix.RowSize(); ++aRow)
+    {
+      theMatrix.ChangeAt(aRow, aCol) /= theScale.At(aCol);
+    }
+  }
+}
+
+//! Rank of a matrix with columns scaled to unit norm.
+//! @return no value if decomposition fails
+inline std::optional<size_t> ScaledRank(const MathUtils_Matrix& theMatrix,
+                                        double                  theTolerance = THE_RANK_TOL)
+{
+  MathUtils_Vector aScale(theMatrix.ColSize());
+  MathUtils_Matrix aScaled(theMatrix);
+  ScaleColumns(aScaled, aScale);
+  const MathLin::SVDResult aSVD = MathLin::SVD(aScaled, theTolerance);
+  return aSVD.IsDone() ? std::optional<size_t>(aSVD.Rank) : std::nullopt;
+}
+
+//! Least squares solution by SVD; for a rank deficient matrix it is solution of least norm. Rank
+//! does not depend on units of columns.
+//! @param[in] theRankTolerance smallest singular value taken into account, relative to largest one
+//! @return rank, and a solution if status is OK
+inline LinearStep SolveLinearized(const MathUtils_Matrix& theA,
+                                  const MathUtils_Vector& theB,
+                                  double                  theRankTolerance = THE_RANK_TOL)
+{
+  const size_t     aN = theA.ColSize();
+  MathUtils_Vector aScale(aN);
+  MathUtils_Matrix aScaled(theA);
+  ScaleColumns(aScaled, aScale);
+
+  LinearStep               aResult;
+  const MathLin::SVDResult aSVD = MathLin::SVD(aScaled, theRankTolerance);
+  if (!aSVD.IsDone())
+  {
+    aResult.Status = aSVD.Status;
+    return aResult;
+  }
+  aResult.Rank = aSVD.Rank;
+
+  // Least norm solution depends on units, so a deficient matrix is solved without scaling.
+  const bool              isFullRank = aResult.Rank == aN;
+  MathUtils::LinearResult aSolution  = isFullRank ? MathLin::SolveSVD(aSVD, theB, theRankTolerance)
+                                                  : MathLin::SolveSVD(theA, theB, theRankTolerance);
+  aResult.Status                     = aSolution.Status;
+  if (!aSolution.IsDone())
+  {
+    return aResult;
+  }
+  if (isFullRank)
+  {
+    for (size_t aCol = 0; aCol < aN; ++aCol)
+    {
+      aSolution.Solution->ChangeAt(aCol) /= aScale.At(aCol);
+    }
+    if (!MathUtils::IsFinite(*aSolution.Solution))
+    {
+      aResult.Status = MathUtils::Status::NumericalError;
+      return aResult;
+    }
+  }
+  aResult.Solution = std::move(aSolution.Solution);
+  return aResult;
+}
+
+//! Applies Householder reflection of a column to columns after it and right hand side. Entries
+//! below diagonal are destroyed.
+//! @param[in,out] theA matrix, theNbRows * theNbCols elements by rows
+//! @param[in,out] theB right hand side, theNbRows elements
+//! @param[in] theCol column, below theNbRows and theNbCols
+//! @param[in] theColumnNorm norm of column from diagonal on, positive
+template <typename TheRows, typename TheCols>
+inline void ReflectColumn(double*       theA,
+                          double*       theB,
+                          const TheRows theNbRows,
+                          const TheCols theNbCols,
+                          const size_t  theCol,
+                          const double  theColumnNorm)
+{
+  const auto anA = [theA, theNbCols](const size_t theRow, const size_t theColumn) -> double& {
+    return theA[theRow * theNbCols + theColumn];
+  };
+  const double aAlpha = std::copysign(theColumnNorm, anA(theCol, theCol));
+  anA(theCol, theCol) += aAlpha;
+  double aVNormSq = 0.0;
+  for (size_t aRow = theCol; aRow < theNbRows; ++aRow)
+  {
+    aVNormSq += anA(aRow, theCol) * anA(aRow, theCol);
+  }
+  for (size_t aNext = theCol + 1; aNext <= theNbCols; ++aNext)
+  {
+    double aDot = 0.0;
+    for (size_t aRow = theCol; aRow < theNbRows; ++aRow)
+    {
+      aDot += anA(aRow, theCol) * (aNext < theNbCols ? anA(aRow, aNext) : theB[aRow]);
+    }
+    const double aFactor = 2.0 * aDot / aVNormSq;
+    for (size_t aRow = theCol; aRow < theNbRows; ++aRow)
+    {
+      double& aValue = aNext < theNbCols ? anA(aRow, aNext) : theB[aRow];
+      aValue -= aFactor * anA(aRow, theCol);
+    }
+  }
+  anA(theCol, theCol) = -aAlpha;
+}
+
+//! Reduces a matrix of any rank to an upper triangle by Householder reflections, applied to right
+//! hand side too. Entries below diagonal are destroyed.
+//! @param[in,out] theA matrix
+//! @param[in,out] theB right hand side, one element for each row
+inline void ReduceToTriangle(MathUtils_Matrix& theA, MathUtils_Vector& theB)
+{
+  const size_t aNbRows = theA.RowSize();
+  const size_t aNbCols = theA.ColSize();
+  for (size_t aCol = 0; aCol < std::min(aNbRows, aNbCols); ++aCol)
+  {
+    const double aColumnNorm = EuclideanNorm(aNbRows - aCol, [&](const size_t theRow) {
+      return theA.At(aCol + theRow, aCol);
+    });
+    if (aColumnNorm > 0.0)
+    {
+      ReflectColumn(&theA.ChangeAt(0, 0), &theB.ChangeAt(0), aNbRows, aNbCols, aCol, aColumnNorm);
+    }
+  }
+}
+
+//! Solves a system of full rank without heap memory. Sizes given as std::integral_constant let
+//! compiler unroll loops.
+//! @param[in,out] theA matrix, theNbRows * theNbCols elements by rows, destroyed
+//! @param[in,out] theB right hand side, theNbRows elements, destroyed
+//! @param[out] theX solution, theNbCols elements
+//! @return false if matrix is not of full rank within rounding; theX is then not defined
+template <typename TheRows, typename TheCols>
+inline bool SolveFullRank(double*       theA,
+                          double*       theB,
+                          const TheRows theNbRows,
+                          const TheCols theNbCols,
+                          double*       theX)
+{
+  const auto anA = [theA, theNbCols](const size_t theRow, const size_t theCol) -> double& {
+    return theA[theRow * theNbCols + theCol];
+  };
+  const double aLimit = THE_RANK_TOL * static_cast<double>(std::max<size_t>(theNbRows, theNbCols));
+  if (theNbRows < theNbCols)
+  {
+    // Row scaling does not change minimum norm solution of a system of full row rank.
+    for (size_t aRow = 0; aRow < theNbRows; ++aRow)
+    {
+      const double aNorm =
+        EuclideanNorm(theNbCols, [&](const size_t theCol) { return anA(aRow, theCol); });
+      if (!(aNorm > 0.0) || !std::isfinite(aNorm))
       {
         return false;
       }
+      for (size_t aCol = 0; aCol < theNbCols; ++aCol)
+      {
+        anA(aRow, aCol) /= aNorm;
+      }
+      theB[aRow] /= aNorm;
+    }
+    // Modified Gram-Schmidt: rows become orthonormal and theB gets coordinates in that basis.
+    for (size_t aRow = 0; aRow < theNbRows; ++aRow)
+    {
+      const double aNorm =
+        EuclideanNorm(theNbCols, [&](const size_t theCol) { return anA(aRow, theCol); });
+      if (!(aNorm > aLimit))
+      {
+        return false;
+      }
+      for (size_t aCol = 0; aCol < theNbCols; ++aCol)
+      {
+        anA(aRow, aCol) /= aNorm;
+      }
+      theB[aRow] /= aNorm;
+      for (size_t aNext = aRow + 1; aNext < theNbRows; ++aNext)
+      {
+        double aDot = 0.0;
+        for (size_t aCol = 0; aCol < theNbCols; ++aCol)
+        {
+          aDot += anA(aRow, aCol) * anA(aNext, aCol);
+        }
+        for (size_t aCol = 0; aCol < theNbCols; ++aCol)
+        {
+          anA(aNext, aCol) -= aDot * anA(aRow, aCol);
+        }
+        theB[aNext] -= aDot * theB[aRow];
+      }
+    }
+    for (size_t aCol = 0; aCol < theNbCols; ++aCol)
+    {
+      double aValue = 0.0;
+      for (size_t aRow = 0; aRow < theNbRows; ++aRow)
+      {
+        aValue += anA(aRow, aCol) * theB[aRow];
+      }
+      if (!std::isfinite(aValue))
+      {
+        return false;
+      }
+      theX[aCol] = aValue;
+    }
+    return true;
+  }
+
+  // Columns are scaled to unit norm; theX holds column norms until back substitution.
+  for (size_t aCol = 0; aCol < theNbCols; ++aCol)
+  {
+    const double aNorm =
+      EuclideanNorm(theNbRows, [&](const size_t theRow) { return anA(theRow, aCol); });
+    if (!(aNorm > 0.0) || !std::isfinite(aNorm))
+    {
+      return false;
+    }
+    for (size_t aRow = 0; aRow < theNbRows; ++aRow)
+    {
+      anA(aRow, aCol) /= aNorm;
+    }
+    theX[aCol] = aNorm;
+  }
+
+  if (theNbRows == theNbCols)
+  {
+    for (size_t aCol = 0; aCol < theNbCols; ++aCol)
+    {
+      size_t aPivot = aCol;
+      for (size_t aRow = aCol + 1; aRow < theNbRows; ++aRow)
+      {
+        if (std::abs(anA(aRow, aCol)) > std::abs(anA(aPivot, aCol)))
+        {
+          aPivot = aRow;
+        }
+      }
+      if (!(std::abs(anA(aPivot, aCol)) > aLimit))
+      {
+        return false;
+      }
+      if (aPivot != aCol)
+      {
+        for (size_t aNext = aCol; aNext < theNbCols; ++aNext)
+        {
+          std::swap(anA(aPivot, aNext), anA(aCol, aNext));
+        }
+        std::swap(theB[aPivot], theB[aCol]);
+      }
+      for (size_t aRow = aCol + 1; aRow < theNbRows; ++aRow)
+      {
+        const double aFactor = anA(aRow, aCol) / anA(aCol, aCol);
+        for (size_t aNext = aCol + 1; aNext < theNbCols; ++aNext)
+        {
+          anA(aRow, aNext) -= aFactor * anA(aCol, aNext);
+        }
+        theB[aRow] -= aFactor * theB[aCol];
+      }
+    }
+  }
+  else
+  {
+    for (size_t aCol = 0; aCol < theNbCols; ++aCol)
+    {
+      const double aColumnNorm = EuclideanNorm(theNbRows - aCol, [&](const size_t theRow) {
+        return anA(aCol + theRow, aCol);
+      });
+      if (!(aColumnNorm > aLimit))
+      {
+        return false;
+      }
+      ReflectColumn(theA, theB, theNbRows, theNbCols, aCol, aColumnNorm);
+    }
+  }
+
+  for (size_t aCol = theNbCols; aCol-- > 0;)
+  {
+    double aValue = theB[aCol];
+    for (size_t aNext = aCol + 1; aNext < theNbCols; ++aNext)
+    {
+      aValue -= anA(aCol, aNext) * theB[aNext];
+    }
+    theB[aCol] = aValue / anA(aCol, aCol);
+  }
+  for (size_t aCol = 0; aCol < theNbCols; ++aCol)
+  {
+    theX[aCol] = theB[aCol] / theX[aCol];
+    if (!std::isfinite(theX[aCol]))
+    {
+      return false;
     }
   }
   return true;
 }
 
-struct LinearStep
+//! SolveFullRank() for sizes known at run time; small sizes are passed on as constants.
+inline bool SolveFullRank(double*      theA,
+                          double*      theB,
+                          const size_t theNbRows,
+                          const size_t theNbCols,
+                          double*      theX)
 {
-  MathUtils::Status          Status = MathUtils::Status::NotConverged;
-  std::optional<math_Vector> Solution;
-  size_t                     Rank = 0;
-};
-
-//! Compute rank after column equilibration so variable units do not change rank classification.
-inline std::optional<size_t> ScaledRank(const math_Matrix& theMatrix,
-                                        double             theTolerance = THE_RANK_TOL)
-{
-  math_Matrix aScaled(theMatrix.RowSize(), theMatrix.ColSize());
-  for (size_t aRow = 0; aRow < aScaled.RowSize(); ++aRow)
+  const std::integral_constant<size_t, 1> anOne;
+  const std::integral_constant<size_t, 2> aTwo;
+  const std::integral_constant<size_t, 3> aThree;
+  const std::integral_constant<size_t, 4> aFour;
+  if (theNbRows == theNbCols)
   {
-    for (size_t aCol = 0; aCol < aScaled.ColSize(); ++aCol)
+    switch (theNbRows)
     {
-      aScaled.ChangeAt(aRow, aCol) = theMatrix.At(aRow, aCol);
+      case 2:
+        return SolveFullRank(theA, theB, aTwo, aTwo, theX);
+      case 3:
+        return SolveFullRank(theA, theB, aThree, aThree, theX);
+      case 4:
+        return SolveFullRank(theA, theB, aFour, aFour, theX);
+      default:
+        break;
     }
   }
-  for (size_t aCol = 0; aCol < aScaled.ColSize(); ++aCol)
+  else if (theNbRows == 1 && theNbCols == 2)
   {
-    double aNorm = 0.0;
-    for (size_t aRow = 0; aRow < aScaled.RowSize(); ++aRow)
-    {
-      aNorm = std::hypot(aNorm, aScaled.At(aRow, aCol));
-    }
-    if (aNorm > 0.0)
-    {
-      for (size_t aRow = 0; aRow < aScaled.RowSize(); ++aRow)
-      {
-        aScaled.ChangeAt(aRow, aCol) /= aNorm;
-      }
-    }
+    return SolveFullRank(theA, theB, anOne, aTwo, theX);
   }
-  const MathLin::SVDResult aResult = MathLin::SVD(aScaled, theTolerance);
-  if (!aResult.IsDone())
+  else if (theNbRows == 3 && theNbCols == 4)
   {
-    return std::nullopt;
+    return SolveFullRank(theA, theB, aThree, aFour, theX);
   }
-  return aResult.Rank;
-}
-
-//! Solve a scaled full-column-rank least-squares system by Householder QR.
-inline bool SolveQR(const math_Matrix& theA,
-                    const math_Vector& theB,
-                    math_Vector&       theX,
-                    double             theRankTolerance = THE_RANK_TOL)
-{
-  const size_t aM = theA.RowSize();
-  const size_t aN = theA.ColSize();
-  if (aM < aN)
-  {
-    return false;
-  }
-
-  math_Matrix aWork(aM, aN, 0.0);
-  math_Vector aRhs(aM, 0.0);
-  for (size_t aRow = 0; aRow < aM; ++aRow)
-  {
-    aRhs.ChangeAt(aRow) = theB.At(aRow);
-    for (size_t aCol = 0; aCol < aN; ++aCol)
-    {
-      aWork.ChangeAt(aRow, aCol) = theA.At(aRow, aCol);
-    }
-  }
-
-  for (size_t aCol = 0; aCol < aN; ++aCol)
-  {
-    double aColumnNorm = 0.0;
-    for (size_t aRow = aCol; aRow < aM; ++aRow)
-    {
-      aColumnNorm = std::hypot(aColumnNorm, aWork.At(aRow, aCol));
-    }
-    if (!(aColumnNorm > 0.0) || !std::isfinite(aColumnNorm))
-    {
-      return false;
-    }
-
-    const double aAlpha = std::copysign(aColumnNorm, aWork.At(aCol, aCol));
-    aWork.ChangeAt(aCol, aCol) += aAlpha;
-    double aVNormSq = 0.0;
-    for (size_t aRow = aCol; aRow < aM; ++aRow)
-    {
-      aVNormSq += aWork.At(aRow, aCol) * aWork.At(aRow, aCol);
-    }
-    if (!(aVNormSq > 0.0) || !std::isfinite(aVNormSq))
-    {
-      return false;
-    }
-
-    for (size_t aNextCol = aCol + 1; aNextCol < aN; ++aNextCol)
-    {
-      double aDot = 0.0;
-      for (size_t aRow = aCol; aRow < aM; ++aRow)
-      {
-        aDot += aWork.At(aRow, aCol) * aWork.At(aRow, aNextCol);
-      }
-      const double aFactor = 2.0 * aDot / aVNormSq;
-      for (size_t aRow = aCol; aRow < aM; ++aRow)
-      {
-        aWork.ChangeAt(aRow, aNextCol) -= aFactor * aWork.At(aRow, aCol);
-      }
-    }
-
-    double aDotRhs = 0.0;
-    for (size_t aRow = aCol; aRow < aM; ++aRow)
-    {
-      aDotRhs += aWork.At(aRow, aCol) * aRhs.At(aRow);
-    }
-    const double aRhsFactor = 2.0 * aDotRhs / aVNormSq;
-    for (size_t aRow = aCol; aRow < aM; ++aRow)
-    {
-      aRhs.ChangeAt(aRow) -= aRhsFactor * aWork.At(aRow, aCol);
-    }
-    aWork.ChangeAt(aCol, aCol) = -aAlpha;
-  }
-
-  for (size_t aCol = aN; aCol-- > 0;)
-  {
-    double aValue = aRhs.At(aCol);
-    for (size_t aNextCol = aCol + 1; aNextCol < aN; ++aNextCol)
-    {
-      aValue -= aWork.At(aCol, aNextCol) * theX.At(aNextCol);
-    }
-    const double aDiagonal = aWork.At(aCol, aCol);
-    if (!(std::abs(aDiagonal) > theRankTolerance) || !std::isfinite(aDiagonal))
-    {
-      return false;
-    }
-    theX.ChangeAt(aCol) = aValue / aDiagonal;
-  }
-  return IsFinite(theX);
-}
-
-//! Rank-aware linear policy: scaled LU for square full rank, QR for tall full rank, SVD otherwise.
-inline LinearStep SolveLinearized(const math_Matrix& theA,
-                                  const math_Vector& theB,
-                                  double             theRankTolerance = THE_RANK_TOL)
-{
-  LinearStep aResult;
-  if (!IsFinite(theA) || !IsFinite(theB) || theA.RowSize() != theB.Size())
-  {
-    aResult.Status = MathUtils::Status::NumericalError;
-    return aResult;
-  }
-
-  const size_t aM = theA.RowSize();
-  const size_t aN = theA.ColSize();
-  math_Matrix  aScaled(aM, aN, 0.0);
-  math_Vector  aScale(aN, 1.0);
-  for (size_t aCol = 0; aCol < aN; ++aCol)
-  {
-    double aNorm = 0.0;
-    for (size_t aRow = 0; aRow < aM; ++aRow)
-    {
-      aNorm = std::hypot(aNorm, theA.At(aRow, aCol));
-    }
-    aScale.ChangeAt(aCol) = (aNorm > 0.0) ? aNorm : 1.0;
-    for (size_t aRow = 0; aRow < aM; ++aRow)
-    {
-      aScaled.ChangeAt(aRow, aCol) = theA.At(aRow, aCol) / aScale.At(aCol);
-    }
-  }
-
-  const MathLin::SVDResult anSVD = MathLin::SVD(aScaled, theRankTolerance);
-  if (!anSVD.IsDone())
-  {
-    aResult.Status = anSVD.Status;
-    return aResult;
-  }
-  aResult.Rank = anSVD.Rank;
-
-  std::optional<math_Vector> aScaledSolution;
-  if (aResult.Rank == aN && aM == aN)
-  {
-    const MathUtils::LinearResult anLU = MathLin::Solve(aScaled, theB);
-    if (anLU.IsDone())
-    {
-      aScaledSolution = anLU.Solution;
-    }
-  }
-  else if (aResult.Rank == aN && aM > aN)
-  {
-    math_Vector aQR(aN, 0.0);
-    if (SolveQR(aScaled, theB, aQR, theRankTolerance))
-    {
-      aScaledSolution = aQR;
-    }
-  }
-
-  if (!aScaledSolution.has_value())
-  {
-    const MathUtils::LinearResult anSVDSolution = MathLin::SolveSVD(theA, theB, theRankTolerance);
-    if (!anSVDSolution.IsDone())
-    {
-      aResult.Status = anSVDSolution.Status;
-      return aResult;
-    }
-    aResult.Solution = anSVDSolution.Solution;
-  }
-  else
-  {
-    aResult.Solution = math_Vector(aN, 0.0);
-    for (size_t aCol = 0; aCol < aN; ++aCol)
-    {
-      aResult.Solution->ChangeAt(aCol) = aScaledSolution->At(aCol) / aScale.At(aCol);
-    }
-  }
-  aResult.Status =
-    IsFinite(*aResult.Solution) ? MathUtils::Status::OK : MathUtils::Status::NumericalError;
-  if (aResult.Status != MathUtils::Status::OK)
-  {
-    aResult.Solution.reset();
-  }
-  return aResult;
+  return SolveFullRank<size_t, size_t>(theA, theB, theNbRows, theNbCols, theX);
 }
 
 } // namespace Utils

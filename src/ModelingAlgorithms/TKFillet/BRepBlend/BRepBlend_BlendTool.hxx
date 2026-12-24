@@ -59,14 +59,6 @@ public:
   static double Tolerance(const occ::handle<Adaptor3d_HVertex>& V,
                           const occ::handle<Adaptor2d_Curve2d>& A);
 
-  static bool SingularOnUMin(const occ::handle<Adaptor3d_Surface>& S);
-
-  static bool SingularOnUMax(const occ::handle<Adaptor3d_Surface>& S);
-
-  static bool SingularOnVMin(const occ::handle<Adaptor3d_Surface>& S);
-
-  static bool SingularOnVMax(const occ::handle<Adaptor3d_Surface>& S);
-
   Standard_EXPORT static int NbSamplesU(const occ::handle<Adaptor3d_Surface>& S,
                                         const double                          u1,
                                         const double                          u2);

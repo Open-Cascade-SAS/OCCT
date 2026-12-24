@@ -34,8 +34,11 @@
 //=========================================================================
 
 #include <Adaptor2d_OffsetCurve.hxx>
+#include <Bnd_Box2d.hxx>
+#include <BndLib_Add2dCurve.hxx>
 #include <ElCLib.hxx>
 #include <GccAna_Circ2dBisec.hxx>
+#include <GccAna_Circ2dTangency.pxx>
 #include <GccAna_CircLin2dBisec.hxx>
 #include <GccAna_CircPnt2dBisec.hxx>
 #include <GccAna_Lin2dBisec.hxx>
@@ -44,1112 +47,422 @@
 #include <GccEnt_BadQualifier.hxx>
 #include <GccEnt_QualifiedCirc.hxx>
 #include <GccEnt_QualifiedLin.hxx>
-#include <GccInt_BHyper.hxx>
+#include <GccInt_BLine.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2dGcc_Circ2d2TanOnGeo.hxx>
+#include <Geom2dGcc_Solve.pxx>
 #include <Geom2dInt_TheIntConicCurveOfGInter.hxx>
 #include <gp_Circ2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <IntRes2d_IntersectionPoint.hxx>
+#include <Precision.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
 
-static const int aNbSolMAX = 8;
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+//! Largest parameter on a parabola of centres for inputs of a size up to 10. It is a length, so it
+//! is multiplied by LimitScale() for larger inputs.
+constexpr double THE_PARABOLA_LIMIT = 400.0;
+
+//! Returns largest of extent of a bounded theOnCurve and distances of arguments from its point.
+double inputSize(const Geom2dAdaptor_Curve&             theOnCurve,
+                 const GccAna_Circ2dTangency::Argument& theFirst,
+                 const GccAna_Circ2dTangency::Argument& theSecond)
+{
+  const double   aFirst    = theOnCurve.FirstParameter();
+  const double   aLast     = theOnCurve.LastParameter();
+  const bool     isBounded = !Precision::IsInfinite(aFirst) && !Precision::IsInfinite(aLast);
+  const gp_Pnt2d anOrigin  = theOnCurve.Value(isBounded ? aFirst : 0.0);
+
+  double aSize = 0.0;
+  if (isBounded)
+  {
+    Bnd_Box2d aBox;
+    BndLib_Add2dCurve::Add(theOnCurve, 0.0, aBox);
+    if (!aBox.IsVoid())
+    {
+      const Bnd_Box2d::Limits aLimits = aBox.Get();
+      aSize = std::hypot(aLimits.Xmax - aLimits.Xmin, aLimits.Ymax - aLimits.Ymin);
+    }
+  }
+  for (const GccAna_Circ2dTangency::Argument* anArgument : {&theFirst, &theSecond})
+  {
+    switch (anArgument->Type)
+    {
+      case GccAna_Circ2dTangency::Argument::Kind::Circle:
+        aSize =
+          std::max(aSize,
+                   anOrigin.Distance(anArgument->Circle.Location()) + anArgument->Circle.Radius());
+        break;
+      case GccAna_Circ2dTangency::Argument::Kind::Line:
+        aSize = std::max(aSize, anArgument->Line.Distance(anOrigin));
+        break;
+      case GccAna_Circ2dTangency::Argument::Kind::Point:
+        aSize = std::max(aSize, anOrigin.Distance(anArgument->Point));
+        break;
+    }
+  }
+  return aSize;
+}
+
+//! Curve of centres prepared for intersections with bisectors.
+struct CentreCurve
+{
+  occ::handle<Adaptor2d_OffsetCurve> Curve;  //!< curve of centres as a zero offset
+  IntRes2d_Domain                    Domain; //!< bounded part of curve
+  double                             Scale;  //!< LimitScale() for size of input
+};
+
+//! Prepares curve of centres for two arguments.
+CentreCurve prepareCentreCurve(const Geom2dAdaptor_Curve&             theOnCurve,
+                               const GccAna_Circ2dTangency::Argument& theFirst,
+                               const GccAna_Circ2dTangency::Argument& theSecond,
+                               const double                           theTolerance)
+{
+  const occ::handle<Geom2dAdaptor_Curve>   aHandle = new Geom2dAdaptor_Curve(theOnCurve);
+  const occ::handle<Adaptor2d_OffsetCurve> aCurve  = new Adaptor2d_OffsetCurve(aHandle, 0.0);
+  const double aScale = Geom2dGcc_Solve::LimitScale(inputSize(theOnCurve, theFirst, theSecond));
+  const double aLimit = Geom2dGcc_Solve::THE_CURVE_LIMIT * aScale;
+  const double aFirst = std::max(aCurve->FirstParameter(), -aLimit);
+  const double aLast  = std::min(aCurve->LastParameter(), aLimit);
+  const IntRes2d_Domain aDomain(aCurve->Value(aFirst),
+                                aFirst,
+                                theTolerance,
+                                aCurve->Value(aLast),
+                                aLast,
+                                theTolerance);
+  return {aCurve, aDomain, aScale};
+}
+
+//! Adds circles centred where bisector meets curve; false if intersection fails.
+bool addSolutionsOnBisector(const CentreCurve&                     theCentres,
+                            const GccInt_Bisec&                    theBisector,
+                            const GccAna_Circ2dTangency::Argument& theFirst,
+                            const GccAna_Circ2dTangency::Argument& theSecond,
+                            const double                           theTolerance,
+                            GccAna_Circ2dTangency::SolutionList&   theSolutions)
+{
+  const Adaptor2d_OffsetCurve& aCurve       = *theCentres.Curve;
+  const IntRes2d_Domain&       aCurveDomain = theCentres.Domain;
+  const double                 aScale       = theCentres.Scale;
+  const auto aDomain = [&](const auto& theConic, const double theStart, const double theEnd) {
+    return IntRes2d_Domain(ElCLib::Value(theStart, theConic),
+                           theStart,
+                           theTolerance,
+                           ElCLib::Value(theEnd, theConic),
+                           theEnd,
+                           theTolerance);
+  };
+
+  Geom2dInt_TheIntConicCurveOfGInter anIntersection;
+  switch (theBisector.ArcType())
+  {
+    case GccInt_Lin:
+      anIntersection.Perform(theBisector.Line(),
+                             IntRes2d_Domain(),
+                             aCurve,
+                             aCurveDomain,
+                             theTolerance,
+                             theTolerance);
+      break;
+    case GccInt_Cir: {
+      const gp_Circ2d aCircle         = theBisector.Circle();
+      IntRes2d_Domain aBisectorDomain = aDomain(aCircle, 0.0, 2.0 * M_PI);
+      aBisectorDomain.SetEquivalentParameters(0.0, 2.0 * M_PI);
+      anIntersection
+        .Perform(aCircle, aBisectorDomain, aCurve, aCurveDomain, theTolerance, theTolerance);
+      break;
+    }
+    case GccInt_Ell: {
+      const gp_Elips2d anEllipse       = theBisector.Ellipse();
+      IntRes2d_Domain  aBisectorDomain = aDomain(anEllipse, 0.0, 2.0 * M_PI);
+      aBisectorDomain.SetEquivalentParameters(0.0, 2.0 * M_PI);
+      anIntersection
+        .Perform(anEllipse, aBisectorDomain, aCurve, aCurveDomain, theTolerance, theTolerance);
+      break;
+    }
+    case GccInt_Par: {
+      const gp_Parab2d aParabola = theBisector.Parabola();
+      anIntersection.Perform(
+        aParabola,
+        aDomain(aParabola, -THE_PARABOLA_LIMIT * aScale, THE_PARABOLA_LIMIT * aScale),
+        aCurve,
+        aCurveDomain,
+        theTolerance,
+        theTolerance);
+      break;
+    }
+    case GccInt_Hpr: {
+      const gp_Hypr2d aHyperbola = theBisector.Hyperbola();
+      anIntersection.Perform(aHyperbola,
+                             aDomain(aHyperbola,
+                                     -Geom2dGcc_Solve::THE_HYPERBOLA_LIMIT,
+                                     Geom2dGcc_Solve::THE_HYPERBOLA_LIMIT),
+                             aCurve,
+                             aCurveDomain,
+                             theTolerance,
+                             theTolerance);
+      break;
+    }
+    case GccInt_Pnt:
+      return true;
+  }
+  if (!anIntersection.IsDone())
+  {
+    return false;
+  }
+  if (!anIntersection.IsEmpty())
+  {
+    for (int i = 1; i <= anIntersection.NbPoints(); ++i)
+    {
+      const IntRes2d_IntersectionPoint& aPoint = anIntersection.Point(i);
+      theSolutions.Add(theFirst, theSecond, aPoint.Value(), aPoint.ParamOnSecond(), theTolerance);
+    }
+  }
+  return true;
+}
+} // namespace
+
+//==================================================================================================
 
 Geom2dGcc_Circ2d2TanOnGeo::Geom2dGcc_Circ2d2TanOnGeo(const GccEnt_QualifiedCirc& Qualified1,
                                                      const GccEnt_QualifiedCirc& Qualified2,
                                                      const Geom2dAdaptor_Curve&  OnCurv,
                                                      const double                Tolerance)
-    : cirsol(1, aNbSolMAX),
-      qualifier1(1, aNbSolMAX),
-      qualifier2(1, aNbSolMAX),
-      TheSame1(1, aNbSolMAX),
-      TheSame2(1, aNbSolMAX),
-      pnttg1sol(1, aNbSolMAX),
-      pnttg2sol(1, aNbSolMAX),
-      pntcen(1, aNbSolMAX),
-      par1sol(1, aNbSolMAX),
-      par2sol(1, aNbSolMAX),
-      pararg1(1, aNbSolMAX),
-      pararg2(1, aNbSolMAX),
-      parcen3(1, aNbSolMAX)
 {
-  WellDone        = false;
-  double thefirst = -100000.;
-  double thelast  = 100000.;
-  double firstparam;
-  double lastparam;
-  double Tol = std::abs(Tolerance);
-  NbrSol     = 0;
-  NCollection_Array1<double> Rbid(1, 2);
-  NCollection_Array1<double> RBid(1, 2);
-  NCollection_Array1<double> Radius(1, 2);
   if (!(Qualified1.IsEnclosed() || Qualified1.IsEnclosing() || Qualified1.IsOutside()
         || Qualified1.IsUnqualified())
       || !(Qualified2.IsEnclosed() || Qualified2.IsEnclosing() || Qualified2.IsOutside()
            || Qualified2.IsUnqualified()))
   {
     throw GccEnt_BadQualifier();
-    return;
   }
-  gp_Circ2d          C1 = Qualified1.Qualified();
-  gp_Circ2d          C2 = Qualified2.Qualified();
-  double             R1 = C1.Radius();
-  double             R2 = C2.Radius();
-  gp_Dir2d           dirx(gp_Dir2d::D::X);
-  gp_Pnt2d           center1(C1.Location());
-  gp_Pnt2d           center2(C2.Location());
-  GccAna_Circ2dBisec Bis(C1, C2);
-  if (Bis.IsDone())
+  const double                          aTolerance = std::abs(Tolerance);
+  const gp_Circ2d                       C1         = Qualified1.Qualified();
+  const gp_Circ2d                       C2         = Qualified2.Qualified();
+  const GccAna_Circ2dTangency::Argument aFirst(Qualified1);
+  const GccAna_Circ2dTangency::Argument aSecond(Qualified2);
+
+  GccAna_Circ2dTangency::SolutionList aSolutions(OnCurv);
+  const GccAna_Circ2dBisec            aBisector(C1, C2);
+  if (aBisector.IsDone())
   {
-    Geom2dInt_TheIntConicCurveOfGInter Intp;
-    int                                nbsolution = Bis.NbSolutions();
-    occ::handle<Geom2dAdaptor_Curve>   HCu2       = new Geom2dAdaptor_Curve(OnCurv);
-    Adaptor2d_OffsetCurve              Cu2(HCu2, 0.);
-    firstparam = std::max(Cu2.FirstParameter(), thefirst);
-    lastparam  = std::min(Cu2.LastParameter(), thelast);
-    IntRes2d_Domain D2(Cu2.Value(firstparam),
-                       firstparam,
-                       Tol,
-                       Cu2.Value(lastparam),
-                       lastparam,
-                       Tol);
-    double          Tol1 = std::abs(Tolerance);
-    double          Tol2 = Tol1;
-    for (int i = 1; i <= nbsolution; i++)
+    const CentreCurve aCentres = prepareCentreCurve(OnCurv, aFirst, aSecond, aTolerance);
+    for (int i = 1; i <= aBisector.NbSolutions(); ++i)
     {
-      occ::handle<GccInt_Bisec> Sol  = Bis.ThisSolution(i);
-      GccInt_IType              type = Sol->ArcType();
-      switch (type)
-      {
-        case GccInt_Cir: {
-          gp_Circ2d       Circ(Sol->Circle());
-          IntRes2d_Domain D1(ElCLib::Value(0., Circ),
-                             0.,
-                             Tol1,
-                             ElCLib::Value(2. * M_PI, Circ),
-                             2. * M_PI,
-                             Tol2);
-          D1.SetEquivalentParameters(0., 2. * M_PI);
-          Intp.Perform(Circ, D1, Cu2, D2, Tol1, Tol2);
-        }
-        break;
-        case GccInt_Ell: {
-          gp_Elips2d      Elips(Sol->Ellipse());
-          IntRes2d_Domain D1(ElCLib::Value(0., Elips),
-                             0.,
-                             Tol1,
-                             ElCLib::Value(2. * M_PI, Elips),
-                             2. * M_PI,
-                             Tol2);
-          D1.SetEquivalentParameters(0., 2. * M_PI);
-          Intp.Perform(Elips, D1, Cu2, D2, Tol1, Tol2);
-        }
-        break;
-        case GccInt_Hpr: {
-          gp_Hypr2d       Hypr(Sol->Hyperbola());
-          IntRes2d_Domain D1(ElCLib::Value(-4., Hypr),
-                             -4.,
-                             Tol1,
-                             ElCLib::Value(4., Hypr),
-                             4.,
-                             Tol2);
-          Intp.Perform(Hypr, D1, Cu2, D2, Tol1, Tol2);
-        }
-        break;
-        case GccInt_Lin: {
-          gp_Lin2d        Line(Sol->Line());
-          IntRes2d_Domain D1;
-          Intp.Perform(Line, D1, Cu2, D2, Tol1, Tol2);
-        }
-        break;
-        default: {
-          throw Standard_ConstructionError();
-        }
-      }
-      if (Intp.IsDone())
-      {
-        if ((!Intp.IsEmpty()))
-        {
-          for (int j = 1; j <= Intp.NbPoints(); j++)
-          {
-            gp_Pnt2d Center(Intp.Point(j).Value());
-            double   dist1 = Center.Distance(C1.Location());
-            double   dist2 = Center.Distance(C2.Location());
-            int      nbsol = 0;
-            int      nnsol = 0;
-            R1             = C1.Radius();
-            R2             = C2.Radius();
-            if (Qualified1.IsEnclosed())
-            {
-              if (dist1 - R1 < Tol)
-              {
-                nbsol   = 1;
-                Rbid(1) = std::abs(R1 - dist1);
-              }
-            }
-            else if (Qualified1.IsOutside())
-            {
-              if (R1 - dist1 < Tol)
-              {
-                nbsol   = 1;
-                Rbid(1) = std::abs(dist1 - R1);
-              }
-            }
-            else if (Qualified1.IsEnclosing())
-            {
-              nbsol   = 1;
-              Rbid(1) = dist1 + R1;
-            }
-            else if (Qualified1.IsUnqualified())
-            {
-              nbsol   = 2;
-              Rbid(1) = dist1 + R1;
-              Rbid(1) = std::abs(dist1 - R1);
-            }
-            if (Qualified2.IsEnclosed() && nbsol != 0)
-            {
-              if (dist2 - R2 < Tol)
-              {
-                RBid(1) = std::abs(R2 - dist2);
-              }
-            }
-            else if (Qualified2.IsOutside() && nbsol != 0)
-            {
-              if (R2 - dist2 < Tol)
-              {
-                RBid(1) = std::abs(R2 - dist2);
-              }
-            }
-            else if (Qualified2.IsEnclosing() && nbsol != 0)
-            {
-              RBid(1) = dist2 + R2;
-            }
-            else if (Qualified2.IsUnqualified() && nbsol != 0)
-            {
-              RBid(1) = dist2 + R2;
-              RBid(2) = std::abs(R2 - dist2);
-            }
-            for (int isol = 1; isol <= nbsol; isol++)
-            {
-              for (int jsol = 1; jsol <= nbsol; jsol++)
-              {
-                if (std::abs(Rbid(isol) - RBid(jsol)) <= Tol)
-                {
-                  nnsol++;
-                  Radius(nnsol) = (RBid(jsol) + Rbid(isol)) / 2.;
-                }
-              }
-            }
-            if (nnsol > 0)
-            {
-              for (int k = 1; k <= nnsol && NbrSol < aNbSolMAX; k++)
-              {
-                NbrSol++;
-                cirsol(NbrSol) = gp_Circ2d(gp_Ax2d(Center, dirx), Radius(k));
-                //              ==========================================================
-                double distcc1 = Center.Distance(center1);
-                double distcc2 = Center.Distance(center2);
-                if (!Qualified1.IsUnqualified())
-                {
-                  qualifier1(NbrSol) = Qualified1.Qualifier();
-                }
-                else if (std::abs(distcc1 + Radius(i) - R1) < Tol)
-                {
-                  qualifier1(NbrSol) = GccEnt_enclosed;
-                }
-                else if (std::abs(distcc1 - R1 - Radius(i)) < Tol)
-                {
-                  qualifier1(NbrSol) = GccEnt_outside;
-                }
-                else
-                {
-                  qualifier1(NbrSol) = GccEnt_enclosing;
-                }
-                if (!Qualified2.IsUnqualified())
-                {
-                  qualifier2(NbrSol) = Qualified2.Qualifier();
-                }
-                else if (std::abs(distcc2 + Radius(i) - R2) < Tol)
-                {
-                  qualifier2(NbrSol) = GccEnt_enclosed;
-                }
-                else if (std::abs(distcc2 - R2 - Radius(i)) < Tol)
-                {
-                  qualifier2(NbrSol) = GccEnt_outside;
-                }
-                else
-                {
-                  qualifier2(NbrSol) = GccEnt_enclosing;
-                }
-                if (dist1 <= Tol && std::abs(Radius(k) - C1.Radius()) <= Tol)
-                {
-                  TheSame1(NbrSol) = 1;
-                }
-                else
-                {
-                  TheSame1(NbrSol) = 0;
-                  gp_Dir2d dc1(C1.Location().XY() - Center.XY());
-                  pnttg1sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius(k) * dc1.XY());
-                  par1sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
-                  pararg1(NbrSol)   = ElCLib::Parameter(C1, pnttg1sol(NbrSol));
-                }
-                if (dist2 <= Tol && std::abs(Radius(k) - C2.Radius()) <= Tol)
-                {
-                  TheSame2(NbrSol) = 1;
-                }
-                else
-                {
-                  TheSame2(NbrSol) = 0;
-                  gp_Dir2d dc2(C2.Location().XY() - Center.XY());
-                  pnttg2sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius(k) * dc2.XY());
-                  par2sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg2sol(NbrSol));
-                  pararg2(NbrSol)   = ElCLib::Parameter(C2, pnttg2sol(NbrSol));
-                }
-                pntcen(NbrSol)  = Center;
-                parcen3(NbrSol) = Intp.Point(j).ParamOnSecond();
-              }
-              WellDone = true;
-            }
-          }
-        }
-      }
+      WellDone = addSolutionsOnBisector(aCentres,
+                                        *aBisector.ThisSolution(i),
+                                        aFirst,
+                                        aSecond,
+                                        aTolerance,
+                                        aSolutions)
+                 || WellDone;
     }
   }
+  store(aSolutions);
 }
 
-//=========================================================================
-//   Creation d un cercle tangent a un Cercle C1 et a une Droite L2.      +
-//                        centre sur une courbe OnCurv.                   +
-//  Nous calculons les bissectrices a C1 et L2 qui nous donnent           +
-//  l ensemble des lieux possibles des centres de tous les cercles        +
-//  tangents a C1 et L2.                                                  +
-//  Nous intersectons ces bissectrices avec la courbe OnCurv ce qui nous  +
-//  donne les points parmis lesquels nous allons choisir les solutions.   +
-//  Les choix s effectuent a partir des Qualifieurs qualifiant C1 et L2.  +
-//=========================================================================
+//==================================================================================================
 
 Geom2dGcc_Circ2d2TanOnGeo::Geom2dGcc_Circ2d2TanOnGeo(const GccEnt_QualifiedCirc& Qualified1,
                                                      const GccEnt_QualifiedLin&  Qualified2,
                                                      const Geom2dAdaptor_Curve&  OnCurv,
                                                      const double                Tolerance)
-    : cirsol(1, aNbSolMAX),
-      qualifier1(1, aNbSolMAX),
-      qualifier2(1, aNbSolMAX),
-      TheSame1(1, aNbSolMAX),
-      TheSame2(1, aNbSolMAX),
-      pnttg1sol(1, aNbSolMAX),
-      pnttg2sol(1, aNbSolMAX),
-      pntcen(1, aNbSolMAX),
-      par1sol(1, aNbSolMAX),
-      par2sol(1, aNbSolMAX),
-      pararg1(1, aNbSolMAX),
-      pararg2(1, aNbSolMAX),
-      parcen3(1, aNbSolMAX)
 {
-
-  WellDone        = false;
-  double thefirst = -100000.;
-  double thelast  = 100000.;
-  double firstparam;
-  double lastparam;
-  NbrSol     = 0;
-  double Tol = std::abs(Tolerance);
-  double Radius;
   if (!(Qualified1.IsEnclosed() || Qualified1.IsEnclosing() || Qualified1.IsOutside()
         || Qualified1.IsUnqualified())
       || !(Qualified2.IsEnclosed() || Qualified2.IsOutside() || Qualified2.IsUnqualified()))
   {
     throw GccEnt_BadQualifier();
-    return;
   }
-  gp_Dir2d  dirx(gp_Dir2d::D::X);
-  gp_Circ2d C1 = Qualified1.Qualified();
-  gp_Lin2d  L2 = Qualified2.Qualified();
-  double    R1 = C1.Radius();
-  gp_Pnt2d  center1(C1.Location());
-  gp_Pnt2d  origin2(L2.Location());
-  gp_Dir2d  dir2(L2.Direction());
-  gp_Dir2d  normL2(-dir2.Y(), dir2.X());
+  const double                          aTolerance = std::abs(Tolerance);
+  const gp_Circ2d                       C1         = Qualified1.Qualified();
+  const gp_Lin2d                        L2         = Qualified2.Qualified();
+  const GccAna_Circ2dTangency::Argument aFirst(Qualified1);
+  const GccAna_Circ2dTangency::Argument aSecond(Qualified2);
 
-  GccAna_CircLin2dBisec Bis(C1, L2);
-  if (Bis.IsDone())
+  GccAna_Circ2dTangency::SolutionList aSolutions(OnCurv);
+  const GccAna_CircLin2dBisec         aBisector(C1, L2);
+  if (aBisector.IsDone())
   {
-    double                             Tol1 = std::abs(Tolerance);
-    double                             Tol2 = Tol1;
-    Geom2dInt_TheIntConicCurveOfGInter Intp;
-    int                                nbsolution = Bis.NbSolutions();
-    occ::handle<Geom2dAdaptor_Curve>   HCu2       = new Geom2dAdaptor_Curve(OnCurv);
-    Adaptor2d_OffsetCurve              C2(HCu2, 0.);
-    firstparam = std::max(C2.FirstParameter(), thefirst);
-    lastparam  = std::min(C2.LastParameter(), thelast);
-    IntRes2d_Domain D2(C2.Value(firstparam), firstparam, Tol, C2.Value(lastparam), lastparam, Tol);
-    for (int i = 1; i <= nbsolution; i++)
+    const CentreCurve aCentres = prepareCentreCurve(OnCurv, aFirst, aSecond, aTolerance);
+    for (int i = 1; i <= aBisector.NbSolutions(); ++i)
     {
-      occ::handle<GccInt_Bisec> Sol  = Bis.ThisSolution(i);
-      GccInt_IType              type = Sol->ArcType();
-      switch (type)
-      {
-        case GccInt_Lin: {
-          gp_Lin2d        Line(Sol->Line());
-          IntRes2d_Domain D1;
-          Intp.Perform(Line, D1, C2, D2, Tol1, Tol2);
-        }
-        break;
-        case GccInt_Par: {
-          gp_Parab2d      Parab(Sol->Parabola());
-          IntRes2d_Domain D1(ElCLib::Value(-40, Parab),
-                             -40,
-                             Tol1,
-                             ElCLib::Value(40, Parab),
-                             40,
-                             Tol1);
-          Intp.Perform(Parab, D1, C2, D2, Tol1, Tol2);
-        }
-        break;
-        default: {
-          throw Standard_ConstructionError();
-        }
-      }
-      if (Intp.IsDone())
-      {
-        if (!Intp.IsEmpty())
-        {
-          for (int j = 1; j <= Intp.NbPoints() && NbrSol < aNbSolMAX; j++)
-          {
-            gp_Pnt2d Center(Intp.Point(j).Value());
-            double   dist1 = Center.Distance(center1);
-            //	    int nbsol = 1;
-            bool ok = false;
-            if (Qualified1.IsEnclosed())
-            {
-              if (dist1 - R1 < Tol)
-              {
-                ok = true;
-              }
-            }
-            else if (Qualified1.IsOutside())
-            {
-              if (R1 - dist1 < Tol)
-              {
-                ok = true;
-              }
-            }
-            else if (Qualified1.IsEnclosing() || Qualified1.IsUnqualified())
-            {
-              ok = true;
-            }
-            Radius = L2.Distance(Center);
-            if (Qualified2.IsEnclosed() && ok)
-            {
-              ok = false;
-              if ((((origin2.X() - Center.X()) * (-dir2.Y()))
-                   + ((origin2.Y() - Center.Y()) * (dir2.X())))
-                  <= 0)
-              {
-                ok = true;
-              }
-            }
-            else if (Qualified2.IsOutside() && ok)
-            {
-              ok = false;
-              if ((((origin2.X() - Center.X()) * (-dir2.Y()))
-                   + ((origin2.Y() - Center.Y()) * (dir2.X())))
-                  >= 0)
-              {
-                ok = true;
-              }
-            }
-            if (Qualified1.IsEnclosing() && dist1 > Radius)
-            {
-              ok = false;
-            }
-            if (ok)
-            {
-              NbrSol++;
-              cirsol(NbrSol) = gp_Circ2d(gp_Ax2d(Center, dirx), Radius);
-              //            =======================================================
-#ifdef OCCT_DEBUG
-              gp_Dir2d aDC1(center1.XY() - Center.XY());
-#endif
-              gp_Dir2d dc2(origin2.XY() - Center.XY());
-              double   distcc1 = Center.Distance(center1);
-              if (!Qualified1.IsUnqualified())
-              {
-                qualifier1(NbrSol) = Qualified1.Qualifier();
-              }
-              else if (std::abs(distcc1 + Radius - R1) < Tol)
-              {
-                qualifier1(NbrSol) = GccEnt_enclosed;
-              }
-              else if (std::abs(distcc1 - R1 - Radius) < Tol)
-              {
-                qualifier1(NbrSol) = GccEnt_outside;
-              }
-              else
-              {
-                qualifier1(NbrSol) = GccEnt_enclosing;
-              }
-              if (!Qualified2.IsUnqualified())
-              {
-                qualifier2(NbrSol) = Qualified2.Qualifier();
-              }
-              else if (dc2.Dot(normL2) > 0.0)
-              {
-                qualifier2(NbrSol) = GccEnt_outside;
-              }
-              else
-              {
-                qualifier2(NbrSol) = GccEnt_enclosed;
-              }
-              if (dist1 <= Tol && std::abs(Radius - C1.Radius()) <= Tol)
-              {
-                TheSame1(NbrSol) = 1;
-              }
-              else
-              {
-                TheSame1(NbrSol) = 0;
-                gp_Dir2d dc1(center1.XY() - Center.XY());
-                pnttg1sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius * dc1.XY());
-                par1sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
-                pararg1(NbrSol)   = ElCLib::Parameter(C1, pnttg1sol(NbrSol));
-              }
-              TheSame2(NbrSol)  = 0;
-              double sign       = dc2.Dot(gp_Dir2d(-dir2.Y(), dir2.X()));
-              dc2               = gp_Dir2d(sign * gp_XY(-dir2.Y(), dir2.X()));
-              pnttg2sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius * dc2.XY());
-              par2sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg2sol(NbrSol));
-              pararg2(NbrSol)   = ElCLib::Parameter(L2, pnttg2sol(NbrSol));
-              pntcen(NbrSol)    = Center;
-              parcen3(NbrSol)   = Intp.Point(j).ParamOnSecond();
-            }
-          }
-        }
-        WellDone = true;
-      }
+      WellDone = addSolutionsOnBisector(aCentres,
+                                        *aBisector.ThisSolution(i),
+                                        aFirst,
+                                        aSecond,
+                                        aTolerance,
+                                        aSolutions)
+                 || WellDone;
     }
   }
+  store(aSolutions);
 }
 
-//=========================================================================
-//   Creation d un cercle tant a deux Droites L1 et L2.                   +
-//                        centre sur une courbe OnCurv.                   +
-//  Nous calculons les bissectrices a L1 et L2 qui nous donnent           +
-//  l ensemble des lieux possibles des centres de tous les cercles        +
-//  tants a L1 et L2.                                                     +
-//  Nous intersectons ces bissectrices avec la courbe OnCurv ce qui nous  +
-//  donne les points parmis lesquels nous allons choisir les solutions.   +
-//  Les choix s effectuent a partir des Qualifieurs qualifiant L1 et L2.  +
-//=========================================================================
+//==================================================================================================
 
 Geom2dGcc_Circ2d2TanOnGeo::Geom2dGcc_Circ2d2TanOnGeo(const GccEnt_QualifiedLin& Qualified1,
                                                      const GccEnt_QualifiedLin& Qualified2,
                                                      const Geom2dAdaptor_Curve& OnCurv,
                                                      const double               Tolerance)
-    : cirsol(1, aNbSolMAX),
-      qualifier1(1, aNbSolMAX),
-      qualifier2(1, aNbSolMAX),
-      TheSame1(1, aNbSolMAX),
-      TheSame2(1, aNbSolMAX),
-      pnttg1sol(1, aNbSolMAX),
-      pnttg2sol(1, aNbSolMAX),
-      pntcen(1, aNbSolMAX),
-      par1sol(1, aNbSolMAX),
-      par2sol(1, aNbSolMAX),
-      pararg1(1, aNbSolMAX),
-      pararg2(1, aNbSolMAX),
-      parcen3(1, aNbSolMAX)
 {
-
-  WellDone        = false;
-  double thefirst = -100000.;
-  double thelast  = 100000.;
-  double firstparam;
-  double lastparam;
-  NbrSol = 0;
   if (!(Qualified1.IsEnclosed() || Qualified1.IsOutside() || Qualified1.IsUnqualified())
       || !(Qualified2.IsEnclosed() || Qualified2.IsOutside() || Qualified2.IsUnqualified()))
   {
     throw GccEnt_BadQualifier();
-    return;
   }
-  double            Tol    = std::abs(Tolerance);
-  double            Radius = 0;
-  gp_Dir2d          dirx(gp_Dir2d::D::X);
-  gp_Lin2d          L1 = Qualified1.Qualified();
-  gp_Lin2d          L2 = Qualified2.Qualified();
-  gp_Dir2d          dir1(L1.Direction());
-  gp_Dir2d          dir2(L2.Direction());
-  gp_Dir2d          Dnor1(-dir1.Y(), dir1.X());
-  gp_Dir2d          Dnor2(-dir2.Y(), dir2.X());
-  gp_Pnt2d          origin1(L1.Location());
-  gp_Pnt2d          origin2(L2.Location());
-  GccAna_Lin2dBisec Bis(L1, L2);
-  if (Bis.IsDone())
+  const double                          aTolerance = std::abs(Tolerance);
+  const gp_Lin2d                        L1         = Qualified1.Qualified();
+  const gp_Lin2d                        L2         = Qualified2.Qualified();
+  const GccAna_Circ2dTangency::Argument aFirst(Qualified1);
+  const GccAna_Circ2dTangency::Argument aSecond(Qualified2);
+
+  GccAna_Circ2dTangency::SolutionList aSolutions(OnCurv);
+  const GccAna_Lin2dBisec             aBisector(L1, L2);
+  if (aBisector.IsDone())
   {
-    double                             Tol1 = std::abs(Tolerance);
-    double                             Tol2 = Tol1;
-    Geom2dInt_TheIntConicCurveOfGInter Intp;
-    int                                nbsolution = Bis.NbSolutions();
-    occ::handle<Geom2dAdaptor_Curve>   HCu2       = new Geom2dAdaptor_Curve(OnCurv);
-    Adaptor2d_OffsetCurve              C2(HCu2, 0.);
-    firstparam = std::max(C2.FirstParameter(), thefirst);
-    lastparam  = std::min(C2.LastParameter(), thelast);
-    IntRes2d_Domain D2(C2.Value(firstparam), firstparam, Tol, C2.Value(lastparam), lastparam, Tol);
-    IntRes2d_Domain D1;
-    for (int i = 1; i <= nbsolution; i++)
+    const CentreCurve aCentres = prepareCentreCurve(OnCurv, aFirst, aSecond, aTolerance);
+    for (int i = 1; i <= aBisector.NbSolutions(); ++i)
     {
-      Intp.Perform(Bis.ThisSolution(i), D1, C2, D2, Tol1, Tol2);
-      if (Intp.IsDone())
-      {
-        if ((!Intp.IsEmpty()))
-        {
-          for (int j = 1; j <= Intp.NbPoints() && NbrSol < aNbSolMAX; j++)
-          {
-            gp_Pnt2d Center(Intp.Point(j).Value());
-            double   dist1 = L1.Distance(Center);
-            double   dist2 = L2.Distance(Center);
-            //	    int nbsol = 1;
-            bool ok = false;
-            if (Qualified1.IsEnclosed())
-            {
-              if ((((origin1.X() - Center.X()) * (-dir1.Y()))
-                   + ((origin1.Y() - Center.Y()) * (dir1.X())))
-                  <= 0)
-              {
-                ok = true;
-              }
-            }
-            else if (Qualified1.IsOutside())
-            {
-              if ((((origin1.X() - Center.X()) * (-dir1.Y()))
-                   + ((origin1.Y() - Center.Y()) * (dir1.X())))
-                  >= 0)
-              {
-                ok = true;
-              }
-            }
-            else if (Qualified1.IsUnqualified())
-            {
-              ok = true;
-            }
-            if (Qualified2.IsEnclosed() && ok)
-            {
-              ok = false;
-              if ((((origin2.X() - Center.X()) * (-dir2.Y()))
-                   + ((origin2.Y() - Center.Y()) * (dir2.X())))
-                  <= 0)
-              {
-                ok     = true;
-                Radius = (dist1 + dist2) / 2.;
-              }
-            }
-            else if (Qualified2.IsOutside() && ok)
-            {
-              ok = false;
-              if ((((origin2.X() - Center.X()) * (-dir2.Y()))
-                   + ((origin2.Y() - Center.Y()) * (dir2.X())))
-                  >= 0)
-              {
-                ok     = true;
-                Radius = (dist1 + dist2) / 2.;
-              }
-            }
-            else if (Qualified2.IsUnqualified() && ok)
-            {
-              Radius = (dist1 + dist2) / 2.;
-            }
-            if (ok)
-            {
-              NbrSol++;
-              cirsol(NbrSol) = gp_Circ2d(gp_Ax2d(Center, dirx), Radius);
-              //            =======================================================
-              gp_Dir2d dc1(origin1.XY() - Center.XY());
-              gp_Dir2d dc2(origin2.XY() - Center.XY());
-              if (!Qualified1.IsUnqualified())
-              {
-                qualifier1(NbrSol) = Qualified1.Qualifier();
-              }
-              else if (dc1.Dot(Dnor1) > 0.0)
-              {
-                qualifier1(NbrSol) = GccEnt_outside;
-              }
-              else
-              {
-                qualifier1(NbrSol) = GccEnt_enclosed;
-              }
-              if (!Qualified2.IsUnqualified())
-              {
-                qualifier2(NbrSol) = Qualified2.Qualifier();
-              }
-              else if (dc2.Dot(Dnor2) > 0.0)
-              {
-                qualifier2(NbrSol) = GccEnt_outside;
-              }
-              else
-              {
-                qualifier2(NbrSol) = GccEnt_enclosed;
-              }
-              TheSame1(NbrSol)  = 0;
-              TheSame2(NbrSol)  = 0;
-              double sign       = dc1.Dot(Dnor1);
-              dc1               = gp_Dir2d(sign * gp_XY(-dir1.Y(), dir1.X()));
-              pnttg1sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius * dc1.XY());
-              par1sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
-              pararg1(NbrSol)   = ElCLib::Parameter(L1, pnttg1sol(NbrSol));
-              sign              = dc2.Dot(gp_Dir2d(-dir2.Y(), dir2.X()));
-              dc2               = gp_Dir2d(sign * gp_XY(-dir2.Y(), dir2.X()));
-              pnttg2sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius * dc2.XY());
-              par2sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg2sol(NbrSol));
-              pararg2(NbrSol)   = ElCLib::Parameter(L2, pnttg2sol(NbrSol));
-              pntcen(NbrSol)    = Center;
-              parcen3(NbrSol)   = Intp.Point(j).ParamOnSecond();
-            }
-          }
-        }
-        WellDone = true;
-      }
+      WellDone = addSolutionsOnBisector(aCentres,
+                                        GccInt_BLine(aBisector.ThisSolution(i)),
+                                        aFirst,
+                                        aSecond,
+                                        aTolerance,
+                                        aSolutions)
+                 || WellDone;
     }
   }
+  store(aSolutions);
 }
 
-//=========================================================================
-//   Creation d un cercle tant a un Cercle C1, passant par un point P2    +
-//                        centre sur une courbe OnCurv.                   +
-//  Nous calculons les bissectrices a C1 et Point2 qui nous donnent       +
-//  l ensemble des lieux possibles des centres de tous les cercles        +
-//  tants a C1 et Point2.                                                 +
-//  Nous intersectons ces bissectrices avec la courbe OnCurv ce qui nous  +
-//  donne les points parmis lesquels nous allons choisir les solutions.   +
-//  Les choix s effectuent a partir des Qualifieurs qualifiant C1.        +
-//=========================================================================
+//==================================================================================================
 
 Geom2dGcc_Circ2d2TanOnGeo::Geom2dGcc_Circ2d2TanOnGeo(const GccEnt_QualifiedCirc& Qualified1,
                                                      const gp_Pnt2d&             Point2,
                                                      const Geom2dAdaptor_Curve&  OnCurv,
                                                      const double                Tolerance)
-    : cirsol(1, aNbSolMAX),
-      qualifier1(1, aNbSolMAX),
-      qualifier2(1, aNbSolMAX),
-      TheSame1(1, aNbSolMAX),
-      TheSame2(1, aNbSolMAX),
-      pnttg1sol(1, aNbSolMAX),
-      pnttg2sol(1, aNbSolMAX),
-      pntcen(1, aNbSolMAX),
-      par1sol(1, aNbSolMAX),
-      par2sol(1, aNbSolMAX),
-      pararg1(1, aNbSolMAX),
-      pararg2(1, aNbSolMAX),
-      parcen3(1, aNbSolMAX)
 {
-
-  WellDone        = false;
-  double thefirst = -100000.;
-  double thelast  = 100000.;
-  double firstparam;
-  double lastparam;
-  NbrSol = 0;
   if (!(Qualified1.IsEnclosed() || Qualified1.IsEnclosing() || Qualified1.IsOutside()
         || Qualified1.IsUnqualified()))
   {
     throw GccEnt_BadQualifier();
-    return;
   }
-  double                Tol = std::abs(Tolerance);
-  double                Radius;
-  gp_Dir2d              dirx(gp_Dir2d::D::X);
-  gp_Circ2d             C1 = Qualified1.Qualified();
-  double                R1 = C1.Radius();
-  gp_Pnt2d              center1(C1.Location());
-  GccAna_CircPnt2dBisec Bis(C1, Point2);
-  if (Bis.IsDone())
+  const double                          aTolerance = std::abs(Tolerance);
+  const gp_Circ2d                       C1         = Qualified1.Qualified();
+  const GccAna_Circ2dTangency::Argument aFirst(Qualified1);
+  const GccAna_Circ2dTangency::Argument aSecond(Point2);
+
+  GccAna_Circ2dTangency::SolutionList aSolutions(OnCurv);
+  const GccAna_CircPnt2dBisec         aBisector(C1, Point2);
+  if (aBisector.IsDone())
   {
-    double                             Tol1 = std::abs(Tolerance);
-    double                             Tol2 = Tol1;
-    Geom2dInt_TheIntConicCurveOfGInter Intp;
-    int                                nbsolution = Bis.NbSolutions();
-    occ::handle<Geom2dAdaptor_Curve>   HCu2       = new Geom2dAdaptor_Curve(OnCurv);
-    Adaptor2d_OffsetCurve              C2(HCu2, 0.);
-    firstparam = std::max(C2.FirstParameter(), thefirst);
-    lastparam  = std::min(C2.LastParameter(), thelast);
-    IntRes2d_Domain D2(C2.Value(firstparam), firstparam, Tol, C2.Value(lastparam), lastparam, Tol);
-    for (int i = 1; i <= nbsolution; i++)
+    const CentreCurve aCentres = prepareCentreCurve(OnCurv, aFirst, aSecond, aTolerance);
+    for (int i = 1; i <= aBisector.NbSolutions(); ++i)
     {
-      occ::handle<GccInt_Bisec> Sol  = Bis.ThisSolution(i);
-      GccInt_IType              type = Sol->ArcType();
-      switch (type)
-      {
-        case GccInt_Cir: {
-          gp_Circ2d       Circ(Sol->Circle());
-          IntRes2d_Domain D1(ElCLib::Value(0., Circ),
-                             0.,
-                             Tol1,
-                             ElCLib::Value(2. * M_PI, Circ),
-                             2. * M_PI,
-                             Tol2);
-          D1.SetEquivalentParameters(0., 2. * M_PI);
-          Intp.Perform(Circ, D1, C2, D2, Tol1, Tol2);
-        }
-        break;
-        case GccInt_Lin: {
-          gp_Lin2d        Line(Sol->Line());
-          IntRes2d_Domain D1;
-          Intp.Perform(Line, D1, C2, D2, Tol1, Tol2);
-        }
-        break;
-        case GccInt_Ell: {
-          gp_Elips2d      Elips(Sol->Ellipse());
-          IntRes2d_Domain D1(ElCLib::Value(0., Elips),
-                             0.,
-                             Tol1,
-                             ElCLib::Value(2. * M_PI, Elips),
-                             2. * M_PI,
-                             Tol2);
-          D1.SetEquivalentParameters(0., 2. * M_PI);
-          Intp.Perform(Elips, D1, C2, D2, Tol1, Tol2);
-        }
-        break;
-        case GccInt_Hpr: {
-          gp_Hypr2d       Hypr(Sol->Hyperbola());
-          IntRes2d_Domain D1(ElCLib::Value(-4., Hypr),
-                             -4.,
-                             Tol1,
-                             ElCLib::Value(4., Hypr),
-                             4.,
-                             Tol2);
-          Intp.Perform(Hypr, D1, C2, D2, Tol1, Tol2);
-        }
-        break;
-        default: {
-          throw Standard_ConstructionError();
-        }
-      }
-      if (Intp.IsDone())
-      {
-        if ((!Intp.IsEmpty()))
-        {
-          for (int j = 1; j <= Intp.NbPoints() && NbrSol < aNbSolMAX; j++)
-          {
-            gp_Pnt2d Center(Intp.Point(j).Value());
-            Radius       = Center.Distance(Point2);
-            double dist1 = center1.Distance(Center);
-            //	    int nbsol = 1;
-            bool ok = false;
-            if (Qualified1.IsEnclosed())
-            {
-              if (dist1 - R1 <= Tol)
-              {
-                ok = true;
-              }
-            }
-            else if (Qualified1.IsOutside())
-            {
-              if (R1 - dist1 <= Tol)
-              {
-                ok = true;
-              }
-            }
-            else if (Qualified1.IsEnclosing())
-            {
-              ok = true;
-            }
-            else if (Qualified1.IsUnqualified())
-            {
-              ok = true;
-            }
-            if (ok)
-            {
-              NbrSol++;
-              cirsol(NbrSol) = gp_Circ2d(gp_Ax2d(Center, dirx), Radius);
-              //            =======================================================
-              double distcc1 = Center.Distance(center1);
-              if (!Qualified1.IsUnqualified())
-              {
-                qualifier1(NbrSol) = Qualified1.Qualifier();
-              }
-              else if (std::abs(distcc1 + Radius - R1) < Tol)
-              {
-                qualifier1(NbrSol) = GccEnt_enclosed;
-              }
-              else if (std::abs(distcc1 - R1 - Radius) < Tol)
-              {
-                qualifier1(NbrSol) = GccEnt_outside;
-              }
-              else
-              {
-                qualifier1(NbrSol) = GccEnt_enclosing;
-              }
-              qualifier2(NbrSol) = GccEnt_noqualifier;
-              if (dist1 <= Tol && std::abs(Radius - R1) <= Tol)
-              {
-                TheSame1(NbrSol) = 1;
-              }
-              else
-              {
-                TheSame1(NbrSol) = 0;
-                gp_Dir2d dc1(center1.XY() - Center.XY());
-                pnttg1sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius * dc1.XY());
-                par1sol(NbrSol)   = 0.;
-                par1sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
-                pararg1(NbrSol)   = ElCLib::Parameter(C1, pnttg1sol(NbrSol));
-              }
-              TheSame2(NbrSol)  = 0;
-              pnttg2sol(NbrSol) = Point2;
-              pntcen(NbrSol)    = Center;
-              parcen3(NbrSol)   = Intp.Point(j).ParamOnSecond();
-              pararg2(NbrSol)   = 0.;
-              par2sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg2sol(NbrSol));
-            }
-          }
-        }
-        WellDone = true;
-      }
+      WellDone = addSolutionsOnBisector(aCentres,
+                                        *aBisector.ThisSolution(i),
+                                        aFirst,
+                                        aSecond,
+                                        aTolerance,
+                                        aSolutions)
+                 || WellDone;
     }
   }
+  store(aSolutions);
 }
 
-//=========================================================================
-//   Creation d un cercle tant a une ligne L1, passant par un point P2    +
-//                        centre sur une courbe OnCurv.                   +
-//  Nous calculons les bissectrices a L1 et Point2 qui nous donnent       +
-//  l ensemble des lieux possibles des centres de tous les cercles        +
-//  tants a L1 et passant par Point2.                                     +
-//  Nous intersectons ces bissectrices avec la courbe OnCurv ce qui nous  +
-//  donne les points parmis lesquels nous allons choisir les solutions.   +
-//  Les choix s effectuent a partir des Qualifieurs qualifiant L1.        +
-//=========================================================================
+//==================================================================================================
 
 Geom2dGcc_Circ2d2TanOnGeo::Geom2dGcc_Circ2d2TanOnGeo(const GccEnt_QualifiedLin& Qualified1,
                                                      const gp_Pnt2d&            Point2,
                                                      const Geom2dAdaptor_Curve& OnCurv,
                                                      const double               Tolerance)
-    : cirsol(1, aNbSolMAX),
-      qualifier1(1, aNbSolMAX),
-      qualifier2(1, aNbSolMAX),
-      TheSame1(1, aNbSolMAX),
-      TheSame2(1, aNbSolMAX),
-      pnttg1sol(1, aNbSolMAX),
-      pnttg2sol(1, aNbSolMAX),
-      pntcen(1, aNbSolMAX),
-      par1sol(1, aNbSolMAX),
-      par2sol(1, aNbSolMAX),
-      pararg1(1, aNbSolMAX),
-      pararg2(1, aNbSolMAX),
-      parcen3(1, aNbSolMAX)
 {
-
-  WellDone        = false;
-  double thefirst = -100000.;
-  double thelast  = 100000.;
-  double firstparam;
-  double lastparam;
-  double Tol = std::abs(Tolerance);
-  NbrSol     = 0;
   if (!(Qualified1.IsEnclosed() || Qualified1.IsOutside() || Qualified1.IsUnqualified()))
   {
     throw GccEnt_BadQualifier();
-    return;
   }
-  gp_Dir2d             dirx(gp_Dir2d::D::X);
-  gp_Lin2d             L1 = Qualified1.Qualified();
-  gp_Pnt2d             origin1(L1.Location());
-  gp_Dir2d             dir1(L1.Direction());
-  gp_Dir2d             normal(-dir1.Y(), dir1.X());
-  GccAna_LinPnt2dBisec Bis(L1, Point2);
-  if (Bis.IsDone())
+  const double                          aTolerance = std::abs(Tolerance);
+  const gp_Lin2d                        L1         = Qualified1.Qualified();
+  const GccAna_Circ2dTangency::Argument aFirst(Qualified1);
+  const GccAna_Circ2dTangency::Argument aSecond(Point2);
+
+  GccAna_Circ2dTangency::SolutionList aSolutions(OnCurv);
+  const GccAna_LinPnt2dBisec          aBisector(L1, Point2);
+  if (aBisector.IsDone())
   {
-    double                             Tol1 = std::abs(Tolerance);
-    double                             Tol2 = Tol1;
-    Geom2dInt_TheIntConicCurveOfGInter Intp;
-    occ::handle<Geom2dAdaptor_Curve>   HCu2 = new Geom2dAdaptor_Curve(OnCurv);
-    Adaptor2d_OffsetCurve              C2(HCu2, 0.);
-    firstparam = std::max(C2.FirstParameter(), thefirst);
-    lastparam  = std::min(C2.LastParameter(), thelast);
-    IntRes2d_Domain D2(C2.Value(firstparam), firstparam, Tol, C2.Value(lastparam), lastparam, Tol);
-    occ::handle<GccInt_Bisec> Sol  = Bis.ThisSolution();
-    GccInt_IType              type = Sol->ArcType();
-    switch (type)
-    {
-      case GccInt_Lin: {
-        gp_Lin2d        Line(Sol->Line());
-        IntRes2d_Domain D1;
-        Intp.Perform(Line, D1, C2, D2, Tol1, Tol2);
-      }
-      break;
-      case GccInt_Par: {
-        gp_Parab2d      Parab(Sol->Parabola());
-        IntRes2d_Domain D1(ElCLib::Value(-40, Parab),
-                           -40,
-                           Tol1,
-                           ElCLib::Value(40, Parab),
-                           40,
-                           Tol1);
-        Intp.Perform(Parab, D1, C2, D2, Tol1, Tol2);
-      }
-      break;
-      default: {
-        throw Standard_ConstructionError();
-      }
-    }
-    if (Intp.IsDone())
-    {
-      if ((!Intp.IsEmpty()))
-      {
-        for (int j = 1; j <= Intp.NbPoints() && NbrSol < aNbSolMAX; j++)
-        {
-          gp_Pnt2d Center(Intp.Point(j).Value());
-          double   Radius = L1.Distance(Center);
-          //	  int nbsol = 1;
-          bool ok = false;
-          if (Qualified1.IsEnclosed())
-          {
-            if ((((origin1.X() - Center.X()) * (-dir1.Y()))
-                 + ((origin1.Y() - Center.Y()) * (dir1.X())))
-                <= 0)
-            {
-              ok = true;
-            }
-          }
-          else if (Qualified1.IsOutside())
-          {
-            if ((((origin1.X() - Center.X()) * (-dir1.Y()))
-                 + ((origin1.Y() - Center.Y()) * (dir1.X())))
-                >= 0)
-            {
-              ok = true;
-            }
-          }
-          else if (Qualified1.IsUnqualified())
-          {
-            ok = true;
-          }
-          if (ok)
-          {
-            NbrSol++;
-            cirsol(NbrSol) = gp_Circ2d(gp_Ax2d(Center, dirx), Radius);
-            //          =======================================================
-            qualifier2(NbrSol) = GccEnt_noqualifier;
-            gp_Dir2d dc2(origin1.XY() - Center.XY());
-            if (!Qualified1.IsUnqualified())
-            {
-              qualifier1(NbrSol) = Qualified1.Qualifier();
-            }
-            else if (dc2.Dot(normal) > 0.0)
-            {
-              qualifier1(NbrSol) = GccEnt_outside;
-            }
-            else
-            {
-              qualifier1(NbrSol) = GccEnt_enclosed;
-            }
-            TheSame1(NbrSol) = 0;
-            TheSame2(NbrSol) = 0;
-            gp_Dir2d dc1(origin1.XY() - Center.XY());
-            double   sign     = dc1.Dot(gp_Dir2d(-dir1.Y(), dir1.X()));
-            dc1               = gp_Dir2d(sign * gp_XY(-dir1.Y(), dir1.X()));
-            pnttg1sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius * dc1.XY());
-            par1sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
-            pararg1(NbrSol)   = ElCLib::Parameter(L1, pnttg1sol(NbrSol));
-            pnttg2sol(NbrSol) = Point2;
-            par2sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg2sol(NbrSol));
-            pararg2(NbrSol)   = 0.;
-            pntcen(NbrSol)    = Center;
-            parcen3(NbrSol)   = Intp.Point(j).ParamOnSecond();
-          }
-        }
-      }
-      WellDone = true;
-    }
+    const CentreCurve aCentres = prepareCentreCurve(OnCurv, aFirst, aSecond, aTolerance);
+    WellDone                   = addSolutionsOnBisector(aCentres,
+                                      *aBisector.ThisSolution(),
+                                      aFirst,
+                                      aSecond,
+                                      aTolerance,
+                                      aSolutions);
   }
+  store(aSolutions);
 }
 
-//=========================================================================
-//   Creation d un cercle passant par deux point Point1 et Point2         +
-//                        centre sur une courbe OnCurv.                   +
-//  Nous calculons les bissectrices a Point1 et Point2 qui nous donnent   +
-//  l ensemble des lieux possibles des centres de tous les cercles        +
-//  passant par Point1 et Point2.                                         +
-//  Nous intersectons ces bissectrices avec la courbe OnCurv ce qui nous  +
-//  donne les points parmis lesquels nous allons choisir les solutions.   +
-//=========================================================================
+//==================================================================================================
 
 Geom2dGcc_Circ2d2TanOnGeo::Geom2dGcc_Circ2d2TanOnGeo(const gp_Pnt2d&            Point1,
                                                      const gp_Pnt2d&            Point2,
                                                      const Geom2dAdaptor_Curve& OnCurv,
                                                      const double               Tolerance)
-    : cirsol(1, aNbSolMAX),
-      qualifier1(1, aNbSolMAX),
-      qualifier2(1, aNbSolMAX),
-      TheSame1(1, aNbSolMAX),
-      TheSame2(1, aNbSolMAX),
-      pnttg1sol(1, aNbSolMAX),
-      pnttg2sol(1, aNbSolMAX),
-      pntcen(1, aNbSolMAX),
-      par1sol(1, aNbSolMAX),
-      par2sol(1, aNbSolMAX),
-      pararg1(1, aNbSolMAX),
-      pararg2(1, aNbSolMAX),
-      parcen3(1, aNbSolMAX)
 {
+  const double                          aTolerance = std::abs(Tolerance);
+  const GccAna_Circ2dTangency::Argument aFirst(Point1);
+  const GccAna_Circ2dTangency::Argument aSecond(Point2);
 
-  WellDone        = false;
-  double thefirst = -100000.;
-  double thelast  = 100000.;
-  double firstparam;
-  double lastparam;
-  double Tol = std::abs(Tolerance);
-  NbrSol     = 0;
-  gp_Dir2d          dirx(gp_Dir2d::D::X);
-  GccAna_Pnt2dBisec Bis(Point1, Point2);
-  if (Bis.IsDone())
+  GccAna_Circ2dTangency::SolutionList aSolutions(OnCurv);
+  const GccAna_Pnt2dBisec             aBisector(Point1, Point2);
+  if (aBisector.IsDone())
   {
-    double                             Tol1 = std::abs(Tolerance);
-    double                             Tol2 = Tol1;
-    Geom2dInt_TheIntConicCurveOfGInter Intp;
-    occ::handle<Geom2dAdaptor_Curve>   HCu2 = new Geom2dAdaptor_Curve(OnCurv);
-    Adaptor2d_OffsetCurve              Cu2(HCu2, 0.);
-    firstparam = std::max(Cu2.FirstParameter(), thefirst);
-    lastparam  = std::min(Cu2.LastParameter(), thelast);
-    IntRes2d_Domain D2(Cu2.Value(firstparam),
-                       firstparam,
-                       Tol,
-                       Cu2.Value(lastparam),
-                       lastparam,
-                       Tol);
-    IntRes2d_Domain D1;
-    if (Bis.HasSolution())
+    if (aBisector.HasSolution())
     {
-      Intp.Perform(Bis.ThisSolution(), D1, Cu2, D2, Tol1, Tol2);
-      if (Intp.IsDone())
-      {
-        if ((!Intp.IsEmpty()))
-        {
-          for (int j = 1; j <= Intp.NbPoints() && NbrSol < aNbSolMAX; j++)
-          {
-            gp_Pnt2d Center(Intp.Point(j).Value());
-            double   Radius = Point2.Distance(Center);
-            NbrSol++;
-            cirsol(NbrSol) = gp_Circ2d(gp_Ax2d(Center, dirx), Radius);
-            //           =======================================================
-            qualifier1(NbrSol) = GccEnt_noqualifier;
-            qualifier2(NbrSol) = GccEnt_noqualifier;
-            TheSame1(NbrSol)   = 0;
-            TheSame2(NbrSol)   = 0;
-            pntcen(NbrSol)     = Center;
-            pnttg1sol(NbrSol)  = Point1;
-            pnttg2sol(NbrSol)  = Point2;
-            pararg1(NbrSol)    = 0.;
-            pararg2(NbrSol)    = 0.;
-            par1sol(NbrSol)    = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
-            par2sol(NbrSol)    = ElCLib::Parameter(cirsol(NbrSol), pnttg2sol(NbrSol));
-            parcen3(NbrSol)    = Intp.Point(j).ParamOnSecond();
-          }
-        }
-        WellDone = true;
-      }
+      const CentreCurve aCentres = prepareCentreCurve(OnCurv, aFirst, aSecond, aTolerance);
+      WellDone                   = addSolutionsOnBisector(aCentres,
+                                        GccInt_BLine(aBisector.ThisSolution()),
+                                        aFirst,
+                                        aSecond,
+                                        aTolerance,
+                                        aSolutions);
     }
   }
+  store(aSolutions);
 }
+
+//==================================================================================================
+
+void Geom2dGcc_Circ2d2TanOnGeo::store(const GccAna_Circ2dTangency::SolutionList& theSolutions)
+{
+  NbrSol = static_cast<int>(theSolutions.Size());
+  if (NbrSol == 0)
+  {
+    return;
+  }
+  const GccAna_Circ2dTangency::SolutionArrays anArrays{cirsol,
+                                                       qualifier1,
+                                                       qualifier2,
+                                                       TheSame1,
+                                                       TheSame2,
+                                                       pnttg1sol,
+                                                       pnttg2sol,
+                                                       pntcen,
+                                                       par1sol,
+                                                       par2sol,
+                                                       pararg1,
+                                                       pararg2,
+                                                       parcen3};
+  anArrays.Store(theSolutions);
+}
+
+//==================================================================================================
 
 bool Geom2dGcc_Circ2d2TanOnGeo::IsDone() const
 {

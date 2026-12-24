@@ -853,6 +853,7 @@ bool ShapeFix_Edge::FixSameParameter(const TopoDS_Edge& theEdge,
   double        tol   = BRep_Tool::Tolerance(edge);
 
   bool wasSP = BRep_Tool::SameParameter(edge), SP = false;
+  if (!wasSP || !BRep_Tool::SameRange(edge))
   {
     try
     {

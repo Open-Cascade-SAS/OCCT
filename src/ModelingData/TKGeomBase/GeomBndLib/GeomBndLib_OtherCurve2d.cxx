@@ -22,13 +22,9 @@
 
 #include <GeomBndLib_OtherCurve2d.hxx>
 
+#include <GeomBndLib_OptimizationHelpers.pxx>
 #include <GeomBndLib_SamplingHelpers.pxx>
 #include <gp_Pnt2d.hxx>
-#include <math_BrentMinimum.hxx>
-#include <math_Function.hxx>
-#include <math_MultipleVarFunction.hxx>
-#include <math_PSO.hxx>
-#include <math_Vector.hxx>
 #include <NCollection_Array1.hxx>
 #include <Precision.hxx>
 
@@ -70,142 +66,6 @@ double FillBox2d(Bnd_Box2d&               theBox,
     theBox.Add(aP3);
   }
   return tol;
-}
-
-//! 1D function object for coordinate minimization/maximization along a 2D curve.
-class Curv2dCoordFunc : public math_Function
-{
-public:
-  Curv2dCoordFunc(const Adaptor2d_Curve2d& theCurve,
-                  const double             theUMin,
-                  const double             theUMax,
-                  const int                theCoordIdx,
-                  const double             theSign)
-      : myCurve(theCurve),
-        myUMin(theUMin),
-        myUMax(theUMax),
-        myCoordIdx(theCoordIdx),
-        mySign(theSign)
-  {
-  }
-
-  bool Value(const double theX, double& theF) override
-  {
-    if (theX < myUMin || theX > myUMax)
-    {
-      return false;
-    }
-    gp_Pnt2d aP = myCurve.Value(theX);
-    theF        = mySign * aP.Coord(myCoordIdx);
-    return true;
-  }
-
-private:
-  Curv2dCoordFunc& operator=(const Curv2dCoordFunc&) = delete;
-
-  const Adaptor2d_Curve2d& myCurve;
-  double                   myUMin;
-  double                   myUMax;
-  int                      myCoordIdx;
-  double                   mySign;
-};
-
-//! Multi-variable function for PSO on a 2D curve.
-class Curv2dCoordMVarFunc : public math_MultipleVarFunction
-{
-public:
-  Curv2dCoordMVarFunc(const Adaptor2d_Curve2d& theCurve,
-                      const double             theUMin,
-                      const double             theUMax,
-                      const int                theCoordIdx,
-                      const double             theSign)
-      : myCurve(theCurve),
-        myUMin(theUMin),
-        myUMax(theUMax),
-        myCoordIdx(theCoordIdx),
-        mySign(theSign)
-  {
-  }
-
-  bool Value(const math_Vector& theX, double& theF) override
-  {
-    if (theX(1) < myUMin || theX(1) > myUMax)
-    {
-      return false;
-    }
-    gp_Pnt2d aP = myCurve.Value(theX(1));
-    theF        = mySign * aP.Coord(myCoordIdx);
-    return true;
-  }
-
-  int NbVariables() const override { return 1; }
-
-private:
-  Curv2dCoordMVarFunc& operator=(const Curv2dCoordMVarFunc&) = delete;
-
-  const Adaptor2d_Curve2d& myCurve;
-  double                   myUMin;
-  double                   myUMax;
-  int                      myCoordIdx;
-  double                   mySign;
-};
-
-//! Adjust coordinate extremum using PSO + Brent for 2D curve.
-double AdjustExtr2dCurve(const Adaptor2d_Curve2d& theCurve,
-                         const double             theUMin,
-                         const double             theUMax,
-                         const double             theExtr0,
-                         const int                theCoordIdx,
-                         const double             theTol,
-                         const bool               theIsMin)
-{
-  double aSign = theIsMin ? 1. : -1.;
-  double extr  = aSign * theExtr0;
-
-  double uTol = std::max(theCurve.Resolution(theTol), Precision::PConfusion());
-  double Du   = (theCurve.LastParameter() - theCurve.FirstParameter());
-
-  double reltol = uTol / std::max(std::abs(theUMin), std::abs(theUMax));
-  if (theUMax - theUMin < 0.01 * Du)
-  {
-    math_BrentMinimum anOptLoc(reltol, 100, uTol);
-    Curv2dCoordFunc   aFunc(theCurve, theUMin, theUMax, theCoordIdx, aSign);
-    anOptLoc.Perform(aFunc, theUMin, (theUMin + theUMax) / 2., theUMax);
-    if (anOptLoc.IsDone())
-    {
-      extr = anOptLoc.Minimum();
-      return aSign * extr;
-    }
-  }
-
-  int         aNbParticles = std::max(8, RealToInt(32 * (theUMax - theUMin) / Du));
-  double      aMaxStep     = (theUMax - theUMin) / (aNbParticles + 1);
-  math_Vector aT(1, 1);
-  math_Vector aLowBorder(1, 1);
-  math_Vector aUppBorder(1, 1);
-  math_Vector aSteps(1, 1);
-  aLowBorder(1) = theUMin;
-  aUppBorder(1) = theUMax;
-  aSteps(1)     = std::min(0.1 * Du, aMaxStep);
-
-  Curv2dCoordMVarFunc aFunc(theCurve, theUMin, theUMax, theCoordIdx, aSign);
-  math_PSO            aFinder(&aFunc, aLowBorder, aUppBorder, aSteps, aNbParticles);
-  aFinder.Perform(aSteps, extr, aT);
-
-  math_BrentMinimum anOptLoc(reltol, 100, uTol);
-  Curv2dCoordFunc   aFunc1(theCurve, theUMin, theUMax, theCoordIdx, aSign);
-  anOptLoc.Perform(aFunc1,
-                   std::max(aT(1) - aSteps(1), theUMin),
-                   aT(1),
-                   std::min(aT(1) + aSteps(1), theUMax));
-
-  if (anOptLoc.IsDone())
-  {
-    extr = anOptLoc.Minimum();
-    return aSign * extr;
-  }
-
-  return aSign * extr;
 }
 
 } // namespace
@@ -306,7 +166,8 @@ Bnd_Box2d GeomBndLib_OtherCurve2d::BoxOptimal(double theU1, double theU2, double
       {
         double umin = theU1 + std::max(0, i - 2) * du;
         double umax = theU1 + std::min(Nu - 1, i) * du;
-        double cmin = AdjustExtr2dCurve(C, umin, umax, CMin, k + 1, eps, true);
+        double cmin =
+          GeomBndLib_OptimizationHelpers::AdjustExtrCurve(C, umin, umax, CMin, k + 1, eps, true);
         if (cmin < CMin)
         {
           CMin = cmin;
@@ -316,7 +177,8 @@ Bnd_Box2d GeomBndLib_OtherCurve2d::BoxOptimal(double theU1, double theU2, double
       {
         double umin = theU1 + std::max(0, i - 2) * du;
         double umax = theU1 + std::min(Nu - 1, i) * du;
-        double cmax = AdjustExtr2dCurve(C, umin, umax, CMax, k + 1, eps, false);
+        double cmax =
+          GeomBndLib_OptimizationHelpers::AdjustExtrCurve(C, umin, umax, CMax, k + 1, eps, false);
         if (cmax > CMax)
         {
           CMax = cmax;

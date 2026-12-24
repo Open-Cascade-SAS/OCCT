@@ -32,11 +32,6 @@ public:
 
   Standard_EXPORT TopOpeBRepBuild_ShapeListOfShape();
 
-  Standard_EXPORT TopOpeBRepBuild_ShapeListOfShape(const TopoDS_Shape& S);
-
-  Standard_EXPORT TopOpeBRepBuild_ShapeListOfShape(const TopoDS_Shape&                   S,
-                                                   const NCollection_List<TopoDS_Shape>& L);
-
   Standard_EXPORT const NCollection_List<TopoDS_Shape>& List() const;
 
   Standard_EXPORT NCollection_List<TopoDS_Shape>& ChangeList();

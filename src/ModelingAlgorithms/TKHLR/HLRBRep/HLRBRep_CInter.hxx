@@ -33,7 +33,6 @@ class HLRBRep_CurveTool;
 class HLRBRep_TheProjPCurOfCInter;
 class HLRBRep_TheIntConicCurveOfCInter;
 class HLRBRep_TheIntersectorOfTheIntConicCurveOfCInter;
-class HLRBRep_IntConicCurveOfCInter;
 class HLRBRep_TheIntPCurvePCurveOfCInter;
 class HLRBRep_ThePolygon2dOfTheIntPCurvePCurveOfCInter;
 class HLRBRep_TheDistBetweenPCurvesOfTheIntPCurvePCurveOfCInter;
@@ -202,8 +201,6 @@ private:
 #define IntCurve_TheIntersectorOfTheIntConicCurve HLRBRep_TheIntersectorOfTheIntConicCurveOfCInter
 #define IntCurve_TheIntersectorOfTheIntConicCurve_hxx                                              \
   <HLRBRep_TheIntersectorOfTheIntConicCurveOfCInter.hxx>
-#define IntCurve_IntConicCurve HLRBRep_IntConicCurveOfCInter
-#define IntCurve_IntConicCurve_hxx <HLRBRep_IntConicCurveOfCInter.hxx>
 #define IntCurve_TheIntPCurvePCurve HLRBRep_TheIntPCurvePCurveOfCInter
 #define IntCurve_TheIntPCurvePCurve_hxx <HLRBRep_TheIntPCurvePCurveOfCInter.hxx>
 #define IntCurve_ThePolygon2dOfTheIntPCurvePCurve HLRBRep_ThePolygon2dOfTheIntPCurvePCurveOfCInter
@@ -253,8 +250,6 @@ private:
 #undef IntCurve_TheIntersectorOfTheIntConicCurve_hxx
 #undef IntCurve_TheIntersectorOfTheIntConicCurve
 #undef IntCurve_TheIntersectorOfTheIntConicCurve_hxx
-#undef IntCurve_IntConicCurve
-#undef IntCurve_IntConicCurve_hxx
 #undef IntCurve_TheIntPCurvePCurve
 #undef IntCurve_TheIntPCurvePCurve_hxx
 #undef IntCurve_ThePolygon2dOfTheIntPCurvePCurve

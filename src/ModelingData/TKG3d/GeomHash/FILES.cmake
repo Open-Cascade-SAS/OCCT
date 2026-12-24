@@ -9,7 +9,6 @@ set(OCCT_GeomHash_FILES
   # Foundational Hashers
   GeomHash_PointHasher.pxx
   GeomHash_DirectionHasher.pxx
-  GeomHash_VectorHasher.pxx
   GeomHash_AxisPlacement.pxx
 
   # Surface Hashers

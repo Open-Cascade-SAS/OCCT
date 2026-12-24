@@ -22,5 +22,6 @@ set(OCCT_AppParCurves_FILES
   AppParCurves_MultiPoint.hxx
   AppParCurves_MultiPoint.lxx
   AppParCurves_ResolConstraint.gxx
+  AppParCurves_GradientSettings.pxx
 
 )

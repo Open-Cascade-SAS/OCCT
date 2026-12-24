@@ -100,6 +100,8 @@ Standard_IMPORT Draw_Viewer dout;
 #endif
 
 // Class is used in fitcurve
+namespace
+{
 class CurveEvaluator : public AppCont_Function
 
 {
@@ -135,6 +137,7 @@ public:
     return true;
   }
 };
+} // namespace
 
 //=================================================================================================
 

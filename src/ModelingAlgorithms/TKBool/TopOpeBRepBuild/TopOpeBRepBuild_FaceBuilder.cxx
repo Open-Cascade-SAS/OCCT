@@ -57,11 +57,6 @@
   #include <Standard_Integer.hxx>
 #endif
 
-#ifdef OCCT_DEBUG
-
-void debifb() {}
-#endif
-
 //=================================================================================================
 
 TopOpeBRepBuild_FaceBuilder::TopOpeBRepBuild_FaceBuilder() = default;
@@ -599,34 +594,12 @@ const TopoDS_Shape& TopOpeBRepBuild_FaceBuilder::Edge() const
 
 //=================================================================================================
 
-int TopOpeBRepBuild_FaceBuilder::EdgeConnexity(const TopoDS_Shape& /*E*/) const
-{
-#ifdef OCCT_DEBUG
-  throw Standard_ProgramError("FaceBuilder::EdgeConnexity management disactivated");
-#else
-  return 0;
-#endif
-  //  bool inmosi = myMOSI.IsBound(E);
-  //  int nmosi = (inmosi) ? myMOSI.Find(E) : 0;
-  //  return nmosi;
-}
-
-//=================================================================================================
-
 int TopOpeBRepBuild_FaceBuilder::AddEdgeWire(const TopoDS_Shape& E, TopoDS_Shape& W) const
 {
   int          nadd = 0;
   BRep_Builder BB;
   BB.Add(W, E);
   nadd++;
-  //  int nmosi = EdgeConnexity(E);
-  //  bool addEC = (nmosi == 1);
-  //  if (addEC) {
-  //    TopAbs_Orientation oe = E.Orientation();
-  //    TopAbs_Orientation oc = TopAbs::Complement(oe);
-  //    TopoDS_Shape EC = E.Oriented(oc);
-  //    BB.Add(W,EC);nadd++;
-  //  }
   return nadd;
 }
 

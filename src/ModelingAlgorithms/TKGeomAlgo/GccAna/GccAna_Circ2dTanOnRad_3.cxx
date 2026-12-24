@@ -288,6 +288,7 @@ GccAna_Circ2dTanOnRad::GccAna_Circ2dTanOnRad(const GccEnt_QualifiedCirc& Qualifi
     }
     if (sign != 0)
     {
+      NbrSol    = 1;
       Center(1) = gp_Pnt2d(OnCirc.Location().XY() + sign * R2 * dir1on(1).XY());
       cirsol(1) = gp_Circ2d(gp_Ax2d(Center(1), dirx), Radius);
       //     =====================================================
@@ -308,9 +309,17 @@ GccAna_Circ2dTanOnRad::GccAna_Circ2dTanOnRad(const GccEnt_QualifiedCirc& Qualifi
       {
         qualifier1(NbrSol) = GccEnt_enclosing;
       }
-      NbrSol            = 1;
       signe[NbrSol - 1] = 1;
-      WellDone          = true;
+      if (distcc1 > Tol)
+      {
+        // A smaller circle inside argument touches it on side away from its centre.
+        dir1on(1) = gp_Dir2d(center1.XY() - Center(1).XY());
+        if (R1 > Radius && distcc1 <= R1)
+        {
+          signe[NbrSol - 1] = -1;
+        }
+      }
+      WellDone = true;
     }
     int ii = 0;
     while (signe[ii] != 0)

@@ -97,26 +97,6 @@ bool TopOpeBRepTool::RegularizeWires(
   return true;
 }
 
-//=================================================================================================
-
-bool TopOpeBRepTool::Regularize(
-  const TopoDS_Face&              theFace,
-  NCollection_List<TopoDS_Shape>& aListOfFaces,
-  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>&
-    ESplits)
-{
-  TopOpeBRepTool_REGUW REGUW(theFace);
-  aListOfFaces.Clear();
-  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
-       mapoldWnewW;
-  bool regu = TopOpeBRepTool::RegularizeWires(theFace, mapoldWnewW, ESplits);
-  if (regu)
-  {
-    regu = TopOpeBRepTool::RegularizeFace(theFace, mapoldWnewW, aListOfFaces);
-  }
-  return regu;
-}
-
 //**********************************************************************
 //   classifying wires
 //**********************************************************************

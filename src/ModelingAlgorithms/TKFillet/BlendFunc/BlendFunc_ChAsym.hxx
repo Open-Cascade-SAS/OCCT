@@ -20,7 +20,7 @@
 #include <Adaptor3d_Surface.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Pnt.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <gp_Vec2d.hxx>
 #include <Blend_Function.hxx>
 #include <NCollection_Array1.hxx>
@@ -47,11 +47,12 @@ public:
 
   Standard_EXPORT void Set(const double First, const double Last) override;
 
-  Standard_EXPORT void GetTolerance(math_Vector& Tolerance, const double Tol) const override;
+  Standard_EXPORT void GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const override;
 
-  Standard_EXPORT void GetBounds(math_Vector& InfBound, math_Vector& SupBound) const override;
+  Standard_EXPORT void GetBounds(MathUtils_Vector& InfBound,
+                                 MathUtils_Vector& SupBound) const override;
 
-  Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
+  Standard_EXPORT bool IsSolution(const MathUtils_Vector& Sol, const double Tol) override;
 
   //! Returns the minimal Distance between two
   //! extremities of calculated sections.
@@ -61,25 +62,21 @@ public:
   //! variable <X> between DegF and DegL.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool ComputeValues(const math_Vector& X, const int DegF, const int DegL);
+  Standard_EXPORT bool ComputeValues(const MathUtils_Vector& X, const int DegF, const int DegL);
 
   //! computes the values <F> of the Functions for the
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F) override;
 
   //! returns the values <F> of the functions and the derivatives
   //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X,
+                              MathUtils_Vector&       F,
+                              MathUtils_Matrix&       D) override;
 
   Standard_EXPORT const gp_Pnt& PointOnS1() const override;
 
@@ -151,11 +148,11 @@ public:
   //! BoundTol error at the Boundary
   //! AngleTol tangent error at the Boundary
   //! SurfTol error inside the surface.
-  Standard_EXPORT void GetTolerance(const double BoundTol,
-                                    const double SurfTol,
-                                    const double AngleTol,
-                                    math_Vector& Tol3d,
-                                    math_Vector& Tol1D) const override;
+  Standard_EXPORT void GetTolerance(const double      BoundTol,
+                                    const double      SurfTol,
+                                    const double      AngleTol,
+                                    MathUtils_Vector& Tol3d,
+                                    MathUtils_Vector& Tol1D) const override;
 
   Standard_EXPORT void Knots(NCollection_Array1<double>& TKnots) override;
 
@@ -208,8 +205,8 @@ private:
   gp_Pnt                         pt1;
   gp_Vec                         tsurf1;
   gp_Pnt                         pt2;
-  math_Vector                    FX;
-  math_Matrix                    DX;
+  MathUtils_Vector               FX;
+  MathUtils_Matrix               DX;
   bool                           istangent;
   gp_Vec                         tg1;
   gp_Vec2d                       tg12d;

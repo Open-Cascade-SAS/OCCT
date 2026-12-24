@@ -31,6 +31,7 @@
 #include <Blend_Point.hxx>
 #include <BlendFunc.hxx>
 #include <BlendFunc_ConstRad.hxx>
+#include <BlendFunc_LinearSystem.pxx>
 #include <ElCLib.hxx>
 #include <GeomFill.hxx>
 #include <gp.hxx>
@@ -39,9 +40,8 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Gauss.hxx>
-#include <math_Matrix.hxx>
-#include <math_SVD.hxx>
+#include <MathLin_Gauss.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Precision.hxx>
 #include <Standard_DomainError.hxx>
 #include <Standard_NotImplemented.hxx>
@@ -144,10 +144,10 @@ void BlendFunc_ConstRad::Set(const BlendFunc_SectionShape TypeSection)
 //           use in other methods.
 //=======================================================================
 
-bool BlendFunc_ConstRad::ComputeValues(const math_Vector& X,
-                                       const int          Order,
-                                       const bool         byParam,
-                                       const double       Param)
+bool BlendFunc_ConstRad::ComputeValues(const MathUtils_Vector& X,
+                                       const int               Order,
+                                       const bool              byParam,
+                                       const double            Param)
 {
   double T = Param, aux;
 
@@ -161,7 +161,7 @@ bool BlendFunc_ConstRad::ComputeValues(const math_Vector& X,
   bool myX_OK = (Order <= myXOrder);
   for (int ii = 1; ((ii <= X.Length()) && myX_OK); ii++)
   {
-    myX_OK = (X(ii) == xval(ii));
+    myX_OK = (X.At(ii - 1) == xval(ii));
   }
 
   bool t_OK = ((T == tval) && ((Order <= myTOrder) || (!byParam)));
@@ -224,30 +224,32 @@ bool BlendFunc_ConstRad::ComputeValues(const math_Vector& X,
     switch (myXOrder)
     {
       case 0: {
-        surf1->D1(X(1), X(2), pts1, d1u1, d1v1);
+        surf1->D1(X.At(0), X.At(1), pts1, d1u1, d1v1);
         nsurf1 = d1u1.Crossed(d1v1);
-        surf2->D1(X(3), X(4), pts2, d1u2, d1v2);
+        surf2->D1(X.At(2), X.At(3), pts2, d1u2, d1v2);
         nsurf2 = d1u2.Crossed(d1v2);
         break;
       }
       case 1: {
-        surf1->D2(X(1), X(2), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
+        surf1->D2(X.At(0), X.At(1), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
         nsurf1 = d1u1.Crossed(d1v1);
         dns1u1 = d2u1.Crossed(d1v1).Added(d1u1.Crossed(d2uv1));
         dns1v1 = d2uv1.Crossed(d1v1).Added(d1u1.Crossed(d2v1));
-        surf2->D2(X(3), X(4), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2);
+        surf2->D2(X.At(2), X.At(3), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2);
         nsurf2 = d1u2.Crossed(d1v2);
         dns1u2 = d2u2.Crossed(d1v2).Added(d1u2.Crossed(d2uv2));
         dns1v2 = d2uv2.Crossed(d1v2).Added(d1u2.Crossed(d2v2));
         break;
       }
       case 2: {
-        surf1->D3(X(1), X(2), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1, d3u1, d3v1, d3uuv1, d3uvv1);
+        surf1
+          ->D3(X.At(0), X.At(1), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1, d3u1, d3v1, d3uuv1, d3uvv1);
         nsurf1 = d1u1.Crossed(d1v1);
         dns1u1 = d2u1.Crossed(d1v1).Added(d1u1.Crossed(d2uv1));
         dns1v1 = d2uv1.Crossed(d1v1).Added(d1u1.Crossed(d2v1));
 
-        surf2->D3(X(3), X(4), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2, d3u2, d3v2, d3uuv2, d3uvv2);
+        surf2
+          ->D3(X.At(2), X.At(3), pts2, d1u2, d1v2, d2u2, d2v2, d2uv2, d3u2, d3v2, d3uuv2, d3uvv2);
         nsurf2 = d1u2.Crossed(d1v2);
         dns1u2 = d2u2.Crossed(d1v2).Added(d1u2.Crossed(d2uv2));
         dns1v2 = d2uv2.Crossed(d1v2).Added(d1u2.Crossed(d2v2));
@@ -260,7 +262,7 @@ bool BlendFunc_ConstRad::ComputeValues(const math_Vector& X,
     if (nsurf1.Magnitude() < Eps)
     {
       // gp_Vec normal;
-      gp_Pnt2d P(X(1), X(2));
+      gp_Pnt2d P(X.At(0), X.At(1));
       if (Order == 0)
       {
         BlendFunc::ComputeNormal(surf1, P, nsurf1);
@@ -273,7 +275,7 @@ bool BlendFunc_ConstRad::ComputeValues(const math_Vector& X,
     if (nsurf2.Magnitude() < Eps)
     {
       // gp_Vec normal;
-      gp_Pnt2d P(X(3), X(4));
+      gp_Pnt2d P(X.At(2), X.At(3));
       if (Order == 0)
       {
         BlendFunc::ComputeNormal(surf2, P, nsurf2);
@@ -800,41 +802,41 @@ void BlendFunc_ConstRad::Set(const double First, const double Last)
 
 //=================================================================================================
 
-void BlendFunc_ConstRad::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BlendFunc_ConstRad::GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const
 {
-  Tolerance(1) = surf1->UResolution(Tol);
-  Tolerance(2) = surf1->VResolution(Tol);
-  Tolerance(3) = surf2->UResolution(Tol);
-  Tolerance(4) = surf2->VResolution(Tol);
+  Tolerance.ChangeAt(0) = surf1->UResolution(Tol);
+  Tolerance.ChangeAt(1) = surf1->VResolution(Tol);
+  Tolerance.ChangeAt(2) = surf2->UResolution(Tol);
+  Tolerance.ChangeAt(3) = surf2->VResolution(Tol);
 }
 
 //=================================================================================================
 
-void BlendFunc_ConstRad::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BlendFunc_ConstRad::GetBounds(MathUtils_Vector& InfBound, MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = surf1->FirstUParameter();
-  InfBound(2) = surf1->FirstVParameter();
-  InfBound(3) = surf2->FirstUParameter();
-  InfBound(4) = surf2->FirstVParameter();
-  SupBound(1) = surf1->LastUParameter();
-  SupBound(2) = surf1->LastVParameter();
-  SupBound(3) = surf2->LastUParameter();
-  SupBound(4) = surf2->LastVParameter();
+  InfBound.ChangeAt(0) = surf1->FirstUParameter();
+  InfBound.ChangeAt(1) = surf1->FirstVParameter();
+  InfBound.ChangeAt(2) = surf2->FirstUParameter();
+  InfBound.ChangeAt(3) = surf2->FirstVParameter();
+  SupBound.ChangeAt(0) = surf1->LastUParameter();
+  SupBound.ChangeAt(1) = surf1->LastVParameter();
+  SupBound.ChangeAt(2) = surf2->LastUParameter();
+  SupBound.ChangeAt(3) = surf2->LastVParameter();
 
   for (int i = 1; i <= 4; i++)
   {
-    if (!Precision::IsInfinite(InfBound(i)) && !Precision::IsInfinite(SupBound(i)))
+    if (!Precision::IsInfinite(InfBound.At(i - 1)) && !Precision::IsInfinite(SupBound.At(i - 1)))
     {
-      double range = (SupBound(i) - InfBound(i));
-      InfBound(i) -= range;
-      SupBound(i) += range;
+      double range = (SupBound.At(i - 1) - InfBound.At(i - 1));
+      InfBound.ChangeAt(i - 1) -= range;
+      SupBound.ChangeAt(i - 1) += range;
     }
   }
 }
 
 //=================================================================================================
 
-bool BlendFunc_ConstRad::IsSolution(const math_Vector& Sol, const double Tol)
+bool BlendFunc_ConstRad::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
   double norm, Cosa, Sina, Angle;
   bool   Ok = true;
@@ -864,17 +866,18 @@ bool BlendFunc_ConstRad::IsSolution(const math_Vector& Sol, const double Tol)
     }
     ns2.SetLinearForm(nplan.Dot(ns2) / norm, nplan, -1. / norm, ns2);
 
-    double      maxpiv = 1.e-9;
-    math_Vector controle(1, 4), solution(1, 4), tolerances(1, 4);
+    MathUtils_Vector controle(1, 4), solution(1, 4), tolerances(1, 4);
     GetTolerance(tolerances, Tol);
 
     istangent = true;
-    math_Gauss Resol(DEDX, maxpiv);
+    const MathLin::LUResult Resol =
+      MathLin::LU(DEDX, BlendFunc_LinearSystem::THE_MIN_PIVOT, MathLin::PivotCriterion::Absolute);
     if (Resol.IsDone())
     {
-      Resol.Solve(-DEDT, solution);
+      solution = -DEDT;
+      MathLin::SolveInPlace(Resol, solution);
       istangent = false;
-      controle  = DEDT.Added(DEDX.Multiplied(solution));
+      controle  = DEDT + DEDX * solution;
       if (std::abs(controle(1)) > tolerances(1) || std::abs(controle(2)) > tolerances(2)
           || std::abs(controle(3)) > tolerances(3) || std::abs(controle(4)) > tolerances(4))
       {
@@ -884,12 +887,12 @@ bool BlendFunc_ConstRad::IsSolution(const math_Vector& Sol, const double Tol)
 
     if (istangent)
     {
-      math_SVD SingRS(DEDX);
-      if (SingRS.IsDone())
+      const MathUtils::LinearResult aResult = MathLin::SolveSVD(MathLin::SVD(DEDX), -DEDT);
+      if (aResult.IsDone())
       {
-        SingRS.Solve(-DEDT, solution, 1.e-6);
+        solution  = *aResult.Solution;
         istangent = false;
-        controle  = DEDT.Added(DEDX.Multiplied(solution));
+        controle  = DEDT + DEDX * solution;
         if (std::abs(controle(1)) > tolerances(1) || std::abs(controle(2)) > tolerances(2)
             || std::abs(controle(3)) > tolerances(3) || std::abs(controle(4)) > tolerances(4))
         {
@@ -946,11 +949,6 @@ bool BlendFunc_ConstRad::IsSolution(const math_Vector& Sol, const double Tol)
       }
     }
 
-    //    std::cout << "Angle : " <<Angle << std::endl;
-    //    if ((Angle < 0) || (Angle > M_PI)) {
-    //      std::cout << "t = " << param << std::endl;
-    //    }
-
     if (std::abs(Angle) > maxang)
     {
       maxang = std::abs(Angle);
@@ -976,7 +974,7 @@ double BlendFunc_ConstRad::GetMinimalDistance() const
 
 //=================================================================================================
 
-bool BlendFunc_ConstRad::Value(const math_Vector& X, math_Vector& F)
+bool BlendFunc_ConstRad::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   const bool Ok = ComputeValues(X, 0);
   F             = E;
@@ -985,16 +983,7 @@ bool BlendFunc_ConstRad::Value(const math_Vector& X, math_Vector& F)
 
 //=================================================================================================
 
-bool BlendFunc_ConstRad::Derivatives(const math_Vector& X, math_Matrix& D)
-{
-  const bool Ok = ComputeValues(X, 1);
-  D             = DEDX;
-  return Ok;
-}
-
-//=================================================================================================
-
-bool BlendFunc_ConstRad::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool BlendFunc_ConstRad::Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D)
 {
   const bool Ok = ComputeValues(X, 1);
   F             = E;
@@ -1155,7 +1144,7 @@ void BlendFunc_ConstRad::Section(const double Param,
   gp_Pnt Center;
   gp_Vec ns1, np;
 
-  math_Vector X(1, 4);
+  MathUtils_Vector X(1, 4);
   X(1)       = U1;
   X(2)       = V1;
   X(3)       = U2;
@@ -1251,19 +1240,19 @@ void BlendFunc_ConstRad::GetShape(int& NbPoles, int& NbKnots, int& Degree, int& 
 // function : GetTolerance
 // purpose  : Determine Tolerances used for approximations.
 //=======================================================================
-void BlendFunc_ConstRad::GetTolerance(const double BoundTol,
-                                      const double SurfTol,
-                                      const double AngleTol,
-                                      math_Vector& Tol3d,
-                                      math_Vector& Tol1d) const
+void BlendFunc_ConstRad::GetTolerance(const double      BoundTol,
+                                      const double      SurfTol,
+                                      const double      AngleTol,
+                                      MathUtils_Vector& Tol3d,
+                                      MathUtils_Vector& Tol1d) const
 {
-  int    low = Tol3d.Lower(), up = Tol3d.Upper();
-  double Tol;
+  const size_t aNbTol = Tol3d.Size();
+  double       Tol;
   Tol = GeomFill::GetTolerance(myTConv, minang, std::abs(ray1), AngleTol, SurfTol);
   Tol1d.Init(SurfTol);
   Tol3d.Init(SurfTol);
-  Tol3d(low + 1) = Tol3d(up - 1) = std::min(Tol, SurfTol);
-  Tol3d(low) = Tol3d(up) = std::min(Tol, BoundTol);
+  Tol3d.ChangeAt(1) = Tol3d.ChangeAt(aNbTol - 2) = std::min(Tol, SurfTol);
+  Tol3d.ChangeAt(0) = Tol3d.ChangeAt(aNbTol - 1) = std::min(Tol, BoundTol);
 }
 
 //=================================================================================================
@@ -1290,8 +1279,8 @@ void BlendFunc_ConstRad::Section(const Blend_Point&            P,
   gp_Pnt Center;
   gp_Vec ns1, ns2, np;
 
-  math_Vector X(1, 4);
-  double      prm = P.Parameter();
+  MathUtils_Vector X(1, 4);
+  double           prm = P.Parameter();
 
   int low = Poles.Lower();
   int upp = Poles.Upper();
@@ -1368,13 +1357,12 @@ bool BlendFunc_ConstRad::Section(const Blend_Point&            P,
   gp_Vec ns1, ns2, np, dnp, dnorm1w, dnorm2w, tgc;
   double norm1, norm2;
 
-  gp_Pnt      Center;
-  math_Vector sol(1, 4), secmember(1, 4);
+  gp_Pnt           Center;
+  MathUtils_Vector sol(1, 4), secmember(1, 4);
 
-  double prm   = P.Parameter();
-  int    low   = Poles.Lower();
-  int    upp   = Poles.Upper();
-  bool   istgt = true;
+  double prm = P.Parameter();
+  int    low = Poles.Lower();
+  int    upp = Poles.Upper();
 
   P.ParametersOnS1(sol(1), sol(2));
   P.ParametersOnS2(sol(3), sol(4));
@@ -1389,28 +1377,13 @@ bool BlendFunc_ConstRad::Section(const Blend_Point&            P,
   np  = nplan;
   dnp = dnplan;
 
-  if (!pts1.IsEqual(pts2, 1.e-4))
-  {
-
-    // Calculation of derivates Processing Normal
-    math_Gauss Resol(DEDX, 1.e-9);
-
-    if (Resol.IsDone())
-    {
-      Resol.Solve(-DEDT, secmember);
-      istgt = false;
-    }
-  }
-
-  if (istgt)
-  {
-    math_SVD SingRS(DEDX);
-    if (SingRS.IsDone())
-    {
-      SingRS.Solve(-DEDT, secmember, 1.e-6);
-      istgt = false;
-    }
-  }
+  // Matrix is singular if contact points coincide.
+  const BlendFunc_LinearSystem aSystem(
+    DEDX,
+    pts1.IsEqual(pts2, 1.e-4) ? std::nullopt
+                              : std::optional<double>(BlendFunc_LinearSystem::THE_MIN_PIVOT));
+  secmember        = -DEDT;
+  const bool istgt = !aSystem.Solve(secmember);
 
   if (!istgt)
   {
@@ -1545,160 +1518,21 @@ bool BlendFunc_ConstRad::Section(const Blend_Point&            P,
   gp_Vec tgc, dtgc, dtg1, dtg2, temp, tempbis;
   double norm1, norm2;
 
-  gp_Pnt      Center;
-  math_Vector X(1, 4), sol(1, 4), secmember(1, 4);
-  math_Matrix D2DXdSdt(1, 4, 1, 4);
+  gp_Pnt           Center;
+  MathUtils_Vector X(1, 4), sol(1, 4), secmember(1, 4);
+  MathUtils_Matrix D2DXdSdt(1, 4, 1, 4);
 
-  double prm   = P.Parameter();
-  int    low   = Poles.Lower();
-  int    upp   = Poles.Upper();
-  bool   istgt = true;
+  double prm = P.Parameter();
+  int    low = Poles.Lower();
+  int    upp = Poles.Upper();
 
   P.ParametersOnS1(X(1), X(2));
   P.ParametersOnS2(X(3), X(4));
-
-  /*  Pour debuger par des D.F
-  #ifdef OCCT_DEBUG
-    double deltat = 1.e-7;
-    if (prm==tcurv->LastParameter()){deltat *= -1;} //Pour les discont
-    double deltaX = 1.e-7;
-    double seuil = 1.e-3;
-    int ii, jj;
-    gp_Vec d_plan, d1, d2, pdiff;
-    math_Matrix M(1,4,1,4), MDiff(1,4,1,4);
-    math_Matrix Mu1(1,4,1,4), Mv1(1,4,1,4);
-    math_Matrix Mu2(1,4,1,4), Mv2(1,4,1,4);
-    math_Vector V(1,4), VDiff(1,4),dx(1,4);
-
-    dx = X;
-    dx(1)+=deltaX;
-    ComputeValues(dx, 1, true, prm );
-    Mu1 = DEDX;
-
-    dx = X;
-    dx(2)+=deltaX;
-    ComputeValues(dx, 1, true, prm);
-    Mv1 = DEDX;
-
-    dx = X;
-    dx(3)+=deltaX;
-    ComputeValues(dx, 1, true, prm  );
-    Mu2 = DEDX;
-
-    dx = X;
-    dx(4)+=deltaX;
-    ComputeValues(dx, 1,  true, prm );
-    Mv2 = DEDX;
-
-    ComputeValues(X, 1, true, prm+deltat);
-    M = DEDX;
-    V = DEDT;
-    d_plan = dnplan;
-    d1 = dn1w;
-    d2 = dn2w;
-  # endif
-  */
 
   // Calculation of equations
   ComputeValues(X, 2, true, prm);
   distmin = std::min(distmin, pts1.Distance(pts2));
 
-  /*
-  #ifdef OCCT_DEBUG
-    MDiff = (M - DEDX)*(1/deltat);
-    VDiff = (V - DEDT)*(1/deltat);
-
-    pdiff = (d_plan - dnplan)*(1/deltat);
-    if ((pdiff-d2nplan).Magnitude() > seuil*(pdiff.Magnitude()+1))
-      {
-        std::cout << "d2nplan = (" << d2nplan.X() << ","<< d2nplan.Y() << ","<< d2nplan.Z() <<
-  ")"<<std::endl; std::cout << "Diff fi = (" << pdiff.X() << ","<<  pdiff.Y() << ","<<  pdiff.Z() <<
-  ")"<<std::endl;
-      }
-
-    pdiff = (d1 - dn1w)*(1/deltat);
-    if ((pdiff-d2n1w).Magnitude() > seuil*(pdiff.Magnitude()+1))
-      {
-        std::cout << "d2n1w   = (" << d2n1w.X() << ","<< d2n1w.Y() << ","<< d2n1w.Z() <<
-  ")"<<std::endl; std::cout << "Diff fi = (" << pdiff.X() << ","<<  pdiff.Y() << ","<<  pdiff.Z() <<
-  ")"<<std::endl;
-      }
-    pdiff = (d2 - dn2w)*(1/deltat);
-    if ((pdiff-d2n2w).Magnitude() > seuil*(pdiff.Magnitude()+1))
-      {
-        std::cout << "d2n2w   = (" << d2n2w.X() << ","<< d2n2w.Y() << ","<< d2n2w.Z() <<
-  ")"<<std::endl; std::cout << "Diff fi = (" << pdiff.X() << ","<<  pdiff.Y() << ","<<  pdiff.Z() <<
-  ")"<<std::endl;
-      }
-
-    for ( ii=1; ii<=4; ii++) {
-      if (std::abs(VDiff(ii)-D2EDT2(ii)) > seuil*(std::abs(D2EDT2(ii))+1))
-        {
-        std::cout << "erreur sur D2EDT2 : "<< ii << std::endl;
-            std::cout << D2EDT2(ii) << " D.F = " << VDiff(ii) << std::endl;
-      }
-      for (jj=1; jj<=4; jj++) {
-        if (std::abs(MDiff(ii,jj)-D2EDXDT(ii, jj)) >
-            1.e-3*(std::abs(D2EDXDT(ii, jj))+1.e-2))
-            {
-          std::cout << "erreur sur D2EDXDT : "<< ii << " , " << jj << std::endl;
-          std::cout << D2EDXDT(ii,jj) << " D.F = " << MDiff(ii,jj) << std::endl;
-            }
-      }
-    }
-  // Test de D2EDX2 en u1
-    MDiff = (Mu1 - DEDX)/deltaX;
-    for (ii=1; ii<=4; ii++) {
-      for (jj=1; jj<=4; jj++) {
-        if (std::abs(MDiff(ii,jj)-D2EDX2(ii, jj, 1)) >
-        seuil*(std::abs(D2EDX2(ii, jj, 1))+1))
-      {
-        std::cout << "erreur sur D2EDX2 : "<< ii << " , " << jj << " , " << 1 << std::endl;
-        std::cout << D2EDX2(ii,jj, 1) << " D.F = " << MDiff(ii,jj) << std::endl;
-      }
-      }
-    }
-
-  // Test de D2EDX2 en v1
-    MDiff = (Mv1 - DEDX)/deltaX;
-    for (ii=1; ii<=4; ii++) {
-      for (jj=1; jj<=4; jj++) {
-        if (std::abs(MDiff(ii,jj)-D2EDX2(ii, jj, 2)) >
-        seuil*(std::abs(D2EDX2(ii, jj, 2))+1))
-      {
-        std::cout << "erreur sur D2EDX2 : "<< ii << " , " << jj << " , " << 2 << std::endl;
-        std::cout << D2EDX2(ii,jj, 2) << " D.F = " << MDiff(ii,jj) << std::endl;
-      }
-      }
-    }
-  // Test de D2EDX2 en u2
-    MDiff = (Mu2 - DEDX)/deltaX;
-    for (ii=1; ii<=4; ii++) {
-      for (jj=1; jj<=4; jj++) {
-        if (std::abs(MDiff(ii,jj)-D2EDX2(ii, jj, 3)) >
-        seuil*(std::abs(D2EDX2(ii, jj, 3))+1))
-      {
-        std::cout << "erreur sur D2EDX2 : "<< ii << " , " << jj << " , " << 3 << std::endl;
-        std::cout << D2EDX2(ii,jj, 3) << " D.F = " << MDiff(ii,jj) << std::endl;
-      }
-      }
-    }
-
-  // Test de D2EDX2 en v2
-    MDiff = (Mv2 - DEDX)/deltaX;
-    for (ii=1; ii<=4; ii++) {
-      for (jj=1; jj<=4; jj++) {
-        if (std::abs(MDiff(ii,jj)-D2EDX2(ii, jj, 4)) >
-        seuil*(std::abs(D2EDX2(ii, jj, 4))+1))
-      {
-        std::cout << "erreur sur D2EDX2 : "<< ii << " , " << jj << " , " << 4 << std::endl;
-        std::cout << D2EDX2(ii,jj, 4) << " D.F = " << MDiff(ii,jj) << std::endl;
-      }
-      }
-    }
-
-  #endif
-  */
   // ns1, ns2, np are copied locally to avois crushing the fields !
   ns1  = nsurf1;
   ns2  = nsurf2;
@@ -1708,32 +1542,18 @@ bool BlendFunc_ConstRad::Section(const Blend_Point&            P,
 
   // Calculation of derivatives
 
-  if (!pts1.IsEqual(pts2, 1.e-4))
+  // Matrix is singular if contact points coincide.
+  const BlendFunc_LinearSystem aSystem(
+    DEDX,
+    pts1.IsEqual(pts2, 1.e-4) ? std::nullopt
+                              : std::optional<double>(BlendFunc_LinearSystem::THE_MIN_PIVOT));
+  sol        = -DEDT;
+  bool istgt = !aSystem.Solve(sol);
+  if (!istgt)
   {
-    math_Gauss Resol(DEDX, 1.e-9); // Precise tolerance !!!!!
-    // Calculation of derivatives Processing Normal
-    if (Resol.IsDone())
-    {
-      Resol.Solve(-DEDT, sol);
-      D2EDX2.Multiply(sol, D2DXdSdt);
-      secmember = -(D2EDT2 + (2 * D2EDXDT + D2DXdSdt) * sol);
-      Resol.Solve(secmember);
-      istgt = false;
-    }
-  }
-
-  if (istgt)
-  {
-    math_SVD    SingRS(DEDX);
-    math_Vector Vbis(1, 4);
-    if (SingRS.IsDone())
-    {
-      SingRS.Solve(-DEDT, sol, 1.e-6);
-      D2EDX2.Multiply(sol, D2DXdSdt);
-      Vbis = -(D2EDT2 + (2 * D2EDXDT + D2DXdSdt) * sol);
-      SingRS.Solve(Vbis, secmember, 1.e-6);
-      istgt = false;
-    }
+    D2EDX2.Multiply(sol, D2DXdSdt);
+    secmember = -(D2EDT2 + (2 * D2EDXDT + D2DXdSdt) * sol);
+    istgt     = !aSystem.Solve(secmember);
   }
 
   if (!istgt)

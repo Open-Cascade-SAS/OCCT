@@ -83,17 +83,17 @@ public:
                                        const double v2,
                                        gp_Vec2d&    Tg) override;
 
-  bool FillInitialVectorOfSolution(const double u1,
-                                   const double v1,
-                                   const double u2,
-                                   const double v2,
-                                   const double binfu,
-                                   const double bsupu,
-                                   const double binfv,
-                                   const double bsupv,
-                                   math_Vector& X,
-                                   double&      TranslationU,
-                                   double&      TranslationV);
+  bool FillInitialVectorOfSolution(const double      u1,
+                                   const double      v1,
+                                   const double      u2,
+                                   const double      v2,
+                                   const double      binfu,
+                                   const double      bsupu,
+                                   const double      binfv,
+                                   const double      bsupv,
+                                   MathUtils_Vector& X,
+                                   double&           TranslationU,
+                                   double&           TranslationV);
 
 private:
   gp_Pnt2d myComputedParOnS1;    //!< Refined UV on the first surface for the primary cache entry.

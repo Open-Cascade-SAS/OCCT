@@ -391,10 +391,7 @@ void Bisector_Bisec::Perform(const occ::handle<Geom2d_Curve>& afirstcurve,
         ULast  = BisPC->LastParameter();
         if (UFirst >= ULast)
         {
-          // double t = .9;
-          // UFirst = (1. - t) * BisPC->FirstParameter() + t * ULast;
           // Extrapolate by line
-          // gp_Dir2d N ( -adirection*afirstvector.Y(), adirection*afirstvector.X());
           gp_Vec2d                 V(BisPC->Value(BisPC->FirstParameter()), BisPC->Value(ULast));
           gp_Dir2d                 N(V);
           occ::handle<Geom2d_Line> L              = new Geom2d_Line(apoint, N);

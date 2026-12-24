@@ -28,7 +28,7 @@
 #include <Standard_NoSuchObject.hxx>
 #include <Geom_UndefinedDerivative.hxx>
 #include <Precision.hxx>
-#include <Approx_FitAndDivide2d.hxx>
+#include <Approx_FitAndDivide.hxx>
 #include <AppParCurves_MultiCurve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_BezierCurve.hxx>
@@ -1037,16 +1037,6 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
     // to know the position relatively to the period
     switch (Type)
     {
-        //    case GeomAbs_Plane:
-        //      {
-        //	gp_Pln Plane = Surf->Plane();
-        //	for ( i = 1 ; i <= NbOfPnts ; i++) {
-        //	  ElSLib::Parameters( Plane, Pts(i), S, T);
-        //	  Pts2d(i).SetCoord(S,T);
-        //	}
-        //	myProjIsDone = true;
-        //	break;
-        //      }
       case GeomAbs_Cylinder: {
         //	double Sloc, Tloc;
         double      Sloc;
@@ -1803,15 +1793,8 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
   }
   else
   {
-    //  Modified by Sergey KHROMOV - Thu Apr 18 10:57:50 2002 Begin
-    //     Standard_NoSuchObject_Raise_if(1,"ProjLib_Compu: build echec");
-    //  Modified by Sergey KHROMOV - Thu Apr 18 10:57:51 2002 End
     return occ::handle<Adaptor2d_Curve2d>();
   }
-  //  myProjIsDone = false;
-  //  Modified by Sergey KHROMOV - Thu Apr 18 10:58:01 2002 Begin
-  //   Standard_NoSuchObject_Raise_if(1,"ProjLib_ComputeOnPS: build echec");
-  //  Modified by Sergey KHROMOV - Thu Apr 18 10:58:02 2002 End
 }
 
 //=================================================================================================
@@ -2215,7 +2198,7 @@ occ::handle<Geom2d_BSplineCurve> ProjLib_ComputeApproxOnPolarSurface::ProjectUsi
     aLastC = AppParCurves_PassPoint;
   }
 
-  Approx_FitAndDivide2d Fit(Deg1, Deg2, Tol3d, Tol2d, true, aFistC, aLastC);
+  Approx_FitAndDivide Fit(Deg1, Deg2, Tol3d, Tol2d, true, aFistC, aLastC);
   Fit.SetMaxSegments(aMaxSegments);
   if (InitCurve2d->GetType() == GeomAbs_Line)
   {

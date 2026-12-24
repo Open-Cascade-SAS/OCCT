@@ -28,19 +28,17 @@
 #include <AppParCurves_ConstraintCouple.hxx>
 #include <Standard_Real.hxx>
 #include <AppParCurves_Constraint.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 class AppDef_MultiLine;
 class AppDef_MyLineTool;
 class AppDef_MyBSplGradientOfBSplineCompute;
-class AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute;
+class AppDef_ParLeastSquareOfMyGradientOfCompute;
 class AppDef_BSpParFunctionOfMyBSplGradientOfBSplineCompute;
-class AppDef_BSpGradient_BFGSOfMyBSplGradientOfBSplineCompute;
-class AppDef_MyGradientbisOfBSplineCompute;
-class AppDef_ParLeastSquareOfMyGradientbisOfBSplineCompute;
-class AppDef_ResConstraintOfMyGradientbisOfBSplineCompute;
-class AppDef_ParFunctionOfMyGradientbisOfBSplineCompute;
-class AppDef_Gradient_BFGSOfMyGradientbisOfBSplineCompute;
+class AppDef_MyGradientOfCompute;
+class AppDef_ParLeastSquareOfMyGradientOfCompute;
+class AppDef_ResConstraintOfMyGradientOfCompute;
+class AppDef_ParFunctionOfMyGradientOfCompute;
 class AppParCurves_MultiBSpCurve;
 class AppParCurves_MultiCurve;
 
@@ -75,25 +73,27 @@ public:
   //! with a cutting if the corresponding boolean is True.
   //! If <Squares> is True, the computation will be done with
   //! no iteration at all.
-  Standard_EXPORT AppDef_BSplineCompute(const AppDef_MultiLine& Line,
-                                        const math_Vector&      Parameters,
-                                        const int               degreemin    = 4,
-                                        const int               degreemax    = 8,
-                                        const double            Tolerance3d  = 1.0e-03,
-                                        const double            Tolerance2d  = 1.0e-06,
-                                        const int               NbIterations = 5,
-                                        const bool              cutting      = true,
-                                        const bool              Squares      = false);
+  Standard_EXPORT AppDef_BSplineCompute(const AppDef_MultiLine&           Line,
+                                        const NCollection_Array1<double>& Parameters,
+                                        const int                         degreemin    = 4,
+                                        const int                         degreemax    = 8,
+                                        const double                      Tolerance3d  = 1.0e-03,
+                                        const double                      Tolerance2d  = 1.0e-06,
+                                        const int                         NbIterations = 5,
+                                        const bool                        cutting      = true,
+                                        const bool                        Squares      = false);
 
   //! Initializes the fields of the algorithm.
-  Standard_EXPORT AppDef_BSplineCompute(const math_Vector& Parameters,
-                                        const int          degreemin    = 4,
-                                        const int          degreemax    = 8,
-                                        const double       Tolerance3d  = 1.0e-03,
-                                        const double       Tolerance2d  = 1.0e-06,
-                                        const int          NbIterations = 5,
-                                        const bool         cutting      = true,
-                                        const bool         Squares      = false);
+  //! @param[in] Parameters parameter of each point of line, in ascending order. Its bounds are
+  //!   indices of points; values are copied.
+  Standard_EXPORT AppDef_BSplineCompute(const NCollection_Array1<double>& Parameters,
+                                        const int                         degreemin    = 4,
+                                        const int                         degreemax    = 8,
+                                        const double                      Tolerance3d  = 1.0e-03,
+                                        const double                      Tolerance2d  = 1.0e-06,
+                                        const int                         NbIterations = 5,
+                                        const bool                        cutting      = true,
+                                        const bool                        Squares      = false);
 
   //! Initializes the fields of the algorithm.
   Standard_EXPORT AppDef_BSplineCompute(
@@ -126,7 +126,9 @@ public:
 
   //! The approximation will begin with the
   //! set of parameters <ThePar>.
-  Standard_EXPORT void SetParameters(const math_Vector& ThePar);
+  //! @param[in] ThePar parameter of each point of line, in ascending order. Its bounds are indices
+  //!   of points; values are copied.
+  Standard_EXPORT void SetParameters(const NCollection_Array1<double>& ThePar);
 
   //! The approximation will be done with the
   //! set of knots <Knots>. The multiplicities will be set
@@ -184,7 +186,7 @@ private:
   Standard_EXPORT bool Compute(const AppDef_MultiLine&           Line,
                                const int                         fpt,
                                const int                         lpt,
-                               math_Vector&                      Para,
+                               MathUtils_Vector&                 Para,
                                const NCollection_Array1<double>& Knots,
                                NCollection_Array1<int>&          Mults,
                                bool&                             theCanRefine);
@@ -198,32 +200,32 @@ private:
   Standard_EXPORT void Parameters(const AppDef_MultiLine& Line,
                                   const int               firstP,
                                   const int               LastP,
-                                  math_Vector&            TheParameters) const;
+                                  MathUtils_Vector&       TheParameters) const;
 
   Standard_EXPORT double SearchFirstLambda(const AppDef_MultiLine&           Line,
-                                           const math_Vector&                Para,
+                                           const MathUtils_Vector&           Para,
                                            const NCollection_Array1<double>& Knots,
-                                           const math_Vector&                V,
+                                           const MathUtils_Vector&           V,
                                            const int                         index) const;
 
   Standard_EXPORT double SearchLastLambda(const AppDef_MultiLine&           Line,
-                                          const math_Vector&                Para,
+                                          const MathUtils_Vector&           Para,
                                           const NCollection_Array1<double>& Knots,
-                                          const math_Vector&                V,
+                                          const MathUtils_Vector&           V,
                                           const int                         index) const;
 
   Standard_EXPORT void TangencyVector(const AppDef_MultiLine&        Line,
                                       const AppParCurves_MultiCurve& C,
                                       const double                   U,
-                                      math_Vector&                   V) const;
+                                      MathUtils_Vector&              V) const;
 
   Standard_EXPORT void FirstTangencyVector(const AppDef_MultiLine& Line,
                                            const int               index,
-                                           math_Vector&            V) const;
+                                           MathUtils_Vector&       V) const;
 
   Standard_EXPORT void LastTangencyVector(const AppDef_MultiLine& Line,
                                           const int               index,
-                                          math_Vector&            V) const;
+                                          MathUtils_Vector&       V) const;
 
   Standard_EXPORT void FindRealConstraints(const AppDef_MultiLine& Line);
 

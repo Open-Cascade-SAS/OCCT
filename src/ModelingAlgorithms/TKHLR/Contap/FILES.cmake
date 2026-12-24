@@ -13,9 +13,6 @@ set(OCCT_Contap_FILES
   Contap_Contour.lxx
   Contap_HContTool.cxx
   Contap_HContTool.hxx
-  Contap_HCurve2dTool.cxx
-  Contap_HCurve2dTool.hxx
-  Contap_HCurve2dTool.lxx
   Contap_IType.hxx
   Contap_Line.cxx
   Contap_Line.hxx

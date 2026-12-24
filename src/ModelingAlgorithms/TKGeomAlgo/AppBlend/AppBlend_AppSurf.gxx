@@ -25,7 +25,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <BSplCLib.hxx>
 
 #include <StdFail_NotDone.hxx>
@@ -373,7 +373,7 @@ void AppBlend_AppSurf::InternalPerform(const occ::handle<TheLine>& Lin,
     AppDef_Compute theapprox(dmin, dmax, tol3d, tol2d, nbit, true, paramtype);
     if (knownp)
     {
-      math_Vector theParams(1, NbPoint);
+      MathUtils_Vector theParams(1, NbPoint);
 
       // On recale les parametres entre 0 et 1.
       theParams(1)       = 0.;
@@ -384,7 +384,7 @@ void AppBlend_AppSurf::InternalPerform(const occ::handle<TheLine>& Lin,
       {
         theParams(i) = (F.Parameter(Lin->Point(i)) - Uf) / Ul;
       }
-      AppDef_Compute theAppDef(theParams, dmin, dmax, tol3d, tol2d, nbit, true, true);
+      AppDef_Compute theAppDef(theParams.Array1(), dmin, dmax, tol3d, tol2d, nbit, true, true);
       theapprox = theAppDef;
     }
     theapprox.SetConstraints(Cfirst, Clast);
@@ -500,7 +500,7 @@ void AppBlend_AppSurf::InternalPerform(const occ::handle<TheLine>& Lin,
 
       if (knownp)
       {
-        math_Vector theParams(1, NbPoint);
+        MathUtils_Vector theParams(1, NbPoint);
         // On recale les parametres entre 0 et 1.
         theParams(1)       = 0.;
         theParams(NbPoint) = 1.;
@@ -512,7 +512,7 @@ void AppBlend_AppSurf::InternalPerform(const occ::handle<TheLine>& Lin,
         }
 
         theapprox.Init(dmin, dmax, tol3d, tol2d, nbit, true, Approx_IsoParametric, true);
-        theapprox.SetParameters(theParams);
+        theapprox.SetParameters(theParams.Array1());
       }
       theapprox.Perform(multL);
       theapprox.Error(mytol3d, mytol2d);
@@ -865,7 +865,7 @@ void AppBlend_AppSurf::Perform(const occ::handle<TheLine>& Lin,
     AppDef_Compute theapprox(dmin, dmax, tol3d, tol2d, nbit);
     if (knownp)
     {
-      math_Vector theParams(1, NbPoint);
+      MathUtils_Vector theParams(1, NbPoint);
       // On recale les parametres entre 0 et 1.
       /*double*/ Ufloc = F.Parameter(Lin->Point(StPoint));
       /*double*/ Ulloc = F.Parameter(Lin->Point(StPoint + NbPoint - 1));
@@ -875,7 +875,7 @@ void AppBlend_AppSurf::Perform(const occ::handle<TheLine>& Lin,
         int iLin     = StPoint + i - 1;
         theParams(i) = (F.Parameter(Lin->Point(iLin)) - Ufloc) / (Ulloc - Ufloc);
       }
-      AppDef_Compute theAppDef1(theParams, dmin, dmax, tol3d, tol2d, nbit, true, true);
+      AppDef_Compute theAppDef1(theParams.Array1(), dmin, dmax, tol3d, tol2d, nbit, true, true);
       theapprox = theAppDef1;
     }
     theapprox.SetConstraints(Cfirst, Clast);

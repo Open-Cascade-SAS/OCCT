@@ -36,8 +36,6 @@ public:
 
   Standard_EXPORT TopOpeBRepBuild_WireToFace();
 
-  Standard_EXPORT void Init();
-
   Standard_EXPORT void AddWire(const TopoDS_Wire& W);
 
   Standard_EXPORT void MakeFaces(const TopoDS_Face& F, NCollection_List<TopoDS_Shape>& LF);

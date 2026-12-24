@@ -32,7 +32,6 @@
 
 #include <GeomAdaptor_Curve.hxx>
 #include <Geom_BSplineCurve.hxx>
-#include <TopOpeBRepBuild_GIter.hxx>
 #include <TopOpeBRepDS.hxx>
 #include <TopOpeBRepDS_Dumper.hxx>
 #include <gp_Pnt.hxx>
@@ -57,7 +56,6 @@ void TopOpeBRepBuild_Builder::GdumpLS(const NCollection_List<TopoDS_Shape>& L) c
   }
 }
 #else
-void TopOpeBRepBuild_Builder::GdumpLS(const NCollection_List<TopoDS_Shape>&) const {}
 #endif
 
 //=================================================================================================
@@ -73,7 +71,6 @@ void TopOpeBRepBuild_Builder::PrintGeo(const TopoDS_Shape& S)
     PrintSur(TopoDS::Face(S));
 }
 #else
-void TopOpeBRepBuild_Builder::PrintGeo(const TopoDS_Shape&) {}
 #endif
 
 //=================================================================================================
@@ -120,7 +117,6 @@ void TopOpeBRepBuild_Builder::PrintSur(const TopoDS_Face& F)
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::PrintSur(const TopoDS_Face&) {}
 #endif
 
 //=================================================================================================
@@ -169,7 +165,6 @@ void TopOpeBRepBuild_Builder::PrintCur(const TopoDS_Edge& E)
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::PrintCur(const TopoDS_Edge&) {}
 #endif
 
 //=================================================================================================
@@ -180,7 +175,6 @@ void TopOpeBRepBuild_Builder::PrintPnt(const TopoDS_Vertex& V)
   GdumpPNT(BRep_Tool::Pnt(V));
 }
 #else
-void TopOpeBRepBuild_Builder::PrintPnt(const TopoDS_Vertex&) {}
 #endif
 
 //=================================================================================================
@@ -192,7 +186,6 @@ void TopOpeBRepBuild_Builder::PrintOri(const TopoDS_Shape& S)
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::PrintOri(const TopoDS_Shape& /*S*/) {}
 #endif
 
 //=================================================================================================
@@ -233,7 +226,6 @@ void TopOpeBRepBuild_Builder::GdumpPNT(const gp_Pnt& P)
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::GdumpPNT(const gp_Pnt&) {}
 #endif
 
 //=================================================================================================
@@ -249,34 +241,6 @@ void TopOpeBRepBuild_Builder::GdumpORIPARPNT(const TopAbs_Orientation o,
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::GdumpORIPARPNT(const TopAbs_Orientation, const double, const gp_Pnt&)
-{
-}
-#endif
-
-//=================================================================================================
-
-#ifdef OCCT_DEBUG
-void TopOpeBRepBuild_Builder::GdumpEDGVER(const TopoDS_Shape& E,
-                                          const TopoDS_Shape& V,
-                                          void* const         s) const
-{
-  char* c = (char*)s;
-  if (c)
-    std::cout << c;
-  const TopoDS_Edge&   EE  = TopoDS::Edge(E);
-  const TopoDS_Vertex& VV  = TopoDS::Vertex(V);
-  double               par = BRep_Tool::Parameter(VV, EE);
-  gp_Pnt               P   = BRep_Tool::Pnt(VV);
-  GdumpORIPARPNT(VV.Orientation(), par, P);
-  std::cout.flush();
-}
-#else
-void TopOpeBRepBuild_Builder::GdumpEDGVER(const TopoDS_Shape&,
-                                          const TopoDS_Shape&,
-                                          void* const) const
-{
-}
 #endif
 
 //=================================================================================================
@@ -320,7 +284,6 @@ void TopOpeBRepBuild_Builder::GdumpEDG(const TopoDS_Shape& E, void* const s) con
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::GdumpEDG(const TopoDS_Shape&, void* const) const {}
 #endif
 
 //=================================================================================================
@@ -351,7 +314,6 @@ void TopOpeBRepBuild_Builder::GdumpSHA(const TopoDS_Shape& S, void* const str) c
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::GdumpSHA(const TopoDS_Shape&, void* const) const {}
 #endif
 
 //=================================================================================================
@@ -368,7 +330,6 @@ void TopOpeBRepBuild_Builder::GdumpSHAORI(const TopoDS_Shape& S, void* const str
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::GdumpSHAORI(const TopoDS_Shape&, void* const) const {}
 #endif
 //=================================================================================================
 
@@ -384,7 +345,6 @@ void TopOpeBRepBuild_Builder::GdumpSHAORIGEO(const TopoDS_Shape& S, void* const 
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::GdumpSHAORIGEO(const TopoDS_Shape&, void* const) const {}
 #endif
 //=================================================================================================
 
@@ -401,33 +361,6 @@ void TopOpeBRepBuild_Builder::GdumpSHASTA(const TopoDS_Shape&            S,
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::GdumpSHASTA(const TopoDS_Shape&,
-                                          const TopAbs_State,
-                                          const TCollection_AsciiString&,
-                                          const TCollection_AsciiString&) const
-{
-}
-#endif
-
-//=================================================================================================
-
-#ifdef OCCT_DEBUG
-void TopOpeBRepBuild_Builder::GdumpSHASTA(const int                      iS,
-                                          const TopAbs_State             T,
-                                          const TCollection_AsciiString& a,
-                                          const TCollection_AsciiString& b) const
-{
-  const TopoDS_Shape& S = myDataStructure->Shape(iS);
-  GdumpSHASTA(S, T, a, b);
-  std::cout.flush();
-}
-#else
-void TopOpeBRepBuild_Builder::GdumpSHASTA(const int,
-                                          const TopAbs_State,
-                                          const TCollection_AsciiString&,
-                                          const TCollection_AsciiString&) const
-{
-}
 #endif
 
 //=================================================================================================
@@ -446,14 +379,6 @@ void TopOpeBRepBuild_Builder::GdumpSHASTA(const int                       iS,
   std::cout.flush();
 }
 #else
-void TopOpeBRepBuild_Builder::GdumpSHASTA(const int,
-                                          const TopAbs_State,
-                                          const TopOpeBRepBuild_ShapeSet&,
-                                          const TCollection_AsciiString&,
-                                          const TCollection_AsciiString&,
-                                          const TCollection_AsciiString&) const
-{
-}
 #endif
 
 //=================================================================================================
@@ -478,38 +403,7 @@ int TopOpeBRepBuild_Builder::GdumpSHASETindex()
 
 //=================================================================================================
 
-#ifdef OCCT_DEBUG
-void TopOpeBRepBuild_Builder::GdumpEXP(const TopOpeBRepTool_ShapeExplorer& Ex) const
-{
-  if (!Ex.More())
-    return;
-  TopAbs_ShapeEnum t = Ex.Current().ShapeType();
-  if (t == TopAbs_SOLID)
-    std::cout << "";
-  else if (t == TopAbs_FACE)
-    std::cout << "  ";
-  else if (t == TopAbs_EDGE)
-    std::cout << "     ";
-  else
-    std::cout << "??";
-  Ex.DumpCurrent(std::cout);
-  int I = myDataStructure->Shape(Ex.Current());
-  if (I != 0)
-    std::cout << " :  shape " << I;
-  std::cout << std::endl;
-  std::cout.flush();
-}
-#else
-void TopOpeBRepBuild_Builder::GdumpEXP(const TopOpeBRepTool_ShapeExplorer&) const {}
-#endif
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::GdumpSOBU(TopOpeBRepBuild_SolidBuilder& /*ME*/) const
-{
-#ifdef OCCT_DEBUG
-#endif
-} // GdumpSOBU
+void TopOpeBRepBuild_Builder::GdumpSOBU(TopOpeBRepBuild_SolidBuilder& /*ME*/) const {} // GdumpSOBU
 
 //=================================================================================================
 
@@ -581,16 +475,11 @@ void TopOpeBRepBuild_Builder::GdumpFABU(TopOpeBRepBuild_FaceBuilder& ME) const
   std::cout.flush();
 } // GdumpFABU
 #else
-void TopOpeBRepBuild_Builder::GdumpFABU(TopOpeBRepBuild_FaceBuilder&) const {}
 #endif
 
 //=================================================================================================
 
-void TopOpeBRepBuild_Builder::GdumpEDBU(TopOpeBRepBuild_EdgeBuilder& /*ME*/) const
-{
-#ifdef OCCT_DEBUG
-#endif
-} // GdumpEDBU
+void TopOpeBRepBuild_Builder::GdumpEDBU(TopOpeBRepBuild_EdgeBuilder& /*ME*/) const {} // GdumpEDBU
 
 //=================================================================================================
 
@@ -617,50 +506,8 @@ bool TopOpeBRepBuild_Builder::GtraceSPS(const int, const int) const
 
 //=================================================================================================
 
-#ifdef OCCT_DEBUG
-bool TopOpeBRepBuild_Builder::GtraceSPS(const TopoDS_Shape& S) const
-#else
-bool TopOpeBRepBuild_Builder::GtraceSPS(const TopoDS_Shape&) const
-#endif
-{
-  bool b = false;
-#ifdef OCCT_DEBUG
-  int iS;
-  b = GtraceSPS(S, iS);
-#endif
-  return b;
-}
-
-//=================================================================================================
-
 bool TopOpeBRepBuild_Builder::GtraceSPS(const TopoDS_Shape&, int& IS) const
 {
   IS = 0;
   return false;
-}
-
-//=================================================================================================
-
-#ifdef OCCT_DEBUG
-bool TopOpeBRepBuild_Builder::GcheckNBOUNDS(const TopoDS_Shape& E)
-#else
-bool TopOpeBRepBuild_Builder::GcheckNBOUNDS(const TopoDS_Shape&)
-#endif
-{
-  bool res = false;
-#ifdef OCCT_DEBUG
-  int                          nf = 0, nr = 0;
-  TopOpeBRepTool_ShapeExplorer ex(E, TopAbs_VERTEX);
-  for (; ex.More(); ex.Next())
-  {
-    TopAbs_Orientation o = ex.Current().Orientation();
-    if (o == TopAbs_FORWARD)
-      nf++;
-    if (o == TopAbs_REVERSED)
-      nr++;
-  }
-  if (nf == 1 && nr == 1)
-    res = true;
-#endif
-  return res;
 }

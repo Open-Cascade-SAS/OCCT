@@ -25,18 +25,14 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <Extrema_FuncExtCS.hxx>
-#include <Extrema_POnCurv.hxx>
-#include <Extrema_POnSurf.hxx>
 #include <gp_Vec.hxx>
-#include <math_Matrix.hxx>
-#include <Precision.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Standard_TypeMismatch.hxx>
 
 /*-----------------------------------------------------------------------------
  Fonction permettant de rechercher une distance extremale entre une courbe C
 et une surface S.
- Cette classe herite de math_FunctionWithDerivative et est utilisee par
-les algorithmes math_FunctionRoot et math_FunctionRoots.
+ Cette classe est utilisee par les algorithmes de recherche de zeros.
 { F1(t,u,v) = (C(t)-S(u,v)).Dtc(t) }
 { F2(t,u,v) = (C(t)-S(u,v)).Dus(u,v) }
 { F3(t,u,v) = (C(t)-S(u,v)).Dvs(u,v) }
@@ -80,9 +76,6 @@ void Extrema_FuncExtCS::Initialize(const Adaptor3d_Curve& C, const Adaptor3d_Sur
   myS     = &S;
   myCinit = true;
   mySinit = true;
-  myPoint1.Clear();
-  myPoint2.Clear();
-  mySqDist.Clear();
 }
 
 //=================================================================================================
@@ -101,16 +94,16 @@ int Extrema_FuncExtCS::NbEquations() const
 
 //=================================================================================================
 
-bool Extrema_FuncExtCS::Value(const math_Vector& UV, math_Vector& F)
+bool Extrema_FuncExtCS::Value(const MathUtils_Vector& UV, MathUtils_Vector& F)
 {
   if (!myCinit || !mySinit)
   {
     throw Standard_TypeMismatch();
   }
 
-  myt = UV(1);
-  myU = UV(2);
-  myV = UV(3);
+  myt = UV.At(0);
+  myU = UV.At(1);
+  myV = UV.At(2);
 
   //  gp_Vec Dtc, Dttc;
   gp_Vec Dtc;
@@ -121,33 +114,27 @@ bool Extrema_FuncExtCS::Value(const math_Vector& UV, math_Vector& F)
 
   gp_Vec P1P2(myP2, myP1);
 
-  F(1) = P1P2.Dot(Dtc);
-  F(2) = P1P2.Dot(Dus);
-  F(3) = P1P2.Dot(Dvs);
+  F.ChangeAt(0) = P1P2.Dot(Dtc);
+  F.ChangeAt(1) = P1P2.Dot(Dus);
+  F.ChangeAt(2) = P1P2.Dot(Dvs);
 
   return true;
 }
 
 //=================================================================================================
 
-bool Extrema_FuncExtCS::Derivatives(const math_Vector& UV, math_Matrix& DF)
-{
-  math_Vector F(1, 3);
-  return Values(UV, F, DF);
-}
-
-//=================================================================================================
-
-bool Extrema_FuncExtCS::Values(const math_Vector& UV, math_Vector& F, math_Matrix& Df)
+bool Extrema_FuncExtCS::Values(const MathUtils_Vector& UV,
+                               MathUtils_Vector&       F,
+                               MathUtils_Matrix&       Df)
 {
   if (!myCinit || !mySinit)
   {
     throw Standard_TypeMismatch();
   }
 
-  myt = UV(1);
-  myU = UV(2);
-  myV = UV(3);
+  myt = UV.At(0);
+  myU = UV.At(1);
+  myV = UV.At(2);
 
   gp_Vec Dtc, Dttc;
   gp_Vec Dus, Dvs, Duvs, Duus, Dvvs;
@@ -156,92 +143,21 @@ bool Extrema_FuncExtCS::Values(const math_Vector& UV, math_Vector& F, math_Matri
 
   gp_Vec P1P2(myP2, myP1);
 
-  F(1) = P1P2.Dot(Dtc);
-  F(2) = P1P2.Dot(Dus);
-  F(3) = P1P2.Dot(Dvs);
+  F.ChangeAt(0) = P1P2.Dot(Dtc);
+  F.ChangeAt(1) = P1P2.Dot(Dus);
+  F.ChangeAt(2) = P1P2.Dot(Dvs);
 
-  Df(1, 1) = Dtc.SquareMagnitude() + P1P2.Dot(Dttc);
-  Df(1, 2) = -Dus.Dot(Dtc);
-  Df(1, 3) = -Dvs.Dot(Dtc);
+  Df.ChangeAt(0, 0) = Dtc.SquareMagnitude() + P1P2.Dot(Dttc);
+  Df.ChangeAt(0, 1) = -Dus.Dot(Dtc);
+  Df.ChangeAt(0, 2) = -Dvs.Dot(Dtc);
 
-  Df(2, 1) = -Df(1, 2); // Dtc.Dot(Dus);
-  Df(2, 2) = -Dus.SquareMagnitude() + P1P2.Dot(Duus);
-  Df(2, 3) = -Dvs.Dot(Dus) + P1P2.Dot(Duvs);
+  Df.ChangeAt(1, 0) = -Df.At(0, 1); // Dtc.Dot(Dus);
+  Df.ChangeAt(1, 1) = -Dus.SquareMagnitude() + P1P2.Dot(Duus);
+  Df.ChangeAt(1, 2) = -Dvs.Dot(Dus) + P1P2.Dot(Duvs);
 
-  Df(3, 1) = -Df(1, 3); // Dtc.Dot(Dvs);
-  Df(3, 2) = Df(2, 3);  // -Dus.Dot(Dvs)+P1P2.Dot(Duvs);
-  Df(3, 3) = -Dvs.SquareMagnitude() + P1P2.Dot(Dvvs);
+  Df.ChangeAt(2, 0) = -Df.At(0, 2); // Dtc.Dot(Dvs);
+  Df.ChangeAt(2, 1) = Df.At(1, 2);  // -Dus.Dot(Dvs)+P1P2.Dot(Duvs);
+  Df.ChangeAt(2, 2) = -Dvs.SquareMagnitude() + P1P2.Dot(Dvvs);
 
   return true;
-}
-
-//=================================================================================================
-
-int Extrema_FuncExtCS::GetStateNumber()
-{
-  if (!myCinit || !mySinit)
-  {
-    throw Standard_TypeMismatch();
-  }
-  // comparison of solution with previous solutions
-  constexpr double tol2d = Precision::SquarePConfusion();
-  int              i = 1, nbSol = mySqDist.Length();
-  for (; i <= nbSol; i++)
-  {
-    double aT = myPoint1(i).Parameter();
-    aT -= myt;
-    aT *= aT;
-    if (aT <= tol2d)
-    {
-      break;
-    }
-  }
-  if (i <= nbSol)
-  {
-    return 0;
-  }
-  mySqDist.Append(myP1.SquareDistance(myP2));
-  myPoint1.Append(Extrema_POnCurv(myt, myP1));
-  myPoint2.Append(Extrema_POnSurf(myU, myV, myP2));
-  return 0;
-}
-
-//=================================================================================================
-
-int Extrema_FuncExtCS::NbExt() const
-{
-  return mySqDist.Length();
-}
-
-//=================================================================================================
-
-double Extrema_FuncExtCS::SquareDistance(const int N) const
-{
-  if (!myCinit || !mySinit)
-  {
-    throw Standard_TypeMismatch();
-  }
-  return mySqDist.Value(N);
-}
-
-//=================================================================================================
-
-const Extrema_POnCurv& Extrema_FuncExtCS::PointOnCurve(const int N) const
-{
-  if (!myCinit || !mySinit)
-  {
-    throw Standard_TypeMismatch();
-  }
-  return myPoint1.Value(N);
-}
-
-//=================================================================================================
-
-const Extrema_POnSurf& Extrema_FuncExtCS::PointOnSurface(const int N) const
-{
-  if (!myCinit || !mySinit)
-  {
-    throw Standard_TypeMismatch();
-  }
-  return myPoint2.Value(N);
 }

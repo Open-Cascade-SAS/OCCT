@@ -101,10 +101,6 @@ BRepFill_TrimEdgeTool::BRepFill_TrimEdgeTool(const Bisector_Bisec&              
   {
     myP2 = occ::down_cast<Geom2d_Point>(S2)->Pnt2d();
   }
-  else
-  {
-    myC2 = occ::down_cast<Geom2d_Curve>(S2);
-  }
   // return the simple expression of the bissectrice
   occ::handle<Geom2d_Curve> Bis;
   SimpleExpression(myBisec, Bis);
@@ -660,15 +656,6 @@ void BRepFill_TrimEdgeTool::IntersectWith(const TopoDS_Edge&            Edge1,
         Points2.Append(Points2Copy(i));
       }
     }
-
-    /*
-    gp_Pnt Pnt1 = Params(imin);
-    gp_Pnt Pnt2 = Points2(imin);
-    Params.Clear();
-    Points2.Clear();
-    Params.Append(Pnt1);
-    Points2.Append(Pnt2);
-    */
   }
 
   NbPoints = Params.Length();
@@ -810,11 +797,6 @@ bool BRepFill_TrimEdgeTool::IsInside(const gp_Pnt2d& P) const
       Dist = Projector.LowerDistance();
     }
     //  Modified by Sergey KHROMOV - Fri Sep 27 11:43:43 2002 Begin
-    //     else {
-    //       gp_Pnt2d PF = myC1->Value(myC1->FirstParameter());
-    //       gp_Pnt2d PL = myC1->Value(myC1->LastParameter());
-    //       Dist = Min (P.Distance(PF),P.Distance(PL));
-    //     }
 
     // Check of distances between P and first and last point of the first curve
     // should be performed in any case, despite of the results of projection.

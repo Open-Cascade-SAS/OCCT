@@ -645,8 +645,8 @@ static int OCC24086(Draw_Interpretor& di, int argc, const char** argv)
   return 0;
 }
 
-#include <math_FunctionSetRoot.hxx>
-#include <math_Vector.hxx>
+#include <GeomLib_SystemSolver.hxx>
+#include <MathUtils_Vector.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 
 static int OCC24137(Draw_Interpretor& theDI, int theNArg, const char** theArgv)
@@ -682,10 +682,9 @@ static int OCC24137(Draw_Interpretor& theDI, int theNArg, const char** theArgv)
 
   gp_Pnt aPnt = BRep_Tool::Pnt(aVert), aRes;
 
-  Extrema_FuncPSNorm   anExtFunc;
-  math_FunctionSetRoot aRoot(anExtFunc, aNbIts);
+  Extrema_FuncPSNorm anExtFunc;
 
-  math_Vector aTolUV(1, 2), aUVinf(1, 2), aUVsup(1, 2), aFromUV(1, 2);
+  MathUtils_Vector aTolUV(1, 2), aUVinf(1, 2), aUVsup(1, 2), aFromUV(1, 2);
   aTolUV(1)  = Precision::Confusion();
   aTolUV(2)  = Precision::Confusion();
   aUVinf(1)  = -Precision::Infinite();
@@ -697,17 +696,19 @@ static int OCC24137(Draw_Interpretor& theDI, int theNArg, const char** theArgv)
 
   anExtFunc.Initialize(aSurf);
   anExtFunc.SetPoint(aPnt);
-  aRoot.SetTolerance(aTolUV);
-  aRoot.Perform(anExtFunc, aFromUV, aUVinf, aUVsup);
-  if (!aRoot.IsDone())
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(anExtFunc, aFromUV, aTolUV, aUVinf, aUVsup, aNbIts);
+  if (!aResult.IsDone())
   {
     std::cerr << "No results!\n";
     return 1;
   }
 
-  theDI << aRoot.Root()(1) << " " << aRoot.Root()(2) << "\n";
+  const double aU = aResult.Solution->At(0);
+  const double aV = aResult.Solution->At(1);
+  theDI << aU << " " << aV << "\n";
 
-  aSurf.D0(aRoot.Root()(1), aRoot.Root()(2), aRes);
+  aSurf.D0(aU, aV, aRes);
   DBRep::Set("result", BRepBuilderAPI_MakeVertex(aRes));
   return 0;
 }

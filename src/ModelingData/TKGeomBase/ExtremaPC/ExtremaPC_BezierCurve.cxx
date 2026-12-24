@@ -74,10 +74,10 @@ void ExtremaPC_BezierCurve::buildParams()
     return;
   }
 
-  math_Vector aParams =
+  const NCollection_LinearVector<double> aParams =
     ExtremaPC_GridEvaluator::BuildUniformParams(myDomain.Min, myDomain.Max, myNbSamples);
 
-  myEvaluator.SetParams(aParams);
+  myEvaluator.SetParams(aParams.ToArray1());
 }
 
 //==================================================================================================

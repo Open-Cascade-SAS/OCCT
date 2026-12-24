@@ -1119,10 +1119,6 @@ int ShapeAnalysis_Surface::SurfaceNewton(const gp_Pnt2d& p2dPrev,
     {
       break;
     }
-    // check that iterations do not diverge
-    // pdn    double rs2 = rs.SquareMagnitude();
-    //    if ( rs2 > 4.*rs2p ) break;
-    //    rs2p = rs2;
 
     // test the step by uv and deviation from the solution
     double aResolution = std::max(1e-12, (U + V) * 10e-16);
@@ -1443,16 +1439,6 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
             {
               myGap = disSurf;
             }
-
-            // On essaie Intersection Droite Passant par P3D / Surface
-            //	if ((myGap > preci)&&(!possLockal) ) {
-            //	  double SS, TT;
-            //	  disCurv = FindUV(P3D, mySurf, S, T, SS, TT);
-            //	  if (disCurv < preci || disCurv < myGap) {
-            //	    S = SS;
-            //	    T = TT;
-            //	  }
-            //	}
           }
           else
           {
@@ -1465,17 +1451,8 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
                    VV = T; //, DistMinOnIso;
                            //	ForgetNewton(P3D, mySurf, preci, UU, VV, DistMinOnIso);
             myGap = UVFromIso(P3D, preci, UU, VV);
-            //	if (DistMinOnIso > preci) {
-            //	  double SS, TT;
-            //	  double disCurv = FindUV(P3D, mySurf, UU, VV, SS, TT);
-            //	  if (disCurv < preci) {
-            //	    S = SS;
-            //	    T = TT;
-            //	  }
-            //	}
-            //	else {
-            S = UU;
-            T = VV;
+            S     = UU;
+            T     = VV;
             //	}
           }
         }

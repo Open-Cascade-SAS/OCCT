@@ -100,3 +100,77 @@ TEST(GeomAdaptor_SurfaceTest, AlternatingSpansAfterLoadAndCopy)
   anAdaptor.Load(aSurface);
   checkDerivatives(anAdaptor, *aSurface);
 }
+
+//==================================================================================================
+
+TEST(GeomAdaptor_SurfaceTest, EvalD0_PoleChangedAfterLoad_OtherSpansFollowTheSurface)
+{
+  const occ::handle<Geom_BSplineSurface> aSurface = createSurface(0.0);
+  const GeomAdaptor_Surface              anAdaptor(aSurface);
+  checkDerivatives(anAdaptor, *aSurface);
+  (void)anAdaptor.EvalD0(0.5, 0.5);
+
+  // Poles (3, 3) and (4, 4) act on all spans of test points.
+  aSurface->SetPole(3, 3, gp_Pnt(2.0, 2.0, 25.0));
+  aSurface->SetWeight(4, 4, 2.5);
+  for (const double aU : {1.5, 2.5, 0.5})
+  {
+    for (const double aV : {1.5, 2.5, 0.5})
+    {
+      EXPECT_LE(anAdaptor.EvalD0(aU, aV).Distance(aSurface->EvalD0(aU, aV)), THE_TOLERANCE)
+        << "U " << aU << " V " << aV;
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(GeomAdaptor_SurfaceTest, EvalD0_KnotChangedAfterLoad_OtherSpansFollowTheSurface)
+{
+  const occ::handle<Geom_BSplineSurface> aSurface = createSurface(0.0);
+  const GeomAdaptor_Surface              anAdaptor(aSurface);
+  checkDerivatives(anAdaptor, *aSurface);
+  (void)anAdaptor.EvalD0(0.5, 0.5);
+
+  aSurface->SetUKnot(3, 2.25);
+  for (const double aU : {1.5, 2.6, 0.5})
+  {
+    EXPECT_LE(anAdaptor.EvalD0(aU, 1.5).Distance(aSurface->EvalD0(aU, 1.5)), THE_TOLERANCE)
+      << "U " << aU;
+  }
+}
+
+//==================================================================================================
+
+TEST(GeomAdaptor_SurfaceTest, EvalD0_ManySpansVisitedTwice_MatchesTheSurface)
+{
+  const int                  aNbPoles = 41;
+  NCollection_Array2<gp_Pnt> aPoles(1, aNbPoles, 1, aNbPoles);
+  NCollection_Array1<double> aKnots(1, aNbPoles);
+  NCollection_Array1<int>    aMults(1, aNbPoles);
+  aMults.Init(1);
+  aMults.ChangeFirst() = 2;
+  aMults.ChangeLast()  = 2;
+  for (int aU = 1; aU <= aNbPoles; ++aU)
+  {
+    aKnots(aU) = aU;
+    for (int aV = 1; aV <= aNbPoles; ++aV)
+    {
+      aPoles(aU, aV) = gp_Pnt(aU, aV, std::sin(3.0 * aU) * std::cos(2.0 * aV));
+    }
+  }
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMults, aMults, 1, 1);
+  const GeomAdaptor_Surface anAdaptor(aSurface);
+  for (int aPass = 0; aPass < 2; ++aPass)
+  {
+    for (double aU = 1.3; aU < aNbPoles; aU += 1.0)
+    {
+      for (double aV = 1.6; aV < aNbPoles; aV += 1.0)
+      {
+        ASSERT_LE(anAdaptor.EvalD0(aU, aV).Distance(aSurface->EvalD0(aU, aV)), THE_TOLERANCE)
+          << "U " << aU << " V " << aV;
+      }
+    }
+  }
+}

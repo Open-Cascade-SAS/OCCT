@@ -17,11 +17,11 @@
 #ifndef _BRepBlend_AppFuncRstRst_HeaderFile
 #define _BRepBlend_AppFuncRstRst_HeaderFile
 
+#include <NCollection_Array1.hxx>
 #include <Standard.hxx>
 #include <Standard_Type.hxx>
 
 #include <BRepBlend_AppFuncRoot.hxx>
-#include <math_Vector.hxx>
 class BRepBlend_Line;
 class Blend_RstRstFunction;
 class Blend_AppFunction;
@@ -37,12 +37,12 @@ public:
                                           const double                 Tol3d,
                                           const double                 Tol2d);
 
-  Standard_EXPORT void Point(const Blend_AppFunction& Func,
-                             const double             Param,
-                             const math_Vector&       Sol,
-                             Blend_Point&             Pnt) const override;
+  Standard_EXPORT void Point(const Blend_AppFunction&          Func,
+                             const double                      Param,
+                             const NCollection_Array1<double>& Sol,
+                             Blend_Point&                      Pnt) const override;
 
-  Standard_EXPORT void Vec(math_Vector& Sol, const Blend_Point& Pnt) const override;
+  Standard_EXPORT void Vec(NCollection_Array1<double>& Sol, const Blend_Point& Pnt) const override;
 
   DEFINE_STANDARD_RTTIEXT(BRepBlend_AppFuncRstRst, BRepBlend_AppFuncRoot)
 };

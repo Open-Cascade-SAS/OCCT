@@ -25,47 +25,13 @@
 
 #include <TopOpeBRepBuild_Area1dBuilder.hxx>
 #include <TopOpeBRepBuild_Loop.hxx>
+#include <TopOpeBRepBuild_LoopClassifier.hxx>
 #include <TopOpeBRepBuild_LoopEnum.hxx>
-#include <TopOpeBRepBuild_PaveClassifier.hxx>
-#include <TopOpeBRepBuild_PaveSet.hxx>
-
-//=================================================================================================
-
-#ifdef OCCT_DEBUG
-void TopOpeBRepBuild_Area1dBuilder::DumpList(
-  const NCollection_List<occ::handle<TopOpeBRepBuild_Loop>>& LOL)
-{
-  int                                                           iLOL;
-  NCollection_List<occ::handle<TopOpeBRepBuild_Loop>>::Iterator itLOL;
-  for (iLOL = 0, itLOL.Initialize(LOL); itLOL.More(); iLOL++, itLOL.Next())
-  {
-    if (iLOL)
-      std::cout << "               ";
-    else
-      std::cout << "DUMP_AREA    : ";
-    const occ::handle<TopOpeBRepBuild_Loop>& L = itLOL.Value();
-    L->Dump();
-    std::cout << std::endl;
-  }
-#else
-void TopOpeBRepBuild_Area1dBuilder::DumpList(
-  const NCollection_List<occ::handle<TopOpeBRepBuild_Loop>>&)
-{
-#endif
-}
+#include <TopOpeBRepBuild_LoopSet.hxx>
 
 //=================================================================================================
 
 TopOpeBRepBuild_Area1dBuilder::TopOpeBRepBuild_Area1dBuilder() = default;
-
-//=================================================================================================
-
-TopOpeBRepBuild_Area1dBuilder::TopOpeBRepBuild_Area1dBuilder(TopOpeBRepBuild_PaveSet&        LS,
-                                                             TopOpeBRepBuild_PaveClassifier& LC,
-                                                             const bool ForceClass)
-{
-  InitAreaBuilder(LS, LC, ForceClass);
-}
 
 //=================================================================================================
 

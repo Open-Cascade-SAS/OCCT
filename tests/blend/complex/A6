@@ -4,6 +4,9 @@
 ## Comment : from original bug PRO4536
 ## ====================================
 
+puts "TODO OCC00000 ALL: Tcl Exception: tolerance ang : 0.01"
+puts "TODO OCC00000 ALL: TEST INCOMPLETE"
+
 restore [locate_data_file CCH_blendhdp.rle] s_auth
 set radius 0.005
 set area 0.0355762

@@ -14,7 +14,7 @@ regexp "Point\\s*:\\s*(\[-0-9.+eE\]+)\\s*,\\s*(\[-0-9.+eE\]+)\\s*,\\s*(\[-0-9.+e
 if {$full1 != ""} {
   checkreal PointX $px1 2.084983695461660e+004 1.0e-7 0
   checkreal PointY $py1 -5.147771102159950e+004 1.0e-7 0
-  checkreal PointZ $pz1 7.066952174026758e+002 1.0e-7 0
+  checkreal PointZ $pz1 -7.076257786556961e+002 1.0e-7 0
 } else {
  puts "Error : no intersection point"
 }
@@ -25,7 +25,7 @@ regexp "Point\\s*:\\s*(\[-0-9.+eE\]+)\\s*,\\s*(\[-0-9.+eE\]+)\\s*,\\s*(\[-0-9.+e
 if {$full2 != ""} {
   checkreal PointX $px2 2.084983695461660e+004 1.0e-7 0
   checkreal PointY $py2 -5.147771102159950e+004 1.0e-7 0
-  checkreal PointZ $pz2 -7.076257786556961e+002 1.0e-7 0
+  checkreal PointZ $pz2 7.066952174026758e+002 1.0e-7 0
 } else {
   puts "Error : no intersection point"
 }

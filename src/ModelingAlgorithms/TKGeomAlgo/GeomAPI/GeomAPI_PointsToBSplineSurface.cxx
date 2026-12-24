@@ -38,10 +38,10 @@
 #include <GeomFill_SectionGenerator.hxx>
 #include <gp.hxx>
 #include <gp_Pnt.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <StdFail_NotDone.hxx>
-#include <AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute.hxx>
+#include <AppDef_ParLeastSquareOfMyGradientOfCompute.hxx>
 
 namespace
 {
@@ -120,7 +120,7 @@ static void BuildParameters(const AppDef_MultiLine&          theLine,
 
 static bool BuildPeriodicTangent(const AppDef_MultiLine&           theLine,
                                  const NCollection_Array1<double>& thePars,
-                                 math_Vector&                      theTang)
+                                 MathUtils_Vector&                 theTang)
 {
   int firstpt = 1, lastpt = theLine.NbMultiPoints();
   int nbpoints = lastpt - firstpt + 1;
@@ -139,21 +139,16 @@ static bool BuildPeriodicTangent(const AppDef_MultiLine&           theLine,
   {
     Cons = AppParCurves_PassPoint;
   }
-  int         nbP = 3 * theLine.NbPoints();
-  math_Vector V1(1, nbP), V2(1, nbP);
-  math_Vector P1(firstpt, lastp);
+  int              nbP = 3 * theLine.NbPoints();
+  MathUtils_Vector V1(1, nbP), V2(1, nbP);
+  MathUtils_Vector P1(firstpt, lastp);
   //
   for (i = firstpt; i <= lastp; i++)
   {
     P1(i) = thePars(i);
   }
 
-  AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute SQ1(theLine,
-                                                               firstpt,
-                                                               lastp,
-                                                               Cons,
-                                                               Cons,
-                                                               nnpol);
+  AppDef_ParLeastSquareOfMyGradientOfCompute SQ1(theLine, firstpt, lastp, Cons, Cons, nnpol);
   SQ1.Perform(P1);
   if (!SQ1.IsDone())
   {
@@ -192,14 +187,9 @@ static bool BuildPeriodicTangent(const AppDef_MultiLine&           theLine,
   }
   else
   {
-    AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute SQ2(theLine,
-                                                                 firstp,
-                                                                 lastpt,
-                                                                 Cons,
-                                                                 Cons,
-                                                                 nnpol);
+    AppDef_ParLeastSquareOfMyGradientOfCompute SQ2(theLine, firstp, lastpt, Cons, Cons, nnpol);
 
-    math_Vector P2(firstp, lastpt);
+    MathUtils_Vector P2(firstp, lastpt);
     for (i = firstp; i <= lastpt; i++)
     {
       P2(i) = thePars(i);
@@ -455,7 +445,7 @@ void GeomAPI_PointsToBSplineSurface::Init(const NCollection_Array2<gp_Pnt>& Poin
       //
       NCollection_Array1<double> aPars(1, Line2.NbMultiPoints());
       BuildParameters(Line2, ParType, aPars);
-      math_Vector aTang(1, 3 * Poles.Upper());
+      MathUtils_Vector aTang(1, 3 * Poles.Upper());
       if (!BuildPeriodicTangent(Line2, aPars, aTang))
       {
         return;
@@ -755,7 +745,7 @@ void GeomAPI_PointsToBSplineSurface::Init(const NCollection_Array2<double>& ZPoi
 
   // first approximate the U isos:
   AppDef_MultiLine Line(Jmax - Jmin + 1);
-  math_Vector      Param(Jmin, Jmax);
+  MathUtils_Vector Param(Jmin, Jmax);
   int              i, j;
   const int        aVSpan = Jmax - Jmin;
   //  double X, Y;
@@ -772,7 +762,7 @@ void GeomAPI_PointsToBSplineSurface::Init(const NCollection_Array2<double>& ZPoi
     Line.SetValue(j, MP);
   }
 
-  AppDef_BSplineCompute TheComputer(Param, DegMin, DegMax, Tol3D, Tol2D, 0, true, true);
+  AppDef_BSplineCompute TheComputer(Param.Array1(), DegMin, DegMax, Tol3D, Tol2D, 0, true, true);
 
   switch (Continuity)
   {
@@ -866,7 +856,7 @@ void GeomAPI_PointsToBSplineSurface::Init(const NCollection_Array2<double>& ZPoi
 
   int              nbisosu = Imax - Imin + 1;
   AppDef_MultiLine Line2(nbisosu);
-  math_Vector      Param2(1, nbisosu);
+  MathUtils_Vector Param2(1, nbisosu);
   const int        aUSpan = nbisosu - 1;
   length                  = dX * (Imax - Imin);
 
@@ -884,7 +874,7 @@ void GeomAPI_PointsToBSplineSurface::Init(const NCollection_Array2<double>& ZPoi
 
   // approximate the resulting poles:
 
-  AppDef_BSplineCompute TheComputer2(Param2, DegMin, DegMax, Tol3D, Tol2D, 0, true, true);
+  AppDef_BSplineCompute TheComputer2(Param2.Array1(), DegMin, DegMax, Tol3D, Tol2D, 0, true, true);
   if (Tol3D <= 0.0)
   {
     TheComputer2.Interpol(Line2);

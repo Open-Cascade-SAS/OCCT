@@ -29,30 +29,37 @@
 
 //=================================================================================================
 
-void Extrema_GlobOptFuncConicS::value(double su, double sv, double& F)
+double Extrema_GlobOptFuncConicS::SquareDistance(const gp_Pnt& thePoint) const
+{
+  const std::optional<NearestPoint> aNearest = nearestPoint(thePoint);
+  return aNearest.has_value() ? aNearest->SquareDistance : Precision::Infinite();
+}
+
+//=================================================================================================
+
+std::optional<Extrema_GlobOptFuncConicS::NearestPoint> Extrema_GlobOptFuncConicS::nearestPoint(
+  const gp_Pnt& thePoint) const
 {
   double ct;
-  gp_Pnt aPS = myS->Value(su, sv);
   switch (myCType)
   {
     case GeomAbs_Line:
-      ct = ElCLib::Parameter(myLin, aPS);
+      ct = ElCLib::Parameter(myLin, thePoint);
       break;
     case GeomAbs_Circle:
-      ct = ElCLib::Parameter(myCirc, aPS);
+      ct = ElCLib::Parameter(myCirc, thePoint);
       break;
     case GeomAbs_Ellipse:
-      ct = ElCLib::Parameter(myElips, aPS);
+      ct = ElCLib::Parameter(myElips, thePoint);
       break;
     case GeomAbs_Hyperbola:
-      ct = ElCLib::Parameter(myHypr, aPS);
+      ct = ElCLib::Parameter(myHypr, thePoint);
       break;
     case GeomAbs_Parabola:
-      ct = ElCLib::Parameter(myParab, aPS);
+      ct = ElCLib::Parameter(myParab, thePoint);
       break;
     default:
-      F = Precision::Infinite();
-      return;
+      return std::nullopt;
   }
   //
   if (myCType == GeomAbs_Circle || myCType == GeomAbs_Ellipse)
@@ -62,23 +69,30 @@ void Extrema_GlobOptFuncConicS::value(double su, double sv, double& F)
       ct += 2. * M_PI;
     }
   }
-  F = RealLast();
+  NearestPoint aNearest{myCPf, thePoint.SquareDistance(myCPf)};
   if (ct >= myTf && ct <= myTl)
   {
-    gp_Pnt aPC = myC->Value(ct);
-    F          = std::min(F, aPS.SquareDistance(aPC));
+    const gp_Pnt aFoot   = myC->Value(ct);
+    const double aSqDist = thePoint.SquareDistance(aFoot);
+    if (aSqDist <= aNearest.SquareDistance)
+    {
+      aNearest = {aFoot, aSqDist};
+    }
   }
-  F = std::min(F, aPS.SquareDistance(myCPf));
-  F = std::min(F, aPS.SquareDistance(myCPl));
+  const double aSqDistLast = thePoint.SquareDistance(myCPl);
+  if (aSqDistLast < aNearest.SquareDistance)
+  {
+    aNearest = {myCPl, aSqDistLast};
+  }
+  return aNearest;
 }
 
 //=================================================================================================
 
-bool Extrema_GlobOptFuncConicS::checkInputData(const math_Vector& X, double& su, double& sv)
+bool Extrema_GlobOptFuncConicS::checkInputData(const MathUtils_Vector& X, double& su, double& sv)
 {
-  int aStartIndex = X.Lower();
-  su              = X(aStartIndex);
-  sv              = X(aStartIndex + 1);
+  su = X.At(0);
+  sv = X.At(1);
 
   return su >= myUf && su <= myUl && sv >= myVf && sv <= myVl;
 }
@@ -172,14 +186,7 @@ void Extrema_GlobOptFuncConicS::LoadConic(const Adaptor3d_Curve* C,
 
 //=================================================================================================
 
-int Extrema_GlobOptFuncConicS::NbVariables() const
-{
-  return 2;
-}
-
-//=================================================================================================
-
-bool Extrema_GlobOptFuncConicS::Value(const math_Vector& X, double& F)
+bool Extrema_GlobOptFuncConicS::Value(const MathUtils_Vector& X, double& F)
 {
   double su, sv;
   if (!checkInputData(X, su, sv))
@@ -187,16 +194,70 @@ bool Extrema_GlobOptFuncConicS::Value(const math_Vector& X, double& F)
     return false;
   }
 
-  value(su, sv, F);
-  return !Precision::IsInfinite(F);
+  const std::optional<NearestPoint> aNearest = nearestPoint(myS->Value(su, sv));
+  if (!aNearest.has_value())
+  {
+    return false;
+  }
+  F = aNearest->SquareDistance;
+  return true;
 }
 
 //=================================================================================================
 
-double Extrema_GlobOptFuncConicS::ConicParameter(const math_Vector& theUV) const
+bool Extrema_GlobOptFuncConicS::Values(const MathUtils_Vector& theX,
+                                       double&                 theF,
+                                       MathUtils_Vector&       theG)
+{
+  double aU = 0.0, aV = 0.0;
+  if (!HasGradient() || !checkInputData(theX, aU, aV))
+  {
+    return false;
+  }
+  // Nearest point is an end of conic or a perpendicular foot: gradient does not need its motion.
+  const Geom_Surface::ResD1         aSurface = myS->EvalD1(aU, aV);
+  const std::optional<NearestPoint> aNearest = nearestPoint(aSurface.Point);
+  if (!aNearest.has_value())
+  {
+    return false;
+  }
+  theF = aNearest->SquareDistance;
+  const gp_Vec aDelta(aNearest->Point, aSurface.Point);
+  theG.ChangeAt(0) = 2.0 * aDelta.Dot(aSurface.D1U);
+  theG.ChangeAt(1) = 2.0 * aDelta.Dot(aSurface.D1V);
+  mySqDU           = aSurface.D1U.SquareMagnitude();
+  mySqDV           = aSurface.D1V.SquareMagnitude();
+  return true;
+}
+
+//=================================================================================================
+
+bool Extrema_GlobOptFuncConicS::Gradient(const MathUtils_Vector& theX, MathUtils_Vector& theG)
+{
+  double aValue = 0.0;
+  return Values(theX, aValue, theG);
+}
+
+//=================================================================================================
+
+bool Extrema_GlobOptFuncConicS::InitialInverseHessian(const MathUtils_Vector&,
+                                                      MathUtils_Vector& theDiagonal) const
+{
+  if (mySqDU <= Precision::SquareConfusion() || mySqDV <= Precision::SquareConfusion())
+  {
+    return false;
+  }
+  theDiagonal.ChangeAt(0) = 0.5 / mySqDU;
+  theDiagonal.ChangeAt(1) = 0.5 / mySqDV;
+  return true;
+}
+
+//=================================================================================================
+
+double Extrema_GlobOptFuncConicS::ConicParameter(const MathUtils_Vector& theUV) const
 {
   double ct;
-  gp_Pnt aPS = myS->Value(theUV(1), theUV(2));
+  gp_Pnt aPS = myS->Value(theUV.At(0), theUV.At(1));
   switch (myCType)
   {
     case GeomAbs_Line:

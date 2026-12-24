@@ -32,13 +32,15 @@
 #include <BRepBlend_BlendTool.hxx>
 #include <BRepBlend_Line.hxx>
 #include <BRepBlend_SurfRstLineBuilder.hxx>
+#include <GeomLib_SystemSolver.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 #include <IntSurf.hxx>
 #include <IntSurf_Transition.hxx>
-#include <math_FunctionSetRoot.hxx>
+#include <Standard_OStream.hxx>
+#include <StdFail_NotDone.hxx>
 #include <TopAbs.hxx>
 
 //=======================================================================
@@ -47,11 +49,11 @@
 //           PrevIndex is used to reject an already tested arc
 //=======================================================================
 
-int BRepBlend_SurfRstLineBuilder::ArcToRecadre(const math_Vector& theSol,
-                                               const int          PrevIndex,
-                                               gp_Pnt2d&          lastpt2d,
-                                               gp_Pnt2d&          pt2d,
-                                               double&            ponarc)
+int BRepBlend_SurfRstLineBuilder::ArcToRecadre(const NCollection_Array1<double>& theSol,
+                                               const int                         PrevIndex,
+                                               gp_Pnt2d&                         lastpt2d,
+                                               gp_Pnt2d&                         pt2d,
+                                               double&                           ponarc)
 {
   int    IndexSol = 0, nbarc = 0;
   bool   ok      = false;
@@ -131,20 +133,23 @@ BRepBlend_SurfRstLineBuilder::BRepBlend_SurfRstLineBuilder(
 
 //=================================================================================================
 
-void BRepBlend_SurfRstLineBuilder::Perform(Blend_SurfRstFunction&  Func,
-                                           Blend_FuncInv&          Finv,
-                                           Blend_SurfPointFuncInv& FinvP,
-                                           Blend_SurfCurvFuncInv&  FinvC,
-                                           const double            Pdep,
-                                           const double            Pmax,
-                                           const double            MaxStep,
-                                           const double            Tol3d,
-                                           const double            Tol2d,
-                                           const double            TolGuide,
-                                           const math_Vector&      ParDep,
-                                           const double            Fleche,
-                                           const bool              Appro)
+void BRepBlend_SurfRstLineBuilder::Perform(Blend_SurfRstFunction&            Func,
+                                           Blend_FuncInv&                    Finv,
+                                           Blend_SurfPointFuncInv&           FinvP,
+                                           Blend_SurfCurvFuncInv&            FinvC,
+                                           const double                      Pdep,
+                                           const double                      Pmax,
+                                           const double                      MaxStep,
+                                           const double                      Tol3d,
+                                           const double                      Tol2d,
+                                           const double                      TolGuide,
+                                           const NCollection_Array1<double>& theParDep,
+                                           const double                      Fleche,
+                                           const bool                        Appro)
 {
+  const MathUtils_Vector ParDep(
+    NCollection_Array1<double>(theParDep.First(), theParDep.Lower(), theParDep.Upper()));
+
   done       = false;
   iscomplete = false;
   comptra    = false;
@@ -172,20 +177,20 @@ void BRepBlend_SurfRstLineBuilder::Perform(Blend_SurfRstFunction&  Func,
 
   if (Appro)
   {
-    TopAbs_State siturst, situs;
-    bool         decroch;
-    math_Vector  tolerance(1, 3), infbound(1, 3), supbound(1, 3);
+    TopAbs_State     siturst, situs;
+    bool             decroch;
+    MathUtils_Vector tolerance(1, 3), infbound(1, 3), supbound(1, 3);
     Func.GetTolerance(tolerance, tolpoint3d);
     Func.GetBounds(infbound, supbound);
-    math_FunctionSetRoot rsnld(Func, tolerance, 30);
 
-    rsnld.Perform(Func, ParDep, infbound, supbound);
+    const MathSys::SystemResult aSolve =
+      GeomLib_SystemSolver::SolveStep(Func, ParDep, tolerance, infbound, supbound, 30);
 
-    if (!rsnld.IsDone())
+    if (!aSolve.IsDone())
     {
       return;
     }
-    rsnld.Root(sol);
+    sol = *aSolve.Solution;
     if (!CheckInside(Func, siturst, situs, decroch))
     {
       return;
@@ -228,22 +233,25 @@ void BRepBlend_SurfRstLineBuilder::Perform(Blend_SurfRstFunction&  Func,
 
 //=================================================================================================
 
-bool BRepBlend_SurfRstLineBuilder::PerformFirstSection(Blend_SurfRstFunction&  Func,
-                                                       Blend_FuncInv&          Finv,
-                                                       Blend_SurfPointFuncInv& FinvP,
-                                                       Blend_SurfCurvFuncInv&  FinvC,
-                                                       const double            Pdep,
-                                                       const double            Pmax,
-                                                       const math_Vector&      ParDep,
-                                                       const double            Tol3d,
-                                                       const double            Tol2d,
-                                                       const double            TolGuide,
-                                                       const bool              RecRst,
-                                                       const bool              RecP,
-                                                       const bool              RecS,
-                                                       double&                 Psol,
-                                                       math_Vector&            ParSol)
+bool BRepBlend_SurfRstLineBuilder::PerformFirstSection(Blend_SurfRstFunction&            Func,
+                                                       Blend_FuncInv&                    Finv,
+                                                       Blend_SurfPointFuncInv&           FinvP,
+                                                       Blend_SurfCurvFuncInv&            FinvC,
+                                                       const double                      Pdep,
+                                                       const double                      Pmax,
+                                                       const NCollection_Array1<double>& theParDep,
+                                                       const double                      Tol3d,
+                                                       const double                      Tol2d,
+                                                       const double                      TolGuide,
+                                                       const bool                        RecRst,
+                                                       const bool                        RecP,
+                                                       const bool                        RecS,
+                                                       double&                           Psol,
+                                                       NCollection_Array1<double>&       ParSol)
 {
+  const MathUtils_Vector ParDep(
+    NCollection_Array1<double>(theParDep.First(), theParDep.Lower(), theParDep.Upper()));
+
   done       = false;
   iscomplete = false;
   comptra    = false;
@@ -266,8 +274,8 @@ bool BRepBlend_SurfRstLineBuilder::PerformFirstSection(Blend_SurfRstFunction&  F
   bool                           recadp, recadrst, recads;
   double                         wp, wrst, ws;
   double                         U = 0., V = 0.;
-  math_Vector                    infbound(1, 3), supbound(1, 3), tolerance(1, 3);
-  math_Vector                    solinvp(1, 3), solinvrst(1, 4), solinvs(1, 3);
+  MathUtils_Vector               infbound(1, 3), supbound(1, 3), tolerance(1, 3);
+  MathUtils_Vector               solinvp(1, 3), solinvrst(1, 4), solinvs(1, 3);
   occ::handle<Adaptor3d_HVertex> Vtxp, Vtxrst, Vtxs, Vtxc;
   bool                           IsVtxp = false, IsVtxrst = false, IsVtxs = false;
   occ::handle<Adaptor2d_Curve2d> Arc;
@@ -277,25 +285,25 @@ bool BRepBlend_SurfRstLineBuilder::PerformFirstSection(Blend_SurfRstFunction&  F
   Func.GetTolerance(tolerance, tolpoint3d);
   Func.GetBounds(infbound, supbound);
 
-  math_FunctionSetRoot rsnld(Func, tolerance, 30);
-  rsnld.Perform(Func, ParDep, infbound, supbound);
-  if (!rsnld.IsDone())
+  const MathSys::SystemResult aSolve =
+    GeomLib_SystemSolver::SolveStep(Func, ParDep, tolerance, infbound, supbound, 30);
+  if (!aSolve.IsDone())
   {
     return false;
   }
-  rsnld.Root(sol);
+  sol = *aSolve.Solution;
 
-  recads = RecS && Recadre(FinvC, solinvs, Arc, IsVtxs, Vtxs);
+  recads = RecS && Recadre(FinvC, solinvs.ChangeArray1(), Arc, IsVtxs, Vtxs);
   if (recads)
   {
     ws = solinvs(1);
   }
-  recadp = RecP && Recadre(FinvP, solinvp, IsVtxp, Vtxp);
+  recadp = RecP && Recadre(FinvP, solinvp.ChangeArray1(), IsVtxp, Vtxp);
   if (recadp)
   {
     wp = solinvp(1);
   }
-  recadrst = RecRst && Recadre(Func, Finv, solinvrst, IsVtxrst, Vtxrst);
+  recadrst = RecRst && Recadre(Func, Finv, solinvrst.ChangeArray1(), IsVtxrst, Vtxrst);
   if (recadrst)
   {
     wrst = solinvrst(2);
@@ -390,9 +398,9 @@ bool BRepBlend_SurfRstLineBuilder::PerformFirstSection(Blend_SurfRstFunction&  F
     sol(3) = trst;
     Func.Set(param);
   }
-  State  = TestArret(Func, false, State);
-  Psol   = param;
-  ParSol = sol;
+  State = TestArret(Func, false, State);
+  Psol  = param;
+  ParSol.Assign(sol.Array1());
   return true;
 }
 
@@ -464,9 +472,9 @@ void BRepBlend_SurfRstLineBuilder::InternalPerform(Blend_SurfRstFunction&  Func,
   double                         wp, wrst, ws;
   double                         U = 0., V = 0.;
   double                         trst = 0.;
-  math_Vector                    infbound(1, 3), supbound(1, 3);
-  math_Vector                    parinit(1, 3), tolerance(1, 3);
-  math_Vector                    solinvp(1, 3), solinvrst(1, 4), solinvs(1, 3);
+  MathUtils_Vector               infbound(1, 3), supbound(1, 3);
+  MathUtils_Vector               parinit(1, 3), tolerance(1, 3);
+  MathUtils_Vector               solinvp(1, 3), solinvrst(1, 4), solinvs(1, 3);
   occ::handle<Adaptor3d_HVertex> Vtxp, Vtxrst, Vtxs, Vtxc;
   bool                           IsVtxp = false, IsVtxrst = false, IsVtxs = false;
   BRepBlend_Extremity            Extrst, Exts;
@@ -477,7 +485,6 @@ void BRepBlend_SurfRstLineBuilder::InternalPerform(Blend_SurfRstFunction&  Func,
   Func.GetTolerance(tolerance, tolpoint3d);
   Func.GetBounds(infbound, supbound);
 
-  math_FunctionSetRoot rsnld(Func, tolerance, 30);
   parinit = sol;
 
   Arrive = false;
@@ -492,11 +499,12 @@ void BRepBlend_SurfRstLineBuilder::InternalPerform(Blend_SurfRstFunction&  Func,
   {
     bool bonpoint = true;
     Func.Set(param);
-    rsnld.Perform(Func, parinit, infbound, supbound);
+    const MathSys::SystemResult aSolve =
+      GeomLib_SystemSolver::SolveStep(Func, parinit, tolerance, infbound, supbound, 30);
 
-    if (rsnld.IsDone())
+    if (aSolve.IsDone())
     {
-      rsnld.Root(sol);
+      sol = *aSolve.Solution;
       if (!CheckInside(Func, situonc, situons, decroch) && line->NbPoints() == 1)
       {
         State    = Blend_StepTooLarge;
@@ -516,7 +524,7 @@ void BRepBlend_SurfRstLineBuilder::InternalPerform(Blend_SurfRstFunction&  Func,
       if (situons == TopAbs_OUT || situons == TopAbs_ON)
       {
         // pb inverse rst/rst
-        recads = Recadre(FinvC, solinvs, Arc, IsVtxs, Vtxs);
+        recads = Recadre(FinvC, solinvs.ChangeArray1(), Arc, IsVtxs, Vtxs);
         if (recads)
         {
           ws = solinvs(1);
@@ -537,7 +545,7 @@ void BRepBlend_SurfRstLineBuilder::InternalPerform(Blend_SurfRstFunction&  Func,
       if (situonc == TopAbs_OUT || situonc == TopAbs_ON)
       {
         // pb inverse point/surf
-        recadp = Recadre(FinvP, solinvp, IsVtxp, Vtxp);
+        recadp = Recadre(FinvP, solinvp.ChangeArray1(), IsVtxp, Vtxp);
         if (recadp)
         {
           wp = solinvp(1);
@@ -550,7 +558,7 @@ void BRepBlend_SurfRstLineBuilder::InternalPerform(Blend_SurfRstFunction&  Func,
       if (decroch)
       {
         // pb inverse rst/surf
-        recadrst = Recadre(Func, Finv, solinvrst, IsVtxrst, Vtxrst);
+        recadrst = Recadre(Func, Finv, solinvrst.ChangeArray1(), IsVtxrst, Vtxrst);
         if (recadrst)
         {
           wrst = solinvrst(2);
@@ -847,18 +855,21 @@ void BRepBlend_SurfRstLineBuilder::InternalPerform(Blend_SurfRstFunction&  Func,
 //=======================================================================
 
 bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfCurvFuncInv&          FinvC,
-                                           math_Vector&                    Solinv,
+                                           NCollection_Array1<double>&     theSolinv,
                                            occ::handle<Adaptor2d_Curve2d>& Arc,
                                            bool&                           IsVtx,
                                            occ::handle<Adaptor3d_HVertex>& Vtx)
 {
+  MathUtils_Vector Solinv(
+    NCollection_Array1<double>(theSolinv.ChangeFirst(), theSolinv.Lower(), theSolinv.Upper()));
+
   bool recadre = false;
 
   gp_Pnt2d pt2d, lastpt2d;
   int      IndexSol, nbarc;
   double   pmin;
 
-  IndexSol = ArcToRecadre(sol, 0, lastpt2d, pt2d, pmin);
+  IndexSol = ArcToRecadre(sol.Array1(), 0, lastpt2d, pt2d, pmin);
 
   IsVtx = false;
   if (IndexSol == 0)
@@ -877,7 +888,7 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfCurvFuncInv&          FinvC
 
   FinvC.Set(Arc);
 
-  math_Vector toler(1, 3), infb(1, 3), supb(1, 3);
+  MathUtils_Vector toler(1, 3), infb(1, 3), supb(1, 3);
   // use reduced Tol argument value to pass testcase
   // blend complex A6 with scale factor of model 0.1 (base scale = 1000)
   // So, here we using 1.0e-5 rather than 1.0e-4 of tolerance of point in 3d
@@ -887,10 +898,10 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfCurvFuncInv&          FinvC
   Solinv(2) = sol(3);
   Solinv(3) = pmin;
 
-  math_FunctionSetRoot rsnld(FinvC, toler, 30);
-  rsnld.Perform(FinvC, Solinv, infb, supb);
+  const MathSys::SystemResult aSolve =
+    GeomLib_SystemSolver::SolveStep(FinvC, Solinv, toler, infb, supb, 30);
 
-  if (!rsnld.IsDone())
+  if (!aSolve.IsDone())
   {
 #ifdef OCCT_DEBUG
     std::cout << "SurfRstLineBuilder : RSNLD not done " << std::endl << std::endl;
@@ -899,7 +910,7 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfCurvFuncInv&          FinvC
   else
   {
     // It is necessary to check the value of the function
-    rsnld.Root(Solinv);
+    Solinv  = *aSolve.Solution;
     recadre = FinvC.IsSolution(Solinv, tolpoint3d);
   }
 
@@ -908,7 +919,7 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfCurvFuncInv&          FinvC
   if (!recadre)
   {
 
-    IndexSol = ArcToRecadre(sol, IndexSol, lastpt2d, pt2d, pmin);
+    IndexSol = ArcToRecadre(sol.Array1(), IndexSol, lastpt2d, pt2d, pmin);
     if (IndexSol == 0)
     {
       return false; // No other solution
@@ -930,10 +941,10 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfCurvFuncInv&          FinvC
 
     Solinv(3) = pmin;
 
-    math_FunctionSetRoot aRsnld(FinvC, toler, 30);
-    aRsnld.Perform(FinvC, Solinv, infb, supb);
+    const MathSys::SystemResult aSecondSolve =
+      GeomLib_SystemSolver::SolveStep(FinvC, Solinv, toler, infb, supb, 30);
 
-    if (!aRsnld.IsDone())
+    if (!aSecondSolve.IsDone())
     {
 #ifdef OCCT_DEBUG
       std::cout << "SurfRstLineBuilder : RSNLD not done " << std::endl << std::endl;
@@ -942,7 +953,7 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfCurvFuncInv&          FinvC
     else
     {
       // It is necessary to check the value of the function
-      aRsnld.Root(Solinv);
+      Solinv  = *aSecondSolve.Solution;
       recadre = FinvC.IsSolution(Solinv, tolpoint3d);
     }
   }
@@ -984,11 +995,14 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfCurvFuncInv&          FinvC
 
 bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfRstFunction&          Func,
                                            Blend_FuncInv&                  Finv,
-                                           math_Vector&                    Solinv,
+                                           NCollection_Array1<double>&     theSolinv,
                                            bool&                           IsVtx,
                                            occ::handle<Adaptor3d_HVertex>& Vtx)
 {
-  math_Vector toler(1, 4), infb(1, 4), supb(1, 4);
+  MathUtils_Vector Solinv(
+    NCollection_Array1<double>(theSolinv.ChangeFirst(), theSolinv.Lower(), theSolinv.Upper()));
+
+  MathUtils_Vector toler(1, 4), infb(1, 4), supb(1, 4);
   Finv.GetTolerance(toler, tolpoint3d);
   Finv.GetBounds(infb, supb);
   Solinv(1) = sol(3);
@@ -996,16 +1010,16 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfRstFunction&          Func,
   Solinv(3) = sol(1);
   Solinv(4) = sol(2);
 
-  math_FunctionSetRoot rsnld(Finv, toler, 30);
-  rsnld.Perform(Finv, Solinv, infb, supb);
-  if (!rsnld.IsDone())
+  const MathSys::SystemResult aSolve =
+    GeomLib_SystemSolver::SolveStep(Finv, Solinv, toler, infb, supb, 30);
+  if (!aSolve.IsDone())
   {
 #ifdef OCCT_DEBUG
     std::cout << "SurfRstLineBuilder :RSNLD not done " << std::endl;
 #endif
     return false;
   }
-  rsnld.Root(Solinv);
+  Solinv = *aSolve.Solution;
 
   if (Finv.IsSolution(Solinv, tolpoint3d))
   {
@@ -1039,22 +1053,22 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfRstFunction&          Func,
     // The section is recalculated by direct resolution, otherwise
     // incoherences between the parameter and the ground caused by yawn are returned.
 
-    math_Vector infbound(1, 3), supbound(1, 3);
-    math_Vector parinit(1, 3), tolerance(1, 3);
+    MathUtils_Vector infbound(1, 3), supbound(1, 3);
+    MathUtils_Vector parinit(1, 3), tolerance(1, 3);
     Func.GetTolerance(tolerance, tolpoint3d);
     Func.GetBounds(infbound, supbound);
 
-    math_FunctionSetRoot rsnld2(Func, tolerance, 30);
     parinit(1) = Solinv(3);
     parinit(2) = Solinv(4);
     parinit(3) = Solinv(1);
     Func.Set(Solinv(2));
-    rsnld2.Perform(Func, parinit, infbound, supbound);
-    if (!rsnld2.IsDone())
+    const MathSys::SystemResult aSectionSolve =
+      GeomLib_SystemSolver::SolveStep(Func, parinit, tolerance, infbound, supbound, 30);
+    if (!aSectionSolve.IsDone())
     {
       return false;
     }
-    rsnld2.Root(parinit);
+    parinit   = *aSectionSolve.Solution;
     Solinv(3) = parinit(1);
     Solinv(4) = parinit(2);
     Solinv(1) = parinit(3);
@@ -1066,10 +1080,13 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfRstFunction&          Func,
 //=================================================================================================
 
 bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfPointFuncInv&         FinvP,
-                                           math_Vector&                    Solinv,
+                                           NCollection_Array1<double>&     theSolinv,
                                            bool&                           IsVtx,
                                            occ::handle<Adaptor3d_HVertex>& Vtx)
 {
+  MathUtils_Vector Solinv(
+    NCollection_Array1<double>(theSolinv.ChangeFirst(), theSolinv.Lower(), theSolinv.Upper()));
+
   // Le point.
   gp_Pnt2d p2drst;
   double   firstrst = rst->FirstParameter();
@@ -1083,23 +1100,23 @@ bool BRepBlend_SurfRstLineBuilder::Recadre(Blend_SurfPointFuncInv&         FinvP
   gp_Pnt thepoint = surf2->Value(p2drst.X(), p2drst.Y());
 
   FinvP.Set(thepoint);
-  math_Vector toler(1, 3), infb(1, 3), supb(1, 3);
+  MathUtils_Vector toler(1, 3), infb(1, 3), supb(1, 3);
   FinvP.GetTolerance(toler, tolpoint3d);
   FinvP.GetBounds(infb, supb);
   Solinv(1) = param;
   Solinv(2) = sol(1);
   Solinv(3) = sol(2);
 
-  math_FunctionSetRoot rsnld(FinvP, toler, 30);
-  rsnld.Perform(FinvP, Solinv, infb, supb);
-  if (!rsnld.IsDone())
+  const MathSys::SystemResult aSolve =
+    GeomLib_SystemSolver::SolveStep(FinvP, Solinv, toler, infb, supb, 30);
+  if (!aSolve.IsDone())
   {
 #ifdef OCCT_DEBUG
     std::cout << "SurfRstLineBuilder :RSNLD not done " << std::endl;
 #endif
     return false;
   }
-  rsnld.Root(Solinv);
+  Solinv = *aSolve.Solution;
 
   if (FinvP.IsSolution(Solinv, tolpoint3d))
   {
@@ -1594,7 +1611,7 @@ bool BRepBlend_SurfRstLineBuilder::CheckInside(Blend_SurfRstFunction& Func,
                                                TopAbs_State&          SituOnS,
                                                bool&                  Decroch)
 {
-  math_Vector tolerance(1, 3);
+  MathUtils_Vector tolerance(1, 3);
   Func.GetTolerance(tolerance, tolpoint3d);
   // face pcurve.
   double w = sol(3);

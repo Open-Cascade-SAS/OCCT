@@ -24,7 +24,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <GeomFill_Tensor.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 
 GeomFill_Tensor::GeomFill_Tensor(const int NbRow, const int NbCol, const int NbMat)
     : Tab(1, NbRow * NbMat * NbCol),
@@ -42,7 +42,8 @@ void GeomFill_Tensor::Init(const double InitialValue)
   Tab.Init(InitialValue);
 }
 
-void GeomFill_Tensor::Multiply(const math_Vector& Right, math_Matrix& M) const
+void GeomFill_Tensor::Multiply(const NCollection_Array1<double>& Right,
+                               NCollection_Array2<double>&       M) const
 {
   int    i, j, k;
   double Somme;

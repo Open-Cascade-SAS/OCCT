@@ -17,286 +17,569 @@
 #include <MathUtils_Types.hxx>
 #include <MathUtils_Config.hxx>
 #include <MathUtils_Core.hxx>
-#include <MathUtils_LineSearch.hxx>
 #include <MathUtils_Deriv.hxx>
+#include <MathOpt_Descent.hxx>
 #include <MathOpt_Utils.hxx>
 
 #include <NCollection_LinearVector.hxx>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <optional>
+#include <utility>
+#include <type_traits>
 
 namespace MathOpt
 {
-using namespace MathUtils;
+using MathUtils::Config;
+using MathUtils::Status;
+using MathUtils::VectorResult;
 
-//! BFGS (Broyden-Fletcher-Goldfarb-Shanno) quasi-Newton method.
-//!
-//! Algorithm:
-//! 1. Start with initial Hessian approximation H (usually identity)
-//! 2. Compute search direction p = -H * gradient
-//! 3. Perform an Armijo backtracking line search to find a decreasing step
-//! 4. Update x = x + alpha * p
-//! 5. Update Hessian approximation using BFGS formula
-//! 6. Repeat until convergence
-//!
-//! The inverse Hessian update is applied only when the measured curvature
-//! s^T*y is positive; otherwise the current approximation is retained.
-//!
-//! @tparam Function type with:
-//!   - Value(const math_Vector&, double&) for function value
-//!   - Gradient(const math_Vector&, math_Vector&) for gradient
-//! @param theFunc function object with value and gradient
-//! @param theStartingPoint initial guess
-//! @param theConfig solver configuration; FTolerance bounds the gradient norm, while
-//! RelativeTolerance scales the initial gradient norm when a step reaches XTolerance
-//! @return result containing minimum location and value
-template <typename Function>
-VectorResult BFGS(Function&          theFunc,
-                  const math_Vector& theStartingPoint,
-                  const Config&      theConfig = Config())
+namespace Utils
 {
-  VectorResult aResult;
+//! Default curvature coefficient c2 of Wolfe line search.
+inline constexpr double THE_BFGS_CURVATURE = 0.9;
+} // namespace Utils
 
-  const size_t aN = theStartingPoint.Size();
+//! Configuration of BFGS(), BFGSBounded() and LBFGS().
+//! FTolerance bounds gradient norm. After a step within XTolerance this bound is FTolerance +
+//! RelativeTolerance * initial gradient norm. StepMin limits only steps which do not satisfy
+//! curvature condition. Tolerance is not read.
+struct BFGSConfig : Config
+{
+  //! If set, stops with OK when |f(previous) - f| <= ValueTolerance * max(|f(previous)|, |f|).
+  std::optional<double> ValueTolerance;
+  //! Curvature coefficient c2 of Wolfe line search; smaller values give a more exact search.
+  double CurvatureCoefficient = Utils::THE_BFGS_CURVATURE;
+  //! If true, line search also rejects points with a large positive slope (strong Wolfe).
+  bool IsStrongCurvature = false;
 
-  if (!Utils::IsValidConfig(theConfig) || !Utils::IsFinite(theStartingPoint))
+  //! Default constructor.
+  BFGSConfig() = default;
+
+  //! Conversion from common settings.
+  explicit BFGSConfig(const Config& theConfig)
+      : Config(theConfig)
   {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
   }
 
-  // Current point and function value
-  math_Vector aX(aN);
-  for (size_t i = 0; i < aN; ++i)
+  //! Constructor with tolerance.
+  explicit BFGSConfig(double theTolerance, uint32_t theMaxIter = 100)
+      : Config(theTolerance, theMaxIter)
   {
-    aX.ChangeAt(i) = theStartingPoint.At(i);
+  }
+};
+
+namespace Utils
+{
+//! Detects InitialInverseHessian(X, D).
+template <typename Function, typename = void>
+struct HasInitialInverseHessian : std::false_type
+{
+};
+
+template <typename Function>
+struct HasInitialInverseHessian<
+  Function,
+  std::void_t<decltype(std::declval<Function&>().InitialInverseHessian(
+    std::declval<const MathUtils_Vector&>(),
+    std::declval<MathUtils_Vector&>()))>> : std::true_type
+{
+};
+
+//! Inverse Hessian approximation of BFGS(), stored as a dense matrix.
+class DenseInverseHessian
+{
+public:
+  //! Second argument is history size of LimitedInverseHessian, not used here.
+  DenseInverseHessian(size_t theNbVariables, size_t)
+      : myMatrix(theNbVariables, theNbVariables, 0.0),
+        myProduct(theNbVariables)
+  {
   }
 
-  double       aFx          = 0.0;
-  const Status aValueStatus = Utils::ValueStatus(theFunc, aX, aFx);
-  if (aValueStatus != Status::OK)
+  //! Sets matrix to identity.
+  void Reset()
   {
-    aResult.Status = aValueStatus;
-    return aResult;
+    for (size_t i = 0; i < myProduct.Size(); ++i)
+    {
+      for (size_t j = 0; j < myProduct.Size(); ++j)
+      {
+        myMatrix.ChangeAt(i, j) = (i == j) ? 1.0 : 0.0;
+      }
+    }
+    myIsInitial   = true;
+    myHasDiagonal = false;
   }
 
-  // Gradient at current point
-  math_Vector  aGrad(aN);
-  const Status aGradientStatus = Utils::GradientStatus(theFunc, aX, aGrad);
-  if (aGradientStatus != Status::OK)
+  //! Sets initial diagonal; values which are not positive and finite are ignored.
+  void SetDiagonal(const MathUtils_Vector& theDiagonal)
   {
-    aResult.Status = aGradientStatus;
-    return aResult;
+    for (size_t i = 0; i < myProduct.Size(); ++i)
+    {
+      const double aValue = theDiagonal.At(i);
+      if (aValue > 0.0 && std::isfinite(aValue))
+      {
+        myMatrix.ChangeAt(i, i) = aValue;
+      }
+    }
+    myHasDiagonal = true;
   }
 
-  // Check if already at minimum (gradient near zero)
-  double       aGradNorm         = Utils::Norm(aGrad);
-  const double anInitialGradNorm = aGradNorm;
+  //! True if no curvature has been measured since Reset().
+  bool IsInitial() const { return myIsInitial; }
 
-  if (aGradNorm <= theConfig.FTolerance)
+  //! True if matrix differs from identity.
+  bool HasModel() const { return !myIsInitial || myHasDiagonal; }
+
+  //! Sets theDirection to -H * theGradient.
+  void Direction(const MathUtils_Vector& theGradient, MathUtils_Vector& theDirection)
   {
-    aResult.Status   = Status::OK;
-    aResult.Solution = aX;
-    aResult.Value    = aFx;
-    aResult.Gradient = aGrad;
-    return aResult;
+    for (size_t i = 0; i < myProduct.Size(); ++i)
+    {
+      double aSum = 0.0;
+      for (size_t j = 0; j < myProduct.Size(); ++j)
+      {
+        aSum += myMatrix.At(i, j) * theGradient.At(j);
+      }
+      theDirection.ChangeAt(i) = -aSum;
+    }
   }
 
-  // Initialize inverse Hessian approximation to identity
-  math_Matrix aH(aN, aN, 0.0);
-  for (size_t i = 0; i < aN; ++i)
+  //! Adds step theS with change theY of gradient; theSY = theS * theY is positive.
+  void Update(const MathUtils_Vector& theS, const MathUtils_Vector& theY, double theSY)
   {
-    aH.ChangeAt(i, i) = 1.0;
-  }
-
-  // Working vectors
-  math_Vector aDir(aN);     // Search direction
-  math_Vector aXNew(aN);    // New point
-  math_Vector aGradNew(aN); // New gradient
-  math_Vector aS(aN);       // Step: x_new - x
-  math_Vector aY(aN);       // Gradient difference: grad_new - grad
-
-  for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
-  {
-    aResult.NbIterations = anIter + 1;
-
-    // Compute search direction: p = -H * grad
+    const size_t aN = myProduct.Size();
+    if (myIsInitial && !myHasDiagonal)
+    {
+      // Scale identity by measured curvature.
+      const double aScale = theSY / Dot(theY, theY);
+      if (std::isfinite(aScale) && aScale > 0.0)
+      {
+        for (size_t i = 0; i < aN; ++i)
+        {
+          myMatrix.ChangeAt(i, i) = aScale;
+        }
+      }
+    }
+    myIsInitial = false;
     for (size_t i = 0; i < aN; ++i)
     {
       double aSum = 0.0;
       for (size_t j = 0; j < aN; ++j)
       {
-        aSum += aH.At(i, j) * aGrad.At(j);
+        aSum += myMatrix.At(i, j) * theY.At(j);
       }
-      aDir.ChangeAt(i) = -aSum;
+      myProduct.ChangeAt(i) = aSum;
     }
-
-    MathUtils::LineSearchResult aLineResult =
-      Utils::Backtrack(theFunc, aX, aDir, aGrad, aFx, 1.0, theConfig.StepMin);
-
-    if (!aLineResult.IsValid)
-    {
-      const MathUtils::LineSearchResult anInitialLineResult = aLineResult;
-      // Line search failed, try steepest descent direction
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aDir.ChangeAt(i) = -aGrad.At(i);
-      }
-      aLineResult = Utils::Backtrack(theFunc, aX, aDir, aGrad, aFx, 1.0, theConfig.StepMin);
-
-      if (!aLineResult.IsValid)
-      {
-        // Both BFGS and steepest descent failed
-        aResult.Status   = Utils::LineSearchFailureStatus(anInitialLineResult, aLineResult);
-        aResult.Solution = aX;
-        aResult.Value    = aFx;
-        aResult.Gradient = aGrad;
-        return aResult;
-      }
-
-      // Reset Hessian to identity after steepest descent step
-      for (size_t i = 0; i < aN; ++i)
-      {
-        for (size_t j = 0; j < aN; ++j)
-        {
-          aH.ChangeAt(i, j) = (i == j) ? 1.0 : 0.0;
-        }
-      }
-    }
-
-    // Compute new point
+    // H = H - (Hy*s^T + s*y^T*H)/(s^T*y) + (1 + y^T*H*y/(s^T*y)) * s*s^T/(s^T*y)
+    const double aRho    = 1.0 / theSY;
+    const double aFactor = 1.0 + aRho * Dot(theY, myProduct);
     for (size_t i = 0; i < aN; ++i)
     {
-      aXNew.ChangeAt(i) = aX.At(i) + aLineResult.Alpha * aDir.At(i);
+      for (size_t j = 0; j < aN; ++j)
+      {
+        myMatrix.ChangeAt(i, j) =
+          myMatrix.At(i, j) - aRho * (myProduct.At(i) * theS.At(j) + theS.At(i) * myProduct.At(j))
+          + aFactor * aRho * theS.At(i) * theS.At(j);
+      }
+    }
+  }
+
+private:
+  MathUtils_Matrix myMatrix;
+  MathUtils_Vector myProduct; //!< H * y of update.
+  bool             myIsInitial   = true;
+  bool             myHasDiagonal = false;
+};
+
+//! Inverse Hessian approximation of LBFGS(). Latest pairs of step and gradient change are kept in a
+//! ring.
+class LimitedInverseHessian
+{
+public:
+  //! Product of arguments must fit into size_t.
+  LimitedInverseHessian(size_t theNbVariables, size_t theNbPairs)
+      : myNbVariables(theNbVariables),
+        myNbPairs(theNbPairs),
+        mySteps(theNbVariables * theNbPairs, 0.0),
+        myChanges(theNbVariables * theNbPairs, 0.0),
+        myRho(theNbPairs, 0.0),
+        myAlpha(theNbPairs, 0.0)
+  {
+  }
+
+  //! Removes all pairs and initial diagonal.
+  void Reset()
+  {
+    myCount = 0;
+    myDiagonal.reset();
+  }
+
+  //! Sets initial diagonal; values which are not positive and finite are replaced by 1.
+  void SetDiagonal(const MathUtils_Vector& theDiagonal)
+  {
+    myDiagonal = theDiagonal;
+    for (size_t i = 0; i < myNbVariables; ++i)
+    {
+      const double aValue = myDiagonal->At(i);
+      if (!(aValue > 0.0) || !std::isfinite(aValue))
+      {
+        myDiagonal->ChangeAt(i) = 1.0;
+      }
+    }
+  }
+
+  bool IsInitial() const { return myCount == 0; }
+
+  bool HasModel() const { return myCount > 0 || myDiagonal.has_value(); }
+
+  void Direction(const MathUtils_Vector& theGradient, MathUtils_Vector& theDirection)
+  {
+    theDirection = theGradient;
+    for (size_t k = myCount; k-- > 0;)
+    {
+      const size_t           aPair  = (myHead + k) % myNbPairs;
+      const MathUtils_Vector aS     = RowView(mySteps, aPair, myNbVariables);
+      const MathUtils_Vector aY     = RowView(myChanges, aPair, myNbVariables);
+      const double           aAlpha = myRho.Value(aPair) * Dot(aS, theDirection);
+      myAlpha.ChangeValue(aPair)    = aAlpha;
+      for (size_t i = 0; i < myNbVariables; ++i)
+      {
+        theDirection.ChangeAt(i) -= aAlpha * aY.At(i);
+      }
     }
 
-    // Compute s = x_new - x
+    // Initial matrix is myDiagonal, or identity scaled by latest curvature.
+    double aGamma = 1.0;
+    if (myCount > 0 && !myDiagonal)
+    {
+      const size_t           aLast = (myHead + myCount - 1) % myNbPairs;
+      const MathUtils_Vector aY    = RowView(myChanges, aLast, myNbVariables);
+      const double           aYY   = Dot(aY, aY);
+      if (aYY > 0.0)
+      {
+        aGamma = 1.0 / (myRho.Value(aLast) * aYY);
+      }
+    }
+    for (size_t i = 0; i < myNbVariables; ++i)
+    {
+      theDirection.ChangeAt(i) *= myDiagonal ? myDiagonal->At(i) : aGamma;
+    }
+
+    for (size_t k = 0; k < myCount; ++k)
+    {
+      const size_t           aPair = (myHead + k) % myNbPairs;
+      const MathUtils_Vector aS    = RowView(mySteps, aPair, myNbVariables);
+      const MathUtils_Vector aY    = RowView(myChanges, aPair, myNbVariables);
+      const double           aBeta = myRho.Value(aPair) * Dot(aY, theDirection);
+      for (size_t i = 0; i < myNbVariables; ++i)
+      {
+        theDirection.ChangeAt(i) += (myAlpha.Value(aPair) - aBeta) * aS.At(i);
+      }
+    }
+    for (size_t i = 0; i < myNbVariables; ++i)
+    {
+      theDirection.ChangeAt(i) = -theDirection.At(i);
+    }
+  }
+
+  void Update(const MathUtils_Vector& theS, const MathUtils_Vector& theY, double theSY)
+  {
+    const size_t     aPair   = (myHead + myCount) % myNbPairs;
+    MathUtils_Vector aS      = RowView(mySteps, aPair, myNbVariables);
+    MathUtils_Vector aY      = RowView(myChanges, aPair, myNbVariables);
+    aS                       = theS;
+    aY                       = theY;
+    myRho.ChangeValue(aPair) = 1.0 / theSY;
+    if (myCount < myNbPairs)
+    {
+      ++myCount;
+    }
+    else
+    {
+      myHead = (myHead + 1) % myNbPairs;
+    }
+  }
+
+private:
+  size_t                           myNbVariables;
+  size_t                           myNbPairs;
+  NCollection_LinearVector<double> mySteps;   //!< Steps s, one row for each pair.
+  NCollection_LinearVector<double> myChanges; //!< Changes y of gradient, one row for each pair.
+  NCollection_LinearVector<double> myRho;     //!< 1 / (s * y) of each pair.
+  NCollection_LinearVector<double> myAlpha;   //!< Work values of recursion.
+  std::optional<MathUtils_Vector>  myDiagonal;
+  size_t                           myHead  = 0; //!< Row of oldest pair.
+  size_t                           myCount = 0; //!< Number of stored pairs.
+};
+
+//! Quasi-Newton iterations with an optional box; theNbPairs is history size of LBFGS().
+template <typename InverseHessian, typename Function, typename StopHook>
+VectorResult MinimizeBFGS(Function&                       theFunc,
+                          const MathUtils_Vector&         theStartingPoint,
+                          const std::optional<SearchBox>& theBounds,
+                          const BFGSConfig&               theConfig,
+                          StopHook&                       theHook,
+                          size_t                          theNbPairs = 0)
+{
+  VectorResult aResult;
+  const size_t aN = theStartingPoint.Size();
+
+  MathUtils_Vector aX(aN);
+  aX = theStartingPoint;
+  Restrict(aX, theBounds);
+
+  Objective<Function> anObjective(theFunc, aN);
+  MathUtils_Vector    aRawGrad(aN); // gradient of function
+  double              aFx    = 0.0;
+  const Status        aStart = anObjective.ValueGradient(aX, aFx, aRawGrad);
+  if (aStart != Status::OK)
+  {
+    aResult.Status = aStart;
+    return aResult;
+  }
+
+  MathUtils_Vector aGrad(aN); // gradient without components blocked by active bounds
+  aGrad = aRawGrad;
+  ProjectGradientOnBounds(aX, theBounds, aGrad);
+  double       aGradNorm         = Norm(aGrad);
+  const double anInitialGradNorm = aGradNorm;
+
+  const auto aFinish = [&](Status theStatus, const MathUtils_Vector* theGradient) {
+    SetResult(aResult, theStatus, aX, aFx, theGradient);
+    return std::move(aResult);
+  };
+
+  if (aGradNorm <= theConfig.FTolerance)
+  {
+    return aFinish(Status::OK, &aGrad);
+  }
+
+  InverseHessian anInverse(aN, theNbPairs);
+  const auto     aReset = [&]() {
+    anInverse.Reset();
+    if constexpr (HasInitialInverseHessian<Function>::value)
+    {
+      // Last evaluation of function must be at aX.
+      anObjective.Settle(aX);
+      MathUtils_Vector aDiagonal(aN, 1.0);
+      if (theFunc.InitialInverseHessian(aX, aDiagonal))
+      {
+        anInverse.SetDiagonal(aDiagonal);
+      }
+    }
+  };
+  aReset();
+
+  MathUtils_Vector aDir(aN);
+  MathUtils_Vector aS(aN);
+  MathUtils_Vector aY(aN);
+  LineSearch       aSearch(aN);
+
+  LineSearchOptions anOptions;
+  anOptions.Curvature = theConfig.CurvatureCoefficient;
+  anOptions.IsStrong  = theConfig.IsStrongCurvature;
+  anOptions.StepMin   = theConfig.StepMin;
+
+  double     aSlope      = 0.0;
+  const auto aLineSearch = [&]() {
+    const double aMaxStep = StepToBounds(aX, aDir, theBounds, THE_NO_STEP_LIMIT);
+    if (!(aMaxStep > 0.0))
+    {
+      return Status::NotConverged;
+    }
+    return aSearch.Perform(anObjective, aX, aDir, aFx, aSlope, 1.0, aMaxStep, anOptions, theBounds);
+  };
+
+  for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
+  {
+    aResult.NbIterations = anIter + 1;
+
+    anInverse.Direction(aGrad, aDir);
+    FixActiveVariables(aX, theBounds, aRawGrad, aGrad, aDir);
+    ProjectOnBounds(aX, theBounds, aDir);
+    aSlope = Dot(aGrad, aDir);
+    if (!(aSlope < 0.0) || !std::isfinite(aSlope))
+    {
+      aReset();
+      aSlope = SteepestDescent(aGrad, aDir);
+    }
+    // Decrease predicted by quadratic model, valid only if a curvature was measured.
+    const bool   isModel    = !anInverse.IsInitial();
+    const double aDecrement = -0.5 * aSlope;
+
+    Status aSearchStatus = aLineSearch();
+    if (aSearchStatus != Status::OK && anInverse.HasModel())
+    {
+      aReset();
+      aSlope                 = SteepestDescent(aGrad, aDir);
+      const Status aFallback = aLineSearch();
+      aSearchStatus =
+        aFallback == Status::OK ? aFallback : FallbackStatus(aSearchStatus, aFallback);
+    }
+    if (aSearchStatus != Status::OK)
+    {
+      if (aSearchStatus == Status::NotConverged && isModel && IsBelowRounding(aDecrement, aFx))
+      {
+        aSearchStatus = Status::OK;
+      }
+      return aFinish(aSearchStatus, &aGrad);
+    }
+
+    const MathUtils_Vector& aXNew    = aSearch.Point();
+    double                  aMaxDiff = 0.0;
     for (size_t i = 0; i < aN; ++i)
     {
       aS.ChangeAt(i) = aXNew.At(i) - aX.At(i);
+      aMaxDiff       = std::max(aMaxDiff, std::abs(aS.At(i)));
     }
-
-    // Evaluate gradient at new point
-    const Status aNewGradientStatus = Utils::GradientStatus(theFunc, aXNew, aGradNew);
-    if (aNewGradientStatus != Status::OK)
+    const double aPreviousValue = aFx;
+    // Only stop hook reads length of full step.
+    [[maybe_unused]] double aFullStep = 0.0;
+    if constexpr (!std::is_same_v<std::decay_t<StopHook>, NoStop>)
     {
-      aResult.Status   = aNewGradientStatus;
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGrad;
-      return aResult;
+      aFullStep = Norm(aDir) * StepToBounds(aX, aDir, theBounds, 1.0);
+    }
+    aX  = aXNew;
+    aFx = aSearch.Value();
+
+    if constexpr (!std::is_same_v<std::decay_t<StopHook>, NoStop>)
+    {
+      anObjective.Settle(aX);
+      const IterationState aState{anIter + 1, aX, aFx, aPreviousValue, Norm(aS), aFullStep};
+      if (theHook(aState))
+      {
+        aGrad = aSearch.Gradient();
+        ProjectGradientOnBounds(aX, theBounds, aGrad);
+        return aFinish(Status::OK, &aGrad);
+      }
     }
 
-    // Check gradient convergence
-    aGradNorm = Utils::Norm(aGradNew);
+    // y is change of gradient before its projection on bounds.
+    aY       = aRawGrad;
+    aRawGrad = aSearch.Gradient();
+    for (size_t i = 0; i < aN; ++i)
+    {
+      aY.ChangeAt(i) = aRawGrad.At(i) - aY.At(i);
+    }
+    aGrad = aRawGrad;
+    ProjectGradientOnBounds(aX, theBounds, aGrad);
+    const double aPreviousGradNorm = aGradNorm;
+    aGradNorm                      = Norm(aGrad);
 
     if (aGradNorm <= theConfig.FTolerance)
     {
-      aResult.Status   = Status::OK;
-      aResult.Solution = aXNew;
-      aResult.Value    = aLineResult.FNew;
-      aResult.Gradient = aGradNew;
-      return aResult;
+      return aFinish(Status::OK, &aGrad);
     }
-
-    // Check X convergence
-    double aMaxDiff = 0.0;
-    for (size_t i = 0; i < aN; ++i)
+    if (theConfig.ValueTolerance && IsSameValue(aFx, aPreviousValue, *theConfig.ValueTolerance))
     {
-      aMaxDiff = std::max(aMaxDiff, std::abs(aXNew.At(i) - aX.At(i)));
+      return aFinish(Status::OK, &aGrad);
     }
+    if (isModel && IsStalled(aFx, aPreviousValue, aGradNorm, aPreviousGradNorm, aDecrement))
+    {
+      return aFinish(Status::OK, &aGrad);
+    }
+    // Small step: done if gradient is small or value does not decrease.
     if (aMaxDiff <= theConfig.XTolerance)
     {
       const double aGradientTolerance =
         theConfig.FTolerance + theConfig.RelativeTolerance * anInitialGradNorm;
-      aResult.Status   = aGradNorm <= aGradientTolerance ? Status::OK : Status::NotConverged;
-      aResult.Solution = aXNew;
-      aResult.Value    = aLineResult.FNew;
-      aResult.Gradient = aGradNew;
-      return aResult;
-    }
-
-    // Compute y = grad_new - grad
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aY.ChangeAt(i) = aGradNew.At(i) - aGrad.At(i);
-    }
-
-    // Compute s^T * y (curvature condition)
-    double aSY = 0.0;
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aSY += aS.At(i) * aY.At(i);
-    }
-
-    // Skip update if curvature condition is not satisfied
-    if (aSY > MathUtils::THE_ZERO_TOL)
-    {
-      // BFGS update: H_new = (I - rho*sy^T) H (I - rho*ys^T) + rho*ss^T
-      // where rho = 1 / (s^T y)
-      const double aRho = 1.0 / aSY;
-
-      // Compute H * y
-      math_Vector aHy(aN, 0.0);
-      for (size_t i = 0; i < aN; ++i)
+      if (aGradNorm <= aGradientTolerance)
       {
-        for (size_t j = 0; j < aN; ++j)
-        {
-          aHy.ChangeAt(i) += aH.At(i, j) * aY.At(j);
-        }
+        return aFinish(Status::OK, &aGrad);
       }
-
-      // Compute y^T * H * y
-      double aYHy = 0.0;
-      for (size_t i = 0; i < aN; ++i)
+      if (!(aFx < aPreviousValue))
       {
-        aYHy += aY.At(i) * aHy.At(i);
+        return aFinish(Status::NotConverged, &aGrad);
       }
+    }
 
-      // Update H using the formula:
-      // H_new = H - (Hy*s^T + s*y^T*H)/(s^T*y) + (1 + y^T*H*y/(s^T*y)) * s*s^T/(s^T*y)
-      const double aFactor = 1.0 + aRho * aYHy;
-
+    // With bounds, gradient change is ignored for variables held at a bound.
+    if (theBounds)
+    {
       for (size_t i = 0; i < aN; ++i)
       {
-        for (size_t j = 0; j < aN; ++j)
+        if (aS.At(i) == 0.0 && aGrad.At(i) == 0.0)
         {
-          aH.ChangeAt(i, j) = aH.At(i, j) - aRho * (aHy.At(i) * aS.At(j) + aS.At(i) * aHy.At(j))
-                              + aFactor * aRho * aS.At(i) * aS.At(j);
+          aY.ChangeAt(i) = 0.0;
         }
       }
     }
 
-    // Update for next iteration
-    aX    = aXNew;
-    aGrad = aGradNew;
-    aFx   = aLineResult.FNew;
+    // Update keeps H positive definite only for a positive curvature s^T*y.
+    const double aSY = Dot(aS, aY);
+    if (!(aSY > std::numeric_limits<double>::epsilon() * Norm(aS) * Norm(aY)))
+    {
+      continue;
+    }
+    anInverse.Update(aS, aY, aSY);
   }
 
-  // Maximum iterations reached
-  aResult.Status   = Status::MaxIterations;
-  aResult.Solution = aX;
-  aResult.Value    = aFx;
-  aResult.Gradient = aGrad;
-  return aResult;
+  return aFinish(Status::MaxIterations, &aGrad);
 }
 
-//! BFGS with numerical gradient.
-//! Uses central differences to approximate gradient when analytical
-//! gradient is not available.
+//! Returns true if settings of BFGS() are usable.
+inline bool IsValidBFGSConfig(const BFGSConfig& theConfig)
+{
+  return theConfig.IsValid() && (!theConfig.ValueTolerance || *theConfig.ValueTolerance >= 0.0)
+         && theConfig.CurvatureCoefficient > 0.0 && theConfig.CurvatureCoefficient < 1.0;
+}
+} // namespace Utils
+
+//! BFGS quasi-Newton method with a Wolfe line search. Result holds best accepted point also on
+//! failure, except for invalid input and a failed first evaluation.
 //!
-//! @tparam Function type with Value(const math_Vector&, double&) method only
+//! @tparam Function type with:
+//!   - Value(const MathUtils_Vector&, double&) for function value
+//!   - Gradient(const MathUtils_Vector&, MathUtils_Vector&) for gradient
+//!   - optionally Values(const MathUtils_Vector&, double&, MathUtils_Vector&), used instead of two
+//!     calls
+//! @param theFunc function object with value and gradient
+//! @param theStartingPoint initial guess
+//! @param theConfig solver configuration
+//! @param theHook stop hook, see IterationState
+//! @return result containing minimum location and value
+//!
+//! @code
+//!   MathOpt::BFGSConfig aConfig;
+//!   aConfig.ValueTolerance = 1.0e-8;
+//!   const MathUtils::VectorResult aResult = MathOpt::BFGS(
+//!     aFunc, aStart, aConfig, [&](const MathOpt::IterationState&) { return aFunc.IsGood(); });
+//! @endcode
+template <typename Function, typename StopHook = NoStop>
+VectorResult BFGS(Function&               theFunc,
+                  const MathUtils_Vector& theStartingPoint,
+                  const BFGSConfig&       theConfig = BFGSConfig(),
+                  StopHook                theHook   = StopHook())
+{
+  if (!Utils::IsValidBFGSConfig(theConfig) || !Utils::IsFinite(theStartingPoint))
+  {
+    VectorResult aResult;
+    aResult.Status = Status::InvalidInput;
+    return aResult;
+  }
+  return Utils::MinimizeBFGS<Utils::DenseInverseHessian>(theFunc,
+                                                         theStartingPoint,
+                                                         std::nullopt,
+                                                         theConfig,
+                                                         theHook);
+}
+
+//! BFGS with a gradient from central differences.
+//!
+//! @tparam Function type with Value(const MathUtils_Vector&, double&) method only
 //! @param theFunc function object
 //! @param theStartingPoint initial guess
-//! @param theGradStep step size for numerical gradient (default 1e-8)
+//! @param theGradStep step size for numerical gradient, same for all variables
 //! @param theConfig solver configuration
 //! @return result containing minimum location and value
 template <typename Function>
-VectorResult BFGSNumerical(Function&          theFunc,
-                           const math_Vector& theStartingPoint,
-                           double             theGradStep = 1.0e-8,
-                           const Config&      theConfig   = Config())
+VectorResult BFGSNumerical(Function&               theFunc,
+                           const MathUtils_Vector& theStartingPoint,
+                           double            theGradStep = MathUtils::THE_FIRST_DERIVATIVE_STEP,
+                           const BFGSConfig& theConfig   = BFGSConfig())
 {
   if (!std::isfinite(theGradStep) || theGradStep <= 0.0)
   {
@@ -305,615 +588,66 @@ VectorResult BFGSNumerical(Function&          theFunc,
     return aResult;
   }
 
-  // Wrapper that adds numerical gradient
-  class FuncWithGradient
-  {
-  public:
-    FuncWithGradient(Function& theF, double theStep)
-        : myFunc(theF),
-          myStep(theStep)
-    {
-    }
-
-    bool Value(const math_Vector& theX, double& theF) { return myFunc.Value(theX, theF); }
-
-    bool Gradient(const math_Vector& theX, math_Vector& theGrad)
-    {
-      math_Vector aXMod = theX; // Make mutable copy
-      return MathUtils::NumericalGradientAdaptive(myFunc, aXMod, theGrad, myStep);
-    }
-
-  private:
-    Function& myFunc;
-    double    myStep;
-  };
-
-  FuncWithGradient aWrapper(theFunc, theGradStep);
+  Utils::NumericalGradientFunction<Function> aWrapper(theFunc, theGradStep);
   return BFGS(aWrapper, theStartingPoint, theConfig);
 }
 
-//! L-BFGS (Limited-memory BFGS) for large-scale optimization.
-//! Uses only the m most recent {s, y} pairs instead of full Hessian.
-//! Memory: O(m*n) instead of O(n^2).
+//! L-BFGS: as BFGS(), with O(theMemorySize * n) memory.
 //!
-//! @tparam Function type with Value and Gradient methods
+//! @tparam Function type as for BFGS()
 //! @param theFunc function object
 //! @param theStartingPoint initial guess
-//! @param theMemorySize number of gradient pairs to store (default 10)
+//! @param theMemorySize number of pairs to store
 //! @param theConfig solver configuration
+//! @param theHook stop hook, see IterationState
 //! @return result containing minimum location and value
-template <typename Function>
-VectorResult LBFGS(Function&          theFunc,
-                   const math_Vector& theStartingPoint,
-                   size_t             theMemorySize = 10,
-                   const Config&      theConfig     = Config())
+template <typename Function, typename StopHook = NoStop>
+VectorResult LBFGS(Function&               theFunc,
+                   const MathUtils_Vector& theStartingPoint,
+                   size_t                  theMemorySize = 10,
+                   const BFGSConfig&       theConfig     = BFGSConfig(),
+                   StopHook                theHook       = StopHook())
 {
-  VectorResult aResult;
-
   const size_t aN = theStartingPoint.Size();
-  const size_t aM = theMemorySize;
-
-  if (!Utils::IsValidConfig(theConfig) || !Utils::IsFinite(theStartingPoint) || aM == 0)
+  if (!Utils::IsValidBFGSConfig(theConfig) || !Utils::IsFinite(theStartingPoint)
+      || theMemorySize == 0
+      || theMemorySize > std::numeric_limits<size_t>::max() / std::max<size_t>(1, aN))
   {
+    VectorResult aResult;
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
-
-  math_Vector aX(aN);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    aX.ChangeAt(i) = theStartingPoint.At(i);
-  }
-
-  double       aFx          = 0.0;
-  const Status aValueStatus = Utils::ValueStatus(theFunc, aX, aFx);
-  if (aValueStatus != Status::OK)
-  {
-    aResult.Status = aValueStatus;
-    return aResult;
-  }
-
-  math_Vector  aGrad(aN);
-  const Status aGradientStatus = Utils::GradientStatus(theFunc, aX, aGrad);
-  if (aGradientStatus != Status::OK)
-  {
-    aResult.Status = aGradientStatus;
-    return aResult;
-  }
-
-  const size_t aHistorySize = aM * aN;
-  if (aHistorySize / aN != aM)
-  {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
-  NCollection_LinearVector<double> aSData(aHistorySize, 0.0);
-  NCollection_LinearVector<double> aYData(aHistorySize, 0.0);
-  NCollection_LinearVector<double> aRhoVec(aM, 0.0);
-  size_t                           aHead  = 0; // Index of oldest entry
-  size_t                           aCount = 0; // Number of stored pairs
-
-  math_Vector                      aDir(aN);
-  math_Vector                      aXNew(aN);
-  math_Vector                      aGradNew(aN);
-  math_Vector                      aQ(aN);
-  NCollection_LinearVector<double> aAlphaVec(aM, 0.0);
-
-  for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
-  {
-    aResult.NbIterations = anIter + 1;
-
-    // Check gradient convergence
-    if (Utils::Norm(aGrad) < theConfig.FTolerance)
-    {
-      aResult.Status   = Status::OK;
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGrad;
-      return aResult;
-    }
-
-    // L-BFGS two-loop recursion to compute search direction
-    // q = gradient
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aQ.ChangeAt(i) = aGrad.At(i);
-    }
-
-    // First loop (backward)
-    for (size_t k = aCount; k-- > 0;)
-    {
-      const size_t aIdx = (aHead + k) % aM;
-      math_Vector  aS(&aSData.ChangeValue(aIdx * aN), 0, static_cast<int>(aN) - 1);
-      math_Vector  aY(&aYData.ChangeValue(aIdx * aN), 0, static_cast<int>(aN) - 1);
-      aAlphaVec.ChangeValue(aIdx) = aRhoVec.Value(aIdx) * MathUtils::DotProduct(aS, aQ);
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aQ.ChangeAt(i) -= aAlphaVec.Value(aIdx) * aY.At(i);
-      }
-    }
-
-    // Initial Hessian: H0 = gamma*I where gamma = s^T y / y^T y
-    double aGamma = 1.0;
-    if (aCount > 0)
-    {
-      const size_t aLastIdx = (aHead + aCount - 1) % aM;
-      math_Vector  aY(&aYData.ChangeValue(aLastIdx * aN), 0, static_cast<int>(aN) - 1);
-      const double aYY = MathUtils::DotProduct(aY, aY);
-      if (aYY > MathUtils::THE_ZERO_TOL)
-      {
-        aGamma = 1.0 / (aRhoVec.Value(aLastIdx) * aYY);
-      }
-    }
-
-    // r = H0 * q = gamma * q
-    math_Vector aR(aN);
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aR.ChangeAt(i) = aGamma * aQ.At(i);
-    }
-
-    // Second loop (forward)
-    for (size_t k = 0; k < aCount; ++k)
-    {
-      const size_t aIdx = (aHead + k) % aM;
-      math_Vector  aS(&aSData.ChangeValue(aIdx * aN), 0, static_cast<int>(aN) - 1);
-      math_Vector  aY(&aYData.ChangeValue(aIdx * aN), 0, static_cast<int>(aN) - 1);
-      const double aBeta = aRhoVec.Value(aIdx) * MathUtils::DotProduct(aY, aR);
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aR.ChangeAt(i) += (aAlphaVec.Value(aIdx) - aBeta) * aS.At(i);
-      }
-    }
-
-    // Search direction: p = -r
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aDir.ChangeAt(i) = -aR.At(i);
-    }
-
-    // Line search
-    MathUtils::LineSearchResult aLineResult =
-      Utils::Backtrack(theFunc, aX, aDir, aGrad, aFx, 1.0, theConfig.StepMin);
-
-    if (!aLineResult.IsValid)
-    {
-      const MathUtils::LineSearchResult anInitialLineResult = aLineResult;
-      // Fall back to steepest descent
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aDir.ChangeAt(i) = -aGrad.At(i);
-      }
-      aLineResult = Utils::Backtrack(theFunc, aX, aDir, aGrad, aFx, 1.0, theConfig.StepMin);
-
-      if (!aLineResult.IsValid)
-      {
-        aResult.Status   = Utils::LineSearchFailureStatus(anInitialLineResult, aLineResult);
-        aResult.Solution = aX;
-        aResult.Value    = aFx;
-        aResult.Gradient = aGrad;
-        return aResult;
-      }
-      // Reset history after steepest descent
-      aCount = 0;
-    }
-
-    // Compute new point
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aXNew.ChangeAt(i) = aX.At(i) + aLineResult.Alpha * aDir.At(i);
-    }
-
-    // Check X convergence
-    double aMaxDiff = 0.0;
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aMaxDiff = std::max(aMaxDiff, std::abs(aXNew.At(i) - aX.At(i)));
-    }
-    if (aMaxDiff < theConfig.XTolerance)
-    {
-      const Status aNewGradientStatus = Utils::GradientStatus(theFunc, aXNew, aGradNew);
-      if (aNewGradientStatus != Status::OK)
-      {
-        aResult.Status   = aNewGradientStatus;
-        aResult.Solution = aX;
-        aResult.Value    = aFx;
-        aResult.Gradient = aGrad;
-        return aResult;
-      }
-      aResult.Status =
-        Utils::Norm(aGradNew) < theConfig.FTolerance ? Status::OK : Status::NotConverged;
-      aResult.Solution = aXNew;
-      aResult.Value    = aLineResult.FNew;
-      aResult.Gradient = aGradNew;
-      return aResult;
-    }
-
-    // Evaluate gradient at new point
-    const Status aNewGradientStatus = Utils::GradientStatus(theFunc, aXNew, aGradNew);
-    if (aNewGradientStatus != Status::OK)
-    {
-      aResult.Status   = aNewGradientStatus;
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGrad;
-      return aResult;
-    }
-
-    // Store new {s, y} pair
-    const size_t aNewIdx = (aHead + aCount) % aM;
-    math_Vector  aS(&aSData.ChangeValue(aNewIdx * aN), 0, static_cast<int>(aN) - 1);
-    math_Vector  aY(&aYData.ChangeValue(aNewIdx * aN), 0, static_cast<int>(aN) - 1);
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aS.ChangeAt(i) = aXNew.At(i) - aX.At(i);
-      aY.ChangeAt(i) = aGradNew.At(i) - aGrad.At(i);
-    }
-
-    double aSY = MathUtils::DotProduct(aS, aY);
-    if (aSY > MathUtils::THE_ZERO_TOL)
-    {
-      aRhoVec.ChangeValue(aNewIdx) = 1.0 / aSY;
-      if (aCount < aM)
-      {
-        ++aCount;
-      }
-      else
-      {
-        aHead = (aHead + 1) % aM;
-      }
-    }
-
-    // Update for next iteration
-    aX    = aXNew;
-    aGrad = aGradNew;
-    aFx   = aLineResult.FNew;
-  }
-
-  aResult.Status   = Status::MaxIterations;
-  aResult.Solution = aX;
-  aResult.Value    = aFx;
-  aResult.Gradient = aGrad;
-  return aResult;
+  return Utils::MinimizeBFGS<Utils::LimitedInverseHessian>(theFunc,
+                                                           theStartingPoint,
+                                                           std::nullopt,
+                                                           theConfig,
+                                                           theHook,
+                                                           theMemorySize);
 }
 
-//! BFGS with bound constraints (box constraints).
-//!
-//! Minimizes f(x) subject to theLowerBounds <= x <= theUpperBounds.
-//! Uses projected gradient approach:
-//! - After each step, clamp x to bounds
-//! - Zero gradient components at bounds where they point outward
-//!
-//! @tparam Function type with Value and Gradient methods
-//! @param theFunc function object
-//! @param theStartingPoint initial guess
-//! @param theLowerBounds lower bounds for each variable
-//! @param theUpperBounds upper bounds for each variable
-//! @param theConfig solver configuration
-//! @return result containing minimum location and value
-template <typename Function>
-VectorResult BFGSBounded(Function&          theFunc,
-                         const math_Vector& theStartingPoint,
-                         const math_Vector& theLowerBounds,
-                         const math_Vector& theUpperBounds,
-                         const Config&      theConfig = Config())
+//! BFGS with box constraints theLowerBounds <= x <= theUpperBounds. See BFGS() for parameters.
+template <typename Function, typename StopHook = NoStop>
+VectorResult BFGSBounded(Function&               theFunc,
+                         const MathUtils_Vector& theStartingPoint,
+                         const MathUtils_Vector& theLowerBounds,
+                         const MathUtils_Vector& theUpperBounds,
+                         const BFGSConfig&       theConfig = BFGSConfig(),
+                         StopHook                theHook   = StopHook())
 {
-  VectorResult aResult;
-
-  const size_t aN = theStartingPoint.Size();
-
-  // Check dimensions
-  if (!Utils::IsValidConfig(theConfig) || !Utils::IsFinite(theStartingPoint)
-      || theLowerBounds.Size() != aN || !Utils::IsValidBounds(theLowerBounds, theUpperBounds))
+  if (!Utils::IsValidBFGSConfig(theConfig) || !Utils::IsFinite(theStartingPoint)
+      || theLowerBounds.Size() != theStartingPoint.Size()
+      || !Utils::IsValidBounds(theLowerBounds, theUpperBounds))
   {
+    VectorResult aResult;
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
-
-  // Lambda to clamp a point to bounds
-  auto ClampToBounds = [&](math_Vector& theX) {
-    for (size_t i = 0; i < aN; ++i)
-    {
-      if (theX.At(i) < theLowerBounds.At(i))
-      {
-        theX.ChangeAt(i) = theLowerBounds.At(i);
-      }
-      if (theX.At(i) > theUpperBounds.At(i))
-      {
-        theX.ChangeAt(i) = theUpperBounds.At(i);
-      }
-    }
-  };
-
-  // Lambda to project gradient (zero components at active bounds)
-  auto ProjectGradient = [&](const math_Vector& theX, math_Vector& theGrad) {
-    for (size_t i = 0; i < aN; ++i)
-    {
-      const double aTol = MathUtils::THE_EPSILON * std::max(1.0, std::abs(theX.At(i)));
-
-      // At lower bound and gradient points downward -> zero gradient
-      if (theX.At(i) - theLowerBounds.At(i) < aTol && theGrad.At(i) > 0.0)
-      {
-        theGrad.ChangeAt(i) = 0.0;
-      }
-      // At upper bound and gradient points upward -> zero gradient
-      if (theUpperBounds.At(i) - theX.At(i) < aTol && theGrad.At(i) < 0.0)
-      {
-        theGrad.ChangeAt(i) = 0.0;
-      }
-    }
-  };
-
-  // Remove Hessian-coupled direction components that point out of an active bound.
-  auto ProjectDirection = [&](const math_Vector& theX, math_Vector& theDir) {
-    for (size_t i = 0; i < aN; ++i)
-    {
-      const double aTol = MathUtils::THE_EPSILON * std::max(1.0, std::abs(theX.At(i)));
-      if ((theX.At(i) - theLowerBounds.At(i) < aTol && theDir.At(i) < 0.0)
-          || (theUpperBounds.At(i) - theX.At(i) < aTol && theDir.At(i) > 0.0))
-      {
-        theDir.ChangeAt(i) = 0.0;
-      }
-    }
-  };
-
-  Utils::BoundedFunction<Function> aBoundedFunc(theFunc, theLowerBounds, theUpperBounds);
-
-  // Current point and function value
-  math_Vector aX(aN);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    aX.ChangeAt(i) = theStartingPoint.At(i);
-  }
-  ClampToBounds(aX);
-
-  double       aFx          = 0.0;
-  const Status aValueStatus = Utils::ValueStatus(theFunc, aX, aFx);
-  if (aValueStatus != Status::OK)
-  {
-    aResult.Status = aValueStatus;
-    return aResult;
-  }
-
-  // Gradient at current point
-  math_Vector  aGrad(aN);
-  const Status aGradientStatus = Utils::GradientStatus(theFunc, aX, aGrad);
-  if (aGradientStatus != Status::OK)
-  {
-    aResult.Status = aGradientStatus;
-    return aResult;
-  }
-  ProjectGradient(aX, aGrad);
-
-  // Check if already at minimum
-  double aGradNorm = Utils::Norm(aGrad);
-
-  if (aGradNorm < theConfig.FTolerance)
-  {
-    aResult.Status   = Status::OK;
-    aResult.Solution = aX;
-    aResult.Value    = aFx;
-    aResult.Gradient = aGrad;
-    return aResult;
-  }
-
-  // Initialize inverse Hessian approximation to identity
-  math_Matrix aH(aN, aN, 0.0);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    aH.ChangeAt(i, i) = 1.0;
-  }
-
-  // Working vectors
-  math_Vector aDir(aN);
-  math_Vector aXNew(aN);
-  math_Vector aGradNew(aN);
-  math_Vector aS(aN);
-  math_Vector aY(aN);
-
-  for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
-  {
-    aResult.NbIterations = anIter + 1;
-
-    // Compute search direction: p = -H * grad
-    for (size_t i = 0; i < aN; ++i)
-    {
-      double aSum = 0.0;
-      for (size_t j = 0; j < aN; ++j)
-      {
-        aSum += aH.At(i, j) * aGrad.At(j);
-      }
-      aDir.ChangeAt(i) = -aSum;
-    }
-    ProjectDirection(aX, aDir);
-
-    // Line search with bounds-aware step
-    double aAlphaMax = 1.0;
-    for (size_t i = 0; i < aN; ++i)
-    {
-      if (aDir.At(i) < -MathUtils::THE_EPSILON)
-      {
-        // Moving toward lower bound
-        const double aMaxStep = (theLowerBounds.At(i) - aX.At(i)) / aDir.At(i);
-        aAlphaMax             = std::min(aAlphaMax, aMaxStep);
-      }
-      else if (aDir.At(i) > MathUtils::THE_EPSILON)
-      {
-        // Moving toward upper bound
-        const double aMaxStep = (theUpperBounds.At(i) - aX.At(i)) / aDir.At(i);
-        aAlphaMax             = std::min(aAlphaMax, aMaxStep);
-      }
-    }
-    MathUtils::LineSearchResult aLineResult;
-    if (aAlphaMax > 0.0)
-    {
-      aLineResult =
-        Utils::Backtrack(aBoundedFunc, aX, aDir, aGrad, aFx, aAlphaMax, theConfig.StepMin);
-    }
-
-    if (!aLineResult.IsValid)
-    {
-      const MathUtils::LineSearchResult anInitialLineResult = aLineResult;
-      // Fall back to projected steepest descent
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aDir.ChangeAt(i) = -aGrad.At(i);
-      }
-      ProjectDirection(aX, aDir);
-      // Recompute alpha max for steepest descent
-      aAlphaMax = 1.0;
-      for (size_t i = 0; i < aN; ++i)
-      {
-        if (aDir.At(i) < -MathUtils::THE_EPSILON)
-        {
-          aAlphaMax = std::min(aAlphaMax, (theLowerBounds.At(i) - aX.At(i)) / aDir.At(i));
-        }
-        else if (aDir.At(i) > MathUtils::THE_EPSILON)
-        {
-          aAlphaMax = std::min(aAlphaMax, (theUpperBounds.At(i) - aX.At(i)) / aDir.At(i));
-        }
-      }
-      if (aAlphaMax > 0.0)
-      {
-        aLineResult =
-          Utils::Backtrack(aBoundedFunc, aX, aDir, aGrad, aFx, aAlphaMax, theConfig.StepMin);
-      }
-
-      if (!aLineResult.IsValid)
-      {
-        aResult.Status   = Utils::LineSearchFailureStatus(anInitialLineResult, aLineResult);
-        aResult.Solution = aX;
-        aResult.Value    = aFx;
-        aResult.Gradient = aGrad;
-        return aResult;
-      }
-
-      // Reset Hessian
-      for (size_t i = 0; i < aN; ++i)
-      {
-        for (size_t j = 0; j < aN; ++j)
-        {
-          aH.ChangeAt(i, j) = (i == j) ? 1.0 : 0.0;
-        }
-      }
-    }
-
-    // Compute and clamp new point
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aXNew.ChangeAt(i) = aX.At(i) + aLineResult.Alpha * aDir.At(i);
-    }
-    ClampToBounds(aXNew);
-
-    // Compute s = x_new - x
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aS.ChangeAt(i) = aXNew.At(i) - aX.At(i);
-    }
-
-    // Evaluate at new point
-    double       aFxNew          = 0.0;
-    const Status aNewValueStatus = Utils::ValueStatus(theFunc, aXNew, aFxNew);
-    if (aNewValueStatus != Status::OK)
-    {
-      aResult.Status   = aNewValueStatus;
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGrad;
-      return aResult;
-    }
-
-    const Status aNewGradientStatus = Utils::GradientStatus(theFunc, aXNew, aGradNew);
-    if (aNewGradientStatus != Status::OK)
-    {
-      aResult.Status   = aNewGradientStatus;
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      aResult.Gradient = aGrad;
-      return aResult;
-    }
-    ProjectGradient(aXNew, aGradNew);
-
-    // Check gradient convergence
-    aGradNorm = Utils::Norm(aGradNew);
-
-    if (aGradNorm < theConfig.FTolerance)
-    {
-      aResult.Status   = Status::OK;
-      aResult.Solution = aXNew;
-      aResult.Value    = aFxNew;
-      aResult.Gradient = aGradNew;
-      return aResult;
-    }
-
-    // Check X convergence
-    double aMaxDiff = 0.0;
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aMaxDiff = std::max(aMaxDiff, std::abs(aXNew.At(i) - aX.At(i)));
-    }
-    if (aMaxDiff < theConfig.XTolerance)
-    {
-      aResult.Status   = Status::NotConverged;
-      aResult.Solution = aXNew;
-      aResult.Value    = aFxNew;
-      aResult.Gradient = aGradNew;
-      return aResult;
-    }
-
-    // Compute y = grad_new - grad
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aY.ChangeAt(i) = aGradNew.At(i) - aGrad.At(i);
-    }
-
-    // Curvature condition
-    double aSY = 0.0;
-    for (size_t i = 0; i < aN; ++i)
-    {
-      aSY += aS.At(i) * aY.At(i);
-    }
-
-    if (aSY > MathUtils::THE_ZERO_TOL)
-    {
-      const double aRho = 1.0 / aSY;
-
-      math_Vector aHy(aN, 0.0);
-      for (size_t i = 0; i < aN; ++i)
-      {
-        for (size_t j = 0; j < aN; ++j)
-        {
-          aHy.ChangeAt(i) += aH.At(i, j) * aY.At(j);
-        }
-      }
-
-      double aYHy = 0.0;
-      for (size_t i = 0; i < aN; ++i)
-      {
-        aYHy += aY.At(i) * aHy.At(i);
-      }
-
-      const double aFactor = 1.0 + aRho * aYHy;
-      for (size_t i = 0; i < aN; ++i)
-      {
-        for (size_t j = 0; j < aN; ++j)
-        {
-          aH.ChangeAt(i, j) = aH.At(i, j) - aRho * (aHy.At(i) * aS.At(j) + aS.At(i) * aHy.At(j))
-                              + aFactor * aRho * aS.At(i) * aS.At(j);
-        }
-      }
-    }
-
-    aX    = aXNew;
-    aGrad = aGradNew;
-    aFx   = aFxNew;
-  }
-
-  aResult.Status   = Status::MaxIterations;
-  aResult.Solution = aX;
-  aResult.Value    = aFx;
-  aResult.Gradient = aGrad;
-  return aResult;
+  return Utils::MinimizeBFGS<Utils::DenseInverseHessian>(
+    theFunc,
+    theStartingPoint,
+    Utils::SearchBox{theLowerBounds, theUpperBounds},
+    theConfig,
+    theHook);
 }
 
 } // namespace MathOpt

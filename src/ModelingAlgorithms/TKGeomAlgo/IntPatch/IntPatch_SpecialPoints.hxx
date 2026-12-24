@@ -20,6 +20,7 @@
 //! (such as apex of cone, pole of sphere,
 //! point on surface boundary etc.) in the intersection line.
 
+#include <NCollection_Array1.hxx>
 #include <Adaptor3d_Surface.hxx>
 #include <IntPatch_SpecPntType.hxx>
 
@@ -28,10 +29,6 @@ class gp_Vec;
 class gp_XYZ;
 class IntPatch_Point;
 class IntSurf_PntOn2S;
-
-template <typename T>
-class math_VectorBase;
-using math_Vector = math_VectorBase<double>;
 
 class IntPatch_SpecialPoints
 {
@@ -52,10 +49,11 @@ public:
   //! Adds the point lain strictly in the isoline U = 0 or V = 0 of theQSurf,
   //! in theLine.
   //! theRefPt is used to correct adjusting parameters.
+  //! theTol3d is largest distance between two surfaces at added point.
   //! If theIsReversed is TRUE then theQSurf corresponds to the
   //! second (otherwise, the first) surface while forming
   //! intersection point IntSurf_PntOn2S.
-  //! All math_Vector-objects must be filled as follows:
+  //! All MathUtils_Vector-objects must be filled as follows:
   //!   [1] - U-parameter of thePSurf;
   //!   [2] - V-parameter of thePSurf;
   //!   [3] - U- (if V-isoline is considered) or V-parameter
@@ -63,14 +61,15 @@ public:
   Standard_EXPORT static bool AddPointOnUorVIso(const occ::handle<Adaptor3d_Surface>& theQSurf,
                                                 const occ::handle<Adaptor3d_Surface>& thePSurf,
                                                 const IntSurf_PntOn2S&                theRefPt,
+                                                const double                          theTol3d,
                                                 const bool                            theIsU,
-                                                const double       theIsoParameter,
-                                                const math_Vector& theToler,
-                                                const math_Vector& theInitPoint,
-                                                const math_Vector& theInfBound,
-                                                const math_Vector& theSupBound,
-                                                IntSurf_PntOn2S&   theAddedPoint,
-                                                const bool         theIsReversed = false);
+                                                const double                      theIsoParameter,
+                                                const NCollection_Array1<double>& theToler,
+                                                const NCollection_Array1<double>& theInitPoint,
+                                                const NCollection_Array1<double>& theInfBound,
+                                                const NCollection_Array1<double>& theSupBound,
+                                                IntSurf_PntOn2S&                  theAddedPoint,
+                                                const bool theIsReversed = false);
 
   //! Computes the pole of sphere to add it in the intersection line.
   //! Stores the result in theAddedPoint variable (does not add in the line).

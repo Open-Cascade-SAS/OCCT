@@ -143,11 +143,6 @@ public:
 
   Standard_EXPORT void Dump(Standard_OStream& theStream) const;
 
-  //   /**
-  //    * Destructor.
-  //    */
-  //   Standard_EXPORT virtual ~Poly_CoherentNode ();
-
 private:
   // ---------- PRIVATE FIELDS ----------
 

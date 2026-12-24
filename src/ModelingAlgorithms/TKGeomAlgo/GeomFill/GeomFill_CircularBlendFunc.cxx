@@ -198,11 +198,6 @@ void GeomFill_CircularBlendFunc::Discret()
       T = Samp.Parameter(ii);
       myCurve1->D0(T, P1);
       myCurve2->D0(T, P2);
-      /*
-            Sprintf(name,"PNT_%d",NbSections++);
-            DrawTrSurf::Set(name, P1);
-            Sprintf(name,"PNT_%d",NbSections++);
-            DrawTrSurf::Set(name, P2);*/
       myPath->D0(T, Center);
       ns1.SetXYZ(Center.XYZ() - P1.XYZ());
       ns2.SetXYZ(Center.XYZ() - P2.XYZ());
@@ -582,16 +577,6 @@ int GeomFill_CircularBlendFunc::NbIntervals(const GeomAbs_Shape S) const
   myPath->Intervals(ICenter, GeomFillNextShape(S));
   myCurve1->Intervals(ICb1, S);
   myCurve2->Intervals(ICb2, S);
-  /* std::cout << "Intervals : " << S << std::endl;
-   std::cout << "-- Center-> " << std::endl;
-   for (ii=1; ii<=ICenter.Length(); ii++) std::cout << " , "<< ICenter(ii);
-   std::cout << std::endl; std::cout << std::endl;
-   std::cout << "-- Cb1-> " << std::endl;
-   for (ii=1; ii<=ICb1.Length(); ii++) std::cout << " , "<< ICb1(ii);
-   std::cout << std::endl; std::cout << std::endl;
-   std::cout << "-- Cb2-> " << std::endl;
-   for (ii=1; ii<=ICb2.Length(); ii++) std::cout << " , "<< ICb1(ii);
-   std::cout << std::endl; std::cout << std::endl;*/
 
   GeomFillFusInt(ICb1, ICb2, Inter);
 

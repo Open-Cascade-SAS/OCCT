@@ -38,7 +38,7 @@
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 #include <gp_XYZ.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Precision.hxx>
 
 // #include <Standard_NotImplemented.hxx>
@@ -149,39 +149,16 @@ int GeomFill_FunctionGuide::NbEquations() const
 // Function : Value
 // Purpose : calcul of the value of the function at <X>
 //==============================================
-bool GeomFill_FunctionGuide::Value(const math_Vector& X, math_Vector& F)
+bool GeomFill_FunctionGuide::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   gp_Pnt P, P1;
 
-  TheGuide->D0(X(1), P);
-  TheSurface->D0(X(2), X(3), P1);
+  TheGuide->D0(X.At(0), P);
+  TheSurface->D0(X.At(1), X.At(2), P1);
 
-  F(1) = P.Coord(1) - P1.Coord(1);
-  F(2) = P.Coord(2) - P1.Coord(2);
-  F(3) = P.Coord(3) - P1.Coord(3);
-
-  return true;
-}
-
-//==============================================
-// Function : Derivatives
-// Purpose :calcul of the derivative of the function
-//==============================================
-bool GeomFill_FunctionGuide::Derivatives(const math_Vector& X, math_Matrix& D)
-{
-  gp_Pnt P, P1;
-  gp_Vec DP, DP1U, DP1V;
-
-  TheGuide->D1(X(1), P, DP);
-  TheSurface->D1(X(2), X(3), P1, DP1U, DP1V);
-
-  int i;
-  for (i = 1; i <= 3; i++)
-  {
-    D(i, 1) = DP.Coord(i);
-    D(i, 2) = -DP1U.Coord(i);
-    D(i, 3) = -DP1V.Coord(i);
-  } // for
+  F.ChangeAt(0) = P.Coord(1) - P1.Coord(1);
+  F.ChangeAt(1) = P.Coord(2) - P1.Coord(2);
+  F.ChangeAt(2) = P.Coord(3) - P1.Coord(3);
 
   return true;
 }
@@ -190,22 +167,24 @@ bool GeomFill_FunctionGuide::Derivatives(const math_Vector& X, math_Matrix& D)
 // Function : Values
 // Purpose : calcul of the value and the derivative of the function
 //==============================================
-bool GeomFill_FunctionGuide::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool GeomFill_FunctionGuide::Values(const MathUtils_Vector& X,
+                                    MathUtils_Vector&       F,
+                                    MathUtils_Matrix&       D)
 {
   gp_Pnt P, P1;
   gp_Vec DP, DP1U, DP1V;
 
-  TheGuide->D1(X(1), P, DP);                  // derivee de la generatrice
-  TheSurface->D1(X(2), X(3), P1, DP1U, DP1V); // derivee de la new surface
+  TheGuide->D1(X.At(0), P, DP);                     // derivee de la generatrice
+  TheSurface->D1(X.At(1), X.At(2), P1, DP1U, DP1V); // derivee de la new surface
 
   int i;
   for (i = 1; i <= 3; i++)
   {
-    F(i) = P.Coord(i) - P1.Coord(i);
+    F.ChangeAt(i - 1) = P.Coord(i) - P1.Coord(i);
 
-    D(i, 1) = DP.Coord(i);
-    D(i, 2) = -DP1U.Coord(i);
-    D(i, 3) = -DP1V.Coord(i);
+    D.ChangeAt(i - 1, 0) = DP.Coord(i);
+    D.ChangeAt(i - 1, 1) = -DP1U.Coord(i);
+    D.ChangeAt(i - 1, 2) = -DP1V.Coord(i);
   } // for
 
   return true;
@@ -215,20 +194,20 @@ bool GeomFill_FunctionGuide::Values(const math_Vector& X, math_Vector& F, math_M
 // Function : DerivT
 // Purpose : calcul of the first derivative from t
 //==============================================
-bool GeomFill_FunctionGuide::DerivT(const math_Vector& X,
-                                    const gp_XYZ&      DCentre,
-                                    const gp_XYZ&      DDir,
-                                    math_Vector&       F)
+bool GeomFill_FunctionGuide::DerivT(const MathUtils_Vector& X,
+                                    const gp_XYZ&           DCentre,
+                                    const gp_XYZ&           DDir,
+                                    MathUtils_Vector&       F)
 {
   gp_Pnt P;
   gp_Vec DS;
-  DSDT(X(2), X(3), DCentre, DDir, DS);
+  DSDT(X.At(1), X.At(2), DCentre, DDir, DS);
 
-  TheCurve->D0(X(1), P);
+  TheCurve->D0(X.At(0), P);
 
-  F(1) = P.Coord(1) - DS.Coord(1);
-  F(2) = P.Coord(2) - DS.Coord(2);
-  F(3) = P.Coord(3) - DS.Coord(3);
+  F.ChangeAt(0) = P.Coord(1) - DS.Coord(1);
+  F.ChangeAt(1) = P.Coord(2) - DS.Coord(2);
+  F.ChangeAt(2) = P.Coord(3) - DS.Coord(3);
 
   return true;
 }
@@ -280,93 +259,3 @@ void GeomFill_FunctionGuide::DSDT(const double  U,
   DQ.Add(DC);
   DS.SetXYZ(DQ);
 }
-
-//=========================================================
-// Function : Deriv2T
-// Purpose : calcul of the second derivatice from t
-//=========================================================
-
-/* bool GeomFill_FunctionGuide::Deriv2T(const double Param1,
-                          const double Param,
-                          const double Param0,
-                          const math_Vector & R1,
-                          const math_Vector & R,
-                          const math_Vector & R0,
-                          math_Vector& F)
-{
-  math_Vector F1(1,3,0);
-  math_Vector F2(1,3,0);
-
-  DerivT(Param1, Param, R1, R, F1);
-  DerivT(Param, Param0, R, R0, F2);
-
-  double h1 = Param - Param1;
-  double h2 = Param0 - Param;
-
-  int i;
-  for (i=1;i<=3;i++)
-    F(i) = (F2(i) - F1(i))  / ((h2 + h1)/2);
-
-  return true;
-}
-
-//=========================================================
-// Function : DerivTX
-// Purpose : calcul of the second derivative from t and x
-//=========================================================
- bool GeomFill_FunctionGuide::DerivTX(const double Param,
-                          const double Param0,
-                          const math_Vector & R,
-                          const math_Vector & X0,
-                          math_Matrix& D)
-{
-  gp_Pnt P1,P2;
-  gp_Vec DP1,DP2,DP2U,DP2V,DP1U,DP1V;
-
-  TheCurve->D1(R(1), P1, DP1); // guide
-  TheCurve->D1(X0(1), P2, DP2);
-  TheSurface->D1(R(2), R(3), P1, DP1U, DP1V); // surface
-  TheSurface->D1(X0(2), X0(3), P2, DP2U, DP2V); //derivee de la new surface
-
-  double h = Param0 - Param;
-
-  int i;
-  for (i=1;i<=3;i++)
-    {
-      D(i,1) = (DP2.Coord(i) - DP1.Coord(i)) / h;
-      //D(i,2) = - (DP2U.Coord(i) - DP1U.Coord(i)) / h;
-      D(i,2) = - DP1U.Coord(i) * (X0(2)-R(2)) / h;
-      //D(i,3) = - (DP2V.Coord(i) - DP1V.Coord(i)) / h;
-      D(i,3) = - DP1V.Coord(i) * (X0(3)-R(3)) / h;
-    }// for
-
-  return true;
-}
-
-//=========================================================
-// Function : Deriv2X
-// Purpose : calcul of the second derivative from x
-//=========================================================
- bool GeomFill_FunctionGuide::Deriv2X(const math_Vector & X,
-                          GeomFill_Tensor& T)
-{
-  gp_Pnt P,P1;
-  gp_Vec DP,D2P,DPU,DPV;
-  gp_Vec D2PU, D2PV, D2PUV;
-
-  TheCurve->D2(X(1), P1, DP, D2P);
-  TheSurface->D2(X(2), X(3), P, DPU, DPV, D2PU, D2PV, D2PUV);
-
-  T.Init(0.); // tenseur
-
-  int i;
-  for (i=1;i<=3;i++)
-    {
-      T(i,1,1) = D2P.Coord(i);
-      T(i,2,2) = -D2PU.Coord(i);
-      T(i,3,2) = T(i,2,3) = -D2PUV.Coord(i);
-      T(i,3,3) = -D2PV.Coord(i);
-    }// for
-
-  return true;
-}*/

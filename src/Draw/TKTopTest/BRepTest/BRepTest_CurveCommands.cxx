@@ -67,9 +67,6 @@
 #include <GeomAPI.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopExp_Explorer.hxx>
-#include <TopOpeBRep_EdgesIntersector.hxx>
-#include <TopOpeBRep_Point2d.hxx>
-#include <TopOpeBRepDS_Transition.hxx>
 
 #include <cstdio>
 #ifdef _WIN32
@@ -2029,115 +2026,6 @@ int pickface(Draw_Interpretor& di, int, const char**)
   return 0;
 }
 
-int edgeintersector(Draw_Interpretor& di, int n, const char** a)
-{
-  if (n < 5)
-  {
-    return 1;
-  }
-
-  TopoDS_Edge  E[2];
-  TopoDS_Shape aLocalShape(DBRep::Get(a[2], TopAbs_EDGE));
-  E[0] = TopoDS::Edge(aLocalShape);
-  //  E[0] = TopoDS::Edge(DBRep::Get(a[2],TopAbs_EDGE));
-  if (E[0].IsNull())
-  {
-    return 1;
-  }
-  aLocalShape = DBRep::Get(a[3], TopAbs_EDGE);
-  E[1]        = TopoDS::Edge(aLocalShape);
-  //  E[1] = TopoDS::Edge(DBRep::Get(a[3],TopAbs_EDGE));
-  if (E[1].IsNull())
-  {
-    return 1;
-  }
-  aLocalShape   = DBRep::Get(a[4], TopAbs_FACE);
-  TopoDS_Face F = TopoDS::Face(aLocalShape);
-  //  TopoDS_Face F  = TopoDS::Face(DBRep::Get(a[4],TopAbs_FACE));
-  if (F.IsNull())
-  {
-    return 1;
-  }
-
-  TopOpeBRep_EdgesIntersector EInter;
-  char                        name[100];
-  //------------------------------------------------------
-  // Calculate point of intersection 2D
-  //-----------------------------------------------------
-  EInter.SetFaces(F, F);
-  double TolInter = 1.e-7;
-  if (n == 6)
-  {
-    TolInter = Draw::Atof(a[5]);
-  }
-  EInter.ForceTolerances(TolInter, TolInter);
-  bool reducesegments = true;
-  EInter.Perform(E[0], E[1], reducesegments);
-
-  if (EInter.IsEmpty())
-  {
-    // std::cout << " No intersection found" << std::endl;
-    di << " No intersection found\n";
-    return 0;
-  }
-
-  BRep_Builder B;
-
-  int              NbV = 0;
-  constexpr double Tol = Precision::PConfusion();
-
-  bool rejectreducedsegmentpoints = true;
-  EInter.InitPoint(rejectreducedsegmentpoints);
-  for (; EInter.MorePoint(); EInter.NextPoint())
-  {
-    const TopOpeBRep_Point2d& P2D = EInter.Point();
-    gp_Pnt                    P   = P2D.Value();
-    TopoDS_Vertex             V   = BRepLib_MakeVertex(P);
-    NbV++;
-    Sprintf(name, "%s_%d", a[1], NbV);
-    DBRep::Set(name, V);
-    for (int i = 1; i <= 2; i++)
-    {
-      //---------------------------------------------------------------
-      // to be able to rank parameter on edge
-      // it is necessary to code it internally
-      //---------------------------------------------------------------
-      double U = P2D.Parameter(i);
-
-      V.Orientation(TopAbs_INTERNAL);
-      B.UpdateVertex(V, U, E[i - 1], Tol);
-      //      B.UpdateVertex(TopoDS::Vertex(V.Oriented(TopAbs_INTERNAL)),
-      //		     U,E[i-1],Tol);
-      //---------------------------------------------------------------
-      // Orientation of vertex in the transition.
-      //---------------------------------------------------------------
-      TopAbs_Orientation OO = TopAbs_REVERSED;
-      if (P2D.IsVertex(i))
-      {
-        OO = P2D.Vertex(i).Orientation();
-      }
-      else if (P2D.Transition(i).Before() == TopAbs_OUT)
-      {
-        OO = TopAbs_FORWARD;
-      }
-      // std::cout << " Orientation of vertex " << NbV << " on " << a[i+1] << ": ";
-      di << " Orientation of vertex " << NbV << " on " << a[i + 1] << ": ";
-      if (OO == TopAbs_FORWARD)
-      {
-        // std::cout << "FORWARD" << std::endl;
-        di << "FORWARD\n";
-      }
-      else
-      {
-        // std::cout << "REVERSED" << std::endl;
-        di << "REVERSED\n";
-      }
-    }
-  }
-  // POP pour NT
-  return 0;
-}
-
 //=================================================================================
 // function : arclinconvert
 // purpose  : Convert a single face to a face with contour made of arcs and segments
@@ -2409,12 +2297,6 @@ void BRepTest::CurveCommands(Draw_Interpretor& theCommands)
   theCommands.Add("transfert", "transfert edge1 edge2", __FILE__, transfert, g);
 
   theCommands.Add("pickface", "pickface", __FILE__, pickface, g);
-
-  theCommands.Add("edgeintersector",
-                  "edgeintersector r E1 E2 F [Tol]",
-                  __FILE__,
-                  edgeintersector,
-                  g);
 
   theCommands.Add("build3d", "build3d S [tol]", __FILE__, build3d, g);
 

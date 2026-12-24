@@ -291,23 +291,4 @@ void AppParCurves_MultiBSpCurve::Dump(Standard_OStream& o) const
   o << "AppParCurves_MultiBSpCurve dump:" << '\n';
   o << " It contains " << NbCurves() << " BSpline curves " << '\n';
   o << " The poles are: " << '\n';
-  /*  for (int i = 1; i <= NbCurves(); i++) {
-      o << " Curve No. " << i << std::endl;
-      if (Dimension(i) == 3) {
-        for (int j = 1; j <= tabPoint->Length(); j++) {
-      o << " Pole No. " << j << ": " << std::endl;
-      o << " Pole x = " << (tabPoint->Value(j)->Point(i)).X() << std::endl;
-      o << " Pole y = " << (tabPoint->Value(j)->Point(i)).Y() << std::endl;
-      o << " Pole z = " << (tabPoint->Value(j)->Point(i)).Z() << std::endl;
-        }
-      }
-      else {
-        for (int j = 1; j <= tabPoint->Length(); j++) {
-      o << " Pole No. " << j << ": " << std::endl;
-      o << " Pole x = " << (tabPoint->Value(j)->Point2d(i)).X() << std::endl;
-      o << " Pole y = " << (tabPoint->Value(j)->Point2d(i)).Y() << std::endl;
-        }
-      }
-    }
-  */
 }

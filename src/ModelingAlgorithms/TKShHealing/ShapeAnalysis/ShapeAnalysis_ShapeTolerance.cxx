@@ -59,15 +59,6 @@ static void AddTol(const double tol, int& nbt, double& cmin, double& cmoy, doubl
     //  Calcul en moyenne geometrique  entre 1 et 1e-7
     int mult = 1;
     // #76 rln 11.03.99 S4135: compute average without weights according to tolerances
-    /*    if      (tol < 1.e-07) mult = 10000;
-        else if (tol < 1.e-06) mult =  3000;
-        else if (tol < 1.e-05) mult =  1000;
-        else if (tol < 1.e-04) mult =   300;
-        else if (tol < 1.e-03) mult =   100;
-        else if (tol < 1.e-02) mult =    30;
-        else if (tol < 1.e-01) mult =    10;
-        else if (tol < 1.    ) mult =     3;
-    */
     nbt += (mult - 1);
     cmoy += (tol * mult);
   }

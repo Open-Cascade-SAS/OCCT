@@ -2035,3 +2035,360 @@ After:
   and `Quantity_ColorRGBA`.
 - `operator==` and `operator!=` of both classes compare components exactly and match
   `std::hash`. Use `IsEqual()` for tolerant comparison.
+
+@subsection upgrade_810_topopebrep Removal of the TopOpeBRep package
+
+The package `TopOpeBRep` and the Draw command `edgeintersector` are removed. Classes and methods of `TopOpeBRepBuild`,
+`TopOpeBRepDS` and `TopOpeBRepTool` which OCCT does not use itself are removed too. Use the Boolean operations of
+`BRepAlgoAPI` or `BOPAlgo`; `IntTools_EdgeEdge` and `IntTools_FaceFace` intersect two edges or two faces.
+
+@subsection upgrade_810_math Removal of the math package
+
+The package `math` of `TKMath` is removed without compatibility aliases. Its classes are replaced by these
+packages of the same toolkit:
+
+| Package | Contents |
+| --- | --- |
+| `MathUtils` | Vectors, matrices, status, results and settings, quadrature tables, numerical derivatives |
+| `MathLin` | Linear systems, decompositions, eigenvalues, least squares |
+| `MathRoot` | Roots of a function of one variable and of trigonometric equations |
+| `MathPoly` | Roots of polynomials |
+| `MathSys` | Systems of nonlinear equations |
+| `MathOpt` | Local and global minimization |
+| `MathInteg` | Numerical integration |
+
+The headers `math_*.hxx` and `math.hxx` do not exist any more. The next subsections describe the replacement of the
+vectors and matrices, of the function classes and of the solvers.
+
+@subsection upgrade_810_math_vector Vectors and matrices
+
+| Removed | Replacement |
+| --- | --- |
+| `math_Vector` | `MathUtils_Vector` |
+| `math_IntegerVector` | `MathUtils_IntegerVector` |
+| `math_Matrix` | `MathUtils_Matrix` |
+| `math_DoubleTab` | `MathUtils_Matrix` |
+
+In most code it is enough to replace the names. The bounds, the arithmetic operators and the access with
+`operator()` are the same. `Add()`, `Subtract()` and `Multiply()` with two operands and `TMultiply()` stay. Other methods
+which do the same as an operator are removed:
+
+| Removed | Replacement |
+| --- | --- |
+| `Multiply()`, `Divide()`, `Add()`, `Subtract()` with one operand | `*=`, `/=`, `+=`, `-=` |
+| `Multiplied()`, `Divided()`, `Added()`, `Subtracted()`, `Opposite()` | `*`, `/`, `+`, `-`, unary `-` |
+| `Dump()` | `<<` |
+
+A wrapper of existing memory is constructed from an array:
+
+~~~~{.cpp}
+// Before
+double aBuffer[3] = {1.0, 2.0, 3.0};
+math_Vector aVector(aBuffer, 1, 3);
+
+// After
+double aBuffer[3] = {1.0, 2.0, 3.0};
+MathUtils_Vector aVector(NCollection_Array1<double>(aBuffer[0], 1, 3));
+~~~~
+
+`Array1()` and `ChangeArray1()` of a vector and `Array2()` and `ChangeArray2()` of a matrix give the values as
+`NCollection_Array1<double>` and `NCollection_Array2<double>`, without a copy.
+
+The exceptions `math_NotSquare` and `math_SingularMatrix` are removed. `Invert()` and `Inverse()` of a matrix throw
+`StdFail_NotDone` for a singular matrix. If your code catches `math_SingularMatrix`, change the type of the exception.
+
+@subsection upgrade_810_math_functions Function classes
+
+The abstract classes `math_Function`, `math_FunctionWithDerivative`, `math_FunctionSet`,
+`math_FunctionSetWithDerivatives`, `math_MultipleVarFunction`, `math_MultipleVarFunctionWithGradient` and
+`math_MultipleVarFunctionWithHessian` are removed. The solvers are templates and accept any class which has the
+methods they call. The names of the methods `Value()`, `Values()` and `Gradient()` are the same. `MathOpt::Newton()` calls also
+`Hessian()`, which gives only the matrix of the second derivatives.
+
+~~~~{.cpp}
+// Before
+class MyFunction : public math_FunctionWithDerivative
+{
+public:
+  bool Value(const double theX, double& theF) override;
+  bool Derivative(const double theX, double& theD) override;
+  bool Values(const double theX, double& theF, double& theD) override;
+};
+
+// After
+class MyFunction
+{
+public:
+  bool Value(const double theX, double& theF);
+  bool Values(const double theX, double& theF, double& theD);
+};
+~~~~
+
+To adapt your function classes:
+
+- Remove the base class, `override` and the methods which are not called any more, such as `Derivatives()` and
+  `NbVariables()` of a function to minimize. `MathSys::Newton()` still calls `NbVariables()` and `NbEquations()`.
+- Return `false` from a method if the function cannot be computed at the given point.
+- For a short function use a lambda with `MathUtils::MakeScalar()`, `MathUtils::MakeScalarWithDerivative()` or
+  `MathUtils::MakeVector()`.
+
+@subsection upgrade_810_math_solvers Solver classes
+
+A solver is a function which returns a result structure. The constructor, `Perform()` and the access methods of the old
+class become one call. The tolerances and the iteration limit are members of a configuration:
+
+~~~~{.cpp}
+// Before
+math_BracketedRoot aSolver(aFunction, aLower, anUpper, aTolerance, aNbIterations);
+if (aSolver.IsDone())
+{
+  const double aRoot = aSolver.Root();
+}
+
+// After
+MathUtils::Config aConfig;
+aConfig.XTolerance    = aTolerance;
+aConfig.MaxIterations = aNbIterations;
+const MathUtils::ScalarResult aResult = MathRoot::Brent(aFunction, aLower, anUpper, aConfig);
+if (aResult.IsDone())
+{
+  const double aRoot = *aResult.Root;
+}
+~~~~
+
+The computed values are `std::optional`. In builds with checks the old access methods threw `StdFail_NotDone` after
+a failed calculation. Now check `IsDone()` before you read a value.
+
+`math_Status` is replaced by `MathUtils::Status`, the field `Status` of every result:
+
+| Removed | Replacement |
+| --- | --- |
+| `math_OK` | `MathUtils::Status::OK` |
+| `math_TooManyIterations` | `MathUtils::Status::MaxIterations` |
+| `math_FunctionError` | `MathUtils::Status::CallbackError` |
+| `math_NotBracketed` | `MathUtils::Status::InvalidInput` |
+
+**Linear algebra**
+
+| Removed | Replacement |
+| --- | --- |
+| `math_Gauss` | `MathLin::LU()`, `MathLin::Solve()`, `MathLin::Determinant()`, `MathLin::Invert()` |
+| `math_Crout` | `MathLin::Crout()`, `MathLin::SolveCrout()`, `MathLin::InvertCrout()` |
+| `math_SVD` | `MathLin::SVD()`, `MathLin::SolveSVD()`, `MathLin::PseudoInverse()` |
+| `math_Householder` | `MathLin::QR()`, `MathLin::SolveQR()`, `MathLin::SolveQRMultiple()` |
+| `math_GaussLeastSquare` | `MathLin::LeastSquares()` |
+| `math_Jacobi` | `MathLin::Jacobi()` |
+| `math_EigenValuesSearcher` | `MathLin::EigenTridiagonal()` |
+
+~~~~{.cpp}
+// Before
+math_Gauss aGauss(aMatrix);
+if (aGauss.IsDone())
+{
+  aGauss.Solve(aRightSide, aSolution);
+}
+
+// After
+const MathLin::LUResult aLU = MathLin::LU(aMatrix);
+const MathUtils::LinearResult aResult = MathLin::Solve(aLU, aRightSide);
+if (aResult.IsDone())
+{
+  aSolution = *aResult.Solution;
+}
+~~~~
+
+`MathLin::Solve(aMatrix, aRightSide)` does both steps in one call.
+
+The limit of the pivot is relative to the matrix by default. `math_Gauss` had an absolute limit: pass
+`MathLin::PivotCriterion::Absolute` to get it.
+
+**Roots of functions and polynomials**
+
+| Removed | Replacement |
+| --- | --- |
+| `math_BracketedRoot` | `MathRoot::Brent()` |
+| `math_BissecNewton` | `MathRoot::BisectionNewton()` |
+| `math_FunctionRoot`, `math_NewtonFunctionRoot` | `MathRoot::Newton()`, `MathRoot::NewtonBounded()`; `MathRoot::NewtonInBounds()` for a start value with bounds |
+| `math_FunctionRoots` | `MathRoot::FindAllRoots()`, `MathRoot::FindAllRootsWithDerivative()` |
+| `math_FunctionAllRoots`, `math_FunctionSample` | `MathRoot::FindAllRootsWithIntervals()` with a vector of sample points |
+| `math_TrigonometricFunctionRoots` | `MathRoot::Trigonometric()` |
+| `math_DirectPolynomialRoots` | `MathPoly::Quadratic()`, `MathPoly::Cubic()`, `MathPoly::Quartic()`, `MathPoly::General()` |
+
+~~~~{.cpp}
+// Before
+math_FunctionRoots aSolver(aFunction, aLower, anUpper, aNbSamples, anEpsX, anEpsF, anEpsNull);
+for (int i = 1; aSolver.IsDone() && i <= aSolver.NbSolutions(); ++i)
+{
+  addRoot(aSolver.Value(i));
+}
+
+// After
+MathRoot::MultipleConfig aConfig;
+aConfig.NbSamples     = aNbSamples;
+aConfig.XTolerance    = anEpsX;
+aConfig.FTolerance    = anEpsF;
+aConfig.NullTolerance = anEpsNull;
+const MathRoot::MultipleResult aResult =
+  MathRoot::FindAllRootsWithDerivative(aFunction, aLower, anUpper, aConfig);
+for (size_t i = 0; aResult.IsDone() && i < aResult.NbRoots(); ++i)
+{
+  addRoot(aResult[i]);
+}
+~~~~
+
+Indices of roots start at 0. The polynomial solvers take the coefficients from the highest degree to the constant term, as
+before.
+
+**Systems of nonlinear equations**
+
+| Removed | Replacement |
+| --- | --- |
+| `math_FunctionSetRoot`, `math_NewtonFunctionSetRoot` | `MathSys::Newton()`, `MathSys::NewtonBounded()` |
+
+~~~~{.cpp}
+// Before
+math_FunctionSetRoot aSolver(aFunctionSet, aTolerances, aNbIterations);
+aSolver.Perform(aFunctionSet, aStart, aLower, anUpper);
+if (aSolver.IsDone())
+{
+  aSolver.Root(aSolution);
+}
+
+// After
+MathSys::NewtonConfig aConfig(MathSys::Acceptance::Step, 0.0);
+aConfig.MaxIterations = aNbIterations;
+const MathSys::SystemResult aResult =
+  MathSys::NewtonBounded(aFunctionSet, aStart, aLower, anUpper, aTolerances, aConfig);
+if (aResult.IsDone())
+{
+  aSolution = *aResult.Solution;
+}
+~~~~
+
+`math_FunctionSetRoot` was done also at a point which is not a root, for example at a minimum of the residual.
+`MathSys::Acceptance::Step` keeps this meaning; test `IsRoot` of the result, with a positive residual limit instead of 0.0,
+if you need a root. `MathSys::Acceptance::Residual` is done only at a root.
+
+**Minimization**
+
+| Removed | Replacement |
+| --- | --- |
+| `math_BracketMinimum` | `MathUtils::BracketMinimum()` |
+| `math_BrentMinimum` | `MathOpt::Brent()`, `MathOpt::BrentWithBracket()` |
+| `math_BFGS` | `MathOpt::BFGS()`, `MathOpt::BFGSBounded()` |
+| `math_FRPR` | `MathOpt::FRPR()` |
+| `math_Powell` | `MathOpt::Powell()` |
+| `math_NewtonMinimum` | `MathOpt::Newton()`, `MathOpt::NewtonBounded()` |
+| `math_PSO`, `math_PSOParticlesPool` | `MathOpt::PSO()` |
+| `math_GlobOptMin` | `MathOpt::GlobalMinimum()` |
+| `math_Uzawa` | `MathOpt::Uzawa()` |
+
+~~~~{.cpp}
+// Before
+math_BFGS aSolver(aFunction.NbVariables(), aTolerance, aNbIterations);
+aSolver.Perform(aFunction, aStart);
+if (aSolver.IsDone())
+{
+  const math_Vector& aPoint = aSolver.Location();
+  const double       aValue = aSolver.Minimum();
+}
+
+// After
+MathOpt::BFGSConfig aConfig(aTolerance);
+aConfig.MaxIterations = aNbIterations;
+const MathUtils::VectorResult aResult = MathOpt::BFGS(aFunction, aStart, aConfig);
+if (aResult.IsDone())
+{
+  const MathUtils_Vector& aPoint = *aResult.Solution;
+  const double            aValue = *aResult.Value;
+}
+~~~~
+
+Instead of a derived class which overrides `IsSolutionReached()`, pass a function `bool(const MathOpt::IterationState&)` as the
+last argument of the solver. It stops the iterations when it returns `true`.
+
+**Integration**
+
+| Removed | Replacement |
+| --- | --- |
+| `math_GaussSingleIntegration` | `MathInteg::Gauss()` |
+| `math_GaussSetIntegration` | `MathInteg::GaussSet()` |
+| `math_KronrodSingleIntegration` | `MathInteg::Kronrod()` |
+| `math_ComputeGaussPointsAndWeights` | `MathUtils::ComputeGaussPointsAndWeights()` |
+| `math::OrderedGaussPointsAndWeights()` | `MathUtils::GetGaussPointsAndWeights()`, points in ascending order |
+| `math::GaussPoints()`, `math::GaussWeights()` | `MathUtils::GetSymmetricGaussPointsAndWeights()`, the same order as before |
+| `math_ComputeKronrodPointsAndWeights`, `math::KronrodPointsAndWeights()` | `MathUtils::GetKronrodPointsAndWeights()` |
+
+@subsection upgrade_810_bspline_cache BSplCLib, BSplSLib and PLib
+
+The functions which evaluated a curve or a surface from an array of coefficients are removed. Use the classes
+`BSplCLib_Cache` and `BSplSLib_Cache`, or `GeomGridEval` for many points:
+
+| Removed | Replacement |
+| --- | --- |
+| `BSplCLib::CacheD0()` ... `CacheD3()` | `BSplCLib_Cache` with `D0()` ... `D3()` |
+| `BSplCLib::PolesCoefficients()`, `CoefsD0()` ... `CoefsD3()` | `BSplCLib_Cache` with the flat knots `BSplCLib::FlatBezierKnots()`, see the sample below |
+| `BSplSLib::CacheD0()` ... `CacheD2()` | `BSplSLib_Cache` with `D0()` ... `D2()` |
+| `BSplSLib::PolesCoefficients()`, `CoefsD0()` ... `CoefsD2()` | `BSplSLib_Cache` with the flat knots `BSplCLib::FlatBezierKnots()` of both degrees, see the sample below. For a grid of points use `GeomGridEval_BezierSurface` |
+| `BSplCLib::InsertKnot()` | `BSplCLib::InsertKnots()` with one new knot, `Epsilon(U)` and `Add` = true; `NewKnots` and `NewMults` have one more value than `Knots` |
+| `BSplCLib::RaiseMultiplicity()` | `BSplCLib::InsertKnots()` with the knot `Knots(KnotIndex)`, the multiplicity `Mult - Mults(KnotIndex)`, `Epsilon(Knots(KnotIndex))` and `Add` = true |
+
+Evaluation of a Bezier surface and curve with coefficients, before:
+
+~~~~{.cpp}
+BSplSLib::PolesCoefficients(aSurfPoles, BSplSLib::NoWeights(), aSurfCoefs, BSplSLib::NoWeights());
+BSplSLib::CoefsD1(aU, aV, aSurfCoefs, BSplSLib::NoWeights(), aPoint, aD1U, aD1V);
+
+BSplCLib::PolesCoefficients(aCurvePoles, BSplCLib::NoWeights(), aCurveCoefs, BSplCLib::NoWeights());
+BSplCLib::CoefsD1(aU, aCurveCoefs, BSplCLib::NoWeights(), aPoint, aD1);
+~~~~
+
+After:
+
+~~~~{.cpp}
+const NCollection_Array1<double> aUKnots(BSplCLib::FlatBezierKnots(aUDegree), 1, 2 * (aUDegree + 1));
+const NCollection_Array1<double> aVKnots(BSplCLib::FlatBezierKnots(aVDegree), 1, 2 * (aVDegree + 1));
+
+const occ::handle<BSplSLib_Cache> aSurfCache =
+  new BSplSLib_Cache(aUDegree, false, aUKnots, aVDegree, false, aVKnots);
+aSurfCache->BuildCache(0.5, 0.5, aUKnots, aVKnots, aSurfPoles);
+aSurfCache->D1(aU, aV, aPoint, aD1U, aD1V);
+
+const occ::handle<BSplCLib_Cache> aCurveCache =
+  new BSplCLib_Cache(aUDegree, false, aUKnots, aCurvePoles);
+aCurveCache->BuildCache(0.5, aUKnots, aCurvePoles);
+aCurveCache->D1(aU, aPoint, aD1);
+~~~~
+
+`BSplCLib::EvalBsplineBasis()`, `BuildBSpMatrix()`, `FactorBandedMatrix()`, `SolveBandedSystem()` and
+`PLib::HermiteCoefficients()` take `NCollection_Array2<double>` instead of `math_Matrix`. For a `MathUtils_Matrix` pass
+`Array2()` or `ChangeArray2()`.
+
+@subsection upgrade_810_math_interfaces Modeling packages with math types in the interface
+
+**Derived classes must be updated.** If you derive from one of these classes, change the signatures of your methods and mark
+them `override`, so that the compiler reports a method which does not match any more:
+
+| Base class | Change |
+| --- | --- |
+| `Blend_Function`, `Blend_FuncInv` and the other abstract classes of `Blend` | No base class `math_FunctionSetWithDerivatives`. `Value()` and `Values()` take `MathUtils_Vector` and `MathUtils_Matrix`. `Derivatives()` is removed |
+| `AppDef_SmoothCriterion` | `Hessian()`, `Gradient()` and `InputVector()` take `NCollection_Array2<double>` and `NCollection_Array1<double>` |
+| `FEmTool_ElementaryCriterion` | `Hessian()` and `Gradient()` take `NCollection_Array2<double>` and `NCollection_Array1<double>` |
+
+The constructors of `AppDef_Compute` and `AppDef_BSplineCompute` with parameters and `AppDef_BSplineCompute::SetParameters()`
+take `NCollection_Array1<double>` instead of `math_Vector`.
+
+@subsection upgrade_810_math_behavior Changed results of algorithms
+
+The interface of these algorithms is the same, but their results can differ:
+
+- `GccAna_Circ2d2TanOn`, `GccAna_Circ2d2TanRad`, `GccAna_Circ2d3Tan` and `GccAna_Circ2dTanOnRad` return
+  each tangent circle once and no circle which is not tangent. The number and the order of the
+  solutions can change: select a solution by its geometry, not by its index.
+- `GccAna_Circ2d3Tan` and `GccAna_Lin2d2Tan` respect the qualifiers of all arguments.
+- `Geom2dGcc_Circ2d2TanRad` and `Geom2dGcc_Circ2d2TanOnIter` use the documented meaning of the
+  qualifiers. Some of their solutions had enclosed and outside swapped.
+- The functions of `MathRoot`, except `NewtonBounded()`, refuse a range whose lower bound is above the
+  upper one. `math_FunctionRoots` and `math_BracketedRoot` accepted it.
+- The functions of `MathPoly` return the real roots in ascending order and a repeated root once, with
+  its multiplicity. `math_DirectPolynomialRoots` had another order and repeated the root.

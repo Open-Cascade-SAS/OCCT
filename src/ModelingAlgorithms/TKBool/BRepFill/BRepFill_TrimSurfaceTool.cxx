@@ -26,7 +26,6 @@
 #include <GeomAdaptor_SurfaceOfRevolution.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepFill_ApproxSeewing.hxx>
-#include <BRepFill_ComputeCLine.hxx>
 #include <BRepFill_MultiLine.hxx>
 #include <BRepFill_TrimSurfaceTool.hxx>
 #include <BRepIntCurveSurface_Inter.hxx>

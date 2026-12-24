@@ -14,7 +14,6 @@
 #ifndef _GeomGridEval_BSplineSurface_HeaderFile
 #define _GeomGridEval_BSplineSurface_HeaderFile
 
-#include <BSplSLib_Cache.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <GeomGridEval.hxx>
 #include <NCollection_Array1.hxx>
@@ -28,9 +27,9 @@
 //!
 //! Optimizes evaluation by:
 //! - Pre-computing span indices for U and V parameters separately (O(aNbU + aNbV))
-//! - Grouping evaluation by (USpan, VSpan) for cache-optimal iteration
-//! - Rebuilding cache only once per span group (not per point)
-//! - Writing results directly to 2D output grid (no intermediate buffers)
+//! - Calculating polynomial coefficients once for all points of a (USpan, VSpan) pair
+//!
+//! Parameters can be given in any order; consecutive ones in same span are faster.
 //!
 //! Usage:
 //! @code
@@ -59,7 +58,6 @@ public:
   const occ::handle<Geom_BSplineSurface>& Geometry() const { return myGeom; }
 
   //! Evaluate grid points at Cartesian product of U and V parameters.
-  //! Points are evaluated in span-grouped order to minimize cache rebuilds.
   //! @param theUParams array of U parameter values
   //! @param theVParams array of V parameter values
   //! @return 2D array of evaluated points (1-based indexing),
@@ -97,7 +95,7 @@ public:
     const NCollection_Array1<double>& theVParams) const;
 
   //! Evaluate partial derivative d^(NU+NV)S/(dU^NU dV^NV) at all grid points.
-  //! For orders > degree in either direction, returns zero.
+  //! Orders above degree give zero, except for a rational surface.
   //! Uses direct geometry DN method.
   //! @param theUParams array of U parameter values
   //! @param theVParams array of V parameter values

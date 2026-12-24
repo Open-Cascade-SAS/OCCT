@@ -108,7 +108,6 @@
 #include <TopOpeBRepDS_Transition.hxx>
 
 #include <Geom2dAPI_ProjectPointOnCurve.hxx>
-#include <math_FunctionSample.hxx>
 #include <IntRes2d_IntersectionSegment.hxx>
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BoundedSurface.hxx>
@@ -1814,11 +1813,10 @@ static bool IsShrink(const Geom2dAdaptor_Curve& PC,
     }
     case GeomAbs_BezierCurve:
     case GeomAbs_BSplineCurve: {
-      math_FunctionSample aSample(Pf, Pl, 10);
-      int                 i;
-      for (i = 1; i <= aSample.NbPoints(); i++)
+      constexpr int aNbSamples = 10;
+      for (int i = 1; i <= aNbSamples; i++)
       {
-        gp_Pnt2d P = PC.Value(aSample.GetParameter(i));
+        gp_Pnt2d P = PC.Value(((aNbSamples - i) * Pf + (i - 1) * Pl) / (aNbSamples - 1));
         if (std::abs(P.Coord(isU ? 1 : 2) - Param) > tol)
         {
           return false;
@@ -2067,13 +2065,6 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
   }
 #endif
   // eap, Apr 22 2002, occ 293
-  //   Fi1.PCurveOnFace()->D0(Fi1.LastParameter(),p2d);
-  //   const occ::handle<Geom_Surface> Stemp =
-  //     BRep_Tool::Surface(TopoDS::Face(DStr.Shape(Ishape1)));
-  //   Stemp ->D0(p2d.X(),p2d.Y(),p3d);
-  //   dist=p3d.Distance(CV1.Point());
-  //   if (dist<tolpt) orcourbe=trafil1;
-  //   else            orcourbe=TopAbs::Reverse(trafil1);
   if (!isfirst)
   {
     orcourbe = trafil1;
@@ -2288,20 +2279,6 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
   {
     // If there is a regular edge, the faces adjacent to it
     // are not in Fd->IndexOfS1 or Fd->IndexOfS2
-
-    //     TopoDS_Face Find1 ,Find2;
-    //     if (isfirst)
-    //       edge=stripe->Spine()->Edges(1);
-    //     else  edge=stripe->Spine()->Edges(stripe->Spine()->NbEdges());
-    //     It3.Initialize(myEFMap(edge));
-    //     Find1=TopoDS::Face(It3.Value());
-    //     trouve=false;
-    //     for (It3.Initialize(myEFMap(edge));It3.More()&&!trouve;It3.Next()) {
-    //       F=TopoDS::Face (It3.Value());
-    //       if (!F.IsSame(Find1)) {
-    // 	Find2=F;trouve=true;
-    //       }
-    //     }
 
     // if nface =3 there is a top with 3 edges and a fillet
     // and their common points are on different faces
@@ -2562,11 +2539,6 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
         bool isTangent2 = ChFi3d::IsTangentFaces(Edge[2], Face[1], Face[2]);
         if ((isTangent0 || isTangent2) && isTangent1)
         {
-          //         GeomAbs_Shape cont0,cont1,cont2;
-          //         cont0=BRep_Tool::Continuity(Edge[0],F1,Face[0]);
-          //         cont1=BRep_Tool::Continuity(Edge[1],Face[0],Face[1]);
-          //         cont2=BRep_Tool::Continuity(Edge[2],Face[1],Face[2]);
-          //         if ((cont0!=GeomAbs_C0 || cont2!=GeomAbs_C0) && cont1!=GeomAbs_C0) {
           //  Modified by Sergey KHROMOV - Fri Dec 21 18:07:49 2001 Begin
           facesau          = Face[0];
           edgesau          = Edge[0];
@@ -3071,52 +3043,6 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
     // commented by eap 30 May 2002 occ354
     // the following code may cause trimming a wrong part of periodic surface
 
-    //     double  deb,xx1,xx2;
-    //     bool  moins2pi,moins2pi1,moins2pi2;
-    //     if (DStr.Surface(Fd->Surf()).Surface()->IsUPeriodic()) {
-    //       deb=pfildeb.X();
-    //       xx1=pfil1.X();
-    //       xx2=pfil2.X();
-    //       moins2pi=std::abs(deb)< std::abs(std::abs(deb)-2*M_PI);
-    //       moins2pi1=std::abs(xx1)< std::abs(std::abs(xx1)-2*M_PI);
-    //       moins2pi2=std::abs(xx2)< std::abs(std::abs(xx2)-2*M_PI);
-    //       if (moins2pi1!=moins2pi2) {
-    //         if  (moins2pi) {
-    //           if (!moins2pi1) xx1=xx1-2*M_PI;
-    //           if (!moins2pi2) xx2=xx2-2*M_PI;
-    //         }
-    //         else {
-    //           if (moins2pi1) xx1=xx1+2*M_PI;
-    //           if (moins2pi2) xx2=xx2+2*M_PI;
-    //         }
-    //       }
-    //       pfil1.SetX(xx1);
-    //       pfil2.SetX(xx2);
-    //     }
-    //     if (couture || Sfacemoins1->IsUPeriodic()) {
-
-    //       double ufmin,ufmax,vfmin,vfmax;
-    //       BRepTools::UVBounds(Face[nb-1],ufmin,ufmax,vfmin,vfmax);
-    //       deb=ufmin;
-    //       xx1=pfac1.X();
-    //       xx2=pfac2.X();
-    //       moins2pi=std::abs(deb)< std::abs(std::abs(deb)-2*M_PI);
-    //       moins2pi1=std::abs(xx1)< std::abs(std::abs(xx1)-2*M_PI);
-    //       moins2pi2=std::abs(xx2)< std::abs(std::abs(xx2)-2*M_PI);
-    //       if (moins2pi1!=moins2pi2) {
-    //         if  (moins2pi) {
-    //           if (!moins2pi1) xx1=xx1-2*M_PI;
-    //           if (!moins2pi2) xx2=xx2-2*M_PI;
-    //         }
-    //         else {
-    //           if (moins2pi1) xx1=xx1+2*M_PI;
-    //           if (moins2pi2) xx2=xx2+2*M_PI;
-    //         }
-    //       }
-    //       pfac1.SetX(xx1);
-    //       pfac2.SetX(xx2);
-    //     }
-
     Pardeb(1) = pfil1.X();
     Pardeb(2) = pfil1.Y();
     Pardeb(3) = pfac1.X();
@@ -3380,7 +3306,7 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
         double        par1, par2, par, ParVtx;
         bool          vtx1 = false;
         bool          vtx2 = false;
-        par1               = ext.Point(1).Parameter();
+        par1               = ChFi3d_NearestParameter(ext);
         ParVtx             = par1;
         if (oneintersection1 || oneintersection2)
         {
@@ -3395,7 +3321,7 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
             ind  = indpoint1;
           }
           Extrema_ExtPC ext2(pext, cad, tolpt);
-          par2 = ext2.Point(1).Parameter();
+          par2 = ChFi3d_NearestParameter(ext2);
         }
         else
         {
@@ -3691,12 +3617,6 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
     Crv.Tolerance(std::max(Crv.Tolerance(), aTolreached));
     Interfc = ChFi3d_FilCurveInDS(Icurv, IsurfPrev, Pc, TopAbs::Reverse(orcourbe));
     DStr.ChangeSurfaceInterferences(IsurfPrev).Append(Interfc);
-
-    // UV = isOnSame1 ? UV2 : UV1;
-    // box.Add(aSurf->Value(UV.X(), UV.Y()));
-    // UV = Ps->Value(isOnSame1 ? p2 : p1);
-    // box.Add(aSurf->Value(UV.X(), UV.Y()));
-    // ChFi3d_SetPointTolerance(DStr,box, isOnSame1 ? indpoint2 : indpoint1);
 
     // to process properly this case in ChFi3d_FilDS()
     stripe->InDS(isfirst, 2);

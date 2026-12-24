@@ -39,7 +39,7 @@
 #include <GeomAbs_Shape.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <PLib.hxx>
 #include <PLib_JacobiPolynomial.hxx>
 #include <Standard_ConstructionError.hxx>
@@ -51,6 +51,9 @@
 #include <NCollection_HArray2.hxx>
 #include <Standard_Integer.hxx>
 #include <NCollection_HArray1.hxx>
+#include <NCollection_LinearVector.hxx>
+
+#include <algorithm>
 
 //=================================================================================================
 
@@ -249,6 +252,140 @@ static void PrepareConvert(const int                         NumCurves,
 
 //=================================================================================================
 
+namespace
+{
+//! Polynomial curves, one for each interval.
+struct Segments
+{
+  NCollection_LinearVector<int>    NbCoeffs;      //!< Degree + 1 of each curve.
+  NCollection_LinearVector<double> Coefficients;  //!< Equal block for each curve, padded with 0.
+  NCollection_LinearVector<double> Bounds;        //!< Ends of intervals, also of those still to do.
+  NCollection_LinearVector<double> MaxErrors;     //!< For each curve, largest error per subspace.
+  NCollection_LinearVector<double> AverageErrors; //!< For each curve, average error per subspace.
+};
+
+//! Approximates function, cutting intervals which miss tolerances.
+//! @return 0, or 1 if input is wrong or function cannot be evaluated
+int approximateSegments(const int                         theDimension,
+                        const int                         theNbSubspaces,
+                        const NCollection_Array1<int>&    theLocalDimensions,
+                        const double                      theFirst,
+                        const double                      theLast,
+                        AdvApprox_EvaluatorFunction&      theEvaluator,
+                        const AdvApprox_Cutting&          theCutTool,
+                        const int                         theContinuityOrder,
+                        const int                         theNbMaxCoeffs,
+                        const int                         theMaxSegments,
+                        const NCollection_Array1<double>& theTolerances,
+                        const int                         thePrecisionCode,
+                        Segments&                         theSegments)
+{
+  if (theMaxSegments < 1 || std::abs(theLast - theFirst) < 1.e-9)
+  {
+    return 1;
+  }
+
+  int aDimensionSum = 0;
+  for (int aSubspace = 1; aSubspace <= theNbSubspaces; aSubspace++)
+  {
+    aDimensionSum += theLocalDimensions(aSubspace);
+  }
+  if (aDimensionSum != theDimension)
+  {
+    return 1;
+  }
+  GeomAbs_Shape aContinuity = GeomAbs_C0;
+  switch (theContinuityOrder)
+  {
+    case 0:
+      aContinuity = GeomAbs_C0;
+      break;
+    case 1:
+      aContinuity = GeomAbs_C1;
+      break;
+    case 2:
+      aContinuity = GeomAbs_C2;
+      break;
+    default:
+      throw Standard_ConstructionError();
+  }
+
+  int aNbGaussPoints, aWorkDegree;
+  PLib::JacobiParameters(aContinuity,
+                         theNbMaxCoeffs - 1,
+                         thePrecisionCode,
+                         aNbGaussPoints,
+                         aWorkDegree);
+  const PLib_JacobiPolynomial aJacobiBase(aWorkDegree, aContinuity);
+  AdvApprox_SimpleApprox      anApprox(theDimension,
+                                  theNbSubspaces,
+                                  aContinuity,
+                                  aWorkDegree,
+                                  aNbGaussPoints,
+                                  aJacobiBase,
+                                  theEvaluator);
+
+  const size_t aPlaceSize = static_cast<size_t>(theDimension) * static_cast<size_t>(theNbMaxCoeffs);
+  bool         isCut      = false;
+  theSegments.Bounds.Append(theFirst);
+  theSegments.Bounds.Append(theLast);
+  while (theSegments.NbCoeffs.Size() + 1 < theSegments.Bounds.Size())
+  {
+    const size_t aCurve  = theSegments.NbCoeffs.Size();
+    const double aLower  = theSegments.Bounds.Value(aCurve);
+    const double anUpper = theSegments.Bounds.Value(aCurve + 1);
+    anApprox.Perform(theLocalDimensions, theTolerances, aLower, anUpper, theNbMaxCoeffs - 1);
+    if (!anApprox.IsDone())
+    {
+      return 1;
+    }
+
+    bool isInTolerance = true;
+    for (int aSubspace = 1; aSubspace <= theNbSubspaces && isInTolerance; aSubspace++)
+    {
+      isInTolerance = !(anApprox.MaxError(aSubspace) > theTolerances(aSubspace));
+    }
+    if (!isInTolerance)
+    {
+      double     aMiddle = 0.0;
+      const bool isLarge = theCutTool.Value(aLower, anUpper, aMiddle);
+      if (isLarge && theSegments.Bounds.Size() <= static_cast<size_t>(theMaxSegments))
+      {
+        isCut = true;
+        theSegments.Bounds.InsertBefore(aCurve + 1, aMiddle);
+        continue;
+      }
+    }
+
+    for (int aSubspace = 1; aSubspace <= theNbSubspaces; aSubspace++)
+    {
+      theSegments.MaxErrors.Append(anApprox.MaxError(aSubspace));
+      theSegments.AverageErrors.Append(anApprox.AverageError(aSubspace));
+    }
+
+    int aDegree = anApprox.Degree();
+    if (isCut)
+    {
+      // Coefficients up to this degree define end derivatives, which joined curves must share.
+      aDegree = std::max(aDegree, 2 * theContinuityOrder + 1);
+    }
+    theSegments.NbCoeffs.Append(aDegree + 1);
+    const size_t anOffset = theSegments.Coefficients.Size();
+    theSegments.Coefficients.Resize(anOffset + aPlaceSize, 0.0);
+    NCollection_Array1<double> aCoefficients(theSegments.Coefficients.ChangeValue(anOffset),
+                                             0,
+                                             (aDegree + 1) * theDimension - 1);
+    aJacobiBase.ToCoefficients(theDimension,
+                               aDegree,
+                               anApprox.Coefficients()->Array1(),
+                               aCoefficients);
+  }
+  return 0;
+}
+} // namespace
+
+//=================================================================================================
+
 // Approximation of a single non-polynomial function (in a space of dimension NDIMEN)
 // by N polynomial curves, using the least squares method. The function parameter is preserved.
 //
@@ -332,193 +469,29 @@ void AdvApprox_ApproxAFunction::Approximation(
   NCollection_Array1<double>& AverageErrorArray,
   int&                        ErrorCode)
 {
-  //  double EpsPar =  Precision::Confusion();
-  int  NUPIL, TheDeg;
-  bool isCut = false;
-
-  // Definition of C arrays
-  double* TABINT = (double*)&IntervalsArray(1);
-
-  ErrorCode = 0;
   CoefficientArray.Init(0);
-
-  //-------------------------- Input validation ------------------
-
-  if ((MaxSegments < 1) || (std::abs(Last - First) < 1.e-9))
-  {
-    ErrorCode = 1;
-    return;
-  }
-
-  //--> The total dimension must be the sum of the subspace dimensions
-  int IDIM = 0;
-  for (int I = 1; I <= TotalNumSS; I++)
-  {
-    IDIM += LocalDimension(I);
-  }
-  if (IDIM != TotalDimension)
-  {
-    ErrorCode = 1;
-    return;
-  }
-  GeomAbs_Shape Continuity = GeomAbs_C0;
-  switch (ContinuityOrder)
-  {
-    case 0:
-      Continuity = GeomAbs_C0;
-      break;
-    case 1:
-      Continuity = GeomAbs_C1;
-      break;
-    case 2:
-      Continuity = GeomAbs_C2;
-      break;
-    default:
-      throw Standard_ConstructionError();
-  }
-
-  //--------------------- Choice of number of points ----------------------
-  //---------- and smoothing degree in the orthogonal basis -----------
-  //-->  NDJAC is the "working" degree in the orthogonal basis.
-
-  int NbGaussPoints, WorkDegree;
-
-  PLib::JacobiParameters(Continuity, NumMaxCoeffs - 1, code_precis, NbGaussPoints, WorkDegree);
-  //      NDJAC=WorkDegree;
-
-  //------------------ Initialization of cutting management ---------
-
-  TABINT[0] = First;
-  TABINT[1] = Last;
-  NUPIL     = 1;
-  NumCurves = 0;
-
-  // ********************************************************************
-  //                      APPROXIMATION WITH CUTTING
-  // ********************************************************************
-  PLib_JacobiPolynomial JacobiBase(WorkDegree, Continuity);
-  // HP port: the compiler refuses branching
-  int                    IS;
-  bool                   goto_fin_de_boucle;
-  int                    MaxDegree = NumMaxCoeffs - 1;
-  AdvApprox_SimpleApprox Approx(TotalDimension,
-                                TotalNumSS,
-                                Continuity,
-                                WorkDegree,
-                                NbGaussPoints,
-                                JacobiBase,
-                                Evaluator);
-  while ((NUPIL - NumCurves) != 0)
-  {
-    //--> When the top of the stack is reached, we are done!
-
-    // HP port: the compiler refuses branching
-    goto_fin_de_boucle = false;
-
-    //---- Compute the approximation curve in the Jacobi basis -----
-
-    Approx.Perform(LocalDimension,
-                   LocalTolerancesArray,
-                   TABINT[NumCurves],
-                   TABINT[NumCurves + 1],
-                   MaxDegree);
-    if (!Approx.IsDone())
-    {
-      ErrorCode = 1;
-      return;
-    }
-
-    //---------- Compute the curve degree and max error ----------
-
-    NumCoeffPerCurveArray(NumCurves + 1) = 0;
-
-    //    The error must be satisfied on all subspaces, otherwise we split
-
-    bool MaxMaxErr = true;
-    for (IS = 1; IS <= TotalNumSS; IS++)
-    {
-      if (Approx.MaxError(IS) > LocalTolerancesArray(IS))
-      {
-        MaxMaxErr = false;
-        break;
-      }
-    }
-
-    if (MaxMaxErr)
-    {
-      NumCurves++;
-      //            NumCoeffPerCurveArray(NumCurves) = Approx.Degree()+1;
-    }
-    else
-    {
-      //-> ...otherwise try to split the current interval in 2...
-      double TMIL;
-      bool   Large;
-
-      Large = CutTool.Value(TABINT[NumCurves], TABINT[NumCurves + 1], TMIL);
-
-      if (NUPIL < MaxSegments && Large)
-      {
-
-        //	       if (IS!=1) {NumCurves--;}
-        isCut         = true; // Now we know it!
-        double* IDEB  = TABINT + NumCurves + 1;
-        double* IDEB1 = IDEB + 1;
-        int     ILONG = NUPIL - NumCurves - 1;
-        for (int iI = ILONG; iI >= 0; iI--)
-        {
-          IDEB1[iI] = IDEB[iI];
-        }
-        IDEB[0] = TMIL;
-        NUPIL++;
-        //--> ... and start over.
-        // HP port: the compiler refuses branching
-        goto_fin_de_boucle = true;
-        //	       break;
-      }
-      else
-      {
-        //--> If the stack is full...
-        // for now               ErrorCode=-1;
-        NumCurves++;
-        //               NumCoeffPerCurveArray(NumCurves) = Approx.Degree()+1;
-      }
-    }
-    //         IDIM += NDSES;
-    // HP port: the compiler refuses branching
-    if (goto_fin_de_boucle)
-    {
-      continue;
-    }
-    for (IS = 1; IS <= TotalNumSS; IS++)
-    {
-      ErrorMaxArray.SetValue(IS + (NumCurves - 1) * TotalNumSS, Approx.MaxError(IS));
-      //---> ...and compute the average error.
-      AverageErrorArray.SetValue(IS + (NumCurves - 1) * TotalNumSS, Approx.AverageError(IS));
-    }
-
-    occ::handle<NCollection_HArray1<double>> HJacCoeff = Approx.Coefficients();
-    TheDeg                                             = Approx.Degree();
-    if (isCut && (TheDeg < 2 * ContinuityOrder + 1))
-    {
-      // To avoid noisy derivatives at the ends, and maintain correct
-      // continuity on the resulting BSpline.
-      TheDeg = 2 * ContinuityOrder + 1;
-    }
-
-    NumCoeffPerCurveArray(NumCurves) = TheDeg + 1;
-    NCollection_Array1<double> Coefficients(0, (TheDeg + 1) * TotalDimension - 1);
-    JacobiBase.ToCoefficients(TotalDimension, TheDeg, HJacCoeff->Array1(), Coefficients);
-    int i, j, f = (TheDeg + 1) * TotalDimension;
-    for (i = 0, j = (NumCurves - 1) * TotalDimension * NumMaxCoeffs + 1; i < f; i++, j++)
-    {
-      CoefficientArray.SetValue(j, Coefficients.Value(i));
-    }
-
-    // HP port: the compiler refuses branching
-    //     fin_de_boucle:
-    //     {;}  end of the while loop
-  }
+  Segments aSegments;
+  ErrorCode = approximateSegments(TotalDimension,
+                                  TotalNumSS,
+                                  LocalDimension,
+                                  First,
+                                  Last,
+                                  Evaluator,
+                                  CutTool,
+                                  ContinuityOrder,
+                                  NumMaxCoeffs,
+                                  MaxSegments,
+                                  LocalTolerancesArray,
+                                  code_precis,
+                                  aSegments);
+  NumCurves = static_cast<int>(aSegments.NbCoeffs.Size());
+  std::copy(aSegments.NbCoeffs.begin(), aSegments.NbCoeffs.end(), NumCoeffPerCurveArray.begin());
+  std::copy(aSegments.Coefficients.begin(), aSegments.Coefficients.end(), CoefficientArray.begin());
+  std::copy(aSegments.Bounds.begin(), aSegments.Bounds.end(), IntervalsArray.begin());
+  std::copy(aSegments.MaxErrors.begin(), aSegments.MaxErrors.end(), ErrorMaxArray.begin());
+  std::copy(aSegments.AverageErrors.begin(),
+            aSegments.AverageErrors.end(),
+            AverageErrorArray.begin());
 }
 
 //=================================================================================================
@@ -660,39 +633,20 @@ void AdvApprox_ApproxAFunction::Perform(const int                Num1DSS,
   // Output
   //
 
-  int ErrorCode = 0, NumCurves, size = myMaxSegments * NumMaxCoeffs * TotalDimension;
-  occ::handle<NCollection_HArray1<int>> NumCoeffPerCurvePtr =
-    new NCollection_HArray1<int>(1, myMaxSegments);
-
-  occ::handle<NCollection_HArray1<double>> LocalCoefficientsPtr =
-    new NCollection_HArray1<double>(1, size);
-
-  occ::handle<NCollection_HArray1<double>> IntervalsPtr =
-    new NCollection_HArray1<double>(1, myMaxSegments + 1);
-
-  NCollection_Array1<double> ErrorMax(1, myMaxSegments * TotalNumSS);
-
-  NCollection_Array1<double> AverageError(1, myMaxSegments * TotalNumSS);
-
-  Approximation(TotalDimension,
-                TotalNumSS,
-                LocalDimension,
-                myFirst,
-                myLast,
-                *(AdvApprox_EvaluatorFunction*)myEvaluator,
-                CutTool,
-                ContinuityOrder,
-                NumMaxCoeffs,
-                myMaxSegments,
-                LocalTolerances,
-                code_precis,
-                NumCurves,                            // Number of output curves
-                NumCoeffPerCurvePtr->ChangeArray1(),  // Number of coefficients per curve
-                LocalCoefficientsPtr->ChangeArray1(), // Solution coefficients
-                IntervalsPtr->ChangeArray1(),         // Table of cutting points
-                ErrorMax,                             // Maximum error bound
-                AverageError,                         // Observed average error
-                ErrorCode);
+  Segments  aSegments;
+  const int ErrorCode = approximateSegments(TotalDimension,
+                                            TotalNumSS,
+                                            LocalDimension,
+                                            myFirst,
+                                            myLast,
+                                            *(AdvApprox_EvaluatorFunction*)myEvaluator,
+                                            CutTool,
+                                            ContinuityOrder,
+                                            NumMaxCoeffs,
+                                            myMaxSegments,
+                                            LocalTolerances,
+                                            code_precis,
+                                            aSegments);
 
   if (ErrorCode == 0 || ErrorCode == -1)
   {
@@ -700,12 +654,23 @@ void AdvApprox_ApproxAFunction::Perform(const int                Num1DSS,
     // Everything is OK, or we have a result where one of the max errors
     // is larger than the requested tolerance
 
+    const int                  NumCurves     = static_cast<int>(aSegments.NbCoeffs.Size());
+    NCollection_Array1<int>    aNbCoeffs     = aSegments.NbCoeffs.ToArray1();
+    NCollection_Array1<double> aCoefficients = aSegments.Coefficients.ToArray1();
+    NCollection_Array1<double> anIntervals   = aSegments.Bounds.ToArray1();
+    NCollection_Array1<double> ErrorMax      = aSegments.MaxErrors.ToArray1();
+    NCollection_Array1<double> AverageError  = aSegments.AverageErrors.ToArray1();
+    aNbCoeffs.UpdateLowerBound(1);
+    anIntervals.UpdateLowerBound(1);
+    ErrorMax.UpdateLowerBound(1);
+    AverageError.UpdateLowerBound(1);
+
     NCollection_Array1<int>    TabContinuity(1, NumCurves);
     NCollection_Array2<double> PolynomialIntervalsPtr(1, NumCurves, 1, 2);
     for (ii = PolynomialIntervalsPtr.LowerRow(); ii <= PolynomialIntervalsPtr.UpperRow(); ii++)
     {
       // Force a minimum degree of 1 (PRO5474)
-      NumCoeffPerCurvePtr->ChangeValue(ii) = std::max(2, NumCoeffPerCurvePtr->Value(ii));
+      aNbCoeffs(ii) = std::max(2, aNbCoeffs(ii));
       PolynomialIntervalsPtr.SetValue(ii, 1, ApproxStartEnd[0]);
       PolynomialIntervalsPtr.SetValue(ii, 2, ApproxStartEnd[1]);
     }
@@ -716,10 +681,10 @@ void AdvApprox_ApproxAFunction::Perform(const int                Num1DSS,
                    Num1DSS,
                    Num2DSS,
                    Num3DSS,
-                   NumCoeffPerCurvePtr->Array1(),
-                   LocalCoefficientsPtr->ChangeArray1(),
+                   aNbCoeffs,
+                   aCoefficients,
                    PolynomialIntervalsPtr,
-                   IntervalsPtr->Array1(),
+                   anIntervals,
                    LocalTolerances,
                    ErrorMax,
                    TabContinuity);
@@ -728,10 +693,10 @@ void AdvApprox_ApproxAFunction::Perform(const int                Num1DSS,
                                              TotalDimension,
                                              myMaxDegree,
                                              TabContinuity,
-                                             NumCoeffPerCurvePtr->Array1(),
-                                             LocalCoefficientsPtr->Array1(),
+                                             aNbCoeffs,
+                                             aCoefficients,
                                              PolynomialIntervalsPtr,
-                                             IntervalsPtr->Array1());
+                                             anIntervals);
 
     if (AConverter.IsDone())
     {

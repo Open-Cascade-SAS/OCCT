@@ -27,16 +27,11 @@
 
 #include <AppDef_MultiLine.hxx>
 #include <AppDef_MyLineTool.hxx>
-#include <AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute.hxx>
+#include <AppDef_ParLeastSquareOfMyGradientOfCompute.hxx>
 #include <AppParCurves_MultiBSpCurve.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 
 #define MultiLine AppDef_MultiLine
-#define MultiLine_hxx <AppDef_MultiLine.hxx>
 #define ToolLine AppDef_MyLineTool
-#define ToolLine_hxx <AppDef_MyLineTool.hxx>
-#define Squares AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute
-#define Squares_hxx <AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute.hxx>
 #define AppParCurves_BSpFunction AppDef_BSpParFunctionOfMyBSplGradientOfBSplineCompute
-#define AppParCurves_BSpFunction_hxx <AppDef_BSpParFunctionOfMyBSplGradientOfBSplineCompute.hxx>
 #include <AppParCurves_BSpFunction.gxx>

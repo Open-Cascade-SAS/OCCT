@@ -35,13 +35,6 @@ TopOpeBRepBuild_ShellToSolid::TopOpeBRepBuild_ShellToSolid() = default;
 
 //=================================================================================================
 
-void TopOpeBRepBuild_ShellToSolid::Init()
-{
-  myLSh.Clear();
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_ShellToSolid::AddShell(const TopoDS_Shell& Sh)
 {
   myLSh.Append(Sh);

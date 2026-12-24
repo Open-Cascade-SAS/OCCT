@@ -14,10 +14,8 @@
 #include <gtest/gtest.h>
 
 #include <MathSys_LevenbergMarquardt.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Vector.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
 
 #include <cmath>
 #include <limits>
@@ -28,7 +26,7 @@ constexpr double THE_TOLERANCE = 1.0e-6;
 constexpr double THE_LOOSE_TOL = 1.0e-3;
 
 // ============================================================================
-// Test function classes for new API
+// Test function classes
 // ============================================================================
 
 //! Simple linear system: F(x) = A*x - b
@@ -40,14 +38,14 @@ struct LinearSystem2D
 
   int NbEquations() const { return 2; }
 
-  bool Value(const math_Vector& theX, math_Vector& theF)
+  bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
   {
     theF.ChangeAt(0) = theX.At(0) + theX.At(1) - 3.0;
     theF.ChangeAt(1) = theX.At(0) - theX.At(1) - 1.0;
     return true;
   }
 
-  bool Derivatives(const math_Vector&, math_Matrix& theD)
+  bool Derivatives(const MathUtils_Vector&, MathUtils_Matrix& theD)
   {
     theD.ChangeAt(0, 0) = 1.0;
     theD.ChangeAt(0, 1) = 1.0;
@@ -56,7 +54,7 @@ struct LinearSystem2D
     return true;
   }
 
-  bool Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD)
+  bool Values(const MathUtils_Vector& theX, MathUtils_Vector& theF, MathUtils_Matrix& theD)
   {
     return Value(theX, theF) && Derivatives(theX, theD);
   }
@@ -72,14 +70,14 @@ struct CircleHyperbola
 
   int NbEquations() const { return 2; }
 
-  bool Value(const math_Vector& theX, math_Vector& theF)
+  bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
   {
     theF.ChangeAt(0) = theX.At(0) * theX.At(0) + theX.At(1) * theX.At(1) - 4.0;
     theF.ChangeAt(1) = theX.At(0) * theX.At(1) - 1.0;
     return true;
   }
 
-  bool Derivatives(const math_Vector& theX, math_Matrix& theD)
+  bool Derivatives(const MathUtils_Vector& theX, MathUtils_Matrix& theD)
   {
     theD.ChangeAt(0, 0) = 2.0 * theX.At(0);
     theD.ChangeAt(0, 1) = 2.0 * theX.At(1);
@@ -88,7 +86,7 @@ struct CircleHyperbola
     return true;
   }
 
-  bool Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD)
+  bool Values(const MathUtils_Vector& theX, MathUtils_Vector& theF, MathUtils_Matrix& theD)
   {
     return Value(theX, theF) && Derivatives(theX, theD);
   }
@@ -104,14 +102,14 @@ struct RosenbrockResidual
 
   int NbEquations() const { return 2; }
 
-  bool Value(const math_Vector& theX, math_Vector& theF)
+  bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
   {
     theF.ChangeAt(0) = 10.0 * (theX.At(1) - theX.At(0) * theX.At(0));
     theF.ChangeAt(1) = 1.0 - theX.At(0);
     return true;
   }
 
-  bool Derivatives(const math_Vector& theX, math_Matrix& theD)
+  bool Derivatives(const MathUtils_Vector& theX, MathUtils_Matrix& theD)
   {
     theD.ChangeAt(0, 0) = -20.0 * theX.At(0);
     theD.ChangeAt(0, 1) = 10.0;
@@ -120,7 +118,7 @@ struct RosenbrockResidual
     return true;
   }
 
-  bool Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD)
+  bool Values(const MathUtils_Vector& theX, MathUtils_Vector& theF, MathUtils_Matrix& theD)
   {
     return Value(theX, theF) && Derivatives(theX, theD);
   }
@@ -138,7 +136,7 @@ struct PowellSingular
 
   int NbEquations() const { return 4; }
 
-  bool Value(const math_Vector& theX, math_Vector& theF)
+  bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
   {
     theF.ChangeAt(0) = theX.At(0) + 10.0 * theX.At(1);
     theF.ChangeAt(1) = std::sqrt(5.0) * (theX.At(2) - theX.At(3));
@@ -147,7 +145,7 @@ struct PowellSingular
     return true;
   }
 
-  bool Derivatives(const math_Vector& theX, math_Matrix& theD)
+  bool Derivatives(const MathUtils_Vector& theX, MathUtils_Matrix& theD)
   {
     theD.Init(0.0);
     // F1 = x1 + 10*x2
@@ -167,7 +165,7 @@ struct PowellSingular
     return true;
   }
 
-  bool Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD)
+  bool Values(const MathUtils_Vector& theX, MathUtils_Vector& theF, MathUtils_Matrix& theD)
   {
     return Value(theX, theF) && Derivatives(theX, theD);
   }
@@ -185,7 +183,7 @@ struct ExponentialFit
 
   int NbEquations() const { return 5; }
 
-  bool Value(const math_Vector& theX, math_Vector& theF)
+  bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
   {
     for (size_t i = 0; i < 5; ++i)
     {
@@ -194,7 +192,7 @@ struct ExponentialFit
     return true;
   }
 
-  bool Derivatives(const math_Vector& theX, math_Matrix& theD)
+  bool Derivatives(const MathUtils_Vector& theX, MathUtils_Matrix& theD)
   {
     for (size_t i = 0; i < 5; ++i)
     {
@@ -205,7 +203,7 @@ struct ExponentialFit
     return true;
   }
 
-  bool Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD)
+  bool Values(const MathUtils_Vector& theX, MathUtils_Vector& theF, MathUtils_Matrix& theD)
   {
     return Value(theX, theF) && Derivatives(theX, theD);
   }
@@ -222,7 +220,7 @@ struct OverdeterminedSystem
 
   int NbEquations() const { return 3; }
 
-  bool Value(const math_Vector& theX, math_Vector& theF)
+  bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
   {
     theF.ChangeAt(0) = theX.At(0) + theX.At(1) - 2.0;
     theF.ChangeAt(1) = theX.At(0) - theX.At(1);
@@ -230,7 +228,7 @@ struct OverdeterminedSystem
     return true;
   }
 
-  bool Derivatives(const math_Vector& /*theX*/, math_Matrix& theD)
+  bool Derivatives(const MathUtils_Vector& /*theX*/, MathUtils_Matrix& theD)
   {
     theD.ChangeAt(0, 0) = 1.0;
     theD.ChangeAt(0, 1) = 1.0;
@@ -241,7 +239,7 @@ struct OverdeterminedSystem
     return true;
   }
 
-  bool Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD)
+  bool Values(const MathUtils_Vector& theX, MathUtils_Vector& theF, MathUtils_Matrix& theD)
   {
     return Value(theX, theF) && Derivatives(theX, theD);
   }
@@ -253,7 +251,7 @@ struct StationaryNonRoot
 
   int NbEquations() const { return 3; }
 
-  bool Value(const math_Vector&, math_Vector& theF)
+  bool Value(const MathUtils_Vector&, MathUtils_Vector& theF)
   {
     theF.ChangeAt(0) = 100.0;
     theF.ChangeAt(1) = -200.0;
@@ -261,7 +259,7 @@ struct StationaryNonRoot
     return true;
   }
 
-  bool Derivatives(const math_Vector&, math_Matrix& theD)
+  bool Derivatives(const MathUtils_Vector&, MathUtils_Matrix& theD)
   {
     theD.Init(0.0);
     return true;
@@ -270,7 +268,7 @@ struct StationaryNonRoot
 
 struct NonFiniteResidual : StationaryNonRoot
 {
-  bool Value(const math_Vector&, math_Vector& theF)
+  bool Value(const MathUtils_Vector&, MathUtils_Vector& theF)
   {
     theF.ChangeAt(0) = std::numeric_limits<double>::quiet_NaN();
     theF.ChangeAt(1) = 0.0;
@@ -285,13 +283,13 @@ struct ScalarResidual
 
   int NbEquations() const { return 1; }
 
-  bool Value(const math_Vector& theX, math_Vector& theF)
+  bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
   {
     theF.ChangeAt(0) = theX.At(0) + 1.0;
     return true;
   }
 
-  bool Derivatives(const math_Vector&, math_Matrix& theD)
+  bool Derivatives(const MathUtils_Vector&, MathUtils_Matrix& theD)
   {
     theD.ChangeAt(0, 0) = 1.0;
     return true;
@@ -300,76 +298,13 @@ struct ScalarResidual
 
 struct CallbackFailure : ScalarResidual
 {
-  bool Value(const math_Vector&, math_Vector&) { return false; }
+  bool Value(const MathUtils_Vector&, MathUtils_Vector&) { return false; }
 };
 
 struct DerivativeCallbackFailure : ScalarResidual
 {
-  bool Derivatives(const math_Vector&, math_Matrix&) { return false; }
+  bool Derivatives(const MathUtils_Vector&, MathUtils_Matrix&) { return false; }
 };
-
-// ============================================================================
-// Old API adapters for comparison
-// ============================================================================
-
-class CircleHyperbolaOld : public math_FunctionSetWithDerivatives
-{
-public:
-  int NbVariables() const override { return 2; }
-
-  int NbEquations() const override { return 2; }
-
-  bool Value(const math_Vector& theX, math_Vector& theF) override
-  {
-    theF(1) = theX(1) * theX(1) + theX(2) * theX(2) - 4.0;
-    theF(2) = theX(1) * theX(2) - 1.0;
-    return true;
-  }
-
-  bool Derivatives(const math_Vector& theX, math_Matrix& theD) override
-  {
-    theD(1, 1) = 2.0 * theX(1);
-    theD(1, 2) = 2.0 * theX(2);
-    theD(2, 1) = theX(2);
-    theD(2, 2) = theX(1);
-    return true;
-  }
-
-  bool Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD) override
-  {
-    return Value(theX, theF) && Derivatives(theX, theD);
-  }
-};
-
-class RosenbrockResidualOld : public math_FunctionSetWithDerivatives
-{
-public:
-  int NbVariables() const override { return 2; }
-
-  int NbEquations() const override { return 2; }
-
-  bool Value(const math_Vector& theX, math_Vector& theF) override
-  {
-    theF(1) = 10.0 * (theX(2) - theX(1) * theX(1));
-    theF(2) = 1.0 - theX(1);
-    return true;
-  }
-
-  bool Derivatives(const math_Vector& theX, math_Matrix& theD) override
-  {
-    theD(1, 1) = -20.0 * theX(1);
-    theD(1, 2) = 10.0;
-    theD(2, 1) = -1.0;
-    theD(2, 2) = 0.0;
-    return true;
-  }
-
-  bool Values(const math_Vector& theX, math_Vector& theF, math_Matrix& theD) override
-  {
-    return Value(theX, theF) && Derivatives(theX, theD);
-  }
-};
-
 } // namespace
 
 // ============================================================================
@@ -380,7 +315,7 @@ TEST(MathSys_LM_Test, LinearSystem2D)
 {
   LinearSystem2D aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 0.0;
   aStart(2) = 0.0;
 
@@ -394,14 +329,14 @@ TEST(MathSys_LM_Test, LinearSystem2D)
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_NEAR(aResult.Solution->At(0), 2.0, THE_TOLERANCE);
   EXPECT_NEAR(aResult.Solution->At(1), 1.0, THE_TOLERANCE);
-  EXPECT_NEAR(*aResult.Value, 0.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.ResidualNorm.value() * aResult.ResidualNorm.value(), 0.0, THE_TOLERANCE);
 }
 
 TEST(MathSys_LM_Test, CircleHyperbola)
 {
   CircleHyperbola aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 1.5;
   aStart(2) = 0.5;
 
@@ -426,7 +361,7 @@ TEST(MathSys_LM_Test, RosenbrockResidual)
 {
   RosenbrockResidual aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = -1.0;
   aStart(2) = 1.0;
 
@@ -440,14 +375,14 @@ TEST(MathSys_LM_Test, RosenbrockResidual)
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_NEAR(aResult.Solution->At(0), 1.0, THE_LOOSE_TOL);
   EXPECT_NEAR(aResult.Solution->At(1), 1.0, THE_LOOSE_TOL);
-  EXPECT_LT(*aResult.Value, 0.01);
+  EXPECT_LT(aResult.ResidualNorm.value() * aResult.ResidualNorm.value(), 0.01);
 }
 
 TEST(MathSys_LM_Test, PowellSingular)
 {
   PowellSingular aFunc;
 
-  math_Vector aStart(1, 4);
+  MathUtils_Vector aStart(1, 4);
   aStart(1) = 3.0;
   aStart(2) = -1.0;
   aStart(3) = 0.0;
@@ -467,7 +402,7 @@ TEST(MathSys_LM_Test, PowellSingular)
   {
     EXPECT_NEAR(aResult.Solution->At(i), 0.0, 0.1);
   }
-  EXPECT_LT(*aResult.Value, 0.01);
+  EXPECT_LT(aResult.ResidualNorm.value() * aResult.ResidualNorm.value(), 0.01);
 }
 
 // ============================================================================
@@ -478,7 +413,7 @@ TEST(MathSys_LM_Test, OverdeterminedSystem)
 {
   OverdeterminedSystem aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 0.0;
   aStart(2) = 0.0;
 
@@ -497,7 +432,7 @@ TEST(MathSys_LM_Test, ExponentialFit)
 {
   ExponentialFit aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 0.5; // Initial guess for amplitude
   aStart(2) = 0.5; // Initial guess for rate
 
@@ -522,15 +457,15 @@ TEST(MathSys_LM_Test, BoundedCircleHyperbola)
 {
   CircleHyperbola aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 1.0;
   aStart(2) = 1.0;
 
-  math_Vector aLower(1, 2);
+  MathUtils_Vector aLower(1, 2);
   aLower(1) = 0.0;
   aLower(2) = 0.0;
 
-  math_Vector aUpper(1, 2);
+  MathUtils_Vector aUpper(1, 2);
   aUpper(1) = 5.0;
   aUpper(2) = 5.0;
 
@@ -561,15 +496,15 @@ TEST(MathSys_LM_Test, BoundedRosenbrock)
 {
   RosenbrockResidual aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = -1.0;
   aStart(2) = 1.0;
 
-  math_Vector aLower(1, 2);
+  MathUtils_Vector aLower(1, 2);
   aLower(1) = -5.0;
   aLower(2) = -5.0;
 
-  math_Vector aUpper(1, 2);
+  MathUtils_Vector aUpper(1, 2);
   aUpper(1) = 5.0;
   aUpper(2) = 5.0;
 
@@ -590,16 +525,16 @@ TEST(MathSys_LM_Test, BoundedActiveConstraint)
   // System where optimal solution would be outside bounds
   LinearSystem2D aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 1.0;
   aStart(2) = 1.0;
 
   // Constrain x1 <= 1.5, so solution (2, 1) can't be reached exactly
-  math_Vector aLower(1, 2);
+  MathUtils_Vector aLower(1, 2);
   aLower(1) = -10.0;
   aLower(2) = -10.0;
 
-  math_Vector aUpper(1, 2);
+  MathUtils_Vector aUpper(1, 2);
   aUpper(1) = 1.5;
   aUpper(2) = 10.0;
 
@@ -615,9 +550,19 @@ TEST(MathSys_LM_Test, BoundedActiveConstraint)
   EXPECT_FALSE(aResult.IsRoot);
   EXPECT_NEAR(aResult.Solution->At(0), 1.5, THE_TOLERANCE);
   EXPECT_NEAR(aResult.Solution->At(1), 1.0, THE_TOLERANCE);
-  ASSERT_TRUE(aResult.Gradient.has_value());
-  EXPECT_LT(aResult.Gradient->At(0), -0.9);
-  EXPECT_NEAR(aResult.Gradient->At(1), 0.0, THE_TOLERANCE);
+  ASSERT_TRUE(aResult.Jacobian.has_value());
+  ASSERT_TRUE(aResult.Residual.has_value());
+  // Gradient J^T * F of half squared residual norm.
+  double aGradient[2] = {0.0, 0.0};
+  for (size_t aRow = 0; aRow < aResult.Residual->Size(); ++aRow)
+  {
+    for (size_t aCol = 0; aCol < 2; ++aCol)
+    {
+      aGradient[aCol] += aResult.Jacobian->At(aRow, aCol) * aResult.Residual->At(aRow);
+    }
+  }
+  EXPECT_LT(aGradient[0], -0.9);
+  EXPECT_NEAR(aGradient[1], 0.0, THE_TOLERANCE);
 }
 
 // ============================================================================
@@ -628,7 +573,7 @@ TEST(MathSys_LM_Test, DampingParameters)
 {
   CircleHyperbola aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 1.5;
   aStart(2) = 0.5;
 
@@ -660,7 +605,7 @@ TEST(MathSys_LM_Test, LambdaUpdateFactors)
 {
   RosenbrockResidual aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = -1.0;
   aStart(2) = 1.0;
 
@@ -684,125 +629,88 @@ TEST(MathSys_LM_Test, LambdaUpdateFactors)
 
     ASSERT_TRUE(aResult.IsDone()) << "Failed with increase=" << aFactor.myIncrease
                                   << ", decrease=" << aFactor.myDecrease;
-    EXPECT_LT(*aResult.Value, 0.1);
+    EXPECT_LT(aResult.ResidualNorm.value() * aResult.ResidualNorm.value(), 0.1);
   }
 }
 
 // ============================================================================
-// Comparison with old API
+// Solution quality and bounds
 // ============================================================================
 
-TEST(MathSys_LM_Test, CompareWithOldAPI_CircleHyperbola)
+TEST(MathSys_LM_Test, CircleHyperbola_TightTolerances)
 {
-  CircleHyperbolaOld anOldFunc;
-  CircleHyperbola    aNewFunc;
+  CircleHyperbola aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 1.5;
   aStart(2) = 0.5;
 
-  math_Vector aTol(1, 2, 1.0e-10);
-
-  // Old API
-  math_FunctionSetRoot anOldSolver(anOldFunc, aTol, 100);
-  anOldSolver.Perform(anOldFunc, aStart);
-
-  // New API
   MathSys::LMConfig aConfig;
   aConfig.Tolerance     = 1.0e-10;
   aConfig.FTolerance    = 1.0e-10;
   aConfig.MaxIterations = 100;
-  auto aNewResult       = MathSys::LevenbergMarquardt(aNewFunc, aStart, aConfig);
+  auto aResult          = MathSys::LevenbergMarquardt(aFunc, aStart, aConfig);
 
-  ASSERT_TRUE(anOldSolver.IsDone());
-  ASSERT_TRUE(aNewResult.IsDone());
+  ASSERT_TRUE(aResult.IsDone());
 
-  // Both should find a valid solution
-  const math_Vector& anOldSol = anOldSolver.Root();
-  EXPECT_NEAR(anOldSol(1) * anOldSol(1) + anOldSol(2) * anOldSol(2), 4.0, THE_LOOSE_TOL);
-  EXPECT_NEAR(anOldSol(1) * anOldSol(2), 1.0, THE_LOOSE_TOL);
-
-  const double aNewX = aNewResult.Solution->At(0);
-  const double aNewY = aNewResult.Solution->At(1);
-  EXPECT_NEAR(aNewX * aNewX + aNewY * aNewY, 4.0, THE_TOLERANCE);
-  EXPECT_NEAR(aNewX * aNewY, 1.0, THE_TOLERANCE);
+  const double aX = aResult.Solution->At(0);
+  const double aY = aResult.Solution->At(1);
+  EXPECT_NEAR(aX * aX + aY * aY, 4.0, THE_TOLERANCE);
+  EXPECT_NEAR(aX * aY, 1.0, THE_TOLERANCE);
 }
 
-TEST(MathSys_LM_Test, CompareWithOldAPI_Rosenbrock)
+TEST(MathSys_LM_Test, Rosenbrock_TightTolerances)
 {
-  RosenbrockResidualOld anOldFunc;
-  RosenbrockResidual    aNewFunc;
+  RosenbrockResidual aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = -1.0;
   aStart(2) = 1.0;
 
-  math_Vector aTol(1, 2, 1.0e-10);
-
-  // Old API
-  math_FunctionSetRoot anOldSolver(anOldFunc, aTol, 200);
-  anOldSolver.Perform(anOldFunc, aStart);
-
-  // New API
   MathSys::LMConfig aConfig;
   aConfig.Tolerance     = 1.0e-10;
   aConfig.FTolerance    = 1.0e-10;
   aConfig.MaxIterations = 200;
-  auto aNewResult       = MathSys::LevenbergMarquardt(aNewFunc, aStart, aConfig);
+  auto aResult          = MathSys::LevenbergMarquardt(aFunc, aStart, aConfig);
 
-  ASSERT_TRUE(aNewResult.IsDone());
+  ASSERT_TRUE(aResult.IsDone());
 
-  // New API should find the optimal solution
-  EXPECT_NEAR(aNewResult.Solution->At(0), 1.0, THE_LOOSE_TOL);
-  EXPECT_NEAR(aNewResult.Solution->At(1), 1.0, THE_LOOSE_TOL);
+  EXPECT_NEAR(aResult.Solution->At(0), 1.0, THE_LOOSE_TOL);
+  EXPECT_NEAR(aResult.Solution->At(1), 1.0, THE_LOOSE_TOL);
 }
 
-TEST(MathSys_LM_Test, CompareWithOldAPI_Bounded)
+TEST(MathSys_LM_Test, BoundedCircleHyperbola_SolutionInsideBounds)
 {
-  CircleHyperbolaOld anOldFunc;
-  CircleHyperbola    aNewFunc;
+  CircleHyperbola aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 1.0;
   aStart(2) = 1.0;
 
-  math_Vector aLower(1, 2);
+  MathUtils_Vector aLower(1, 2);
   aLower(1) = 0.0;
   aLower(2) = 0.0;
 
-  math_Vector aUpper(1, 2);
+  MathUtils_Vector aUpper(1, 2);
   aUpper(1) = 5.0;
   aUpper(2) = 5.0;
 
-  math_Vector aTol(1, 2, 1.0e-10);
-
-  // Old API with bounds
-  math_FunctionSetRoot anOldSolver(anOldFunc, aTol, 100);
-  anOldSolver.Perform(anOldFunc, aStart, aLower, aUpper);
-
-  // New API with bounds
   MathSys::LMConfig aConfig;
   aConfig.Tolerance     = 1.0e-10;
   aConfig.FTolerance    = 1.0e-10;
   aConfig.MaxIterations = 100;
-  auto aNewResult = MathSys::LevenbergMarquardtBounded(aNewFunc, aStart, aLower, aUpper, aConfig);
+  auto aResult = MathSys::LevenbergMarquardtBounded(aFunc, aStart, aLower, aUpper, aConfig);
 
-  ASSERT_TRUE(anOldSolver.IsDone());
-  ASSERT_TRUE(aNewResult.IsDone());
+  ASSERT_TRUE(aResult.IsDone());
 
-  // Both should find solutions within bounds
-  const math_Vector& anOldSol = anOldSolver.Root();
-  EXPECT_GE(anOldSol(1), 0.0);
-  EXPECT_LE(anOldSol(1), 5.0);
-  EXPECT_GE(anOldSol(2), 0.0);
-  EXPECT_LE(anOldSol(2), 5.0);
-
-  const double aNewX = aNewResult.Solution->At(0);
-  const double aNewY = aNewResult.Solution->At(1);
-  EXPECT_GE(aNewX, 0.0);
-  EXPECT_LE(aNewX, 5.0);
-  EXPECT_GE(aNewY, 0.0);
-  EXPECT_LE(aNewY, 5.0);
+  const double aX = aResult.Solution->At(0);
+  const double aY = aResult.Solution->At(1);
+  EXPECT_GE(aX, 0.0);
+  EXPECT_LE(aX, 5.0);
+  EXPECT_GE(aY, 0.0);
+  EXPECT_LE(aY, 5.0);
+  EXPECT_NEAR(aX * aX + aY * aY, 4.0, THE_TOLERANCE);
+  EXPECT_NEAR(aX * aY, 1.0, THE_TOLERANCE);
 }
 
 // ============================================================================
@@ -818,7 +726,7 @@ TEST(MathSys_LM_Test, DifferentStartingPoints)
 
   for (const auto& aStartPt : aStarts)
   {
-    math_Vector aStart(1, 2);
+    MathUtils_Vector aStart(1, 2);
     aStart(1) = aStartPt[0];
     aStart(2) = aStartPt[1];
 
@@ -846,7 +754,7 @@ TEST(MathSys_LM_Test, ConvergenceIterations)
 {
   LinearSystem2D aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 0.0;
   aStart(2) = 0.0;
 
@@ -874,7 +782,7 @@ TEST(MathSys_LM_Test, MaxIterationsReached)
 {
   LinearSystem2D aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 0.0;
   aStart(2) = 0.0;
 
@@ -897,7 +805,7 @@ TEST(MathSys_LM_Test, InvalidInputDimensions)
   LinearSystem2D aFunc;
 
   // Wrong dimension for start vector
-  math_Vector aStart(1, 3); // 3 elements but function expects 2
+  MathUtils_Vector aStart(1, 3); // 3 elements but function expects 2
   aStart(1) = 0.0;
   aStart(2) = 0.0;
   aStart(3) = 0.0;
@@ -914,16 +822,16 @@ TEST(MathSys_LM_Test, BoundedInvalidDimensions)
 {
   LinearSystem2D aFunc;
 
-  math_Vector aStart(1, 2);
+  MathUtils_Vector aStart(1, 2);
   aStart(1) = 0.0;
   aStart(2) = 0.0;
 
-  math_Vector aLower(1, 3); // Wrong size
+  MathUtils_Vector aLower(1, 3); // Wrong size
   aLower(1) = -10.0;
   aLower(2) = -10.0;
   aLower(3) = -10.0;
 
-  math_Vector aUpper(1, 2);
+  MathUtils_Vector aUpper(1, 2);
   aUpper(1) = 10.0;
   aUpper(2) = 10.0;
 
@@ -937,14 +845,16 @@ TEST(MathSys_LM_Test, BoundedInvalidDimensions)
 
 TEST(MathSys_LM_Test, StationaryLargeResidualIsNotReportedAsRoot)
 {
-  StationaryNonRoot           aFunc;
-  math_Vector                 aStart(4, 5, 0.0);
-  const MathSys::SystemResult aResult = MathSys::LevenbergMarquardt(aFunc, aStart);
+  StationaryNonRoot aFunc;
+  MathUtils_Vector  aStart(4, 5, 0.0);
+  MathSys::LMConfig aConfig;
+  aConfig.IsRankRequired              = true;
+  const MathSys::SystemResult aResult = MathSys::LevenbergMarquardt(aFunc, aStart, aConfig);
   EXPECT_TRUE(aResult.IsDone());
   EXPECT_TRUE(aResult.IsStationary);
   EXPECT_FALSE(aResult.IsRoot);
-  EXPECT_EQ(aResult.Rank, 0);
-  EXPECT_GT(aResult.ResidualNorm, 100.0);
+  EXPECT_EQ(aResult.Rank, size_t{0});
+  EXPECT_GT(aResult.ResidualNorm.value(), 100.0);
   ASSERT_TRUE(aResult.Jacobian.has_value());
   EXPECT_EQ(aResult.Jacobian->LowerCol(), 0);
 }
@@ -952,7 +862,7 @@ TEST(MathSys_LM_Test, StationaryLargeResidualIsNotReportedAsRoot)
 TEST(MathSys_LM_Test, NonFiniteResidualIsNumericalError)
 {
   NonFiniteResidual           aFunc;
-  math_Vector                 aStart(1, 2, 0.0);
+  MathUtils_Vector            aStart(1, 2, 0.0);
   const MathSys::SystemResult aResult = MathSys::LevenbergMarquardt(aFunc, aStart);
   EXPECT_EQ(aResult.Status, MathUtils::Status::NumericalError);
   EXPECT_FALSE(aResult.IsDone());
@@ -961,7 +871,7 @@ TEST(MathSys_LM_Test, NonFiniteResidualIsNumericalError)
 TEST(MathSys_LM_Test, NonFiniteConfigIsInvalidInput)
 {
   LinearSystem2D    aFunc;
-  math_Vector       aStart(1, 2, 0.0);
+  MathUtils_Vector  aStart(1, 2, 0.0);
   MathSys::LMConfig aConfigs[11];
   constexpr double  aNaN        = std::numeric_limits<double>::quiet_NaN();
   aConfigs[0].Tolerance         = aNaN;
@@ -986,7 +896,7 @@ TEST(MathSys_LM_Test, NonFiniteConfigIsInvalidInput)
 TEST(MathSys_LM_Test, ReversedLambdaBoundsAreInvalidInput)
 {
   LinearSystem2D    aFunc;
-  math_Vector       aStart(1, 2, 0.0);
+  MathUtils_Vector  aStart(1, 2, 0.0);
   MathSys::LMConfig aConfig;
   aConfig.LambdaMin  = 3.0;
   aConfig.LambdaInit = 1.0;
@@ -999,7 +909,7 @@ TEST(MathSys_LM_Test, ReversedLambdaBoundsAreInvalidInput)
 TEST(MathSys_LM_Test, RelativeToleranceParticipatesInResidualConvergence)
 {
   LinearSystem2D    aFunc;
-  math_Vector       aStart(1, 2, 0.0);
+  MathUtils_Vector  aStart(1, 2, 0.0);
   MathSys::LMConfig aConfig;
   aConfig.MaxIterations     = 1;
   aConfig.FTolerance        = 1.0e-15;
@@ -1015,7 +925,7 @@ TEST(MathSys_LM_Test, RelativeToleranceParticipatesInResidualConvergence)
 TEST(MathSys_LM_Test, StepMinParticipatesInStagnationDetection)
 {
   LinearSystem2D    aFunc;
-  math_Vector       aStart(1, 2, 0.0);
+  MathUtils_Vector  aStart(1, 2, 0.0);
   MathSys::LMConfig aConfig;
   aConfig.MaxIterations     = 1;
   aConfig.Tolerance         = 1.0e-15;
@@ -1034,7 +944,7 @@ TEST(MathSys_LM_Test, StepMinParticipatesInStagnationDetection)
 TEST(MathSys_LM_Test, TinyAcceptedStepWithLargeResidualIsNotConverged)
 {
   ScalarResidual    aFunc;
-  math_Vector       aStart(1, 1, 0.0);
+  MathUtils_Vector  aStart(1, 1, 0.0);
   MathSys::LMConfig aConfig;
   aConfig.LambdaInit = 1.0e12;
   aConfig.XTolerance = 1.0e-10;
@@ -1043,16 +953,16 @@ TEST(MathSys_LM_Test, TinyAcceptedStepWithLargeResidualIsNotConverged)
   const MathSys::SystemResult aResult = MathSys::LevenbergMarquardt(aFunc, aStart, aConfig);
   EXPECT_EQ(aResult.Status, MathUtils::Status::NotConverged);
   EXPECT_FALSE(aResult.IsRoot);
-  EXPECT_GT(aResult.ResidualNorm, 0.5);
+  EXPECT_GT(aResult.ResidualNorm.value(), 0.5);
 }
 
 TEST(MathSys_LM_Test, LinearizedSolveUsesRankTolerance)
 {
-  math_Matrix aMatrix(2, 2, 0.0);
+  MathUtils_Matrix aMatrix(2, 2, 0.0);
   aMatrix.ChangeAt(0, 0) = 1.0;
   aMatrix.ChangeAt(0, 1) = 1.0;
   aMatrix.ChangeAt(1, 1) = 1.0e-8;
-  math_Vector aRhs(1, 2, 0.0);
+  MathUtils_Vector aRhs(1, 2, 0.0);
   aRhs.ChangeAt(0) = 1.0;
   aRhs.ChangeAt(1) = 0.0;
 
@@ -1064,15 +974,16 @@ TEST(MathSys_LM_Test, LinearizedSolveUsesRankTolerance)
 TEST(MathSys_LM_Test, CallbackFalseIsCallbackError)
 {
   CallbackFailure             aFunc;
-  math_Vector                 aStart(1, 1, 0.0);
+  MathUtils_Vector            aStart(1, 1, 0.0);
   const MathSys::SystemResult aResult = MathSys::LevenbergMarquardt(aFunc, aStart);
   EXPECT_EQ(aResult.Status, MathUtils::Status::CallbackError);
+  EXPECT_FALSE(aResult.ResidualNorm.has_value());
 }
 
 TEST(MathSys_LM_Test, DerivativeCallbackFalseIsCallbackError)
 {
   DerivativeCallbackFailure   aFunc;
-  math_Vector                 aStart(1, 1, 0.0);
+  MathUtils_Vector            aStart(1, 1, 0.0);
   const MathSys::SystemResult aResult = MathSys::LevenbergMarquardt(aFunc, aStart);
   EXPECT_EQ(aResult.Status, MathUtils::Status::CallbackError);
 }
@@ -1080,12 +991,170 @@ TEST(MathSys_LM_Test, DerivativeCallbackFalseIsCallbackError)
 TEST(MathSys_LM_Test, BoundsMayUseDifferentLowerIndices)
 {
   LinearSystem2D              aFunc;
-  math_Vector                 aStart(4, 5, 0.0);
-  math_Vector                 aLower(-3, -2, -10.0);
-  math_Vector                 anUpper(8, 9, 10.0);
+  MathUtils_Vector            aStart(4, 5, 0.0);
+  MathUtils_Vector            aLower(-3, -2, -10.0);
+  MathUtils_Vector            anUpper(8, 9, 10.0);
   const MathSys::SystemResult aResult =
     MathSys::LevenbergMarquardtBounded(aFunc, aStart, aLower, anUpper);
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_NEAR(aResult.Solution->At(0), 2.0, THE_TOLERANCE);
   EXPECT_NEAR(aResult.Solution->At(1), 1.0, THE_TOLERANCE);
+}
+
+//==================================================================================================
+
+TEST(MathSys_LM_Test, TrialOutsideOfDomainShortensStep)
+{
+  // Full Gauss-Newton step from x = 3 leads to a negative x.
+  struct LogFunction
+  {
+    int NbVariables() const { return 1; }
+
+    int NbEquations() const { return 1; }
+
+    bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
+    {
+      if (theX.At(0) <= 0.0)
+      {
+        return false;
+      }
+      theF.ChangeAt(0) = std::log(theX.At(0));
+      return true;
+    }
+
+    bool Derivatives(const MathUtils_Vector& theX, MathUtils_Matrix& theJ)
+    {
+      theJ.ChangeAt(0, 0) = 1.0 / theX.At(0);
+      return true;
+    }
+  } aFunc;
+
+  const MathUtils_Vector aStart(size_t{1}, 3.0);
+
+  const MathSys::SystemResult aResult = MathSys::LevenbergMarquardt(aFunc, aStart);
+
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(aResult.Solution->At(0), 1.0, 1.0e-8);
+}
+
+//==================================================================================================
+
+TEST(MathSys_LM_Test, DampingWhichVanishesKeepsLeastNormStep)
+{
+  // Only sum of variables is determined, and damping is too small to separate them.
+  struct SumFunction
+  {
+    int NbVariables() const { return 2; }
+
+    int NbEquations() const { return 1; }
+
+    bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
+    {
+      theF.ChangeAt(0) = theX.At(0) + theX.At(1) - 2.0;
+      return true;
+    }
+
+    bool Derivatives(const MathUtils_Vector&, MathUtils_Matrix& theJ)
+    {
+      theJ.ChangeAt(0, 0) = 1.0;
+      theJ.ChangeAt(0, 1) = 1.0;
+      return true;
+    }
+  } aFunc;
+
+  MathSys::LMConfig aConfig;
+  aConfig.LambdaInit = 1.0e-40;
+  aConfig.LambdaMin  = 1.0e-40;
+
+  const MathSys::SystemResult aResult =
+    MathSys::LevenbergMarquardt(aFunc, MathUtils_Vector(size_t{2}, 0.0), aConfig);
+
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(aResult.Solution->At(0), 1.0, 1.0e-12);
+  EXPECT_NEAR(aResult.Solution->At(1), 1.0, 1.0e-12);
+}
+
+//==================================================================================================
+
+TEST(MathSys_LM_Test, Rank_NotRequired_IsNotSet)
+{
+  LinearSystem2D              aFunc;
+  const MathUtils_Vector      aStart(size_t{2}, 0.0);
+  const MathSys::SystemResult aResult = MathSys::LevenbergMarquardt(aFunc, aStart);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_FALSE(aResult.Rank.has_value());
+}
+
+//==================================================================================================
+
+TEST(MathSys_LM_Test, RejectedStep_LastCallIsAtSolution)
+{
+  // Residual is larger at every point but start, so that every step is rejected.
+  struct PointFunction
+  {
+    double LastX = 0.0;
+
+    int NbVariables() const { return 1; }
+
+    int NbEquations() const { return 1; }
+
+    bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
+    {
+      LastX            = theX.At(0);
+      theF.ChangeAt(0) = theX.At(0) == 1.0 ? 1.0 : 2.0;
+      return true;
+    }
+
+    bool Derivatives(const MathUtils_Vector& theX, MathUtils_Matrix& theJ)
+    {
+      LastX               = theX.At(0);
+      theJ.ChangeAt(0, 0) = 1.0;
+      return true;
+    }
+  } aFunc;
+
+  const MathUtils_Vector      aStart(size_t{1}, 1.0);
+  const MathSys::SystemResult aResult = MathSys::LevenbergMarquardt(aFunc, aStart);
+  EXPECT_FALSE(aResult.IsDone());
+  ASSERT_TRUE(aResult.Solution.has_value());
+  EXPECT_EQ(aResult.Solution->At(0), 1.0);
+  EXPECT_EQ(aFunc.LastX, 1.0);
+}
+
+//==================================================================================================
+
+TEST(MathSys_LM_Test, SlowDampingIncrease_ReachesLambdaMax)
+{
+  // First steps leave domain until damping is large enough.
+  struct ScaledLogFunction
+  {
+    int NbVariables() const { return 1; }
+
+    int NbEquations() const { return 1; }
+
+    bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
+    {
+      if (theX.At(0) <= 0.0)
+      {
+        return false;
+      }
+      theF.ChangeAt(0) = 1000.0 * std::log(theX.At(0) / 1.0e-3);
+      return true;
+    }
+
+    bool Derivatives(const MathUtils_Vector& theX, MathUtils_Matrix& theJ)
+    {
+      theJ.ChangeAt(0, 0) = 1000.0 / theX.At(0);
+      return true;
+    }
+  } aFunc;
+
+  MathSys::LMConfig aConfig;
+  aConfig.LambdaIncrease = 1.1;
+
+  const MathSys::SystemResult aResult =
+    MathSys::LevenbergMarquardt(aFunc, MathUtils_Vector(size_t{1}, 1.0), aConfig);
+
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(aResult.Solution->At(0), 1.0e-3, 1.0e-10);
 }

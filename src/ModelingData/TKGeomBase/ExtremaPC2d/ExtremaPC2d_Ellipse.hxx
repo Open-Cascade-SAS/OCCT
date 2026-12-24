@@ -20,6 +20,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
 #include <MathRoot_Trig.hxx>
+#include <MathRoot_Utils.hxx>
 #include <Standard_DefineAlloc.hxx>
 
 #include <cmath>
@@ -226,7 +227,7 @@ private:
     MathRoot::TrigResult aTrigRes =
       MathRoot::Trigonometric(0.0, aKo2, aKo3, aKo4, 0.0, 0.0, 2.0 * M_PI);
 
-    if (aTrigRes.InfiniteRoots)
+    if (aTrigRes.Status == MathUtils::Status::InfiniteSolutions)
     {
       myResult.Status                 = ExtremaPC2d::Status::InfiniteSolutions;
       const gp_Pnt2d aPtOnCurve       = ElCLib::Value(0.0, myEllipse);
@@ -266,19 +267,19 @@ private:
         return;
       }
 
-      size_t aNbRepresentatives = 0;
-      if (!MathRoot::Utils::ComputePeriodicRootCount(aU,
-                                                     theUMax,
-                                                     2.0 * M_PI,
-                                                     ExtremaPC2d::THE_PARAM_TOLERANCE,
-                                                     isClosedDomain,
-                                                     aNbRepresentatives))
+      const std::optional<size_t> aNbRepresentatives =
+        MathRoot::Utils::ComputePeriodicRootCount(aU,
+                                                  theUMax,
+                                                  2.0 * M_PI,
+                                                  ExtremaPC2d::THE_PARAM_TOLERANCE,
+                                                  isClosedDomain);
+      if (!aNbRepresentatives)
       {
         hasEnumerationError = true;
         return;
       }
       double aPreviousParameter = 0.0;
-      for (size_t aPeriodIndex = 0; aPeriodIndex < aNbRepresentatives; ++aPeriodIndex)
+      for (size_t aPeriodIndex = 0; aPeriodIndex < *aNbRepresentatives; ++aPeriodIndex)
       {
         const double aParameter = aU + static_cast<double>(aPeriodIndex) * (2.0 * M_PI);
         if (aPeriodIndex > 0 && aParameter <= aPreviousParameter)

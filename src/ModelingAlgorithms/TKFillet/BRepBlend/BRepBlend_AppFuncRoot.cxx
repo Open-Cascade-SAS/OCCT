@@ -26,8 +26,9 @@
 #include <Blend_AppFunction.hxx>
 #include <BRepBlend_AppFuncRoot.hxx>
 #include <BRepBlend_Line.hxx>
+#include <GeomLib_SystemSolver.hxx>
 #include <gp_Pnt.hxx>
-#include <math_FunctionSetRoot.hxx>
+#include <Standard_OStream.hxx>
 #include <Standard_Type.hxx>
 
 IMPLEMENT_STANDARD_RTTIEXT(BRepBlend_AppFuncRoot, Approx_SweepFunction)
@@ -84,8 +85,6 @@ BRepBlend_AppFuncRoot::BRepBlend_AppFuncRoot(occ::handle<BRepBlend_Line>& Line,
   {
     myBary.SetCoord(0, 0, 0);
   }
-
-  mySolver = std::make_unique<math_FunctionSetRoot>(Func, myTolerance, 30);
 }
 
 //=================================================================================================
@@ -248,7 +247,7 @@ void BRepBlend_AppFuncRoot::GetTolerance(const double                BoundTol,
                                          NCollection_Array1<double>& Tol3d) const
 {
   int                ii;
-  math_Vector        V3d(1, Tol3d.Length()), V1d(1, Tol3d.Length());
+  MathUtils_Vector   V3d(1, Tol3d.Length()), V1d(1, Tol3d.Length());
   Blend_AppFunction* Func = (Blend_AppFunction*)myFunc;
 
   Func->GetTolerance(BoundTol, SurfTol, AngleTol, V3d, V1d);
@@ -270,7 +269,6 @@ void BRepBlend_AppFuncRoot::SetTolerance(const double Tol3d, const double Tol2d)
       myTolerance(ii) = Tol2d;
     }
   }
-  mySolver->SetTolerance(myTolerance);
 }
 
 gp_Pnt BRepBlend_AppFuncRoot::BarycentreOfSurf() const
@@ -337,17 +335,17 @@ bool BRepBlend_AppFuncRoot::SearchPoint(Blend_AppFunction& Func,
   if (Trouve)
   {
     Pnt = myLine->Point(Index);
-    Vec(XInit, Pnt);
+    Vec(XInit.ChangeArray1(), Pnt);
   }
   else
   {
     //  (1.d) Initialisation by linear interpolation
     Pnt = myLine->Point(Index);
-    Vec(X1, Pnt);
+    Vec(X1.ChangeArray1(), Pnt);
     t1 = Pnt.Parameter();
 
     Pnt = myLine->Point(Index + 1);
-    Vec(X2, Pnt);
+    Vec(X2.ChangeArray1(), Pnt);
     t2 = Pnt.Parameter();
 
     double Parammt1 = (Param - t1) / (t2 - t1);
@@ -361,26 +359,23 @@ bool BRepBlend_AppFuncRoot::SearchPoint(Blend_AppFunction& Func,
   // (2) Calculation of the solution ------------------------
   Func.Set(Param);
   Func.GetBounds(X1, X2);
-  mySolver->Perform(Func, XInit, X1, X2);
+  const MathSys::SystemResult aSolve =
+    GeomLib_SystemSolver::SolveStep(Func, XInit, myTolerance, X1, X2, 30);
 
-  if (!mySolver->IsDone())
+  if (!aSolve.IsDone())
   {
-#ifdef BREPBLEND_DEB
-    std::cout << "AppFunc : RNLD Not done en t = " << Param << std::endl;
-#endif
     return false;
   }
-  mySolver->Root(Sol);
+  Sol = *aSolve.Solution;
 
   // (3) Storage of the point
-  Point(Func, Param, Sol, Pnt);
+  Point(Func, Param, Sol.Array1(), Pnt);
 
   // (4) Insertion of the point if the calculation seems long.
-  if ((!Trouve) && (mySolver->NbIterations() > 3))
+  if ((!Trouve) && (aSolve.NbIterations > 3))
   {
 #ifdef OCCT_DEBUG
     std::cout << "Evaluation in t = " << Param << "given" << std::endl;
-    mySolver->Dump(std::cout);
 #endif
     myLine->InsertBefore(Index + 1, Pnt);
   }
