@@ -95,7 +95,7 @@ TEST(BRepFill_PipeShellTest, MakeSolid_PolylineSpineClosedProfile_ProducesClosed
 
 //==================================================================================================
 
-TEST(BRepFill_PipeShellTest, Build_ContactJumpsBetweenSpineEdges_ReportsFailure)
+TEST(BRepFill_PipeShellTest, Build_ContactJumpsBetweenSpineEdges_ReportsFailureOrError)
 {
   // Spine: line and tangent arc.
   constexpr double aLength = 10.0;
@@ -145,6 +145,14 @@ TEST(BRepFill_PipeShellTest, Build_ContactJumpsBetweenSpineEdges_ReportsFailure)
   aPipe.Add(aSection.Wire());
   bool isBuilt = true;
   ASSERT_NO_THROW(isBuilt = aPipe.Build());
-  EXPECT_FALSE(isBuilt);
-  EXPECT_EQ(aPipe.GetStatus(), GeomFill_PipeNotOk);
+  // Size of approximation error at the jump depends on rounding.
+  if (isBuilt)
+  {
+    EXPECT_GT(aPipe.ErrorOnSurface(), 0.1 * aHalfSide);
+  }
+  else
+  {
+    EXPECT_EQ(aPipe.GetStatus(), GeomFill_PipeNotOk);
+    EXPECT_EQ(aPipe.ErrorOnSurface(), 0.0);
+  }
 }

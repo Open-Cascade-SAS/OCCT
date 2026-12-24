@@ -35,6 +35,11 @@
 #include <IntAna2d_Conic.hxx>
 #include <IntAna2d_IntPoint.hxx>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
+
 namespace
 {
 //! Two bisectors of lines, each with at most two points on parabola.
@@ -92,6 +97,13 @@ GccAna_Circ2d3Tan::GccAna_Circ2d3Tan(const GccEnt_QualifiedLin& Qualified1,
                                                                              &aSecond,
                                                                              &aThird};
 
+  // Largest difference of distances from centre to point and to lines.
+  const auto aRadiusError = [&](const gp_Pnt2d& theCenter) {
+    const double aRadius = theCenter.Distance(Point3);
+    return std::max(std::abs(L1.Distance(theCenter) - aRadius),
+                    std::abs(L2.Distance(theCenter) - aRadius));
+  };
+
   GccAna_Lin2dBisec    Bis1(L1, L2);
   GccAna_LinPnt2dBisec Bis2(L1, Point3);
   if (Bis1.IsDone() && Bis2.IsDone())
@@ -117,7 +129,24 @@ GccAna_Circ2d3Tan::GccAna_Circ2d3Tan(const GccEnt_QualifiedLin& Qualified1,
         {
           for (int j = 1; j <= Intp.NbPoints(); j++)
           {
-            addTangent(anArguments, Intp.Point(j).Value(), Tol);
+            const gp_Pnt2d aPoint = Intp.Point(j).Value();
+            // Intersection with parabola is inexact for large coordinates.
+            const std::array<int, 3> aSides = {
+              GccAna_Circ2dTangency::SignedDistance(L1, aPoint) < 0.0 ? -1 : 1,
+              GccAna_Circ2dTangency::SignedDistance(L2, aPoint) < 0.0 ? -1 : 1,
+              1};
+            std::optional<gp_Pnt2d> aNearest;
+            const auto              aVisitor = [&](const gp_Pnt2d& theCenter) {
+              if (!aNearest.has_value()
+                  || theCenter.SquareDistance(aPoint) < aNearest->SquareDistance(aPoint))
+              {
+                aNearest = theCenter;
+              }
+            };
+            GccAna_Circ2dTangency::VisitTangentCenters(anArguments, aSides, aVisitor);
+            const bool isRefined =
+              aNearest.has_value() && aRadiusError(*aNearest) < aRadiusError(aPoint);
+            addTangent(anArguments, isRefined ? *aNearest : aPoint, Tol);
           }
         }
         WellDone = true;

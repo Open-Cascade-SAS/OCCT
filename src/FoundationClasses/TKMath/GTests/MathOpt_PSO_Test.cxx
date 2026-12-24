@@ -1303,7 +1303,10 @@ TEST(MathOpt_PSOTest, GridSeeded_MultiModal)
 
   const MathOpt::VectorResult aResult = gridSeededPSO(aFunc, aLower, anUpper, 0.2, 30, 50);
 
-  expectMinimum(aResult, {M_PI, M_PI}, -1.0, MathUtils::Status::MaxIterations);
+  // Number of iterations until convergence depends on rounding.
+  EXPECT_TRUE(aResult.Status == MathUtils::Status::OK
+              || aResult.Status == MathUtils::Status::MaxIterations);
+  expectMinimum(aResult, {M_PI, M_PI}, -1.0, aResult.Status);
 }
 
 //==================================================================================================

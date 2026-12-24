@@ -312,9 +312,7 @@ public:
         myOffset(theConfig.Offset),
         myFTolerance(theConfig.FTolerance),
         myXTolerance(theXTolerance),
-        // Two units in last place of arguments, enough to change their rounding.
-        myStep(2.0 * std::numeric_limits<double>::epsilon()
-               * std::max(std::abs(theLower), std::abs(theUpper)))
+        myStep(noiseStep(theLower, theUpper, theXTolerance))
   {
     double aMaxSample = 0.0;
     for (size_t anIndex = 0; anIndex < theSamples.Size(); ++anIndex)
@@ -438,6 +436,16 @@ public:
   }
 
 private:
+  //! Returns step on which rounding errors differ, but curvature of f is not visible.
+  static double noiseStep(double theLower, double theUpper, double theXTolerance)
+  {
+    constexpr double anEpsilon = std::numeric_limits<double>::epsilon();
+    const double     aSize     = std::max(std::abs(theLower), std::abs(theUpper));
+    const double     aStep =
+      std::min({0.5 * theXTolerance, std::sqrt(anEpsilon) * aSize, 0.125 * (theUpper - theLower)});
+    return std::max(aStep, 2.0 * anEpsilon * aSize);
+  }
+
   //! Twice deviation of f from a straight line around theX; no value if function fails.
   std::optional<double> roundingError(double theX) const
   {
