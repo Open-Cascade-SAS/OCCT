@@ -14,5 +14,6 @@ set(OCCT_TKFillet_GTests_FILES
   ChFi3d_FilBuilder_Test.cxx
   ChFi3d_IsTangentFaces_Test.cxx
   BRepFilletAPI_MakeFillet_EndIntersection_Test.cxx
+  ChFi2d_FilletAlgo_Test.cxx
   ChFi3d_NonManifold_Test.cxx
 )
