@@ -696,8 +696,8 @@ inline void AssignMultiplicities(const std::array<double, THE_MAX_DEGREE + 1>& t
                                  const size_t                                  theDegree,
                                  const std::array<double, THE_MAX_DEGREE>&     theRoots,
                                  const size_t                                  theNbRoots,
-                                 const std::array<size_t, THE_MAX_DEGREE>&     theSuggested,
-                                 std::array<size_t, THE_MAX_DEGREE>&           theMultiplicities)
+                                 const std::array<uint8_t, THE_MAX_DEGREE>&    theSuggested,
+                                 std::array<uint8_t, THE_MAX_DEGREE>&          theMultiplicities)
 {
   const bool isNegativeAtPlus = theCoefficients[theDegree] < 0.0;
   // |p(x)| between two neighbouring roots, relative to sum of absolute values of its terms.
@@ -771,7 +771,7 @@ inline bool SolveIsolated(const std::array<double, THE_MAX_DEGREE + 1>& theCoeff
                           const size_t                                  theDegree,
                           const RootCriterion                           theCriterion,
                           std::array<double, THE_MAX_DEGREE>&           theRoots,
-                          std::array<size_t, THE_MAX_DEGREE>&           theMultiplicities,
+                          std::array<uint8_t, THE_MAX_DEGREE>&          theMultiplicities,
                           size_t&                                       theNbRoots)
 {
   const bool   isRounded  = theCriterion == RootCriterion::WithinCoefficientRounding;
@@ -783,13 +783,13 @@ inline bool SolveIsolated(const std::array<double, THE_MAX_DEGREE + 1>& theCoeff
   }
   std::sort(theRoots.begin(), theRoots.begin() + theNbRoots);
 
-  std::array<size_t, THE_MAX_DEGREE> aSuggested{};
+  std::array<uint8_t, THE_MAX_DEGREE> aSuggested{};
   for (size_t aRootIndex = 0; aRootIndex < theNbRoots; ++aRootIndex)
   {
     const double                           aRoot             = theRoots[aRootIndex];
     std::array<double, THE_MAX_DEGREE + 1> aDerivative       = theCoefficients;
     size_t                                 aDerivativeDegree = theDegree;
-    size_t                                 aMultiplicity     = 1;
+    uint8_t                                aMultiplicity     = 1;
     while (aMultiplicity < theDegree && aDerivativeDegree > 0)
     {
       const std::array<double, THE_MAX_DEGREE + 1> aNext =
@@ -832,9 +832,9 @@ inline PolyResult Solve(const std::array<double, THE_MAX_DEGREE + 1>& theCoeffic
   int                                    anExponent = 0;
   const bool isExact = ScaleLow(theCoefficients, theDegree, aScaled, anExponent);
 
-  std::array<double, THE_MAX_DEGREE> aRoots{};
-  std::array<size_t, THE_MAX_DEGREE> aMultiplicities{1, 1, 1, 1};
-  size_t                             aNbRoots = 0;
+  std::array<double, THE_MAX_DEGREE>  aRoots{};
+  std::array<uint8_t, THE_MAX_DEGREE> aMultiplicities{1, 1, 1, 1};
+  size_t                              aNbRoots = 0;
   if (!isExact || !SolveCertified(aScaled, theDegree, aRoots, aNbRoots))
   {
     if (!SolveIsolated(aScaled, theDegree, theCriterion, aRoots, aMultiplicities, aNbRoots))

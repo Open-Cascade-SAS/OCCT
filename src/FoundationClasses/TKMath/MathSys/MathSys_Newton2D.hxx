@@ -40,7 +40,7 @@ NewtonResultN<2> Solve2D(const Function&                        theFunc,
                          const NewtonOptions&                   theOptions = NewtonOptions())
 {
   const auto anEvaluate =
-    [&theFunc](const std::array<double, 2>& theX, double(&theF)[2], double(&theJ)[2][2]) {
+    [&theFunc](const std::array<double, 2>& theX, double (&theF)[2], double (&theJ)[2][2]) {
       if (!theFunc(theX[0], theX[1], theF, theJ))
       {
         return MathUtils::Status::CallbackError;
@@ -64,7 +64,7 @@ NewtonResultN<2> Solve2DSymmetric(const Function&                        theFunc
                                   const NewtonOptions& theOptions = NewtonOptions())
 {
   const auto anEvaluate =
-    [&theFunc](const std::array<double, 2>& theX, double(&theF)[2], double(&theJ)[2][2]) {
+    [&theFunc](const std::array<double, 2>& theX, double (&theF)[2], double (&theJ)[2][2]) {
       if (!theFunc.ValueAndJacobian(theX[0],
                                     theX[1],
                                     theF[0],
@@ -80,7 +80,7 @@ NewtonResultN<2> Solve2DSymmetric(const Function&                        theFunc
                                                 : MathUtils::Status::NumericalError;
     };
   const auto aValue =
-    [&theFunc](const std::array<double, 2>& theX, double(&theF)[2], double(&)[2][2]) {
+    [&theFunc](const std::array<double, 2>& theX, double (&theF)[2], double (&)[2][2]) {
       if (!theFunc.Value(theX[0], theX[1], theF[0], theF[1]))
       {
         return MathUtils::Status::CallbackError;

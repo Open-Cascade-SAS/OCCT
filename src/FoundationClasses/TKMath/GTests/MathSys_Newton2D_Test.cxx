@@ -594,7 +594,7 @@ TEST(MathSys_Newton2DTest, FailedCallback_ReturnsCallbackError)
 {
   const std::optional<MathSys::NewtonBoundsN<2>> aBounds;
 
-  const auto aNeverValid = [](double, double, double*, double(*)[2]) { return false; };
+  const auto aNeverValid = [](double, double, double*, double (*)[2]) { return false; };
   const MathSys::NewtonResultN<2> aNoResult = MathSys::Solve2D(aNeverValid, {0.0, 0.0}, aBounds);
   EXPECT_EQ(aNoResult.Status, MathUtils::Status::CallbackError);
   EXPECT_FALSE(aNoResult.ResidualNorm.has_value());

@@ -60,7 +60,7 @@ NewtonResultN<4> Solve4D(const Function&                        theFunc,
                          const NewtonOptions&                   theOptions = NewtonOptions())
 {
   const auto anEvaluate =
-    [&theFunc](const std::array<double, 4>& theX, double(&theF)[4], double(&theJ)[4][4]) {
+    [&theFunc](const std::array<double, 4>& theX, double (&theF)[4], double (&theJ)[4][4]) {
       if (!theFunc(theX[0], theX[1], theX[2], theX[3], theF, theJ))
       {
         return MathUtils::Status::CallbackError;

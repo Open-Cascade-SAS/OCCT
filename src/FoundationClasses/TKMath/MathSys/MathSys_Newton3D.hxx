@@ -60,7 +60,7 @@ NewtonResultN<3> Solve3D(const Function&                        theFunc,
                          const NewtonOptions&                   theOptions = NewtonOptions())
 {
   const auto anEvaluate =
-    [&theFunc](const std::array<double, 3>& theX, double(&theF)[3], double(&theJ)[3][3]) {
+    [&theFunc](const std::array<double, 3>& theX, double (&theF)[3], double (&theJ)[3][3]) {
       if (!theFunc(theX[0], theX[1], theX[2], theF, theJ))
       {
         return MathUtils::Status::CallbackError;

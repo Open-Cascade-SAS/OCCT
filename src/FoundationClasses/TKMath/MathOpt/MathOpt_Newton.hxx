@@ -301,7 +301,8 @@ NewtonResult MinimizeNewton(Function&                       theFunc,
   double              aFx = 0.0;
 
   // True if function computes Hessian only together with value and gradient.
-  constexpr bool isHessianJoint = HasValuesHessian<Function>::value && !HasHessian<Function>::value;
+  static constexpr bool isHessianJoint =
+    HasValuesHessian<Function>::value && !HasHessian<Function>::value;
 
   // Updates aGrad at aX; also aFx if theWithValue is set, and aHessian if Values() is called.
   const auto aDerivatives = [&](bool theWithValue) {

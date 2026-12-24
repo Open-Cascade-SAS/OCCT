@@ -52,7 +52,6 @@
 #include <Geom_Plane.hxx>
 #include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <Geom_SurfaceOfRevolution.hxx>
-#include <Geom_SweptSurface.hxx>
 #include <Geom_ToroidalSurface.hxx>
 #include <Precision.hxx>
 #include <Standard_Real.hxx>
@@ -1789,8 +1788,8 @@ TEST(GeomLib_CheckCurveOnSurfaceTest, KnotsOfSweptBasisCurvePreserveNarrowMaximu
   }
   aPoles.ChangeAt(6)                          = gp_Pnt(1.0, 0.0, 1.0);
   const occ::handle<Geom_BSplineCurve> aBasis = new Geom_BSplineCurve(aPoles, aKnots, aMults, 2);
-  const occ::handle<Geom_SweptSurface> aRevol = new Geom_SurfaceOfRevolution(aBasis, gp::OZ());
-  const occ::handle<Geom_SweptSurface> anExtr = new Geom_SurfaceOfLinearExtrusion(aBasis, gp::DY());
+  const occ::handle<Geom_Surface>      aRevol = new Geom_SurfaceOfRevolution(aBasis, gp::OZ());
+  const occ::handle<Geom_Surface>      anExtr = new Geom_SurfaceOfLinearExtrusion(aBasis, gp::DY());
   const std::array<occ::handle<Geom_Surface>, 4> aSurfaces = {aRevol,
                                                               anExtr,
                                                               new Geom_OffsetSurface(aRevol, 0.25),
