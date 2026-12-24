@@ -323,6 +323,8 @@ static void RecModif(const TopoDS_Shape&                                        
     {
       next = S;
     }
+    // Replacements can form cycle, visit each shape once.
+    NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> aVisited;
     do
     {
       cur = next;
@@ -335,7 +337,12 @@ static void RecModif(const TopoDS_Shape&                                        
         }
       }
       next = repl->Value(cur);
-    } while (!next.IsNull() && cur != next);
+      if (next.IsNull() || cur == next)
+      {
+        break;
+      }
+      aVisited.Add(cur);
+    } while (!aVisited.Contains(next));
   }
 
   if (until == TopAbs_SHAPE || S.ShapeType() >= until)

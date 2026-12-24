@@ -54,6 +54,8 @@
 #include <TopoDS_Wire.hxx>
 #include <TopoDS_Shape.hxx>
 
+#include <algorithm>
+
 // gka 06.09.04 BUG 6555 shape is modified always independently either intersection was fixed or not
 //=================================================================================================
 
@@ -970,6 +972,34 @@ static void SelectIntPnt(const Geom2dInt_GInter&     Inter,
       Tr2 = Tr22;
     }
   }
+}
+
+//=================================================================================================
+
+// Returns common vertex of edges where contact starts or ends, or null vertex.
+static TopoDS_Vertex findContactVertex(const TopoDS_Edge& theEdge1,
+                                       const TopoDS_Edge& theEdge2,
+                                       const gp_Pnt&      theStart,
+                                       const gp_Pnt&      theEnd)
+{
+  for (TopoDS_Iterator anIter1(theEdge1); anIter1.More(); anIter1.Next())
+  {
+    const TopoDS_Vertex& aVertex = TopoDS::Vertex(anIter1.Value());
+    const gp_Pnt         aPoint  = BRep_Tool::Pnt(aVertex);
+    if (std::min(aPoint.Distance(theStart), aPoint.Distance(theEnd))
+        > BRep_Tool::Tolerance(aVertex))
+    {
+      continue;
+    }
+    for (TopoDS_Iterator anIter2(theEdge2); anIter2.More(); anIter2.Next())
+    {
+      if (aVertex.IsSame(anIter2.Value()))
+      {
+        return aVertex;
+      }
+    }
+  }
+  return TopoDS_Vertex();
 }
 
 //=================================================================================================
@@ -1968,12 +1998,42 @@ bool ShapeFix_IntersectionTool::FixIntersectingWires(TopoDS_Face& face) const
               IntRes2d_IntersectionPoint IP;
               IntRes2d_Transition        Tr1, Tr2;
               SelectIntPnt(Inter, IP, Tr1, Tr2);
-              if (Tr1.PositionOnCurve() == IntRes2d_Middle
-                  && Tr2.PositionOnCurve() == IntRes2d_Middle)
+
+              // Two crossings within precision are one contact.
+              IntRes2d_IntersectionPoint aStartIP = IP;
+              IntRes2d_IntersectionPoint anEndIP  = IP;
+              gp_Pnt                     aStart = GetPointOnEdge(edge1, sas, C1, IP.ParamOnFirst());
+              gp_Pnt                     anEnd  = aStart;
+              if (Inter.NbPoints() == 2)
               {
-                // create new vertex and split both edges
-                double        param1 = IP.ParamOnFirst();
-                double        param2 = IP.ParamOnSecond();
+                const gp_Pnt aPnt1 = GetPointOnEdge(edge1, sas, C1, Inter.Point(1).ParamOnFirst());
+                const gp_Pnt aPnt2 = GetPointOnEdge(edge1, sas, C1, Inter.Point(2).ParamOnFirst());
+                if (aPnt1.Distance(aPnt2) <= myPreci)
+                {
+                  aStartIP = Inter.Point(1);
+                  anEndIP  = Inter.Point(2);
+                  aStart   = aPnt1;
+                  anEnd    = aPnt2;
+                }
+              }
+
+              const bool isInMiddle = Tr1.PositionOnCurve() == IntRes2d_Middle
+                                      && Tr2.PositionOnCurve() == IntRes2d_Middle;
+              const TopoDS_Vertex aContactVertex =
+                isInMiddle ? findContactVertex(edge1, edge2, aStart, anEnd) : TopoDS_Vertex();
+              if (!aContactVertex.IsNull())
+              {
+                // cover whole contact by tolerance of common vertex
+                const gp_Pnt aPoint = BRep_Tool::Pnt(aContactVertex);
+                const double aTol =
+                  std::max(aPoint.Distance(aStart), aPoint.Distance(anEnd)) * 1.00001;
+                BRep_Builder().UpdateVertex(aContactVertex, aTol);
+              }
+              else if (isInMiddle)
+              {
+                // create new vertex and split both edges in middle of contact
+                double        param1 = (aStartIP.ParamOnFirst() + anEndIP.ParamOnFirst()) / 2;
+                double        param2 = (aStartIP.ParamOnSecond() + anEndIP.ParamOnSecond()) / 2;
                 gp_Pnt        pi1    = GetPointOnEdge(edge1, sas, C1, param1);
                 gp_Pnt        pi2    = GetPointOnEdge(edge2, sas, C2, param2);
                 gp_Pnt        P0((pi1.X() + pi2.X()) / 2,
@@ -1981,7 +2041,8 @@ bool ShapeFix_IntersectionTool::FixIntersectingWires(TopoDS_Face& face) const
                           (pi1.Z() + pi2.Z()) / 2);
                 BRep_Builder  B;
                 TopoDS_Vertex V;
-                double tolV = std::max((pi1.Distance(pi2) / 2) * 1.00001, Precision::Confusion());
+                double tolV = std::max((pi1.Distance(pi2) + aStart.Distance(anEnd)) / 2 * 1.00001,
+                                       Precision::Confusion());
                 B.MakeVertex(V, P0, tolV);
                 MaxTolVert        = std::max(MaxTolVert, tolV);
                 bool isSplitEdge2 = SplitEdge1(sewd2, face, num2, param2, V, tolV, boxes2);

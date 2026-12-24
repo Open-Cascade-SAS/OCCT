@@ -21,6 +21,7 @@
 #include <ShapeBuild_ReShape.hxx>
 #include <ShapeExtend_Status.hxx>
 #include <ShapeFix_Face.hxx>
+#include <ShapeFix_Shape.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepLib_MakeWire.hxx>
@@ -41,7 +42,11 @@
 #include <TopoDS_Wire.hxx>
 
 #include <BRep_Tool.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
 #include <BRepTools.hxx>
+#include <GProp_GProps.hxx>
+#include <BRepGProp.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
@@ -60,6 +65,8 @@
 #include <gp_Vec2d.hxx>
 
 #include <gtest/gtest.h>
+
+#include <cmath>
 
 //==================================================================================================
 
@@ -567,4 +574,49 @@ TEST(ShapeFix_FaceTest, SplitFaceKeepsInternalWire)
   }
   EXPECT_EQ(aNbFaces, 2);
   EXPECT_TRUE(hasInternalWire);
+}
+
+//==================================================================================================
+
+// Hole goes below outer edge by 1e-6, so they cross in two points at distance 0.0063.
+//
+//    |     .-.     |
+//    |    (   )    |
+//    +-----'-'-----+
+TEST(ShapeFix_FaceTest, HoleTangentToOuterEdge_IsConnectedByOneVertex)
+{
+  constexpr double  aPrecision = 0.01;
+  constexpr double  aRadius    = 5.0;
+  const gp_Ax2      anAxis(gp_Pnt(0.0, aRadius - 1.0e-6, 0.0), -gp::DZ(), gp::DY());
+  const TopoDS_Wire anOuter = BRepBuilderAPI_MakePolygon(gp_Pnt(-20.0, 0.0, 0.0),
+                                                         gp_Pnt(20.0, 0.0, 0.0),
+                                                         gp_Pnt(20.0, 20.0, 0.0),
+                                                         gp_Pnt(-20.0, 20.0, 0.0),
+                                                         true);
+  const TopoDS_Wire aHole =
+    BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(anAxis, aRadius)));
+  BRepBuilderAPI_MakeFace aMaker(gp_Pln(gp::XOY()), anOuter);
+  aMaker.Add(aHole);
+  ASSERT_TRUE(aMaker.IsDone());
+
+  ShapeFix_Shape aFixer(aMaker.Face());
+  aFixer.SetPrecision(aPrecision);
+  aFixer.SetMaxTolerance(1.0);
+  aFixer.Perform();
+  const TopoDS_Shape aResult = aFixer.Shape();
+  EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+
+  int aNbEdges = 0;
+  for (TopExp_Explorer anExp(aResult, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    ++aNbEdges;
+    GProp_GProps aLength;
+    BRepGProp::LinearProperties(anExp.Current(), aLength);
+    EXPECT_GT(aLength.Mass(), aPrecision);
+  }
+  // Contact vertex splits outer edge and circle in two.
+  EXPECT_EQ(aNbEdges, 7);
+  GProp_GProps anArea;
+  BRepGProp::SurfaceProperties(aResult, anArea);
+  EXPECT_NEAR(anArea.Mass(), 800.0 - M_PI * aRadius * aRadius, 1.0e-3);
 }

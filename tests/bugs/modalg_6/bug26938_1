@@ -15,7 +15,7 @@ bfuse result a_1 a_2
 checkshape result
 
 # Check area
-checkprops result -s 1.00773e+007
+checkprops result -s 9.77376e+006
 
 # Check self-intersection
 set info [bopcheck result]

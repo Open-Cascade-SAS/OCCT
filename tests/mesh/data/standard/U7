@@ -9,20 +9,22 @@ set bug_freelinks "OCC22687"
 set bug_freenodes "OCC22687"
 
 if { [string compare $command "shading"] == 0 } {
-  set rel_tol 7.5981
+  # Six faces have self-intersecting wires and do not produce triangulations.
+  set rel_tol 12.494335131639895
+  set bug_withouttri "OCC23105"
 ##set nbt 14
-  set nbt 0
-  set nbl 8
+  set nbt 6
+  set nbl 0
   set nbn 83
   set nbwithouttri([checkplatform]) $nbt
   set nbfree([checkplatform]) $nbl
   set nbfreenodes([checkplatform]) $nbn
 } else {
-  # Eight faces have self-intersecting wires and do not produce triangulations.
-  set rel_tol 12.610
+  # Seven faces have self-intersecting wires and do not produce triangulations.
+  set rel_tol 12.470055563668394
   set bug_withouttri "OCC23105"
 ##set nbt 14
-  set nbt 8
+  set nbt 7
   set nbn 60
   set nbl 0
   set nbwithouttri([checkplatform]) $nbt

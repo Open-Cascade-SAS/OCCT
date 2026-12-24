@@ -2981,9 +2981,10 @@ void readAnnotation(const occ::handle<XSControl_TransferReader>& theTR,
   TopoDS_Compound                        aResAnnotation;
   occ::handle<Transfer_TransientProcess> aTP    = theTR->TransientProcess();
   const Interface_Graph&                 aGraph = aTP->Graph();
-  // find the proper DraughtingModelItemAssociation
+  // Definition can have one association with placeholder and another one with graphics.
   Interface_EntityIterator                              subs = aGraph.Sharings(theGDT);
-  occ::handle<StepAP242_DraughtingModelItemAssociation> aDMIA;
+  occ::handle<StepAP242_DraughtingModelItemAssociation> aPlaceholderLink;
+  occ::handle<StepAP242_DraughtingModelItemAssociation> aGraphicsLink;
   // The graph links the semantic definition; association names can be empty or authored text.
   for (subs.Start(); subs.More(); subs.Next())
   {
@@ -2993,51 +2994,69 @@ void readAnnotation(const occ::handle<XSControl_TransferReader>& theTR,
     {
       continue;
     }
-    if (aLink->IsKind(STANDARD_TYPE(StepAP242_DraughtingModelItemAssociationWithPlaceholder)))
+    occ::handle<StepAP242_DraughtingModelItemAssociation>& aTarget =
+      aLink->IsKind(STANDARD_TYPE(StepAP242_DraughtingModelItemAssociationWithPlaceholder))
+        ? aPlaceholderLink
+        : aGraphicsLink;
+    if (aTarget.IsNull())
     {
-      aDMIA = aLink;
-      break;
+      aTarget = aLink;
     }
+  }
+
+  gp_Ax2                aPlaneAxes;
+  bool                  isHasPlane      = false;
+  bool                  hasPresentation = false;
+  std::optional<gp_Pnt> anOrigin;
+  Bnd_Box               aBox;
+  // Placeholder has priority, second association gives only missing data.
+  for (const occ::handle<StepAP242_DraughtingModelItemAssociation>& aDMIA :
+       {aPlaceholderLink, aGraphicsLink})
+  {
     if (aDMIA.IsNull())
     {
-      aDMIA = aLink;
+      continue;
+    }
+
+    // calculate units
+    occ::handle<StepVisual_DraughtingModel> aDModel =
+      occ::down_cast<StepVisual_DraughtingModel>(aDMIA->UsedRepresentation());
+    XSAlgo_ShapeProcessor::PrepareForTransfer();
+    STEPControl_ActorRead anActor(aTP->Model());
+    StepData_Factors      aLocalFactors = theLocalFactors;
+    anActor.PrepareUnits(aDModel, aTP, aLocalFactors);
+
+    const occ::handle<StepRepr_RepresentationItem> aDMIAE = aDMIA->IdentifiedItemValue(1);
+    if (!isHasPlane)
+    {
+      occ::handle<StepVisual_AnnotationPlane> anAnPlane;
+      subs = aGraph.Sharings(aDMIAE);
+      for (subs.Start(); subs.More() && anAnPlane.IsNull(); subs.Next())
+      {
+        anAnPlane = occ::down_cast<StepVisual_AnnotationPlane>(subs.Value());
+      }
+      isHasPlane = readAnnotationPlane(anAnPlane, aPlaneAxes, aLocalFactors);
+    }
+    if (!anOrigin.has_value())
+    {
+      anOrigin = readPlaceholderOrigin(aDMIA, aLocalFactors);
+    }
+    if (!hasPresentation)
+    {
+      hasPresentation = readPMIPresentation(aDMIAE,
+                                            theTR,
+                                            aLocalFactors.LengthFactor(),
+                                            aResAnnotation,
+                                            aPresentName,
+                                            aBox,
+                                            aLocalFactors);
     }
   }
-  if (aDMIA.IsNull())
-  {
-    return;
-  }
-
-  // calculate units
-  occ::handle<StepVisual_DraughtingModel> aDModel =
-    occ::down_cast<StepVisual_DraughtingModel>(aDMIA->UsedRepresentation());
-  XSAlgo_ShapeProcessor::PrepareForTransfer();
-  STEPControl_ActorRead anActor(aTP->Model());
-  StepData_Factors      aLocalFactors = theLocalFactors;
-  anActor.PrepareUnits(aDModel, aTP, aLocalFactors);
-  double aFact = aLocalFactors.LengthFactor();
-
-  // retrieve AnnotationPlane
-  occ::handle<StepRepr_RepresentationItem> aDMIAE = aDMIA->IdentifiedItemValue(1);
-  gp_Ax2                                   aPlaneAxes;
-  subs = aGraph.Sharings(aDMIAE);
-  occ::handle<StepVisual_AnnotationPlane> anAnPlane;
-  for (subs.Start(); subs.More() && anAnPlane.IsNull(); subs.Next())
-  {
-    anAnPlane = occ::down_cast<StepVisual_AnnotationPlane>(subs.Value());
-  }
-  bool isHasPlane = readAnnotationPlane(anAnPlane, aPlaneAxes, aLocalFactors);
 
   if (isHasPlane)
   {
     applyToGDTObject(theDimObject, [&](const auto& theObj) { theObj->SetPlane(aPlaneAxes); });
   }
-
-  // Retrieve presentation
-  const std::optional<gp_Pnt> anOrigin = readPlaceholderOrigin(aDMIA, aLocalFactors);
-  Bnd_Box                     aBox;
-  const bool                  hasPresentation =
-    readPMIPresentation(aDMIAE, theTR, aFact, aResAnnotation, aPresentName, aBox, aLocalFactors);
   if (!hasPresentation && !anOrigin.has_value())
   {
     return;

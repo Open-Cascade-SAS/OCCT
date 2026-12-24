@@ -72,14 +72,17 @@ public:
     {
       // TODO: check 2d wire for consistency.
 
-      const IMeshData::IEdgePtr&      aDEdge = aDWire->GetEdge(aEdgeIt);
-      const IMeshData::IPCurveHandle& aPCurve =
-        aDEdge->GetPCurve(myDFace.get(), aDWire->GetEdgeOrientation(aEdgeIt));
+      const IMeshData::IEdgePtr&      aDEdge        = aDWire->GetEdge(aEdgeIt);
+      const TopAbs_Orientation        anOrientation = aDWire->GetEdgeOrientation(aEdgeIt);
+      const IMeshData::IPCurveHandle& aPCurve = aDEdge->GetPCurve(myDFace.get(), anOrientation);
 
-      for (int aPointIt = 1; aPointIt < aPCurve->ParametersNb(); ++aPointIt)
+      // Keep segments in wire direction.
+      const bool isReversed = (anOrientation == TopAbs_REVERSED);
+      const int  aLastPoint = aPCurve->ParametersNb() - 1;
+      for (int aPointIt = 1; aPointIt <= aLastPoint; ++aPointIt)
       {
-        gp_Pnt2d& aPnt1 = aPCurve->GetPoint(aPointIt - 1);
-        gp_Pnt2d& aPnt2 = aPCurve->GetPoint(aPointIt);
+        gp_Pnt2d& aPnt1 = aPCurve->GetPoint(isReversed ? aLastPoint - aPointIt + 1 : aPointIt - 1);
+        gp_Pnt2d& aPnt2 = aPCurve->GetPoint(isReversed ? aLastPoint - aPointIt : aPointIt);
 
         Bnd_Box2d aBox;
         aBox.Add(aPnt1);
@@ -111,8 +114,12 @@ class BndBox2dTreeSelector : public IMeshData::BndBox2dTree::Selector
 {
 public:
   //! Constructor.
-  BndBox2dTreeSelector(const double theMaxLoopArea)
-      : myMaxLoopArea(theMaxLoopArea),
+  BndBox2dTreeSelector(const BRepAdaptor_Surface& theSurface,
+                       const double               theMaxLoopSize,
+                       const bool                 theToAllowThinLoops)
+      : mySurface(theSurface.ShallowCopy()),
+        myMaxLoopSize(theMaxLoopSize),
+        myToAllowThinLoops(theToAllowThinLoops),
         mySelfSegmentIndex(-1),
         mySegment(nullptr),
         myIndices(256, new NCollection_IncAllocator(IMeshData::MEMORY_BLOCK_SIZE_HUGE))
@@ -146,7 +153,7 @@ public:
   bool Accept(const int& theSegmentIndex) override
   {
     // For a same-wire pair, only the increasing index order can enclose a loop.
-    if (myMaxLoopArea > 0.0 && theSegmentIndex <= mySelfSegmentIndex)
+    if (theSegmentIndex <= mySelfSegmentIndex)
     {
       return false;
     }
@@ -165,38 +172,21 @@ public:
 
     if (aIntStatus == BRepMesh_GeomTool::Cross)
     {
-      const double aAngle = gp_Vec2d(mySegment->Point1->XY(), mySegment->Point2->XY())
-                              .Angle(gp_Vec2d(aSegment.Point1->XY(), aSegment.Point2->XY()));
-
-      if (std::abs(aAngle) < MaxTangentAngle)
+      // Tangent wires can have opposite directions.
+      const double anAngle =
+        std::abs(gp_Vec2d(mySegment->Point1->XY(), mySegment->Point2->XY())
+                   .Angle(gp_Vec2d(aSegment.Point1->XY(), aSegment.Point2->XY())));
+      if (anAngle < MaxTangentAngle
+          || (mySelfSegmentIndex == -1 && M_PI - anAngle < MaxTangentAngle))
       {
         return false;
       }
 
       if (mySelfSegmentIndex != -1)
       {
-        gp_XY        aPrevVec;
-        double       aSumS   = 0.;
-        const gp_XY& aRefPnt = aIntPnt.Coord();
-        for (int i = mySelfSegmentIndex; i < theSegmentIndex; ++i)
-        {
-          const BRepMesh_FaceChecker::Segment& aCurrSegment = mySegments->Value(i);
-          gp_XY                                aCurVec      = aCurrSegment.Point2->XY() - aRefPnt;
-
-          if (aCurVec.SquareModulus() < gp::Resolution())
-          {
-            continue;
-          }
-
-          if (aPrevVec.SquareModulus() > gp::Resolution())
-          {
-            aSumS += aPrevVec ^ aCurVec;
-          }
-
-          aPrevVec = aCurVec;
-        }
-
-        if (std::abs(aSumS / 2.) < myMaxLoopArea)
+        // Crossing splits wire into two loops.
+        if (isSmallLoop(aIntPnt, mySelfSegmentIndex, theSegmentIndex)
+            || isSmallLoop(aIntPnt, theSegmentIndex, mySelfSegmentIndex))
         {
           return false;
         }
@@ -213,7 +203,30 @@ public:
   const IMeshData::VectorOfInteger& Indices() const { return myIndices; }
 
 private:
-  double                                 myMaxLoopArea;
+  //! Returns true if loop between two crossing segments can be ignored.
+  bool isSmallLoop(const gp_Pnt2d& theCrossing, const int theFirst, const int theLast) const
+  {
+    const gp_Pnt aCenter     = mySurface->EvalD0(theCrossing.X(), theCrossing.Y());
+    const int    aNbSegments = mySegments->Length();
+    double       aSize       = 0.0;
+    gp_Vec       aPrevVec, anArea;
+    for (int i = theFirst; i != theLast; i = (i + 1) % aNbSegments)
+    {
+      const gp_Pnt2d& aPoint = *mySegments->Value(i).Point2;
+      const gp_Vec    aCurVec(aCenter, mySurface->EvalD0(aPoint.X(), aPoint.Y()));
+      aSize = std::max(aSize, aCurVec.Magnitude());
+      anArea += aPrevVec.Crossed(aCurVec) / 2.0;
+      aPrevVec = aCurVec;
+    }
+    return aSize <= myMaxLoopSize
+           || (myToAllowThinLoops
+               && anArea.Magnitude() < M_PI * myMaxLoopSize * myMaxLoopSize / 4.0);
+  }
+
+private:
+  occ::handle<Adaptor3d_Surface>         mySurface; // own copy, not shared between threads
+  double                                 myMaxLoopSize;
+  bool                                   myToAllowThinLoops;
   int                                    mySelfSegmentIndex;
   Handle(BRepMesh_FaceChecker::Segments) mySegments;
   const BRepMesh_FaceChecker::Segment*   mySegment;
@@ -237,15 +250,14 @@ BRepMesh_FaceChecker::~BRepMesh_FaceChecker() = default;
 
 //=================================================================================================
 
-bool BRepMesh_FaceChecker::Perform()
+bool BRepMesh_FaceChecker::Perform(const bool theToAllowThinLoops)
 {
+  myToAllowThinLoops  = theToAllowThinLoops;
   myIntersectingEdges = new IMeshData::MapOfIEdgePtr;
   collectSegments();
 
-  // The crossing loop area is measured in UV. Convert the 3D deflection in both directions.
-  const double               aTolerance = 2.0 * myDFace->GetDeflection();
-  const BRepAdaptor_Surface& aSurface   = *myDFace->GetSurface();
-  myMaxLoopArea = M_PI * aSurface.UResolution(aTolerance) * aSurface.VResolution(aTolerance);
+  // Ignore loops that fit in circle with radius of two deflections.
+  myMaxLoopSize = 4.0 * myDFace->GetDeflection();
 
   OSD_Parallel::For(0, myDFace->WiresNb(), *this, !isParallel());
   collectResult();
@@ -274,7 +286,7 @@ void BRepMesh_FaceChecker::perform(const int theWireIndex) const
   Handle(IMeshData::MapOfIEdgePtr)& aIntersections =
     myWiresIntersectingEdges->ChangeValue(theWireIndex);
 
-  BndBox2dTreeSelector aSelector(myMaxLoopArea);
+  BndBox2dTreeSelector aSelector(*myDFace->GetSurface(), myMaxLoopSize, myToAllowThinLoops);
   for (int aWireIt = theWireIndex; aWireIt < myDFace->WiresNb(); ++aWireIt)
   {
     const Handle(IMeshData::BndBox2dTree)& aBndBoxTree2 = myWiresBndBoxTree->Value(aWireIt);

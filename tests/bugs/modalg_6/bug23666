@@ -16,7 +16,7 @@ baddtools b2
 bfillds
 bbuild result
 
-checkprops result -s 1.21915e+08
+checkprops result -s 1.31896e+08
 
 set nbshapes_expected "
 Number of shapes in shape

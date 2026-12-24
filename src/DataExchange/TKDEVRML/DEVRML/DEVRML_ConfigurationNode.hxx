@@ -105,7 +105,7 @@ public:
 
     // Write
     WriteMode_WriterVersion WriterVersion = WriteMode_WriterVersion_2; //!< Setting up writer version (1/2)
-    WriteMode_RepresentationType WriteRepresentationType = WriteMode_RepresentationType_Wireframe; //!< Setting up representation (shaded/wireframe/both)
+    WriteMode_RepresentationType WriteRepresentationType = WriteMode_RepresentationType_Shaded; //!< Setting up representation (shaded/wireframe/both)
     // clang-format on
 
   } InternalParameters;
