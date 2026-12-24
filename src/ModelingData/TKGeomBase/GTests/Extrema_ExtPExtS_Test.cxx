@@ -284,15 +284,14 @@ void checkBoxExtrema(const occ::handle<Geom_Curve>& theCurve,
 
 TEST(Extrema_ExtPExtSTest, Conics_AllResultsAreExtremaOfTheBox)
 {
-  const gp_Ax2                   aPosition;
-  const occ::handle<Geom_Circle> aCircle       = new Geom_Circle(aPosition, 2.0);
-  const occ::handle<Geom_Curve>  aConics[]     = {aCircle,
-                                                  new Geom_Ellipse(aPosition, 2.0, 0.5),
-                                                  new Geom_Hyperbola(aPosition, 1.0, 0.5),
-                                                  new Geom_Parabola(aPosition, 0.5)};
-  const gp_Dir                   aDirections[] = {gp_Dir(0.0, 0.0, 1.0),
-                                                  gp_Dir(0.4, -0.3, 1.0),
-                                                  gp_Dir(1.0, 0.2, 0.1)};
+  const gp_Ax2                  aPosition;
+  const occ::handle<Geom_Curve> aConics[]     = {new Geom_Circle(aPosition, 2.0),
+                                                 new Geom_Ellipse(aPosition, 2.0, 0.5),
+                                                 new Geom_Hyperbola(aPosition, 1.0, 0.5),
+                                                 new Geom_Parabola(aPosition, 0.5)};
+  const gp_Dir                  aDirections[] = {gp_Dir(0.0, 0.0, 1.0),
+                                                 gp_Dir(0.4, -0.3, 1.0),
+                                                 gp_Dir(1.0, 0.2, 0.1)};
   const gp_Pnt aPoints[] = {gp_Pnt(0.3, 0.4, 0.5), gp_Pnt(3.0, -2.0, 4.0), gp_Pnt(-4.0, 1.0, -0.2)};
   for (const gp_Dir& aDirection : aDirections)
   {
@@ -302,7 +301,7 @@ TEST(Extrema_ExtPExtSTest, Conics_AllResultsAreExtremaOfTheBox)
       {
         checkBoxExtrema(aConic, aDirection, aPoint, -1.0, 1.5, 1.0);
       }
-      checkBoxExtrema(aCircle, aDirection, aPoint, 0.0, 2.0 * M_PI, 1.0);
+      checkBoxExtrema(aConics[0], aDirection, aPoint, 0.0, 2.0 * M_PI, 1.0);
     }
   }
 }
