@@ -173,6 +173,7 @@ private:
   occ::handle<BRepBlend_Line> myLine;
   void*                       myFunc;
   MathUtils_Vector            myTolerance;
+  double                      myTolerance3d;
   Blend_Point                 myPnt;
   gp_Pnt                      myBary;
   MathUtils_Vector            X1;
