@@ -43,6 +43,7 @@
 #include <Extrema_ExtElC2d.hxx>
 
 #include <algorithm>
+#include <cmath>
 
 // modified by NIZHNY-MKK  Tue Feb 15 10:53:34 2000.BEGIN
 //  #define TOLERANCE_ANGULAIRE 0.00000001
@@ -52,6 +53,16 @@
 // modified by NIZHNY-MKK  Tue Feb 15 10:53:45 2000.END
 
 const double PIsur2 = 0.5 * M_PI;
+
+namespace
+{
+// Brings an angle into [0, 2 * PI) in one step. An infinite or NaN angle stays as it is.
+double reducedToTurn(const double theAngle)
+{
+  const double aReduced = std::fmod(theAngle, PIpPI);
+  return aReduced < 0.0 ? aReduced + PIpPI : aReduced;
+}
+} // namespace
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 IntRes2d_Position                FindPositionLL(double&, const IntRes2d_Domain&);
@@ -843,14 +854,7 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
     deltat = std::nextafter(PIpPI, 0.);
   }
 
-  while (C1Domain.Binf >= PIpPI)
-  {
-    C1Domain.Binf -= PIpPI;
-  }
-  while (C1Domain.Binf < 0.0)
-  {
-    C1Domain.Binf += PIpPI;
-  }
+  C1Domain.Binf = reducedToTurn(C1Domain.Binf);
 
   C1Domain.Bsup = C1Domain.Binf + deltat;
 
@@ -861,14 +865,7 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
     deltat = std::nextafter(PIpPI, 0.);
   }
 
-  while (C2Domain.Binf >= PIpPI)
-  {
-    C2Domain.Binf -= PIpPI;
-  }
-  while (C2Domain.Binf < 0.0)
-  {
-    C2Domain.Binf += PIpPI;
-  }
+  C2Domain.Binf = reducedToTurn(C2Domain.Binf);
 
   C2Domain.Bsup = C2Domain.Binf + deltat;
 
@@ -2244,15 +2241,8 @@ void IntCurve_IntConicConic::Perform(const gp_Lin2d&        Line,
 
   PeriodicInterval CDomain(CIRC_Domain);
   double           deltat = CDomain.Bsup - CDomain.Binf;
-  while (CDomain.Binf >= PIpPI)
-  {
-    CDomain.Binf -= PIpPI;
-  }
-  while (CDomain.Binf < 0.0)
-  {
-    CDomain.Binf += PIpPI;
-  }
-  CDomain.Bsup = CDomain.Binf + deltat;
+  CDomain.Binf            = reducedToTurn(CDomain.Binf);
+  CDomain.Bsup            = CDomain.Binf + deltat;
 
   //------------------------------------------------------------
   //-- Ajout : Jeudi 28 mars 96
@@ -2274,15 +2264,8 @@ void IntCurve_IntConicConic::Perform(const gp_Lin2d&        Line,
     CDomain.Binf = BinfModif + t;
     CDomain.Bsup = BsupModif - t;
   }
-  deltat = CDomain.Bsup - CDomain.Binf;
-  while (CDomain.Binf >= PIpPI)
-  {
-    CDomain.Binf -= PIpPI;
-  }
-  while (CDomain.Binf < 0.0)
-  {
-    CDomain.Binf += PIpPI;
-  }
+  deltat       = CDomain.Bsup - CDomain.Binf;
+  CDomain.Binf = reducedToTurn(CDomain.Binf);
   CDomain.Bsup = CDomain.Binf + deltat;
   //-- ------------------------------------------------------------
 
@@ -2872,15 +2855,8 @@ void IntCurve_IntConicConic::Perform(const gp_Lin2d&        L,
   //
   PeriodicInterval EDomain(DE);
   double           deltat = EDomain.Bsup - EDomain.Binf;
-  while (EDomain.Binf >= PIpPI)
-  {
-    EDomain.Binf -= PIpPI;
-  }
-  while (EDomain.Binf < 0.0)
-  {
-    EDomain.Binf += PIpPI;
-  }
-  EDomain.Bsup = EDomain.Binf + deltat;
+  EDomain.Binf            = reducedToTurn(EDomain.Binf);
+  EDomain.Bsup            = EDomain.Binf + deltat;
   //
   double BinfModif = EDomain.Binf;
   double BsupModif = EDomain.Bsup;
@@ -2899,15 +2875,8 @@ void IntCurve_IntConicConic::Perform(const gp_Lin2d&        L,
     EDomain.Binf = BinfModif + t;
     EDomain.Bsup = BsupModif - t;
   }
-  deltat = EDomain.Bsup - EDomain.Binf;
-  while (EDomain.Binf >= PIpPI)
-  {
-    EDomain.Binf -= PIpPI;
-  }
-  while (EDomain.Binf < 0.0)
-  {
-    EDomain.Binf += PIpPI;
-  }
+  deltat       = EDomain.Bsup - EDomain.Binf;
+  EDomain.Binf = reducedToTurn(EDomain.Binf);
   EDomain.Bsup = EDomain.Binf + deltat;
   //
   Interval LDomain(DL);

@@ -16,11 +16,13 @@
 #include <IntRes2d_Domain.hxx>
 #include <gp_Ax22d.hxx>
 #include <gp_Circ2d.hxx>
+#include <gp_Elips2d.hxx>
 #include <gp_Lin2d.hxx>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -71,6 +73,48 @@ double ulpStep(double theValue, const int theCount)
   }
   return theValue;
 }
+
+//==================================================================================================
+
+// Line along X through the origin, from -3 to 3.
+void makeLineThroughOrigin(gp_Lin2d& theLine, IntRes2d_Domain& theDomain)
+{
+  theLine   = gp_Lin2d(gp_Pnt2d(-3., 0.), gp_Dir2d(1., 0.));
+  theDomain = IntRes2d_Domain(gp_Pnt2d(-3., 0.), 0., 1.e-9, gp_Pnt2d(3., 0.), 6., 1.e-9);
+}
+
+//==================================================================================================
+
+// Intersects the line with a circle about the origin whose domain is [theFirst, theLast].
+void performLineCircle(IntCurve_IntConicConic& theIntersection,
+                       const double            theRadius,
+                       const double            theFirst,
+                       const double            theLast)
+{
+  gp_Lin2d        aLine;
+  IntRes2d_Domain aLineDomain;
+  makeLineThroughOrigin(aLine, aLineDomain);
+  const gp_Circ2d       aCircle(gp_Ax22d(gp_Pnt2d(0., 0.), gp_Dir2d(1., 0.), true), theRadius);
+  const gp_Pnt2d        aStart(theRadius, 0.);
+  const IntRes2d_Domain aCircleDomain(aStart, theFirst, 1.e-9, aStart, theLast, 1.e-9);
+  theIntersection.Perform(aLine, aLineDomain, aCircle, aCircleDomain, 1.e-9, 1.e-9);
+}
+
+//==================================================================================================
+
+// Intersects the line with a whole ellipse about the origin with a major radius of 2.
+void performLineEllipse(IntCurve_IntConicConic& theIntersection, const double theMinorRadius)
+{
+  gp_Lin2d        aLine;
+  IntRes2d_Domain aLineDomain;
+  makeLineThroughOrigin(aLine, aLineDomain);
+  const gp_Elips2d      anEllipse(gp_Ax22d(gp_Pnt2d(0., 0.), gp_Dir2d(1., 0.), true),
+                             2.,
+                             theMinorRadius);
+  const gp_Pnt2d        aStart(2., 0.);
+  const IntRes2d_Domain anEllipseDomain(aStart, 0., 1.e-9, aStart, 2. * M_PI, 1.e-9);
+  theIntersection.Perform(aLine, aLineDomain, anEllipse, anEllipseDomain, 1.e-9, 1.e-9);
+}
 } // namespace
 
 //==================================================================================================
@@ -114,4 +158,81 @@ TEST(IntCurve_IntConicConicTest, LineArcJunctionUlpScanKeepsParametersInArcDomai
       }
     }
   }
+}
+
+//==================================================================================================
+
+// The domain of the circle is widened by its tolerance over the radius, which is infinite for a
+// radius of zero and very large for a very small radius.
+TEST(IntCurve_IntConicConicTest, LineCircle_ZeroOrTinyRadius_Returns)
+{
+  for (const double aRadius : {0., std::numeric_limits<double>::denorm_min(), 1.e-300, 1.e-20})
+  {
+    SCOPED_TRACE(testing::Message() << "radius " << aRadius);
+    IntCurve_IntConicConic anIntersection;
+    performLineCircle(anIntersection, aRadius, 0., 2. * M_PI);
+    EXPECT_TRUE(anIntersection.IsDone());
+  }
+}
+
+//==================================================================================================
+
+TEST(IntCurve_IntConicConicTest, LineEllipse_ZeroOrTinyMinorRadius_Returns)
+{
+  for (const double aMinorRadius : {0., 1.e-300})
+  {
+    SCOPED_TRACE(testing::Message() << "minor radius " << aMinorRadius);
+    IntCurve_IntConicConic anIntersection;
+    performLineEllipse(anIntersection, aMinorRadius);
+    EXPECT_TRUE(anIntersection.IsDone());
+  }
+}
+
+//==================================================================================================
+
+TEST(IntCurve_IntConicConicTest, LineCircle_InfiniteDomainParameter_Returns)
+{
+  const double anInfinity = std::numeric_limits<double>::infinity();
+
+  IntCurve_IntConicConic aFirstInfinite;
+  performLineCircle(aFirstInfinite, 1., -anInfinity, 2. * M_PI);
+  EXPECT_TRUE(aFirstInfinite.IsDone());
+
+  IntCurve_IntConicConic aLastInfinite;
+  performLineCircle(aLastInfinite, 1., 0., anInfinity);
+  EXPECT_TRUE(aLastInfinite.IsDone());
+}
+
+//==================================================================================================
+
+TEST(IntCurve_IntConicConicTest, CircleCircle_InfiniteDomainParameter_Returns)
+{
+  const gp_Circ2d       aCircle1(gp_Ax22d(gp_Pnt2d(0., 0.), gp_Dir2d(1., 0.), true), 1.);
+  const gp_Circ2d       aCircle2(gp_Ax22d(gp_Pnt2d(1., 0.), gp_Dir2d(1., 0.), true), 1.);
+  const IntRes2d_Domain aDomain1(gp_Pnt2d(1., 0.), 0., 1.e-9, gp_Pnt2d(1., 0.), 2. * M_PI, 1.e-9);
+  const IntRes2d_Domain aDomain2(gp_Pnt2d(2., 0.),
+                                 -std::numeric_limits<double>::infinity(),
+                                 1.e-9,
+                                 gp_Pnt2d(2., 0.),
+                                 2. * M_PI,
+                                 1.e-9);
+
+  IntCurve_IntConicConic anIntersection;
+  anIntersection.Perform(aCircle1, aDomain1, aCircle2, aDomain2, 1.e-9, 1.e-9);
+  EXPECT_TRUE(anIntersection.IsDone());
+}
+
+//==================================================================================================
+
+TEST(IntCurve_IntConicConicTest, LineCircleAndLineEllipse_UnitSize_GiveTwoPoints)
+{
+  IntCurve_IntConicConic aCircleIntersection;
+  performLineCircle(aCircleIntersection, 1., 0., 2. * M_PI);
+  ASSERT_TRUE(aCircleIntersection.IsDone());
+  EXPECT_EQ(aCircleIntersection.NbPoints(), 2);
+
+  IntCurve_IntConicConic anEllipseIntersection;
+  performLineEllipse(anEllipseIntersection, 1.);
+  ASSERT_TRUE(anEllipseIntersection.IsDone());
+  EXPECT_EQ(anEllipseIntersection.NbPoints(), 2);
 }
