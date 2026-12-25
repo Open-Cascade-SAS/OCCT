@@ -119,6 +119,69 @@ static GeomAbs_CurveType TypeOfEdge(const TopoDS_Edge& anEdge)
   return BAcurve.GetType();
 }
 
+//! Appends the point the path has reached: the last vertex of its last edge, or the vertex
+//! itself if the path already ended in one.
+static void PadPath(NCollection_Sequence<TopoDS_Shape>& thePath)
+{
+  TopoDS_Shape aVer = thePath.Last();
+  if (aVer.ShapeType() == TopAbs_EDGE)
+  {
+    aVer = TopExp::LastVertex(TopoDS::Edge(aVer), true);
+  }
+  thePath.Append(aVer);
+}
+
+//! Returns the 2d point of the end of the path element on the face: the end of the edge, or the
+//! parameters of the vertex if the element is a vertex.
+static bool EndPoint2d(const TopoDS_Edge&   theEdge,
+                       const TopoDS_Vertex& theVertex,
+                       const TopoDS_Face&   theFace,
+                       gp_Pnt2d&            thePnt)
+{
+  if (theEdge.IsNull())
+  {
+    for (TopExp_Explorer anExp(theFace, TopAbs_VERTEX); anExp.More(); anExp.Next())
+    {
+      if (anExp.Current().IsSame(theVertex))
+      {
+        thePnt = BRep_Tool::Parameters(theVertex, theFace);
+        return true;
+      }
+    }
+    return false;
+  }
+  double                    aFirst, aLast;
+  occ::handle<Geom2d_Curve> aPCurve = BRep_Tool::CurveOnSurface(theEdge, theFace, aFirst, aLast);
+  if (aPCurve.IsNull())
+  {
+    return false;
+  }
+  thePnt = aPCurve->Value((theEdge.Orientation() == TopAbs_FORWARD) ? aLast : aFirst);
+  return true;
+}
+
+//! Returns the edge of the 2d line on the surface between two vertices, or a null edge if the line
+//! does not exist or the vertices are not on it.
+static TopoDS_Edge MakeSectionEdge(const occ::handle<Geom2d_Line>&  theLine,
+                                   const occ::handle<Geom_Surface>& theSurf,
+                                   const TopoDS_Vertex&             theV1,
+                                   const TopoDS_Vertex&             theV2,
+                                   const double                     theLength)
+{
+  if (theLine.IsNull())
+  {
+    return TopoDS_Edge();
+  }
+  BRepLib_MakeEdge aMaker(theLine, theSurf, theV1, theV2, 0., theLength);
+  if (!aMaker.IsDone())
+  {
+    return TopoDS_Edge();
+  }
+  TopoDS_Edge anEdge = aMaker.Edge();
+  BRepLib::BuildCurve3d(anEdge);
+  return anEdge;
+}
+
 static gp_Vec TangentOfEdge(const TopoDS_Shape& aShape, const bool OnFirst)
 {
   TopoDS_Edge        anEdge = TopoDS::Edge(aShape);
@@ -536,9 +599,16 @@ void BRepOffsetAPI_MiddlePath::Build(const Message_ProgressRange& /*theRange*/)
   {
     NbVer++;
   }
-  i = 1;
+  const int NbSolidEdges = EFmap.Extent();
+  i                      = 1;
   for (;;)
   {
+    // a path holds each edge of the solid at most once: past that the end section is not reached
+    if (i > NbSolidEdges)
+    {
+      return;
+    }
+
     for (j = 1; j <= EdgeSeq.Length(); j++)
     {
       EdgeSeq(j).Nullify();
@@ -556,15 +626,11 @@ void BRepOffsetAPI_MiddlePath::Build(const Message_ProgressRange& /*theRange*/)
       // for the end of initial shape
       if (myPaths(j - 1).Length() < i)
       {
-        TopoDS_Edge  aE1     = TopoDS::Edge(myPaths(j - 1)(i - 1));
-        TopoDS_Shape LastVer = TopExp::LastVertex(aE1, true);
-        myPaths(j - 1).Append(LastVer);
+        PadPath(myPaths(j - 1));
       }
       if (myPaths((j <= NbPaths) ? j : 1).Length() < i)
       {
-        TopoDS_Edge  aE2     = TopoDS::Edge(myPaths((j <= NbPaths) ? j : 1)(i - 1));
-        TopoDS_Shape LastVer = TopExp::LastVertex(aE2, true);
-        myPaths((j <= NbPaths) ? j : 1).Append(LastVer);
+        PadPath(myPaths((j <= NbPaths) ? j : 1));
       }
       //////////////////////////////
 
@@ -642,8 +708,8 @@ void BRepOffsetAPI_MiddlePath::Build(const Message_ProgressRange& /*theRange*/)
         TopExp::Vertices(anEdge, V1, V2);
         if (((V1.IsSame(PrevVertex) && V2.IsSame(CurVertex))
              || (V1.IsSame(CurVertex) && V2.IsSame(PrevVertex)))
-            && EdgesOfTheFace.Contains(anEdge) && // this condition is for a section of two edges
-            !anEdge.IsSame(E1))                   // the last condition is for torus-like shape
+            && (theFace.IsNull() || EdgesOfTheFace.Contains(anEdge)) // for a section of two edges
+            && !anEdge.IsSame(E1))                                   // for torus-like shape
         {
           ProperEdge = anEdge;
           break;
@@ -661,6 +727,10 @@ void BRepOffsetAPI_MiddlePath::Build(const Message_ProgressRange& /*theRange*/)
       TopoDS_Vertex PrevCurVer  = (E2.IsNull()) ? CurVertex : TopExp::FirstVertex(E2, true);
       if (ProperEdge.IsNull()) // no connection between these two vertices
       {
+        if (theFace.IsNull())
+        {
+          return;
+        }
         // Find the face on which E1, E2 and E12 lie
         // ToInsertVertex = false;
         NCollection_List<TopoDS_Shape> ListOneFace;
@@ -668,42 +738,20 @@ void BRepOffsetAPI_MiddlePath::Build(const Message_ProgressRange& /*theRange*/)
 
         if (E1.IsNull() || E2.IsNull())
         {
-          if (E1.IsNull())
+          gp_Pnt2d FirstPnt2d, LastPnt2d;
+          if (!EndPoint2d(E1, PrevVertex, theFace, FirstPnt2d)
+              || !EndPoint2d(E2, CurVertex, theFace, LastPnt2d))
           {
-            E1 = TopoDS::Edge(myPaths(j - 1)(i - 1));
+            return;
           }
-          if (E2.IsNull())
+          occ::handle<Geom_Surface> theSurf = BRep_Tool::Surface(theFace);
+          occ::handle<Geom2d_Line>  theLine = GC_MakeLine2d(FirstPnt2d, LastPnt2d);
+          double                    len_ne  = FirstPnt2d.Distance(LastPnt2d);
+          TopoDS_Edge NewEdge = MakeSectionEdge(theLine, theSurf, PrevVertex, CurVertex, len_ne);
+          if (NewEdge.IsNull())
           {
-            E2 = TopoDS::Edge(myPaths((j <= NbPaths) ? j : 1)(i - 1));
+            return;
           }
-          double                    fpar1, lpar1, fpar2, lpar2;
-          double                    LastPar1, LastPar2;
-          occ::handle<Geom2d_Curve> PCurve1 = BRep_Tool::CurveOnSurface(E1, theFace, fpar1, lpar1);
-          occ::handle<Geom2d_Curve> PCurve2 = BRep_Tool::CurveOnSurface(E2, theFace, fpar2, lpar2);
-          if (E1.Orientation() == TopAbs_FORWARD)
-          {
-            LastPar1 = lpar1;
-          }
-          else
-          {
-            LastPar1 = fpar1;
-          }
-          if (E2.Orientation() == TopAbs_FORWARD)
-          {
-            LastPar2 = lpar2;
-          }
-          else
-          {
-            LastPar2 = fpar2;
-          }
-          gp_Pnt2d                  FirstPnt2d = PCurve1->Value(LastPar1);
-          gp_Pnt2d                  LastPnt2d  = PCurve2->Value(LastPar2);
-          occ::handle<Geom_Surface> theSurf    = BRep_Tool::Surface(theFace);
-          occ::handle<Geom2d_Line>  theLine    = GC_MakeLine2d(FirstPnt2d, LastPnt2d);
-          double                    len_ne     = FirstPnt2d.Distance(LastPnt2d);
-          TopoDS_Edge               NewEdge =
-            BRepLib_MakeEdge(theLine, theSurf, PrevVertex, CurVertex, 0., len_ne);
-          BRepLib::BuildCurve3d(NewEdge);
           EdgeSeq(j - 1) = NewEdge;
           EFmap.Add(NewEdge, ListOneFace);
         }
@@ -739,23 +787,17 @@ void BRepOffsetAPI_MiddlePath::Build(const Message_ProgressRange& /*theRange*/)
           occ::handle<Geom_Surface> theSurf    = BRep_Tool::Surface(theFace);
           occ::handle<Geom2d_Line>  theLine    = GC_MakeLine2d(FirstPnt2d, LastPnt2d);
           double                    len_ne     = FirstPnt2d.Distance(LastPnt2d);
-          TopoDS_Edge               NewEdge =
-            BRepLib_MakeEdge(theLine, theSurf, PrevVertex, CurVertex, 0., len_ne);
-          BRepLib::BuildCurve3d(NewEdge);
-          gp_Pnt2d                 PrevFirstPnt2d = PCurve1->Value(FirstPar1);
-          gp_Pnt2d                 PrevLastPnt2d  = PCurve2->Value(FirstPar2);
-          occ::handle<Geom2d_Line> Line1          = GC_MakeLine2d(PrevFirstPnt2d, LastPnt2d);
-          occ::handle<Geom2d_Line> Line2          = GC_MakeLine2d(FirstPnt2d, PrevLastPnt2d);
-          double                   len_ne1        = PrevFirstPnt2d.Distance(LastPnt2d);
-          TopoDS_Edge              NewEdge1 =
-            BRepLib_MakeEdge(Line1, theSurf, PrevPrevVer, CurVertex, 0., len_ne1);
-          BRepLib::BuildCurve3d(NewEdge1);
-          double      len_ne2 = FirstPnt2d.Distance(PrevLastPnt2d);
-          TopoDS_Edge NewEdge2 =
-            BRepLib_MakeEdge(Line2, theSurf, PrevVertex, PrevCurVer, 0., len_ne2);
-          BRepLib::BuildCurve3d(NewEdge2);
-          bool good_ne  = IsValidEdge(NewEdge, theFace);
-          bool good_ne1 = IsValidEdge(NewEdge1, theFace);
+          TopoDS_Edge NewEdge = MakeSectionEdge(theLine, theSurf, PrevVertex, CurVertex, len_ne);
+          gp_Pnt2d    PrevFirstPnt2d       = PCurve1->Value(FirstPar1);
+          gp_Pnt2d    PrevLastPnt2d        = PCurve2->Value(FirstPar2);
+          occ::handle<Geom2d_Line> Line1   = GC_MakeLine2d(PrevFirstPnt2d, LastPnt2d);
+          occ::handle<Geom2d_Line> Line2   = GC_MakeLine2d(FirstPnt2d, PrevLastPnt2d);
+          double                   len_ne1 = PrevFirstPnt2d.Distance(LastPnt2d);
+          TopoDS_Edge NewEdge1 = MakeSectionEdge(Line1, theSurf, PrevPrevVer, CurVertex, len_ne1);
+          double      len_ne2  = FirstPnt2d.Distance(PrevLastPnt2d);
+          TopoDS_Edge NewEdge2 = MakeSectionEdge(Line2, theSurf, PrevVertex, PrevCurVer, len_ne2);
+          bool        good_ne  = !NewEdge.IsNull() && IsValidEdge(NewEdge, theFace);
+          bool        good_ne1 = !NewEdge1.IsNull() && IsValidEdge(NewEdge1, theFace);
 
           GeomAbs_CurveType type_E1 = TypeOfEdge(E1);
           GeomAbs_CurveType type_E2 = TypeOfEdge(E2);
@@ -806,6 +848,10 @@ void BRepOffsetAPI_MiddlePath::Build(const Message_ProgressRange& /*theRange*/)
             }
             for (k = 1; k <= j - 1; k++)
             {
+              if (myPaths(k).Length() < i || myPaths(k)(i).ShapeType() != TopAbs_EDGE)
+              {
+                return;
+              }
               TopoDS_Edge  aLastEdge    = TopoDS::Edge(myPaths(k)(i));
               TopoDS_Shape VertexAsEdge = TopExp::FirstVertex(aLastEdge, true);
               myPaths(k).InsertBefore(i, VertexAsEdge);
@@ -1043,6 +1089,7 @@ void BRepOffsetAPI_MiddlePath::Build(const Message_ProgressRange& /*theRange*/)
         new NCollection_HArray1<gp_Pnt>(1, j - i + 1);
       NCollection_Array1<gp_Vec>             theTangents(1, j - i + 1);
       occ::handle<NCollection_HArray1<bool>> theFlags = new NCollection_HArray1<bool>(1, j - i + 1);
+      theFlags->Init(true);
       for (k = i; k <= j; k++)
       {
         thePoints->SetValue(k - i + 1, Centers(k));
@@ -1084,6 +1131,11 @@ void BRepOffsetAPI_MiddlePath::Build(const Message_ProgressRange& /*theRange*/)
           gp_Pnt aPnt(aTangent.XYZ());
           PntSeq.Append(aPnt);
         }
+        if (PntSeq.IsEmpty()) // every path is a point here: no tangent to impose
+        {
+          theFlags->SetValue(k - i + 1, false);
+          continue;
+        }
         NCollection_Array1<gp_Pnt> PntArray(1, PntSeq.Length());
         for (int ip = 1; ip <= PntSeq.Length(); ip++)
         {
@@ -1096,7 +1148,6 @@ void BRepOffsetAPI_MiddlePath::Build(const Message_ProgressRange& /*theRange*/)
         gp_Vec theTangent(theBary.XYZ());
         theTangents(k - i + 1) = theTangent;
       }
-      theFlags->Init(true);
 
       GeomAPI_Interpolate Interpol(thePoints, false, LinTol);
       Interpol.Load(theTangents, theFlags);
