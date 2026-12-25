@@ -72,7 +72,8 @@ public:
   //! Standard_ConstructionError if:
   //! - C is not periodic and U1 or U2 is outside the
   //! bounds of C, or
-  //! - U1 is equal to U2.
+  //! - U1 is equal to U2, or
+  //! - U1 or U2 is not finite.
   Standard_EXPORT Geom_TrimmedCurve(const occ::handle<Geom_Curve>& C,
                                     const double                   U1,
                                     const double                   U2,
@@ -116,7 +117,8 @@ public:
   //! Standard_ConstructionError if:
   //! - the basis curve is not periodic, and either U1 or U2
   //! are outside the bounds of the basis curve, or
-  //! - U1 is equal to U2.
+  //! - U1 is equal to U2, or
+  //! - U1 or U2 is not finite.
   Standard_EXPORT void SetTrim(const double U1,
                                const double U2,
                                const bool   Sense             = true,
