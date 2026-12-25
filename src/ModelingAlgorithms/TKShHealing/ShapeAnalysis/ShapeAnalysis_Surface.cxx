@@ -67,6 +67,8 @@
 #include <Standard_DimensionMismatch.hxx>
 #include <Standard_Type.hxx>
 
+#include <algorithm>
+#include <array>
 #include <cassert>
 
 IMPLEMENT_STANDARD_RTTIEXT(ShapeAnalysis_Surface, Standard_Transient)
@@ -99,6 +101,190 @@ inline void RestrictBounds(double& theUf, double& theUl, double& theVf, double& 
 {
   RestrictBounds(theUf, theUl);
   RestrictBounds(theVf, theVl);
+}
+
+//=================================================================================================
+
+bool projectOnSpan(const Geom_BSplineSurface& theSurface,
+                   const gp_Pnt&              thePoint,
+                   const std::array<int, 2>&  theSpan,
+                   const gp_Pnt2d&            theLower,
+                   const gp_Pnt2d&            theUpper,
+                   gp_Pnt2d&                  theUV,
+                   double&                    theDistance)
+{
+  constexpr int    THE_MAX_ITERATIONS  = 25;
+  constexpr double THE_STEP_RESOLUTION = 1.0e-12;
+
+  theUV.SetCoord(std::clamp(theUV.X(), theLower.X(), theUpper.X()),
+                 std::clamp(theUV.Y(), theLower.Y(), theUpper.Y()));
+  for (int anIteration = 0; anIteration < THE_MAX_ITERATIONS; ++anIteration)
+  {
+    gp_Pnt aPoint;
+    gp_Vec aDU, aDV, aD2U, aD2V, aD2UV;
+    theSurface.LocalD2(theUV.X(),
+                       theUV.Y(),
+                       theSpan[0],
+                       theSpan[0] + 1,
+                       theSpan[1],
+                       theSpan[1] + 1,
+                       aPoint,
+                       aDU,
+                       aDV,
+                       aD2U,
+                       aD2V,
+                       aD2UV);
+    const gp_Vec anOffset(aPoint, thePoint);
+    const double aLengthU = aDU.Magnitude();
+    const double aLengthV = aDV.Magnitude();
+    if (aLengthU <= gp::Resolution() || aLengthV <= gp::Resolution())
+    {
+      return false;
+    }
+    theDistance = anOffset.Magnitude();
+
+    const gp_Vec2d aSlope(anOffset.Dot(aDU) / aLengthU, anOffset.Dot(aDV) / aLengthV);
+    const bool     isFixedU = (theUV.X() <= theLower.X() && aSlope.X() <= 0.0)
+                          || (theUV.X() >= theUpper.X() && aSlope.X() >= 0.0);
+    const bool isFixedV = (theUV.Y() <= theLower.Y() && aSlope.Y() <= 0.0)
+                          || (theUV.Y() >= theUpper.Y() && aSlope.Y() >= 0.0);
+
+    double aUU = 1.0 - anOffset.Dot(aD2U) / (aLengthU * aLengthU);
+    double aVV = 1.0 - anOffset.Dot(aD2V) / (aLengthV * aLengthV);
+    double aUV = (aDU.Dot(aDV) - anOffset.Dot(aD2UV)) / (aLengthU * aLengthV);
+    if (aUU <= Precision::Angular() || aVV <= Precision::Angular()
+        || aUU * aVV - aUV * aUV <= Precision::Angular())
+    {
+      aUU = 1.0;
+      aVV = 1.0;
+      aUV = aDU.Dot(aDV) / (aLengthU * aLengthV);
+    }
+
+    gp_Vec2d aStep(isFixedU ? 0.0 : aSlope.X() / aUU, isFixedV ? 0.0 : aSlope.Y() / aVV);
+    if (!isFixedU && !isFixedV)
+    {
+      const double aDeterminant = aUU * aVV - aUV * aUV;
+      if (aDeterminant <= Precision::Angular())
+      {
+        return false;
+      }
+      aStep.SetCoord((aSlope.X() * aVV - aSlope.Y() * aUV) / aDeterminant,
+                     (aSlope.Y() * aUU - aSlope.X() * aUV) / aDeterminant);
+    }
+
+    const gp_Pnt2d aPrevious = theUV;
+    theUV.SetCoord(std::clamp(aPrevious.X() + aStep.X() / aLengthU, theLower.X(), theUpper.X()),
+                   std::clamp(aPrevious.Y() + aStep.Y() / aLengthV, theLower.Y(), theUpper.Y()));
+    if (std::abs(theUV.X() - aPrevious.X()) + std::abs(theUV.Y() - aPrevious.Y())
+        <= THE_STEP_RESOLUTION)
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+//=================================================================================================
+
+bool projectOnNearSpans(const Geom_BSplineSurface& theSurface,
+                        const gp_Pnt&              thePoint,
+                        const gp_Pnt2d&            theLower,
+                        const gp_Pnt2d&            theUpper,
+                        gp_Pnt2d&                  theUV)
+{
+  constexpr int THE_MAX_SPANS = 16;
+
+  if (theSurface.IsUPeriodic() || theSurface.IsVPeriodic())
+  {
+    return false;
+  }
+  const std::array<const NCollection_Array1<double>*, 2> aKnots = {&theSurface.UKnots(),
+                                                                   &theSurface.VKnots()};
+  const std::array<int, 2> aFirst = {theSurface.FirstUKnotIndex(), theSurface.FirstVKnotIndex()};
+  const std::array<int, 2> aLast  = {theSurface.LastUKnotIndex() - 1,
+                                     theSurface.LastVKnotIndex() - 1};
+
+  const auto spanBounds =
+    [&](const std::array<int, 2>& theSpan, gp_Pnt2d& theSpanLower, gp_Pnt2d& theSpanUpper) {
+      theSpanLower = theLower;
+      theSpanUpper = theUpper;
+      for (size_t i = 0; i < 2; ++i)
+      {
+        const int aCoord = static_cast<int>(i) + 1;
+        if (theSpan[i] > aFirst[i])
+        {
+          theSpanLower.SetCoord(aCoord,
+                                std::max(theLower.Coord(aCoord), aKnots[i]->Value(theSpan[i])));
+        }
+        if (theSpan[i] < aLast[i])
+        {
+          theSpanUpper.SetCoord(aCoord,
+                                std::min(theUpper.Coord(aCoord), aKnots[i]->Value(theSpan[i] + 1)));
+        }
+      }
+      return theSpanLower.X() < theSpanUpper.X() && theSpanLower.Y() < theSpanUpper.Y();
+    };
+
+  std::array<int, 2> aSpan = {0, 0};
+  int                aNext = 0;
+  theSurface.LocateU(theUV.X(), 0.0, aSpan[0], aNext);
+  theSurface.LocateV(theUV.Y(), 0.0, aSpan[1], aNext);
+  for (size_t i = 0; i < 2; ++i)
+  {
+    aSpan[i] = std::clamp(aSpan[i], aFirst[i], aLast[i]);
+  }
+  gp_Pnt2d aLower, anUpper;
+  double   aDistance = 0.0;
+  if (!spanBounds(aSpan, aLower, anUpper)
+      || !projectOnSpan(theSurface, thePoint, aSpan, aLower, anUpper, theUV, aDistance))
+  {
+    return false;
+  }
+
+  std::array<int, 2> aPrevious = aSpan;
+  for (int aSpanCount = 0; aSpanCount < THE_MAX_SPANS; ++aSpanCount)
+  {
+    std::array<int, 2> aBestSpan = aSpan;
+    const gp_Pnt2d     aStartUV  = theUV;
+    for (size_t i = 0; i < 2; ++i)
+    {
+      for (const int aStep : {-1, 1})
+      {
+        std::array<int, 2> aNearSpan = aSpan;
+        aNearSpan[i] += aStep;
+        if (aNearSpan[i] < aFirst[i] || aNearSpan[i] > aLast[i] || aNearSpan == aPrevious
+            || !spanBounds(aNearSpan, aLower, anUpper))
+        {
+          continue;
+        }
+        gp_Pnt2d aNearUV       = aStartUV;
+        double   aNearDistance = 0.0;
+        if (!projectOnSpan(theSurface,
+                           thePoint,
+                           aNearSpan,
+                           aLower,
+                           anUpper,
+                           aNearUV,
+                           aNearDistance))
+        {
+          return false;
+        }
+        if (aNearDistance < aDistance - Epsilon(aDistance))
+        {
+          aBestSpan = aNearSpan;
+          theUV     = aNearUV;
+          aDistance = aNearDistance;
+        }
+      }
+    }
+    if (aBestSpan == aSpan)
+    {
+      return true;
+    }
+    aPrevious = aSpan;
+    aSpan     = aBestSpan;
+  }
+  return false;
 }
 } // namespace
 
@@ -1177,9 +1363,11 @@ gp_Pnt2d ShapeAnalysis_Surface::NextValueOfUV(const gp_Pnt2d& p2dPrev,
     case GeomAbs_OffsetSurface:
 
     {
+      occ::handle<Geom_BSplineSurface> aBSpline;
+      bool                             isNearKnot = false;
       if (surftype == GeomAbs_BSplineSurface)
       {
-        occ::handle<Geom_BSplineSurface> aBSpline = SurfAdapt.BSpline();
+        aBSpline = SurfAdapt.BSpline();
 
         // Check near to knot position ~ near to C0 points on U isoline.
         if (SurfAdapt.UContinuity() == GeomAbs_C0)
@@ -1191,7 +1379,8 @@ gp_Pnt2d ShapeAnalysis_Surface::NextValueOfUV(const gp_Pnt2d& p2dPrev,
             double aKnot = aBSpline->UKnot(anIdx);
             if (std::abs(aKnot - p2dPrev.X()) < Precision::Confusion())
             {
-              return ValueOfUV(P3D, preci);
+              isNearKnot = true;
+              break;
             }
           }
         }
@@ -1206,14 +1395,15 @@ gp_Pnt2d ShapeAnalysis_Surface::NextValueOfUV(const gp_Pnt2d& p2dPrev,
             double aKnot = aBSpline->VKnot(anIdx);
             if (std::abs(aKnot - p2dPrev.Y()) < Precision::Confusion())
             {
-              return ValueOfUV(P3D, preci);
+              isNearKnot = true;
+              break;
             }
           }
         }
       }
 
       gp_Pnt2d sol;
-      int      res = SurfaceNewton(p2dPrev, P3D, preci, sol);
+      int      res = isNearKnot ? 0 : SurfaceNewton(p2dPrev, P3D, preci, sol);
       if (res != 0)
       {
         double gap = P3D.Distance(Value(sol));
@@ -1230,6 +1420,53 @@ gp_Pnt2d ShapeAnalysis_Surface::NextValueOfUV(const gp_Pnt2d& p2dPrev,
         }
         myGap = gap;
         return sol;
+      }
+      if (!aBSpline.IsNull() && maxpreci > 0.0)
+      {
+        double aUFirst, aULast, aVFirst, aVLast;
+        Bounds(aUFirst, aULast, aVFirst, aVLast);
+        const gp_Vec2d aMargin(SurfAdapt.UResolution(preci), SurfAdapt.VResolution(preci));
+        const gp_Pnt2d aLower  = gp_Pnt2d(aUFirst, aVFirst).Translated(-aMargin);
+        const gp_Pnt2d anUpper = gp_Pnt2d(aULast, aVLast).Translated(aMargin);
+        sol                    = p2dPrev;
+        if (projectOnNearSpans(*aBSpline, P3D, aLower, anUpper, sol))
+        {
+          double aGap = P3D.Distance(aBSpline->EvalD0(sol.X(), sol.Y()));
+          for (const int aCoord : {1, 2})
+          {
+            if (aGap <= preci
+                || (sol.Coord(aCoord) > aLower.Coord(aCoord)
+                    && sol.Coord(aCoord) < anUpper.Coord(aCoord)))
+            {
+              continue;
+            }
+            const occ::handle<Geom_Curve> anIso = aCoord == 1 ? VIso(sol.Y()) : UIso(sol.X());
+            if (anIso.IsNull())
+            {
+              continue;
+            }
+            gp_Pnt       aProjected;
+            double       aParameter = 0.0;
+            const double aDistance  = ShapeAnalysis_Curve().Project(anIso,
+                                                                   P3D,
+                                                                   preci,
+                                                                   aProjected,
+                                                                   aParameter,
+                                                                   anIso->FirstParameter(),
+                                                                   anIso->LastParameter(),
+                                                                   false);
+            if (aDistance < aGap)
+            {
+              aGap = aDistance;
+              sol.SetCoord(aCoord, aParameter);
+            }
+          }
+          if (aGap - maxpreci <= Precision::Confusion())
+          {
+            myGap = aGap;
+            return sol;
+          }
+        }
       }
     }
     break;
