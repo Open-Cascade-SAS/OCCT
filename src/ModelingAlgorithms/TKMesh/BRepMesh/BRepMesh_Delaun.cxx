@@ -1144,6 +1144,103 @@ void BRepMesh_Delaun::frontierAdjust()
 
     meshLeftPolygonOf(aFrontierId, true, aIntFrontierEdges);
   }
+
+  restoreDelaunayProperty();
+}
+
+//=================================================================================================
+
+void BRepMesh_Delaun::restoreDelaunayProperty()
+{
+  // Returns nodes of the triangle beginning from the link: (first, last, opposite) or
+  // (last, first, opposite). Fails for a triangle that uses the same node twice.
+  const auto getNodesFromLink =
+    [this](const int theTriangle, const int theLink, int (&theNodes)[3]) {
+      myMeshData->ElementNodes(GetTriangle(theTriangle), theNodes);
+      const BRepMesh_Edge& aLink = GetEdge(theLink);
+      for (int aNodeIt = 0; aNodeIt < 3; ++aNodeIt)
+      {
+        if (theNodes[2] != aLink.FirstNode() && theNodes[2] != aLink.LastNode())
+        {
+          return theNodes[0] != theNodes[1];
+        }
+        std::rotate(theNodes, theNodes + 1, theNodes + 3);
+      }
+      return false;
+    };
+
+  NCollection_LinearVector<int> aStack;
+  for (int aLinkIt = 1; aLinkIt <= myMeshData->NbLinks(); ++aLinkIt)
+  {
+    aStack.Append(aLinkIt);
+  }
+
+  while (!aStack.IsEmpty())
+  {
+    const int aLinkId = aStack.Last();
+    aStack.EraseLast();
+    if (GetEdge(aLinkId).Movability() != BRepMesh_Free
+        || myMeshData->ElementsConnectedTo(aLinkId).Extent() != 2)
+    {
+      continue;
+    }
+
+    // Triangles ABC and BAD have common link AB.
+    const int aTriangles[2] = {myMeshData->ElementsConnectedTo(aLinkId).FirstIndex(),
+                               myMeshData->ElementsConnectedTo(aLinkId).LastIndex()};
+    int       aNodes1[3], aNodes2[3];
+    if (!getNodesFromLink(aTriangles[0], aLinkId, aNodes1)
+        || !getNodesFromLink(aTriangles[1], aLinkId, aNodes2) || aNodes1[0] != aNodes2[1])
+    {
+      continue;
+    }
+
+    const int    aA = aNodes1[0], aB = aNodes1[1], aC = aNodes1[2], aD = aNodes2[2];
+    const gp_XY& aPntA = GetVertex(aA).Coord();
+    const gp_XY& aPntB = GetVertex(aB).Coord();
+    const gp_XY& aPntC = GetVertex(aC).Coord();
+    const gp_XY& aPntD = GetVertex(aD).Coord();
+
+    // Sum of angles at C and D exceeds PI when sum of their cotangents is negative.
+    const gp_XY  aCA = aPntA - aPntC, aCB = aPntB - aPntC, aDA = aPntA - aPntD, aDB = aPntB - aPntD;
+    const double aCrossC = aCA.Crossed(aCB);
+    const double aCrossD = aDB.Crossed(aDA);
+    if (aCrossC <= 0.0 || aCrossD <= 0.0
+        || aCA.Dot(aCB) / aCrossC + aDA.Dot(aDB) / aCrossD > -Precision::Angular())
+    {
+      continue;
+    }
+
+    // Triangles ADC and DBC replace them if link CD is inside of quadrangle ADBC.
+    const gp_XY  aCD     = aPntD - aPntC;
+    const double aLength = aCD.Modulus();
+    if (aCA.Crossed(aCD) < Precision * aLength || aCD.Crossed(aCB) < Precision * aLength
+        || myMeshData->IndexOf(BRepMesh_Edge(aC, aD, BRepMesh_Free)) != 0)
+    {
+      continue;
+    }
+
+    IMeshData::MapOfIntegerInteger aLoopEdges;
+    deleteTriangle(aTriangles[0], aLoopEdges);
+    deleteTriangle(aTriangles[1], aLoopEdges);
+    myMeshData->RemoveLink(aLinkId);
+
+    const int aNewTriangles[2][3] = {{aA, aD, aC}, {aD, aB, aC}};
+    for (const int (&aNewNodes)[3] : aNewTriangles)
+    {
+      int  anEdges[3];
+      bool anEdgesOri[3];
+      for (int anEdgeIt = 0; anEdgeIt < 3; ++anEdgeIt)
+      {
+        const int anEdgeInfo = myMeshData->AddLink(
+          BRepMesh_Edge(aNewNodes[anEdgeIt], aNewNodes[(anEdgeIt + 1) % 3], BRepMesh_Free));
+        anEdges[anEdgeIt]    = std::abs(anEdgeInfo);
+        anEdgesOri[anEdgeIt] = anEdgeInfo > 0;
+        aStack.Append(anEdges[anEdgeIt]);
+      }
+      addTriangle(anEdges, anEdgesOri, aNewNodes);
+    }
+  }
 }
 
 //=======================================================================
