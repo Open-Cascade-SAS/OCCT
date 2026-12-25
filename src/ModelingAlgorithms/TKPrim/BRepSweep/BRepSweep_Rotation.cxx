@@ -466,8 +466,9 @@ void BRepSweep_Rotation::SetGeneratingPCurve(const TopoDS_Shape& aNewFace,
     if (point.Distance(tor.Location()) < Precision::Confusion())
     {
       v = M_PI;
-      //  modified by NIZHNY-EAP Wed Mar  1 17:49:29 2000 ___BEGIN___
-      u = 0.;
+      // The point is on the axis, where u is not defined. As in SetDirectingPCurve, the frame of
+      // the surface has the generating meridian at u = 0 and the rotated one at u = myAng.
+      u = aDirV.Index() == 2 ? myAng : 0.;
     }
     else
     {
