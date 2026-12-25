@@ -40,6 +40,7 @@ BRepBlend_AppFuncRoot::BRepBlend_AppFuncRoot(occ::handle<BRepBlend_Line>& Line,
     : myLine(Line),
       myFunc(&Func),
       myTolerance(1, Func.NbVariables()),
+      myTolerance3d(Tol3d),
       X1(1, Func.NbVariables()),
       X2(1, Func.NbVariables()),
       XInit(1, Func.NbVariables()),
@@ -261,6 +262,7 @@ void BRepBlend_AppFuncRoot::SetTolerance(const double Tol3d, const double Tol2d)
 {
   Blend_AppFunction* Func = (Blend_AppFunction*)myFunc;
   int                ii, dim = Func->NbVariables();
+  myTolerance3d = Tol3d;
   Func->GetTolerance(myTolerance, Tol3d);
   for (ii = 1; ii <= dim; ii++)
   {
@@ -362,7 +364,15 @@ bool BRepBlend_AppFuncRoot::SearchPoint(Blend_AppFunction& Func,
   const MathSys::SystemResult aSolve =
     GeomLib_SystemSolver::SolveStep(Func, XInit, myTolerance, X1, X2, 30);
 
-  if (!aSolve.IsDone())
+  // Where a section collapses onto an edge, the system is singular. The solver reaches a root there
+  // but takes short steps until it runs out of iterations. Its last point is kept if it is a root
+  bool isSolved = aSolve.IsDone();
+  if (!isSolved && aSolve.Status == MathUtils::Status::MaxIterations && aSolve.Solution)
+  {
+    MathUtils_Vector aResidual(0, Func.NbEquations() - 1);
+    isSolved = Func.Value(*aSolve.Solution, aResidual) && aResidual.Norm() <= myTolerance3d;
+  }
+  if (!isSolved)
   {
     return false;
   }
