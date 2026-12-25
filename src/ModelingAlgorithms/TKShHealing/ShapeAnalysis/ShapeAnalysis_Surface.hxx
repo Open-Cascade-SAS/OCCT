@@ -333,6 +333,8 @@ protected:
   double                           myVDelt;
   double                           myUCloseVal;
   double                           myVCloseVal;
+  occ::handle<Standard_Transient>  mySpanBvh;
+  bool                             mySpanBvhBuilt;
 
 private:
   //! Computes singularities on the surface.
