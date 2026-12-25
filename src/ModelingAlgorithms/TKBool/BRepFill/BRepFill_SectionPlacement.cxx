@@ -287,3 +287,21 @@ double BRepFill_SectionPlacement::AbscissaOnPath()
 {
   return myLaw->Abscissa(myIndex, myParam);
 }
+
+//=================================================================================================
+
+double BRepFill_SectionPlacement::ParameterOnSweep()
+{
+  // BRepFill_Sweep maps the domain of each location law linearly onto its interval of curvilinear
+  // abscissa, so the section takes the value of that map at its parameter on the path. This is the
+  // abscissa of the section only where the parameter of the path is proportional to its length.
+  double aFirst = 0.0, aLast = 0.0, anAbscissaFirst = 0.0, anAbscissaLast = 0.0;
+  myLaw->Law(myIndex)->GetDomain(aFirst, aLast);
+  myLaw->CurvilinearBounds(myIndex, anAbscissaFirst, anAbscissaLast);
+  if (aLast - aFirst <= Precision::PConfusion())
+  {
+    return AbscissaOnPath();
+  }
+  const double aRatio = std::min(std::max((myParam - aFirst) / (aLast - aFirst), 0.0), 1.0);
+  return anAbscissaFirst * (1.0 - aRatio) + anAbscissaLast * aRatio;
+}

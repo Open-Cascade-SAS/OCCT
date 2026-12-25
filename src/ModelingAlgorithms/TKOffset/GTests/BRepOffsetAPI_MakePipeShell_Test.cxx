@@ -17,7 +17,9 @@
 #include <TopoDS_Vertex.hxx>
 #include <gtest/gtest.h>
 
+#include <Geom_BezierCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <GeomAPI_Interpolate.hxx>
 #include <BRep_Builder.hxx>
@@ -59,6 +61,7 @@
 #include <TopoDS_Wire.hxx>
 #include <TopExp_Explorer.hxx>
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -594,4 +597,91 @@ TEST(BRepOffsetAPI_MakePipeShellTest, GuideWithContact_TwoSpineEdges_KeepsAngle)
 TEST(BRepOffsetAPI_MakePipeShellTest, GuideContactOnBorder_PlaneTrihedron_BuildsSolid)
 {
   checkTwoEdgeGuidedSweep(BRepFill_ContactOnBorder, 0.55, 0.3);
+}
+
+namespace
+{
+
+//! Corner theIndex of a 2 x 1 rectangle in the plane X = theX, turned about the X axis by half a
+//! turn over a length of 20.
+gp_Pnt turnedRectangleCorner(const double theX, const int theIndex)
+{
+  static const double THE_CORNERS[4][2] = {{-1.0, -0.5}, {1.0, -0.5}, {1.0, 0.5}, {-1.0, 0.5}};
+  const double        anAngle           = M_PI * theX / 20.0;
+  const double        aY                = THE_CORNERS[theIndex][0];
+  const double        aZ                = THE_CORNERS[theIndex][1];
+  return gp_Pnt(theX,
+                std::cos(anAngle) * aY - std::sin(anAngle) * aZ,
+                std::sin(anAngle) * aY + std::cos(anAngle) * aZ);
+}
+
+//! Sweeps five turned rectangles along the given straight spine from X = 0 to X = 20 and
+//! returns the largest distance from a corner of a given section to the result, or a negative
+//! value if the sweep is not done.
+double turnedSectionsWorstMiss(const TopoDS_Edge& theSpine)
+{
+  static const double THE_POSITIONS[5] = {0.0, 5.0, 10.0, 15.0, 20.0};
+
+  BRepOffsetAPI_MakePipeShell aPipe(BRepBuilderAPI_MakeWire(theSpine).Wire());
+  aPipe.SetMode(gp_Dir(0.0, 0.0, 1.0));
+  for (const double aX : THE_POSITIONS)
+  {
+    BRepBuilderAPI_MakePolygon aPolygon;
+    for (int aCorner = 0; aCorner < 4; ++aCorner)
+    {
+      aPolygon.Add(turnedRectangleCorner(aX, aCorner));
+    }
+    aPolygon.Close();
+    aPipe.Add(aPolygon.Wire());
+  }
+  aPipe.Build();
+  if (!aPipe.IsDone())
+  {
+    return -1.0;
+  }
+
+  double aWorst = 0.0;
+  for (const double aX : THE_POSITIONS)
+  {
+    for (int aCorner = 0; aCorner < 4; ++aCorner)
+    {
+      const TopoDS_Vertex aVertex =
+        BRepBuilderAPI_MakeVertex(turnedRectangleCorner(aX, aCorner)).Vertex();
+      BRepExtrema_DistShapeShape aDist(aVertex, aPipe.Shape());
+      if (!aDist.IsDone())
+      {
+        return -1.0;
+      }
+      aWorst = std::max(aWorst, aDist.Value());
+    }
+  }
+  return aWorst;
+}
+
+} // namespace
+
+// A straight spine given as a line: the parameter of the edge is its length.
+TEST(BRepOffsetAPI_MakePipeShellTest, SeveralSections_LineSpine_PassesThroughSections)
+{
+  const TopoDS_Edge aSpine =
+    BRepBuilderAPI_MakeEdge(gp_Pnt(0.0, 0.0, 0.0), gp_Pnt(20.0, 0.0, 0.0)).Edge();
+  const double aWorst = turnedSectionsWorstMiss(aSpine);
+  ASSERT_GE(aWorst, 0.0);
+  EXPECT_LT(aWorst, 1.0e-7);
+}
+
+// The same straight spine given as a degree 2 Bezier curve with poles X = 0, 2, 20: the same
+// points, with a parameter that is not proportional to the length. The result must still pass
+// through every section given.
+TEST(BRepOffsetAPI_MakePipeShellTest, SeveralSections_NonUniformSpine_PassesThroughSections)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles(1) = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles(2) = gp_Pnt(2.0, 0.0, 0.0);
+  aPoles(3) = gp_Pnt(20.0, 0.0, 0.0);
+
+  const TopoDS_Edge aSpine = BRepBuilderAPI_MakeEdge(new Geom_BezierCurve(aPoles)).Edge();
+  const double      aWorst = turnedSectionsWorstMiss(aSpine);
+  ASSERT_GE(aWorst, 0.0);
+  EXPECT_LT(aWorst, 1.0e-7);
 }

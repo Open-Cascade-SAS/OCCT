@@ -49,6 +49,11 @@ public:
 
   Standard_EXPORT double AbscissaOnPath();
 
+  //! Returns the parameter at which BRepFill_Sweep reaches the section. The sweep maps the domain
+  //! of each location law linearly onto its interval of curvilinear abscissa, so this value is
+  //! AbscissaOnPath() only where the parameter of the path is proportional to its length.
+  Standard_EXPORT double ParameterOnSweep();
+
 private:
   Standard_EXPORT void Perform(const bool          WithContact,
                                const bool          WithCorrection,
