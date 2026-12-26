@@ -24,6 +24,7 @@
 #include <TDocStd_Application.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopExp_Explorer.hxx>
 #include <XCAFDoc.hxx>
 #include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
@@ -276,4 +277,66 @@ TEST(XCAFDoc_Test, Editor_Expand_RestoresAutoNaming)
   EXPECT_TRUE(aToolA->AutoNaming());
   const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(10., 20., 30.).Shape();
   EXPECT_EQ(labelName(aToolA->AddShape(aBox)), "SOLID");
+}
+
+// A top-level label is found even when a sub-shape label holds the same shape
+TEST(XCAFDoc_Test, FindShape_TopLevelLabelAmongSubShapeLabels)
+{
+  occ::handle<TDocStd_Application> anApp = new TDocStd_Application;
+  occ::handle<TDocStd_Document>    aDoc;
+  anApp->NewDocument("BinXCAF", aDoc);
+  occ::handle<XCAFDoc_ShapeTool> aTool = XCAFDoc_DocumentTool::ShapeTool(aDoc->Main());
+
+  const TopoDS_Shape aBox  = BRepPrimAPI_MakeBox(1.0, 2.0, 3.0).Shape();
+  const TopoDS_Shape aFace = TopExp_Explorer(aBox, TopAbs_FACE).Current();
+  const TDF_Label    aMain = aTool->AddShape(aBox, false);
+  const TDF_Label    aSub  = aTool->AddSubShape(aMain, aFace);
+  ASSERT_FALSE(aSub.IsNull());
+
+  TDF_Label aFound;
+  EXPECT_FALSE(aTool->FindShape(aFace, aFound));
+  EXPECT_TRUE(aFound.IsNull());
+  EXPECT_TRUE(aTool->Search(aFace, aFound));
+  EXPECT_EQ(aFound, aSub);
+
+  const TDF_Label aFirst  = aTool->NewShape();
+  const TDF_Label aSecond = aTool->NewShape();
+  aTool->SetShape(aSecond, aFace);
+  aTool->SetShape(aFirst, aFace);
+  EXPECT_TRUE(aTool->FindShape(aFace, aFound));
+  EXPECT_TRUE(aFound == aFirst || aFound == aSecond);
+  EXPECT_TRUE(aTool->FindShape(aBox, aFound));
+  EXPECT_EQ(aFound, aMain);
+  anApp->Close(aDoc);
+}
+
+// A sub-shape of several parts belongs to the first of them
+TEST(XCAFDoc_Test, FindMainShape_FirstPartWithSubShape)
+{
+  occ::handle<TDocStd_Application> anApp = new TDocStd_Application;
+  occ::handle<TDocStd_Document>    aDoc;
+  anApp->NewDocument("BinXCAF", aDoc);
+  occ::handle<XCAFDoc_ShapeTool> aTool = XCAFDoc_DocumentTool::ShapeTool(aDoc->Main());
+
+  const TopoDS_Shape anOther = BRepPrimAPI_MakeBox(4.0, 5.0, 6.0).Shape();
+  const TopoDS_Shape aBox    = BRepPrimAPI_MakeBox(1.0, 2.0, 3.0).Shape();
+  const TopoDS_Shape aFace   = TopExp_Explorer(aBox, TopAbs_FACE).Current();
+  BRep_Builder       aBuilder;
+  TopoDS_Compound    aCompound;
+  aBuilder.MakeCompound(aCompound);
+  aBuilder.Add(aCompound, aFace);
+
+  aTool->AddShape(anOther, false);
+  const TDF_Label aFirst  = aTool->AddShape(aCompound, false);
+  const TDF_Label aSecond = aTool->AddShape(aBox, false);
+  for (int i = 0; i < 2; ++i)
+  {
+    EXPECT_EQ(aTool->FindMainShape(aFace), aFirst);
+    EXPECT_EQ(aTool->FindMainShape(TopExp_Explorer(aBox, TopAbs_EDGE).Current()), aFirst);
+  }
+  TopExp_Explorer aFaces(aBox, TopAbs_FACE);
+  aFaces.Next();
+  EXPECT_EQ(aTool->FindMainShape(aFaces.Current()), aSecond);
+  EXPECT_TRUE(aTool->FindMainShape(BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape()).IsNull());
+  anApp->Close(aDoc);
 }

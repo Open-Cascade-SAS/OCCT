@@ -36,7 +36,6 @@
 #include <TDataStd_TreeNode.hxx>
 #include <TDataStd_UAttribute.hxx>
 #include <TDF_Attribute.hxx>
-#include <TDF_ChildIDIterator.hxx>
 #include <TDF_ChildIterator.hxx>
 #include <TDF_Label.hxx>
 #include <NCollection_Map.hxx>
@@ -44,6 +43,7 @@
 #include <TDF_Tool.hxx>
 #include <TDocStd_Document.hxx>
 #include <TNaming_Builder.hxx>
+#include <TNaming_SameShapeIterator.hxx>
 #include <TNaming_Tool.hxx>
 #include <TopLoc_Location.hxx>
 #include <NCollection_IndexedMap.hxx>
@@ -295,22 +295,20 @@ bool XCAFDoc_ShapeTool::FindShape(const TopoDS_Shape& S,
     return true;
   }
 
-  // Try to find shape manually
-  TDF_ChildIDIterator it(Label(), TNaming_NamedShape::GetID());
-  for (; it.More(); it.Next())
+  // Take the first of the top-level labels that hold the shape
+  L = TDF_Label();
+  for (TNaming_SameShapeIterator anIt(S0, Label()); anIt.More(); anIt.Next())
   {
-    TDF_Label                       aLabel = it.Value()->Label();
+    const TDF_Label                 aLabel = anIt.Label();
     occ::handle<TNaming_NamedShape> NS;
-    if (aLabel.FindAttribute(TNaming_NamedShape::GetID(), NS)
+    if (IsTopLevel(aLabel) && (L.IsNull() || aLabel.Tag() < L.Tag())
+        && aLabel.FindAttribute(TNaming_NamedShape::GetID(), NS)
         && S0.IsSame(TNaming_Tool::GetShape(NS)))
     {
       L = aLabel;
-      return true;
     }
   }
-
-  L = TDF_Label();
-  return false;
+  return !L.IsNull();
 }
 
 //=================================================================================================
@@ -1206,6 +1204,12 @@ TDF_Label XCAFDoc_ShapeTool::FindMainShape(const TopoDS_Shape& sub) const
   {
     TDF_Label L = it.Value();
 
+    // Most labels don't hold the sub-shape, and their map tells it fastest
+    occ::handle<XCAFDoc_ShapeMapTool> aMapTool;
+    if (L.FindAttribute(XCAFDoc_ShapeMapTool::GetID(), aMapTool) && !aMapTool->IsSubShape(sub))
+    {
+      continue;
+    }
     if (IsSimpleShape(L) && IsSubShape(L, sub))
     {
       return L;
