@@ -696,6 +696,33 @@ TEST(MathPoly_ReductionTest, RoundingNoiseLeadingCoefficient_ReducesDegree)
   EXPECT_NEAR(aResult.Roots[2], 3.0, THE_TOLERANCE);
 }
 
+TEST(MathPoly_ReductionTest, SmallRootsOfLowerTerms_KeepFarRootsOfQuartic)
+{
+  const double aFarRoot = std::sqrt(480.0);
+
+  // x^4 - 480 x^2 + 1.0e-11: roots are +-sqrt(480) and about +-1.44e-7.
+  const MathPoly::PolyResult aFour = MathPoly::General({1.0, 0.0, -480.0, 0.0, 1.0e-11});
+  ASSERT_TRUE(aFour.IsDone());
+  ASSERT_EQ(aFour.NbRoots, 4u);
+  EXPECT_NEAR(aFour.Roots[0], -aFarRoot, THE_TOLERANCE);
+  EXPECT_NEAR(aFour.Roots[1], -1.4433756729740645e-7, 1.0e-15);
+  EXPECT_NEAR(aFour.Roots[2], 1.4433756729740645e-7, 1.0e-15);
+  EXPECT_NEAR(aFour.Roots[3], aFarRoot, THE_TOLERANCE);
+
+  // x^4 - 480 x^2 - 1.0e-11: only real roots are near +-sqrt(480).
+  const MathPoly::PolyResult aTwo = MathPoly::General({1.0, 0.0, -480.0, 0.0, -1.0e-11});
+  ASSERT_TRUE(aTwo.IsDone());
+  ASSERT_EQ(aTwo.NbRoots, 2u);
+  EXPECT_NEAR(aTwo.Roots[0], -aFarRoot, THE_TOLERANCE);
+  EXPECT_NEAR(aTwo.Roots[1], aFarRoot, THE_TOLERANCE);
+
+  // (x - 100) * (x^3 - 1.0e-30): real roots are 1.0e-10 and 100.
+  const MathPoly::PolyResult aCubicRest = MathPoly::General({1.0, -100.0, 0.0, -1.0e-30, 1.0e-28});
+  ASSERT_TRUE(aCubicRest.IsDone());
+  ASSERT_GE(aCubicRest.NbRoots, 1u);
+  EXPECT_NEAR(aCubicRest.Roots[aCubicRest.NbRoots - 1], 100.0, THE_TOLERANCE);
+}
+
 TEST(MathPoly_ReductionTest, QuadrupleRoot_IsKeptAtAnyScale)
 {
   // factor * (s * x - 3000 - shift)^4: all terms are of equal size at root.

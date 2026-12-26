@@ -24,6 +24,38 @@
 namespace MathPoly
 {
 
+namespace Utils
+{
+
+//! Solves an equation of degree 1 to 4, highest degree first.
+//! @param[in] theCoefficients 2 to 5 coefficients, highest degree first
+//! @param[in] theToDropNegligibleQuartic if true, a quartic term within rounding of others is
+//! dropped, see IsNegligibleQuarticLeading()
+template <size_t theSize>
+PolyResult SolveGeneral(const double (&theCoefficients)[theSize],
+                        const bool theToDropNegligibleQuartic)
+{
+  static_assert(theSize >= 2 && theSize <= 5, "degree from 1 to 4");
+  std::array<double, LowDegree::THE_MAX_DEGREE + 1> aCoefficients = {};
+  for (size_t anIndex = 0; anIndex < theSize; ++anIndex)
+  {
+    aCoefficients[anIndex] = theCoefficients[theSize - 1 - anIndex];
+  }
+
+  size_t aDegree = theSize - 1;
+  if constexpr (theSize == 5)
+  {
+    if (theToDropNegligibleQuartic && AreFinite(aCoefficients, aDegree)
+        && IsNegligibleQuarticLeading(aCoefficients))
+    {
+      aDegree = 3;
+    }
+  }
+  return SolveDirect(aCoefficients, aDegree);
+}
+
+} // namespace Utils
+
 //! Solves an equation of degree 1 to 4 with computed coefficients, highest degree first. A quartic
 //! term within rounding of others is dropped. Any other small leading coefficient gives a far root,
 //! which caller has to reject.
@@ -37,27 +69,12 @@ namespace MathPoly
 template <size_t theSize>
 PolyResult General(const double (&theCoefficients)[theSize])
 {
-  static_assert(theSize >= 2 && theSize <= 5, "degree from 1 to 4");
-  std::array<double, LowDegree::THE_MAX_DEGREE + 1> aCoefficients = {};
-  for (size_t anIndex = 0; anIndex < theSize; ++anIndex)
-  {
-    aCoefficients[anIndex] = theCoefficients[theSize - 1 - anIndex];
-  }
-
-  size_t aDegree = theSize - 1;
-  if constexpr (theSize == 5)
-  {
-    if (Utils::AreFinite(aCoefficients, aDegree)
-        && Utils::IsNegligibleQuarticLeading(aCoefficients))
-    {
-      aDegree = 3;
-    }
-  }
-  return Utils::SolveDirect(aCoefficients, aDegree);
+  return Utils::SolveGeneral(theCoefficients, true);
 }
 
 //! Solves an equation of degree 2 to 4 whose coefficients have known errors. A leading coefficient
 //! within its error is zero, and an extremum with a value within its error is a double root.
+//! No other term is dropped: errors already tell which coefficients are rounding noise.
 //!
 //! @code
 //!   const MathPoly::PolyResult aRoots =
@@ -78,7 +95,7 @@ PolyResult General(const double (&theCoefficients)[theSize], const double (&theE
     aCoefficients[anIndex] = 0.0;
   }
 
-  PolyResult aResult = General(aCoefficients);
+  PolyResult aResult = Utils::SolveGeneral(aCoefficients, false);
   if (!aResult.IsDone() && aResult.Status != MathUtils::Status::NoSolution)
   {
     return aResult;

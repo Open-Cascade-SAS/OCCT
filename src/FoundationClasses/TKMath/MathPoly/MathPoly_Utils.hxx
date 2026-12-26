@@ -60,8 +60,8 @@ bool AreFinite(const CoefficientArray& theCoefficients, const size_t theDegree)
   return true;
 }
 
-//! True if quartic term is within rounding at every root of remaining polynomial. Constant term is
-//! first.
+//! True if quartic term is within rounding at every root of remaining polynomial, and roots that it
+//! adds are far from them by the same ratio. Constant term is first.
 inline bool IsNegligibleQuarticLeading(
   const std::array<double, LowDegree::THE_MAX_DEGREE + 1>& theCoefficients)
 {
@@ -70,9 +70,12 @@ inline bool IsNegligibleQuarticLeading(
   {
     --aDegree;
   }
+  // Quartic term adds 4 - aDegree roots of this scale. They are real roots of the equation unless
+  // they are far from roots of remaining polynomial.
+  const double aFarRootScale =
+    std::pow(std::abs(theCoefficients[aDegree] / theCoefficients[4]), 1.0 / (4 - aDegree));
   const auto isNegligible = [&](const double theRootScale) {
-    return std::abs(theCoefficients[4]) * std::pow(theRootScale, 4 - aDegree)
-           <= 4.0 * MathUtils::THE_EPSILON * std::abs(theCoefficients[aDegree]);
+    return theRootScale <= 4.0 * MathUtils::THE_EPSILON * aFarRootScale;
   };
   // Ratio of two highest remaining terms is a lower limit of root scale. It is tested first,
   // because most quartic terms are not negligible already there.
