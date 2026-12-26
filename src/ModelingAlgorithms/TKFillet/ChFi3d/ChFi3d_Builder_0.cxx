@@ -121,6 +121,10 @@ double ChFi3d_InPeriod(const double U, const double UFirst, const double ULast, 
 
 namespace
 {
+gp_Vec2d periodShift(const occ::handle<Adaptor3d_Surface>& theSurface,
+                     const gp_Pnt2d&                       theFrom,
+                     const gp_Pnt2d&                       theTo);
+
 const occ::handle<Geom_Surface>& ChFi3d_BaseSurface(const GeomAdaptor_Surface& theSurface)
 {
   return theSurface.Surface();
@@ -953,7 +957,8 @@ bool ChFi3d_IsInFront(TopOpeBRepDS_DataStructure&       DStr,
                          sens2,
                          P2d,
                          Check2dDistance,
-                         enlarge))
+                         enlarge,
+                         face))
     {
       u1 = p1;
       u2 = p2;
@@ -1005,7 +1010,8 @@ bool ChFi3d_IsInFront(TopOpeBRepDS_DataStructure&       DStr,
                          sens2,
                          P2d,
                          Check2dDistance,
-                         enlarge))
+                         enlarge,
+                         face))
     {
       bool restore =
         ok && ((j1 == jf1 && sens1 * (p1 - u1) > 0.) || (j2 == jf2 && sens2 * (p2 - u2) > 0.));
@@ -1081,7 +1087,8 @@ bool ChFi3d_IsInFront(TopOpeBRepDS_DataStructure&       DStr,
                          sens2,
                          P2d,
                          Check2dDistance,
-                         enlarge))
+                         enlarge,
+                         face))
     {
       bool restore =
         ok && ((j1 == jf1 && sens1 * (p1 - u1) > 0.) || (j2 == jf2 && sens2 * (p2 - u2) > 0.));
@@ -1157,7 +1164,8 @@ bool ChFi3d_IsInFront(TopOpeBRepDS_DataStructure&       DStr,
                          sens2,
                          P2d,
                          Check2dDistance,
-                         enlarge))
+                         enlarge,
+                         face))
     {
       bool restore =
         ok && ((j1 == jf1 && sens1 * (p1 - u1) > 0.) || (j2 == jf2 && sens2 * (p2 - u2) > 0.));
@@ -1221,7 +1229,8 @@ bool ChFi3d_IntTraces(const occ::handle<ChFiDS_SurfData>& fd1,
                       const int                           sens2,
                       const gp_Pnt2d&                     RefP2d,
                       const bool                          Check2dDistance,
-                      const bool                          enlarge)
+                      const bool                          enlarge,
+                      const TopoDS_Face&                  theFace)
 {
   Geom2dAdaptor_Curve C1;
   Geom2dAdaptor_Curve C2;
@@ -1303,6 +1312,20 @@ bool ChFi3d_IntTraces(const occ::handle<ChFiDS_SurfData>& fd1,
   else
   {
     Intersection.Perform(C1, C2, Precision::PIntersection(), Precision::PIntersection());
+    if (!theFace.IsNull() && !isper2 && (!Intersection.IsDone() || Intersection.IsEmpty()))
+    {
+      // On a periodic face the traces can lie on the two sides of the seam.
+      const occ::handle<Adaptor3d_Surface> aSurface =
+        new GeomAdaptor_Surface(BRep_Tool::Surface(theFace));
+      const gp_Vec2d aShift = periodShift(aSurface, pcf2->Value(pref2), pcf1->Value(pref1));
+      if (aShift.SquareMagnitude() > 0.0)
+      {
+        C2.Load(occ::down_cast<Geom2d_Curve>(pcf2->Translated(aShift)),
+                first - delta,
+                last + delta);
+        Intersection.Perform(C1, C2, Precision::PIntersection(), Precision::PIntersection());
+      }
+    }
   }
   if (Intersection.IsDone())
   {
@@ -2542,6 +2565,248 @@ static bool findIndexPoint(const TopOpeBRepDS_DataStructure&   DStr,
 
 //=================================================================================================
 
+namespace
+{
+//! Meeting point of a tangency line with a seam of its face.
+struct SeamCrossing
+{
+  double             Parameter;       //!< parameter on the line
+  TopoDS_Edge        Seam;            //!< seam edge
+  double             ParameterOnSeam; //!< parameter on the seam
+  TopAbs_Orientation Orientation;     //!< FORWARD if the seam is kept after the point
+};
+} // namespace
+
+//=================================================================================================
+
+//! Cuts the seams of the face of theData where the tangency line on that face meets them.
+//! A crossing inside the line splits the line: each piece gets its own curve in the DS,
+//! with a pcurve inside the period of the face. A crossing at an end of the line only
+//! bounds the seam by the point of this end.
+//! Returns the index of the curve which carries the last point of the line.
+static int ChFi3d_SplitLineOnSeam(TopOpeBRepDS_DataStructure&         theDS,
+                                  const occ::handle<ChFiDS_SurfData>& theData,
+                                  const int                           theOnS,
+                                  const int                           theSurfIndex,
+                                  const TopAbs_Orientation            theTransOnSurf,
+                                  const int                           theFirstPoint,
+                                  const bool                          theIsFirstVertex,
+                                  const int                           theLastPoint,
+                                  const bool                          theIsLastVertex,
+                                  NCollection_List<ChFiDS_Regul>&     theReguls)
+{
+  const ChFiDS_FaceInterference&  aLine      = theData->Interference(theOnS);
+  const int                       aLineIndex = aLine.LineIndex();
+  const int                       aFaceIndex = theData->Index(theOnS);
+  const occ::handle<Geom2d_Curve> aPCurve    = aLine.PCurveOnFace();
+  const double                    aFirst     = aLine.FirstParameter();
+  const double                    aLast      = aLine.LastParameter();
+  if (aFaceIndex <= 0 || aPCurve.IsNull() || theDS.Curve(aLineIndex).Curve().IsNull()
+      || aLast - aFirst < Precision::PConfusion())
+  {
+    return aLineIndex;
+  }
+  const TopoDS_Shape& aShape = theDS.Shape(aFaceIndex);
+  if (aShape.IsNull() || aShape.ShapeType() != TopAbs_FACE)
+  {
+    return aLineIndex;
+  }
+  const TopoDS_Face               aFace    = TopoDS::Face(aShape.Oriented(TopAbs_FORWARD));
+  const occ::handle<Geom_Surface> aSurface = BRep_Tool::Surface(aFace);
+  if (!aSurface->IsUPeriodic() && !aSurface->IsVPeriodic())
+  {
+    return aLineIndex;
+  }
+
+  // Crossings of the line with the seams, sorted along the line.
+  const occ::handle<Geom_Curve> aCurve   = theDS.Curve(aLineIndex).Curve();
+  const double                  aTolLine = theDS.Curve(aLineIndex).Tolerance();
+  const gp_Pnt                  aPntF    = aCurve->Value(aFirst);
+  const gp_Pnt                  aPntL    = aCurve->Value(aLast);
+  const double                  aTolF =
+    theIsFirstVertex ? aTolLine : std::max(aTolLine, theDS.Point(theFirstPoint).Tolerance());
+  const double aTolL =
+    theIsLastVertex ? aTolLine : std::max(aTolLine, theDS.Point(theLastPoint).Tolerance());
+  // The line is enlarged to find a seam which passes through one of its ends.
+  const double                           aDelta = std::min(0.1, 0.05 * (aLast - aFirst));
+  const Geom2dAdaptor_Curve              aLine2d(aPCurve,
+                                    std::max(aFirst - aDelta, aPCurve->FirstParameter()),
+                                    std::min(aLast + aDelta, aPCurve->LastParameter()));
+  NCollection_LinearVector<SeamCrossing> aCrossings;
+  for (TopExp_Explorer anExp(aFace, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Edge& aSeam = TopoDS::Edge(anExp.Current());
+    if (!BRep_Tool::IsClosed(aSeam, aFace) || BRep_Tool::Degenerated(aSeam))
+    {
+      continue;
+    }
+    double                          aSeamF, aSeamL;
+    const occ::handle<Geom2d_Curve> aSeamPCurve =
+      BRep_Tool::CurveOnSurface(aSeam, aFace, aSeamF, aSeamL);
+    if (aSeamPCurve.IsNull())
+    {
+      continue;
+    }
+    const Geom2dAdaptor_Curve aSeam2d(aSeamPCurve, aSeamF, aSeamL);
+    const Geom2dInt_GInter    anInter(aLine2d,
+                                   aSeam2d,
+                                   Precision::PIntersection(),
+                                   Precision::PIntersection());
+    if (!anInter.IsDone())
+    {
+      continue;
+    }
+    for (int i = 1; i <= anInter.NbPoints(); ++i)
+    {
+      SeamCrossing aCrossing;
+      aCrossing.Parameter       = anInter.Point(i).ParamOnFirst();
+      aCrossing.Seam            = aSeam;
+      aCrossing.ParameterOnSeam = anInter.Point(i).ParamOnSecond();
+
+      // The face stays on the left of a forward line, so does the kept part of the seam.
+      gp_Pnt2d aPnt2d;
+      gp_Vec2d aLineDir, aSeamDir;
+      aPCurve->D1(aCrossing.Parameter, aPnt2d, aLineDir);
+      aSeamPCurve->D1(aCrossing.ParameterOnSeam, aPnt2d, aSeamDir);
+      const bool isLeft = aLineDir.Crossed(aSeamDir) > 0.0;
+      aCrossing.Orientation =
+        (isLeft == (aLine.Transition() == TopAbs_FORWARD)) ? TopAbs_FORWARD : TopAbs_REVERSED;
+
+      size_t aPos = 0;
+      while (aPos < aCrossings.Size() && aCrossings(aPos).Parameter < aCrossing.Parameter)
+      {
+        ++aPos;
+      }
+      aCrossings.InsertBefore(aPos, aCrossing);
+    }
+  }
+
+  const occ::handle<Adaptor3d_Surface> aSurfAdaptor = new GeomAdaptor_Surface(aSurface);
+  double                               aUMin, aUMax, aVMin, aVMax;
+  BRepTools::UVBounds(aFace, aUMin, aUMax, aVMin, aVMax);
+  const gp_Pnt2d aMiddle(0.5 * (aUMin + aUMax), 0.5 * (aVMin + aVMax));
+
+  int    aLastLineIndex = aLineIndex;
+  double aPieceFirst    = aFirst;
+  gp_Pnt aPrevPnt       = aPntF;
+  double aPrevTol       = aTolF;
+  for (size_t i = 0; i <= aCrossings.Size(); ++i)
+  {
+    int    aPointIndex = 0;
+    double aPieceLast  = aLast;
+    if (i < aCrossings.Size())
+    {
+      const SeamCrossing& aCrossing = aCrossings(i);
+      const gp_Pnt        aPnt      = aCurve->Value(aCrossing.Parameter);
+      bool                isVertex  = false;
+      if (aPnt.Distance(aPrevPnt) <= aPrevTol)
+      {
+        // The same point as the first one, or as the previous crossing.
+        if (i > 0)
+        {
+          continue;
+        }
+        if (theData->Vertex(true, theOnS).IsOnArc())
+        {
+          continue;
+        }
+        aPointIndex = theFirstPoint;
+        isVertex    = theIsFirstVertex;
+      }
+      else if (aPnt.Distance(aPntL) <= aTolL)
+      {
+        if (theData->Vertex(false, theOnS).IsOnArc())
+        {
+          continue;
+        }
+        aPointIndex = theLastPoint;
+        isVertex    = theIsLastVertex;
+      }
+      else if (aCrossing.Parameter < aFirst || aCrossing.Parameter > aLast)
+      {
+        continue;
+      }
+      else
+      {
+        aPointIndex = theDS.AddPoint(TopOpeBRepDS_Point(aPnt, aTolLine));
+      }
+      const int aSeamIndex = theDS.AddShape(aCrossing.Seam);
+      if (!ChFi3d_Contains(theDS.ShapeInterferences(aSeamIndex),
+                           aSeamIndex,
+                           aPointIndex,
+                           isVertex,
+                           true))
+      {
+        theDS.ChangeShapeInterferences(aSeamIndex)
+          .Append(ChFi3d_FilPointInDS(aCrossing.Orientation,
+                                      aSeamIndex,
+                                      aPointIndex,
+                                      aCrossing.ParameterOnSeam,
+                                      isVertex));
+      }
+      if (aPointIndex == theFirstPoint || aPointIndex == theLastPoint)
+      {
+        continue;
+      }
+      aPieceLast = aCrossing.Parameter;
+      aPrevPnt   = aPnt;
+      aPrevTol   = aTolLine;
+    }
+
+    // The pcurve of the piece is brought into the period of the face.
+    const gp_Vec2d aShift =
+      periodShift(aSurfAdaptor, aPCurve->Value(0.5 * (aPieceFirst + aPieceLast)), aMiddle);
+    occ::handle<Geom2d_Curve> aPiecePCurve = aPCurve;
+    if (aShift.SquareMagnitude() > 0.0)
+    {
+      aPiecePCurve = occ::down_cast<Geom2d_Curve>(aPCurve->Translated(aShift));
+    }
+    if (aLastLineIndex == aLineIndex)
+    {
+      // The first piece is already in the DS with the pcurve of the whole line.
+      NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator anIt(
+        theDS.ShapeInterferences(aFaceIndex));
+      for (; anIt.More(); anIt.Next())
+      {
+        const occ::handle<TopOpeBRepDS_SurfaceCurveInterference> aSCI =
+          occ::down_cast<TopOpeBRepDS_SurfaceCurveInterference>(anIt.Value());
+        if (!aSCI.IsNull() && aSCI->Geometry() == aLineIndex && aSCI->PCurve() == aPCurve)
+        {
+          aSCI->PCurve(aPiecePCurve);
+        }
+      }
+    }
+    else
+    {
+      theDS.ChangeShapeInterferences(aFaceIndex)
+        .Append(ChFi3d_FilCurveInDS(aLastLineIndex, aFaceIndex, aPiecePCurve, aLine.Transition()));
+    }
+    if (aPointIndex == 0)
+    {
+      break;
+    }
+
+    // The piece ends at the crossing, a new curve starts there.
+    theDS.ChangeCurveInterferences(aLastLineIndex)
+      .Append(ChFi3d_FilPointInDS(TopAbs_REVERSED, aLastLineIndex, aPointIndex, aPieceLast));
+    aLastLineIndex = theDS.AddCurve(TopOpeBRepDS_Curve(aCurve, aTolLine));
+    theDS.ChangeCurveInterferences(aLastLineIndex)
+      .Append(ChFi3d_FilPointInDS(TopAbs_FORWARD, aLastLineIndex, aPointIndex, aPieceLast));
+    theDS.ChangeSurfaceInterferences(theSurfIndex)
+      .Append(
+        ChFi3d_FilCurveInDS(aLastLineIndex, theSurfIndex, aLine.PCurveOnSurf(), theTransOnSurf));
+    ChFiDS_Regul aRegul;
+    aRegul.SetCurve(aLastLineIndex);
+    aRegul.SetS1(theSurfIndex, false);
+    aRegul.SetS2(aFaceIndex, true);
+    theReguls.Append(aRegul);
+    aPieceFirst = aPieceLast;
+  }
+  return aLastLineIndex;
+}
+
+//=================================================================================================
+
 void ChFi3d_FilDS(const int                         SolidIndex,
                   const occ::handle<ChFiDS_Stripe>& CorDat,
                   TopOpeBRepDS_DataStructure&       DStr,
@@ -3031,11 +3296,21 @@ void ChFi3d_FilDS(const int                         SolidIndex,
           ChFi3d_FilPointInDS(TopAbs_FORWARD, IcFil1, Ipoin1, Fi1.FirstParameter(), isVertex1);
         DStr.ChangeCurveInterferences(IcFil1).Append(Interfp1);
       }
+      const int aLastLine1 = ChFi3d_SplitLineOnSeam(DStr,
+                                                    Fd,
+                                                    1,
+                                                    Isurf,
+                                                    trafil1,
+                                                    Ipoin1,
+                                                    isVertex1,
+                                                    ipoin,
+                                                    isVertex,
+                                                    reglist);
       if (ipoin == Ipoin1 || !ChFi3d_Contains(Li, IcFil1, ipoin))
       {
         Interfp3 =
-          ChFi3d_FilPointInDS(TopAbs_REVERSED, IcFil1, ipoin, Fi1.LastParameter(), isVertex);
-        DStr.ChangeCurveInterferences(IcFil1).Append(Interfp3);
+          ChFi3d_FilPointInDS(TopAbs_REVERSED, aLastLine1, ipoin, Fi1.LastParameter(), isVertex);
+        DStr.ChangeCurveInterferences(aLastLine1).Append(Interfp3);
       }
       Ipoin1    = ipoin;
       isVertex1 = isVertex;
@@ -3135,11 +3410,21 @@ void ChFi3d_FilDS(const int                         SolidIndex,
           ChFi3d_FilPointInDS(TopAbs_FORWARD, IcFil2, Ipoin2, Fi2.FirstParameter(), isVertex2);
         DStr.ChangeCurveInterferences(IcFil2).Append(Interfp2);
       }
+      const int aLastLine2 = ChFi3d_SplitLineOnSeam(DStr,
+                                                    Fd,
+                                                    2,
+                                                    Isurf,
+                                                    trafil2,
+                                                    Ipoin2,
+                                                    isVertex2,
+                                                    ipoin,
+                                                    isVertex,
+                                                    reglist);
       if (ipoin == Ipoin2 || !ChFi3d_Contains(Li, IcFil2, ipoin))
       {
         Interfp4 =
-          ChFi3d_FilPointInDS(TopAbs_REVERSED, IcFil2, ipoin, Fi2.LastParameter(), isVertex);
-        DStr.ChangeCurveInterferences(IcFil2).Append(Interfp4);
+          ChFi3d_FilPointInDS(TopAbs_REVERSED, aLastLine2, ipoin, Fi2.LastParameter(), isVertex);
+        DStr.ChangeCurveInterferences(aLastLine2).Append(Interfp4);
       }
       Ipoin2    = ipoin;
       isVertex2 = isVertex;

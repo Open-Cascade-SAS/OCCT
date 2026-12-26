@@ -2127,6 +2127,20 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
             // It is checked if it is not an obstacle.
             debcas1 = true;
           }
+          else if (bif.IsSame(F1))
+          {
+            // The extension met a seam of its own face: it goes on across the seam.
+            ChFiDS_CommonPoint aFreePoint;
+            Data->ChangeVertexFirstOnS1() = aFreePoint;
+            TheWalk.ClassificationOnS1(false);
+            TheWalk.ClassificationOnS2(false);
+            TheWalk.Check2d(true);
+            TheWalk.Continu(Func, FInv, Target);
+            TheWalk.ClassificationOnS1(true);
+            TheWalk.ClassificationOnS2(true);
+            TheWalk.Check2d(false);
+            debarc1 = false;
+          }
         }
       }
       if (!debarc2)
@@ -2147,6 +2161,20 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
           {
             // It is checked if it is not an obstacle.
             debcas2 = true;
+          }
+          else if (bif.IsSame(F2))
+          {
+            // The extension met a seam of its own face: it goes on across the seam.
+            ChFiDS_CommonPoint aFreePoint;
+            Data->ChangeVertexFirstOnS2() = aFreePoint;
+            TheWalk.ClassificationOnS1(false);
+            TheWalk.ClassificationOnS2(false);
+            TheWalk.Check2d(true);
+            TheWalk.Continu(Func, FInv, Target);
+            TheWalk.ClassificationOnS1(true);
+            TheWalk.ClassificationOnS2(true);
+            TheWalk.Check2d(false);
+            debarc2 = false;
           }
         }
       }
@@ -2251,6 +2279,20 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
             // It is checked if it is not an obstacle.
             fincas1 = true;
           }
+          else if (bif.IsSame(F1))
+          {
+            // The extension met a seam of its own face: it goes on across the seam.
+            ChFiDS_CommonPoint aFreePoint;
+            Data->ChangeVertexLastOnS1() = aFreePoint;
+            TheWalk.ClassificationOnS1(false);
+            TheWalk.ClassificationOnS2(false);
+            TheWalk.Check2d(true);
+            TheWalk.Continu(Func, FInv, Target);
+            TheWalk.ClassificationOnS1(true);
+            TheWalk.ClassificationOnS2(true);
+            TheWalk.Check2d(false);
+            finarc1 = false;
+          }
         }
       }
       if (!finarc2)
@@ -2271,6 +2313,20 @@ bool ChFi3d_Builder::ComputeData(occ::handle<ChFiDS_SurfData>&           Data,
           {
             // On regarde si ce n'est pas un obstacle.
             fincas2 = true;
+          }
+          else if (bif.IsSame(F2))
+          {
+            // The extension met a seam of its own face: it goes on across the seam.
+            ChFiDS_CommonPoint aFreePoint;
+            Data->ChangeVertexLastOnS2() = aFreePoint;
+            TheWalk.ClassificationOnS1(false);
+            TheWalk.ClassificationOnS2(false);
+            TheWalk.Check2d(true);
+            TheWalk.Continu(Func, FInv, Target);
+            TheWalk.ClassificationOnS1(true);
+            TheWalk.ClassificationOnS2(true);
+            TheWalk.Check2d(false);
+            finarc2 = false;
           }
         }
       }
