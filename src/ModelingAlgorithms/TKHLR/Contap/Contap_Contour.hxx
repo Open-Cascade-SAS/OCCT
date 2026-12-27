@@ -59,8 +59,21 @@ public:
                                  const gp_Pnt&                           Eye);
 
   //! Creates the contour in a given direction.
+  //! Walking tolerance and deflection are scaled from surface size.
+  //! @param[in] Surf surface
+  //! @param[in] Domain domain of surface
   Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Surface>&   Surf,
                                const occ::handle<Adaptor3d_TopolTool>& Domain);
+
+  //! Creates contour with given model-space tolerances of walked lines.
+  //! @param[in] theSurf surface
+  //! @param[in] theDomain domain of surface
+  //! @param[in] theTolerance positive point and root tolerance
+  //! @param[in] theDeflection positive maximal walking deflection
+  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Surface>&   theSurf,
+                               const occ::handle<Adaptor3d_TopolTool>& theDomain,
+                               const double                            theTolerance,
+                               const double                            theDeflection);
 
   //! Creates the contour in a given direction.
   Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Surface>&   Surf,
@@ -98,7 +111,14 @@ public:
   Contap_SurfFunction& SurfaceFunction();
 
 private:
-  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_TopolTool>& Domain);
+  //! Sets surface to both functions, returns true when PerformAna() builds contour.
+  bool setSurface(const occ::handle<Adaptor3d_Surface>& theSurf);
+
+  //! Walks contour of surface set before.
+  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_TopolTool>& theDomain,
+                               const double                            theTolerance,
+                               const double                            theTolArc,
+                               const double                            theDeflection);
 
   Standard_EXPORT void PerformAna(const occ::handle<Adaptor3d_TopolTool>& Domain);
 

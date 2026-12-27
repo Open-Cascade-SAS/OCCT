@@ -26,7 +26,7 @@
 #include <BRep_Builder.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <Contap_Contour.hxx>
-#include <Extrema_ExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
@@ -194,27 +194,13 @@ void HLRTopoBRep_OutLiner::ProcessFace(
             else
             {
               // Try to project one point
-              Extrema_ExtPC anExt(P, aC);
-              if (anExt.IsDone())
+              const ExtremaPC_Solver      anExtrema(aC);
+              const ExtremaPC::Result&    aResult   = anExtrema.Perform(P);
+              const std::optional<double> aDistance = aResult.MinSquareDistance();
+              if ((aResult.IsDone() || aResult.IsInfinite()) && aDistance && *aDistance <= 1.e-14)
               {
-                int aNe = anExt.NbExt();
-                if (aNe > 0)
-                {
-                  double dist = RealLast();
-                  int    ec;
-                  for (ec = 1; ec <= aNe; ++ec)
-                  {
-                    //		    dist = std::min(dist, anExt.Value(ec));
-                    dist = std::min(dist, anExt.SquareDistance(ec));
-                  }
-
-                  //		  if(dist <= 1.e-7) {
-                  if (dist <= 1.e-14)
-                  {
-                    SameEdge = true;
-                    break;
-                  }
-                }
+                SameEdge = true;
+                break;
               }
             }
           }

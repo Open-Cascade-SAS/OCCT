@@ -11,16 +11,16 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-#include <Geom2d_TrimmedCurve.hxx>
 #include <Geom2d_Ellipse.hxx>
 #include <Geom2d_BezierCurve.hxx>
 #include <Adaptor2d_OffsetCurve.hxx>
-#include <NCollection_Array1.hxx>
 #include <gp_Vec2d.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2dConvert_ApproxCurve.hxx>
 #include <Geom2d_OffsetCurve.hxx>
+#include <Geom2d_TrimmedCurve.hxx>
+#include <NCollection_Array1.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2dConvert.hxx>
@@ -233,5 +233,35 @@ TEST(Geom2dOffsetCurveTest, ScaledParabolaHasFiniteThirdNormalDerivative)
     EXPECT_NEAR(aAtOne.D3.Y(), 12 / aDenominator, 1.e-12);
     const Geom2d_Curve::ResD2 aD2 = anOffset.EvalD2(0);
     EXPECT_NEAR(aAtZero.D2.Y(), aD2.D2.Y(), 1.e-12 * std::max(1.0, aScale));
+  }
+}
+
+TEST_F(Geom2d_OffsetCurve_Test, PeriodicTrimPreservesNativeParameters)
+{
+  const occ::handle<Geom2d_Circle> aCircle = new Geom2d_Circle(gp_Ax2d(), 5);
+  const double                     aPeriod = aCircle->Period();
+  for (const double aShift : {-2 * aPeriod, 0., aPeriod, 3 * aPeriod})
+  {
+    const double                    aFirst = aShift + .25, aLast = aShift + .75;
+    const occ::handle<Geom2d_Curve> aTrim =
+      new Geom2d_TrimmedCurve(aCircle, aFirst, aLast, true, false);
+    const Geom2d_OffsetCurve anOffset(aTrim, 1);
+    EXPECT_EQ(anOffset.FirstParameter(), aFirst);
+    EXPECT_EQ(anOffset.LastParameter(), aLast);
+    EXPECT_EQ(anOffset.BasisCurve()->FirstParameter(), aFirst);
+    EXPECT_EQ(anOffset.BasisCurve()->LastParameter(), aLast);
+    for (const double aParameter : {aFirst, (aFirst + aLast) / 2, aLast})
+    {
+      const gp_Pnt2d aPoint = anOffset.EvalD0(aParameter);
+      EXPECT_NEAR(aPoint.X(), 6 * std::cos(aParameter), 1.e-12);
+      EXPECT_NEAR(aPoint.Y(), 6 * std::sin(aParameter), 1.e-12);
+    }
+    const Geom2d_TrimmedCurve aSecondTrim(new Geom2d_OffsetCurve(anOffset),
+                                          aFirst,
+                                          aLast,
+                                          true,
+                                          false);
+    EXPECT_EQ(aSecondTrim.FirstParameter(), aFirst);
+    EXPECT_EQ(aSecondTrim.LastParameter(), aLast);
   }
 }

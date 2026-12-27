@@ -121,6 +121,9 @@ public:
   //! returns the number of continuous part of the projected curve
   Standard_EXPORT int NbCurves() const;
 
+  //! Keeps box query of base adaptor visible next to part parameter bounds.
+  using Adaptor2d_Curve2d::Bounds;
+
   //! returns the bounds of the continuous part corresponding to Index
   Standard_EXPORT void Bounds(const int Index, double& Udeb, double& Ufin) const;
 

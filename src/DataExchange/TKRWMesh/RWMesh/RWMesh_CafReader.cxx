@@ -109,6 +109,13 @@ bool RWMesh_CafReader::perform(std::istream&                  theStream,
                                const Message_ProgressRange&   theProgress,
                                const bool                     theToProbe)
 {
+  // Drop results of earlier transfer.
+  myRootShapes.Clear();
+  myAttribMap.Clear();
+  myMetadata.Clear();
+  myExternalFiles.Clear();
+  myExtraStatus = RWMesh_CafReaderStatusEx_NONE;
+
   int aNewRootsLower = 1;
   if (!myXdeDoc.IsNull())
   {

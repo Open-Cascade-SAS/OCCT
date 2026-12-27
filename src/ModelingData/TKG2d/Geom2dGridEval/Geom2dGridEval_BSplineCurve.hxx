@@ -21,10 +21,14 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 
+#include <array>
+#include <optional>
+
 //! @brief Efficient batch evaluator for 2D B-spline curve grid points.
 //!
 //! Processes parameters in input order and reuses the spline cache for consecutive samples in
 //! the same knot span. Clamped endpoints return their poles exactly.
+//! With trim bounds, derivatives at bounds use knot span inside trim interval.
 //!
 //! If the geometry has an active evaluation representation, the grid uses scalar evaluation.
 //!
@@ -42,6 +46,18 @@ public:
   //! @param theCurve the 2D B-spline curve to evaluate
   Geom2dGridEval_BSplineCurve(const occ::handle<Geom2d_BSplineCurve>& theCurve)
       : myGeom(theCurve)
+  {
+  }
+
+  //! Constructs with trim interval. Derivatives at its bounds use knot span inside it.
+  //! @param[in] theCurve curve to evaluate
+  //! @param[in] theFirst first trim parameter
+  //! @param[in] theLast last trim parameter
+  Geom2dGridEval_BSplineCurve(const occ::handle<Geom2d_BSplineCurve>& theCurve,
+                              const double                            theFirst,
+                              const double                            theLast)
+      : myGeom(theCurve),
+        myTrim(std::array<double, 2>{theFirst, theLast})
   {
   }
 
@@ -92,7 +108,8 @@ public:
     int                               theN) const;
 
 private:
-  occ::handle<Geom2d_BSplineCurve> myGeom; //!< Curve evaluated by this grid.
+  occ::handle<Geom2d_BSplineCurve>     myGeom; //!< Curve evaluated by this grid.
+  std::optional<std::array<double, 2>> myTrim; //!< First and last trim parameters.
 };
 
 #endif // _Geom2dGridEval_BSplineCurve_HeaderFile

@@ -24,6 +24,8 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <Adaptor3d_CurveOnSurface.hxx>
+#include <ExtremaCS_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <GeomAdaptor_SurfaceOfLinearExtrusion.hxx>
 #include <Approx_CurveOnSurface.hxx>
 #include <BRep_Builder.hxx>
@@ -997,36 +999,38 @@ void Draft_Modification::Perform()
               for (i = 1; i <= i2s.NbLines(); i++)
               {
                 TheCurve.Load(i2s.Line(i));
-                Extrema_ExtPC myExtPC(pfv, TheCurve);
+                const ExtremaPC_Solver   anExtrema(TheCurve);
+                const ExtremaPC::Result& aResult = anExtrema.Perform(pfv);
+                const int                aNbExt  = static_cast<int>(aResult.NbExt());
 
                 double locpmin = 0.;
-                if (myExtPC.IsDone())
+                if (aResult.IsDone() || aResult.IsInfinite())
                 {
-                  if (myExtPC.NbExt() >= 1)
+                  if (aNbExt >= 1)
                   {
-                    Dist2Min = myExtPC.SquareDistance(1);
-                    locpmin  = myExtPC.Point(1).Parameter();
+                    Dist2Min = aResult[0].SquareDistance;
+                    locpmin  = aResult[0].Parameter;
                   }
-                  if (myExtPC.NbExt() == 2 && Dist2Min > Precision::SquareConfusion())
+                  if (aNbExt == 2 && Dist2Min > Precision::SquareConfusion())
                   {
                     // to avoid incorrectly choosing the image
                     // of the first vertex of the initial edge
-                    double d1_2 = myExtPC.SquareDistance(1);
-                    double d2_2 = myExtPC.SquareDistance(2);
+                    double d1_2 = aResult[0].SquareDistance;
+                    double d2_2 = aResult[1].SquareDistance;
                     if (d1_2 > 1.21 * d2_2)
                     {
-                      Dist2Min = myExtPC.SquareDistance(2);
-                      locpmin  = myExtPC.Point(2).Parameter();
+                      Dist2Min = aResult[1].SquareDistance;
+                      locpmin  = aResult[1].Parameter;
                     }
                     else if (d2_2 > 1.21 * d1_2)
                     {
-                      Dist2Min = myExtPC.SquareDistance(1);
-                      locpmin  = myExtPC.Point(1).Parameter();
+                      Dist2Min = aResult[0].SquareDistance;
+                      locpmin  = aResult[0].Parameter;
                     }
                     else
                     {
-                      double pfvpar = myExtPC.Point(1).Parameter();
-                      double plvpar = myExtPC.Point(2).Parameter();
+                      double pfvpar = aResult[0].Parameter;
+                      double plvpar = aResult[1].Parameter;
                       newC          = i2s.Line(i);
 
                       gp_Pnt pfvprim, plvprim;
@@ -1084,32 +1088,33 @@ void Draft_Modification::Perform()
                           gp_Vec2d v2((ulprim - ufprim), (vlprim - vfprim));
                           if ((v1.Dot(norm)) * (v2.Dot(norm)) < 0)
                           {
-                            Dist2Min = myExtPC.SquareDistance(2);
-                            locpmin  = myExtPC.Point(2).Parameter();
+                            Dist2Min = aResult[1].SquareDistance;
+                            locpmin  = aResult[1].Parameter;
                           }
                         }
                       }
                     }
                   }
-                  if (myExtPC.NbExt() == 1 || myExtPC.NbExt() > 2 || detrompeur == 4)
+                  if (aNbExt == 1 || aNbExt > 2 || detrompeur == 4)
                   {
-                    Dist2Min = myExtPC.SquareDistance(1);
-                    locpmin  = myExtPC.Point(1).Parameter();
-                    for (j = 2; j <= myExtPC.NbExt(); j++)
+                    Dist2Min = aResult[0].SquareDistance;
+                    locpmin  = aResult[0].Parameter;
+                    for (j = 2; j <= aNbExt; j++)
                     {
-                      const double Dist2 = myExtPC.SquareDistance(j);
+                      const double Dist2 = aResult[j - 1].SquareDistance;
                       if (Dist2 < Dist2Min)
                       {
                         Dist2Min = Dist2;
-                        locpmin  = myExtPC.Point(j).Parameter();
+                        locpmin  = aResult[j - 1].Parameter;
                       }
                     }
                   }
-                  else if (myExtPC.NbExt() < 1)
+                  else if (aNbExt < 1)
                   {
                     double dist1_2, dist2_2;
-                    gp_Pnt p1b, p2b;
-                    myExtPC.TrimmedSquareDistances(dist1_2, dist2_2, p1b, p2b);
+                    const auto [aFirstEnd, aLastEnd] = anExtrema.EndPoints(pfv);
+                    dist1_2 = aFirstEnd ? aFirstEnd->SquareDistance : Precision::Infinite();
+                    dist2_2 = aLastEnd ? aLastEnd->SquareDistance : Precision::Infinite();
                     if (dist1_2 < dist2_2)
                     {
                       Dist2Min = dist1_2;
@@ -1299,17 +1304,19 @@ void Draft_Modification::Perform()
               newC = Concat.BSplineCurve();
 
               TheCurve.Load(newC);
-              Extrema_ExtPC myExtPC(pfv, TheCurve);
-              double        Dist2Min = RealLast();
-              for (i = 1; i <= myExtPC.NbExt(); i++)
+              const ExtremaPC_Solver   anExtrema(TheCurve);
+              const ExtremaPC::Result& aResult  = anExtrema.Perform(pfv);
+              const int                aNbExt   = static_cast<int>(aResult.NbExt());
+              double                   Dist2Min = RealLast();
+              for (i = 1; i <= aNbExt; i++)
               {
-                if (myExtPC.IsMin(i))
+                if (aResult[i - 1].IsMinimum)
                 {
-                  const double Dist2 = myExtPC.SquareDistance(i);
+                  const double Dist2 = aResult[i - 1].SquareDistance;
                   if (Dist2 < Dist2Min)
                   {
                     Dist2Min = Dist2;
-                    pmin     = myExtPC.Point(i).Parameter();
+                    pmin     = aResult[i - 1].Parameter;
                   }
                 }
               }
@@ -1455,6 +1462,7 @@ void Draft_Modification::Perform()
 
     occ::handle<GeomAdaptor_Curve>   HAC = new GeomAdaptor_Curve;
     occ::handle<GeomAdaptor_Surface> HAS = new GeomAdaptor_Surface;
+    ExtremaCS_Solver                 aSolver;
 
     for (int ii = 1; ii <= myVMap.Extent(); ii++)
     {
@@ -1549,31 +1557,26 @@ void Draft_Modification::Perform()
       int nbsol = myintcs.NbPoints();
       if (nbsol <= 0)
       {
-        Extrema_ExtCS extr(AC, AS, Precision::PConfusion(), Precision::PConfusion());
+        aSolver.Initialize(AC, AS);
+        const ExtremaCS::Result& aResult = aSolver.Perform(Precision::Confusion());
 
-        if (!extr.IsDone() || extr.NbExt() == 0)
+        if ((!aResult.IsDone() && !aResult.IsInfinite()) || aResult.NbExt() == 0)
         {
           errStat  = Draft_VertexRecomputation;
           badShape = TVV;
           return;
         }
 
-        double          disref = RealLast();
-        int             iref   = 0;
-        Extrema_POnCurv Pc;
-        Extrema_POnSurf Ps;
-        for (int i = 1; i <= extr.NbExt(); i++)
+        double disref = RealLast();
+        for (size_t anIndex = 0; anIndex < aResult.NbExt(); ++anIndex)
         {
-          extr.Points(i, Pc, Ps);
-          double distemp = Pc.Value().SquareDistance(vtori);
+          const double distemp = aResult[anIndex].PointOnCurve.SquareDistance(vtori);
           if (distemp < disref)
           {
             disref = distemp;
-            iref   = i;
+            pvt    = aResult[anIndex].PointOnCurve;
           }
         }
-        extr.Points(iref, Pc, Ps);
-        pvt = Pc.Value();
       }
       else
       {
@@ -2209,32 +2212,37 @@ static double Parameter(const occ::handle<Geom_Curve>& C, const gp_Pnt& P, int& 
   }
   else
   {
-    GeomAdaptor_Curve TheCurve(C);
-    Extrema_ExtPC     myExtPC(P, TheCurve);
-    if (!myExtPC.IsDone())
+    GeomAdaptor_Curve        TheCurve(C);
+    const ExtremaPC_Solver   anExtrema(TheCurve);
+    const ExtremaPC::Result& aResult = anExtrema.Perform(P);
+    const int                aNbExt  = static_cast<int>(aResult.NbExt());
+    // A point projected outside of a trimmed line has no solution.
+    if ((!aResult.IsDone() && !aResult.IsInfinite())
+        || (aNbExt == 0 && TheCurve.GetType() == GeomAbs_Line))
     {
       throw Standard_Failure("Draft_Modification_1::Parameter: ExtremaPC not done.");
     }
-    if (myExtPC.NbExt() >= 1)
+    if (aNbExt >= 1)
     {
-      double Dist2, Dist2Min = myExtPC.SquareDistance(1);
+      double Dist2, Dist2Min = aResult[0].SquareDistance;
       int    j, jmin         = 1;
-      for (j = 2; j <= myExtPC.NbExt(); j++)
+      for (j = 2; j <= aNbExt; j++)
       {
-        Dist2 = myExtPC.SquareDistance(j);
+        Dist2 = aResult[j - 1].SquareDistance;
         if (Dist2 < Dist2Min)
         {
           Dist2Min = Dist2;
           jmin     = j;
         }
       }
-      param = myExtPC.Point(jmin).Parameter();
+      param = aResult[jmin - 1].Parameter;
     }
     else
     {
       double dist1_2, dist2_2;
-      gp_Pnt p1b, p2b;
-      myExtPC.TrimmedSquareDistances(dist1_2, dist2_2, p1b, p2b);
+      const auto [aFirstEnd, aLastEnd] = anExtrema.EndPoints(P);
+      dist1_2 = aFirstEnd ? aFirstEnd->SquareDistance : Precision::Infinite();
+      dist2_2 = aLastEnd ? aLastEnd->SquareDistance : Precision::Infinite();
       if (dist1_2 < dist2_2)
       {
         done  = -1;

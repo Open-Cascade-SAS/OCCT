@@ -10,9 +10,12 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   IntPatch_Walking_Test.cxx
   IntWalk_ContactProgress_Test.cxx
   Geom2dAPI_InterCurveCurve_Test.cxx
+  Geom2dInt_Geom2dCurveTool_Test.cxx
   Geom2dInt_GInter_Test.cxx
+  Geom2dInt_PolygonSampling_Test.cxx
   Geom2dAPI_ExtremaCurveCurve_Test.cxx
   Geom2dAPI_Interpolate_Test.cxx
+  Geom2dAPI_ProjectPointOnCurve_Test.cxx
   Geom2dAPI_PointsToBSpline_Test.cxx
   GeomFill_BSplineCurves_Test.cxx
   GeomFill_LocationDraft_Test.cxx
@@ -44,6 +47,7 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   GeomFill_GuideTrihedronAC_Test.cxx
   GeomPlate_BuildPlateSurface_Test.cxx
   Plate_Plate_Test.cxx
+  IntCurveSurface_Intersection_Test.cxx
   IntCurveSurface_IntersectionPoint_Test.cxx
   IntCurveSurface_HInter_Test.cxx
   IntCurveSurface_InterUtils_Test.cxx
@@ -74,6 +78,7 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   ApproxInt_KnotTools_Test.cxx
   Law_Linear_Test.cxx
   Law_BSpFunc_Test.cxx
+  Law_BSpline_Test.cxx
   GeomAPI_Test.cxx
   IntCurve_IntConicConic_Test.cxx
   IntCurve_ExactIntersectionPoint_Test.cxx

@@ -21,6 +21,7 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <ExtremaPS_Solver.hxx>
 #include <IntPatch_Intersection.hxx>
 
 #include <Adaptor3d_Surface.hxx>
@@ -273,8 +274,6 @@ void IntPatch_Intersection::Perform(const occ::handle<Adaptor3d_Surface>&   S1,
 #include <NCollection_Array1.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Sequence.hxx>
-#include <Extrema_ExtPS.hxx>
-#include <Extrema_POnSurf.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2dAPI_InterCurveCurve.hxx>
 #include <GeomProjLib.hxx>
@@ -325,26 +324,20 @@ static void FUN_TrimInfSurf(const gp_Pnt&                         Pmin,
                             const double&                         AlternativeTrimPrm,
                             occ::handle<Adaptor3d_Surface>&       TrimS)
 {
-  double        TP = AlternativeTrimPrm;
-  Extrema_ExtPS anExtPS;
-  anExtPS.Initialize(*InfSurf,
-                     InfSurf->FirstUParameter(),
-                     InfSurf->LastUParameter(),
-                     InfSurf->FirstVParameter(),
-                     InfSurf->LastVParameter(),
-                     1.e-7,
-                     1.e-7);
+  double           TP = AlternativeTrimPrm;
+  ExtremaPS_Solver anExtPS(*InfSurf);
+  anExtPS.SetConfig(ExtremaPS::Config::FromTolerances(1.e-7, 1.e-7));
 
   // Process Pmin
-  anExtPS.Perform(Pmin);
-  const bool isDone1 = anExtPS.IsDone();
-  double     Umax = -1.e+100, Umin = 1.e+100, Vmax = -1.e+100, Vmin = 1.e+100, cU, cV;
+  const ExtremaPS::Result& aResult1 = anExtPS.Perform(Pmin);
+  const bool               isDone1  = aResult1.IsDone() || aResult1.IsInfinite();
+  double                   Umax = -1.e+100, Umin = 1.e+100, Vmax = -1.e+100, Vmin = 1.e+100, cU, cV;
   if (isDone1)
   {
-    for (int i = 1; i <= anExtPS.NbExt(); i++)
+    for (const ExtremaPS::ExtremumResult& anExtremum : aResult1.Extrema)
     {
-      const Extrema_POnSurf& pons = anExtPS.Point(i);
-      pons.Parameter(cU, cV);
+      cU = anExtremum.U;
+      cV = anExtremum.V;
       if (cU > Umax)
       {
         Umax = cU;
@@ -365,14 +358,14 @@ static void FUN_TrimInfSurf(const gp_Pnt&                         Pmin,
   }
 
   // Process Pmax
-  anExtPS.Perform(Pmax);
-  const bool isDone2 = anExtPS.IsDone();
+  const ExtremaPS::Result& aResult2 = anExtPS.Perform(Pmax);
+  const bool               isDone2  = aResult2.IsDone() || aResult2.IsInfinite();
   if (isDone2)
   {
-    for (int i = 1; i <= anExtPS.NbExt(); i++)
+    for (const ExtremaPS::ExtremumResult& anExtremum : aResult2.Extrema)
     {
-      const Extrema_POnSurf& pons = anExtPS.Point(i);
-      pons.Parameter(cU, cV);
+      cU = anExtremum.U;
+      cV = anExtremum.V;
       if (cU > Umax)
       {
         Umax = cU;
@@ -2283,7 +2276,10 @@ bool IntPatch_Intersection::CheckSingularPoints(const occ::handle<Adaptor3d_Surf
   constexpr double aTol       = Precision::Confusion();
   int              i;
   theD1->Init();
-  bool isU = true;
+  bool             isU = true;
+  ExtremaPS_Solver aSolver(*theS2);
+  aSolver.SetConfig(
+    ExtremaPS::Config::FromTolerances(Precision::PConfusion(), Precision::PConfusion()));
   for (; theD1->More(); theD1->Next())
   {
     occ::handle<Adaptor2d_Curve2d> aBnd = theD1->Value();
@@ -2329,15 +2325,16 @@ bool IntPatch_Intersection::CheckSingularPoints(const occ::handle<Adaptor3d_Surf
       // Singular point aPP1;
       aPmid /= aNb;
       aPP1.SetXYZ(aPmid);
-      constexpr double aTolU = Precision::PConfusion(), aTolV = Precision::PConfusion();
-      Extrema_ExtPS    aProj(aPP1, *theS2.get(), aTolU, aTolV, Extrema_ExtFlag_MIN);
 
-      if (aProj.IsDone())
+      const ExtremaPS::Result& aProj =
+        aSolver.Perform(aPP1, Precision::Confusion(), ExtremaPS::MinimumSearchMode(*theS2));
+
+      if (aProj.IsDone() || aProj.IsInfinite())
       {
-        int aNbExt = aProj.NbExt();
+        int aNbExt = static_cast<int>(aProj.NbExt());
         for (i = 1; i <= aNbExt; ++i)
         {
-          theDist = std::min(theDist, aProj.SquareDistance(i));
+          theDist = std::min(theDist, aProj[i - 1].SquareDistance);
         }
       }
     }

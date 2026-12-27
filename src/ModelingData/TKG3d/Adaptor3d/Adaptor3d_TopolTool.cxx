@@ -996,13 +996,6 @@ bool Adaptor3d_TopolTool::DomainIsInfinite()
 
 //=================================================================================================
 
-void* Adaptor3d_TopolTool::Edge() const
-{
-  return nullptr;
-}
-
-//=================================================================================================
-
 bool Adaptor3d_TopolTool::Has3d() const
 {
   return false;
@@ -1511,4 +1504,11 @@ void Adaptor3d_TopolTool::GetConeApexParam(const gp_Cone& theC, double& theU, do
 
   theV =
     sin(SAngle) * (Ploc.X() * cos(theU) + Ploc.Y() * sin(theU) - Radius) + cos(SAngle) * Ploc.Z();
+}
+
+//=================================================================================================
+
+bool Adaptor3d_TopolTool::HasBoundaryContinuity(const occ::handle<Adaptor2d_Curve2d>&) const
+{
+  return false;
 }

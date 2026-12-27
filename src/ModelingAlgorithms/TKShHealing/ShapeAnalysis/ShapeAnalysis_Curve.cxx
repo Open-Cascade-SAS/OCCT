@@ -32,8 +32,7 @@
 #include <Adaptor3d_Curve.hxx>
 #include <Bnd_Box2d.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_LocateExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <Geom2d_BezierCurve.hxx>
 #include <Geom2d_BoundedCurve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
@@ -280,35 +279,21 @@ double ShapeAnalysis_Curve::ProjectAct(const Adaptor3d_Curve& theCurve,
 {
   bool OK      = false;
   theProjParam = 0.;
+  // One solver serves the global and the local search
+  std::optional<ExtremaPC_Solver> aProjector;
   try
   {
     OCC_CATCH_SIGNALS
-    Extrema_ExtPC aCurveExtrema(thePoint, theCurve);
-    double        aMinExtremaDistance = RealLast();
-    int           aMinExtremaIndex    = 0;
-    if (aCurveExtrema.IsDone() && (aCurveExtrema.NbExt() > 0))
+    aProjector.emplace(theCurve);
+    const ExtremaPC::Result& aResult =
+      aProjector->Perform(thePoint, Precision::Confusion(), ExtremaPC::SearchMode::Min);
+    const std::optional<size_t> aNearest =
+      (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+    if (aNearest)
     {
-      for (int i = 1; i <= aCurveExtrema.NbExt(); i++)
-      {
-        if (!aCurveExtrema.IsMin(i))
-        {
-          continue;
-        }
-
-        const double aCurrentDistance = aCurveExtrema.SquareDistance(i);
-        if (aCurrentDistance < aMinExtremaDistance)
-        {
-          aMinExtremaDistance = aCurrentDistance;
-          aMinExtremaIndex    = i;
-        }
-      }
-
-      if (aMinExtremaIndex != 0)
-      {
-        theProjParam = (aCurveExtrema.Point(aMinExtremaIndex)).Parameter();
-        theProjPoint = (aCurveExtrema.Point(aMinExtremaIndex)).Value();
-        OK           = true;
-      }
+      theProjParam = aResult[*aNearest].Parameter;
+      theProjPoint = aResult[*aNearest].Point;
+      OK           = true;
     }
   }
   catch (const Standard_Failure& anException)
@@ -427,16 +412,18 @@ double ShapeAnalysis_Curve::ProjectAct(const Adaptor3d_Curve& theCurve,
           return aProjDistance;
         }
 
-        Extrema_LocateExtPC aProjector(thePoint,
-                                       theCurve,
-                                       theProjParam /*U0*/,
-                                       uMin,
-                                       uMax,
-                                       theTolerance /*TolU*/);
-        if (aProjector.IsDone())
+        if (!aProjector)
         {
-          theProjParam             = aProjector.Point().Parameter();
-          theProjPoint             = aProjector.Point().Value();
+          aProjector.emplace(theCurve);
+        }
+        aProjector->SetDomain(uMin, uMax);
+        aProjector->SetConfig(
+          ExtremaPC::Config::FromTolerance(std::max(theTolerance, Precision::Computational())));
+        if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+              aProjector->PerformLocal(thePoint, theProjParam, Precision::Confusion()))
+        {
+          theProjParam             = aLocal->Parameter;
+          theProjPoint             = aLocal->Point;
           const double aDistNewton = thePoint.Distance(theProjPoint);
           if (aDistNewton < aModMin)
           {
@@ -577,11 +564,15 @@ double ShapeAnalysis_Curve::NextProject(const double           paramPrev,
   double uMin = C3D.FirstParameter();
   double uMax = C3D.LastParameter();
 
-  Extrema_LocateExtPC aProjector(P3D, C3D, paramPrev /*U0*/, uMin, uMax, preci /*TolU*/);
-  if (aProjector.IsDone())
+  ExtremaPC_Solver aProjector(C3D);
+  aProjector.SetDomain(uMin, uMax);
+  aProjector.SetConfig(
+    ExtremaPC::Config::FromTolerance(std::max(preci, Precision::Computational())));
+  if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+        aProjector.PerformLocal(P3D, paramPrev, Precision::Confusion()))
   {
-    param = aProjector.Point().Parameter();
-    proj  = aProjector.Point().Value();
+    param = aLocal->Parameter;
+    proj  = aLocal->Point;
     return P3D.Distance(proj);
   }
   return Project(C3D, P3D, preci, proj, param, false);

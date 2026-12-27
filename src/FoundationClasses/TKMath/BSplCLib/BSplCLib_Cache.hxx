@@ -15,6 +15,7 @@
 #define _BSplCLib_Cache_Headerfile
 
 #include <BSplCLib_CacheParams.hxx>
+#include <gp_XYZ.hxx>
 
 //! \brief A cache class for Bezier and B-spline curves.
 //!
@@ -209,6 +210,7 @@ private:
   bool myIsRational;           //!< identifies the rationality of Bezier/B-spline curve
   BSplCLib_CacheParams myParams;           //!< cache parameters
   int myRowLength;            //!< number of columns in the cache array
+  gp_XYZ myOrigin;            //!< point subtracted from poles of rational span
   double myPolesWeightsBuffer[128]; //!< stack buffer for poles/weights cache
                                            //!< 128 elements covers degree 31 for 3D rational (32*4)
                                            //!< Array structure:

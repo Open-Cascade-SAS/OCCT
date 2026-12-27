@@ -928,8 +928,10 @@ void Intf_InterferencePolygonPolyhedron::Intersect(const gp_Pnt&     BegO,
                     tmax = pTri_ip1pc3;
                     tmin = pTri_i;
                   }
+                  // Edge parameter runs from tmin to tmax.
+                  const double aParamOnEdge = tmin == pTri_ip1pc3 ? ParamOnT : 1. - ParamOnT;
                   Intf_SectionPoint
-                    SP(spLieu, typOnG, 0, iLin, ParamOnO, Intf_EDGE, tmin, tmax, 0., 1.);
+                    SP(spLieu, typOnG, 0, iLin, ParamOnO, Intf_EDGE, tmin, tmax, aParamOnEdge, 1.);
                   mySPoins.Append(SP);
                 }
               }
@@ -1241,8 +1243,10 @@ void Intf_InterferencePolygonPolyhedron::Intersect(const gp_Pnt&     BegO,
                     tmax = pTri_ip1pc3;
                     tmin = pTri_i;
                   }
+                  // Edge parameter runs from tmin to tmax.
+                  const double aParamOnEdge = tmin == pTri_ip1pc3 ? ParamOnT : 1. - ParamOnT;
                   Intf_SectionPoint
-                    SP(spLieu, typOnG, 0, iLin, ParamOnO, Intf_EDGE, tmin, tmax, 0., 1.);
+                    SP(spLieu, typOnG, 0, iLin, ParamOnO, Intf_EDGE, tmin, tmax, aParamOnEdge, 1.);
                   mySPoins.Append(SP);
                 }
               }

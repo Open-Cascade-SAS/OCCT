@@ -55,12 +55,6 @@ void TopOpeBRepBuild_Builder::GPVSMakeEdges(const TopoDS_Shape&             EF,
                                             TopOpeBRepBuild_PaveSet&        PVS,
                                             NCollection_List<TopoDS_Shape>& LOE) const
 {
-#ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPS = GtraceSPS(EF, iE);
-  if (tSPS)
-    debfillp(iE);
-#endif
 
   TopOpeBRepBuild_PaveClassifier VCL(EF);
   bool                           equalpar = PVS.HasEqualParameters();
@@ -71,10 +65,6 @@ void TopOpeBRepBuild_Builder::GPVSMakeEdges(const TopoDS_Shape&             EF,
 
   PVS.InitLoop();
   bool novertex = (!PVS.MoreLoop());
-#ifdef OCCT_DEBUG
-  if (tSPS && novertex)
-    std::cout << "#--- GPVSMakeEdges : no vertex from edge " << iE << std::endl;
-#endif
   if (novertex)
   {
     return;
@@ -93,24 +83,6 @@ void TopOpeBRepBuild_Builder::GEDBUMakeEdges(const TopoDS_Shape&             EF,
                                              TopOpeBRepBuild_EdgeBuilder&    EDBU,
                                              NCollection_List<TopoDS_Shape>& LOE) const
 {
-#ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPS = GtraceSPS(EF, iE);
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    GdumpSHA(EF, (char*)"#--- GEDBUMakeEdges ");
-    std::cout << std::endl;
-  }
-  if (tSPS)
-  {
-    GdumpEDBU(EDBU);
-  }
-  if (tSPS)
-  {
-    debedbu(iE);
-  }
-#endif
 
   TopoDS_Shape newEdge;
   for (EDBU.InitEdge(); EDBU.MoreEdge(); EDBU.NextEdge())

@@ -14,9 +14,8 @@
 #ifndef _BRepExtrema_ExtPF_HeaderFile
 #define _BRepExtrema_ExtPF_HeaderFile
 
-#include <Extrema_ExtPS.hxx>
-#include <NCollection_Sequence.hxx>
-#include <Extrema_POnSurf.hxx>
+#include <ExtremaPS_Solver.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <Extrema_ExtFlag.hxx>
 #include <Extrema_ExtAlgo.hxx>
@@ -46,29 +45,44 @@ public:
   Standard_EXPORT void Perform(const TopoDS_Vertex& TheVertex, const TopoDS_Face& TheFace);
 
   //! True if the distances are found.
-  bool IsDone() const { return myExtPS.IsDone(); }
+  bool IsDone() const { return myIsDone; }
 
   //! Returns the number of extremum distances.
-  int NbExt() const { return myPoints.Length(); }
+  int NbExt() const { return static_cast<int>(myPoints.Size()); }
 
   //! Returns the value of the <N>th extremum square distance.
-  double SquareDistance(const int N) const { return mySqDist.Value(N); }
+  double SquareDistance(const int N) const { return myPoints.Value(N - 1).SquareDistance; }
 
   //! Returns the parameters on the Face of the <N>th extremum distance.
-  void Parameter(const int N, double& U, double& V) const { myPoints.Value(N).Parameter(U, V); }
+  void Parameter(const int N, double& U, double& V) const
+  {
+    U = myPoints.Value(N - 1).U;
+    V = myPoints.Value(N - 1).V;
+  }
 
   //! Returns the Point of the <N>th extremum distance.
-  gp_Pnt Point(const int N) const { return myPoints.Value(N).Value(); }
+  gp_Pnt Point(const int N) const { return myPoints.Value(N - 1).Point; }
 
-  void SetFlag(const Extrema_ExtFlag F) { myExtPS.SetFlag(F); }
+  void SetFlag(const Extrema_ExtFlag F)
+  {
+    myMode = F == Extrema_ExtFlag_MINMAX ? ExtremaPS::SearchMode::MinMax
+             : F == Extrema_ExtFlag_MAX  ? ExtremaPS::SearchMode::Max
+                                         : ExtremaPS::SearchMode::Min;
+  }
 
-  void SetAlgo(const Extrema_ExtAlgo A) { myExtPS.SetAlgo(A); }
+  void SetAlgo(const Extrema_ExtAlgo A)
+  {
+    myConfig.IsTreeSearch = A == Extrema_ExtAlgo_Tree;
+    mySolver.SetConfig(myConfig);
+  }
 
 private:
-  Extrema_ExtPS                         myExtPS;
-  NCollection_Sequence<double>          mySqDist;
-  NCollection_Sequence<Extrema_POnSurf> myPoints;
-  BRepAdaptor_Surface                   mySurf;
+  ExtremaPS_Solver      mySolver; //!< Search on the face
+  ExtremaPS::Config     myConfig; //!< Tolerances and search of samples
+  ExtremaPS::SearchMode myMode   = ExtremaPS::SearchMode::MinMax; //!< Kind of solutions
+  bool                  myIsDone = false;                         //!< State of the last search
+  NCollection_LinearVector<ExtremaPS::ExtremumResult> myPoints;   //!< Solutions inside of the face
+  BRepAdaptor_Surface                                 mySurf;
 };
 
 #endif

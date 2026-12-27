@@ -44,6 +44,8 @@
 #include <BRepLib_MakeVertex.hxx>
 #include <BRepOffset_Analyse.hxx>
 #include <BRepOffset_Interval.hxx>
+#include <ExtremaPC2d_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <NCollection_List.hxx>
 #include <BRepTools.hxx>
 #include <BRepTools_Modifier.hxx>
@@ -51,7 +53,6 @@
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <ElCLib.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_ExtPC2d.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
@@ -362,43 +363,30 @@ static void BuildPCurves(const TopoDS_Edge& E, const TopoDS_Face& F)
     Explo.Init(theFace, TopAbs_EDGE);
     for (; Explo.More(); Explo.Next())
     {
-      TopoDS_Edge       anEdge = TopoDS::Edge(Explo.Current());
-      BRepAdaptor_Curve aCurve(anEdge);
-      Extrema_ExtPC     fextr(fpoint, aCurve);
-      if (!fextr.IsDone() || fextr.NbExt() < 1)
+      TopoDS_Edge              anEdge = TopoDS::Edge(Explo.Current());
+      BRepAdaptor_Curve        aCurve(anEdge);
+      const ExtremaPC_Solver   aProjector(aCurve);
+      const ExtremaPC::Result& aFirstResult = aProjector.Perform(fpoint);
+      if ((!aFirstResult.IsDone() && !aFirstResult.IsInfinite()) || aFirstResult.Extrema.IsEmpty())
       {
         continue;
       }
-      double dist2, dist2min = RealLast();
-      int    i;
-      for (i = 1; i <= fextr.NbExt(); i++)
-      {
-        dist2 = fextr.SquareDistance(i);
-        if (dist2 < dist2min)
-        {
-          dist2min = dist2;
-          U1       = fextr.Point(i).Parameter();
-        }
-      }
+      const size_t aFirstIndex = *aFirstResult.MinIndex();
+      U1                       = aFirstResult[aFirstIndex].Parameter;
+      double dist2min          = aFirstResult[aFirstIndex].SquareDistance;
       if (dist2min > TolProj * TolProj)
       {
         continue;
       }
-      Extrema_ExtPC lextr(lpoint, aCurve);
-      if (!lextr.IsDone() || lextr.NbExt() < 1)
+      // aFirstResult is replaced
+      const ExtremaPC::Result& aLastResult = aProjector.Perform(lpoint);
+      if ((!aLastResult.IsDone() && !aLastResult.IsInfinite()) || aLastResult.Extrema.IsEmpty())
       {
         continue;
       }
-      dist2min = RealLast();
-      for (i = 1; i <= lextr.NbExt(); i++)
-      {
-        dist2 = lextr.SquareDistance(i);
-        if (dist2 < dist2min)
-        {
-          dist2min = dist2;
-          U2       = lextr.Point(i).Parameter();
-        }
-      }
+      const size_t aLastIndex = *aLastResult.MinIndex();
+      U2                      = aLastResult[aLastIndex].Parameter;
+      dist2min                = aLastResult[aLastIndex].SquareDistance;
       if (dist2min <= TolProj * TolProj)
       {
         theEdge = anEdge;
@@ -1654,25 +1642,15 @@ void BRepOffset_Tool::Inter3D(const TopoDS_Face&              F1,
             aBAcurve.Value((aBAcurve.FirstParameter() + aBAcurve.LastParameter()) / 2);
           gp_Vec RefToMid(aRefPnt, aMidPntOnEdge);
 
-          Extrema_ExtPC aProjector(aRefPnt, aBAcurve);
-          if (aProjector.IsDone())
+          const ExtremaPC_Solver   aProjector(aBAcurve);
+          const ExtremaPC::Result& aResult = aProjector.Perform(aRefPnt);
+          if (aResult.IsDone() || aResult.IsInfinite())
           {
-            int    imin      = 0;
-            double MinSqDist = Precision::Infinite();
-            for (int ind = 1; ind <= aProjector.NbExt(); ind++)
+            if (const std::optional<size_t> aNearest = aResult.MinIndex())
             {
-              double aSqDist = aProjector.SquareDistance(ind);
-              if (aSqDist < MinSqDist)
-              {
-                MinSqDist = aSqDist;
-                imin      = ind;
-              }
-            }
-            if (imin != 0)
-            {
-              gp_Pnt aProjectionOnEdge = aProjector.Point(imin).Value();
-              gp_Vec RefToProj(aRefPnt, aProjectionOnEdge);
-              double anAngle = RefToProj.Angle(RefToMid);
+              const gp_Pnt aProjectionOnEdge = aResult[*aNearest].Point;
+              gp_Vec       RefToProj(aRefPnt, aProjectionOnEdge);
+              double       anAngle = RefToProj.Angle(RefToMid);
               if (anAngle < MinAngle)
               {
                 MinAngle     = anAngle;
@@ -2202,20 +2180,13 @@ static bool ProjectVertexOnEdge(TopoDS_Vertex& V, const TopoDS_Edge& E, double T
   }
   if (!found)
   {
-    Extrema_ExtPC Proj(P, C);
-    if (Proj.IsDone() && Proj.NbExt() > 0)
+    const ExtremaPC_Solver      anExtrema(C);
+    const ExtremaPC::Result&    aResult = anExtrema.Perform(P);
+    const std::optional<size_t> aNearest =
+      (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+    if (aNearest)
     {
-      double Dist2, Dist2Min = Proj.SquareDistance(1);
-      U = Proj.Point(1).Parameter();
-      for (int i = 2; i <= Proj.NbExt(); i++)
-      {
-        Dist2 = Proj.SquareDistance(i);
-        if (Dist2 < Dist2Min)
-        {
-          Dist2Min = Dist2;
-          U        = Proj.Point(i).Parameter();
-        }
-      }
+      U     = aResult[*aNearest].Parameter;
       found = true;
     }
   }
@@ -2362,61 +2333,39 @@ void BRepOffset_Tool::Inter2d(const TopoDS_Face&              F,
           }
           if (!YaSol)
           {
+            const ExtremaPC2d_Solver anExtrema(AC2);
             for (i1 = 0; i1 < 2; i1++)
             {
-              Extrema_ExtPC2d extr(P1[i1], AC2);
-              if (extr.IsDone() && extr.NbExt() > 0)
+              const ExtremaPC2d::Result&  aResult = anExtrema.Perform(P1[i1]);
+              const std::optional<size_t> aNearest =
+                (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+              if (aNearest && aResult[*aNearest].SquareDistance <= Precision::SquareConfusion())
               {
-                double Dist2, Dist2Min = extr.SquareDistance(1);
-                int    IndexMin = 1;
-                for (int ind = 2; ind <= extr.NbExt(); ind++)
-                {
-                  Dist2 = extr.SquareDistance(ind);
-                  if (Dist2 < Dist2Min)
-                  {
-                    Dist2Min = Dist2;
-                    IndexMin = ind;
-                  }
-                }
-                if (Dist2Min <= Precision::SquareConfusion())
-                {
-                  YaSol        = true;
-                  aCurrentFind = true;
-                  P2d          = P1[i1];
-                  U1           = fl1[i1];
-                  U2           = (extr.Point(IndexMin)).Parameter();
-                  break;
-                }
+                YaSol        = true;
+                aCurrentFind = true;
+                P2d          = P1[i1];
+                U1           = fl1[i1];
+                U2           = aResult[*aNearest].Parameter;
+                break;
               }
             }
           }
           if (!YaSol)
           {
+            const ExtremaPC2d_Solver anExtrema(AC1);
             for (int i2 = 0; i2 < 2; i2++)
             {
-              Extrema_ExtPC2d extr(P2[i2], AC1);
-              if (extr.IsDone() && extr.NbExt() > 0)
+              const ExtremaPC2d::Result&  aResult = anExtrema.Perform(P2[i2]);
+              const std::optional<size_t> aNearest =
+                (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+              if (aNearest && aResult[*aNearest].SquareDistance <= Precision::SquareConfusion())
               {
-                double Dist2, Dist2Min = extr.SquareDistance(1);
-                int    IndexMin = 1;
-                for (int ind = 2; ind <= extr.NbExt(); ind++)
-                {
-                  Dist2 = extr.SquareDistance(ind);
-                  if (Dist2 < Dist2Min)
-                  {
-                    Dist2Min = Dist2;
-                    IndexMin = ind;
-                  }
-                }
-                if (Dist2Min <= Precision::SquareConfusion())
-                {
-                  YaSol        = true;
-                  aCurrentFind = true;
-                  P2d          = P2[i2];
-                  U2           = fl2[i2];
-                  U1           = (extr.Point(IndexMin)).Parameter();
-                  break;
-                }
+                YaSol        = true;
+                aCurrentFind = true;
+                P2d          = P2[i2];
+                U2           = fl2[i2];
+                U1           = aResult[*aNearest].Parameter;
+                break;
               }
             }
           }

@@ -175,13 +175,6 @@ void TopOpeBRepBuild_Builder::RegularizeSolid(const TopoDS_Shape&             SS
       // ssdSSf : 1 face de ssdSS = 1 solid SameDomain de Ss
       const TopoDS_Shape& ssdSSf = x.Current();
 
-#ifdef OCCT_DEBUG
-      int  issdSSf    = 0;
-      bool tSPSssdSSf = GtraceSPS(ssdSSf, issdSSf);
-      if (tSPSssdSSf)
-        debreguso(issdSSf);
-#endif
-
       TopAbs_State stassdSSf = stassdSS;
 
       NCollection_List<TopoDS_Shape>& lspssdSSf = ChangeSplit(ssdSSf, stassdSSf);

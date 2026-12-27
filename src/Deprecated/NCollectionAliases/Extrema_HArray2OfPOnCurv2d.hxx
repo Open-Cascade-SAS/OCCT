@@ -21,7 +21,6 @@
 
 #include <Standard_Macro.hxx>
 #include <Extrema_POnCurv2d.hxx>
-#include <Extrema_Array2OfPOnCurv2d.hxx>
 #include <NCollection_HArray2.hxx>
 
 Standard_HEADER_DEPRECATED("Extrema_HArray2OfPOnCurv2d.hxx is deprecated since OCCT 8.0.0. Use "

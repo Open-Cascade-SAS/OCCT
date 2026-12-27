@@ -188,6 +188,7 @@ private:
                                MathUtils_Vector&                     Para,
                                const NCollection_Array1<double>&     Knots,
                                NCollection_Array1<int>&              Mults,
+                               const bool                            theHasMultiplicities,
                                bool&                                 theCanRefine);
 
   //! is internally used in the algorithm.
@@ -228,9 +229,14 @@ private:
 
   Standard_EXPORT void FindRealConstraints(const GeomInt_TheMultiLineOfWLApprox& Line);
 
+  //! Interpolates points of Line by C2 cubic curve without changing result of this object.
+  Standard_EXPORT bool interpolate(const GeomInt_TheMultiLineOfWLApprox&     Line,
+                                   AppParCurves_MultiBSpCurve&               theCurve,
+                                   occ::handle<NCollection_HArray1<double>>& theParameters,
+                                   double&                                   theTol3d,
+                                   double&                                   theTol2d) const;
+
   AppParCurves_MultiBSpCurve                                      TheMultiBSpCurve;
-  bool                                                            alldone;
-  bool                                                            tolreached;
   Approx_ParametrizationType                                      Par;
   occ::handle<NCollection_HArray1<double>>                        myParameters;
   occ::handle<NCollection_HArray1<double>>                        myfirstParam;

@@ -568,17 +568,6 @@ int TopOpeBRepBuild_Builder::KPiskole()
 //    int n2 = lf2.Extent();
 #endif
 
-#ifdef OCCT_DEBUG
-    int  iF1;
-    bool tSPS1 = GtraceSPS(f1, iF1);
-    if (tSPS1)
-    {
-      GdumpSHA(f1, (char*)"KPiskole ");
-      std::cout << std::endl;
-      GdumpSAMDOM(lf2, (char*)"lf2 : ");
-    }
-#endif
-
     for (NCollection_List<TopoDS_Shape>::Iterator itlf2(lf2); itlf2.More(); itlf2.Next())
     {
 
@@ -788,16 +777,6 @@ TopoDS_Shape TopOpeBRepBuild_Builder::KPmakeface(const TopoDS_Shape&            
   int                            rankIN = 0;
   NCollection_List<TopoDS_Shape> LFSO, LFDO;
 
-#ifdef OCCT_DEBUG
-  int  iF1;
-  bool tSPS = GtraceSPS(Fac1, iF1);
-  if (tSPS)
-  {
-    GdumpSHA(Fac1, (char*)"KPmakeFace ");
-    std::cout << std::endl;
-  }
-#endif
-
   if (Stfac1 == TopAbs_OUT)
   {
     TopoDS_Shape aLocalShape = Fac1.EmptyCopied();
@@ -820,15 +799,6 @@ TopoDS_Shape TopOpeBRepBuild_Builder::KPmakeface(const TopoDS_Shape&            
   NCollection_List<TopoDS_Shape> LFIN;
   GFindSameRank(LFSO, rankIN, LFIN);
   GFindSameRank(LFDO, rankIN, LFIN);
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    GdumpSAMDOM(LFSO, (char*)"LESO : ");
-    GdumpSAMDOM(LFDO, (char*)"LEDO : ");
-    GdumpSAMDOM(LFIN, (char*)"LFIN : ");
-  }
-#endif
 
   TopOpeBRepTool_ShapeExplorer wex1;
   for (wex1.Init(Fac1, TopAbs_WIRE); wex1.More(); wex1.Next())

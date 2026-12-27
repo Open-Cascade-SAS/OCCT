@@ -41,7 +41,6 @@
 #include <BRepTools.hxx>
 #include <BOPAlgo_BuilderFace.hxx>
 #include <Geom2d_Line.hxx>
-#include <Extrema_ExtPC.hxx>
 #include <BOPDS_DS.hxx>
 #include <BRepLib.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>

@@ -261,9 +261,6 @@ static void RegisterConsumedFaceEdges(
 
 void TopOpeBRepBuild_Builder::Perform(const occ::handle<TopOpeBRepDS_HDataStructure>& HDS)
 {
-#ifdef OCCT_DEBUG
-  GdumpSHASETreset();
-#endif
   Clear();
   myDataStructure = HDS;
   BuildVertices(HDS);
@@ -512,16 +509,6 @@ bool TopOpeBRepBuild_Builder::ToSplit(const TopoDS_Shape& S, const TopAbs_State 
   bool hassame = myDataStructure->HasSameDomain(S);
   bool tosplit = (!issplit) && (hasgeom || hassame);
 
-#ifdef OCCT_DEBUG
-  int  iS;
-  bool tSPS = GtraceSPS(S, iS);
-  if (tSPS)
-  {
-    std::cout << "tosplit " << tosplit << " : !issplit " << (!issplit);
-    std::cout << " && (hasgeom || hassame) (" << hasgeom << " || " << hassame << ")" << std::endl;
-  }
-#endif
-
   return tosplit;
 } // ToSplit
 
@@ -557,19 +544,6 @@ void TopOpeBRepBuild_Builder::MarkSplit(const TopoDS_Shape& S,
   }
   TopOpeBRepDS_ListOfShapeOn1State& losos = (*p).ChangeFind(S);
   losos.Split(Bval);
-
-#ifdef OCCT_DEBUG
-  int  iS;
-  bool tSPS = GtraceSPS(S, iS);
-  if (tSPS)
-  {
-    GdumpSHA(S, (char*)"MarkSplit ");
-    std::cout << " ";
-    TopAbs::Print(ToBuild, std::cout);
-    std::cout << " " << Bval << std::endl;
-    debmarksplit(iS);
-  }
-#endif
 
 } // MarkSplit
 
@@ -649,18 +623,6 @@ const NCollection_List<TopoDS_Shape>& TopOpeBRepBuild_Builder::Splits(
 NCollection_List<TopoDS_Shape>& TopOpeBRepBuild_Builder::ChangeSplit(const TopoDS_Shape& S,
                                                                      const TopAbs_State  ToBuild)
 {
-#ifdef OCCT_DEBUG
-  int  iS;
-  bool tSPS = GtraceSPS(S, iS);
-  if (tSPS)
-  {
-    GdumpSHA(S, (char*)"ChangeSplit ");
-    std::cout << " ";
-    TopAbs::Print(ToBuild, std::cout);
-    std::cout << std::endl;
-    debchangesplit(iS);
-  }
-#endif
 
   NCollection_DataMap<TopoDS_Shape, TopOpeBRepDS_ListOfShapeOn1State, TopTools_ShapeMapHasher>* p =
     nullptr;
@@ -1051,17 +1013,6 @@ void TopOpeBRepBuild_Builder::SplitEdge1(const TopoDS_Shape& Eoriented,
 
   bool tosplit = ToSplit(Eoriented, ToBuild1);
 
-#ifdef OCCT_DEBUG
-  int  iEdge;
-  bool tSPS = GtraceSPS(Eoriented, iEdge);
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    GdumpSHASTA(Eoriented, ToBuild1, "--- SplitEdge ");
-    std::cout << std::endl;
-  }
-#endif
-
   if (!tosplit)
   {
     return;
@@ -1076,34 +1027,6 @@ void TopOpeBRepBuild_Builder::SplitEdge1(const TopoDS_Shape& Eoriented,
   NCollection_List<TopoDS_Shape> LE1, LE2;
   LE1.Append(Eforward);
   FindSameDomain(LE1, LE2);
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    GdumpSAMDOM(LE1, (char*)"1 : ");
-  }
-  if (tSPS)
-  {
-    GdumpSAMDOM(LE2, (char*)"2 : ");
-  }
-  if (tSPS)
-  {
-    std::cout << std::endl;
-  }
-  if (tSPS)
-  {
-    std::cout << "V of edge ";
-    TopAbs::Print(Eforward.Orientation(), std::cout);
-  }
-  if (tSPS)
-  {
-    std::cout << std::endl;
-  }
-  if (tSPS)
-  {
-    GdumpEDG(Eforward);
-  }
-#endif
 
   // SplitEdge on a edge having other same domained edges on the
   // other shape : do not reverse orientation of edges in FillEdge
@@ -1131,14 +1054,6 @@ void TopOpeBRepBuild_Builder::SplitEdge1(const TopoDS_Shape& Eoriented,
   PVS.InitLoop();
   if (!PVS.MoreLoop())
   {
-#ifdef OCCT_DEBUG
-    if (tSPS)
-    {
-      std::cout << "NO VERTEX split ";
-      TopAbs::Print(ToBuild1, std::cout);
-      std::cout << std::endl;
-    }
-#endif
     return;
   }
 
@@ -1259,13 +1174,6 @@ void TopOpeBRepBuild_Builder::SplitFace1(const TopoDS_Shape& Foriented,
   // Add the intersection edges to edge set WES
   // -----------------------------------------
   AddIntersectionEdges(Fforward, ToBuild1, RevOri1, WES);
-
-#ifdef OCCT_DEBUG
-  int  iF;
-  bool tSPS = GtraceSPS(Fforward, iF);
-  if (tSPS)
-    WES.DumpSS();
-#endif
 
   // Create a Face Builder FBU
   // ------------------------
@@ -1791,24 +1699,4 @@ void TopOpeBRepBuild_Builder::FillVertexSetOnValue(const TopOpeBRepDS_PointItera
     occ::handle<TopOpeBRepBuild_Pave> PV = new TopOpeBRepBuild_Pave(V, par, false);
     PVS.Append(PV);
   }
-
-#ifdef OCCT_DEBUG
-  const TopoDS_Edge& EDEB = PVS.Edge();
-  int                iE;
-  bool               tSPS = GtraceSPS(EDEB, iE);
-  if (tSPS)
-  {
-    if (keep)
-      std::cout << "+";
-    else
-      std::cout << "-";
-    if (ispoint)
-      std::cout << " PDS ";
-    else
-      std::cout << " VDS ";
-    std::cout << ind << " : ";
-    GdumpORIPARPNT(ori, par, BRep_Tool::Pnt(TopoDS::Vertex(V)));
-    std::cout << std::endl;
-  }
-#endif
 }

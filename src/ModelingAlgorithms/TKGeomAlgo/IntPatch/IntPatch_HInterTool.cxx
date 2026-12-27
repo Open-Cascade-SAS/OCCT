@@ -24,8 +24,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <Adaptor3d_HVertex.hxx>
-#include <Extrema_EPCOfExtPC2d.hxx>
-#include <Extrema_POnCurv2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <Geom2d_BezierCurve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom_BezierSurface.hxx>
@@ -282,33 +281,16 @@ bool IntPatch_HInterTool::Project(const occ::handle<Adaptor2d_Curve2d>& C,
                                   double&                               Paramproj,
                                   gp_Pnt2d&                             Ptproj)
 {
-  double epsX = 1.e-8;
-  int    Nbu  = 20;
-  double Tol  = 1.e-5;
-  double Dist2;
-
-  Extrema_EPCOfExtPC2d extrema(P, *C, Nbu, epsX, Tol);
-  if (!extrema.IsDone())
+  ExtremaPC2d_Solver aSolver(*C);
+  aSolver.SetConfig(ExtremaPC2d::Config::FromTolerance(1.e-8));
+  const ExtremaPC2d::Result&  aResult  = aSolver.Perform(P);
+  const std::optional<size_t> aNearest = aResult.MinIndex();
+  if ((!aResult.IsDone() && !aResult.IsInfinite()) || !aNearest)
   {
     return false;
   }
-  int Nbext = extrema.NbExt();
-  if (Nbext == 0)
-  {
-    return false;
-  }
-  int indexmin = 1;
-  Dist2        = extrema.SquareDistance(1);
-  for (int i = 2; i <= Nbext; i++)
-  {
-    if (extrema.SquareDistance(i) < Dist2)
-    {
-      indexmin = i;
-      Dist2    = extrema.SquareDistance(i);
-    }
-  }
-  Paramproj = extrema.Point(indexmin).Parameter();
-  Ptproj    = extrema.Point(indexmin).Value();
+  Paramproj = aResult[*aNearest].Parameter;
+  Ptproj    = aResult[*aNearest].Point;
   return true;
 }
 

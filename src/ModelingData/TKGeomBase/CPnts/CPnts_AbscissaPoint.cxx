@@ -458,7 +458,8 @@ void CPnts_AbscissaPoint::Perform(const double Abscissa,
 void CPnts_AbscissaPoint::AdvPerform(const double Abscissa,
                                      const double U0,
                                      const double Ui,
-                                     const double Resolution)
+                                     const double theParameterTolerance,
+                                     const double theLengthTolerance)
 {
   if (myL < Precision::Confusion())
   {
@@ -471,10 +472,10 @@ void CPnts_AbscissaPoint::AdvPerform(const double Abscissa,
   else
   {
     myDone = false;
-    //    myF.Init(U0, Abscissa);
-    myF.Init(U0, Abscissa, Resolution / 10); // rbv's modification
+    myF.Init(U0, Abscissa, theLengthTolerance / 10);
 
-    const MathUtils::ScalarResult aResult = findParameter(myF, Ui, Resolution, myUMin, myUMax);
+    const MathUtils::ScalarResult aResult =
+      findParameter(myF, Ui, theParameterTolerance, myUMin, myUMax);
     if (aResult.IsDone())
     {
       myDone  = true;

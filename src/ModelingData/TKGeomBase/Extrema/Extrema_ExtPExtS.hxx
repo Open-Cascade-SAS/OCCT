@@ -28,6 +28,10 @@
 //! Computes distance extrema between a point and a linear extrusion surface.
 //! For extrusion of a line or conic, results are stationary points inside bounds and points on
 //! finite bounds where distance has a local minimum within bounds.
+//! For planar B-spline or Bezier section normal to direction, results are extrema of section
+//! and ends of its U range that are minima, with V clamped to V range.
+//! When V is clamped, only minima are reported.
+//! Other sections use Extrema_GenExtPS.
 class Extrema_ExtPExtS : public Standard_Transient
 {
 
@@ -91,6 +95,9 @@ private:
 
   //! Returns true if the point differs from all results already accepted.
   bool isOriginalPoint(const gp_Pnt& thePoint) const;
+
+  //! Finds extrema on extrusion of section normal to extrusion direction.
+  void performPlanar(const gp_Pnt& thePoint);
 
   //! Finds extrema on extrusion of a line or conic.
   template <class TheConic>

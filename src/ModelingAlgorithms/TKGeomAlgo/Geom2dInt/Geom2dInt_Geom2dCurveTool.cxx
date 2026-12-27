@@ -23,10 +23,15 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <Geom2d_BezierCurve.hxx>
 #include <Geom2dInt_Geom2dCurveTool.hxx>
+
+#include <Adaptor2d_Curve2d.hxx>
+#include <Bnd_Box2d.hxx>
 #include <GeomAbs_CurveType.hxx>
+#include <GeomBndLib_Curve2d.hxx>
 #include <Precision.hxx>
+
+#include <algorithm>
 
 //============================================================
 int Geom2dInt_Geom2dCurveTool::NbSamples(const Adaptor2d_Curve2d& C,
@@ -97,4 +102,27 @@ int Geom2dInt_Geom2dCurveTool::NbSamples(const Adaptor2d_Curve2d& C)
   }
 
   return nbs;
+}
+
+//=================================================================================================
+
+Bnd_Box2d Geom2dInt_Geom2dCurveTool::Bounds(const Adaptor2d_Curve2d& theCurve,
+                                            const double             theFirst,
+                                            const double             theLast,
+                                            const double             theTolerance)
+{
+  Bnd_Box2d aBox = theCurve.Bounds(theFirst, theLast);
+  if (!aBox.IsWhole())
+  {
+    aBox.Enlarge(theTolerance);
+    return aBox;
+  }
+  // Conic boxes live above adaptor toolkit.
+  const GeomAbs_CurveType aType = theCurve.GetType();
+  if (aType == GeomAbs_Line || aType == GeomAbs_Circle || aType == GeomAbs_Ellipse
+      || aType == GeomAbs_Hyperbola || aType == GeomAbs_Parabola)
+  {
+    return GeomBndLib_Curve2d(theCurve).Box(theFirst, theLast, theTolerance);
+  }
+  return aBox;
 }

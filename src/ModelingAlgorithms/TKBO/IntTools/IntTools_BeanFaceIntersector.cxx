@@ -20,6 +20,8 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <ExtremaCS_Solver.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <IntTools_BeanFaceIntersector.hxx>
 
 #include <BndLib_Add3dCurve.hxx>
@@ -29,11 +31,6 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <ElCLib.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_ExtCS.hxx>
-#include <Extrema_GenExtCS.hxx>
-#include <Extrema_GenLocateExtPS.hxx>
-#include <Extrema_POnCurv.hxx>
-#include <Extrema_POnSurf.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_Surface.hxx>
@@ -922,6 +919,12 @@ void IntTools_BeanFaceIntersector::ComputeUsingExtremum()
   Tol                            = Precision::PConfusion();
   occ::handle<Geom_Curve> aCurve = BRep_Tool::Curve(myCurve.Edge(), af, al);
 
+  // Surface data is kept for all curve ranges.
+  ExtremaCS_Solver  aSolver;
+  ExtremaCS::Config aConfig;
+  aConfig.ParameterTolerance = Tol;
+  aSolver.SetConfig(aConfig);
+
   for (int i = 1; i <= myRangeManager.Length(); i++)
   {
 
@@ -946,30 +949,50 @@ void IntTools_BeanFaceIntersector::ComputeUsingExtremum()
     }
 
     GeomAdaptor_Curve aGACurve(aCurve, anarg1, anarg2);
-    Extrema_ExtCS     anExtCS;
-    anExtCS.Initialize(mySurface,
-                       myUMinParameter,
-                       myUMaxParameter,
-                       myVMinParameter,
-                       myVMaxParameter,
-                       Tol,
-                       Tol);
-    double first = aCurve->FirstParameter(), last = aCurve->LastParameter();
+    const double      first = aCurve->FirstParameter(), last = aCurve->LastParameter();
+    bool              isSearched = false;
     if (aCurve->IsPeriodic()
         || (anarg1 >= first - Precision::PConfusion() && anarg2 <= last + Precision::PConfusion()))
     {
-      // Extrema_ExtCS anExtCS (aGACurve, aGASurface, Tol, Tol);
-      anExtCS.Perform(aGACurve, anarg1, anarg2);
+      const ExtremaCS::Domain3D aDomain{{anarg1, anarg2},
+                                        {myUMinParameter, myUMaxParameter},
+                                        {myVMinParameter, myVMaxParameter}};
+      if (aSolver.IsInitialized())
+      {
+        aSolver.SetCurve(aGACurve);
+        aSolver.SetDomain(aDomain);
+      }
+      else
+      {
+        aSolver.Initialize(aGACurve, mySurface, aDomain);
+      }
+      isSearched = true;
     }
+    const ExtremaCS::Result* aFound = isSearched ? &aSolver.Perform() : nullptr;
 
-    if (anExtCS.IsDone() && (anExtCS.NbExt() || anExtCS.IsParallel()))
+    if (aFound != nullptr && (aFound->IsInfinite() || (aFound->IsDone() && aFound->NbExt() > 0)))
     {
       int anOldNbRanges = myRangeManager.Length();
 
-      if (anExtCS.IsParallel())
+      if (aFound->IsInfinite())
       {
-        const double aSqDist = anExtCS.SquareDistance(1);
-        myMinSqDistance      = std::min(myMinSqDistance, aSqDist);
+        const std::optional<size_t> aNearest = aFound->MinIndex();
+        double                      aSqDist  = 0.0;
+        if (aFound->ConstantSquareDistance)
+        {
+          aSqDist = *aFound->ConstantSquareDistance;
+        }
+        else if (aNearest)
+        {
+          aSqDist = (*aFound)[*aNearest].SquareDistance;
+        }
+        else
+        {
+          // Without constant distance pair, measure from face.
+          const double aDistance = Distance(anarg1);
+          aSqDist                = aDistance * aDistance;
+        }
+        myMinSqDistance = std::min(myMinSqDistance, aSqDist);
         if (aSqDist < myCriteria * myCriteria)
         {
           double U1, V1, U2, V2;
@@ -1050,28 +1073,27 @@ void IntTools_BeanFaceIntersector::ComputeUsingExtremum()
       {
         bool solutionfound = false;
 
-        for (int j = 1; j <= anExtCS.NbExt(); j++)
+        for (size_t anIndex = 0; anIndex < aFound->NbExt(); ++anIndex)
         {
-          if (anExtCS.SquareDistance(j) < myCriteria * myCriteria)
+          const ExtremaCS::ExtremumResult& anExtremum = (*aFound)[anIndex];
+          if (anExtremum.SquareDistance < myCriteria * myCriteria)
           {
-            Extrema_POnCurv p1;
-            Extrema_POnSurf p2;
-            anExtCS.Points(j, p1, p2);
-            double U, V;
-            p2.Parameter(U, V);
+            const double aT = anExtremum.ParameterOnCurve;
+            const double U  = anExtremum.ParameterOnSurfaceU;
+            const double V  = anExtremum.ParameterOnSurfaceV;
 
             int aNbRanges = myRangeManager.Length();
-            ComputeRangeFromStartPoint(false, p1.Parameter(), U, V);
-            ComputeRangeFromStartPoint(true, p1.Parameter(), U, V);
+            ComputeRangeFromStartPoint(false, aT, U, V);
+            ComputeRangeFromStartPoint(true, aT, U, V);
             solutionfound = true;
 
             if (aNbRanges == myRangeManager.Length())
             {
-              SetEmptyResultRange(p1.Parameter(), myRangeManager);
+              SetEmptyResultRange(aT, myRangeManager);
             }
           }
 
-          myMinSqDistance = std::min(myMinSqDistance, anExtCS.SquareDistance(j));
+          myMinSqDistance = std::min(myMinSqDistance, anExtremum.SquareDistance);
         }
 
         if (!solutionfound)
@@ -1227,21 +1249,25 @@ void IntTools_BeanFaceIntersector::ComputeRangeFromStartPoint(const bool   ToInc
   bool isboundaryindex = false;
   bool isvalidindex    = true;
 
+  ExtremaPS_Solver aSolver(mySurface);
+  aSolver.SetConfig(ExtremaPS::Config::FromTolerances(ExtremaPS::THE_EXTREMA_TOLERANCE,
+                                                      ExtremaPS::THE_EXTREMA_TOLERANCE));
+
   while ((aDelta >= aMinDelta) && (loopcounter <= 10))
   {
     bool pointfound = false;
 
     //
-    gp_Pnt                 aPoint = myCurve.Value(aCurPar);
-    Extrema_GenLocateExtPS anExtrema(mySurface, 1.e-10, 1.e-10);
-    anExtrema.Perform(aPoint, U, V);
+    gp_Pnt                                         aPoint = myCurve.Value(aCurPar);
+    const std::optional<ExtremaPS::ExtremumResult> anExtrema =
+      aSolver.PerformLocal(aPoint, U, V, Precision::Confusion());
 
-    if (anExtrema.IsDone())
+    if (anExtrema)
     {
-      if (anExtrema.SquareDistance() < myCriteria * myCriteria)
+      if (anExtrema->SquareDistance < myCriteria * myCriteria)
       {
-        Extrema_POnSurf aPOnSurf = anExtrema.Point();
-        aPOnSurf.Parameter(U, V);
+        U          = anExtrema->U;
+        V          = anExtrema->V;
         pointfound = true;
       }
     }
@@ -1949,9 +1975,14 @@ bool IntTools_BeanFaceIntersector::ComputeLocalized()
 
     NCollection_List<IntTools_CurveRangeSample>::Iterator   anItC(aListCurveRangeSort);
     NCollection_List<IntTools_SurfaceRangeSample>::Iterator anItS(aListSurfaceRangeSort);
-    IntTools_SurfaceRangeSample                             aRangeSPrev;
 
-    Extrema_GenExtCS anExtremaGen;
+    // Curve and surface data are kept for all range pairs.
+    ExtremaCS_Solver  aSolver;
+    ExtremaCS::Config aConfig;
+    aConfig.ParameterTolerance = Tol;
+    aConfig.MaxDistance        = myCriteria;
+    aConfig.IsSampledSearch    = true;
+    aSolver.SetConfig(aConfig);
 
     for (; anItC.More() && anItS.More(); anItC.Next(), anItS.Next())
     {
@@ -2033,32 +2064,29 @@ bool IntTools_BeanFaceIntersector::ComputeLocalized()
       double parUF = aRangeU.First(), parUL = aRangeU.Last();
       double parVF = aRangeV.First(), parVL = aRangeV.Last();
 
-      if (aRangeSPrev.IsEqual(anItS.Value()))
+      const ExtremaCS::Domain3D aDomain{{anarg1, anarg2}, {parUF, parUL}, {parVF, parVL}};
+      if (aSolver.IsInitialized())
       {
-        anExtremaGen.Perform(myCurve, 10, anarg1, anarg2, Tol);
+        aSolver.SetDomain(aDomain);
       }
       else
       {
-        anExtremaGen.Initialize(mySurface, 10, 10, parUF, parUL, parVF, parVL, Tol);
-        anExtremaGen.Perform(myCurve, 10, anarg1, anarg2, Tol);
+        aSolver.Initialize(myCurve, mySurface, aDomain);
       }
+      const ExtremaCS::Result& aResult = aSolver.Perform();
 
-      if (anExtremaGen.IsDone() && (anExtremaGen.NbExt() > 0))
+      if ((aResult.IsDone() || aResult.IsInfinite()) && aResult.NbExt() > 0)
       {
 
-        for (int j = 1; j <= anExtremaGen.NbExt(); j++)
+        for (size_t j = 0; j < aResult.NbExt(); ++j)
         {
 
-          if (anExtremaGen.SquareDistance(j) < myCriteria * myCriteria)
+          if (aResult[j].SquareDistance < myCriteria * myCriteria)
           {
 
-            Extrema_POnCurv p1;
-            Extrema_POnSurf p2;
-            p1 = anExtremaGen.PointOnCurve(j);
-            p2 = anExtremaGen.PointOnSurface(j);
-            double U, V, T;
-            T = p1.Parameter();
-            p2.Parameter(U, V);
+            double U = aResult[j].ParameterOnSurfaceU;
+            double V = aResult[j].ParameterOnSurfaceV;
+            double T = aResult[j].ParameterOnCurve;
 
             if (myCurve.IsPeriodic())
             {
@@ -2107,8 +2135,6 @@ bool IntTools_BeanFaceIntersector::ComputeLocalized()
       {
         myRangeManager.InsertRange(anarg1, anarg2, 0);
       }
-
-      aRangeSPrev = anItS.Value();
     }
 
     //

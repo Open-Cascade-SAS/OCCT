@@ -39,7 +39,6 @@
 #include <Geom_TrimmedCurve.hxx>
 #include <Geom2d_Line.hxx>
 #include <GeomFill_Generator.hxx>
-#include <Extrema_LocateExtPC.hxx>
 #include <NCollection_List.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <ShapeFix_Edge.hxx>
@@ -270,7 +269,6 @@ static void tgtfaces(const TopoDS_Edge& Ed,
   bool   rev2 = (F2.Orientation() == TopAbs_REVERSED);
   double f, l, eps;
   BRep_Tool::Range(E, f, l);
-  Extrema_LocateExtPC ext;
 
   eps = (l - f) / 100.0;
   f += eps; // to avoid calculations on

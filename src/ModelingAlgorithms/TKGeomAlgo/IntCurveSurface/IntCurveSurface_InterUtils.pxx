@@ -1390,7 +1390,75 @@ inline void SortStartPoints(SortedStartPoints& thePoints)
   }
 }
 
+//! Predicts second crossing of curve cutting surface at small angle (second order expansion).
+//! @param[in]  theCurve     curve
+//! @param[in]  theSurface   surface
+//! @param[in]  theRoot      refined intersection point
+//! @param[in]  theWinf      first curve parameter of search
+//! @param[in]  theWsup      last curve parameter of search
+//! @param[out] theCompanion predicted second crossing
+//! @return false if there is no separate second crossing inside [theWinf, theWsup]
+template <typename CurveType, typename CurveTool, typename SurfaceType, typename SurfaceTool>
+bool CompanionStartPoint(const CurveType&   theCurve,
+                         const SurfaceType& theSurface,
+                         const StartPoint&  theRoot,
+                         const double       theWinf,
+                         const double       theWsup,
+                         StartPoint&        theCompanion)
+{
+  gp_Pnt aPoint;
+  gp_Vec aD1U, aD1V, aD2U, aD2V, aD2UV, aD1W, aD2W;
+  SurfaceTool::D2(theSurface, theRoot.U, theRoot.V, aPoint, aD1U, aD1V, aD2U, aD2V, aD2UV);
+  CurveTool::D2(theCurve, theRoot.W, aPoint, aD1W, aD2W);
+
+  // All terms are multiplied by powers of |D1U ^ D1V| to divide only once.
+  const gp_Vec aNormal = aD1U.Crossed(aD1V);
+  const double aE      = aD1U.Dot(aD1U);
+  const double aF      = aD1U.Dot(aD1V);
+  const double aG      = aD1V.Dot(aD1V);
+  const double aDet    = aE * aG - aF * aF;
+  const double aCU     = aD1W.Dot(aD1U);
+  const double aCV     = aD1W.Dot(aD1V);
+  const double aA      = aG * aCU - aF * aCV;
+  const double aB      = aE * aCV - aF * aCU;
+  const double aSlope  = aD1W.Dot(aNormal);
+  const double aNum    = 2.0 * aSlope * aDet * aDet;
+  const double aDen    = aD2U.Dot(aNormal) * aA * aA + 2.0 * aD2UV.Dot(aNormal) * aA * aB
+                      + aD2V.Dot(aNormal) * aB * aB - aD2W.Dot(aNormal) * aDet * aDet;
+
+  // Crossings closer than root tolerance at dw / 2 are one contact point.
+  if (!(aSlope * aSlope * aDet * aNormal.Magnitude()
+        > 2.0 * Precision::Confusion() * std::abs(aDen)))
+  {
+    return false;
+  }
+  if (std::abs(aNum) > std::abs(aDen) * (theWsup - theWinf))
+  {
+    return false;
+  }
+  const double aDW = aNum / aDen;
+  theCompanion.W   = theRoot.W + aDW;
+  if (theCompanion.W < theWinf || theCompanion.W > theWsup)
+  {
+    return false;
+  }
+  theCompanion.U = theRoot.U + aA / aDet * aDW;
+  theCompanion.V = theRoot.V + aB / aDet * aDW;
+  return true;
+}
+
 //! Process sorted start points through exact intersection.
+//! @param[in,out] theExactInter exact intersection solver
+//! @param[in] thePoints sorted start points
+//! @param[in] theU0 first U of surface
+//! @param[in] theU1 last U of surface
+//! @param[in] theV0 first V of surface
+//! @param[in] theV1 last V of surface
+//! @param[in] theWinf first curve parameter
+//! @param[in] theWsup last curve parameter
+//! @param[in] theCurve curve
+//! @param[in] theSurface surface
+//! @param[in] theAppend function which receives each found point
 //! @tparam ExactInterType The exact intersection type
 //! @tparam CurveType The curve type
 //! @tparam CurveTool The curve tool class
@@ -1400,21 +1468,20 @@ template <typename ExactInterType,
           typename CurveType,
           typename CurveTool,
           typename SurfaceType,
-          typename SurfaceTool>
-void ProcessSortedPoints(ExactInterType&                                              theExactInter,
-                         const SortedStartPoints&                                     thePoints,
-                         const double                                                 theU0,
-                         const double                                                 theU1,
-                         const double                                                 theV0,
-                         const double                                                 theV1,
-                         const double                                                 theWinf,
-                         const double                                                 theWsup,
-                         const CurveType&                                             theCurve,
-                         const SurfaceType&                                           theSurface,
-                         NCollection_DynamicArray<IntCurveSurface_IntersectionPoint>& theResult)
+          typename SurfaceTool,
+          typename AppendFunc>
+void ProcessSortedPoints(ExactInterType&          theExactInter,
+                         const SortedStartPoints& thePoints,
+                         const double             theU0,
+                         const double             theU1,
+                         const double             theV0,
+                         const double             theV1,
+                         const double             theWinf,
+                         const double             theWsup,
+                         const CurveType&         theCurve,
+                         const SurfaceType&       theSurface,
+                         AppendFunc               theAppend)
 {
-  theResult.Clear();
-
   const size_t NbStartPoints = thePoints.Size();
   if (NbStartPoints == 0)
   {
@@ -1423,6 +1490,8 @@ void ProcessSortedPoints(ExactInterType&                                        
 
   double ptol = 10 * Precision::PConfusion();
   double su = 0, sv = 0, sw = 0;
+  // Refined roots in solver parameters.
+  SortedStartPoints aRoots;
 
   for (size_t i = 0; i < NbStartPoints; i++)
   {
@@ -1452,13 +1521,67 @@ void ProcessSortedPoints(ExactInterType&                                        
                                                                                v,
                                                                                aPoint))
         {
-          theResult.Append(aPoint);
+          theAppend(aPoint);
+          aRoots.Append({u, v, w});
         }
       }
     }
     su = aStartPoint.U;
     sv = aStartPoint.V;
     sw = aStartPoint.W;
+  }
+
+  // Close crossings can share start points: each root predicts companion.
+  for (size_t aRootIndex = 0; aRootIndex < aRoots.Size(); ++aRootIndex)
+  {
+    const StartPoint aRoot = aRoots.Value(aRootIndex);
+    StartPoint       aCompanion;
+    if (!CompanionStartPoint<CurveType, CurveTool, SurfaceType, SurfaceTool>(theCurve,
+                                                                             theSurface,
+                                                                             aRoot,
+                                                                             theWinf,
+                                                                             theWsup,
+                                                                             aCompanion))
+    {
+      continue;
+    }
+    // Root nearer to prediction than middle between both crossings is that companion.
+    const double aReach = 0.5 * std::abs(aCompanion.W - aRoot.W);
+    const auto   isNear = [&aCompanion, aReach](const StartPoint& theOther) {
+      return std::abs(theOther.W - aCompanion.W) <= aReach;
+    };
+    if (std::any_of(aRoots.begin(), aRoots.end(), isNear))
+    {
+      continue;
+    }
+    theExactInter.Perform(aCompanion.U,
+                          aCompanion.V,
+                          aCompanion.W,
+                          theU0,
+                          theU1,
+                          theV0,
+                          theV1,
+                          theWinf,
+                          theWsup);
+    if (!theExactInter.IsDone() || theExactInter.IsEmpty())
+    {
+      continue;
+    }
+    StartPoint aFound;
+    aFound.W = theExactInter.ParameterOnCurve();
+    theExactInter.ParameterOnSurface(aFound.U, aFound.V);
+    IntCurveSurface_IntersectionPoint aPoint;
+    if (isNear(aFound)
+        && ComputeAppendPoint<CurveType, CurveTool, SurfaceType, SurfaceTool>(theCurve,
+                                                                              aFound.W,
+                                                                              theSurface,
+                                                                              aFound.U,
+                                                                              aFound.V,
+                                                                              aPoint))
+    {
+      theAppend(aPoint);
+      aRoots.Append(aFound);
+    }
   }
 }
 

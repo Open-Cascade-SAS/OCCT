@@ -44,20 +44,6 @@ void TopOpeBRepBuild_Builder::GSOBUMakeSolids(const TopoDS_Shape&             SO
                                               TopOpeBRepBuild_SolidBuilder&   SOBU,
                                               NCollection_List<TopoDS_Shape>& LOSO)
 {
-#ifdef OCCT_DEBUG
-  int  iSO;
-  bool tSPS = GtraceSPS(SOF, iSO);
-  if (tSPS)
-  {
-    GdumpSHA(SOF, (char*)"#--- GSOBUMakeSolids ");
-    std::cout << std::endl;
-  }
-  if (tSPS)
-  {
-    GdumpSOBU(SOBU);
-    debgsobu(iSO);
-  }
-#endif
 
   TopoDS_Shape newSolid;
   TopoDS_Shape newShell;

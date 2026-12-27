@@ -29,7 +29,7 @@
 #include <Bnd_Range.hxx>
 #include <ElCLib.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_ExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <Geom_Ellipse.hxx>
 #include <Geom_Hyperbola.hxx>
@@ -1904,7 +1904,7 @@ inline const gp_Pnt& VertexValue(const occ::handle<IntPatch_RLine>& theRLine, co
 
 static double SquareDistance(const occ::handle<IntPatch_GLine>& theGLine,
                              const gp_Pnt&                      theP,
-                             Extrema_ExtPC&                     theExtr)
+                             const ExtremaPC_Solver&            theProjector)
 {
   double aSQDist = RealLast();
   switch (theGLine->ArcType())
@@ -1915,24 +1915,17 @@ static double SquareDistance(const occ::handle<IntPatch_GLine>& theGLine,
     case IntPatch_Circle:
       aSQDist = theGLine->Circle().SquareDistance(theP);
       break;
-    default:
-      theExtr.Perform(theP);
-      if (!theExtr.IsDone() || !theExtr.NbExt())
+    default: {
+      const ExtremaPC::Result&    aResult  = theProjector.Perform(theP);
+      const std::optional<size_t> aNearest = aResult.MinIndex();
+      if ((!aResult.IsDone() && !aResult.IsInfinite()) || !aNearest)
       {
         // Lines are not overlapped
         return aSQDist;
       }
 
-      aSQDist           = theExtr.SquareDistance(1);
-      const int aNbExtr = theExtr.NbExt();
-      for (int i = 2; i <= aNbExtr; i++)
-      {
-        const double aSQD = theExtr.SquareDistance(i);
-        if (aSQD < aSQDist)
-        {
-          aSQDist = aSQD;
-        }
-      }
+      aSQDist = aResult[*aNearest].SquareDistance;
+    }
   }
 
   return aSQDist;
@@ -1966,7 +1959,7 @@ static bool IsRLineGood(const IntSurf_Quadric&             Quad1,
     return false;
   }
 
-  Extrema_ExtPC           anExtr;
+  ExtremaPC_Solver        anExtr;
   GeomAdaptor_Curve       anAC;
   occ::handle<Geom_Curve> aCurv;
 
@@ -1988,6 +1981,7 @@ static bool IsRLineGood(const IntSurf_Quadric&             Quad1,
     const double anUinf = aCurv->FirstParameter(), anUsup = aCurv->LastParameter();
     anAC.Load(aCurv, anUinf, anUsup);
     anExtr.Initialize(anAC, anUinf, anUsup);
+    anExtr.SetConfig(ExtremaPC::Config::FromTolerance(ExtremaPC::THE_EXTREMA_TOLERANCE));
   }
 
   if (aNbPntsM1 == 1)

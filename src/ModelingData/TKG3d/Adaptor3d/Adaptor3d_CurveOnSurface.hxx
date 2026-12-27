@@ -155,6 +155,9 @@ public:
   Standard_EXPORT occ::handle<Geom_BSplineCurve> BSpline() const override;
 
 private:
+  //! Surface for EvalD1() to EvalD3(): first or last one at curve end if set, else loaded one.
+  const occ::handle<Adaptor3d_Surface>& surfaceForDerivative(const double theParameter) const;
+
   //! Rebuild geometry-derived state after a curve or surface is loaded.
   void rebuild();
 

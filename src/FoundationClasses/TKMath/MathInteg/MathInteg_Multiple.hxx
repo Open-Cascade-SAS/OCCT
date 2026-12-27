@@ -27,6 +27,7 @@
 namespace MathInteg
 {
 using MathUtils::IntegResult;
+using MathUtils::QuadratureHalfRule;
 using MathUtils::Status;
 
 //! Gauss-Legendre integration of a multi-variable function.

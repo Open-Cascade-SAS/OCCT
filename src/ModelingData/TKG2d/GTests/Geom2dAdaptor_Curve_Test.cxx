@@ -14,6 +14,9 @@
 #include <gtest/gtest.h>
 
 #include <Adaptor2d_Curve2d.hxx>
+#include <Adaptor2d_Line2d.hxx>
+#include <Bnd_Box2d.hxx>
+#include <Geom2d_BezierCurve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <NCollection_Array1.hxx>
@@ -21,6 +24,7 @@
 #include <Geom2d_Line.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <gp_Circ2d.hxx>
+#include <gp_Dir2d.hxx>
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <Precision.hxx>
@@ -288,6 +292,29 @@ void checkSpans(const Adaptor2d_Curve2d& theAdaptor, const Geom2d_BSplineCurve& 
       << "parameter " << aParam;
   }
 }
+
+//==================================================================================================
+
+// Checks that box is bounded and holds curve points sampled on [theFirst, theLast].
+void checkBoxHoldsRange(const Bnd_Box2d&         theBox,
+                        const Adaptor2d_Curve2d& theAdaptor,
+                        const double             theFirst,
+                        const double             theLast)
+{
+  ASSERT_FALSE(theBox.IsVoid());
+  ASSERT_FALSE(theBox.IsWhole());
+  const auto [aXMin, aXMax, aYMin, aYMax] = theBox.Get();
+  constexpr int THE_NB_SAMPLES            = 32;
+  for (int i = 0; i <= THE_NB_SAMPLES; ++i)
+  {
+    const double   aParam = theFirst + (theLast - theFirst) * i / THE_NB_SAMPLES;
+    const gp_Pnt2d aPoint = theAdaptor.EvalD0(aParam);
+    EXPECT_GE(aPoint.X(), aXMin - THE_EVAL_TOLERANCE) << "Parameter " << aParam;
+    EXPECT_LE(aPoint.X(), aXMax + THE_EVAL_TOLERANCE) << "Parameter " << aParam;
+    EXPECT_GE(aPoint.Y(), aYMin - THE_EVAL_TOLERANCE) << "Parameter " << aParam;
+    EXPECT_LE(aPoint.Y(), aYMax + THE_EVAL_TOLERANCE) << "Parameter " << aParam;
+  }
+}
 } // namespace
 
 //==================================================================================================
@@ -335,4 +362,77 @@ TEST_F(Geom2dAdaptor_Curve_Test, EvalD0_ShallowCopy_KeepsItsOwnSpans)
   anAdaptor.Load(anOther);
   checkSpans(anAdaptor, *anOther);
   checkSpans(*aCopy, *aCurve);
+}
+
+//==================================================================================================
+
+TEST_F(Geom2dAdaptor_Curve_Test, Bounds_BSplineRange_HoldsPointsWithActivePolesOnly)
+{
+  for (const bool isRational : {false, true})
+  {
+    const occ::handle<Geom2d_BSplineCurve> aCurve = createSpline(isRational, false);
+    const Geom2dAdaptor_Curve              anAdaptor(aCurve);
+
+    const Bnd_Box2d aFull = anAdaptor.Bounds(0.0, 5.0);
+    checkBoxHoldsRange(aFull, anAdaptor, 0.0, 5.0);
+
+    const Bnd_Box2d aSpan = anAdaptor.Bounds(0.2, 0.8);
+    checkBoxHoldsRange(aSpan, anAdaptor, 0.2, 0.8);
+    // Last pole has least X and is not active in first span.
+    EXPECT_GT(aSpan.Get().Xmin, aFull.Get().Xmin);
+
+    const Bnd_Box2d aTwoSpans = anAdaptor.Bounds(1.4, 2.6);
+    checkBoxHoldsRange(aTwoSpans, anAdaptor, 1.4, 2.6);
+  }
+}
+
+//==================================================================================================
+
+TEST_F(Geom2dAdaptor_Curve_Test, Bounds_TrimmedBSpline_HoldsPoints)
+{
+  const occ::handle<Geom2d_BSplineCurve> aCurve = createSpline(false, false);
+  const Geom2dAdaptor_Curve              anAdaptor(aCurve, 1.5, 3.5);
+
+  checkBoxHoldsRange(anAdaptor.Bounds(1.5, 3.5), anAdaptor, 1.5, 3.5);
+  checkBoxHoldsRange(anAdaptor.Bounds(2.0, 2.0), anAdaptor, 2.0, 2.0);
+}
+
+//==================================================================================================
+
+TEST_F(Geom2dAdaptor_Curve_Test, Bounds_Bezier_HoldsPoints)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 4);
+  aPoles(1) = gp_Pnt2d(0.0, 0.0);
+  aPoles(2) = gp_Pnt2d(1.0, 3.0);
+  aPoles(3) = gp_Pnt2d(4.0, -2.0);
+  aPoles(4) = gp_Pnt2d(5.0, 1.0);
+  const Geom2dAdaptor_Curve anAdaptor(new Geom2d_BezierCurve(aPoles));
+
+  const Bnd_Box2d aBox = anAdaptor.Bounds(0.25, 0.75);
+
+  checkBoxHoldsRange(aBox, anAdaptor, 0.0, 1.0);
+  const auto [aXMin, aXMax, aYMin, aYMax] = aBox.Get();
+  EXPECT_EQ(aXMin, 0.0);
+  EXPECT_EQ(aXMax, 5.0);
+  EXPECT_EQ(aYMin, -2.0);
+  EXPECT_EQ(aYMax, 3.0);
+}
+
+//==================================================================================================
+
+TEST_F(Geom2dAdaptor_Curve_Test, Bounds_NoKnownBound_ReturnsWhole)
+{
+  const Geom2dAdaptor_Curve aPeriodic(createSpline(false, true));
+  EXPECT_TRUE(aPeriodic.Bounds(0.5, 1.5).IsWhole());
+  const Geom2dAdaptor_Curve aSpline(createSpline(false, false));
+  EXPECT_TRUE(aSpline.Bounds(-1.0, 2.0).IsWhole());
+  EXPECT_TRUE(aSpline.Bounds(2.0, 6.0).IsWhole());
+
+  const Geom2dAdaptor_Curve aLine(myLine, 0.0, 1.0);
+  EXPECT_TRUE(aLine.Bounds(0.0, 1.0).IsWhole());
+  const Geom2dAdaptor_Curve aCircle(myCircle);
+  EXPECT_TRUE(aCircle.Bounds(0.0, 1.0).IsWhole());
+
+  const Adaptor2d_Line2d aBaseDefault(gp_Pnt2d(0.0, 0.0), gp_Dir2d(1.0, 0.0), 0.0, 1.0);
+  EXPECT_TRUE(aBaseDefault.Bounds(0.0, 1.0).IsWhole());
 }

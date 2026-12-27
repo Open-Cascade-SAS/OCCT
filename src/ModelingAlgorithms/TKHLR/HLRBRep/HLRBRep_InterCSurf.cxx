@@ -272,25 +272,27 @@ void HLRBRep_InterCSurf::InternalPerform(const TheCurve&      curve,
                                          const double         v1,
                                          Bnd_BoundSortBox&    BSB)
 {
-  IntCurveSurface_InterImpl::InternalPerformBSB<TheCurve,
-                                                TheCurveTool,
-                                                TheSurface,
-                                                TheSurfaceTool,
-                                                ThePolygon,
-                                                ThePolyhedron,
-                                                TheInterference,
-                                                TheCSFunction,
-                                                TheExactInter>(
+  IntCurveSurface_InterImpl::InternalPerform<TheCurve,
+                                             TheCurveTool,
+                                             TheSurface,
+                                             TheSurfaceTool,
+                                             ThePolygon,
+                                             ThePolyhedron,
+                                             TheInterference,
+                                             TheCSFunction,
+                                             TheExactInter>(
     curve,
     polygon,
     surface,
     polyhedron,
+    TheInterference(polygon, polyhedron, BSB),
     u0,
     v0,
     u1,
     v1,
-    BSB,
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
@@ -317,11 +319,14 @@ void HLRBRep_InterCSurf::InternalPerform(const TheCurve&      curve,
     polygon,
     surface,
     polyhedron,
+    TheInterference(polygon, polyhedron),
     u0,
     v0,
     u1,
     v1,
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
@@ -335,7 +340,9 @@ void HLRBRep_InterCSurf::InternalPerformCurveQuadric(const TheCurve& curve, TheS
                                                          TheQuadCurvExactInter>(
     curve,
     surface,
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
@@ -370,7 +377,9 @@ void HLRBRep_InterCSurf::InternalPerform(const TheCurve&   curve,
            double               v1,
            double               u2,
            double               v2) { this->InternalPerform(c, p, s, ph, u1, v1, u2, v2); },
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
@@ -407,7 +416,9 @@ void HLRBRep_InterCSurf::PerformConicSurf(const gp_Lin&   Line,
            double               v1,
            double               u2,
            double               v2) { this->InternalPerform(c, p, s, ph, u1, v1, u2, v2); },
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
@@ -555,7 +566,9 @@ void HLRBRep_InterCSurf::AppendIntAna(const TheCurve&            curve,
     surface,
     intana_ConicQuad,
     myIsParallel,
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
@@ -575,7 +588,7 @@ void HLRBRep_InterCSurf::AppendPoint(const TheCurve& curve,
                                                                                sv,
                                                                                aPoint))
   {
-    Append(aPoint);
+    Append(aPoint, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
   }
 }
 

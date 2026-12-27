@@ -49,7 +49,8 @@ inline constexpr double THE_KRONROD_ROUNDOFF_LIMIT = 50.0 * MathUtils::THE_EPSIL
 //! Configuration for Gauss-Kronrod integration.
 struct KronrodConfig : IntegConfig
 {
-  size_t NbGaussPoints = THE_KRONROD_AUTO_INITIAL_ORDER; //!< Gauss points; Kronrod uses 2n+1
+  size_t NbGaussPoints     = THE_KRONROD_AUTO_INITIAL_ORDER; //!< Gauss points, Kronrod uses 2n+1
+  double AbsoluteTolerance = 0.0; //!< Absolute error target, zero for relative error only
 
   //! If true, stops early when noise limits accuracy; integral of a fast oscillation can then be
   //! inaccurate.
@@ -310,7 +311,8 @@ IntegResult Kronrod(Function&            theFunc,
   if (Utils::IsConverged(*anInitResult.AbsoluteError,
                          *anInitResult.Value,
                          anAbsIntegral,
-                         theConfig.Tolerance))
+                         theConfig.Tolerance,
+                         theConfig.AbsoluteTolerance))
   {
     return anInitResult;
   }
@@ -342,7 +344,11 @@ IntegResult Kronrod(Function&            theFunc,
 
   while (aIterations < theConfig.MaxIterations)
   {
-    if (Utils::IsConverged(aTotalError, aTotalValue, anAbsIntegral, theConfig.Tolerance))
+    if (Utils::IsConverged(aTotalError,
+                           aTotalValue,
+                           anAbsIntegral,
+                           theConfig.Tolerance,
+                           theConfig.AbsoluteTolerance))
     {
       break;
     }
@@ -418,8 +424,11 @@ IntegResult Kronrod(Function&            theFunc,
     anIntervals.Append({aBisMid, aWorst.Upper, *aRightResult.Value, *aRightResult.AbsoluteError});
   }
 
-  const bool hasConverged =
-    Utils::IsConverged(aTotalError, aTotalValue, anAbsIntegral, theConfig.Tolerance);
+  const bool hasConverged = Utils::IsConverged(aTotalError,
+                                               aTotalValue,
+                                               anAbsIntegral,
+                                               theConfig.Tolerance,
+                                               theConfig.AbsoluteTolerance);
   return aFinish(hasConverged ? Status::OK
                               : (isStagnated ? Status::NotConverged : Status::MaxIterations));
 }
@@ -434,20 +443,23 @@ IntegResult Kronrod(Function&            theFunc,
 //! @param theTolerance relative tolerance
 //! @param theMaxOrder largest Gauss order to try, 7 to 30; orders grow by 4
 //! @param theMaxIterations iteration limit of adaptive integration
+//! @param theAbsoluteTolerance absolute error target in integral units
 //! @return integration result
 template <typename Function>
-IntegResult KronrodAuto(Function& theFunc,
-                        double    theLower,
-                        double    theUpper,
-                        double    theTolerance     = IntegConfig().Tolerance,
-                        size_t    theMaxOrder      = THE_KRONROD_MAX_GAUSS_ORDER,
-                        uint32_t  theMaxIterations = THE_KRONROD_AUTO_MAX_ITERATIONS)
+IntegResult KronrodAuto(Function&      theFunc,
+                        double         theLower,
+                        double         theUpper,
+                        const double   theTolerance         = IntegConfig().Tolerance,
+                        const size_t   theMaxOrder          = THE_KRONROD_MAX_GAUSS_ORDER,
+                        const uint32_t theMaxIterations     = THE_KRONROD_AUTO_MAX_ITERATIONS,
+                        const double   theAbsoluteTolerance = 0.0)
 {
   // Order increment used by automatic order selection.
   constexpr size_t THE_KRONROD_AUTO_ORDER_STEP = 4;
 
-  const KronrodConfig aConfig(theTolerance, theMaxIterations);
-  const bool isValidConfig = aConfig.IsValid() && theMaxOrder >= THE_KRONROD_AUTO_INITIAL_ORDER
+  KronrodConfig aConfig(theTolerance, theMaxIterations);
+  aConfig.AbsoluteTolerance = theAbsoluteTolerance;
+  const bool isValidConfig  = aConfig.IsValid() && theMaxOrder >= THE_KRONROD_AUTO_INITIAL_ORDER
                              && theMaxOrder <= THE_KRONROD_MAX_GAUSS_ORDER;
   if (const std::optional<IntegResult> aSpecial =
         Utils::IntegrateSpecialBounds(theLower, theUpper, isValidConfig, [&] {
@@ -456,7 +468,8 @@ IntegResult KronrodAuto(Function& theFunc,
                              theLower,
                              theTolerance,
                              theMaxOrder,
-                             theMaxIterations);
+                             theMaxIterations,
+                             theAbsoluteTolerance);
         }))
   {
     return *aSpecial;
@@ -479,7 +492,8 @@ IntegResult KronrodAuto(Function& theFunc,
     if (Utils::IsConverged(*aResult.AbsoluteError,
                            *aResult.Value,
                            aResult.AbsIntegral,
-                           theTolerance))
+                           theTolerance,
+                           theAbsoluteTolerance))
     {
       aResult.NbPoints = aTotalPoints;
       return aResult;

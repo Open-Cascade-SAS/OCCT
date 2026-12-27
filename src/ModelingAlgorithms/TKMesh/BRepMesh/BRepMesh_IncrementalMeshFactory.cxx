@@ -26,32 +26,11 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(BRepMesh_IncrementalMeshFactory, BRepMesh_DiscretAlgoFactory)
 
-namespace
-{
-//! Self-registering factory instance
-static occ::handle<BRepMesh_IncrementalMeshFactory> THE_FACTORY_INSTANCE;
-
-//! Initialization helper that registers the factory at startup
-struct FactoryInitializer
-{
-  FactoryInitializer()
-  {
-    if (THE_FACTORY_INSTANCE.IsNull())
-    {
-      THE_FACTORY_INSTANCE = new BRepMesh_IncrementalMeshFactory();
-    }
-  }
-};
-
-static FactoryInitializer THE_FACTORY_INIT;
-} // namespace
-
 //=================================================================================================
 
 BRepMesh_IncrementalMeshFactory::BRepMesh_IncrementalMeshFactory()
     : BRepMesh_DiscretAlgoFactory("FastDiscret")
 {
-  RegisterFactory(this, true);
 }
 
 //=================================================================================================

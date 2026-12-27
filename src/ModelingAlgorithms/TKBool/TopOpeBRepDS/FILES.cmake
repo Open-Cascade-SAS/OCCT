@@ -25,8 +25,6 @@ set(OCCT_TopOpeBRepDS_FILES
   TopOpeBRepDS_DataStructure.hxx
   TopOpeBRepDS_define.hxx
 
-  TopOpeBRepDS_Dumper.cxx
-  TopOpeBRepDS_Dumper.hxx
   TopOpeBRepDS_EdgeVertexInterference.cxx
   TopOpeBRepDS_EdgeVertexInterference.hxx
   TopOpeBRepDS_EXPORT.cxx

@@ -173,9 +173,14 @@ void Geom_OffsetSurface::SetBasisSurface(const occ::handle<Geom_Surface>& S,
 
     if (aCheckingSurf->IsKind(STANDARD_TYPE(Geom_OffsetSurface)))
     {
-      occ::handle<Geom_OffsetSurface> aOS = occ::down_cast<Geom_OffsetSurface>(aCheckingSurf);
-      aCheckingSurf                       = aOS->BasisSurface();
-      offsetValue += aOS->Offset();
+      // Equivalent surface keeps points, parameters and normal of nested offset.
+      const occ::handle<Geom_Surface> anEquivalent =
+        occ::down_cast<Geom_OffsetSurface>(aCheckingSurf)->Surface();
+      if (anEquivalent.IsNull())
+      {
+        break;
+      }
+      aCheckingSurf = anEquivalent;
     }
   }
 
@@ -858,11 +863,6 @@ void Geom_OffsetSurface::Transform(const gp_Trsf& T)
 void Geom_OffsetSurface::TransformParameters(double& U, double& V, const gp_Trsf& T) const
 {
   basisSurf->TransformParameters(U, V, T);
-  const occ::handle<Geom_Surface> anEquivSurface = directRepSurface(*this);
-  if (!anEquivSurface.IsNull())
-  {
-    anEquivSurface->TransformParameters(U, V, T);
-  }
 }
 
 //=================================================================================================
@@ -927,30 +927,36 @@ occ::handle<Geom_Surface> Geom_OffsetSurface::Surface() const
     }
     else if (Radius <= -Tol)
     {
-      // Negative radius: flip X-axis to reverse normal orientation.
+      // Negative radius: reverse X and Y to keep U parameter.
       Axis.XReverse();
+      Axis.YReverse();
       Result = new Geom_CylindricalSurface(Axis, -Radius);
     }
     // else: degenerate surface - radius is too small.
   }
   else if (TheType == STANDARD_TYPE(Geom_ConicalSurface))
   {
-    occ::handle<Geom_ConicalSurface> C       = occ::down_cast<Geom_ConicalSurface>(Base);
-    gp_Ax3                           anAxis  = C->Position();
-    const double                     aSign   = anAxis.Direct() ? 1.0 : -1.0;
-    const double                     anAlpha = C->SemiAngle();
-    const double                     aCos    = std::cos(anAlpha);
-    const double                     aSin    = std::sin(anAlpha);
-    const double                     aRadius = C->RefRadius() + aSign * offsetValue * aCos;
-    if (aRadius >= 0.)
+    occ::handle<Geom_ConicalSurface> C      = occ::down_cast<Geom_ConicalSurface>(Base);
+    gp_Ax3                           anAxis = C->Position();
+    if (!IsTrimmed)
     {
-      // Translate apex along axis by offset component.
-      gp_Vec aZ(anAxis.Direction());
-      aZ *= -aSign * offsetValue * aSin;
-      anAxis.Translate(aZ);
-      Result = new Geom_ConicalSurface(anAxis, anAlpha, aRadius);
+      Base->Bounds(U1, U2, V1, V2);
     }
-    // else: degenerate surface - radius is negative.
+    const double anAlpha      = C->SemiAngle();
+    const double aFirstRadius = C->RefRadius() + V1 * std::sin(anAlpha);
+    const double aLastRadius  = C->RefRadius() + V2 * std::sin(anAlpha);
+    // Cone is equivalent on one nappe only.
+    if ((aFirstRadius > 0. && aLastRadius > 0.) || (aFirstRadius < 0. && aLastRadius < 0.))
+    {
+      const double aSign   = (anAxis.Direct() ? 1. : -1.) * (aFirstRadius > 0. ? 1. : -1.);
+      const double aRadius = C->RefRadius() + aSign * offsetValue * std::cos(anAlpha);
+      if (aRadius >= 0.)
+      {
+        // Translate apex along axis by offset component.
+        anAxis.Translate(gp_Vec(anAxis.Direction()) * (-aSign * offsetValue * std::sin(anAlpha)));
+        Result = new Geom_ConicalSurface(anAxis, anAlpha, aRadius);
+      }
+    }
   }
   else if (TheType == STANDARD_TYPE(Geom_SphericalSurface))
   {
@@ -964,8 +970,9 @@ occ::handle<Geom_Surface> Geom_OffsetSurface::Surface() const
     }
     else if (Radius <= -Tol)
     {
-      // Negative radius: flip both X and Z axes to reverse normal orientation.
+      // Negative radius: reverse all axes to keep U and V parameters.
       Axis.XReverse();
+      Axis.YReverse();
       Axis.ZReverse();
       Result = new Geom_SphericalSurface(Axis, -Radius);
     }
@@ -979,16 +986,11 @@ occ::handle<Geom_Surface> Geom_OffsetSurface::Surface() const
     const double                      aSign       = Axis.Direct() ? 1.0 : -1.0;
     const double                      MinorRadius = S->MinorRadius() + aSign * offsetValue;
     // Only handle non-self-intersecting torus (MinorRadius <= MajorRadius).
-    if (MinorRadius >= Tol && MinorRadius <= MajorRadius)
+    if (S->MinorRadius() <= MajorRadius && MinorRadius >= Tol && MinorRadius <= MajorRadius)
     {
       Result = new Geom_ToroidalSurface(Axis, MajorRadius, MinorRadius);
     }
-    else if (MinorRadius <= -Tol && -MinorRadius <= MajorRadius)
-    {
-      // Negative minor radius: flip X-axis to reverse normal orientation.
-      Axis.XReverse();
-      Result = new Geom_ToroidalSurface(Axis, MajorRadius, -MinorRadius);
-    }
+    // No torus keeps both parameters for negative minor radius.
     // else: degenerate or self-intersecting torus - no equivalent surface.
   }
 

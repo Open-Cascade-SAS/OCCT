@@ -35,7 +35,7 @@
 #include <BRepClass_FaceClassifier.hxx>
 #include <BRepClass_FacePassiveClassifier.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
-#include <Extrema_ExtPS.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <gp.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Pnt.hxx>
@@ -578,24 +578,30 @@ int BRepClass3d_SolidExplorer::OtherSegment(const gp_Pnt& P, gp_Lin& L, double& 
       _v = (V1 + V2) * 0.5;
 
       GeomAdaptor_Surface GA(BRep_Tool::Surface(face));
-      Extrema_ExtPS       Ext(P, GA, TolU, TolV, Extrema_ExtFlag_MIN);
+      ExtremaPS_Solver    ExtSolver(GA);
+      ExtSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
+      const ExtremaPS::Result& Ext =
+        ExtSolver.Perform(P, Precision::Confusion(), ExtremaPS::MinimumSearchMode(GA));
       //
-      if (Ext.IsDone() && Ext.NbExt() > 0)
+      if ((Ext.IsDone() || Ext.IsInfinite()) && static_cast<int>(Ext.NbExt()) > 0)
       {
-        int             i, iNear, iEnd;
-        double          aUx, aVx, Dist2, Dist2Min;
-        Extrema_POnSurf aPx;
-        //
-        iNear    = 1;
-        Dist2Min = Ext.SquareDistance(1);
-        iEnd     = Ext.NbExt();
-        for (i = 2; i <= iEnd; i++)
+        int    i, iNear, iEnd;
+        double aUx, aVx, Dist2, Dist2Min;
+        // First non-maximum other solution is initial one.
+        iEnd  = static_cast<int>(Ext.NbExt());
+        iNear = 1;
+        while (iNear < iEnd && Ext[iNear - 1].IsMaximum)
         {
-          aPx = Ext.Point(i);
-          aPx.Parameter(aUx, aVx);
-          if (aUx >= U1 && aUx <= U2 && aVx >= V1 && aVx <= V2)
+          ++iNear;
+        }
+        Dist2Min = Ext[iNear - 1].SquareDistance;
+        for (i = iNear + 1; i <= iEnd; i++)
+        {
+          aUx = Ext[i - 1].U;
+          aVx = Ext[i - 1].V;
+          if (!Ext[i - 1].IsMaximum && aUx >= U1 && aUx <= U2 && aVx >= V1 && aVx <= V2)
           {
-            Dist2 = Ext.SquareDistance(i);
+            Dist2 = Ext[i - 1].SquareDistance;
             if (Dist2 < Dist2Min)
             {
               Dist2Min = Dist2;
@@ -618,7 +624,8 @@ int BRepClass3d_SolidExplorer::OtherSegment(const gp_Pnt& P, gp_Lin& L, double& 
             double                   aU;
             double                   aV;
 
-            (Ext.Point(iNear)).Parameter(aU, aV);
+            aU = Ext[iNear - 1].U;
+            aV = Ext[iNear - 1].V;
 
             gp_Pnt2d aPuv(aU, aV);
 
@@ -638,7 +645,7 @@ int BRepClass3d_SolidExplorer::OtherSegment(const gp_Pnt& P, gp_Lin& L, double& 
         }
         if (anInfFlag)
         {
-          APoint = (Ext.Point(iNear)).Value();
+          APoint = Ext[iNear - 1].Point;
           gp_Vec V(P, APoint);
           _Par    = V.Magnitude();
           L       = gp_Lin(P, V);
@@ -647,9 +654,9 @@ int BRepClass3d_SolidExplorer::OtherSegment(const gp_Pnt& P, gp_Lin& L, double& 
         }
 
         // set the parameters found by extrema
-        aPx = Ext.Point(iNear);
-        aPx.Parameter(_u, _v);
-        APoint = aPx.Value();
+        _u     = Ext[iNear - 1].U;
+        _v     = Ext[iNear - 1].V;
+        APoint = Ext[iNear - 1].Point;
       }
       // The point is not ON the face or surface. The face is restricted.
       //  find point in a face not too far from a projection of P on face

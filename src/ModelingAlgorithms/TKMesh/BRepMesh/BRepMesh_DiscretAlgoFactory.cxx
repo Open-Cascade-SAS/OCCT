@@ -23,14 +23,34 @@
 #include <BRepMesh_DiscretAlgoFactory.hxx>
 
 #include <BRepMesh_DiscretRoot.hxx>
+#include <BRepMesh_IncrementalMeshFactory.hxx>
 
 IMPLEMENT_STANDARD_RTTIEXT(BRepMesh_DiscretAlgoFactory, Standard_Transient)
 
 namespace
 {
-static NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>>& getFactories()
+// Returns list which holds default algorithm only.
+NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>> defaultFactories();
+
+// Returns registry, filled with default algorithm on first call.
+NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>>& getFactories();
+
+//==================================================================================================
+
+NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>> defaultFactories()
 {
-  static NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>> TheFactories;
+  NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>> aFactories;
+  const occ::handle<BRepMesh_DiscretAlgoFactory> aDefault = new BRepMesh_IncrementalMeshFactory();
+  aFactories.Append(aDefault);
+  return aFactories;
+}
+
+//==================================================================================================
+
+NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>>& getFactories()
+{
+  static NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>> TheFactories =
+    defaultFactories();
   return TheFactories;
 }
 } // namespace

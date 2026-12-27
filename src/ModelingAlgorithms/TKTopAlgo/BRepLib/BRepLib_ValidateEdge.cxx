@@ -24,7 +24,7 @@
 
 #include <Adaptor3d_CurveOnSurface.hxx>
 #include <BRepCheck.hxx>
-#include <Extrema_LocateExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <GeomLib_CheckCurveOnSurface.hxx>
 #include <utility>
 
@@ -176,15 +176,14 @@ void BRepLib_ValidateEdge::processApprox()
       return;
     }
 
-    Extrema_LocateExtPC aReferenceExtrema, anOtherExtrema;
-    aReferenceExtrema.Initialize(*myReferenceCurve,
-                                 aReferenceFirstParam,
-                                 aReferenceLastParam,
-                                 myReferenceCurve->Resolution(Precision::Confusion()));
-    anOtherExtrema.Initialize(*myOtherCurve,
-                              anOtherFirstParam,
-                              anOtherLastParam,
-                              myOtherCurve->Resolution(Precision::Confusion()));
+    ExtremaPC_Solver aReferenceExtrema(*myReferenceCurve);
+    aReferenceExtrema.SetDomain(aReferenceFirstParam, aReferenceLastParam);
+    aReferenceExtrema.SetConfig(
+      ExtremaPC::Config::FromTolerance(myReferenceCurve->Resolution(Precision::Confusion())));
+    ExtremaPC_Solver anOtherExtrema(*myOtherCurve);
+    anOtherExtrema.SetDomain(anOtherFirstParam, anOtherLastParam);
+    anOtherExtrema.SetConfig(
+      ExtremaPC::Config::FromTolerance(myOtherCurve->Resolution(Precision::Confusion())));
     for (int i = 1; i < aControlPointsNumber; i++)
     {
       double aReferenceParam =
@@ -195,12 +194,14 @@ void BRepLib_ValidateEdge::processApprox()
                             / aControlPointsNumber;
       gp_Pnt anOtherExtremaPoint = myOtherCurve->Value(anOtherParam);
 
-      aReferenceExtrema.Perform(anOtherExtremaPoint, aReferenceParam);
-      if (aReferenceExtrema.IsDone())
+      if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+            aReferenceExtrema.PerformLocal(anOtherExtremaPoint,
+                                           aReferenceParam,
+                                           Precision::Confusion()))
       {
-        if (aReferenceExtrema.SquareDistance() > aMaxSquareDistance)
+        if (aLocal->SquareDistance > aMaxSquareDistance)
         {
-          aMaxSquareDistance = aReferenceExtrema.SquareDistance();
+          aMaxSquareDistance = aLocal->SquareDistance;
         }
         if (myExitIfToleranceExceeded && aMaxSquareDistance > aSquareToleranceForChecking)
         {
@@ -215,12 +216,14 @@ void BRepLib_ValidateEdge::processApprox()
         return;
       }
 
-      anOtherExtrema.Perform(aReferenceExtremaPoint, anOtherParam);
-      if (anOtherExtrema.IsDone())
+      if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+            anOtherExtrema.PerformLocal(aReferenceExtremaPoint,
+                                        anOtherParam,
+                                        Precision::Confusion()))
       {
-        if (anOtherExtrema.SquareDistance() > aMaxSquareDistance)
+        if (aLocal->SquareDistance > aMaxSquareDistance)
         {
-          aMaxSquareDistance = anOtherExtrema.SquareDistance();
+          aMaxSquareDistance = aLocal->SquareDistance;
         }
         if (myExitIfToleranceExceeded && aMaxSquareDistance > aSquareToleranceForChecking)
         {

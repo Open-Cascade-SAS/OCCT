@@ -2,6 +2,7 @@
 set(OCCT_TKG3d_GTests_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 
 set(OCCT_TKG3d_GTests_FILES
+  Adaptor3d_CurveOnSurface_Test.cxx
   Adaptor3d_TopolTool_Test.cxx
   AdvApprox_ApproxAFunction_Test.cxx
   Geom_BezierCurve_Test.cxx

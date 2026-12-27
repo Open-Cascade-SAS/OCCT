@@ -166,9 +166,11 @@ inline void ReflectColumn(double*       theA,
   };
   const double aAlpha = std::copysign(theColumnNorm, anA(theCol, theCol));
   anA(theCol, theCol) += aAlpha;
+  // Division by column norm prevents underflow of square.
   double aVNormSq = 0.0;
   for (size_t aRow = theCol; aRow < theNbRows; ++aRow)
   {
+    anA(aRow, theCol) /= aAlpha;
     aVNormSq += anA(aRow, theCol) * anA(aRow, theCol);
   }
   for (size_t aNext = theCol + 1; aNext <= theNbCols; ++aNext)

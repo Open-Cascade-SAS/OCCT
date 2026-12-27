@@ -30,6 +30,7 @@
 #include <BRepLib.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepSweep_Revol.hxx>
+#include <ExtremaCC_Solver.hxx>
 #include <gp_Ax1.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS_Shape.hxx>
@@ -40,8 +41,6 @@
 #include <Geom_TrimmedCurve.hxx>
 #include <GeomAdaptor_SurfaceOfRevolution.hxx>
 #include <GeomAdaptor_Curve.hxx>
-#include <Extrema_ExtCC.hxx>
-#include <Extrema_POnCurv.hxx>
 #include <Geom_Line.hxx>
 #include <Adaptor3d_Curve.hxx>
 
@@ -273,19 +272,18 @@ static bool IsIntersect(const occ::handle<Adaptor3d_Curve>& theC, const gp_Ax1& 
   const double                 aParTol = theC->Resolution(Precision::Confusion());
   const double aParF = theC->FirstParameter() + aParTol, aParL = theC->LastParameter() - aParTol;
 
-  Extrema_ExtCC anExtr(*theC, aLin);
-  anExtr.Perform();
-  if (anExtr.IsDone() && anExtr.NbExt() > 0)
+  ExtremaCC_Solver         aSolver(*theC, aLin);
+  const ExtremaCC::Result& aResult = aSolver.Perform(Precision::Confusion());
+  if (aResult.IsDone() || aResult.IsInfinite())
   {
-    Extrema_POnCurv aP1, aP2;
-    for (int i = 1; i <= anExtr.NbExt(); i++)
+    for (size_t anIndex = 0; anIndex < aResult.NbExt(); ++anIndex)
     {
-      if (anExtr.SquareDistance(i) > Precision::SquareConfusion())
+      if (aResult[anIndex].SquareDistance > Precision::SquareConfusion())
       {
         continue;
       }
-      anExtr.Points(i, aP1, aP2);
-      if ((aParF < aP1.Parameter()) && (aP1.Parameter() < aParL))
+      const double aParameter = aResult[anIndex].Parameter1;
+      if ((aParF < aParameter) && (aParameter < aParL))
       {
         return true;
       }

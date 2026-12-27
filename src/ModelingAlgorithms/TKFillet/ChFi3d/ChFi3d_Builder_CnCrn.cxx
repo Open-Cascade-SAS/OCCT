@@ -59,6 +59,8 @@
 #include <ChFiDS_CommonPoint.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_SurfData.hxx>
+#include <ExtremaCC_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <NCollection_Sequence.hxx>
 #include <NCollection_HSequence.hxx>
 #include <ChFiDS_Stripe.hxx>
@@ -66,9 +68,6 @@
 #include <ChFiDS_Regul.hxx>
 #include <ChFiDS_Spine.hxx>
 #include <NCollection_Array1.hxx>
-#include <Extrema_ExtCC.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_POnCurv.hxx>
 #include <FairCurve_Batten.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
@@ -475,36 +474,37 @@ static void CurveHermite(const TopOpeBRepDS_DataStructure&                DStr,
       }
     }
   }
+  ExtremaCC_Solver aSolver;
+  ExtremaPC_Solver aProjector;
+  aProjector.SetConfig(ExtremaPC::Config::FromTolerance(ExtremaPC::THE_EXTREMA_TOLERANCE));
   for (nb = 1; nb <= nbface - 1; nb++)
   {
     BRepAdaptor_Curve C(TopoDS::Edge(Ecom.Value(nb)));
     C.D0(param.Value(nb), p02);
     GeomAdaptor_Curve L(Bezier);
-    Extrema_ExtCC     ext(C, L);
-    if (ext.IsDone())
+    aSolver.Initialize(C, L);
+    const ExtremaCC::Result& aResult = aSolver.Perform(Precision::Confusion());
+    const bool isFound = (aResult.IsDone() || aResult.IsInfinite()) && aResult.NbExt() != 0;
+    if (isFound && !aResult.IsInfinite())
     {
-      if (!ext.IsParallel() && ext.NbExt() != 0)
+      const ExtremaCC::ExtremumResult& anExt = aResult[*aResult.MinIndex()];
+      if (std::sqrt(anExt.SquareDistance) < Precision::Confusion())
       {
-        Extrema_POnCurv POnC, POnL;
-        ext.Points(1, POnC, POnL);
-        if (POnC.Value().Distance(POnL.Value()) < Precision::Confusion())
+        param.ChangeValue(nb) = anExt.Parameter1;
+      }
+      else
+      {
+        if (!cproj.Value(nb).IsNull())
         {
-          param.ChangeValue(nb) = POnC.Parameter();
+          cproj.Value(nb)->D0(cproj.Value(nb)->LastParameter(), p01);
         }
-        else
+        else if (!cproj.Value(nb + 1).IsNull())
         {
-          if (!cproj.Value(nb).IsNull())
-          {
-            cproj.Value(nb)->D0(cproj.Value(nb)->LastParameter(), p01);
-          }
-          else if (!cproj.Value(nb + 1).IsNull())
-          {
-            cproj.Value(nb + 1)->D0(cproj.Value(nb + 1)->FirstParameter(), p01);
-          }
+          cproj.Value(nb + 1)->D0(cproj.Value(nb + 1)->FirstParameter(), p01);
         }
       }
     }
-    if (!ext.IsDone() || ext.NbExt() == 0)
+    if (!isFound)
     {
       if (!cproj.Value(nb).IsNull())
       {
@@ -516,13 +516,11 @@ static void CurveHermite(const TopOpeBRepDS_DataStructure&                DStr,
       }
       if (p01.Distance(p02) > 1.e-4)
       {
-        Extrema_ExtPC ext1(p01, C);
-        if (ext1.IsDone())
+        aProjector.Initialize(C);
+        const ExtremaPC::Result& aProjection = aProjector.Perform(p01);
+        if ((aProjection.IsDone() || aProjection.IsInfinite()) && aProjection.NbExt() != 0)
         {
-          if (ext1.NbExt() != 0)
-          {
-            param.ChangeValue(nb) = ChFi3d_NearestParameter(ext1);
-          }
+          param.ChangeValue(nb) = ChFi3d_NearestParameter(aProjection);
         }
       }
     }

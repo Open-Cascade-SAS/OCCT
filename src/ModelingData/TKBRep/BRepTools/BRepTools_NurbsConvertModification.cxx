@@ -29,10 +29,9 @@
 #include <BRep_TEdge.hxx>
 #include <BRepTools.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_ExtPC2d.hxx>
-#include <Extrema_GenLocateExtPS.hxx>
-#include <Extrema_LocateExtPC.hxx>
-#include <Extrema_LocateExtPC2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom2d_BezierCurve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
@@ -144,21 +143,16 @@ static bool newParameter(const gp_Pnt&                  thePoint,
                          const double                   theTol,
                          double&                        theParam)
 {
-  GeomAdaptor_Curve   anAdaptor(theCurve);
-  Extrema_LocateExtPC proj(thePoint,
-                           anAdaptor,
-                           theParam,
-                           theFirst,
-                           theLast,
-                           Precision::PConfusion());
-  if (proj.IsDone())
+  GeomAdaptor_Curve anAdaptor(theCurve);
+  ExtremaPC_Solver  aProjector(anAdaptor);
+  aProjector.SetDomain(theFirst, theLast);
+  aProjector.SetConfig(ExtremaPC::Config::FromTolerance(Precision::PConfusion()));
+  const std::optional<ExtremaPC::ExtremumResult> aLocal =
+    aProjector.PerformLocal(thePoint, theParam, Precision::Confusion());
+  if (aLocal && aLocal->SquareDistance < theTol * theTol)
   {
-    double aDist2Min = proj.SquareDistance();
-    if (aDist2Min < theTol * theTol)
-    {
-      theParam = proj.Point().Parameter();
-      return true;
-    }
+    theParam = aLocal->Parameter;
+    return true;
   }
   return false;
 }
@@ -170,40 +164,31 @@ static bool newParameter(const gp_Pnt2d&                  theUV,
                          const double                     theTol,
                          double&                          theParam)
 {
-  Geom2dAdaptor_Curve   anAdaptor(theCurve2d);
-  Extrema_LocateExtPC2d aProj(theUV, anAdaptor, theParam, Precision::PConfusion());
-  if (aProj.IsDone())
+  Geom2dAdaptor_Curve anAdaptor(theCurve2d);
+  ExtremaPC2d_Solver  aProjector(anAdaptor);
+  aProjector.SetConfig(ExtremaPC2d::Config::FromTolerance(Precision::PConfusion()));
+  if (const std::optional<ExtremaPC2d::ExtremumResult> aLocal =
+        aProjector.PerformLocal(theUV, theParam, Precision::Confusion()))
   {
-    double aDist2Min = aProj.SquareDistance();
-    if (aDist2Min < theTol * theTol)
+    if (aLocal->SquareDistance < theTol * theTol)
     {
-      theParam = aProj.Point().Parameter();
+      theParam = aLocal->Parameter;
       return true;
     }
   }
   else
   {
-    // Try to use general extrema to find the parameter, because Extrema_LocateExtPC2d
+    // Try to use general extrema to find the parameter, because local search
     // sometimes could not find a solution if the parameter's first approach is several
     // spans away from the expected solution (test bugs/modalg_7/bug28722).
-    Extrema_ExtPC2d anExt(theUV, anAdaptor, theFirst, theLast);
-    if (anExt.IsDone())
+    aProjector.SetDomain(theFirst, theLast);
+    const ExtremaPC2d::Result&  aResult = aProjector.Perform(theUV);
+    const std::optional<size_t> aNearest =
+      (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+    if (aNearest && aResult[*aNearest].SquareDistance < theTol * theTol)
     {
-      int    aMinInd    = 0;
-      double aMinSqDist = Precision::Infinite();
-      for (int anIndex = 1; anIndex <= anExt.NbExt(); ++anIndex)
-      {
-        if (anExt.SquareDistance(anIndex) < aMinSqDist)
-        {
-          aMinSqDist = anExt.SquareDistance(anIndex);
-          aMinInd    = anIndex;
-        }
-      }
-      if (aMinSqDist < theTol * theTol)
-      {
-        theParam = anExt.Point(aMinInd).Parameter();
-        return true;
-      }
+      theParam = aResult[*aNearest].Parameter;
+      return true;
     }
   }
   return false;
@@ -214,18 +199,14 @@ static bool newUV(const gp_Pnt&                    thePoint,
                   const double                     theTol,
                   gp_Pnt2d&                        theUV)
 {
-  GeomAdaptor_Surface    anAdaptor(theSurf);
-  Extrema_GenLocateExtPS aProj(anAdaptor);
-  aProj.Perform(thePoint, theUV.X(), theUV.Y());
-  if (aProj.IsDone())
+  GeomAdaptor_Surface                            anAdaptor(theSurf);
+  const ExtremaPS_Solver                         aProjector(anAdaptor);
+  const std::optional<ExtremaPS::ExtremumResult> aLocal =
+    aProjector.PerformLocal(thePoint, theUV.X(), theUV.Y(), Precision::Confusion());
+  if (aLocal && aLocal->SquareDistance < theTol * theTol)
   {
-    double aDist2Min = aProj.SquareDistance();
-    if (aDist2Min < theTol * theTol)
-    {
-      gp_XY& aUV = theUV.ChangeCoord();
-      aProj.Point().Parameter(aUV.ChangeCoord(1), aUV.ChangeCoord(2));
-      return true;
-    }
+    theUV.SetCoord(aLocal->U, aLocal->V);
+    return true;
   }
   return false;
 }

@@ -40,7 +40,8 @@
 #include <ChFiDS_FilSpine.hxx>
 #include <ElCLib.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_LocateExtCC.hxx>
+#include <ExtremaCC_Solver.hxx>
+#include <ExtremaPC.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2dInt_GInter.hxx>
@@ -85,6 +86,7 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_LinearVector.hxx>
 #include <gp_XYZ.hxx>
+#include <StdFail_NotDone.hxx>
 #include <TopAbs.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -4791,21 +4793,15 @@ void ChFi3d_ComputesIntPC(const ChFiDS_FaceInterference&          Fi1,
   double delt2 = std::min(0.1, 0.05 * (Fi2.LastParameter() - Fi2.FirstParameter()));
   occ::handle<Geom2dAdaptor_Curve> hc2d2 =
     new Geom2dAdaptor_Curve(Fi2.PCurveOnSurf(), UInt2 - delt2, UInt2 + delt2);
-  Adaptor3d_CurveOnSurface cons2(hc2d2, HS2);
-  Extrema_LocateExtCC      ext(cons1, cons2, UInt1, UInt2);
-  if (ext.IsDone())
+  Adaptor3d_CurveOnSurface                       cons2(hc2d2, HS2);
+  ExtremaCC_Solver                               aSolver(cons1, cons2);
+  const std::optional<ExtremaCC::ExtremumResult> anExt =
+    aSolver.PerformLocal(UInt1, UInt2, Precision::Confusion());
+  if (anExt && anExt->SquareDistance < distref2)
   {
-    double dist2 = ext.SquareDistance();
-    if (dist2 < distref2)
-    {
-      Extrema_POnCurv ponc1, ponc2;
-      ext.Point(ponc1, ponc2);
-      UInt1       = ponc1.Parameter();
-      UInt2       = ponc2.Parameter();
-      gp_Pnt Pnt1 = ponc1.Value();
-      gp_Pnt Pnt2 = ponc2.Value();
-      P.SetXYZ(0.5 * (Pnt1.XYZ() + Pnt2.XYZ()));
-    }
+    UInt1 = anExt->Parameter1;
+    UInt2 = anExt->Parameter2;
+    P.SetXYZ(0.5 * (anExt->Point1.XYZ() + anExt->Point2.XYZ()));
   }
 }
 
@@ -5071,17 +5067,14 @@ void ChFi3d_Parameters(const occ::handle<Geom_Surface>& S, const gp_Pnt& p3d, do
 
 //==================================================================================================
 
-double ChFi3d_NearestParameter(const Extrema_ExtPC& theExtrema)
+double ChFi3d_NearestParameter(const ExtremaPC::Result& theExtrema)
 {
-  int aNearest = 1;
-  for (int anIndex = 2; anIndex <= theExtrema.NbExt(); ++anIndex)
+  const std::optional<size_t> aNearest = theExtrema.MinIndex();
+  if (!aNearest)
   {
-    if (theExtrema.SquareDistance(anIndex) < theExtrema.SquareDistance(aNearest))
-    {
-      aNearest = anIndex;
-    }
+    throw StdFail_NotDone("ChFi3d_NearestParameter: no extrema");
   }
-  return theExtrema.Point(aNearest).Parameter();
+  return theExtrema[*aNearest].Parameter;
 }
 
 //=======================================================================

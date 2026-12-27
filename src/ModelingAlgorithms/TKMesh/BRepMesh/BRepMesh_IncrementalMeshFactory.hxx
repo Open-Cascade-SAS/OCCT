@@ -24,7 +24,8 @@ class BRepMesh_IncrementalMeshFactory : public BRepMesh_DiscretAlgoFactory
   DEFINE_STANDARD_RTTIEXT(BRepMesh_IncrementalMeshFactory, BRepMesh_DiscretAlgoFactory)
 
 public:
-  //! Constructor. Registers this factory under the name "FastDiscret".
+  //! Creates factory named "FastDiscret".
+  //! Registry of BRepMesh_DiscretAlgoFactory holds one such factory from its first use.
   Standard_EXPORT BRepMesh_IncrementalMeshFactory();
 
   //! Creates a new BRepMesh_IncrementalMesh instance.

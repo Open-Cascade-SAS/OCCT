@@ -215,6 +215,15 @@ occ::handle<Geom_OffsetCurve> Adaptor3d_Curve::OffsetCurve() const
 
 //=================================================================================================
 
+Bnd_Box Adaptor3d_Curve::Bounds(const double, const double) const
+{
+  Bnd_Box aBox;
+  aBox.SetWhole();
+  return aBox;
+}
+
+//=================================================================================================
+
 gp_Pnt Adaptor3d_Curve::EvalD0(const double theU) const
 {
   (void)theU;

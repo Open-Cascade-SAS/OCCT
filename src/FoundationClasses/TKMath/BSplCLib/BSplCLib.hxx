@@ -29,6 +29,8 @@
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
 #include <gp_Pnt2d.hxx>
+#include <gp_XY.hxx>
+#include <gp_XYZ.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_HArray1.hxx>
 
@@ -343,10 +345,12 @@ public:
   //! Reverses the array of poles.
   Standard_EXPORT static void Reverse(NCollection_Array1<double>& Weights, const int Last);
 
-  //! Returns False if all the weights of the array <Weights>
-  //! between I1 an I2 are identic. Epsilon is used for
-  //! comparing weights. If Epsilon is 0. the Epsilon of the
-  //! first weight is used.
+  //! Returns false if positive weights I1..I2 are equal within max * DBL_EPSILON.
+  //! @param[in] Weights positive weights
+  //! @param[in] I1 first index
+  //! @param[in] I2 last index, indices above Upper wrap (periodic)
+  //! @param[in] Epsilon unused
+  //! @return true if weights differ
   Standard_EXPORT static bool IsRational(const NCollection_Array1<double>& Weights,
                                          const int                         I1,
                                          const int                         I2,
@@ -1675,6 +1679,16 @@ public:
   //! Perform the evaluation of the Taylor expansion
   //! of the Bspline normalized between 0 and 1.
   //! Structure of result optimized for BSplCLib_Cache.
+  //! @param[in] theParameter parameter identifying span
+  //! @param[in] theSpanDomain length of span
+  //! @param[in] thePeriodicFlag true for periodic curve
+  //! @param[in] theDegree degree of curve
+  //! @param[in] theSpanIndex index of span in flat knots
+  //! @param[in] theFlatKnots flat knots
+  //! @param[in] thePoles poles
+  //! @param[in] theWeights weights, null for polynomial curve
+  //! @param[out] theCacheArray Taylor coefficients of span
+  //! @param[out] theOrigin optional offset removed from poles of rational span, or zero
   Standard_EXPORT static void BuildCache(const double                      theParameter,
                                          const double                      theSpanDomain,
                                          const bool                        thePeriodicFlag,
@@ -1683,11 +1697,22 @@ public:
                                          const NCollection_Array1<double>& theFlatKnots,
                                          const NCollection_Array1<gp_Pnt>& thePoles,
                                          const NCollection_Array1<double>* theWeights,
-                                         NCollection_Array2<double>&       theCacheArray);
+                                         NCollection_Array2<double>&       theCacheArray,
+                                         gp_XYZ*                           theOrigin = nullptr);
 
   //! Perform the evaluation of the Taylor expansion
   //! of the Bspline normalized between 0 and 1.
   //! Structure of result optimized for BSplCLib_Cache.
+  //! @param[in] theParameter parameter identifying span
+  //! @param[in] theSpanDomain length of span
+  //! @param[in] thePeriodicFlag true for periodic curve
+  //! @param[in] theDegree degree of curve
+  //! @param[in] theSpanIndex index of span in flat knots
+  //! @param[in] theFlatKnots flat knots
+  //! @param[in] thePoles poles
+  //! @param[in] theWeights weights, null for polynomial curve
+  //! @param[out] theCacheArray Taylor coefficients of span
+  //! @param[out] theOrigin optional offset removed from poles of rational span, or zero
   Standard_EXPORT static void BuildCache(const double                        theParameter,
                                          const double                        theSpanDomain,
                                          const bool                          thePeriodicFlag,
@@ -1696,7 +1721,8 @@ public:
                                          const NCollection_Array1<double>&   theFlatKnots,
                                          const NCollection_Array1<gp_Pnt2d>& thePoles,
                                          const NCollection_Array1<double>*   theWeights,
-                                         NCollection_Array2<double>&         theCacheArray);
+                                         NCollection_Array2<double>&         theCacheArray,
+                                         gp_XY*                              theOrigin = nullptr);
 
   //! Returns pointer to statically allocated array representing
   //! flat knots for bezier curve of the specified degree.

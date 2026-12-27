@@ -1739,3 +1739,95 @@ TEST(BSplCLibTest, PeriodicIntervalCountRejectsUnrepresentableBoundaryCount)
   EXPECT_THROW(BSplCLib::Intervals(aKnots, aMults, 1, true, 1, 0.0, anEnd, 0.0, nullptr),
                Standard_OutOfRange);
 }
+
+//==================================================================================================
+
+TEST(BSplCLibTest, IncreaseDegree_PeriodicUnequalEndExtensions_PreservesCurveAndWeights)
+{
+  for (const bool aReverse : {false, true})
+  {
+    for (const bool aRational : {false, true})
+    {
+      for (const double aScale : {1e-6, 1.0, 1e6})
+      {
+        SCOPED_TRACE(::testing::Message() << aReverse << ", " << aRational << ", " << aScale);
+        NCollection_Array1<gp_Pnt2d> aPoles(4);
+        aPoles.ChangeAt(0) = gp_Pnt2d(0.2, -1.0);
+        aPoles.ChangeAt(1) = gp_Pnt2d(1.0, 0.3);
+        aPoles.ChangeAt(2) = gp_Pnt2d(2.0, -0.7);
+        aPoles.ChangeAt(3) = gp_Pnt2d(-0.6, 1.4);
+        NCollection_Array1<double> aWeights(4);
+        aWeights.ChangeAt(0) = 1.0;
+        aWeights.ChangeAt(1) = 2.0;
+        aWeights.ChangeAt(2) = 0.7;
+        aWeights.ChangeAt(3) = 1.3;
+        NCollection_Array1<double> aKnots(4);
+        NCollection_Array1<int>    aMults(4);
+        aMults.Init(1);
+        aMults.ChangeAt(aReverse ? 1 : 2) = 2;
+        for (size_t anIndex = 0; anIndex < aKnots.Size(); ++anIndex)
+        {
+          aKnots.ChangeAt(anIndex) = aScale * static_cast<double>(anIndex);
+        }
+        NCollection_Array1<gp_Pnt2d> aNewPoles(10);
+        NCollection_Array1<double>   aNewWeights(10), aNewKnots(4);
+        NCollection_Array1<int>      aNewMults(4);
+        BSplCLib::IncreaseDegree(2,
+                                 4,
+                                 true,
+                                 aPoles,
+                                 aRational ? &aWeights : nullptr,
+                                 aKnots,
+                                 aMults,
+                                 aNewPoles,
+                                 aRational ? &aNewWeights : nullptr,
+                                 aNewKnots,
+                                 aNewMults);
+        for (size_t anIndex = 0; anIndex < aKnots.Size(); ++anIndex)
+        {
+          EXPECT_EQ(aNewKnots.At(anIndex), aKnots.At(anIndex));
+          EXPECT_EQ(aNewMults.At(anIndex), aMults.At(anIndex) + 2);
+        }
+        constexpr size_t aSampleCount = 32;
+        for (size_t anIndex = 0; anIndex < aSampleCount + aKnots.Size(); ++anIndex)
+        {
+          const double aParameter =
+            anIndex < aSampleCount
+              ? aKnots.At(3) * static_cast<double>(anIndex) / static_cast<double>(aSampleCount - 1)
+              : aKnots.At(anIndex - aSampleCount);
+          gp_Pnt2d aSourcePoint, aResultPoint;
+          // Hint outside declared knot bounds requests parameter localization.
+          BSplCLib::D0(aParameter,
+                       aKnots.Lower() - 1,
+                       2,
+                       true,
+                       aPoles,
+                       aRational ? &aWeights : nullptr,
+                       aKnots,
+                       &aMults,
+                       aSourcePoint);
+          BSplCLib::D0(aParameter,
+                       aNewKnots.Lower() - 1,
+                       4,
+                       true,
+                       aNewPoles,
+                       aRational ? &aNewWeights : nullptr,
+                       aNewKnots,
+                       &aNewMults,
+                       aResultPoint);
+          for (const gp_Pnt2d* aPoint : {&aSourcePoint, &aResultPoint})
+          {
+            ASSERT_GE(aPoint->X(), -.6 - 1e-12);
+            ASSERT_LE(aPoint->X(), 2. + 1e-12);
+            ASSERT_GE(aPoint->Y(), -1. - 1e-12);
+            ASSERT_LE(aPoint->Y(), 1.4 + 1e-12);
+          }
+          EXPECT_LE(aSourcePoint.Distance(aResultPoint), 1e-12);
+        }
+        EXPECT_EQ(aMults.At(0), 1);
+        EXPECT_EQ(aMults.At(3), 1);
+        EXPECT_EQ(aWeights.At(1), 2.0);
+      }
+    }
+  }
+}

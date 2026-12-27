@@ -504,6 +504,10 @@ void OSD_Path::UpTrek()
 
 void OSD_Path::DownTrek(const TCollection_AsciiString& aName)
 {
+  if (aName.IsEmpty())
+  {
+    return;
+  }
   myTrek += aName;
   // Pb signale par GG : pour ne pas avoir "||" ;
   if (aName.ToCString()[aName.Length() - 1] != '|')
@@ -1007,8 +1011,9 @@ void OSD_Path::SetExtension(const TCollection_AsciiString& aName)
 
   #include <Standard_ProgramError.hxx>
 
-  #include <windows.h>
-  #include <stdlib.h>
+  #include <algorithm>
+  #include <cstring>
+  #include <string_view>
 
   #define TEST_RAISE(type, arg) _test_raise((type), (arg))
 
@@ -1023,59 +1028,38 @@ OSD_Path::OSD_Path()
 OSD_Path::OSD_Path(const TCollection_AsciiString& aDependentName, const OSD_SysType aSysType)
     : mySysDep(OSD_WindowsNT)
 {
-
-  int  i, j, len;
-  char __drive[_MAX_DRIVE];
-  char __dir[_MAX_DIR];
-  char __trek[_MAX_DIR];
-  char __fname[_MAX_FNAME];
-  char __ext[_MAX_EXT];
-
-  memset(__drive, 0, _MAX_DRIVE);
-  memset(__dir, 0, _MAX_DIR);
-  memset(__trek, 0, _MAX_DIR);
-  memset(__fname, 0, _MAX_FNAME);
-  memset(__ext, 0, _MAX_EXT);
-  char chr;
-
   TEST_RAISE(aSysType, "OSD_Path");
 
-  _splitpath(aDependentName.ToCString(), __drive, __dir, __fname, __ext);
+  // Separators, ':' and '.' are single bytes in UTF-8.
+  const std::string_view aPath     = static_cast<std::string_view>(aDependentName);
+  const size_t           aDirBegin = aPath.size() >= 2 && aPath[1] == ':' ? 2 : 0;
+  const size_t           aLastSep  = aPath.find_last_of("/\\");
+  const size_t           aNameBegin =
+    aLastSep == std::string_view::npos ? aDirBegin : std::max(aDirBegin, aLastSep + 1);
+  const std::string_view aFileName = aPath.substr(aNameBegin);
+  const size_t           anExtPos  = std::min(aFileName.rfind('.'), aFileName.size());
 
-  myDisk      = __drive;
-  myName      = __fname;
-  myExtension = __ext;
-
+  myDisk      = TCollection_AsciiString(aPath.substr(0, aDirBegin));
+  myName      = TCollection_AsciiString(aFileName.substr(0, anExtPos));
+  myExtension = TCollection_AsciiString(aFileName.substr(anExtPos));
+  for (size_t anIndex = aDirBegin; anIndex < aNameBegin; ++anIndex)
   {
-    TCollection_AsciiString dir = __dir;
-    len                         = dir.Length();
-  }
-
-  for (i = j = 0; i < len; ++i, ++j)
-  {
-
-    chr = __dir[i];
-
-    if (chr == '\\' || chr == '/')
-
-      __trek[j] = '|';
-
-    else if (chr == '.' && (i + 1) < len && __dir[i + 1] == '.')
+    const char aChar = aPath[anIndex];
+    if (aChar == '/' || aChar == '\\')
     {
-
-      __trek[j] = '^';
-      ++i;
+      myTrek += '|';
+    }
+    else if (aChar == '.' && aPath[anIndex + 1] == '.')
+    {
+      myTrek += '^';
+      ++anIndex;
     }
     else
-
-      __trek[j] = chr;
-
-  } // end for
-  __trek[j]                    = '\0';
-  TCollection_AsciiString trek = __trek;
-  _remove_dup(trek);
-  myTrek = trek;
-
+    {
+      myTrek += aChar;
+    }
+  }
+  _remove_dup(myTrek);
 } // end constructor ( 2 )
 
 OSD_Path::OSD_Path(const TCollection_AsciiString& aNode,
@@ -1140,51 +1124,31 @@ void OSD_Path::SetValues(const TCollection_AsciiString& aNode,
 
 void OSD_Path::SystemName(TCollection_AsciiString& FullName, const OSD_SysType aType) const
 {
-
-  int                     i, j;
-  TCollection_AsciiString fullPath;
-  char                    trek[_MAX_PATH];
-  char                    chr;
-
-  memset(trek, 0, _MAX_PATH);
-
   TEST_RAISE(aType, "SystemName");
 
-  for (i = j = 1; i <= myTrek.Length() && j <= _MAX_PATH; ++i, ++j)
+  TCollection_AsciiString fullPath = myDisk;
+
+  for (int anIndex = 1; anIndex <= myTrek.Length(); ++anIndex)
   {
-
-    chr = myTrek.Value(i);
-
-    if (chr == '|')
+    const char aChar = myTrek.Value(anIndex);
+    if (aChar == '|')
     {
-
-      trek[j - 1] = '/';
+      fullPath += '/';
     }
-    else if (chr == '^' && j <= _MAX_PATH - 1)
+    else if (aChar == '^')
     {
-
-      strcpy(&(trek[(j++) - 1]), "..");
+      fullPath += "..";
     }
     else
-
-      trek[j - 1] = chr;
-
-  } // end for
-
-  fullPath = myDisk + TCollection_AsciiString(trek);
-
-  if (trek[0])
-    fullPath += "/";
-
-  fullPath += (myName + myExtension);
-
-  if (fullPath.Length() > 0)
-
-    FullName = fullPath;
-
-  else
-
-    FullName.Clear();
+    {
+      fullPath += aChar;
+    }
+  }
+  if (!myTrek.IsEmpty() && !fullPath.EndsWith("/"))
+  {
+    fullPath += '/';
+  }
+  FullName = fullPath + myName + myExtension;
 
 } // end OSD_Path :: SystemName
 
@@ -1197,13 +1161,12 @@ void OSD_Path::UpTrek()
 
     pos = 0;
 
-  else if (pos > 1)
+  // Remove separator, but keep root: "|", or "||" of UNC paths.
+  else if (pos > 2 || (pos == 2 && myTrek.Value(1) != '|'))
   {
 
-    while (myTrek.Value(pos) == '|' && pos != 1)
-      --pos;
-
-  } // end if
+    --pos;
+  }
 
   myTrek.Trunc(pos);
 
@@ -1295,6 +1258,11 @@ void OSD_Path::RemoveATrek(const TCollection_AsciiString& aName)
   bool                    flag = false;
   TCollection_AsciiString tmp;
 
+  if (myTrek.IsEmpty() || aName.IsEmpty())
+  {
+    return;
+  }
+
   if (myTrek.Value(1) != '|')
   {
 
@@ -1337,6 +1305,11 @@ TCollection_AsciiString OSD_Path::TrekValue(const int thewhere) const
   TCollection_AsciiString retVal;
   TCollection_AsciiString trek = myTrek;
 
+  if (trek.IsEmpty())
+  {
+    return retVal;
+  }
+
   if (trek.Value(1) != '|')
 
     trek.Insert(1, '|');
@@ -1354,7 +1327,12 @@ void OSD_Path::InsertATrek(const TCollection_AsciiString& aName, const int thewh
   TCollection_AsciiString tmp  = aName;
   bool                    flag = false;
 
-  if (myTrek.Value(1) != '|')
+  if (tmp.IsEmpty())
+  {
+    return;
+  }
+
+  if (myTrek.IsEmpty() || myTrek.Value(1) != '|')
   {
 
     flag = true;
@@ -1535,7 +1513,8 @@ static void __fastcall _remove_dup(TCollection_AsciiString& str)
 
   } // end while
 
-  if (orgLen > 1 && len > 0 && str.Value(len) == '|')
+  // "||" is root of UNC paths, not trailing separator.
+  if (orgLen > 1 && len > 0 && str.Value(len) == '|' && str != "||")
     str.Remove(len);
 
   pos    = 1;
@@ -1638,7 +1617,7 @@ static int RemoveExtraSeparator(TCollection_AsciiString& aString)
     }
   }
   len = i - 1;
-  if (aString.Value(len) == '/')
+  if (len > 0 && aString.Value(len) == '/')
   {
     len--;
   }
@@ -1674,7 +1653,7 @@ TCollection_AsciiString OSD_Path::RelativePath(const TCollection_AsciiString& aD
   }
   else
   { // Cas Unix
-    if (aDirPath.Value(1) != '/' || FilePath.Value(1) != '/')
+    if (aDirPath.Search("/") != 1 || FilePath.Search("/") != 1)
     {
       return EmptyString;
     }

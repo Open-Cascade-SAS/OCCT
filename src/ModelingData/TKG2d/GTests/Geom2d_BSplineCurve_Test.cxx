@@ -28,32 +28,6 @@
 #include <limits>
 #include <utility>
 
-class Geom2d_BSplineCurve_Test : public ::testing::Test
-{
-protected:
-  void SetUp() override
-  {
-    // Create a simple BSpline curve for testing
-    NCollection_Array1<gp_Pnt2d> aPoles(1, 4);
-    aPoles(1) = gp_Pnt2d(0, 0);
-    aPoles(2) = gp_Pnt2d(1, 1);
-    aPoles(3) = gp_Pnt2d(2, 1);
-    aPoles(4) = gp_Pnt2d(3, 0);
-
-    NCollection_Array1<double> aKnots(1, 2);
-    aKnots(1) = 0.0;
-    aKnots(2) = 1.0;
-
-    NCollection_Array1<int> aMults(1, 2);
-    aMults(1) = 4;
-    aMults(2) = 4;
-
-    myOriginalCurve = new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 3);
-  }
-
-  occ::handle<Geom2d_BSplineCurve> myOriginalCurve;
-};
-
 namespace
 {
 void evaluateWithCompressedKnots(const Geom2d_BSplineCurve& theCurve,
@@ -95,7 +69,61 @@ void expectVectorNear(const gp_Vec2d& theActual, const gp_Vec2d& theExpected)
   EXPECT_NEAR(theActual.X(), theExpected.X(), 1.0e-12);
   EXPECT_NEAR(theActual.Y(), theExpected.Y(), 1.0e-12);
 }
+
+occ::handle<Geom2d_BSplineCurve> equalWeightSpline(const double theWeight = 7.9)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(3);
+  aPoles.ChangeAt(0) = {0, 0};
+  aPoles.ChangeAt(1) = {4, 8};
+  aPoles.ChangeAt(2) = {8, 0};
+  NCollection_Array1<double> aKnots(2);
+  aKnots.ChangeAt(0) = 0;
+  aKnots.ChangeAt(1) = 1;
+  NCollection_Array1<int> aMultiplicities(2);
+  aMultiplicities.Init(3);
+  NCollection_Array1<double> aWeights(3);
+  aWeights.Init(theWeight);
+  return new Geom2d_BSplineCurve(aPoles, aWeights, aKnots, aMultiplicities, 2);
+}
+
+void checkUnitWeights(const occ::handle<Geom2d_BSplineCurve>& theCurve)
+{
+  ASSERT_EQ(theCurve->WeightsArray().Lower(), 1);
+  ASSERT_EQ(theCurve->WeightsArray().Upper(), theCurve->NbPoles());
+  for (const double aWeight : theCurve->WeightsArray())
+  {
+    EXPECT_EQ(aWeight, 1.0);
+  }
+  EXPECT_FALSE(theCurve->IsRational());
+  EXPECT_EQ(theCurve->Weights(), nullptr);
+}
 } // namespace
+
+class Geom2d_BSplineCurve_Test : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    // Create a simple BSpline curve for testing
+    NCollection_Array1<gp_Pnt2d> aPoles(1, 4);
+    aPoles(1) = gp_Pnt2d(0, 0);
+    aPoles(2) = gp_Pnt2d(1, 1);
+    aPoles(3) = gp_Pnt2d(2, 1);
+    aPoles(4) = gp_Pnt2d(3, 0);
+
+    NCollection_Array1<double> aKnots(1, 2);
+    aKnots(1) = 0.0;
+    aKnots(2) = 1.0;
+
+    NCollection_Array1<int> aMults(1, 2);
+    aMults(1) = 4;
+    aMults(2) = 4;
+
+    myOriginalCurve = new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 3);
+  }
+
+  occ::handle<Geom2d_BSplineCurve> myOriginalCurve;
+};
 
 TEST_F(Geom2d_BSplineCurve_Test, CopyConstructorBasicProperties)
 {
@@ -843,5 +871,242 @@ TEST(Geom2d_BSplineCurveTest, Segment_TwoUlpAndCoincidentBounds_ValidCurve)
       }
       aLast = std::nextafter(aLast, std::numeric_limits<double>::infinity());
     }
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2d_BSplineCurveTest, ExplicitEqualWeightsAreNotStored)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(3);
+  aPoles.ChangeAt(0) = {0, 0};
+  aPoles.ChangeAt(1) = {4, 8};
+  aPoles.ChangeAt(2) = {8, 0};
+  NCollection_Array1<double> aKnots(2);
+  aKnots.ChangeAt(0) = 0;
+  aKnots.ChangeAt(1) = 1;
+  NCollection_Array1<int> aMultiplicities(2);
+  aMultiplicities.Init(3);
+  NCollection_Array1<double> aWeights(3);
+  aWeights.Init(7.9);
+  const occ::handle<Geom2d_BSplineCurve> aCurve =
+    new Geom2d_BSplineCurve(aPoles, aWeights, aKnots, aMultiplicities, 2);
+  EXPECT_FALSE(aCurve->IsRational());
+  EXPECT_EQ(aCurve->Weight(1), 1.0);
+  EXPECT_EQ(aCurve->Weights(), nullptr);
+  EXPECT_EQ(aCurve->WeightsArray().At(0), 1.0);
+  const occ::handle<Geom2d_BSplineCurve> aCopy =
+    occ::down_cast<Geom2d_BSplineCurve>(aCurve->Copy());
+  ASSERT_FALSE(aCopy.IsNull());
+  EXPECT_EQ(aCopy->Weight(1), 1.0);
+  aCopy->SetWeight(2, 9.3);
+  EXPECT_TRUE(aCopy->IsRational());
+  EXPECT_EQ(aCopy->Weight(1), 1.0);
+  EXPECT_EQ(aCopy->Weight(2), 9.3);
+  EXPECT_EQ(aCurve->Weight(2), 1.0);
+}
+
+//==================================================================================================
+
+TEST(Geom2d_BSplineCurveTest, ExplicitUnitWeightsEqualImplicitUnits)
+{
+  const occ::handle<Geom2d_BSplineCurve> anExplicit = equalWeightSpline(1);
+  const occ::handle<Geom2d_BSplineCurve> anImplicit =
+    new Geom2d_BSplineCurve(anExplicit->Poles(),
+                            anExplicit->Knots(),
+                            anExplicit->Multiplicities(),
+                            anExplicit->Degree());
+  EXPECT_EQ(anExplicit->Weights(), nullptr);
+  EXPECT_EQ(anImplicit->Weights(), nullptr);
+  anImplicit->SetWeight(2, 1);
+  EXPECT_FALSE(anImplicit->IsRational());
+  for (int anIndex = 0; anIndex <= 20; ++anIndex)
+  {
+    const double aParameter = static_cast<double>(anIndex) / 20;
+    EXPECT_EQ(anImplicit->EvalD0(aParameter).X(), anExplicit->EvalD0(aParameter).X());
+    EXPECT_EQ(anImplicit->EvalD0(aParameter).Y(), anExplicit->EvalD0(aParameter).Y());
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2d_BSplineCurveTest, EqualWeightKnotRemovalKeepsPoleIndexBounds)
+{
+  for (const double aWeight : {1.0, 7.9})
+  {
+    NCollection_Array1<gp_Pnt2d> aPoles(1, 2);
+    aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+    aPoles.ChangeAt(1) = gp_Pnt2d(1, 0);
+    NCollection_Array1<double> aWeights(1, 2), aKnots(1, 2);
+    aWeights.Init(aWeight);
+    aKnots.ChangeAt(0) = 0;
+    aKnots.ChangeAt(1) = 1;
+    NCollection_Array1<int> aMults(1, 2);
+    aMults.Init(2);
+    Geom2d_BSplineCurve aCurve(aPoles, aWeights, aKnots, aMults, 1);
+    aCurve.InsertKnot(.5, 1, 0);
+    ASSERT_TRUE(aCurve.RemoveKnot(2, 0, 1e-12));
+    ASSERT_EQ(aCurve.WeightsArray().Lower(), 1);
+    ASSERT_EQ(aCurve.WeightsArray().Upper(), aCurve.NbPoles());
+    EXPECT_FALSE(aCurve.IsRational());
+    for (int aPole = 1; aPole <= aCurve.NbPoles(); ++aPole)
+    {
+      EXPECT_EQ(aCurve.Weight(aPole), 1.0);
+    }
+    for (const double aParameter : {0.0, .5, 1.0})
+    {
+      EXPECT_NEAR(aCurve.EvalD0(aParameter).Distance(gp_Pnt2d(aParameter, 0)), 0, 1e-12);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2d_BSplineCurveTest, ReturningToEqualWeightsDropsStorage)
+{
+  const occ::handle<Geom2d_BSplineCurve> aCurve = equalWeightSpline();
+  aCurve->SetWeight(2, 9.3);
+  EXPECT_TRUE(aCurve->IsRational());
+  ASSERT_NE(aCurve->Weights(), nullptr);
+  aCurve->SetWeight(2, 1.0);
+  checkUnitWeights(aCurve);
+  const occ::handle<Geom2d_BSplineCurve> aCopy =
+    occ::down_cast<Geom2d_BSplineCurve>(aCurve->Copy());
+  checkUnitWeights(aCopy);
+  aCopy->SetWeight(1, 2.0);
+  EXPECT_EQ(aCurve->Weight(1), 1.0);
+}
+
+//==================================================================================================
+
+TEST(Geom2d_BSplineCurveTest, DegreeAndKnotOperationsKeepPolynomialAndGeometry)
+{
+  for (const double aWeight : std::array<double, 3>{7.9, 1.e200, 1.e-200})
+  {
+    const occ::handle<Geom2d_BSplineCurve> aSource = equalWeightSpline(aWeight);
+    const occ::handle<Geom2d_BSplineCurve> aCurve =
+      occ::down_cast<Geom2d_BSplineCurve>(aSource->Copy());
+    aCurve->IncreaseDegree(4);
+    checkUnitWeights(aCurve);
+    aCurve->InsertKnot(.25, 1, 0);
+    checkUnitWeights(aCurve);
+    ASSERT_TRUE(aCurve->RemoveKnot(2, 0, 1.e-12));
+    checkUnitWeights(aCurve);
+    for (int anIndex = 0; anIndex <= 20; ++anIndex)
+    {
+      const double aParameter = static_cast<double>(anIndex) / 20;
+      EXPECT_LT(aCurve->EvalD0(aParameter).Distance(aSource->EvalD0(aParameter)), 1.e-11);
+    }
+    aCurve->Segment(.2, .8, 0);
+    checkUnitWeights(aCurve);
+    EXPECT_LT(aCurve->EvalD0(.2).Distance(aSource->EvalD0(.2)), 1.e-11);
+    EXPECT_LT(aCurve->EvalD0(.8).Distance(aSource->EvalD0(.8)), 1.e-11);
+    aCurve->Reverse();
+    checkUnitWeights(aCurve);
+    EXPECT_LT(aCurve->EvalD0(.2).Distance(aSource->EvalD0(.8)), 1.e-11);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2d_BSplineCurveTest, PeriodicOperationsKeepEqualWeightsPolynomial)
+{
+  const occ::handle<Geom2d_BSplineCurve> aCurve = equalWeightSpline();
+  aCurve->SetPole(3, aCurve->Pole(1));
+  ASSERT_TRUE(aCurve->IsClosed());
+  aCurve->SetPeriodic();
+  checkUnitWeights(aCurve);
+  EXPECT_TRUE(aCurve->IsPeriodic());
+  const gp_Pnt2d aPoint = aCurve->EvalD0(.5);
+  aCurve->SetOrigin(2);
+  checkUnitWeights(aCurve);
+  EXPECT_LT(aCurve->EvalD0(.5).Distance(aPoint), 1.e-11);
+  aCurve->SetNotPeriodic();
+  checkUnitWeights(aCurve);
+  EXPECT_FALSE(aCurve->IsPeriodic());
+}
+
+//==================================================================================================
+
+TEST(Geom2d_BSplineCurveTest, PoleInsertionAndRemovalKeepEqualWeightsPolynomial)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(5);
+  for (size_t anIndex = 0; anIndex < aPoles.Size(); ++anIndex)
+  {
+    aPoles.ChangeAt(anIndex) = {static_cast<double>(anIndex), static_cast<double>(anIndex % 2)};
+  }
+  NCollection_Array1<double> aKnots(4);
+  for (size_t anIndex = 0; anIndex < aKnots.Size(); ++anIndex)
+  {
+    aKnots.ChangeAt(anIndex) = static_cast<double>(anIndex);
+  }
+  NCollection_Array1<int> aMultiplicities(4);
+  aMultiplicities.Init(1);
+  aMultiplicities.ChangeAt(0) = 3;
+  aMultiplicities.ChangeAt(3) = 3;
+  NCollection_Array1<double> aWeights(5);
+  aWeights.Init(7.9);
+  const occ::handle<Geom2d_BSplineCurve> aCurve =
+    new Geom2d_BSplineCurve(aPoles, aWeights, aKnots, aMultiplicities, 2);
+  aCurve->InsertPoleAfter(2, {2, 4});
+  EXPECT_EQ(aCurve->NbPoles(), 6);
+  checkUnitWeights(aCurve);
+  aCurve->RemovePole(3);
+  EXPECT_EQ(aCurve->NbPoles(), 5);
+  checkUnitWeights(aCurve);
+}
+
+//==================================================================================================
+
+TEST(Geom2d_BSplineCurveTest, RationalClassificationAndGeometryAreIndependentOfWeightScale)
+{
+  const occ::handle<Geom2d_BSplineCurve> aReference = equalWeightSpline(1);
+  aReference->SetWeight(2, 1.1);
+  for (const double aScale : std::array<double, 2>{1.e-307, 1.e200})
+  {
+    NCollection_Array1<double> aWeights(1, 3);
+    aWeights.Init(aScale);
+    aWeights.SetValue(2, 1.1 * aScale);
+    const occ::handle<Geom2d_BSplineCurve> aCurve =
+      new Geom2d_BSplineCurve(aReference->Poles(),
+                              aWeights,
+                              aReference->Knots(),
+                              aReference->Multiplicities(),
+                              aReference->Degree());
+    EXPECT_TRUE(aCurve->IsRational());
+    for (int anIndex = 0; anIndex <= 20; ++anIndex)
+    {
+      const double   aParameter = static_cast<double>(anIndex) / 20;
+      const gp_Pnt2d aPoint     = aCurve->EvalD0(aParameter);
+      EXPECT_TRUE(std::isfinite(aPoint.X()));
+      EXPECT_TRUE(std::isfinite(aPoint.Y()));
+      EXPECT_LT(aPoint.Distance(aReference->EvalD0(aParameter)), 1.e-11);
+    }
+  }
+}
+
+TEST(Geom2d_BSplineCurveTest, IsG1TranslatedPeriodicIntervalsAndSeam)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(size_t{4});
+  aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(4, 0);
+  aPoles.ChangeAt(2) = gp_Pnt2d(4, 4);
+  aPoles.ChangeAt(3) = gp_Pnt2d(0, 4);
+
+  NCollection_Array1<double> aKnots(size_t{5});
+  NCollection_Array1<int>    aMults(size_t{5});
+  aMults.Init(1);
+  for (size_t i = 0; i < aKnots.Size(); ++i)
+  {
+    aKnots.ChangeAt(i) = static_cast<double>(i);
+  }
+  const Geom2d_BSplineCurve aCurve(aPoles, aKnots, aMults, 1, true);
+  for (const double aShift : {-8., 0., 4., 12.})
+  {
+    EXPECT_TRUE(aCurve.IsG1(aShift + .25, aShift + .75, Precision::Angular()));
+    EXPECT_FALSE(aCurve.IsG1(aShift + .25, aShift + 1.75, Precision::Angular()));
+    EXPECT_FALSE(aCurve.IsG1(aShift + 3.75, aShift + 4.25, Precision::Angular()));
+    EXPECT_FALSE(aCurve.IsG1(aShift, aShift, Precision::Angular()));
+    EXPECT_FALSE(aCurve.IsG1(aShift + .25, aShift + 8.25, Precision::Angular()));
   }
 }

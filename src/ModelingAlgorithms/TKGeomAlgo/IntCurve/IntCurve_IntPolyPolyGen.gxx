@@ -385,6 +385,12 @@ void IntCurve_IntPolyPolyGen::Perform(const TheCurve&        C1,
   // Remove a point if curves coincide between it and nearest segment.
   for (i = this->NbPoints(); i > 0; --i)
   {
+    // Solution on domain bound marks where coincidence meets that bound.
+    if (this->Point(i).TransitionOfFirst().PositionOnCurve() != IntRes2d_Middle
+        || this->Point(i).TransitionOfSecond().PositionOnCurve() != IntRes2d_Middle)
+    {
+      continue;
+    }
     const double aU          = this->Point(i).ParamOnFirst();
     const double aV          = this->Point(i).ParamOnSecond();
     double       aNearestGap = Precision::Infinite(), aNearestU = 0.0, aNearestV = 0.0;
@@ -694,15 +700,8 @@ void IntCurve_IntPolyPolyGen::Perform(const TheCurve&        C1,
               //-----------------------------------------------------------------
               //-- Calculate Positions of Points on the curve
               //--
-              if (P1.Distance(DomainOnCurve1.FirstPoint()) <= DomainOnCurve1.FirstTolerance())
-                Pos1 = IntRes2d_Head;
-              else if (P1.Distance(DomainOnCurve1.LastPoint()) <= DomainOnCurve1.LastTolerance())
-                Pos1 = IntRes2d_End;
-
-              if (P2.Distance(DomainOnCurve2.FirstPoint()) <= DomainOnCurve2.FirstTolerance())
-                Pos2 = IntRes2d_Head;
-              else if (P2.Distance(DomainOnCurve2.LastPoint()) <= DomainOnCurve2.LastTolerance())
-                Pos2 = IntRes2d_End;
+              IntImpParGen::DeterminePosition(Pos1, DomainOnCurve1, P1, U);
+              IntImpParGen::DeterminePosition(Pos2, DomainOnCurve2, P2, V);
               //-----------------------------------------------------------------
               if (Pos1 != IntRes2d_Middle || Pos2 != IntRes2d_Middle
                   || !IntImpParGen::DetermineTransition(Pos1,
@@ -836,22 +835,8 @@ void IntCurve_IntPolyPolyGen::Perform(const TheCurve&        C1,
     TheCurveTool::D1(C1, PolyUInf, P1, Tan1);
     TheCurveTool::D1(C1, PolyVInf, P2, Tan2);
 
-    if (P1.Distance(DomainOnCurve1.FirstPoint()) <= DomainOnCurve1.FirstTolerance())
-    {
-      Pos1 = IntRes2d_Head;
-    }
-    else if (P1.Distance(DomainOnCurve1.LastPoint()) <= DomainOnCurve1.LastTolerance())
-    {
-      Pos1 = IntRes2d_End;
-    }
-    if (P2.Distance(DomainOnCurve2.FirstPoint()) <= DomainOnCurve2.FirstTolerance())
-    {
-      Pos2 = IntRes2d_Head;
-    }
-    else if (P2.Distance(DomainOnCurve2.LastPoint()) <= DomainOnCurve2.LastTolerance())
-    {
-      Pos2 = IntRes2d_End;
-    }
+    IntImpParGen::DeterminePosition(Pos1, DomainOnCurve1, P1, PolyUInf);
+    IntImpParGen::DeterminePosition(Pos2, DomainOnCurve2, P2, PolyVInf);
 
     if (Pos1 == IntRes2d_Middle && Pos2 != IntRes2d_Middle)
     {
@@ -917,22 +902,8 @@ void IntCurve_IntPolyPolyGen::Perform(const TheCurve&        C1,
       Pos1 = IntRes2d_Middle;
       Pos2 = IntRes2d_Middle;
 
-      if (P1.Distance(DomainOnCurve1.FirstPoint()) <= DomainOnCurve1.FirstTolerance())
-      {
-        Pos1 = IntRes2d_Head;
-      }
-      else if (P1.Distance(DomainOnCurve1.LastPoint()) <= DomainOnCurve1.LastTolerance())
-      {
-        Pos1 = IntRes2d_End;
-      }
-      if (P2.Distance(DomainOnCurve2.FirstPoint()) <= DomainOnCurve2.FirstTolerance())
-      {
-        Pos2 = IntRes2d_Head;
-      }
-      else if (P2.Distance(DomainOnCurve2.LastPoint()) <= DomainOnCurve2.LastTolerance())
-      {
-        Pos2 = IntRes2d_End;
-      }
+      IntImpParGen::DeterminePosition(Pos1, DomainOnCurve1, P1, PolyUSup);
+      IntImpParGen::DeterminePosition(Pos2, DomainOnCurve2, P2, PolyVSup);
 
       if (Pos1 == IntRes2d_Middle && Pos2 != IntRes2d_Middle)
       {
@@ -1381,15 +1352,8 @@ bool IntCurve_IntPolyPolyGen::findIntersect(const TheCurve&              C1,
       //-----------------------------------------------------------------
       //-- Calculate the Positions of Points on the curve
       //--
-      if (P1.Distance(DomainOnCurve1.FirstPoint()) <= DomainOnCurve1.FirstTolerance())
-        Pos1 = IntRes2d_Head;
-      else if (P1.Distance(DomainOnCurve1.LastPoint()) <= DomainOnCurve1.LastTolerance())
-        Pos1 = IntRes2d_End;
-
-      if (P2.Distance(DomainOnCurve2.FirstPoint()) <= DomainOnCurve2.FirstTolerance())
-        Pos2 = IntRes2d_Head;
-      else if (P2.Distance(DomainOnCurve2.LastPoint()) <= DomainOnCurve2.LastTolerance())
-        Pos2 = IntRes2d_End;
+      IntImpParGen::DeterminePosition(Pos1, DomainOnCurve1, P1, U);
+      IntImpParGen::DeterminePosition(Pos2, DomainOnCurve2, P2, V);
       //-----------------------------------------------------------------
       //-- Calculate the Transitions (see IntImpParGen.cxx)
       //--
@@ -1543,22 +1507,8 @@ bool IntCurve_IntPolyPolyGen::findIntersect(const TheCurve&              C1,
       TheCurveTool::D1(C1, PolyUInf, P1, Tan1);
       TheCurveTool::D1(C2, PolyVInf, P2, Tan2);
 
-      if (P1.Distance(DomainOnCurve1.FirstPoint()) <= DomainOnCurve1.FirstTolerance())
-      {
-        Pos1 = IntRes2d_Head;
-      }
-      else if (P1.Distance(DomainOnCurve1.LastPoint()) <= DomainOnCurve1.LastTolerance())
-      {
-        Pos1 = IntRes2d_End;
-      }
-      if (P2.Distance(DomainOnCurve2.FirstPoint()) <= DomainOnCurve2.FirstTolerance())
-      {
-        Pos2 = IntRes2d_Head;
-      }
-      else if (P2.Distance(DomainOnCurve2.LastPoint()) <= DomainOnCurve2.LastTolerance())
-      {
-        Pos2 = IntRes2d_End;
-      }
+      IntImpParGen::DeterminePosition(Pos1, DomainOnCurve1, P1, PolyUInf);
+      IntImpParGen::DeterminePosition(Pos2, DomainOnCurve2, P2, PolyVInf);
 
       if (Pos1 == IntRes2d_Middle && Pos2 != IntRes2d_Middle)
       {
@@ -1624,22 +1574,8 @@ bool IntCurve_IntPolyPolyGen::findIntersect(const TheCurve&              C1,
         Pos1 = IntRes2d_Middle;
         Pos2 = IntRes2d_Middle;
 
-        if (P1.Distance(DomainOnCurve1.FirstPoint()) <= DomainOnCurve1.FirstTolerance())
-        {
-          Pos1 = IntRes2d_Head;
-        }
-        else if (P1.Distance(DomainOnCurve1.LastPoint()) <= DomainOnCurve1.LastTolerance())
-        {
-          Pos1 = IntRes2d_End;
-        }
-        if (P2.Distance(DomainOnCurve2.FirstPoint()) <= DomainOnCurve2.FirstTolerance())
-        {
-          Pos2 = IntRes2d_Head;
-        }
-        else if (P2.Distance(DomainOnCurve2.LastPoint()) <= DomainOnCurve2.LastTolerance())
-        {
-          Pos2 = IntRes2d_End;
-        }
+        IntImpParGen::DeterminePosition(Pos1, DomainOnCurve1, P1, PolyUSup);
+        IntImpParGen::DeterminePosition(Pos2, DomainOnCurve2, P2, PolyVSup);
 
         if (Pos1 == IntRes2d_Middle && Pos2 != IntRes2d_Middle)
         {

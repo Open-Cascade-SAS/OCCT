@@ -586,8 +586,15 @@ bool ApproxInt_ImpPrmSvSurfaces::Compute(double&   u1,
         v1 = X(2) - TranslationV;
       }
       double&      aQuadU         = MyImplicitFirst ? u1 : u2;
-      const double aQuadV         = MyImplicitFirst ? v1 : v2;
+      double&      aQuadV         = MyImplicitFirst ? v1 : v2;
       const double aPreviousQuadU = MyImplicitFirst ? tu1 : tu2;
+
+      ThePSurfaceTool::D1(aPSurf, X(1), X(2), P, aD1uPrm, aD1vPrm);
+      // Quadric parameters follow moved point.
+      if (GetUseSolver())
+      {
+        aQSurf.Parameters(P, aQuadU, aQuadV);
+      }
       if (aQSurf.TypeQuadric() != GeomAbs_Plane)
       {
         while (aQuadU - aPreviousQuadU > M_PI)
@@ -600,7 +607,6 @@ bool ApproxInt_ImpPrmSvSurfaces::Compute(double&   u1,
       MyParOnS2.SetCoord(tu2, tv2);
 
       gp_Pnt aP2;
-      ThePSurfaceTool::D1(aPSurf, X(1), X(2), P, aD1uPrm, aD1vPrm);
       aQSurf.D1(aQuadU, aQuadV, aP2, aD1uQuad, aD1vQuad);
       // Middle-point of P-P2 segment
       P.BaryCenter(1.0, aP2, 1.0);

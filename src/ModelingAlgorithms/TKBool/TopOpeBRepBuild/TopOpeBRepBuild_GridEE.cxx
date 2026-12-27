@@ -208,53 +208,12 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
 #endif
   bool isfafa = BDS.Isfafa(); // xpu120598
 
-#ifdef OCCT_DEBUG
-  bool                    tSPSE = GtraceSPS(iEDS);
-  TCollection_AsciiString striE = TopOpeBRepDS::SPrint(TopAbs_EDGE, iEDS);
-  const TopoDS_Shape&     EPVS  = PVS.Edge();
-  int                     iEPVS;
-  bool                    tSPSEPVS = GtraceSPS(EPVS, iEPVS);
-  bool                    tSPS     = tSPSE || tSPSEPVS;
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    std::cout << "--- GFillPointTopologyPVS : ShapeInterf ";
-    TopAbs::Print(ShapeInterf, std::cout);
-    std::cout << ",efil ";
-    GdumpSHA(E);
-    std::cout << ",eref ";
-    GdumpSHA(myEdgeReference);
-    std::cout << ",ffil ";
-    GdumpSHA(myFaceToFill);
-    std::cout << ",fref ";
-    GdumpSHA(myFaceReference);
-    std::cout << std::endl;
-    debfillp(iEDS);
-  }
-#endif
-
   bool isspin = (mySplitSectionState == TheIN), isspou = (mySplitSectionState == TheOUT),
        isspon = (mySplitSectionState == TheON);
   if (isSE && (mySplitSectionState == 0))
   {
     return; // splits done in process ProcessSectionEdges
   }
-
-#ifdef OCCT_DEBUG
-  //  int iefil = BDS.Shape(E);
-  //  int iffil = BDS.Shape(myFaceToFill);
-  //  int ieref = BDS.Shape(myEdgeReference);
-  //  int ifref = BDS.Shape(myFaceReference);
-  if (tSPS)
-  {
-    if (isspon)
-      debfillpon(iEDS);
-    if (isspin)
-      debfillpin(iEDS);
-    if (isspou)
-      debfillpou(iEDS);
-  }
-#endif
 
   // 0.
   //---
@@ -573,22 +532,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
             const occ::handle<TopOpeBRepDS_Interference>& i3d  = l3dFcur.First();
             bool                                          id3d = (I1 == i3d);
             keepinterf1                                        = id3d;
-#ifdef OCCT_DEBUG
-            bool id2d = (I1 == i2d);
-            if (tSPS)
-            {
-              std::cout << "DEB : GFillPointTopologyPVS E" << iEDS << " has2d3d" << std::endl;
-              if (id3d)
-                std::cout << "--> Interference 3d ";
-              if (id2d)
-                std::cout << "--> Interference 2d ";
-              if (keepinterf1)
-                std::cout << " traitee" << std::endl;
-              else
-                std::cout << " non traitee" << std::endl;
-              std::cout << std::endl;
-            }
-#endif
           }
           else
           {
@@ -638,16 +581,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
   // modified by NIZHNY-MZV  Mon Feb 21 14:47:34 2000
   const occ::handle<TopOpeBRepDS_Interference>& I1  = EPit.Value();
   TopOpeBRepDS_Kind                             ST1 = I1->SupportType();
-
-#ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPSE = GtraceSPS(E, iE);
-  int  iEPVS;
-  bool tSPSEPVS = GtraceSPS(EPVS, iEPVS);
-  bool tSPS     = tSPSE || tSPSEPVS;
-  if (tSPS)
-    debfillp(iE);
-#endif
 
   TopAbs_State TB1, TB2;
   G1.StatesON(TB1, TB2);
@@ -699,11 +632,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
   double             par = EPit.Parameter();
   TopAbs_Orientation ori = EPit.Orientation(TB);
 
-#ifdef OCCT_DEBUG
-  if (tSPS)
-    debfillp(iE);
-#endif
-
   bool samegeom = ::TopOpeBRepBuild_FUN_aresamegeom(E, EPVS);
   if (Conf == TopOpeBRepDS_DIFFORIENTED)
   {
@@ -720,16 +648,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
     double             parref = par;
     const TopoDS_Edge& EE     = TopoDS::Edge(E);
     GParamOnReference(VPV, EE, parref);
-#ifdef OCCT_DEBUG
-    if (tSPS)
-    {
-      std::cout << "par " << par << " / ";
-      GdumpSHA(E);
-      std::cout << " --> parref " << parref << " / ";
-      GdumpSHA(EPVS);
-      std::cout << std::endl;
-    }
-#endif
     par = parref;
   }
 
@@ -785,28 +703,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
     // modified by NIZHNY-MZV  Mon Feb 21 14:48:37 2000
     PV->InterferenceType() = ST1;
     PVS.Append(PV);
-
-#ifdef OCCT_DEBUG
-    gp_Pnt P = BRep_Tool::Pnt(VPV);
-    if (tSPS)
-    {
-      std::cout << "+";
-      if (ispoint)
-        std::cout << " PDS ";
-      else
-        std::cout << " VDS ";
-    }
-    if (tSPS)
-    {
-      std::cout << iG << " : ";
-      GdumpORIPARPNT(ori, par, P);
-      std::cout << std::endl;
-    }
-    if (tSPS)
-    {
-      //      bool trc = false;
-    }
-#endif
   }
   else
   {
@@ -835,24 +731,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
     PVF->InterferenceType() = ST1;
     PVS.Append(PVF);
 
-#ifdef OCCT_DEBUG
-    gp_Pnt PF = BRep_Tool::Pnt(VPV);
-    if (tSPS)
-    {
-      std::cout << "+";
-      if (ispoint)
-        std::cout << " PDS ";
-      else
-        std::cout << " VDS ";
-    }
-    if (tSPS)
-    {
-      std::cout << iG << " : ";
-      GdumpORIPARPNT(ovpv, parf, PF);
-      std::cout << std::endl;
-    }
-#endif
-
     ovpv = TopAbs_REVERSED;
     VPV.Orientation(ovpv);
     bool                              vrofe = false;
@@ -874,23 +752,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
     // modified by NIZHNY-MZV  Mon Feb 21 14:48:37 2000
     PVR->InterferenceType() = ST1;
     PVS.Append(PVR);
-#ifdef OCCT_DEBUG
-    gp_Pnt PR = BRep_Tool::Pnt(VPV);
-    if (tSPS)
-    {
-      std::cout << "+";
-      if (ispoint)
-        std::cout << " PDS ";
-      else
-        std::cout << " VDS ";
-    }
-    if (tSPS)
-    {
-      std::cout << iG << " : ";
-      GdumpORIPARPNT(ovpv, parl, PR);
-      std::cout << std::endl;
-    }
-#endif
 
     PVS.RemovePV(false); // jyl + 980217
   }

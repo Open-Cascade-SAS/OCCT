@@ -22,6 +22,26 @@
 
 #include <gtest/gtest.h>
 
+#include <initializer_list>
+
+namespace
+{
+//==================================================================================================
+
+void expectUnitWeights(const Geom_BezierSurface& theSurface)
+{
+  EXPECT_FALSE(theSurface.IsURational());
+  EXPECT_FALSE(theSurface.IsVRational());
+  EXPECT_EQ(theSurface.Weights(), nullptr);
+  ASSERT_EQ(theSurface.WeightsArray().ColLength(), theSurface.NbUPoles());
+  ASSERT_EQ(theSurface.WeightsArray().RowLength(), theSurface.NbVPoles());
+  for (const double aWeight : theSurface.WeightsArray())
+  {
+    EXPECT_EQ(aWeight, 1.0);
+  }
+}
+} // namespace
+
 class Geom_BezierSurface_Test : public ::testing::Test
 {
 protected:
@@ -726,4 +746,116 @@ TEST_F(Geom_BezierSurface_Test, WeightsArray_Rational_ReturnsOwning)
   EXPECT_DOUBLE_EQ(aWeights(1, 2), 2.0);
   EXPECT_DOUBLE_EQ(aWeights(1, 1), 1.0);
   EXPECT_EQ(&aWeights, &aRational->WeightsArray());
+}
+
+//==================================================================================================
+
+TEST(Geom_BezierSurfaceTest, EqualWeights_AreNotStored)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 3);
+  for (int anU = 1; anU <= 3; ++anU)
+  {
+    for (int aV = 1; aV <= 3; ++aV)
+    {
+      aPoles(anU, aV) = gp_Pnt(anU, aV, anU == 2 && aV == 2 ? 2.0 : 0.0);
+    }
+  }
+  NCollection_Array2<double> aWeights(1, 3, 1, 3);
+  aWeights.Init(2.5);
+
+  const Geom_BezierSurface aSurface(aPoles, aWeights);
+  const Geom_BezierSurface anImplicit(aPoles);
+
+  expectUnitWeights(aSurface);
+  EXPECT_EQ(aSurface.Weight(2, 3), 1.0);
+  EXPECT_FALSE(anImplicit.IsURational());
+  EXPECT_FALSE(anImplicit.IsVRational());
+  EXPECT_EQ(anImplicit.Weight(2, 3), 1.0);
+
+  const Geom_BezierSurface aCopy(aSurface);
+  expectUnitWeights(aCopy);
+
+  // Equal weights cancel, so both surfaces use one polynomial evaluation.
+  for (const double anU : {0.0, 0.3, 1.0})
+  {
+    for (const double aV : {0.0, 0.6, 1.0})
+    {
+      EXPECT_NEAR(aSurface.EvalD0(anU, aV).Distance(anImplicit.EvalD0(anU, aV)), 0.0, 1.0e-14);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_BezierSurfaceTest, EqualWeights_Mutators_StayPolynomial)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 3);
+  for (int anU = 1; anU <= 3; ++anU)
+  {
+    for (int aV = 1; aV <= 3; ++aV)
+    {
+      aPoles(anU, aV) = gp_Pnt(anU, aV, anU == 2 && aV == 2 ? 2.0 : 0.0);
+    }
+  }
+  NCollection_Array2<double> aWeights(1, 3, 1, 3);
+  aWeights.Init(2.5);
+  Geom_BezierSurface aSurface(aPoles, aWeights);
+
+  NCollection_Array1<gp_Pnt> aColPoles(1, 3);
+  aColPoles(1) = gp_Pnt(1, 1.5, 0);
+  aColPoles(2) = gp_Pnt(2, 1.5, 1);
+  aColPoles(3) = gp_Pnt(3, 1.5, 0);
+  aSurface.InsertPoleColAfter(1, aColPoles);
+  expectUnitWeights(aSurface);
+  NCollection_Array1<gp_Pnt> aRowPoles(1, 4);
+  aRowPoles(1) = gp_Pnt(1.5, 1, 0);
+  aRowPoles(2) = gp_Pnt(1.5, 1.5, 1);
+  aRowPoles(3) = gp_Pnt(1.5, 2, 1);
+  aRowPoles(4) = gp_Pnt(1.5, 3, 0);
+  aSurface.InsertPoleRowAfter(1, aRowPoles);
+  expectUnitWeights(aSurface);
+  aSurface.RemovePoleCol(2);
+  expectUnitWeights(aSurface);
+  aSurface.RemovePoleRow(2);
+  expectUnitWeights(aSurface);
+  aSurface.Increase(3, 4);
+  expectUnitWeights(aSurface);
+  aSurface.ExchangeUV();
+  expectUnitWeights(aSurface);
+  aSurface.Segment(0.1, 0.9, 0.2, 0.8);
+  expectUnitWeights(aSurface);
+  aSurface.UReverse();
+  aSurface.VReverse();
+  expectUnitWeights(aSurface);
+}
+
+//==================================================================================================
+
+TEST(Geom_BezierSurfaceTest, SetWeight_StoresOnlyDifferingWeights)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 3);
+  for (int anU = 1; anU <= 3; ++anU)
+  {
+    for (int aV = 1; aV <= 3; ++aV)
+    {
+      aPoles(anU, aV) = gp_Pnt(anU, aV, anU == 2 && aV == 2 ? 2.0 : 0.0);
+    }
+  }
+  Geom_BezierSurface aSurface(aPoles);
+  const gp_Pnt       aMidPolynomial = aSurface.EvalD0(0.5, 0.5);
+  ASSERT_FALSE(aSurface.IsURational() || aSurface.IsVRational());
+
+  aSurface.SetWeight(1, 1, 1.0);
+  expectUnitWeights(aSurface);
+
+  aSurface.SetWeight(2, 2, 4.0);
+  EXPECT_TRUE(aSurface.IsURational());
+  EXPECT_TRUE(aSurface.IsVRational());
+  ASSERT_NE(aSurface.Weights(), nullptr);
+  EXPECT_EQ(aSurface.Weight(2, 2), 4.0);
+  EXPECT_GT(aSurface.EvalD0(0.5, 0.5).Distance(aMidPolynomial), 0.1);
+
+  aSurface.SetWeight(2, 2, 1.0);
+  expectUnitWeights(aSurface);
+  EXPECT_NEAR(aSurface.EvalD0(0.5, 0.5).Distance(aMidPolynomial), 0.0, 1.0e-14);
 }

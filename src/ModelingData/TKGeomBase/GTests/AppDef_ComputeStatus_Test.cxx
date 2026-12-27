@@ -29,6 +29,9 @@
 
 namespace
 {
+// Rounding of this offset exceeds tolerance.
+constexpr double THE_FAR_OFFSET = 1.e9;
+
 //==================================================================================================
 
 AppDef_MultiLine makeParabola(const double theOffset, const int theNb3d, const int theNb2d)
@@ -61,8 +64,9 @@ TEST(AppDef_ComputeStatus, InterpolationReportsUnreachedTolerance)
   for (const int aChannels : std::array<int, 3>{1, 2, 3})
   {
     SCOPED_TRACE(aChannels);
-    const AppDef_MultiLine aLine = makeParabola(1000., aChannels & 1, (aChannels >> 1) & 1);
-    const AppDef_Compute   aFit(aLine, 4, 8, 1.e-12, 1.e-12, 0, true);
+    const AppDef_MultiLine aLine =
+      makeParabola(THE_FAR_OFFSET, aChannels & 1, (aChannels >> 1) & 1);
+    const AppDef_Compute aFit(aLine, 4, 8, 1.e-12, 1.e-12, 0, true);
     ASSERT_TRUE(aFit.IsAllApproximated());
     ASSERT_GT(aFit.NbMultiCurves(), 0);
     bool isWithinTolerance = true;
@@ -72,10 +76,7 @@ TEST(AppDef_ComputeStatus, InterpolationReportsUnreachedTolerance)
       aFit.Error(anIndex, aTolerance3d, aTolerance2d);
       isWithinTolerance = isWithinTolerance && aTolerance3d <= 1.e-12 && aTolerance2d <= 1.e-12;
     }
-    if (aChannels != 3)
-    {
-      EXPECT_FALSE(isWithinTolerance);
-    }
+    EXPECT_FALSE(isWithinTolerance);
     EXPECT_EQ(aFit.IsToleranceReached(), isWithinTolerance);
   }
 }
@@ -89,7 +90,7 @@ TEST(AppDef_ComputeStatus, FreshPerformResetsAcceptedResultStatus)
   aFit.Perform(makeParabola(0., 1, 0));
   ASSERT_TRUE(aFit.IsAllApproximated());
   EXPECT_TRUE(aFit.IsToleranceReached());
-  aFit.Perform(makeParabola(1000., 1, 0));
+  aFit.Perform(makeParabola(THE_FAR_OFFSET, 1, 0));
   ASSERT_TRUE(aFit.IsAllApproximated());
   EXPECT_FALSE(aFit.IsToleranceReached());
   aFit.Perform(makeParabola(0., 1, 0));

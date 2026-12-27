@@ -71,9 +71,7 @@ class Base;
 //! The continuity of a Bezier curve is infinite.
 //! It is not possible to build a Bezier curve with negative
 //! weights. We consider that a weight value is zero if it
-//! is less than or equal to gp::Resolution(). We
-//! also consider that two weight values W1 and W2 are equal if:
-//! |W2 - W1| <= gp::Resolution().
+//! is less than or equal to gp::Resolution().
 //! Warning
 //! - When considering the continuity of a closed Bezier
 //! curve at the junction point, remember that a curve
@@ -82,6 +80,10 @@ class Base;
 //! reason to be the same as the derivatives for the
 //! parameter u = 1 even if the curve is closed.
 //! - The length of a Bezier curve can be null.
+//!
+//! Weights:
+//! - Weights are stored only when they differ (BSplCLib::IsRational), else curve is polynomial.
+//! - Without storage Weights() returns null, WeightsArray() and Weight() return unit weights.
 class Geom_BezierCurve : public Geom_BoundedCurve
 {
 
@@ -210,12 +212,11 @@ public:
   Standard_EXPORT void SetPole(const int Index, const gp_Pnt& P, const double Weight);
 
   //! Changes the weight of the pole of range Index.
-  //! If the curve <me> is not rational it can become rational
-  //! if all the weights are not identical.
-  //! If the curve was rational it can become non rational if
-  //! all the weights are identical.
+  //! Weights are stored only while they differ. IsRational() is updated.
   //! Raised if Index is not in the range [1, NbPoles]
   //! Raised if Weight <= Resolution from package gp
+  //! @param[in] Index pole index
+  //! @param[in] Weight new weight, positive
   Standard_EXPORT void SetWeight(const int Index, const double Weight);
 
   //! Returns True if the distance between the first point
@@ -230,8 +231,7 @@ public:
   //! (P(u) = P(u + T) T = constante)
   Standard_EXPORT bool IsPeriodic() const final;
 
-  //! Returns false if all the weights are identical. The tolerance
-  //! criterion is Resolution from package gp.
+  //! Returns true if weights differ (BSplCLib::IsRational).
   Standard_EXPORT bool IsRational() const;
 
   //! a Bezier curve is CN
@@ -305,16 +305,13 @@ public:
   Standard_DEPRECATED("use Weights() returning const pointer instead")
   Standard_EXPORT void Weights(NCollection_Array1<double>& W) const;
 
-  //! Returns all the weights of the curve.
+  //! Returns stored weights of rational object, null otherwise.
   const NCollection_Array1<double>* Weights() const
   {
     return myRational ? &myWeights : BSplCLib::NoWeights();
   }
 
-  //! Returns a const reference to the weights array.
-  //! For rational curves: the internal owning weights array.
-  //! For non-rational curves: a non-owning view of unit weights from BSplCLib.
-  //! The array is always sized to match NbPoles().
+  //! Returns stored or BSplCLib unit weights, bounds [1, NbPoles()].
   //! @warning Do NOT modify elements through the returned reference.
   const NCollection_Array1<double>& WeightsArray() const { return myWeights; }
 
@@ -351,8 +348,9 @@ public:
 
 protected:
   //! Set poles to thePoles, weights to theWeights.
-  //! If theWeights is null the curve is non rational.
-  //! Update rational and closed.
+  //! Null theWeights means no stored weights. Updates rational and closed flags.
+  //! @param[in] thePoles poles
+  //! @param[in] theWeights weights, or null
   void init(const NCollection_Array1<gp_Pnt>& thePoles,
             const NCollection_Array1<double>* theWeights);
 

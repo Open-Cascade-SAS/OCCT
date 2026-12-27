@@ -29,6 +29,20 @@
 #include <Adaptor3d_HSurfaceTool.hxx>
 #include <Bnd_BoundSortBox.hxx>
 #include <Bnd_Box.hxx>
+#include <ElCLib.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
+#include <Geom2d_Line.hxx>
+#include <ProjLib_ProjectedCurve.hxx>
+#include <Geom2dAdaptor.hxx>
+#include <Geom2dHatch_Hatcher.hxx>
+#include <Geom2dHatch_Intersector.hxx>
+#include <HatchGen_Domain.hxx>
+#include <IntCurveSurface_IntersectionSegment.hxx>
+#include <gp_Pnt2d.hxx>
+#include <BndLib_Add2dCurve.hxx>
+#include <Bnd_Box2d.hxx>
+#include <algorithm>
+#include <cmath>
 #include <gp_Circ.hxx>
 #include <gp_Elips.hxx>
 #include <gp_Hypr.hxx>
@@ -271,25 +285,27 @@ void IntCurveSurface_HInter::InternalPerform(const TheCurve&      curve,
                                              const double         v1,
                                              Bnd_BoundSortBox&    BSB)
 {
-  IntCurveSurface_InterImpl::InternalPerformBSB<TheCurve,
-                                                TheCurveTool,
-                                                TheSurface,
-                                                TheSurfaceTool,
-                                                ThePolygon,
-                                                ThePolyhedron,
-                                                TheInterference,
-                                                TheCSFunction,
-                                                TheExactInter>(
+  IntCurveSurface_InterImpl::InternalPerform<TheCurve,
+                                             TheCurveTool,
+                                             TheSurface,
+                                             TheSurfaceTool,
+                                             ThePolygon,
+                                             ThePolyhedron,
+                                             TheInterference,
+                                             TheCSFunction,
+                                             TheExactInter>(
     curve,
     polygon,
     surface,
     polyhedron,
+    TheInterference(polygon, polyhedron, BSB),
     u0,
     v0,
     u1,
     v1,
-    BSB,
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
@@ -316,26 +332,44 @@ void IntCurveSurface_HInter::InternalPerform(const TheCurve&      curve,
     polygon,
     surface,
     polyhedron,
+    TheInterference(polygon, polyhedron),
     u0,
     v0,
     u1,
     v1,
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
 
-void IntCurveSurface_HInter::InternalPerformCurveQuadric(const TheCurve&   curve,
-                                                         const TheSurface& surface)
+void IntCurveSurface_HInter::InternalPerformCurveQuadric(const TheCurve&   theCurve,
+                                                         const TheSurface& theSurface)
 {
-  IntCurveSurface_InterImpl::InternalPerformCurveQuadric<TheCurve,
-                                                         TheCurveTool,
-                                                         TheSurface,
-                                                         TheSurfaceTool,
-                                                         TheQuadCurvExactInter>(
-    curve,
-    surface,
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+  const TheQuadCurvExactInter anIntersection(theSurface, theCurve);
+  if (!anIntersection.IsDone())
+  {
+    done = false;
+    return;
+  }
+  for (int anOffset = 0; anOffset < anIntersection.NbRoots(); ++anOffset)
+  {
+    const double aParameter = anIntersection.Root(anOffset + 1);
+    double       aU = 0.0, aV = 0.0;
+    IntCurveSurface_InterUtils::ComputeParamsOnQuadric<TheSurface, TheSurfaceTool>(
+      theSurface,
+      theCurve->EvalD0(aParameter),
+      aU,
+      aV);
+    AppendPoint(theCurve, aParameter, theSurface, aU, aV);
+  }
+  for (int anOffset = 0; anOffset < anIntersection.NbIntervals(); ++anOffset)
+  {
+    double aFirst = 0.0, aLast = 0.0;
+    anIntersection.Intervals(anOffset + 1, aFirst, aLast);
+    AppendSegment(theCurve, aFirst, aLast, theSurface);
+  }
 }
 
 //=================================================================================================
@@ -370,7 +404,9 @@ void IntCurveSurface_HInter::InternalPerform(const TheCurve&   curve,
            double               v1,
            double               u2,
            double               v2) { this->InternalPerform(c, p, s, ph, u1, v1, u2, v2); },
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
@@ -407,7 +443,9 @@ void IntCurveSurface_HInter::PerformConicSurf(const gp_Lin&     Line,
            double               v1,
            double               u2,
            double               v2) { this->InternalPerform(c, p, s, ph, u1, v1, u2, v2); },
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
@@ -550,12 +588,21 @@ void IntCurveSurface_HInter::AppendIntAna(const TheCurve&            curve,
                                           const TheSurface&          surface,
                                           const IntAna_IntConicQuad& intana_ConicQuad)
 {
+  if (intana_ConicQuad.IsDone() && intana_ConicQuad.IsInQuadric())
+  {
+    myIsParallel = true;
+    AppendSegment(curve, curve->FirstParameter(), curve->LastParameter(), surface);
+    return;
+  }
+
   IntCurveSurface_InterImpl::AppendIntAna<TheCurve, TheCurveTool, TheSurface, TheSurfaceTool>(
     curve,
     surface,
     intana_ConicQuad,
     myIsParallel,
-    [this](const IntCurveSurface_IntersectionPoint& pt) { this->Append(pt); });
+    [this](const IntCurveSurface_IntersectionPoint& pt) {
+      this->Append(pt, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
+    });
 }
 
 //=================================================================================================
@@ -575,16 +622,162 @@ void IntCurveSurface_HInter::AppendPoint(const TheCurve&   curve,
                                                                                sv,
                                                                                aPoint))
   {
-    Append(aPoint);
+    Append(aPoint, IntCurveSurface_InterImpl::THE_TOLTANGENCY);
   }
 }
 
 //=================================================================================================
 
-void IntCurveSurface_HInter::AppendSegment(const TheCurve&,
-                                           const double,
-                                           const double,
-                                           const TheSurface&)
+void IntCurveSurface_HInter::AppendSegment(const TheCurve&   theCurve,
+                                           const double      theFirst,
+                                           const double      theLast,
+                                           const TheSurface& theSurface)
 {
-  // Not implemented
+  const TheCurve               aCurve = theCurve->Trim(theFirst, theLast, Precision::PConfusion());
+  const ProjLib_ProjectedCurve aProjection(theSurface, aCurve);
+  const occ::handle<Geom2d_Curve> aPCurve = Geom2dAdaptor::MakeCurve(aProjection);
+  if (aPCurve.IsNull())
+  {
+    done = false;
+    return;
+  }
+  Geom2dAdaptor_Curve aCurve2d(aPCurve, theFirst, theLast);
+  double aUFirst = theSurface->FirstUParameter(), aULast = theSurface->LastUParameter();
+  double aVFirst = theSurface->FirstVParameter(), aVLast = theSurface->LastVParameter();
+  // Full period has no boundary to clip against.
+  if (theSurface->IsUPeriodic() && aULast - aUFirst >= theSurface->UPeriod())
+  {
+    aUFirst = -Precision::Infinite();
+    aULast  = Precision::Infinite();
+  }
+  if (theSurface->IsVPeriodic() && aVLast - aVFirst >= theSurface->VPeriod())
+  {
+    aVFirst = -Precision::Infinite();
+    aVLast  = Precision::Infinite();
+  }
+  const Geom2dHatch_Intersector anIntersector(Precision::PConfusion(), Precision::PConfusion());
+  Geom2dHatch_Hatcher           aHatcher(anIntersector,
+                               Precision::PConfusion(),
+                               Precision::Confusion(),
+                               true,
+                               true);
+  bool                          hasBoundary = false;
+  const auto                    addBoundary = [&aHatcher, &hasBoundary](const double theFixed,
+                                                     const bool   theIsU,
+                                                     const bool   theReversed,
+                                                     const double theStart,
+                                                     const double theEnd) {
+    if (Precision::IsInfinite(theFixed))
+    {
+      return;
+    }
+    const gp_Pnt2d aPoint(theIsU ? theFixed : 0.0, theIsU ? 0.0 : theFixed);
+    const gp_Dir2d aDirection(theIsU ? 0.0 : (theReversed ? -1.0 : 1.0),
+                              theIsU ? (theReversed ? -1.0 : 1.0) : 0.0);
+    const occ::handle<Geom2d_Line> aLine = new Geom2d_Line(aPoint, aDirection);
+    aHatcher.AddElement(Geom2dAdaptor_Curve(aLine,
+                                            theReversed ? -theEnd : theStart,
+                                            theReversed ? -theStart : theEnd));
+    hasBoundary = true;
+  };
+  double       aUShiftFirst = 0.0, aVShiftFirst = 0.0;
+  int          aUCopyCount = 1, aVCopyCount = 1;
+  const bool   hasUPeriod = theSurface->IsUPeriodic() && !Precision::IsInfinite(aUFirst);
+  const bool   hasVPeriod = theSurface->IsVPeriodic() && !Precision::IsInfinite(aVFirst);
+  const double aUPeriod   = hasUPeriod ? theSurface->UPeriod() : 0.0;
+  const double aVPeriod   = hasVPeriod ? theSurface->VPeriod() : 0.0;
+  if (hasUPeriod || hasVPeriod)
+  {
+    // Period shifts of trimmed UV range reachable by pcurve box.
+    Bnd_Box2d aBox;
+    BndLib_Add2dCurve::Add(aCurve2d, 0.0, aBox);
+    const auto [aXMin, aXMax, aYMin, aYMax] = aBox.Get();
+    if (hasUPeriod)
+    {
+      aUShiftFirst = std::ceil((aXMin - aULast) / aUPeriod);
+      aUCopyCount  = int(std::floor((aXMax - aUFirst) / aUPeriod) - aUShiftFirst) + 1;
+    }
+    if (hasVPeriod)
+    {
+      aVShiftFirst = std::ceil((aYMin - aVLast) / aVPeriod);
+      aVCopyCount  = int(std::floor((aYMax - aVFirst) / aVPeriod) - aVShiftFirst) + 1;
+    }
+    if (aUCopyCount <= 0 || aVCopyCount <= 0)
+    {
+      return;
+    }
+  }
+  for (int aUCopy = 0; aUCopy < aUCopyCount; ++aUCopy)
+  {
+    const double aUShift = hasUPeriod ? (aUShiftFirst + double(aUCopy)) * aUPeriod : 0.0;
+    for (int aVCopy = 0; aVCopy < aVCopyCount; ++aVCopy)
+    {
+      const double aVShift = hasVPeriod ? (aVShiftFirst + double(aVCopy)) * aVPeriod : 0.0;
+      addBoundary(aUFirst + aUShift, true, true, aVFirst + aVShift, aVLast + aVShift);
+      addBoundary(aULast + aUShift, true, false, aVFirst + aVShift, aVLast + aVShift);
+      addBoundary(aVFirst + aVShift, false, false, aUFirst + aUShift, aULast + aUShift);
+      addBoundary(aVLast + aVShift, false, true, aUFirst + aUShift, aULast + aUShift);
+    }
+  }
+  const auto appendInterval = [this, &aCurve, &aCurve2d, &theSurface](const double theStart,
+                                                                      const double theEnd) {
+    gp_Pnt2d aFirstUV = aCurve2d.EvalD0(theStart);
+    gp_Pnt2d aLastUV  = aCurve2d.EvalD0(theEnd);
+    if (theSurface->IsUPeriodic())
+    {
+      const double aFirst = theSurface->FirstUParameter();
+      const double aLast  = aFirst + theSurface->UPeriod();
+      aFirstUV.SetX(ElCLib::InPeriod(aFirstUV.X(), aFirst, aLast));
+      aLastUV.SetX(ElCLib::InPeriod(aLastUV.X(), aFirst, aLast));
+    }
+    if (theSurface->IsVPeriodic())
+    {
+      const double aFirst = theSurface->FirstVParameter();
+      const double aLast  = aFirst + theSurface->VPeriod();
+      aFirstUV.SetY(ElCLib::InPeriod(aFirstUV.Y(), aFirst, aLast));
+      aLastUV.SetY(ElCLib::InPeriod(aLastUV.Y(), aFirst, aLast));
+    }
+    const gp_Pnt                            aFirstPoint = aCurve->EvalD0(theStart);
+    const gp_Pnt                            aLastPoint  = aCurve->EvalD0(theEnd);
+    const IntCurveSurface_IntersectionPoint aFirst(aFirstPoint,
+                                                   aFirstUV.X(),
+                                                   aFirstUV.Y(),
+                                                   theStart,
+                                                   IntCurveSurface_Tangent);
+    const IntCurveSurface_IntersectionPoint aLast(aLastPoint,
+                                                  aLastUV.X(),
+                                                  aLastUV.Y(),
+                                                  theEnd,
+                                                  IntCurveSurface_Tangent);
+    Append(IntCurveSurface_IntersectionSegment(aFirst, aLast));
+  };
+  if (!hasBoundary)
+  {
+    appendInterval(theFirst, theLast);
+    return;
+  }
+  const int aHatching = aHatcher.Trim(aCurve2d);
+  aHatcher.ComputeDomains(aHatching);
+  if (!aHatcher.IsDone(aHatching))
+  {
+    done = false;
+    return;
+  }
+  for (int anOffset = 0; anOffset < aHatcher.NbDomains(aHatching); ++anOffset)
+  {
+    const HatchGen_Domain& aDomain = aHatcher.Domain(aHatching, anOffset + 1);
+    const double           aFirst =
+      aDomain.HasFirstPoint() ? std::max(theFirst, aDomain.FirstPoint().Parameter()) : theFirst;
+    const double aLast =
+      aDomain.HasSecondPoint() ? std::min(theLast, aDomain.SecondPoint().Parameter()) : theLast;
+    if (aFirst < aLast)
+    {
+      appendInterval(aFirst, aLast);
+    }
+    else if (aFirst == aLast)
+    {
+      const gp_Pnt2d aUV = aCurve2d.EvalD0(aFirst);
+      AppendPoint(theCurve, aFirst, theSurface, aUV.X(), aUV.Y());
+    }
+  }
 }

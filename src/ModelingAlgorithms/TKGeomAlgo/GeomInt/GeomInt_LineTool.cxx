@@ -23,9 +23,9 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <ExtremaPS_Solver.hxx>
 #include <GeomInt_LineTool.hxx>
 
-#include <Extrema_ExtPS.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <Geom_Surface.hxx>
 #include <IntPatch_ALine.hxx>
@@ -64,10 +64,11 @@ public:
   double LowerDistance() const;
 
 protected:
-  bool                myIsDone;
-  int                 myIndex;
-  Extrema_ExtPS       myExtPS;
-  GeomAdaptor_Surface myGeomAdaptor;
+  bool                     myIsDone;
+  int                      myIndex;
+  ExtremaPS_Solver         myExtPS;
+  const ExtremaPS::Result* myResult = nullptr; //!< Result owned by myExtPS
+  GeomAdaptor_Surface      myGeomAdaptor;
 };
 
 //=================================================================================================
@@ -81,7 +82,9 @@ void ProjectPointOnSurf::Init(const occ::handle<Geom_Surface>& Surface,
   constexpr double Tolerance = Precision::PConfusion();
   //
   myGeomAdaptor.Load(Surface, Umin, Usup, Vmin, Vsup);
-  myExtPS.Initialize(myGeomAdaptor, Umin, Usup, Vmin, Vsup, Tolerance, Tolerance);
+  myExtPS.Initialize(myGeomAdaptor, ExtremaPS::Domain2D{Umin, Usup, Vmin, Vsup});
+  myExtPS.SetConfig(ExtremaPS::Config::FromTolerances(Tolerance, Tolerance));
+  myResult = nullptr;
   myIsDone = false;
 }
 
@@ -89,21 +92,13 @@ void ProjectPointOnSurf::Init(const occ::handle<Geom_Surface>& Surface,
 
 void ProjectPointOnSurf::Init()
 {
-  myIsDone = myExtPS.IsDone() && (myExtPS.NbExt() > 0);
+  const std::optional<size_t> aNearest =
+    myResult != nullptr && (myResult->IsDone() || myResult->IsInfinite()) ? myResult->MinIndex()
+                                                                          : std::nullopt;
+  myIsDone = aNearest.has_value();
   if (myIsDone)
   {
-    // evaluate the lower distance and its index;
-    double Dist2Min = myExtPS.SquareDistance(1);
-    myIndex         = 1;
-    for (int i = 2; i <= myExtPS.NbExt(); i++)
-    {
-      const double Dist2 = myExtPS.SquareDistance(i);
-      if (Dist2 < Dist2Min)
-      {
-        Dist2Min = Dist2;
-        myIndex  = i;
-      }
-    }
+    myIndex = static_cast<int>(*aNearest);
   }
 }
 
@@ -111,7 +106,7 @@ void ProjectPointOnSurf::Init()
 
 void ProjectPointOnSurf::Perform(const gp_Pnt& P)
 {
-  myExtPS.Perform(P);
+  myResult = &myExtPS.Perform(P);
   Init();
 }
 
@@ -120,7 +115,8 @@ void ProjectPointOnSurf::Perform(const gp_Pnt& P)
 void ProjectPointOnSurf::LowerDistanceParameters(double& U, double& V) const
 {
   StdFail_NotDone_Raise_if(!myIsDone, "GeomInt_IntSS::ProjectPointOnSurf::LowerDistanceParameters");
-  (myExtPS.Point(myIndex)).Parameter(U, V);
+  U = (*myResult)[myIndex].U;
+  V = (*myResult)[myIndex].V;
 }
 
 //=================================================================================================
@@ -128,7 +124,7 @@ void ProjectPointOnSurf::LowerDistanceParameters(double& U, double& V) const
 double ProjectPointOnSurf::LowerDistance() const
 {
   StdFail_NotDone_Raise_if(!myIsDone, "GeomInt_IntSS::ProjectPointOnSurf::LowerDistance");
-  return sqrt(myExtPS.SquareDistance(myIndex));
+  return sqrt((*myResult)[myIndex].SquareDistance);
 }
 } // namespace
 

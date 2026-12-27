@@ -1388,6 +1388,13 @@ void Law_BSpline::KnotSequence(NCollection_Array1<double>& K) const
 
 //=================================================================================================
 
+const NCollection_Array1<double>& Law_BSpline::KnotSequence() const
+{
+  return flatknots->Array1();
+}
+
+//=================================================================================================
+
 int Law_BSpline::LastUKnotIndex() const
 {
   if (periodic)

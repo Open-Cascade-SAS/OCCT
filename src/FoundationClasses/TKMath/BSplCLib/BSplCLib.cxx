@@ -55,6 +55,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 namespace
@@ -720,32 +721,44 @@ void BSplCLib::KnotSequence(const NCollection_Array1<double>& Knots,
   }
   if (Periodic)
   {
-    double period = pkn[KUpper] - pkn[KLower];
-    int    m;
-    m = 1;
-    j = KUpper - 1;
+    // With few poles extension covers more than one period.
+    const double aPeriod = pkn[KUpper] - pkn[KLower];
+    double       aShift  = aPeriod;
+    int          m       = 1;
+    j                    = KUpper - 1;
 
     for (i = M1; i >= 1; i--)
     {
-      KnotSeq(i) = pkn[j] - period;
+      KnotSeq(i) = pkn[j] - aShift;
       m++;
       if (m > pmu[j])
       {
         j--;
         m = 1;
+        if (j < KLower)
+        {
+          j = KUpper - 1;
+          aShift += aPeriod;
+        }
       }
     }
-    m = 1;
-    j = KLower + 1;
+    aShift = aPeriod;
+    m      = 1;
+    j      = KLower + 1;
 
     for (i = index; i <= KnotSeq.Upper(); i++)
     {
-      KnotSeq(i) = pkn[j] + period;
+      KnotSeq(i) = pkn[j] + aShift;
       m++;
       if (m > pmu[j])
       {
         j++;
         m = 1;
+        if (j > KUpper)
+        {
+          j = KLower + 1;
+          aShift += aPeriod;
+        }
       }
     }
   }
@@ -1049,14 +1062,17 @@ bool BSplCLib::IsRational(const NCollection_Array1<double>& Weights,
                           //				       const double Epsi)
                           const double)
 {
-  int           i, f = Weights.Lower(), l = Weights.Length();
-  int           I3 = I2 - f;
-  const double* WG = &Weights(f);
-  WG -= f;
-
-  for (i = I1 - f; i < I3; i++)
+  // Weights are equal when spread <= max * epsilon.
+  const int     f = Weights.Lower(), l = Weights.Length();
+  const double* WG   = &Weights(f);
+  double        aMin = WG[(I1 - f) % l];
+  double        aMax = aMin;
+  for (int i = I1 - f + 1; i <= I2 - f; i++)
   {
-    if (WG[f + (i % l)] != WG[f + ((i + 1) % l)])
+    const double aWeight = WG[i % l];
+    aMin                 = std::min(aMin, aWeight);
+    aMax                 = std::max(aMax, aWeight);
+    if (aMax - aMin > aMax * std::numeric_limits<double>::epsilon())
     {
       return true;
     }
@@ -1544,9 +1560,9 @@ void BSplCLib::BuildKnots(const int                         Degree,
         getlow = (ilow >= MLower);
         if (Periodic && !getlow)
         {
-          ilow    = MUpper - 1;
-          loffset = dknot;
-          getlow  = true;
+          ilow = MUpper - 1;
+          loffset += dknot;
+          getlow = true;
         }
       }
       if (getlow)
@@ -1564,9 +1580,9 @@ void BSplCLib::BuildKnots(const int                         Degree,
         getupp = (iupp <= MUpper);
         if (Periodic && !getupp)
         {
-          iupp    = MLower + 1;
-          uoffset = dknot;
-          getupp  = true;
+          iupp = MLower + 1;
+          uoffset += dknot;
+          getupp = true;
         }
       }
       if (getupp)
@@ -2285,36 +2301,37 @@ void BSplCLib::IncreaseDegree(const int                         Degree,
   // create the working curve
   //-------------------------
 
-  int i, k, f, l, m, pf, pl, firstknot;
+  int i, k, f, m, pf, pl, firstknot;
 
   pf = 0; // number of null poles added at beginning
   pl = 0; // number of null poles added at end
 
-  int nbwknots = Knots.Length();
-  f            = FirstUKnotIndex(Degree, Mults);
-  l            = LastUKnotIndex(Degree, Mults);
+  int       nbwknots = Knots.Length();
+  const int aNbSpans = Knots.Length() - 1;
+  int       aNbLeft = 0, aNbRight = 0; // knots added to a periodic curve
+  f = Periodic ? 0 : FirstUKnotIndex(Degree, Mults);
 
   if (Periodic)
   {
-    // Periodic curves are transformed in non-periodic curves
+    // With few poles an extension covers more than one period.
 
-    nbwknots += f - Mults.Lower();
+    pf = Mults(Mults.Upper()) - Degree - 1;
 
-    pf = -Degree - 1;
-
-    for (i = Mults.Lower(); i <= f; i++)
+    while (pf < 0)
     {
-      pf += Mults(i);
+      pf += Mults(Mults.Upper() - 1 - aNbLeft % aNbSpans);
+      ++aNbLeft;
     }
 
-    nbwknots += Mults.Upper() - l;
+    pl = Mults(Mults.Lower()) - Degree - 1;
 
-    pl = -Degree - 1;
-
-    for (i = l; i <= Mults.Upper(); i++)
+    while (pl < 0)
     {
-      pl += Mults(i);
+      pl += Mults(Mults.Lower() + 1 + aNbRight % aNbSpans);
+      ++aNbRight;
     }
+
+    nbwknots += aNbLeft + aNbRight;
   }
 
   // copy the knots and multiplicities
@@ -2331,10 +2348,11 @@ void BSplCLib::IncreaseDegree(const int                         Degree,
     double period = Knots(Knots.Upper()) - Knots(Knots.Lower());
     i             = 0;
 
-    for (k = l; k < Knots.Upper(); k++)
+    for (int aStep = aNbLeft - 1; aStep >= 0; --aStep)
     {
       i++;
-      wknots(i) = Knots(k) - period;
+      k         = Knots.Upper() - 1 - aStep % aNbSpans;
+      wknots(i) = Knots(k) - period * (aStep / aNbSpans + 1);
       wmults(i) = Mults(k);
     }
 
@@ -2345,10 +2363,11 @@ void BSplCLib::IncreaseDegree(const int                         Degree,
       wmults(i) = Mults(k);
     }
 
-    for (k = Knots.Lower() + 1; k <= f; k++)
+    for (int aStep = 0; aStep < aNbRight; ++aStep)
     {
       i++;
-      wknots(i) = Knots(k) + period;
+      k         = Knots.Lower() + 1 + aStep % aNbSpans;
+      wknots(i) = Knots(k) + period * (aStep / aNbSpans + 1);
       wmults(i) = Mults(k);
     }
   }
@@ -2555,7 +2574,7 @@ void BSplCLib::IncreaseDegree(const int                         Degree,
   // index in new knots of the first knot of the curve
   if (Periodic)
   {
-    firstknot = Mults.Upper() - l + 1;
+    firstknot = aNbLeft + 1;
   }
   else
   {
@@ -2643,7 +2662,7 @@ void BSplCLib::PrepareUnperiodize(const int                      Degree,
   {
     sigma += Mults(k);
     NbPoles += Mults(k);
-    k--;
+    k = k == Mults.Lower() ? Mults.Upper() - 1 : k - 1;
     NbKnots++;
   }
   // We must add exactly until Degree + 1 ->
@@ -2662,7 +2681,7 @@ void BSplCLib::PrepareUnperiodize(const int                      Degree,
   {
     sigma += Mults(k);
     NbPoles += Mults(k);
-    k++;
+    k = k == Mults.Upper() ? Mults.Lower() + 1 : k + 1;
     NbKnots++;
   }
   // We must add exactly until Degree + 1 ->
@@ -2693,7 +2712,7 @@ void BSplCLib::Unperiodize(const int Degree,
   while (sigma < Degree + 1)
   {
     sigma += Mults(k);
-    k--;
+    k = k == Mults.Lower() ? Mults.Upper() - 1 : k - 1;
     index++;
   }
 
@@ -2709,7 +2728,8 @@ void BSplCLib::Unperiodize(const int Degree,
 
   // set the 'starting' knots;
 
-  for (k = 1; k <= index; k++)
+  // Descending: a source can be a starting knot set before.
+  for (k = index; k >= 1; k--)
   {
     NewKnots(k) = NewKnots(k + Knots.Length() - 1) - period;
     NewMults(k) = NewMults(k + Knots.Length() - 1);

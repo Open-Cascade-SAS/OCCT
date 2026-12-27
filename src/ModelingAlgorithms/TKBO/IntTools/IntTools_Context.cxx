@@ -26,7 +26,7 @@
 #include <BRep_Tool.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
-#include <Extrema_LocateExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom2dHatch_Hatcher.hxx>
@@ -835,46 +835,29 @@ bool IntTools_Context::IsVertexOnLine(const TopoDS_Vertex&  aV,
       //
       if (aFirstDist > aTolV)
       {
-        Extrema_LocateExtPC anExt(aPv, aGAC, aFirst, 1.e-10);
-
-        if (anExt.IsDone())
-        {
-          Extrema_POnCurv aPOncurve = anExt.Point();
-          aT                        = aPOncurve.Parameter();
-
-          if ((aT > (aLast + aFirst) * 0.5) || (aPv.Distance(aPOncurve.Value()) > aTolSum)
-              || (aPCFirst.Distance(aPOncurve.Value()) < Precision::Confusion()))
-          {
-            aT = aFirst;
-          }
-        }
-        else
+        ExtremaPC_Solver anExtrema(aGAC);
+        anExtrema.SetConfig(ExtremaPC::Config::FromTolerance(ExtremaPC::THE_EXTREMA_TOLERANCE));
+        std::optional<ExtremaPC::ExtremumResult> aProjection =
+          anExtrema.PerformLocal(aPv, aFirst, Precision::Confusion());
+        if (!aProjection)
         {
           // Local search may fail. Try to use more precise algo.
-          Extrema_ExtPC anExt2(aPv, aGAC, 1.e-10);
-          double        aMinDist = RealLast();
-          int           aMinIdx  = -1;
-          if (anExt2.IsDone())
+          const ExtremaPC::Result& aResult =
+            anExtrema.Perform(aPv, Precision::Confusion(), ExtremaPC::SearchMode::Min);
+          if (const std::optional<size_t> aNearest =
+                (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt)
           {
-            for (int anIdx = 1; anIdx <= anExt2.NbExt(); anIdx++)
-            {
-              if (anExt2.IsMin(anIdx) && anExt2.SquareDistance(anIdx) < aMinDist)
-              {
-                aMinDist = anExt2.SquareDistance(anIdx);
-                aMinIdx  = anIdx;
-              }
-            }
+            aProjection = aResult[*aNearest];
           }
-          if (aMinIdx != -1)
-          {
-            const Extrema_POnCurv& aPOncurve = anExt2.Point(aMinIdx);
-            aT                               = aPOncurve.Parameter();
+        }
+        if (aProjection)
+        {
+          aT = aProjection->Parameter;
 
-            if ((aT > (aLast + aFirst) * 0.5) || (aPv.Distance(aPOncurve.Value()) > aTolSum)
-                || (aPCFirst.Distance(aPOncurve.Value()) < Precision::Confusion()))
-            {
-              aT = aFirst;
-            }
+          if ((aT > (aLast + aFirst) * 0.5) || (aPv.Distance(aProjection->Point) > aTolSum)
+              || (aPCFirst.Distance(aProjection->Point) < Precision::Confusion()))
+          {
+            aT = aFirst;
           }
         }
       }
@@ -896,46 +879,29 @@ bool IntTools_Context::IsVertexOnLine(const TopoDS_Vertex&  aV,
       //
       if (aDist > aTolV)
       {
-        Extrema_LocateExtPC anExt(aPv, aGAC, aLast, 1.e-10);
-
-        if (anExt.IsDone())
-        {
-          Extrema_POnCurv aPOncurve = anExt.Point();
-          aT                        = aPOncurve.Parameter();
-
-          if ((aT < (aLast + aFirst) * 0.5) || (aPv.Distance(aPOncurve.Value()) > aTolSum)
-              || (aPCLast.Distance(aPOncurve.Value()) < Precision::Confusion()))
-          {
-            aT = aLast;
-          }
-        }
-        else
+        ExtremaPC_Solver anExtrema(aGAC);
+        anExtrema.SetConfig(ExtremaPC::Config::FromTolerance(ExtremaPC::THE_EXTREMA_TOLERANCE));
+        std::optional<ExtremaPC::ExtremumResult> aProjection =
+          anExtrema.PerformLocal(aPv, aLast, Precision::Confusion());
+        if (!aProjection)
         {
           // Local search may fail. Try to use more precise algo.
-          Extrema_ExtPC anExt2(aPv, aGAC, 1.e-10);
-          double        aMinDist = RealLast();
-          int           aMinIdx  = -1;
-          if (anExt2.IsDone())
+          const ExtremaPC::Result& aResult =
+            anExtrema.Perform(aPv, Precision::Confusion(), ExtremaPC::SearchMode::Min);
+          if (const std::optional<size_t> aNearest =
+                (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt)
           {
-            for (int anIdx = 1; anIdx <= anExt2.NbExt(); anIdx++)
-            {
-              if (anExt2.IsMin(anIdx) && anExt2.SquareDistance(anIdx) < aMinDist)
-              {
-                aMinDist = anExt2.SquareDistance(anIdx);
-                aMinIdx  = anIdx;
-              }
-            }
+            aProjection = aResult[*aNearest];
           }
-          if (aMinIdx != -1)
-          {
-            const Extrema_POnCurv& aPOncurve = anExt2.Point(aMinIdx);
-            aT                               = aPOncurve.Parameter();
+        }
+        if (aProjection)
+        {
+          aT = aProjection->Parameter;
 
-            if ((aT < (aLast + aFirst) * 0.5) || (aPv.Distance(aPOncurve.Value()) > aTolSum)
-                || (aPCLast.Distance(aPOncurve.Value()) < Precision::Confusion()))
-            {
-              aT = aLast;
-            }
+          if ((aT < (aLast + aFirst) * 0.5) || (aPv.Distance(aProjection->Point) > aTolSum)
+              || (aPCLast.Distance(aProjection->Point) < Precision::Confusion()))
+          {
+            aT = aLast;
           }
         }
       }

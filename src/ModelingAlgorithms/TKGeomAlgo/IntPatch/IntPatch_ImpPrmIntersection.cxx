@@ -40,6 +40,7 @@
 #include <IntSurf_Quadric.hxx>
 #include <IntSurf_QuadricTool.hxx>
 #include <IntSurf_PathPoint.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <NCollection_Sequence.hxx>
 #include <Standard_Integer.hxx>
 #include <NCollection_Array1.hxx>
@@ -52,6 +53,193 @@
   #define No_Standard_RangeError
   #define No_Standard_OutOfRange
 #endif
+
+namespace
+{
+//==================================================================================================
+
+// Refines line by longitude step theDeltaMax, false if line passes pole or has no meridian point.
+//
+//   theFirst o----.
+//                  \      meridian of middle longitude
+//            pole x o <-- added point
+//                  /
+//   theLast  o----'
+bool refineLongitudeStep(const occ::handle<Adaptor3d_Surface>&      theQSurf,
+                         const occ::handle<Adaptor3d_Surface>&      thePSurf,
+                         const bool                                 theIsReversed,
+                         const double                               theTol3d,
+                         const double                               theDeltaMax,
+                         const IntSurf_PntOn2S&                     theFirst,
+                         const IntSurf_PntOn2S&                     theLast,
+                         const MathUtils_Vector&                    theToler,
+                         const MathUtils_Vector&                    theInfBound,
+                         const MathUtils_Vector&                    theSupBound,
+                         NCollection_LinearVector<IntSurf_PntOn2S>& thePoints)
+{
+  // Quadric (U, V) and parametric surface (S, T) parameters.
+  double aU1, aV1, aU2, aV2, aS1, aT1, aS2, aT2;
+  if (theIsReversed)
+  {
+    theFirst.Parameters(aS1, aT1, aU1, aV1);
+    theLast.Parameters(aS2, aT2, aU2, aV2);
+  }
+  else
+  {
+    theFirst.Parameters(aU1, aV1, aS1, aT1);
+    theLast.Parameters(aU2, aV2, aS2, aT2);
+  }
+  const double aU = 0.5 * (aU1 + aU2), aV = 0.5 * (aV1 + aV2);
+  const double aS = 0.5 * (aS1 + aS2), aT = 0.5 * (aT1 + aT2);
+  const double aSqTol = theTol3d * theTol3d;
+  if (std::abs(aU2 - aU1) < theDeltaMax
+      && theQSurf->EvalD0(aU, aV).SquareDistance(thePSurf->EvalD0(aS, aT)) <= aSqTol)
+  {
+    return true;
+  }
+  // Longitudes are not separable in double precision.
+  if (aU == aU1 || aU == aU2)
+  {
+    return false;
+  }
+
+  MathUtils_Vector aStartPoint(1, 3);
+  aStartPoint(1) = aS;
+  aStartPoint(2) = aT;
+  aStartPoint(3) = aV;
+  IntSurf_PntOn2S aMiddle;
+  if (!IntPatch_SpecialPoints::AddPointOnUorVIso(theQSurf,
+                                                 thePSurf,
+                                                 theFirst,
+                                                 theTol3d,
+                                                 true,
+                                                 aU,
+                                                 theToler.Array1(),
+                                                 aStartPoint.Array1(),
+                                                 theInfBound.Array1(),
+                                                 theSupBound.Array1(),
+                                                 aMiddle,
+                                                 theIsReversed))
+  {
+    return false;
+  }
+  double aUMid, aVMid;
+  if (theIsReversed)
+  {
+    aMiddle.ParametersOnS2(aUMid, aVMid);
+  }
+  else
+  {
+    aMiddle.ParametersOnS1(aUMid, aVMid);
+  }
+  // Point within tolerance of pole is processed as singular point of line.
+  const gp_Pnt aPole = theQSurf->GetType() == GeomAbs_Sphere
+                         ? ElSLib::Value(0.0, std::copysign(M_PI_2, aVMid), theQSurf->Sphere())
+                         : theQSurf->Cone().Apex();
+  if (aMiddle.Value().SquareDistance(aPole) <= aSqTol)
+  {
+    return false;
+  }
+  if (!refineLongitudeStep(theQSurf,
+                           thePSurf,
+                           theIsReversed,
+                           theTol3d,
+                           theDeltaMax,
+                           theFirst,
+                           aMiddle,
+                           theToler,
+                           theInfBound,
+                           theSupBound,
+                           thePoints))
+  {
+    return false;
+  }
+  thePoints.Append(aMiddle);
+  return refineLongitudeStep(theQSurf,
+                             thePSurf,
+                             theIsReversed,
+                             theTol3d,
+                             theDeltaMax,
+                             aMiddle,
+                             theLast,
+                             theToler,
+                             theInfBound,
+                             theSupBound,
+                             thePoints);
+}
+
+//==================================================================================================
+
+// Inserts points where theLine turns around pole or apex, true if theLine is changed.
+bool refineLongitudeSteps(const occ::handle<Adaptor3d_Surface>& theQSurf,
+                          const occ::handle<Adaptor3d_Surface>& thePSurf,
+                          const bool                            theIsReversed,
+                          const double                          theTol3d,
+                          const double                          theDeltaMax,
+                          const occ::handle<IntSurf_LineOn2S>&  theLine)
+{
+  if (theQSurf->GetType() != GeomAbs_Sphere && theQSurf->GetType() != GeomAbs_Cone)
+  {
+    return false;
+  }
+  MathUtils_Vector aToler(1, 3), anInfBound(1, 3), aSupBound(1, 3);
+  aToler(1)     = thePSurf->UResolution(theTol3d);
+  aToler(2)     = thePSurf->VResolution(theTol3d);
+  aToler(3)     = theQSurf->VResolution(theTol3d);
+  anInfBound(1) = thePSurf->FirstUParameter();
+  anInfBound(2) = thePSurf->FirstVParameter();
+  anInfBound(3) = theQSurf->FirstVParameter();
+  aSupBound(1)  = thePSurf->LastUParameter();
+  aSupBound(2)  = thePSurf->LastVParameter();
+  aSupBound(3)  = theQSurf->LastVParameter();
+
+  NCollection_LinearVector<IntSurf_PntOn2S> aPoints;
+  bool                                      isRefined = false;
+  for (int anIndex = 2; anIndex <= theLine->NbPoints(); ++anIndex)
+  {
+    const IntSurf_PntOn2S aFirst = theLine->Value(anIndex - 1);
+    const IntSurf_PntOn2S aLast  = theLine->Value(anIndex);
+    double                aU1, aV1, aU2, aV2;
+    if (theIsReversed)
+    {
+      aFirst.ParametersOnS2(aU1, aV1);
+      aLast.ParametersOnS2(aU2, aV2);
+    }
+    else
+    {
+      aFirst.ParametersOnS1(aU1, aV1);
+      aLast.ParametersOnS1(aU2, aV2);
+    }
+    // Step of half period or more takes shorter way across chart seam.
+    const double aDelta = std::abs(aU2 - aU1);
+    if (aDelta < theDeltaMax || aDelta >= M_PI)
+    {
+      continue;
+    }
+    aPoints.Clear();
+    if (!refineLongitudeStep(theQSurf,
+                             thePSurf,
+                             theIsReversed,
+                             theTol3d,
+                             theDeltaMax,
+                             aFirst,
+                             aLast,
+                             aToler,
+                             anInfBound,
+                             aSupBound,
+                             aPoints))
+    {
+      continue;
+    }
+    for (const IntSurf_PntOn2S& aPoint : aPoints)
+    {
+      theLine->InsertBefore(anIndex++, aPoint);
+      isRefined = true;
+    }
+  }
+  return isRefined;
+}
+} // namespace
 
 static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&            theLine,
                             const bool                                        IsReversed,
@@ -3187,8 +3375,12 @@ static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&  theLine,
 
   AdjustLine(aSSLine, IsReversed, theQSurf, aTOL2D);
 
+  // Changed line is rebuilt even when it is not split.
+  bool hasBeenDecomposed = false;
   if (theLine->ArcType() == IntPatch_Walking)
   {
+    hasBeenDecomposed =
+      refineLongitudeSteps(theQSurf, thePSurf, IsReversed, theArcTol, aDeltaUmax, aSSLine);
     bool isInserted = true;
     while (isInserted)
     {
@@ -3203,9 +3395,8 @@ static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&  theLine,
   int       aFindex = 1, aBindex = 0;
 
   // build WLine parts (if any)
-  bool                 flNextLine        = true;
-  bool                 hasBeenDecomposed = false;
-  IntPatch_SpecPntType aPrePointExist    = IntPatch_SPntNone;
+  bool                 flNextLine     = true;
+  IntPatch_SpecPntType aPrePointExist = IntPatch_SPntNone;
 
   IntSurf_PntOn2S PrePoint;
   while (flNextLine)
@@ -3308,19 +3499,20 @@ static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&  theLine,
         constexpr double aCompareTol3D = Precision::Confusion();
         double           aCompareTol2D = Precision::PConfusion();
 
-        IntSurf_PntOn2S      aNewPoint = aRefPt;
-        IntPatch_SpecPntType aLastType = IntPatch_SPntNone;
+        IntSurf_PntOn2S      aNewPoint       = aRefPt;
+        IntPatch_SpecPntType aLastType       = IntPatch_SPntNone;
+        bool                 hasSpecialPoint = true;
 
         if (aPrePointExist == IntPatch_SPntSeamUV)
         {
-          aPrePointExist = IntPatch_SPntNone;
-          aLastType      = IntPatch_SPntSeamUV;
-          IntPatch_SpecialPoints::AddCrossUVIsoPoint(theQSurf,
-                                                     thePSurf,
-                                                     aRefPt,
-                                                     theTolTang,
-                                                     aNewPoint,
-                                                     IsReversed);
+          aPrePointExist  = IntPatch_SPntNone;
+          aLastType       = IntPatch_SPntSeamUV;
+          hasSpecialPoint = IntPatch_SpecialPoints::AddCrossUVIsoPoint(theQSurf,
+                                                                       thePSurf,
+                                                                       aRefPt,
+                                                                       theTolTang,
+                                                                       aNewPoint,
+                                                                       IsReversed);
         }
         else if (aPrePointExist == IntPatch_SPntSeamV)
         { // WLine goes through seam
@@ -3367,18 +3559,18 @@ static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&  theLine,
           aSupBound(2)   = thePSurf->LastVParameter();
           aSupBound(3)   = theQSurf->LastUParameter();
 
-          IntPatch_SpecialPoints::AddPointOnUorVIso(theQSurf,
-                                                    thePSurf,
-                                                    aRefPt,
-                                                    theArcTol,
-                                                    false,
-                                                    0.0,
-                                                    aTol.Array1(),
-                                                    aStartPoint.Array1(),
-                                                    anInfBound.Array1(),
-                                                    aSupBound.Array1(),
-                                                    aNewPoint,
-                                                    IsReversed);
+          hasSpecialPoint = IntPatch_SpecialPoints::AddPointOnUorVIso(theQSurf,
+                                                                      thePSurf,
+                                                                      aRefPt,
+                                                                      theArcTol,
+                                                                      false,
+                                                                      0.0,
+                                                                      aTol.Array1(),
+                                                                      aStartPoint.Array1(),
+                                                                      anInfBound.Array1(),
+                                                                      aSupBound.Array1(),
+                                                                      aNewPoint,
+                                                                      IsReversed);
         }
         else if (aPrePointExist == IntPatch_SPntPoleSeamU)
         {
@@ -3459,18 +3651,28 @@ static bool DecomposeResult(const occ::handle<IntPatch_PointLine>&  theLine,
           aSupBound(2)   = thePSurf->LastVParameter();
           aSupBound(3)   = theQSurf->LastVParameter();
 
-          IntPatch_SpecialPoints::AddPointOnUorVIso(theQSurf,
-                                                    thePSurf,
-                                                    aRefPt,
-                                                    theArcTol,
-                                                    true,
-                                                    0.0,
-                                                    aTol.Array1(),
-                                                    aStartPoint.Array1(),
-                                                    anInfBound.Array1(),
-                                                    aSupBound.Array1(),
-                                                    aNewPoint,
-                                                    IsReversed);
+          hasSpecialPoint = IntPatch_SpecialPoints::AddPointOnUorVIso(theQSurf,
+                                                                      thePSurf,
+                                                                      aRefPt,
+                                                                      theArcTol,
+                                                                      true,
+                                                                      0.0,
+                                                                      aTol.Array1(),
+                                                                      aStartPoint.Array1(),
+                                                                      anInfBound.Array1(),
+                                                                      aSupBound.Array1(),
+                                                                      aNewPoint,
+                                                                      IsReversed);
+        }
+
+        // Line without point on seam does not cross it and is not split.
+        if (!hasSpecialPoint)
+        {
+          aPrePointExist = IntPatch_SPntNone;
+          isDecomposited = false;
+          PrePoint       = aSSLine->Value(k);
+          sline->Add(PrePoint);
+          continue;
         }
 
         if (!aNewPoint.IsSame(aRefPt, aCompareTol3D, aCompareTol2D))

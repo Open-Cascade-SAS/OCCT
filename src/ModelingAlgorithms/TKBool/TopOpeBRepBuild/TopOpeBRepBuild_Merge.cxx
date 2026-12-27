@@ -201,10 +201,6 @@ void TopOpeBRepBuild_Builder::MergeShapes(const TopoDS_Shape& S1,
     return;
   }
 
-#ifdef OCCT_DEBUG
-  GdumpSHASETreset();
-#endif
-
   myState1    = ToBuild1;
   myState2    = ToBuild2;
   myShape1    = S1;
@@ -230,10 +226,6 @@ void TopOpeBRepBuild_Builder::MergeShapes(const TopoDS_Shape& S1,
   // Create a face set <SFS> connected by edges
   // -----------------------------------------
   TopOpeBRepBuild_ShellFaceSet SFS;
-
-#ifdef OCCT_DEBUG
-  SFS.DEBNumber(GdumpSHASETindex());
-#endif
 
   // NYI : SplitCompound appele par SplitShape
 
@@ -427,14 +419,6 @@ void TopOpeBRepBuild_Builder::MakeFaces(const TopoDS_Shape&             aFace,
                                         TopOpeBRepBuild_FaceBuilder&    FABU,
                                         NCollection_List<TopoDS_Shape>& L)
 {
-#ifdef OCCT_DEBUG
-  int  iF   = 0;
-  bool tSPS = GtraceSPS(aFace, iF);
-  if (tSPS)
-  {
-    GdumpFABU(FABU);
-  }
-#endif
   bool         hashds = (!myDataStructure.IsNull());
   TopoDS_Shape newFace;
   TopoDS_Shape newWire;
@@ -508,11 +492,6 @@ void TopOpeBRepBuild_Builder::MakeEdges(const TopoDS_Shape&             anEdge,
                                         TopOpeBRepBuild_EdgeBuilder&    EDBU,
                                         NCollection_List<TopoDS_Shape>& L)
 {
-#ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPS = GtraceSPS(anEdge, iE);
-  int  ne   = 0;
-#endif
 
   TopoDS_Shape newEdge;
   for (EDBU.InitEdge(); EDBU.MoreEdge(); EDBU.NextEdge())
@@ -607,21 +586,6 @@ void TopOpeBRepBuild_Builder::MakeEdges(const TopoDS_Shape&             anEdge,
         }
       }
     } // loop on vertices of new edge newEdge
-
-#ifdef OCCT_DEBUG
-    if (tSPS)
-    {
-      std::cout << std::endl;
-    }
-    if (tSPS)
-    {
-      std::cout << "V of new edge " << ++ne << std::endl;
-    }
-    if (tSPS)
-    {
-      GdumpEDG(newEdge);
-    }
-#endif
 
     if (hasvertex)
     {

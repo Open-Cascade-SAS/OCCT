@@ -22,6 +22,7 @@
 #include <StepVisual_ComplexTriangulatedSurfaceSet.hxx>
 #include <StepVisual_TessellatedCurveSet.hxx>
 #include <StepVisual_TessellatedGeometricSet.hxx>
+#include <StepShape_LimitsAndFits.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopLoc_Location.hxx>
@@ -368,4 +369,40 @@ TEST(STEPCAFControl_GDTPropertyTest, Writer_RepeatedTransferPreservesCommonLabel
       EXPECT_EQ(aPlaneCount, 1);
     }
   }
+}
+
+//==================================================================================================
+
+TEST(STEPCAFControl_GDTPropertyTest, GetLimitsAndFits_EveryGrade_ComesBack)
+{
+  for (int anIndex = XCAFDimTolObjects_DimensionGrade_IT01;
+       anIndex <= XCAFDimTolObjects_DimensionGrade_IT18;
+       ++anIndex)
+  {
+    const XCAFDimTolObjects_DimensionGrade     aGrade = XCAFDimTolObjects_DimensionGrade(anIndex);
+    const occ::handle<StepShape_LimitsAndFits> aLimits =
+      STEPCAFControl_GDTProperty::GetLimitsAndFits(true,
+                                                   XCAFDimTolObjects_DimensionFormVariance_H,
+                                                   aGrade);
+    bool                                    isHole = false;
+    XCAFDimTolObjects_DimensionFormVariance aForm  = XCAFDimTolObjects_DimensionFormVariance_None;
+    XCAFDimTolObjects_DimensionGrade        aRead  = XCAFDimTolObjects_DimensionGrade_IT01;
+    STEPCAFControl_GDTProperty::GetDimClassOfTolerance(aLimits, isHole, aForm, aRead);
+
+    EXPECT_EQ(aRead, aGrade);
+    EXPECT_EQ(aForm, XCAFDimTolObjects_DimensionFormVariance_H);
+    EXPECT_TRUE(isHole);
+  }
+}
+
+//==================================================================================================
+
+TEST(STEPCAFControl_GDTPropertyTest, GetLimitsAndFits_IT7_WritesSeven)
+{
+  const occ::handle<StepShape_LimitsAndFits> aLimits =
+    STEPCAFControl_GDTProperty::GetLimitsAndFits(true,
+                                                 XCAFDimTolObjects_DimensionFormVariance_H,
+                                                 XCAFDimTolObjects_DimensionGrade_IT7);
+
+  EXPECT_STREQ(aLimits->Grade()->ToCString(), "7");
 }

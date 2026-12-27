@@ -118,6 +118,10 @@ public:
   //! Returns length unit using for writing process (1 by default)
   Standard_EXPORT double WriteLengthUnit() const;
 
+  //! Sets conversion factors for writing. Plane angle follows AngleUnit and solid angle is 1.
+  //! @param[in,out] theFactors factors to set, Cascade unit is kept
+  Standard_EXPORT void InitWriteFactors(StepData_Factors& theFactors) const;
+
   //! Returns the unit initialization flag
   //! True - the unit was initialized
   //! False - the unit value was not initialized, the default value is used
@@ -128,6 +132,10 @@ public:
 
   //! Sets the number given to the next top-level product written to this model.
   void SetNextProductIndex(const int theIndex) { myNextProductIndex = theIndex; }
+
+  //! Returns identifier for next assembly link written to model.
+  //! @return link identifier, increased on each call
+  int NextLinkIndex() { return myNextLinkIndex++; }
 
 public:
   DESTEP_Parameters InternalParameters;
@@ -142,6 +150,7 @@ private:
   bool                                  myReadUnitIsInitialized  = false;
   mutable bool                          myWriteUnitIsInitialized = false;
   int                                   myNextProductIndex = 1; //!< Next top-level product number.
+  int                                   myNextLinkIndex    = 1; //!< Next assembly link number.
 };
 
 #endif // _StepData_StepModel_HeaderFile

@@ -162,7 +162,18 @@ struct TrigEquation
 
 double TrigEquation::Value(double theCos, double theSin) const
 {
-  return (A * theCos + 2.0 * B * theSin + C) * theCos + D * theSin + E;
+  // Expanded about nearest axis to cancel constant terms first.
+  if (std::abs(theCos) >= std::abs(theSin))
+  {
+    const double aC       = std::copysign(1.0, theCos) * C;
+    const double aSquare  = theSin * theSin;
+    const double aVersine = aSquare / (1.0 + std::abs(theCos));
+    return ((A + E) + aC) - A * aSquare - aC * aVersine + (2.0 * B * theCos + D) * theSin;
+  }
+  const double aD       = std::copysign(1.0, theSin) * D;
+  const double aSquare  = theCos * theCos;
+  const double aVersine = aSquare / (1.0 + std::abs(theSin));
+  return (E + aD) + A * aSquare - aD * aVersine + (2.0 * B * theSin + C) * theCos;
 }
 
 //==================================================================================================
@@ -306,7 +317,8 @@ double SolveTrigBracket(const TrigEquation& theEquation,
     {
       theUpper = aX;
     }
-    double aNext = aX - aValue / theEquation.Derivative(aCos, aSin);
+    const double aSlope = theEquation.Derivative(aCos, aSin);
+    double       aNext  = aX - aValue / aSlope;
     if (!(aNext >= theLower && aNext <= theUpper) || std::abs(aNext - aX) > 0.5 * aLastStep)
     {
       aNext     = 0.5 * (theLower + theUpper);
@@ -319,7 +331,10 @@ double SolveTrigBracket(const TrigEquation& theEquation,
     else
     {
       aLastStep = std::abs(aNext - aX);
-      if (aLastStep <= THE_TRIG_LAST_STEP)
+      // Error left by step is about step^2 * f'' / (2 * f').
+      if (aLastStep <= THE_TRIG_LAST_STEP
+          && aLastStep * aLastStep * std::abs(theEquation.SecondDerivative(aCos, aSin))
+               <= MathUtils::THE_EPSILON * std::abs(aSlope))
       {
         return aNext;
       }

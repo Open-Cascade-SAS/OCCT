@@ -17,6 +17,7 @@
 #ifndef _Adaptor3d_Curve_HeaderFile
 #define _Adaptor3d_Curve_HeaderFile
 
+#include <Bnd_Box.hxx>
 #include <Geom_Curve.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Elips.hxx>
@@ -166,6 +167,13 @@ public:
   Standard_EXPORT virtual occ::handle<Geom_BSplineCurve> BSpline() const;
 
   Standard_EXPORT virtual occ::handle<Geom_OffsetCurve> OffsetCurve() const;
+
+  //! Returns box containing curve image on parameter range.
+  //! @param[in] theFirst first parameter of range
+  //! @param[in] theLast last parameter of range
+  //! @return box of curve on range, or whole box when bounds are not known
+  [[nodiscard]] Standard_EXPORT virtual Bnd_Box Bounds(const double theFirst,
+                                                       const double theLast) const;
 
   //! Computes the point of parameter U on the curve.
   //! Raises an exception on failure.

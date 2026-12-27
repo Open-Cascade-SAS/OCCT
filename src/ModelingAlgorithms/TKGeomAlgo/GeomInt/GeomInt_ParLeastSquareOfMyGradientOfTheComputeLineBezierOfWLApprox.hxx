@@ -40,6 +40,8 @@ class AppParCurves_MultiCurve;
 class AppParCurves_MultiBSpCurve;
 class MathUtils_Matrix;
 
+//! Fits Bezier or B-spline curves to a multiline by least squares (Householder QR),
+//! with optional position, tangency or curvature constraints at end points.
 class GeomInt_ParLeastSquareOfMyGradientOfTheComputeLineBezierOfWLApprox
 {
 public:
@@ -117,7 +119,9 @@ public:
     const int                             NbPol);
 
   //! Is used after having initialized the fields.
-  //! The case "CurvaturePoint" is not treated in this method.
+  //! Tangency-only constraints fit common scale factors. Curvature at any end keeps D1, D2
+  //! in curve parameterization (normalized [0, 1] domain for Bezier curves).
+  //! @param[in] Parameters parameters of points
   Standard_EXPORT void Perform(const MathUtils_Vector& Parameters);
 
   //! Is used after having initialized the fields.
@@ -137,8 +141,13 @@ public:
   //! Is used after having initialized the fields.
   //! <V1t> is the tangent vector at the first point.
   //! <V2t> is the tangent vector at the last point.
-  //! <V1c> is the tangent vector at the first point.
-  //! <V2c> is the tangent vector at the last point.
+  //! @param[in] Parameters parameters of points
+  //! @param[in] V1t tangent vector at first point
+  //! @param[in] V2t tangent vector at last point
+  //! @param[in] V1c second derivative at first point
+  //! @param[in] V2c second derivative at last point
+  //! @param[in] l1 tangent scale at first point
+  //! @param[in] l2 tangent scale at last point
   Standard_EXPORT void Perform(const MathUtils_Vector& Parameters,
                                const MathUtils_Vector& V1t,
                                const MathUtils_Vector& V2t,
@@ -231,18 +240,14 @@ protected:
                               MathUtils_Vector&                     Vt,
                               MathUtils_Vector&                     Vc);
 
-  Standard_EXPORT void ComputeFunction(const MathUtils_Vector& Parameters);
+  //! Evaluates curve basis and its derivatives.
+  //! @param[in] Parameters parameters of points
+  //! @return false on invalid parameters
+  Standard_EXPORT bool ComputeFunction(const MathUtils_Vector& Parameters);
 
-  Standard_EXPORT void SearchIndex(MathUtils_IntegerVector& Index);
-
-  //! computes internal matrixes for the resolution
-  Standard_EXPORT void MakeTAA(MathUtils_Vector& TheA, MathUtils_Vector& TheB);
-
-  //! computes internal matrixes for the resolution
-  Standard_EXPORT void MakeTAA(MathUtils_Vector& TheA);
-
-  //! computes internal matrixes for the resolution
-  Standard_EXPORT void MakeTAA(MathUtils_Vector& TheA, MathUtils_Matrix& TheB);
+  //! Solves free poles.
+  //! @param[in] theOptimizeTangents true to fit end tangent scales
+  Standard_EXPORT void Solve(const bool theOptimizeTangents);
 
 private:
   AppParCurves_Constraint                  FirstConstraint;
@@ -253,7 +258,6 @@ private:
   MathUtils_Matrix                         mypoles;
   MathUtils_Matrix                         A;
   MathUtils_Matrix                         DA;
-  MathUtils_Matrix                         B2;
   MathUtils_Matrix                         mypoints;
   MathUtils_Vector                         Vflatknots;
   MathUtils_Vector                         Vec1t;
@@ -266,9 +270,6 @@ private:
   double                                   lambda2;
   int                                      FirstP;
   int                                      LastP;
-  int                                      Nlignes;
-  int                                      Ninc;
-  int                                      NA;
   int                                      myfirstp;
   int                                      mylastp;
   int                                      resinit;
@@ -279,7 +280,6 @@ private:
   int                                      deg;
   bool                                     done;
   bool                                     iscalculated;
-  bool                                     isready;
 };
 
 #endif // _GeomInt_ParLeastSquareOfMyGradientOfTheComputeLineBezierOfWLApprox_HeaderFile

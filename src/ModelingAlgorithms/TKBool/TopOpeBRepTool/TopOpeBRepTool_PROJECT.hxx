@@ -17,6 +17,7 @@
 #ifndef _TopOpeBRepTool_PROJECT_HeaderFile
 #define _TopOpeBRepTool_PROJECT_HeaderFile
 
+#include <ExtremaPC.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 
 #include <TopAbs_Orientation.hxx>
@@ -50,8 +51,6 @@
 #include <Geom_Surface.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_ExtPC2d.hxx>
 #include <Extrema_ExtFlag.hxx>
 #include <Extrema_ExtAlgo.hxx>
 
@@ -59,24 +58,27 @@
 //  project point <P> on geometries (curve <C>,surface <S>)
 // ----------------------------------------------------------------------
 Standard_EXPORT void FUN_tool_bounds(const TopoDS_Edge& E, double& f, double& l);
-Standard_EXPORT int  FUN_tool_getindex(const Extrema_ExtPC& ponc);
-Standard_EXPORT bool FUN_tool_projPonC(const gp_Pnt&            P,
-                                       const double             tole,
-                                       const BRepAdaptor_Curve& BAC,
-                                       const double             pmin,
-                                       const double             pmax,
-                                       double&                  param,
-                                       double&                  dist);
-Standard_EXPORT bool FUN_tool_projPonC(const gp_Pnt&            P,
-                                       const BRepAdaptor_Curve& BAC,
-                                       double&                  param,
-                                       double&                  dist);
-Standard_EXPORT bool FUN_tool_projPonS(const gp_Pnt&                    P,
-                                       const occ::handle<Geom_Surface>& S,
-                                       gp_Pnt2d&                        UV,
-                                       double&                          dist,
-                                       const Extrema_ExtFlag anExtFlag = Extrema_ExtFlag_MINMAX,
-                                       const Extrema_ExtAlgo anExtAlgo = Extrema_ExtAlgo_Grad);
+//! Returns index of nearest extremum.
+//! @param[in] theResult point-curve extrema
+//! @return index in theResult, raises StdFail_NotDone when there are no extrema
+Standard_EXPORT size_t FUN_tool_getindex(const ExtremaPC::Result& theResult);
+Standard_EXPORT bool   FUN_tool_projPonC(const gp_Pnt&            P,
+                                         const double             tole,
+                                         const BRepAdaptor_Curve& BAC,
+                                         const double             pmin,
+                                         const double             pmax,
+                                         double&                  param,
+                                         double&                  dist);
+Standard_EXPORT bool   FUN_tool_projPonC(const gp_Pnt&            P,
+                                         const BRepAdaptor_Curve& BAC,
+                                         double&                  param,
+                                         double&                  dist);
+Standard_EXPORT bool   FUN_tool_projPonS(const gp_Pnt&                    P,
+                                         const occ::handle<Geom_Surface>& S,
+                                         gp_Pnt2d&                        UV,
+                                         double&                          dist,
+                                         const Extrema_ExtFlag anExtFlag = Extrema_ExtFlag_MINMAX,
+                                         const Extrema_ExtAlgo anExtAlgo = Extrema_ExtAlgo_Grad);
 
 // ----------------------------------------------------------------------
 //  project point <P> on topologies (edge <E>,face <F>)

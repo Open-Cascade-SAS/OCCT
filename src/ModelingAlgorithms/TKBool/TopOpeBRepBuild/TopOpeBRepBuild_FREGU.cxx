@@ -268,13 +268,6 @@ void TopOpeBRepBuild_Builder::RegularizeFace(const TopoDS_Shape&             FF,
   {
     const TopoDS_Shape& fsdFF = itlfsdFF.Value();
 
-#ifdef OCCT_DEBUG
-    int  ifsdFF    = 0;
-    bool tSPSfsdFF = GtraceSPS(fsdFF, ifsdFF);
-    if (tSPSfsdFF)
-      debregufa(ifsdFF);
-#endif
-
     int          rankfsdFF = GShapeRank(fsdFF);
     TopAbs_State stafsdFF  = (rankfsdFF == 1) ? myState1 : myState2;
 #ifdef OCCT_DEBUG
@@ -292,13 +285,6 @@ void TopOpeBRepBuild_Builder::RegularizeFace(const TopoDS_Shape&             FF,
 
       // fsdFFe : 1 edge de fsdFF = 1 face SameDomain de FF
       const TopoDS_Shape& fsdFFe = x.Current();
-
-#ifdef OCCT_DEBUG
-      int  ifsdFFe    = 0;
-      bool tSPSfsdFFe = GtraceSPS(fsdFFe, ifsdFFe);
-      if (tSPSfsdFFe)
-        debregufa(ifsdFFe);
-#endif
 
       // a priori, on ne peut avoir plus de deux etats splites
       // sur l'arete , soit (IN + ON) , soit (OUT + ON)

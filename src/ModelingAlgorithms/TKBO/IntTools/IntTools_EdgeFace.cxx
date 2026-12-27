@@ -22,6 +22,7 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <ExtremaCS_Solver.hxx>
 #include <IntTools_EdgeFace.hxx>
 
 #include <BRep_Tool.hxx>
@@ -371,9 +372,8 @@ int IntTools_EdgeFace::MakeType(IntTools_CommonPrt& aCommonPrt)
 
 bool IntTools_EdgeFace::CheckTouch(const IntTools_CommonPrt& aCP, double& aTx)
 {
-  double aTF, aTL, Tol, U1f, U1l, V1f, V1l, af, al, aDist2, aMinDist2;
+  double aTF, aTL, Tol, U1f, U1l, V1f, V1l, af, al, aDist2;
   bool   theflag = false;
-  int    aNbExt, iLower;
 
   aCP.Range1(aTF, aTL);
 
@@ -399,65 +399,50 @@ bool IntTools_EdgeFace::CheckTouch(const IntTools_CommonPrt& aCP, double& aTx)
   GeomAdaptor_Curve   TheCurve(Curve, aTF, aTL);
   GeomAdaptor_Surface TheSurface(Surface, U1f, U1l, V1f, V1l);
 
-  Extrema_ExtCS anExtrema(TheCurve, TheSurface, Tol, Tol);
+  ExtremaCS_Solver  aSolver(TheCurve, TheSurface);
+  ExtremaCS::Config aConfig;
+  aConfig.ParameterTolerance = Tol;
+  aSolver.SetConfig(aConfig);
+  const ExtremaCS::Result& aResult = aSolver.Perform();
 
   aDist2 = 1.e100;
 
-  if (anExtrema.IsDone())
+  if (aResult.IsInfinite())
   {
-    aMinDist2 = aDist2;
-
-    if (!anExtrema.IsParallel())
+    return theflag;
+  }
+  if (aResult.IsDone())
+  {
+    const std::optional<size_t> aNearest = aResult.MinIndex();
+    if (aNearest)
     {
-      aNbExt = anExtrema.NbExt();
-
-      if (aNbExt > 0)
-      {
-        iLower = 1;
-        for (int i = 1; i <= aNbExt; i++)
-        {
-          aDist2 = anExtrema.SquareDistance(i);
-          if (aDist2 < aMinDist2)
-          {
-            aMinDist2 = aDist2;
-            iLower    = i;
-          }
-        }
-        aDist2 = anExtrema.SquareDistance(iLower);
-        Extrema_POnCurv aPOnC;
-        Extrema_POnSurf aPOnS;
-        anExtrema.Points(iLower, aPOnC, aPOnS);
-        aTx = aPOnC.Parameter();
-      }
-      else
-      {
-        // modified by NIZHNY-MKK  Thu Jul 21 11:35:32 2005.BEGIN
-        IntCurveSurface_HInter anExactIntersector;
-
-        occ::handle<GeomAdaptor_Curve>   aCurve   = new GeomAdaptor_Curve(TheCurve);
-        occ::handle<GeomAdaptor_Surface> aSurface = new GeomAdaptor_Surface(TheSurface);
-
-        anExactIntersector.Perform(aCurve, aSurface);
-
-        if (anExactIntersector.IsDone())
-        {
-          for (int i = 1; i <= anExactIntersector.NbPoints(); i++)
-          {
-            const IntCurveSurface_IntersectionPoint& aPoint = anExactIntersector.Point(i);
-
-            if ((aPoint.W() >= aTF) && (aPoint.W() <= aTL))
-            {
-              aDist2 = 0.;
-              aTx    = aPoint.W();
-            }
-          }
-        }
-        // modified by NIZHNY-MKK  Thu Jul 21 11:35:40 2005.END
-      }
+      aDist2 = aResult[*aNearest].SquareDistance;
+      aTx    = aResult[*aNearest].ParameterOnCurve;
     }
     else
     {
-      return theflag;
+      // modified by NIZHNY-MKK  Thu Jul 21 11:35:32 2005.BEGIN
+      IntCurveSurface_HInter anExactIntersector;
+
+      occ::handle<GeomAdaptor_Curve>   aCurve   = new GeomAdaptor_Curve(TheCurve);
+      occ::handle<GeomAdaptor_Surface> aSurface = new GeomAdaptor_Surface(TheSurface);
+
+      anExactIntersector.Perform(aCurve, aSurface);
+
+      if (anExactIntersector.IsDone())
+      {
+        for (int i = 1; i <= anExactIntersector.NbPoints(); i++)
+        {
+          const IntCurveSurface_IntersectionPoint& aPoint = anExactIntersector.Point(i);
+
+          if ((aPoint.W() >= aTF) && (aPoint.W() <= aTL))
+          {
+            aDist2 = 0.;
+            aTx    = aPoint.W();
+          }
+        }
+      }
+      // modified by NIZHNY-MKK  Thu Jul 21 11:35:40 2005.END
     }
   }
 
@@ -698,9 +683,8 @@ void IntTools_EdgeFace::Perform()
 bool IntTools_EdgeFace::CheckTouchVertex(const IntTools_CommonPrt& aCP, double& aTx)
 {
   double            aTF, aTL, Tol, U1f, U1l, V1f, V1l;
-  double            aEpsT, af, al, aDist2, aMinDist2, aTm, aDist2New;
+  double            aEpsT, af, al, aDist2New;
   bool              theflag = false;
-  int               aNbExt, i, iLower;
   GeomAbs_CurveType aType;
   //
   aCP.Range1(aTF, aTL);
@@ -712,10 +696,6 @@ bool IntTools_EdgeFace::CheckTouchVertex(const IntTools_CommonPrt& aCP, double& 
     aEpsT = 9.e-5;
   }
   //
-  aTm    = 0.5 * (aTF + aTL);
-  aDist2 = DistanceFunction(aTm);
-  aDist2 *= aDist2;
-
   Tol = Precision::PConfusion();
 
   const occ::handle<Geom_Curve>&   Curve   = BRep_Tool::Curve(myC.Edge(), af, al);
@@ -726,53 +706,31 @@ bool IntTools_EdgeFace::CheckTouchVertex(const IntTools_CommonPrt& aCP, double& 
   GeomAdaptor_Curve   TheCurve(Curve, aTF, aTL);
   GeomAdaptor_Surface TheSurface(Surface, U1f, U1l, V1f, V1l);
 
-  Extrema_ExtCS anExtrema(TheCurve, TheSurface, Tol, Tol);
+  ExtremaCS_Solver  aSolver(TheCurve, TheSurface);
+  ExtremaCS::Config aConfig;
+  aConfig.ParameterTolerance = Tol;
+  aSolver.SetConfig(aConfig);
+  const ExtremaCS::Result& aResult = aSolver.Perform();
 
-  if (!anExtrema.IsDone())
-  {
-    return theflag;
-  }
-  if (anExtrema.IsParallel())
-  {
-    return theflag;
-  }
-
-  aNbExt = anExtrema.NbExt();
-  if (!aNbExt)
+  if (!aResult.IsDone())
   {
     return theflag;
   }
 
-  iLower    = 1;
-  aMinDist2 = 1.e100;
-  for (i = 1; i <= aNbExt; ++i)
+  const std::optional<size_t> aNearest = aResult.MinIndex();
+  if (!aNearest)
   {
-    aDist2 = anExtrema.SquareDistance(i);
-    if (aDist2 < aMinDist2)
-    {
-      aMinDist2 = aDist2;
-      iLower    = i;
-    }
+    return theflag;
   }
 
-  aDist2New = anExtrema.SquareDistance(iLower);
-
-  if (aDist2New > aDist2)
-  {
-    aTx = aTm;
-    return !theflag;
-  }
+  aDist2New = aResult[*aNearest].SquareDistance;
 
   if (aDist2New > myCriteria * myCriteria)
   {
     return theflag;
   }
 
-  Extrema_POnCurv aPOnC;
-  Extrema_POnSurf aPOnS;
-  anExtrema.Points(iLower, aPOnC, aPOnS);
-
-  aTx = aPOnC.Parameter();
+  aTx = aResult[*aNearest].ParameterOnCurve;
   ///
   if (fabs(aTx - aTF) < aEpsT)
   {

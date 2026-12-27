@@ -20,6 +20,9 @@
 #include <Geom_Ellipse.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_ConicalSurface.hxx>
+#include <Geom_SphericalSurface.hxx>
+#include <Geom_ToroidalSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopAbs_ShapeEnum.hxx>
@@ -33,6 +36,8 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <Standard_Handle.hxx>
+
+#include <cmath>
 
 //=================================================================================================
 
@@ -100,4 +105,113 @@ TEST(GeomAPI_ProjectPointOnSurfTest, OCC24138_ProjectPointOnEllipticalPrismFace)
   EXPECT_NEAR(aProjectedPoint.X(), 0.75307115689421944, 1.0e-7);
   EXPECT_NEAR(aProjectedPoint.Y(), 4.9858019383179632, 1.0e-7);
   EXPECT_NEAR(aProjectedPoint.Z(), 0.0, 1.0e-7);
+}
+
+//=================================================================================================
+
+TEST(GeomAPI_ProjectPointOnSurfTest, SetExtremaAlgo_AfterProjection_DropsSolutions)
+{
+  const occ::handle<Geom_CylindricalSurface> aCyl = new Geom_CylindricalSurface(gp::XOY(), 10.0);
+
+  GeomAPI_ProjectPointOnSurf aProjector(gp_Pnt(20.0, 0.0, 0.0), aCyl, 0.0, 3.0, 0.0, 5.0);
+  ASSERT_GT(aProjector.NbPoints(), 0);
+
+  aProjector.SetExtremaAlgo(Extrema_ExtAlgo_Tree);
+  EXPECT_FALSE(aProjector.IsDone());
+  EXPECT_EQ(aProjector.NbPoints(), 0);
+
+  aProjector.Perform(gp_Pnt(20.0, 0.0, 0.0));
+  EXPECT_GT(aProjector.NbPoints(), 0);
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_ProjectPointOnSurfTest, CylinderAxisProjectsWithinTrimmedRange)
+{
+  const occ::handle<Geom_CylindricalSurface> aCylinder =
+    new Geom_CylindricalSurface(gp::XOY(), 5.0);
+  const double aPi = std::acos(-1.0);
+  const GeomAPI_ProjectPointOnSurf aProjector(gp_Pnt(0.0, 0.0, 10.0),
+                                               aCylinder,
+                                               0.25 * aPi,
+                                               0.75 * aPi,
+                                               0.0,
+                                               20.0);
+  ASSERT_TRUE(aProjector.IsDone());
+  EXPECT_NEAR(aProjector.LowerDistance(), 5.0, 1.0e-12);
+  double aU = 0.0;
+  double aV = 0.0;
+  aProjector.LowerDistanceParameters(aU, aV);
+  EXPECT_GE(aU, 0.25 * aPi);
+  EXPECT_LE(aU, 0.75 * aPi);
+  EXPECT_NEAR(aV, 10.0, 1.0e-12);
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_ProjectPointOnSurfTest, SphereCenterProjectsWithinTrimmedRange)
+{
+  const occ::handle<Geom_SphericalSurface> aSphere = new Geom_SphericalSurface(gp::XOY(), 5.0);
+  const double aPi = std::acos(-1.0);
+  const GeomAPI_ProjectPointOnSurf aProjector(gp_Pnt(0.0, 0.0, 0.0),
+                                               aSphere,
+                                               0.25 * aPi,
+                                               0.75 * aPi,
+                                               -0.25 * aPi,
+                                               0.25 * aPi);
+  ASSERT_TRUE(aProjector.IsDone());
+  EXPECT_NEAR(aProjector.LowerDistance(), 5.0, 1.0e-12);
+  double aU = 0.0;
+  double aV = 0.0;
+  aProjector.LowerDistanceParameters(aU, aV);
+  EXPECT_GE(aU, 0.25 * aPi);
+  EXPECT_LE(aU, 0.75 * aPi);
+  EXPECT_GE(aV, -0.25 * aPi);
+  EXPECT_LE(aV, 0.25 * aPi);
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_ProjectPointOnSurfTest, ConeAxisProjectsWithinTrimmedRange)
+{
+  const double                           aPi   = std::acos(-1.0);
+  const occ::handle<Geom_ConicalSurface> aCone = new Geom_ConicalSurface(gp::XOY(), aPi / 6.0, 5.0);
+  const GeomAPI_ProjectPointOnSurf       aProjector(gp_Pnt(0.0, 0.0, 10.0),
+                                                    aCone,
+                                                    0.25 * aPi,
+                                                    0.75 * aPi,
+                                                    0.0,
+                                                    20.0);
+  ASSERT_TRUE(aProjector.IsDone());
+  EXPECT_NEAR(aProjector.LowerDistance(), 5.0 * std::cos(aPi / 6.0) + 5.0, 1.0e-12);
+  double aU = 0.0;
+  double aV = 0.0;
+  aProjector.LowerDistanceParameters(aU, aV);
+  EXPECT_GE(aU, 0.25 * aPi);
+  EXPECT_LE(aU, 0.75 * aPi);
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_ProjectPointOnSurfTest, TorusAxisProjectsWithinTrimmedRange)
+{
+  const double                            aPi    = std::acos(-1.0);
+  const occ::handle<Geom_ToroidalSurface> aTorus = new Geom_ToroidalSurface(gp::XOY(), 10.0, 2.0);
+  const GeomAPI_ProjectPointOnSurf        aProjector(gp_Pnt(0.0, 0.0, 3.0),
+                                                     aTorus,
+                                                     0.25 * aPi,
+                                                     0.75 * aPi,
+                                                     0.0,
+                                                     2.0 * aPi);
+  ASSERT_TRUE(aProjector.IsDone());
+  EXPECT_NEAR(aProjector.LowerDistance(), std::sqrt(109.0) - 2.0, 1.0e-12);
+  double aU = 0.0;
+  double aV = 0.0;
+  aProjector.LowerDistanceParameters(aU, aV);
+  EXPECT_GE(aU, 0.25 * aPi);
+  EXPECT_LE(aU, 0.75 * aPi);
 }

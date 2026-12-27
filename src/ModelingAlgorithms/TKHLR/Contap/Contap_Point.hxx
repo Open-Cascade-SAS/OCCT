@@ -24,6 +24,7 @@
 #include <gp_Pnt.hxx>
 #include <IntSurf_Transition.hxx>
 
+class Adaptor2d_Curve2d;
 class Adaptor3d_HVertex;
 
 //! Definition of a vertex on the contour line.

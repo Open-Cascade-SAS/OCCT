@@ -140,34 +140,15 @@ private:
                                        const double             Tol,
                                        const bool               Composite);
 
-  //! Part of InternalCompositePerform function
-  Standard_EXPORT void InternalCompositePerform_noRecurs(const int                NbInterC1,
-                                                         const Adaptor2d_Curve2d& C1,
-                                                         const int                NumInterC1,
-                                                         const NCollection_Array1<double>& Tab1,
-                                                         const IntRes2d_Domain&            D1,
-                                                         const int                NbInterC2,
-                                                         const Adaptor2d_Curve2d& C2,
-                                                         const int                NumInterC2,
-                                                         const NCollection_Array1<double>& Tab2,
-                                                         const IntRes2d_Domain&            D2,
-                                                         const double                      TolConf,
-                                                         const double                      Tol);
-
-  //! Intersection between 2 curves.
+  //! Intersects continuity intervals of two curves whose boxes overlap.
   Standard_EXPORT void InternalCompositePerform(const Adaptor2d_Curve2d&          C1,
                                                 const IntRes2d_Domain&            D1,
-                                                const int                         N1,
-                                                const int                         NB1,
                                                 const NCollection_Array1<double>& Tab1,
                                                 const Adaptor2d_Curve2d&          C2,
                                                 const IntRes2d_Domain&            D2,
-                                                const int                         N2,
-                                                const int                         NB2,
                                                 const NCollection_Array1<double>& Tab2,
                                                 const double                      TolConf,
-                                                const double                      Tol,
-                                                const bool                        Composite);
+                                                const double                      Tol);
 
   double                               param1inf;
   double                               param1sup;

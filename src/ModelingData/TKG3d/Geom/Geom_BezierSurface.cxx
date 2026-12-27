@@ -72,33 +72,13 @@ void Geom_BezierSurface::SetEvalRepresentation(
 // function : Rational
 // purpose  : check rationality of an array of weights
 //=======================================================================
-static void Rational(const NCollection_Array2<double>& Weights, bool& Urational, bool& Vrational)
+// Computes rational flags. Equal weights are replaced by shared unit weights.
+static void Rational(NCollection_Array2<double>& theWeights, bool& theURational, bool& theVRational)
 {
-  int I, J;
-  J         = Weights.LowerCol();
-  Vrational = false;
-  while (!Vrational && J <= Weights.UpperCol())
+  BSplSLib::IsRational(theWeights, theURational, theVRational);
+  if (!theURational && !theVRational && theWeights.IsDeletable())
   {
-    I = Weights.LowerRow();
-    while (!Vrational && I <= Weights.UpperRow() - 1)
-    {
-      Vrational = (std::abs(Weights(I, J) - Weights(I + 1, J)) > Epsilon(std::abs(Weights(I, J))));
-      I++;
-    }
-    J++;
-  }
-
-  I         = Weights.LowerRow();
-  Urational = false;
-  while (!Urational && I <= Weights.UpperRow())
-  {
-    J = Weights.LowerCol();
-    while (!Urational && J <= Weights.UpperCol() - 1)
-    {
-      Urational = (std::abs(Weights(I, J) - Weights(I, J + 1)) > Epsilon(std::abs(Weights(I, J))));
-      J++;
-    }
-    I++;
+    theWeights = BSplSLib::UnitWeights(theWeights.ColLength(), theWeights.RowLength());
   }
 }
 
@@ -449,42 +429,7 @@ Geom_BezierSurface::Geom_BezierSurface(const NCollection_Array2<gp_Pnt>& Surface
     Col++;
   }
 
-  int I, J;
-  myURational = false;
-  myVRational = false;
-  J           = PoleWeights.LowerCol();
-  while (!myVRational && J <= PoleWeights.UpperCol())
-  {
-    I = PoleWeights.LowerRow();
-    while (!myVRational && I <= PoleWeights.UpperRow() - 1)
-    {
-      myVRational = (std::abs(PoleWeights(I, J) - PoleWeights(I + 1, J))
-                     > Epsilon(std::abs(PoleWeights(I, J))));
-      I++;
-    }
-    J++;
-  }
-  I = PoleWeights.LowerRow();
-  while (!myURational && I <= PoleWeights.UpperRow())
-  {
-    J = PoleWeights.LowerCol();
-    while (!myURational && J <= PoleWeights.UpperCol() - 1)
-    {
-      myURational = (std::abs(PoleWeights(I, J) - PoleWeights(I, J + 1))
-                     > Epsilon(std::abs(PoleWeights(I, J))));
-      J++;
-    }
-    I++;
-  }
-
-  if (myURational || myVRational)
-  {
-    init(SurfacePoles, &PoleWeights);
-  }
-  else
-  {
-    init(SurfacePoles, nullptr);
-  }
+  init(SurfacePoles, &PoleWeights);
 }
 
 //=================================================================================================
@@ -644,10 +589,6 @@ void Geom_BezierSurface::Increase(const int UDeg, const int VDeg)
   if (myURational || myVRational)
   {
     Rational(myWeights, myURational, myVRational);
-    if (!(myURational || myVRational))
-    {
-      myWeights = BSplSLib::UnitWeights(myPoles.ColLength(), myPoles.RowLength());
-    }
   }
   else
   {
@@ -720,12 +661,6 @@ void Geom_BezierSurface::InsertPoleColAfter(const int                         VI
   int NbUPoles = myPoles.ColLength();
   int NbVPoles = myPoles.RowLength();
 
-  // Ensure weights are an owned copy for rational insertion
-  if (!(myURational || myVRational))
-  {
-    myWeights = NCollection_Array2<double>(myWeights);
-  }
-
   NCollection_Array2<gp_Pnt> npoles(1, NbUPoles, 1, NbVPoles + 1);
   NCollection_Array2<double> nweights(1, NbUPoles, 1, NbVPoles + 1);
 
@@ -735,10 +670,6 @@ void Geom_BezierSurface::InsertPoleColAfter(const int                         VI
   myWeights = std::move(nweights);
 
   Rational(myWeights, myURational, myVRational);
-  if (!(myURational || myVRational))
-  {
-    myWeights = BSplSLib::UnitWeights(myPoles.ColLength(), myPoles.RowLength());
-  }
   myMaxDerivInvOk = false;
 }
 
@@ -823,12 +754,6 @@ void Geom_BezierSurface::InsertPoleRowAfter(const int                         UI
   int NbUPoles = myPoles.ColLength();
   int NbVPoles = myPoles.RowLength();
 
-  // Ensure weights are an owned copy for rational insertion
-  if (!(myURational || myVRational))
-  {
-    myWeights = NCollection_Array2<double>(myWeights);
-  }
-
   NCollection_Array2<gp_Pnt> npoles(1, NbUPoles + 1, 1, NbVPoles);
   NCollection_Array2<double> nweights(1, NbUPoles + 1, 1, NbVPoles);
 
@@ -838,10 +763,6 @@ void Geom_BezierSurface::InsertPoleRowAfter(const int                         UI
   myWeights = std::move(nweights);
 
   Rational(myWeights, myURational, myVRational);
-  if (!(myURational || myVRational))
-  {
-    myWeights = BSplSLib::UnitWeights(myPoles.ColLength(), myPoles.RowLength());
-  }
   myMaxDerivInvOk = false;
 }
 
@@ -884,15 +805,8 @@ void Geom_BezierSurface::RemovePoleCol(const int VIndex)
     NCollection_Array2<double> nweights(1, NbUPoles, 1, NbVPoles - 1);
 
     DeleteRatPoleCol(myPoles, myWeights, VIndex, npoles, nweights);
-    Rational(nweights, myURational, myVRational);
-    if (myURational || myVRational)
-    {
-      myWeights = std::move(nweights);
-    }
-    else
-    {
-      myWeights = BSplSLib::UnitWeights(NbUPoles, NbVPoles - 1);
-    }
+    myWeights = std::move(nweights);
+    Rational(myWeights, myURational, myVRational);
   }
   else
   {
@@ -925,16 +839,8 @@ void Geom_BezierSurface::RemovePoleRow(const int UIndex)
     NCollection_Array2<double> nweights(1, NbUPoles - 1, 1, NbVPoles);
 
     DeleteRatPoleRow(myPoles, myWeights, UIndex, npoles, nweights);
-
-    Rational(nweights, myURational, myVRational);
-    if (myURational || myVRational)
-    {
-      myWeights = std::move(nweights);
-    }
-    else
-    {
-      myWeights = BSplSLib::UnitWeights(NbUPoles - 1, NbVPoles);
-    }
+    myWeights = std::move(nweights);
+    Rational(myWeights, myURational, myVRational);
   }
   else
   {
@@ -949,6 +855,11 @@ void Geom_BezierSurface::RemovePoleRow(const int UIndex)
 
 void Geom_BezierSurface::Segment(const double U1, const double U2, const double V1, const double V2)
 {
+  // Identity parameter map: poles and weights stay unchanged.
+  if (U1 == 0 && U2 == 1 && V1 == 0 && V2 == 1)
+  {
+    return;
+  }
   const bool rat = (myURational || myVRational);
 
   const int aMinDegree = UDegree() <= VDegree() ? UDegree() : VDegree();
@@ -1197,30 +1108,14 @@ void Geom_BezierSurface::SetWeight(const int UIndex, const int VIndex, const dou
     throw Standard_OutOfRange();
   }
 
-  // compute new rationality
-  bool wasrat = (myURational || myVRational);
-  if (!wasrat)
+  if (!myWeights.IsDeletable())
   {
-    // a weight of 1. does not turn to rational
-    if (std::abs(Weight - 1.) <= gp::Resolution())
-    {
-      return;
-    }
-
-    // owned copy from non-owning view
     myWeights = NCollection_Array2<double>(myWeights);
   }
-
-  if (std::abs(Weight - myWeights(UIndex, VIndex)) > gp::Resolution())
-  {
-    myWeights(UIndex, VIndex) = Weight;
-    Rational(myWeights, myURational, myVRational);
-    if (!(myURational || myVRational))
-    {
-      myWeights = BSplSLib::UnitWeights(myPoles.ColLength(), myPoles.RowLength());
-    }
-  }
+  myWeights(UIndex, VIndex) = Weight;
+  Rational(myWeights, myURational, myVRational);
   myMaxDerivInvOk = false;
+  ClearEvalRepresentation();
 }
 
 //=================================================================================================
@@ -1238,16 +1133,13 @@ void Geom_BezierSurface::SetWeightCol(const int                         VIndex,
     throw Standard_ConstructionError("Geom_BezierSurface::SetWeightCol");
   }
 
-  int I;
-  // compute new rationality
-  bool wasrat = (myURational || myVRational);
-  if (!wasrat)
+  if (!myWeights.IsDeletable())
   {
-    // owned copy from non-owning view
     myWeights = NCollection_Array2<double>(myWeights);
   }
+  ClearEvalRepresentation();
 
-  I = CPoleWeights.Lower();
+  int I = CPoleWeights.Lower();
   while (I <= CPoleWeights.Upper())
   {
     if (CPoleWeights(I) <= gp::Resolution())
@@ -1259,10 +1151,6 @@ void Geom_BezierSurface::SetWeightCol(const int                         VIndex,
   }
 
   Rational(myWeights, myURational, myVRational);
-  if (!(myURational || myVRational))
-  {
-    myWeights = BSplSLib::UnitWeights(myPoles.ColLength(), myPoles.RowLength());
-  }
   myMaxDerivInvOk = false;
 }
 
@@ -1281,16 +1169,13 @@ void Geom_BezierSurface::SetWeightRow(const int                         UIndex,
     throw Standard_ConstructionError("Geom_BezierSurface::SetWeightRow");
   }
 
-  int I;
-  // compute new rationality
-  bool wasrat = (myURational || myVRational);
-  if (!wasrat)
+  if (!myWeights.IsDeletable())
   {
-    // owned copy from non-owning view
     myWeights = NCollection_Array2<double>(myWeights);
   }
+  ClearEvalRepresentation();
 
-  I = CPoleWeights.Lower();
+  int I = CPoleWeights.Lower();
   while (I <= CPoleWeights.Upper())
   {
     if (CPoleWeights(I) <= gp::Resolution())
@@ -1302,10 +1187,6 @@ void Geom_BezierSurface::SetWeightRow(const int                         UIndex,
   }
 
   Rational(myWeights, myURational, myVRational);
-  if (!(myURational || myVRational))
-  {
-    myWeights = BSplSLib::UnitWeights(myPoles.ColLength(), myPoles.RowLength());
-  }
   myMaxDerivInvOk = false;
 }
 
@@ -1878,14 +1759,7 @@ double Geom_BezierSurface::Weight(const int UIndex, const int VIndex) const
                                  || VIndex > myPoles.RowLength(),
                                " ");
 
-  if (myURational || myVRational)
-  {
-    return myWeights(UIndex, VIndex);
-  }
-  else
-  {
-    return 1;
-  }
+  return myWeights(UIndex, VIndex);
 }
 
 //=================================================================================================
@@ -1895,14 +1769,7 @@ void Geom_BezierSurface::Weights(NCollection_Array2<double>& W) const
   Standard_DimensionError_Raise_if(W.RowLength() != myPoles.RowLength()
                                      || W.ColLength() != myPoles.ColLength(),
                                    " ");
-  if (myURational || myVRational)
-  {
-    W = myWeights;
-  }
-  else
-  {
-    W.Init(1.);
-  }
+  W.CopyValues(myWeights);
 }
 
 //=================================================================================================
@@ -2065,13 +1932,9 @@ void Geom_BezierSurface::init(const NCollection_Array2<gp_Pnt>& thePoles,
 
   if (theWeights != nullptr)
   {
-    myWeights.Resize(1, NbUPoles, 1, NbVPoles, false);
+    myWeights = NCollection_Array2<double>(1, NbUPoles, 1, NbVPoles);
     myWeights.CopyValues(*theWeights);
     Rational(myWeights, myURational, myVRational);
-    if (!(myURational || myVRational))
-    {
-      myWeights = BSplSLib::UnitWeights(NbUPoles, NbVPoles);
-    }
   }
   else
   {
@@ -2096,7 +1959,9 @@ void Geom_BezierSurface::DumpJson(Standard_OStream& theOStream, int theDepth) co
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myVRational)
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myPoles.Size())
   if (myURational || myVRational)
+  {
     OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myWeights.Size())
+  }
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myUMaxDerivInv)
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myVMaxDerivInv)
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myMaxDerivInvOk)

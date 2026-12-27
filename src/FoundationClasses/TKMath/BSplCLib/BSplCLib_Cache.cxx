@@ -27,6 +27,7 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <gp_Pnt2d.hxx>
+#include <gp_XY.hxx>
 
 #include <algorithm>
 
@@ -118,6 +119,7 @@ void BSplCLib_Cache::BuildCache(const double&                       theParameter
                                            myRowLength);
 
   // Calculate new cache data
+  gp_XY anOrigin;
   BSplCLib::BuildCache(myParams.SpanStart,
                        myParams.SpanLength,
                        myParams.IsPeriodic,
@@ -126,7 +128,9 @@ void BSplCLib_Cache::BuildCache(const double&                       theParameter
                        theFlatKnots,
                        thePoles2d,
                        theWeights,
-                       aPolesWeights);
+                       aPolesWeights,
+                       &anOrigin);
+  myOrigin.SetCoord(anOrigin.X(), anOrigin.Y(), 0.0);
 }
 
 void BSplCLib_Cache::BuildCache(const double&                     theParameter,
@@ -154,7 +158,8 @@ void BSplCLib_Cache::BuildCache(const double&                     theParameter,
                        theFlatKnots,
                        thePoles,
                        theWeights,
-                       aPolesWeights);
+                       aPolesWeights,
+                       &myOrigin);
 }
 
 //=================================================================================================
@@ -172,6 +177,11 @@ void BSplCLib_Cache::evaluate(const double theLocalParam,
                                   myPolesWeightsBuffer[0],
                                   aHomogeneous);
     PLib::RationalDerivative(theOrder, theOrder, theDimension, aHomogeneous[0], theResult[0]);
+    const double* anOrigin = myOrigin.GetData();
+    for (int aCoord = 0; aCoord < theDimension; ++aCoord)
+    {
+      theResult[aCoord] += anOrigin[aCoord];
+    }
   }
   else
   {
@@ -219,6 +229,7 @@ void BSplCLib_Cache::D0Local(double theLocalParam, gp_Pnt& thePoint) const
   if (myIsRational)
   {
     thePoint.ChangeCoord().Divide(aPoint[3]);
+    thePoint.ChangeCoord().Add(myOrigin);
   }
 }
 
@@ -338,6 +349,7 @@ void BSplCLib_Cache::D0Local(double theLocalParam, gp_Pnt2d& thePoint) const
   if (myIsRational)
   {
     thePoint.ChangeCoord().Divide(aPoint[2]);
+    thePoint.ChangeCoord().Add(gp_XY(myOrigin.X(), myOrigin.Y()));
   }
 }
 

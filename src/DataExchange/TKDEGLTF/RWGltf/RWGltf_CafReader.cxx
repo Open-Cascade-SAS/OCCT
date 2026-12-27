@@ -432,7 +432,7 @@ bool RWGltf_CafReader::readLateData(NCollection_DynamicArray<TopoDS_Face>& theFa
   aReader->SetFileName(theFile);
   updateLateDataReader(theFaces, aReader);
 
-  if (myToSkipLateDataLoading)
+  if (myToSkipLateDataLoading && !myIsStreamInput)
   {
     // Load glTF data encoded in base64. It should not be skipped and saved in "proxy" object to be
     // loaded later.

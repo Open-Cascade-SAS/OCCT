@@ -42,6 +42,7 @@ class AppDef_ParFunctionOfMyGradientOfCompute;
 class AppParCurves_MultiBSpCurve;
 class AppParCurves_MultiCurve;
 
+//! Approximates a multiline by B-spline curves with common knots and parameters.
 class AppDef_BSplineCompute
 {
 public:
@@ -150,7 +151,10 @@ public:
   //! if C = 2, the spline will be C2.
   Standard_EXPORT void SetContinuity(const int C);
 
-  //! changes the first and the last constraint points.
+  //! Changes first and last endpoint constraints.
+  //! Curvature constraints preserve supplied D1 and D2.
+  //! @param[in] firstC constraint of first point
+  //! @param[in] lastC constraint of last point
   Standard_EXPORT void SetConstraints(const AppParCurves_Constraint firstC,
                                       const AppParCurves_Constraint lastC);
 
@@ -160,12 +164,10 @@ public:
   //! Multiline must be closed.
   Standard_EXPORT void SetPeriodic(const bool thePeriodic);
 
-  //! returns False if at a moment of the approximation,
-  //! the status NoApproximation has been sent by the user
-  //! when more points were needed.
+  //! Returns true when a valid approximation is available.
   Standard_EXPORT bool IsAllApproximated() const;
 
-  //! returns False if the status NoPointsAdded has been sent.
+  //! Returns true when approximation meets both requested tolerances.
   Standard_EXPORT bool IsToleranceReached() const;
 
   //! returns the tolerances 2d and 3d of the MultiBSpCurve.
@@ -189,6 +191,7 @@ private:
                                MathUtils_Vector&                 Para,
                                const NCollection_Array1<double>& Knots,
                                NCollection_Array1<int>&          Mults,
+                               const bool                        theHasMultiplicities,
                                bool&                             theCanRefine);
 
   //! is internally used in the algorithm.
@@ -229,9 +232,14 @@ private:
 
   Standard_EXPORT void FindRealConstraints(const AppDef_MultiLine& Line);
 
+  //! Interpolates Line by C2 curve of degree 3, result of this object is not changed.
+  Standard_EXPORT bool interpolate(const AppDef_MultiLine&                   Line,
+                                   AppParCurves_MultiBSpCurve&               theCurve,
+                                   occ::handle<NCollection_HArray1<double>>& theParameters,
+                                   double&                                   theTol3d,
+                                   double&                                   theTol2d) const;
+
   AppParCurves_MultiBSpCurve                                      TheMultiBSpCurve;
-  bool                                                            alldone;
-  bool                                                            tolreached;
   Approx_ParametrizationType                                      Par;
   occ::handle<NCollection_HArray1<double>>                        myParameters;
   occ::handle<NCollection_HArray1<double>>                        myfirstParam;

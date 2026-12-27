@@ -392,6 +392,7 @@ void STEPCAFControl_Writer::prepareUnit(const TDF_Label&                       t
     theModel->SetLocalLengthUnit(UnitsMethods::GetCasCadeLengthUnit());
     theLocalFactors.SetCascadeUnit(UnitsMethods::GetCasCadeLengthUnit());
   }
+  theModel->InitWriteFactors(theLocalFactors);
 }
 
 //=================================================================================================
@@ -3594,19 +3595,30 @@ occ::handle<StepDimTol_Datum> STEPCAFControl_Writer::writeDatumAP242(
       occ::handle<StepAP242_GeometricItemSpecificUsage> anAreaGISU;
       occ::handle<StepRepr_ShapeAspect>                 anAreaSA =
         writeShapeAspect(theWS, theDatumL, aDTShape, aRC, anAreaGISU);
-      aSANum                                  = aModel->Number(anAreaSA);
-      aGISUNum                                = aModel->Number(anAreaGISU);
       occ::handle<StepDimTol_DatumTarget> aDT = new StepDimTol_DatumTarget();
       aDT->Init(new TCollection_HAsciiString(),
                 new TCollection_HAsciiString("area"),
-                anAreaSA->OfShape(),
+                anAreaSA.IsNull() ? aPDS : anAreaSA->OfShape(),
                 StepData_LTrue,
                 aTargetId);
-      aModel->ReplaceEntity(aSANum, aDT);
-      StepAP242_ItemIdentifiedRepresentationUsageDefinition aDefinition;
-      aDefinition.SetValue(aDT);
-      anAreaGISU->SetDefinition(aDefinition);
-      aModel->ReplaceEntity(aGISUNum, anAreaGISU);
+      if (anAreaSA.IsNull())
+      {
+        Message::SendWarning() << "Warning: STEPCAFControl_Writer: area of datum target "
+                               << anIdentifier->String() << aTargetId->String()
+                               << " is not written";
+        aModel->AddWithRefs(aDT);
+      }
+      else
+      {
+        aSANum   = aModel->Number(anAreaSA);
+        aGISUNum = aModel->Number(anAreaGISU);
+        aModel->ReplaceEntity(aSANum, aDT);
+        StepAP242_ItemIdentifiedRepresentationUsageDefinition aDefinition;
+        aDefinition.SetValue(aDT);
+        anAreaGISU->SetDefinition(aDefinition);
+        aModel->ReplaceEntity(aGISUNum, anAreaGISU);
+      }
+      aDatumTarget = aDT;
     }
     else
     {
@@ -3813,7 +3825,9 @@ static void WriteDimValues(const occ::handle<XSControl_WorkSession>&            
   {
     aNbItems++;
   }
-  if (theObject->GetType() == XCAFDimTolObjects_DimensionType_Location_Oriented)
+  gp_Dir     aMeasuringDirection;
+  const bool hasDirection = theObject->GetDirection(aMeasuringDirection);
+  if (hasDirection)
   {
     aNbItems++;
   }
@@ -3935,24 +3949,15 @@ static void WriteDimValues(const occ::handle<XSControl_WorkSession>&            
     aValIt++;
   }
 
-  // Orientation
-  if (theObject->GetType() == XCAFDimTolObjects_DimensionType_Location_Oriented)
+  // CAx-IF 5.1.3: placement X axis is measuring direction.
+  if (hasDirection)
   {
-    occ::handle<StepGeom_Axis2Placement3d> anOrientation = new StepGeom_Axis2Placement3d();
-    gp_Dir                                 aDir;
-    theObject->GetDirection(aDir);
-    GeomToStep_MakeCartesianPoint MkPoint(gp_Pnt(0, 0, 0), theLocalFactors.LengthFactor());
-    const occ::handle<StepGeom_CartesianPoint>& aLoc    = MkPoint.Value();
-    occ::handle<StepGeom_Direction>             anAxis  = new StepGeom_Direction();
-    occ::handle<NCollection_HArray1<double>>    aCoords = new NCollection_HArray1<double>(1, 3);
-    aCoords->SetValue(1, aDir.X());
-    aCoords->SetValue(2, aDir.Y());
-    aCoords->SetValue(3, aDir.Z());
-    anAxis->Init(new TCollection_HAsciiString(), aCoords);
-    anOrientation
-      ->Init(new TCollection_HAsciiString("orientation"), aLoc, true, anAxis, false, nullptr);
-    aValues->SetValue(aValIt, anOrientation);
-    aValIt++;
+    const gp_Dir                    aNormal = gp_Ax2(gp_Pnt(), aMeasuringDirection).XDirection();
+    GeomToStep_MakeAxis2Placement3d aMaker(gp_Ax2(gp_Pnt(), aNormal, aMeasuringDirection),
+                                           theLocalFactors);
+    const occ::handle<StepGeom_Axis2Placement3d> anOrientation = aMaker.Value();
+    anOrientation->SetName(new TCollection_HAsciiString("orientation"));
+    aValues->SetValue(aValIt++, anOrientation);
   }
 
   // Descriptions
@@ -4630,6 +4635,10 @@ void STEPCAFControl_Writer::writeGeomTolerance(
   // Collect all attributes
   occ::handle<TCollection_HAsciiString> aName        = new TCollection_HAsciiString(),
                                         aDescription = new TCollection_HAsciiString();
+  if (!anObject->GetSemanticName().IsNull())
+  {
+    aName = anObject->GetSemanticName();
+  }
   if (!anObject->GetDescription().IsNull())
   {
     aDescription = anObject->GetDescription();

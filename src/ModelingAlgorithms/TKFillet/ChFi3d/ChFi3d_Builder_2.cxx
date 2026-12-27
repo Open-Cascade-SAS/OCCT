@@ -40,6 +40,8 @@
 #include <ChFiDS_ErrorStatus.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_SurfData.hxx>
+#include <ElSLib.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_Sequence.hxx>
 #include <NCollection_HSequence.hxx>
@@ -49,9 +51,6 @@
 #include <ChFiDS_Stripe.hxx>
 #include <ChFiKPart_ComputeData.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtPS.hxx>
-#include <Extrema_LocateExtPC.hxx>
-#include <Extrema_POnCurv.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Plane.hxx>
@@ -160,24 +159,13 @@ static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
       occ::handle<GeomAdaptor_Surface> HPlan = new GeomAdaptor_Surface(Plan);
       occ::handle<Geom2d_Curve>        C2dint2;
       NCollection_Array1<double>       Pdeb(1, 4), Pfin(1, 4);
-      GeomAdaptor_Surface              AS(Plan);
-      Extrema_ExtPS                    anExtPS(P1,
-                            AS,
-                            AS.FirstUParameter(),
-                            AS.LastUParameter(),
-                            AS.FirstVParameter(),
-                            AS.LastVParameter(),
-                            1.e-3,
-                            1.e-3,
-                            Extrema_ExtFlag_MIN);
       double                           u1, v1;
-      anExtPS.Point(1).Parameter(u1, v1);
+      ElSLib::Parameters(Plan->Pln(), P1, u1, v1);
       Pdeb(1) = UV1.X();
       Pdeb(2) = UV1.Y();
       Pdeb(3) = u1;
       Pdeb(4) = v1;
-      anExtPS.Perform(P2);
-      anExtPS.Point(1).Parameter(u1, v1);
+      ElSLib::Parameters(Plan->Pln(), P2, u1, v1);
       Pfin(1) = UV2.X();
       Pfin(2) = UV2.Y();
       Pfin(3) = u1;
@@ -354,11 +342,11 @@ static bool BonVoisin(const gp_Pnt&                                             
 
 //=================================================================================================
 
-static bool Projection(Extrema_ExtPC&         PExt,
-                       const gp_Pnt&          P,
-                       const Adaptor3d_Curve& C,
-                       double&                W,
-                       double                 Tol)
+static bool Projection(const ExtremaPC_Solver& theProjector,
+                       const gp_Pnt&           P,
+                       const Adaptor3d_Curve&  C,
+                       double&                 W,
+                       double                  Tol)
 {
   double Dist2, daux2;
   Dist2 = C.Value(W).SquareDistance(P);
@@ -372,13 +360,13 @@ static bool Projection(Extrema_ExtPC&         PExt,
   bool Ok = false;
 
   // On essai une resolution initialise
-  Extrema_LocateExtPC ext(P, C, W, Tol / 10);
-  if (ext.IsDone())
+  if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+        theProjector.PerformLocal(P, W, Precision::Confusion()))
   {
-    daux2 = C.Value(ext.Point().Parameter()).SquareDistance(P);
+    daux2 = C.Value(aLocal->Parameter).SquareDistance(P);
     if (daux2 < Dist2)
     {
-      W     = ext.Point().Parameter();
+      W     = aLocal->Parameter;
       Dist2 = daux2;
       Ok    = true;
       if (Dist2 < Tol * Tol)
@@ -389,15 +377,15 @@ static bool Projection(Extrema_ExtPC&         PExt,
   }
 
   // Global resolution
-  PExt.Perform(P);
-  if (PExt.IsDone())
+  const ExtremaPC::Result& aResult = theProjector.Perform(P);
+  if (aResult.IsDone() || aResult.IsInfinite())
   {
-    for (int ii = 1; ii <= PExt.NbExt(); ii++)
+    for (size_t anIndex = 0; anIndex < aResult.NbExt(); ++anIndex)
     {
-      if (PExt.SquareDistance(ii) < Dist2)
+      if (aResult[anIndex].SquareDistance < Dist2)
       {
-        Dist2 = PExt.SquareDistance(ii);
-        W     = PExt.Point(ii).Parameter();
+        Dist2 = aResult[anIndex].SquareDistance;
+        W     = aResult[anIndex].Parameter;
         Ok    = true;
       }
     }
@@ -970,11 +958,9 @@ void ChFi3d_Builder::StartSol(const occ::handle<ChFiDS_Stripe>&      Stripe,
   int                       Choix = 0;
   MathUtils_Vector          SolDep(1, 4);
   occ::handle<Geom2d_Curve> PC;
-  Extrema_ExtPC             PExt;
-  PExt.Initialize(els,
-                  Spine->FirstParameter(1),
-                  Spine->LastParameter(nbed),
-                  Precision::Confusion());
+  ExtremaPC_Solver          PExt;
+  PExt.Initialize(els, Spine->FirstParameter(1), Spine->LastParameter(nbed));
+  PExt.SetConfig(ExtremaPC::Config::FromTolerance(Precision::Confusion()));
   TopAbs_State Pos1, Pos2;
   for (nbessai = 0; nbessai <= nbessaimax; nbessai++)
   {
@@ -3958,6 +3944,8 @@ void ChFi3d_Builder::PerformSetOfKGen(occ::handle<ChFiDS_Stripe>& Stripe, const 
       else if (IF < IL)
       {
         NCollection_Array1<double> wv(IF, IL - 1);
+        ExtremaPC_Solver           aProjector(*curhels);
+        aProjector.SetConfig(ExtremaPC::Config::FromTolerance(1.e-8));
         for (i = IF; i < IL; i++)
         {
           int iloc = i;
@@ -3970,13 +3958,10 @@ void ChFi3d_Builder::PerformSetOfKGen(occ::handle<ChFiDS_Stripe>& Stripe, const 
           {
             wi = ElCLib::InPeriod(wi, WF, WF + period);
           }
-          gp_Pnt              pv = Spine->Value(wi);
-          Extrema_LocateExtPC ext(pv, *curhels, wi, 1.e-8);
-          wv(i) = wi;
-          if (ext.IsDone())
-          {
-            wv(i) = ext.Point().Parameter();
-          }
+          gp_Pnt                                         pv = Spine->Value(wi);
+          const std::optional<ExtremaPC::ExtremumResult> aLocal =
+            aProjector.PerformLocal(pv, wi, Precision::Confusion());
+          wv(i) = aLocal ? aLocal->Parameter : wi;
         }
         for (i = 1; i <= len; i++)
         {

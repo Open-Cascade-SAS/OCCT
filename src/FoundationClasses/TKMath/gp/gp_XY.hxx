@@ -124,7 +124,7 @@ public:
   //! theOther, within the specified tolerance theTolerance.
   bool IsEqual(const gp_XY& theOther, const double theTolerance) const
   {
-    return (std::abs(x - theOther.x) < theTolerance) && (std::abs(y - theOther.y) < theTolerance);
+    return (std::abs(x - theOther.x) <= theTolerance) && (std::abs(y - theOther.y) <= theTolerance);
   }
 
   //! Computes the sum of this number pair and number pair theOther

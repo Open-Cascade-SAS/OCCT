@@ -14,6 +14,7 @@ set(OCCT_TKMath_GTests_FILES
   Bnd_Sphere_Test.cxx
   BSplCLib_Cache_Test.cxx
   BSplCLib_InsertKnots_Test.cxx
+  BSplCLib_Periodic_Test.cxx
   BSplCLib_Test.cxx
   BSplSLib_Cache_Test.cxx
   BSplSLib_Test.cxx
@@ -94,6 +95,7 @@ set(OCCT_TKMath_GTests_FILES
   MathRoot_Trig_Test.cxx
   # MathInteg tests
   MathInteg_Test.cxx
+  MathInteg_Kronrod_Test.cxx
   # MathSys tests
   MathSys_LM_Test.cxx
   MathSys_Newton2D_Test.cxx

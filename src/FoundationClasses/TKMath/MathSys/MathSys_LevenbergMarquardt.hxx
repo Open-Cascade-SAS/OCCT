@@ -38,6 +38,8 @@ struct LMConfig : MathUtils::Config
   double LambdaMin      = 1.0e-15; //!< Lower limit of damping
   bool   IsRankRequired = false;   //!< Computes SystemResult::Rank, by one more decomposition
   double RankTolerance  = Utils::THE_RANK_TOL; //!< Relative limit of a singular value
+  //! Tests largest cosine of residual and free Jacobian column instead of gradient norm.
+  bool UseRelativeGradient = false;
 
   LMConfig() = default;
 
@@ -47,16 +49,31 @@ struct LMConfig : MathUtils::Config
   }
 };
 
+//! State kept between LevenbergMarquardtAdvance() calls of one solve.
+struct LMContinuation
+{
+  double Lambda              = 0.0; //!< Damping of next trial step, zero before first call
+  double InitialResidualNorm = 0.0; //!< Residual norm at start of first call
+};
+
 namespace Utils
 {
 
-//! Levenberg-Marquardt iteration. Bounds are both given or both null.
+//! Levenberg-Marquardt iteration.
+//! @param[in] theFunc function set
+//! @param[in] theStart start point
+//! @param[in] theConfig settings
+//! @param[in] theInfBound lower bounds, null if there is no theSupBound
+//! @param[in] theSupBound upper bounds, null if there is no theInfBound
+//! @param[in,out] theContinuation state kept between calls, or null
+//! @return solution
 template <typename FuncSetType>
 SystemResult LMImpl(FuncSetType&            theFunc,
                     const MathUtils_Vector& theStart,
                     const LMConfig&         theConfig,
                     const MathUtils_Vector* theInfBound,
-                    const MathUtils_Vector* theSupBound)
+                    const MathUtils_Vector* theSupBound,
+                    LMContinuation*         theContinuation = nullptr)
 {
   SystemResult aResult;
   const bool   hasBounds = theInfBound != nullptr && theSupBound != nullptr;
@@ -155,17 +172,37 @@ SystemResult LMImpl(FuncSetType&            theFunc,
     {
       return MathUtils::Status::NumericalError;
     }
-    double aNorm = 0.0;
+    const double aResidualLength = theConfig.UseRelativeGradient ? SafeNorm(aResidual) : 0.0;
+    double       aMeasure = 0.0;
     for (size_t aCol = 0; aCol < aN; ++aCol)
     {
-      const double aComponent = aGradient.At(aCol);
-      const bool   isBlocked =
+      double aComponent = aGradient.At(aCol);
+      if (theConfig.UseRelativeGradient)
+      {
+        const double aColumnNorm =
+          EuclideanNorm(aM, [&](const size_t theRow) { return aJacobian.At(theRow, aCol); });
+        aComponent = 0.0;
+        if (aColumnNorm > 0.0 && aResidualLength > 0.0)
+        {
+          for (size_t aRow = 0; aRow < aM; ++aRow)
+          {
+            aComponent = std::fma(aJacobian.At(aRow, aCol) / aColumnNorm,
+                                  aResidual.At(aRow) / aResidualLength,
+                                  aComponent);
+          }
+        }
+      }
+      const bool isBlocked =
         hasBounds
         && ((aSolution.At(aCol) <= theInfBound->At(aCol) && aComponent > 0.0)
             || (aSolution.At(aCol) >= theSupBound->At(aCol) && aComponent < 0.0));
-      aNorm = std::hypot(aNorm, isBlocked ? 0.0 : aComponent);
+      if (!isBlocked)
+      {
+        aMeasure = theConfig.UseRelativeGradient ? std::max(aMeasure, std::abs(aComponent))
+                                                            : std::hypot(aMeasure, aComponent);
+      }
     }
-    aGradientNorm = aNorm;
+    aGradientNorm = aMeasure;
     return MathUtils::Status::OK;
   };
 
@@ -195,12 +232,25 @@ SystemResult LMImpl(FuncSetType&            theFunc,
     }
   };
 
-  const double aResidualNorm = SafeNorm(aResidual);
-  long double  aMerit        = 0.5L * aResidualNorm * aResidualNorm;
-  uint32_t     anIter        = 0;
+  // Relative residual test refers to first start of continued solve.
+  const double aStartNorm    = SafeNorm(aResidual);
+  double       aResidualNorm = aStartNorm;
+  // Stored damping is positive: LambdaMin > 0.
+  if (theContinuation != nullptr && theContinuation->Lambda > 0.0)
+  {
+    aLambda       = theContinuation->Lambda;
+    aResidualNorm = theContinuation->InitialResidualNorm;
+  }
+  long double aMerit = 0.5L * aStartNorm * aStartNorm;
+  uint32_t    anIter = 0;
   for (; anIter < theConfig.MaxIterations; ++anIter)
   {
-    aResult.NbIterations                    = anIter;
+    aResult.NbIterations = anIter;
+    // Root needs no further step.
+    if (SafeNorm(aResidual) <= theConfig.FTolerance + theConfig.RelativeTolerance * aResidualNorm)
+    {
+      break;
+    }
     const MathUtils::Status aGradientStatus = anEvaluateGradient();
     if (aGradientStatus != MathUtils::Status::OK)
     {
@@ -354,6 +404,11 @@ SystemResult LMImpl(FuncSetType&            theFunc,
       aResult.Status = aGradientStatus;
     }
   }
+  if (theContinuation != nullptr)
+  {
+    theContinuation->Lambda              = aLambda;
+    theContinuation->InitialResidualNorm = aResidualNorm;
+  }
   if (aResult.Status != MathUtils::Status::NotConverged)
   {
     aResult.Solution = std::move(aSolution);
@@ -402,6 +457,25 @@ SystemResult LevenbergMarquardtBounded(FuncSetType&            theFunc,
                                        const LMConfig&         theConfig = LMConfig())
 {
   return Utils::LMImpl(theFunc, theStart, theConfig, &theInfBound, &theSupBound);
+}
+
+//! Runs at most LMConfig::MaxIterations of bounded solve.
+//! @param[in] theFunc function set
+//! @param[in] theStart start point, returned solution of previous call to continue
+//! @param[in] theInfBound lower bounds
+//! @param[in] theSupBound upper bounds
+//! @param[in,out] theContinuation state kept between calls of one solve
+//! @param[in] theConfig settings
+//! @return solution of this call
+template <typename FuncSetType>
+SystemResult LevenbergMarquardtAdvance(FuncSetType&            theFunc,
+                                       const MathUtils_Vector& theStart,
+                                       const MathUtils_Vector& theInfBound,
+                                       const MathUtils_Vector& theSupBound,
+                                       LMContinuation&         theContinuation,
+                                       const LMConfig&         theConfig = LMConfig())
+{
+  return Utils::LMImpl(theFunc, theStart, theConfig, &theInfBound, &theSupBound, &theContinuation);
 }
 
 } // namespace MathSys

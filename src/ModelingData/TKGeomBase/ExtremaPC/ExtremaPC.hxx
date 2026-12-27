@@ -15,71 +15,62 @@
 #define _ExtremaPC_HeaderFile
 
 #include <gp_Pnt.hxx>
+#include <gp_XYZ.hxx>
 #include <MathUtils_Domain.hxx>
 #include <NCollection_LinearVector.hxx>
 #include <Precision.hxx>
+#include <Standard_Macro.hxx>
 
 #include <cmath>
 #include <cstddef>
-#include <limits>
+#include <optional>
 
 //! @file ExtremaPC.hxx
 //! @brief Common types and utilities for Point-Curve extrema computation.
 //!
-//! The ExtremaPC package provides modern C++ implementation of point-curve
-//! extrema computation using std::variant for curve type dispatch and
-//! analytical and derivative-aware numerical algorithms.
+//! Common properties of results:
+//! - Extrema are sorted by increasing parameter.
+//! - Results belong to solver and are valid until its next call.
+//! - Use one solver per thread.
 
 namespace ExtremaPC
 {
-
-//==================================================================================================
-//! @name Precision Constants
-//! Centralized tolerance and precision values used throughout the ExtremaPC package.
-//! These replace magic numbers to improve code clarity and maintainability.
-//==================================================================================================
 
 //! Default tolerance for root finding and distance comparison.
 //! Used when no explicit tolerance is provided.
 constexpr double THE_DEFAULT_TOLERANCE = Precision::Confusion();
 
-//! Returns true when a geometric tolerance is usable by extrema algorithms.
-inline bool IsValidTolerance(double theTolerance)
+//! Parameter tolerance equal to default of constructors of Extrema package classes.
+constexpr double THE_EXTREMA_TOLERANCE = 1.0e-10;
+
+//! Returns true if a 3D tolerance is finite and positive.
+//! @param[in] theTolerance 3D tolerance
+//! @return true if tolerance can be used
+inline bool IsValidTolerance(const double theTolerance)
 {
   return std::isfinite(theTolerance) && theTolerance > 0.0;
 }
 
+//! Returns true if a parameter tolerance is not set, or is finite and not negative.
+//! @param[in] theTolerance parameter tolerance of a Config
+//! @return true if tolerance can be used
+inline bool IsValidParameterTolerance(const std::optional<double>& theTolerance)
+{
+  return !theTolerance.has_value() || (std::isfinite(*theTolerance) && *theTolerance >= 0.0);
+}
+
 //! Returns true when all point coordinates are finite OCCT values.
-inline bool IsFinitePoint(const gp_Pnt& thePoint)
+//! @param[in] thePoint point
+//! @return true if point is finite
+inline bool IsFinitePoint(const gp_XYZ& thePoint)
 {
   return std::isfinite(thePoint.X()) && !Precision::IsInfinite(thePoint.X())
          && std::isfinite(thePoint.Y()) && !Precision::IsInfinite(thePoint.Y())
          && std::isfinite(thePoint.Z()) && !Precision::IsInfinite(thePoint.Z());
 }
 
-//! Tolerance for parameter domain comparison (cache validation).
-//! Uses PConfusion which is appropriate for parametric space.
+//! Largest parameter tolerance derived from a 3D tolerance, except for a line.
 constexpr double THE_PARAM_TOLERANCE = Precision::PConfusion();
-
-//! Ratio of parameter range for neighbor point sampling.
-//! Used to evaluate if an endpoint is a local extremum.
-constexpr double THE_NEIGHBOR_STEP_RATIO = 0.01;
-
-//! Minimum number of samples for Bezier curves.
-constexpr size_t THE_BEZIER_MIN_SAMPLES = 24;
-
-//! Multiplier for degree to compute Bezier samples: samples = max(min, multiplier * (degree + 1)).
-constexpr size_t THE_BEZIER_DEGREE_MULTIPLIER = 3;
-
-//! Default number of samples for general (other) curves.
-constexpr size_t THE_OTHER_CURVE_NB_SAMPLES = 64;
-
-//! Multiplier for BSpline curve samples per knot span: samples = multiplier * (degree + 1).
-//! For a degree 3 curve: 2*4 = 8 samples per span.
-//! This is higher than the surface counterpart because curves are 1D and require
-//! finer sampling to detect extrema reliably. Surfaces use degree+2 per direction,
-//! resulting in (degree+2)^2 samples per cell, which provides adequate coverage.
-constexpr size_t THE_BSPLINE_SPAN_MULTIPLIER = 2;
 
 //! 1D parameter domain for curves (alias for MathUtils::Domain1D).
 using Domain1D = MathUtils::Domain1D;
@@ -106,284 +97,150 @@ inline bool IsFiniteParameter(double theParameter)
 //! Status of extrema computation.
 enum class Status
 {
-  OK,                //!< Computation succeeded, finite number of extrema found
-  NotDone,           //!< Computation not performed
-  InfiniteSolutions, //!< Infinite solutions exist (e.g., point at circle center)
-  NoSolution,        //!< No extrema found in the given parameter range
-  InvalidInput,      //!< Invalid tolerance or parameter domain
-  NumericalError     //!< Numerical issues during computation
+  OK,                //!< Extrema are found
+  NotDone,           //!< No curve is given or search is not performed
+  InfiniteSolutions, //!< At least one returned extremum is a stretch of constant distance
+  NoSolution,        //!< There are no extrema
+  InvalidInput,      //!< Invalid tolerance, configuration, point or domain
+  NumericalError     //!< A limit is reached, extrema can be missing
 };
 
-//! Search mode for extrema computation.
-//! Controls which extrema to find, enabling performance optimizations.
+//! Kinds of extrema to find.
 enum class SearchMode
 {
-  MinMax, //!< Find all local extrema (both minima and maxima) - default
-  Min,    //!< Find local minima only
-  Max     //!< Find local maxima only
+  MinMax, //!< All extrema
+  Min,    //!< Local minima
+  Max,    //!< Local maxima
+  Nearest //!< One minimum with smallest distance
 };
 
-//! Result of a single extremum computation.
-struct ExtremumResult
+//! Settings of a search. Default values fit all curves.
+struct Config
 {
-  double Parameter = 0.0;        //!< Parameter value on curve
-  gp_Pnt Point;                  //!< Point on curve at parameter
-  double SquareDistance = 0.0;   //!< Square of the distance from query point to curve point
-  bool   IsMinimum      = true;  //!< True if this is a local minimum
-  bool   IsMaximum      = false; //!< True if this is a local maximum
+  //! Tolerance of domain ends. Stationary points closer than this are moved to end.
+  std::optional<double> ParameterTolerance;
+
+  double SamplingTolerance = 1.0e-2; //!< Error of cells of a general curve relative to their size
+  size_t MaxNbCells        = 20000;  //!< Cells of a general curve or parts of an offset cell
+  size_t MaxDepth          = 50;     //!< Halvings of an interval while roots are separated
+  size_t MaxNbIterations   = 200;    //!< Iterations for one root
+  size_t MaxCuspDepth      = 16;     //!< Halvings of a planar offset cell while cusps are separated
+  size_t MaxNbCuspParts    = 512;    //!< Parts of a planar offset cell, then a general way is used
+
+  //! Returns true if all values can be used.
+  Standard_EXPORT bool IsValid() const;
+
+  //! Returns default settings with a given parameter tolerance.
+  //! @param[in] theTolerance parameter tolerance, not negative
+  //! @return settings
+  static Config FromTolerance(const double theTolerance)
+  {
+    Config aConfig;
+    aConfig.ParameterTolerance = theTolerance;
+    return aConfig;
+  }
 };
 
-//! Result of extrema computation containing all found extrema.
-//! Non-copyable to enforce use of const reference from Perform().
-struct Result
+//! One extremum of a 3D or 2D curve.
+template <class PointType>
+struct Extremum
 {
-  //! Sentinel returned by index queries when no extremum exists.
-  static constexpr size_t INVALID_INDEX = static_cast<size_t>(-1);
+  double    Parameter = 0.0;        //!< Parameter on curve
+  PointType Point;                  //!< Curve point at parameter
+  double    SquareDistance = 0.0;   //!< Squared distance to query point
+  bool      IsMinimum      = false; //!< True if it is a local minimum
+  bool      IsMaximum      = false; //!< True if it is a local maximum
+  //! True if distance is constant around parameter. Flags tell how distance continues outside.
+  bool IsConstant = false;
+};
 
-  ExtremaPC::Status Status = ExtremaPC::Status::NotDone; //!< Computation status
-  NCollection_LinearVector<ExtremumResult> Extrema{8};   //!< Collection of found extrema
+//! Extrema of one query on a 3D or 2D curve.
+template <class PointType>
+struct ExtremaList
+{
+  ExtremaPC::Status Status = ExtremaPC::Status::NotDone; //!< Status of search
+  NCollection_LinearVector<Extremum<PointType>> Extrema; //!< Extrema by increasing parameter
 
-  //! For infinite solutions, stores the constant squared distance.
-  //! Only meaningful when Status == Status::InfiniteSolutions.
-  double InfiniteSquareDistance = 0.0;
-  double ParameterTolerance     = THE_PARAM_TOLERANCE; //!< Root and endpoint coincidence tolerance.
+  ExtremaList()                                  = default;
+  ExtremaList(const ExtremaList&)                = delete;
+  ExtremaList& operator=(const ExtremaList&)     = delete;
+  ExtremaList(ExtremaList&&) noexcept            = default;
+  ExtremaList& operator=(ExtremaList&&) noexcept = default;
 
-  //! Default constructor.
-  Result() = default;
+  //! Returns true if search completed and has no constant stretch.
+  bool IsDone() const
+  {
+    return Status == ExtremaPC::Status::OK || Status == ExtremaPC::Status::NoSolution;
+  }
 
-  //! Copy constructor is deleted.
-  Result(const Result&) = delete;
+  //! Returns true if a stretch of constant distance is found.
+  bool IsInfinite() const { return Status == ExtremaPC::Status::InfiniteSolutions; }
 
-  //! Copy assignment is deleted.
-  Result& operator=(const Result&) = delete;
-
-  //! Move constructor.
-  Result(Result&&) = default;
-
-  //! Move assignment.
-  Result& operator=(Result&&) = default;
-
-  //! Returns true if a finite search completed, including a search with no matching extrema.
-  bool IsDone() const { return Status == Status::OK || Status == Status::NoSolution; }
-
-  //! Returns true if there are infinite solutions.
-  bool IsInfinite() const { return Status == Status::InfiniteSolutions; }
-
-  //! Returns number of extrema found (0 if infinite or failed).
+  //! Returns number of extrema.
   size_t NbExt() const { return Extrema.Size(); }
 
-  //! Access extremum by 0-based index.
-  const ExtremumResult& operator[](size_t theIndex) const { return Extrema.Value(theIndex); }
+  //! Returns an extremum by its index from 0.
+  //! @param[in] theIndex index from 0
+  //! @return extremum
+  const Extremum<PointType>& operator[](size_t theIndex) const { return Extrema.Value(theIndex); }
 
-  //! Returns the squared distance of the closest extremum.
-  //! Returns infinity if no extrema found.
-  double MinSquareDistance() const
+  //! Returns index of nearest extremum, or empty if there are none.
+  std::optional<size_t> MinIndex() const
   {
-    if (Extrema.IsEmpty())
-    {
-      return std::numeric_limits<double>::infinity();
-    }
-    double aMinSqDist = Extrema.Value(0).SquareDistance;
-    for (size_t anIndex = 1; anIndex < Extrema.Size(); ++anIndex)
-    {
-      if (Extrema.Value(anIndex).SquareDistance < aMinSqDist)
-      {
-        aMinSqDist = Extrema.Value(anIndex).SquareDistance;
-      }
-    }
-    return aMinSqDist;
+    return extremeIndex(
+      [](const double theLeft, const double theRight) { return theLeft < theRight; });
   }
 
-  //! Returns the index of the closest extremum (0-based).
-  //! Returns INVALID_INDEX if no extrema are available.
-  size_t MinIndex() const
+  //! Returns index of farthest extremum, or empty if there are none.
+  std::optional<size_t> MaxIndex() const
   {
-    if (Extrema.IsEmpty())
-    {
-      return INVALID_INDEX;
-    }
-    size_t aMinIdx    = 0;
-    double aMinSqDist = Extrema.Value(0).SquareDistance;
-    for (size_t anIndex = 1; anIndex < Extrema.Size(); ++anIndex)
-    {
-      if (Extrema.Value(anIndex).SquareDistance < aMinSqDist)
-      {
-        aMinSqDist = Extrema.Value(anIndex).SquareDistance;
-        aMinIdx    = anIndex;
-      }
-    }
-    return aMinIdx;
+    return extremeIndex(
+      [](const double theLeft, const double theRight) { return theLeft > theRight; });
   }
 
-  //! Returns the squared distance of the farthest extremum.
-  //! Returns 0 if no extrema found.
-  double MaxSquareDistance() const
-  {
-    if (Extrema.IsEmpty())
-    {
-      return 0.0;
-    }
-    double aMaxSqDist = Extrema.Value(0).SquareDistance;
-    for (size_t anIndex = 1; anIndex < Extrema.Size(); ++anIndex)
-    {
-      if (Extrema.Value(anIndex).SquareDistance > aMaxSqDist)
-      {
-        aMaxSqDist = Extrema.Value(anIndex).SquareDistance;
-      }
-    }
-    return aMaxSqDist;
-  }
+  //! Returns squared distance of nearest extremum, or empty if there are none.
+  std::optional<double> MinSquareDistance() const { return squareDistance(MinIndex()); }
 
-  //! Returns the index of the farthest extremum (0-based).
-  //! Returns INVALID_INDEX if no extrema are available.
-  size_t MaxIndex() const
-  {
-    if (Extrema.IsEmpty())
-    {
-      return INVALID_INDEX;
-    }
-    size_t aMaxIdx    = 0;
-    double aMaxSqDist = Extrema.Value(0).SquareDistance;
-    for (size_t anIndex = 1; anIndex < Extrema.Size(); ++anIndex)
-    {
-      if (Extrema.Value(anIndex).SquareDistance > aMaxSqDist)
-      {
-        aMaxSqDist = Extrema.Value(anIndex).SquareDistance;
-        aMaxIdx    = anIndex;
-      }
-    }
-    return aMaxIdx;
-  }
+  //! Returns squared distance of farthest extremum, or empty if there are none.
+  std::optional<double> MaxSquareDistance() const { return squareDistance(MaxIndex()); }
 
-  //! Clear the result for reuse.
-  //! Preserves allocated memory in Extrema vector.
+  //! Clears result for reuse and keeps allocated memory.
   void Clear()
   {
-    Status = Status::NotDone;
+    Status = ExtremaPC::Status::NotDone;
     Extrema.Clear();
-    InfiniteSquareDistance = 0.0;
-    ParameterTolerance     = THE_PARAM_TOLERANCE;
+  }
+
+private:
+  //! Returns first extremum whose squared distance is before all others by a comparison.
+  template <class Comparison>
+  std::optional<size_t> extremeIndex(const Comparison& theIsBefore) const
+  {
+    std::optional<size_t> aBest;
+    for (size_t anIndex = 0; anIndex < Extrema.Size(); ++anIndex)
+    {
+      if (!aBest.has_value()
+          || theIsBefore(Extrema[anIndex].SquareDistance, Extrema[*aBest].SquareDistance))
+      {
+        aBest = anIndex;
+      }
+    }
+    return aBest;
+  }
+
+  //! Returns squared distance of an extremum if there is one.
+  std::optional<double> squareDistance(const std::optional<size_t>& theIndex) const
+  {
+    return theIndex.has_value() ? std::make_optional(Extrema[*theIndex].SquareDistance)
+                                : std::nullopt;
   }
 };
 
-//! @brief Adds endpoint extrema to result for bounded curves.
-//!
-//! This function adds the curve endpoints as extrema when:
-//! - The parameter bounds are finite
-//! - The endpoint is a true local extremum (checked via neighbor distance)
-//! - The endpoint doesn't duplicate an existing extremum
-//!
-//! An endpoint is considered a local minimum if the distance to a neighboring
-//! point on the curve is greater than the distance to the endpoint.
-//! An endpoint is considered a local maximum if the distance to a neighboring
-//! point is less than the distance to the endpoint.
-//!
-//! @tparam CurveEvaluator Type with Value(double) method returning gp_Pnt
-//! @param theResult result to add endpoints to
-//! @param theP query point
-//! @param theDomain parameter domain
-//! @param theEval curve evaluator
-//! @param theMode search mode
-template <typename CurveEvaluator>
-inline void AddEndpointExtrema(Result&               theResult,
-                               const gp_Pnt&         theP,
-                               const Domain1D&       theDomain,
-                               const CurveEvaluator& theEval,
-                               SearchMode            theMode,
-                               bool                  theIsClosed)
-{
-  if (!theDomain.IsValid())
-  {
-    return;
-  }
+//! One extremum of a 3D curve.
+using ExtremumResult = Extremum<gp_Pnt>;
 
-  const double theUMin      = theDomain.Min;
-  const double theUMax      = theDomain.Max;
-  const bool   hasFiniteMin = IsFiniteParameter(theUMin);
-  const bool   hasFiniteMax = IsFiniteParameter(theUMax);
-  if (!hasFiniteMin && !hasFiniteMax)
-  {
-    return;
-  }
-
-  // Helper to check if parameter or point already exists in result
-  auto isDuplicate = [&](double theU) -> bool {
-    for (size_t anIndex = 0; anIndex < theResult.Extrema.Size(); ++anIndex)
-    {
-      // Check parameter proximity
-      if (std::abs(theResult.Extrema.Value(anIndex).Parameter - theU)
-          < theResult.ParameterTolerance)
-      {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  if (theUMin == theUMax)
-  {
-    if (hasFiniteMin && !isDuplicate(theUMin))
-    {
-      const gp_Pnt   aPoint = theEval.Value(theUMin);
-      ExtremumResult anExt;
-      anExt.Parameter      = theUMin;
-      anExt.Point          = aPoint;
-      anExt.SquareDistance = theP.SquareDistance(aPoint);
-      anExt.IsMinimum      = theMode != SearchMode::Max;
-      anExt.IsMaximum      = theMode != SearchMode::Min;
-      theResult.Extrema.Append(anExt);
-    }
-    return;
-  }
-
-  if (theIsClosed)
-  {
-    return;
-  }
-
-  const bool hasFiniteSpan = hasFiniteMin && hasFiniteMax;
-  auto       addEndpoint   = [&](double theParameter, bool theIsLower) {
-    if (isDuplicate(theParameter))
-    {
-      return;
-    }
-
-    double aStep =
-      hasFiniteSpan
-                ? std::min((theUMax - theUMin) * THE_NEIGHBOR_STEP_RATIO, (theUMax - theUMin) * 0.5)
-                : std::max(THE_NEIGHBOR_STEP_RATIO, std::abs(theParameter) * THE_NEIGHBOR_STEP_RATIO);
-    // The squared distance is monotonic between the endpoint and the nearest root,
-    // so the neighbor must not pass that root.
-    for (const ExtremumResult& anExt : theResult.Extrema)
-    {
-      aStep = std::min(aStep, 0.5 * std::abs(anExt.Parameter - theParameter));
-    }
-    const gp_Pnt aPoint    = theEval.Value(theParameter);
-    const gp_Pnt aNeighbor = theEval.Value(theParameter + (theIsLower ? aStep : -aStep));
-    const double aSquareDistance   = theP.SquareDistance(aPoint);
-    const double aNeighborDistance = theP.SquareDistance(aNeighbor);
-    const bool   isMinimum         = aSquareDistance <= aNeighborDistance;
-    const bool   isMaximum         = aSquareDistance >= aNeighborDistance;
-
-    if ((theMode == SearchMode::Min || theMode == SearchMode::MinMax) && isMinimum)
-    {
-      theResult.Extrema.Append(ExtremumResult{theParameter, aPoint, aSquareDistance, true, false});
-    }
-    else if ((theMode == SearchMode::Max || theMode == SearchMode::MinMax) && isMaximum)
-    {
-      theResult.Extrema.Append(ExtremumResult{theParameter, aPoint, aSquareDistance, false, true});
-    }
-  };
-
-  if (hasFiniteMin)
-  {
-    addEndpoint(theUMin, true);
-  }
-  if (hasFiniteMax)
-  {
-    addEndpoint(theUMax, false);
-  }
-}
+//! Extrema of one query on a 3D curve.
+using Result = ExtremaList<gp_Pnt>;
 
 } // namespace ExtremaPC
 

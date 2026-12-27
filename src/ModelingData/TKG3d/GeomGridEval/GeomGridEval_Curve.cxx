@@ -56,7 +56,7 @@ bool needsCurveAdaptor(const occ::handle<Geom_Curve>& theCurve)
   const occ::handle<Geom_Curve> aBasis = ExtractBasisCurve(theCurve);
   if (const occ::handle<Geom_BSplineCurve> aSpline = occ::down_cast<Geom_BSplineCurve>(aBasis))
   {
-    return theCurve != aBasis || aSpline->HasEvalRepresentation();
+    return aSpline->HasEvalRepresentation();
   }
   if (const occ::handle<Geom_BezierCurve> aBezier = occ::down_cast<Geom_BezierCurve>(aBasis))
   {
@@ -102,10 +102,19 @@ void GeomGridEval_Curve::initialization(const Adaptor3d_Curve& theCurve)
       initialization(aGeometry);
       return;
     }
-    if (!needsCurveAdaptor(aGeometry) && theCurve.FirstParameter() == aGeometry->FirstParameter()
+    const bool isNative = !needsCurveAdaptor(aGeometry);
+    if (isNative && theCurve.FirstParameter() == aGeometry->FirstParameter()
         && theCurve.LastParameter() == aGeometry->LastParameter())
     {
       initialization(aGeometry);
+      return;
+    }
+    if (isNative && theCurve.GetType() == GeomAbs_BSplineCurve)
+    {
+      myCurveType = GeomAbs_BSplineCurve;
+      myEvaluator.emplace<GeomGridEval_BSplineCurve>(aGeomAdaptor.BSpline(),
+                                                     theCurve.FirstParameter(),
+                                                     theCurve.LastParameter());
       return;
     }
   }
@@ -171,7 +180,16 @@ void GeomGridEval_Curve::initialization(const occ::handle<Geom_Curve>& theCurve)
   else if (auto aBSpline = occ::down_cast<Geom_BSplineCurve>(aBasisCurve))
   {
     myCurveType = GeomAbs_BSplineCurve;
-    myEvaluator.emplace<GeomGridEval_BSplineCurve>(aBSpline);
+    if (theCurve != aBasisCurve)
+    {
+      myEvaluator.emplace<GeomGridEval_BSplineCurve>(aBSpline,
+                                                     theCurve->FirstParameter(),
+                                                     theCurve->LastParameter());
+    }
+    else
+    {
+      myEvaluator.emplace<GeomGridEval_BSplineCurve>(aBSpline);
+    }
   }
   else if (auto anOffset = occ::down_cast<Geom_OffsetCurve>(aBasisCurve))
   {

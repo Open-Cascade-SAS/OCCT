@@ -986,3 +986,26 @@ TEST(MathRoot_TrigTest, ClusteredRoots_SumOfMultiplicitiesIsAtMostFour)
     ASSERT_EQ(aCount % 2, 0u) << anIteration;
   }
 }
+
+//=================================================================================================
+
+TEST(MathRoot_TrigTest, CloseRootsAroundHalfAngleChartPoles)
+{
+  for (const double aDelta : {1.e-10, 1.e-12, 1.e-14})
+  {
+    const double               anE     = -1 + aDelta;
+    const MathRoot::TrigResult aResult = MathRoot::Trigonometric(1, 0, 0, 0, anE);
+    ASSERT_TRUE(aResult.IsDone());
+    ASSERT_EQ(aResult.NbRoots, 4u);
+    // sin^2(x)=1+E preserves small difference of input coefficient.
+    const double                anAngle    = std::asin(std::sqrt(1 + anE));
+    const std::array<double, 4> anExpected = {anAngle,
+                                              MathUtils::THE_PI - anAngle,
+                                              MathUtils::THE_PI + anAngle,
+                                              2 * MathUtils::THE_PI - anAngle};
+    for (size_t i = 0; i < anExpected.size(); ++i)
+    {
+      EXPECT_NEAR(aResult.Roots[i], anExpected[i], 2.e-15);
+    }
+  }
+}

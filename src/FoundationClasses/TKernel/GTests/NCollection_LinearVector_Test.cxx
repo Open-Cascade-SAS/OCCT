@@ -20,6 +20,26 @@
 #include <type_traits>
 #include <utility>
 
+namespace
+{
+// Values longer than any small string buffer, different for each index.
+TCollection_AsciiString longText(const int theIndex)
+{
+  return TCollection_AsciiString("a text which needs its own heap buffer ") + theIndex;
+}
+
+// Vector of theSize elements without free capacity.
+NCollection_LinearVector<TCollection_AsciiString> fullVector(const int theSize)
+{
+  NCollection_LinearVector<TCollection_AsciiString> aVec(static_cast<size_t>(theSize));
+  for (int i = 0; i < theSize; ++i)
+  {
+    aVec.Append(longText(i));
+  }
+  return aVec;
+}
+} // namespace
+
 template <typename TheVector, typename = void>
 struct HasToArray1 : std::false_type
 {
@@ -918,4 +938,102 @@ TEST(NCollection_LinearVectorTest, ToArray1_NonTrivial)
   // Modify through Array1 and check vector
   aArr[1] = "modified";
   EXPECT_EQ("modified", aVec[1]);
+}
+
+//==================================================================================================
+
+TEST(NCollection_LinearVectorTest, Append_OwnElementWithGrowth_CopiesValue)
+{
+  NCollection_LinearVector<TCollection_AsciiString> aVec = fullVector(4);
+  ASSERT_EQ(aVec.Size(), aVec.Capacity());
+  EXPECT_TRUE(aVec.Append(aVec[1]).IsEqual(longText(1)));
+  EXPECT_TRUE(aVec[1].IsEqual(longText(1)));
+
+  NCollection_LinearVector<double> aReals;
+  aReals.Append(3.5);
+  for (int i = 0; i < 1000; ++i)
+  {
+    aReals.Append(aReals[0]);
+  }
+  for (const double aValue : aReals)
+  {
+    EXPECT_EQ(aValue, 3.5);
+  }
+}
+
+//==================================================================================================
+
+TEST(NCollection_LinearVectorTest, Append_MovedOwnElementWithGrowth_KeepsValue)
+{
+  NCollection_LinearVector<TCollection_AsciiString> aVec = fullVector(4);
+  ASSERT_EQ(aVec.Size(), aVec.Capacity());
+  EXPECT_TRUE(aVec.Append(std::move(aVec.ChangeValue(1))).IsEqual(longText(1)));
+}
+
+//==================================================================================================
+
+TEST(NCollection_LinearVectorTest, EmplaceAppend_OwnElementWithGrowth_CopiesValue)
+{
+  NCollection_LinearVector<TCollection_AsciiString> aVec = fullVector(4);
+  ASSERT_EQ(aVec.Size(), aVec.Capacity());
+  EXPECT_TRUE(aVec.EmplaceAppend(aVec[2]).IsEqual(longText(2)));
+}
+
+//==================================================================================================
+
+TEST(NCollection_LinearVectorTest, InsertBefore_OwnElement_CopiesValue)
+{
+  // With growth and with free capacity, element before and after the insertion point.
+  for (const bool isFull : {true, false})
+  {
+    for (const size_t aSource : {size_t(0), size_t(1), size_t(3)})
+    {
+      NCollection_LinearVector<TCollection_AsciiString> aVec = fullVector(4);
+      if (!isFull)
+      {
+        aVec.Reserve(16);
+      }
+      aVec.InsertBefore(1, aVec[aSource]);
+      ASSERT_EQ(aVec.Size(), 5u);
+      EXPECT_TRUE(aVec[0].IsEqual(longText(0)));
+      EXPECT_TRUE(aVec[1].IsEqual(longText(static_cast<int>(aSource))));
+      EXPECT_TRUE(aVec[2].IsEqual(longText(1)));
+      EXPECT_TRUE(aVec[4].IsEqual(longText(3)));
+    }
+  }
+
+  NCollection_LinearVector<int> anInts;
+  anInts.Reserve(8);
+  for (int i = 0; i < 4; ++i)
+  {
+    anInts.Append(i);
+  }
+  anInts.InsertAfter(0, anInts[3]);
+  EXPECT_EQ(anInts[1], 3);
+  EXPECT_EQ(anInts[4], 3);
+}
+
+//==================================================================================================
+
+TEST(NCollection_LinearVectorTest, SetValuePastEnd_OwnElement_CopiesValue)
+{
+  NCollection_LinearVector<TCollection_AsciiString> aVec = fullVector(4);
+  aVec.SetValue(6, aVec[2]);
+  ASSERT_EQ(aVec.Size(), 7u);
+  EXPECT_TRUE(aVec[6].IsEqual(longText(2)));
+  EXPECT_TRUE(aVec[2].IsEqual(longText(2)));
+  EXPECT_TRUE(aVec[5].IsEmpty());
+}
+
+//==================================================================================================
+
+TEST(NCollection_LinearVectorTest, Resize_OwnElementAsValue_CopiesValue)
+{
+  NCollection_LinearVector<TCollection_AsciiString> aVec = fullVector(4);
+  aVec.Resize(9, aVec[3]);
+  ASSERT_EQ(aVec.Size(), 9u);
+  for (size_t i = 3; i < 9; ++i)
+  {
+    EXPECT_TRUE(aVec[i].IsEqual(longText(3)));
+  }
 }

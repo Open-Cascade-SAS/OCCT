@@ -26,8 +26,27 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <utility>
+
+namespace
+{
+//==================================================================================================
+
+void expectUnitWeights(const Geom_BSplineSurface& theSurface)
+{
+  EXPECT_FALSE(theSurface.IsURational());
+  EXPECT_FALSE(theSurface.IsVRational());
+  EXPECT_EQ(theSurface.Weights(), nullptr);
+  ASSERT_EQ(theSurface.WeightsArray().ColLength(), theSurface.NbUPoles());
+  ASSERT_EQ(theSurface.WeightsArray().RowLength(), theSurface.NbVPoles());
+  for (const double aWeight : theSurface.WeightsArray())
+  {
+    EXPECT_EQ(aWeight, 1.0);
+  }
+}
+} // namespace
 
 class Geom_BSplineSurface_Test : public ::testing::Test
 {
@@ -1646,4 +1665,121 @@ TEST(Geom_BSplineSurfaceTest, Segment_TwoUlpAndCoincidentBounds_ValidSurface)
       }
     }
   }
+}
+
+//==================================================================================================
+
+TEST(Geom_BSplineSurfaceTest, EqualWeights_AreNotStored)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 3);
+  for (int anU = 1; anU <= 3; ++anU)
+  {
+    for (int aV = 1; aV <= 3; ++aV)
+    {
+      aPoles(anU, aV) = gp_Pnt(anU, aV, anU == 2 && aV == 2 ? 2.0 : 0.0);
+    }
+  }
+  NCollection_Array2<double> aWeights(1, 3, 1, 3);
+  aWeights.Init(2.5);
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults(1) = 3;
+  aMults(2) = 3;
+
+  const Geom_BSplineSurface aSurface(aPoles, aWeights, aKnots, aKnots, aMults, aMults, 2, 2);
+  const Geom_BSplineSurface anImplicit(aPoles, aKnots, aKnots, aMults, aMults, 2, 2);
+
+  expectUnitWeights(aSurface);
+  EXPECT_EQ(aSurface.Weight(2, 3), 1.0);
+  EXPECT_FALSE(anImplicit.IsURational());
+  EXPECT_FALSE(anImplicit.IsVRational());
+  EXPECT_EQ(anImplicit.Weight(2, 3), 1.0);
+
+  const Geom_BSplineSurface aCopy(aSurface);
+  expectUnitWeights(aCopy);
+
+  // Equal weights cancel, so both surfaces use one polynomial evaluation.
+  for (const double anU : {0.0, 0.3, 1.0})
+  {
+    for (const double aV : {0.0, 0.6, 1.0})
+    {
+      EXPECT_NEAR(aSurface.EvalD0(anU, aV).Distance(anImplicit.EvalD0(anU, aV)), 0.0, 1.0e-14);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_BSplineSurfaceTest, EqualWeights_Mutators_StayPolynomial)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 3);
+  for (int anU = 1; anU <= 3; ++anU)
+  {
+    for (int aV = 1; aV <= 3; ++aV)
+    {
+      aPoles(anU, aV) = gp_Pnt(anU, aV, anU == 2 && aV == 2 ? 2.0 : 0.0);
+    }
+  }
+  NCollection_Array2<double> aWeights(1, 3, 1, 3);
+  aWeights.Init(2.5);
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults(1) = 3;
+  aMults(2) = 3;
+  Geom_BSplineSurface aSurface(aPoles, aWeights, aKnots, aKnots, aMults, aMults, 2, 2);
+
+  aSurface.IncreaseDegree(3, 3);
+  expectUnitWeights(aSurface);
+  aSurface.InsertUKnot(0.5, 1, 0.0);
+  expectUnitWeights(aSurface);
+  aSurface.InsertVKnot(0.25, 1, 0.0);
+  expectUnitWeights(aSurface);
+  aSurface.ExchangeUV();
+  expectUnitWeights(aSurface);
+  aSurface.Segment(0.1, 0.9, 0.2, 0.8);
+  expectUnitWeights(aSurface);
+  aSurface.UReverse();
+  aSurface.VReverse();
+  expectUnitWeights(aSurface);
+}
+
+//==================================================================================================
+
+TEST(Geom_BSplineSurfaceTest, SetWeight_StoresOnlyDifferingWeights)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 3);
+  for (int anU = 1; anU <= 3; ++anU)
+  {
+    for (int aV = 1; aV <= 3; ++aV)
+    {
+      aPoles(anU, aV) = gp_Pnt(anU, aV, anU == 2 && aV == 2 ? 2.0 : 0.0);
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults(1) = 3;
+  aMults(2) = 3;
+  Geom_BSplineSurface aSurface(aPoles, aKnots, aKnots, aMults, aMults, 2, 2);
+  const gp_Pnt        aMidPolynomial = aSurface.EvalD0(0.5, 0.5);
+  ASSERT_FALSE(aSurface.IsURational() || aSurface.IsVRational());
+
+  aSurface.SetWeight(1, 1, 1.0);
+  expectUnitWeights(aSurface);
+
+  aSurface.SetWeight(2, 2, 4.0);
+  EXPECT_TRUE(aSurface.IsURational());
+  EXPECT_TRUE(aSurface.IsVRational());
+  ASSERT_NE(aSurface.Weights(), nullptr);
+  EXPECT_EQ(aSurface.Weight(2, 2), 4.0);
+  EXPECT_GT(aSurface.EvalD0(0.5, 0.5).Distance(aMidPolynomial), 0.1);
+
+  aSurface.SetWeight(2, 2, 1.0);
+  expectUnitWeights(aSurface);
+  EXPECT_NEAR(aSurface.EvalD0(0.5, 0.5).Distance(aMidPolynomial), 0.0, 1.0e-14);
 }

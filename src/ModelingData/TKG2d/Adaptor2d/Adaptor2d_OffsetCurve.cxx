@@ -374,7 +374,7 @@ gp_Vec2d Adaptor2d_OffsetCurve::EvalDN(const double, const int) const
 
 double Adaptor2d_OffsetCurve::Resolution(const double R3d) const
 {
-  return Precision::PConfusion(R3d);
+  return Precision::Parametric(R3d);
 }
 
 //=================================================================================================

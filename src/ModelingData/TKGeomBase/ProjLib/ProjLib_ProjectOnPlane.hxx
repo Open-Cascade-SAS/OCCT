@@ -80,6 +80,15 @@ public:
                             const double                        Tolerance,
                             const bool                          KeepParametrization = true);
 
+  //! Projects curve without curve fitting.
+  //! @param[in] theCurve curve to project
+  //! @param[in] theTolerance projection tolerance
+  //! @param[in] theKeepParametrization true to keep curve parametrization
+  //! @return false when there is no canonical or pole-wise form, GetResult() is then null
+  [[nodiscard]] Standard_EXPORT bool LoadExact(const occ::handle<Adaptor3d_Curve>& theCurve,
+                                               const double                        theTolerance,
+                                               const bool theKeepParametrization = false);
+
   Standard_EXPORT const gp_Ax3& GetPlane() const;
 
   Standard_EXPORT const gp_Dir& GetDirection() const;
@@ -183,6 +192,16 @@ public:
   Standard_EXPORT occ::handle<Geom_BSplineCurve> BSpline() const override;
 
 protected:
+  //! Projects curve.
+  //! @param[in] C curve to project
+  //! @param[in] Tolerance projection tolerance
+  //! @param[in] KeepParametrization true to keep curve parametrization
+  //! @param[in] theAllowApproximation true to allow curve fitting
+  void load(const occ::handle<Adaptor3d_Curve>& C,
+            const double                        Tolerance,
+            const bool                          KeepParametrization,
+            const bool                          theAllowApproximation);
+
   void GetTrimmedResult(const occ::handle<Geom_Curve>& theProjCurve);
 
   bool BuildParabolaByApex(occ::handle<Geom_Curve>& theGeomParabolaPtr);

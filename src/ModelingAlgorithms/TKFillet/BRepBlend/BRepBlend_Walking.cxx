@@ -39,8 +39,8 @@
 #include <CSLib.hxx>
 #include <CSLib_NormalStatus.hxx>
 #include <ChFiDS_ElSpine.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_ExtPS.hxx>
+#include <ExtremaPC_Solver.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <GeomLib_SystemSolver.hxx>
 #include <MathLin_LeastSquares.hxx>
 #include <IntSurf.hxx>
@@ -2627,36 +2627,28 @@ bool BRepBlend_Walking::CorrectExtremityOnOneRst(const int     IndexOfRst,
   // Correct point on surface 2
   // First we find right <param>
   double Ends[2];
-  Ends[0]                = DomainOfRst->Value()->FirstParameter();
-  Ends[1]                = DomainOfRst->Value()->LastParameter();
-  double GlobalMinSqDist = Precision::Infinite();
-  double ParamOnGuide    = 0;
-  gp_Pnt PointOnGuide;
+  Ends[0]                          = DomainOfRst->Value()->FirstParameter();
+  Ends[1]                          = DomainOfRst->Value()->LastParameter();
+  double           GlobalMinSqDist = Precision::Infinite();
+  double           ParamOnGuide    = 0;
+  gp_Pnt           PointOnGuide;
+  ExtremaPC_Solver aProjector(theElSpine);
+  aProjector.SetConfig(ExtremaPC::Config::FromTolerance(ExtremaPC::THE_EXTREMA_TOLERANCE));
   for (int k = 0; k < 2; k++)
   {
-    gp_Pnt2d      P2dOnEnd = DomainOfRst->Value()->Value(Ends[k]);
-    gp_Pnt        PntOnEnd = Adaptor3d_HSurfaceTool::Value(SurfOfRst, P2dOnEnd.X(), P2dOnEnd.Y());
-    Extrema_ExtPC projoncurv(PntOnEnd, theElSpine);
-    if (!projoncurv.IsDone())
+    gp_Pnt2d P2dOnEnd = DomainOfRst->Value()->Value(Ends[k]);
+    gp_Pnt   PntOnEnd = Adaptor3d_HSurfaceTool::Value(SurfOfRst, P2dOnEnd.X(), P2dOnEnd.Y());
+    const ExtremaPC::Result&    aProjection = aProjector.Perform(PntOnEnd);
+    const std::optional<size_t> aNearest    = aProjection.MinIndex();
+    if ((!aProjection.IsDone() && !aProjection.IsInfinite()) || !aNearest)
     {
       continue;
     }
-    double MinSqDist = Precision::Infinite();
-    int    imin      = 0;
-    for (int ind = 1; ind <= projoncurv.NbExt(); ind++)
+    if (aProjection[*aNearest].SquareDistance < GlobalMinSqDist)
     {
-      double aSqDist = projoncurv.SquareDistance(ind);
-      if (aSqDist < MinSqDist)
-      {
-        MinSqDist = aSqDist;
-        imin      = ind;
-      }
-    }
-    if (MinSqDist < GlobalMinSqDist)
-    {
-      GlobalMinSqDist = MinSqDist;
-      ParamOnGuide    = projoncurv.Point(imin).Parameter();
-      PointOnGuide    = projoncurv.Point(imin).Value();
+      GlobalMinSqDist = aProjection[*aNearest].SquareDistance;
+      ParamOnGuide    = aProjection[*aNearest].Parameter;
+      PointOnGuide    = aProjection[*aNearest].Point;
     }
   }
   NewParam = ParamOnGuide;
@@ -2731,34 +2723,23 @@ bool BRepBlend_Walking::CorrectExtremityOnOneRst(const int     IndexOfRst,
   ////////////////////////////////////////////////////////////////////////
 
   // Project the point <PntOnPlane> on the surface 2
-  Extrema_ExtPS projonsurf(PntOnPlane,
-                           *AnotherSurf,
-                           Precision::PConfusion(),
-                           Precision::PConfusion(),
-                           Extrema_ExtFlag_MIN);
-  if (projonsurf.IsDone())
+  ExtremaPS_Solver aSurfProjector(*AnotherSurf);
+  aSurfProjector.SetConfig(
+    ExtremaPS::Config::FromTolerances(Precision::PConfusion(), Precision::PConfusion()));
+  const ExtremaPS::Result& aSurfProjection =
+    aSurfProjector.Perform(PntOnPlane,
+                           Precision::Confusion(),
+                           ExtremaPS::MinimumSearchMode(*AnotherSurf));
+  const std::optional<size_t> aNearestOnSurf = aSurfProjection.MinIndex();
+  if ((aSurfProjection.IsDone() || aSurfProjection.IsInfinite()) && aNearestOnSurf)
   {
-    double MinSqDist = Precision::Infinite();
-    int    imin      = 0;
-    for (int ind = 1; ind <= projonsurf.NbExt(); ind++)
-    {
-      double aSqDist = projonsurf.SquareDistance(ind);
-      if (aSqDist < MinSqDist)
-      {
-        MinSqDist = aSqDist;
-        imin      = ind;
-      }
-    }
-    if (imin)
-    {
-      Extrema_POnSurf NewPOnSurf2 = projonsurf.Point(imin);
-      NewPoint                    = NewPOnSurf2.Value();
-      NewPOnSurf2.Parameter(NewU, NewV);
-      double uperiod = (AnotherSurf->IsUPeriodic()) ? AnotherSurf->UPeriod() : 0.;
-      double vperiod = (AnotherSurf->IsVPeriodic()) ? AnotherSurf->VPeriod() : 0.;
-      RecadreIfPeriodic(NewU, NewV, theU, theV, uperiod, vperiod);
-      return true;
-    }
+    NewPoint       = aSurfProjection[*aNearestOnSurf].Point;
+    NewU           = aSurfProjection[*aNearestOnSurf].U;
+    NewV           = aSurfProjection[*aNearestOnSurf].V;
+    double uperiod = (AnotherSurf->IsUPeriodic()) ? AnotherSurf->UPeriod() : 0.;
+    double vperiod = (AnotherSurf->IsVPeriodic()) ? AnotherSurf->VPeriod() : 0.;
+    RecadreIfPeriodic(NewU, NewV, theU, theV, uperiod, vperiod);
+    return true;
   }
 
   return false;

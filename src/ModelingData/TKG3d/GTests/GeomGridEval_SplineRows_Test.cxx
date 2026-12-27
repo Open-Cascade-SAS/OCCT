@@ -177,7 +177,6 @@ void checkCurve(const occ::handle<CurveT>& theCurve, const NCollection_Array1<do
 
 //==================================================================================================
 
-//! Compares grids up to second derivatives of a surface with its point evaluation.
 template <typename EvaluatorT, typename SurfaceT>
 void checkSurface(const occ::handle<SurfaceT>&      theSurface,
                   const NCollection_Array1<double>& theU,
@@ -187,6 +186,7 @@ void checkSurface(const occ::handle<SurfaceT>&      theSurface,
   const NCollection_Array2<gp_Pnt>               aGridD0 = anEvaluator.EvaluateGrid(theU, theV);
   const NCollection_Array2<GeomGridEval::SurfD1> aGridD1 = anEvaluator.EvaluateGridD1(theU, theV);
   const NCollection_Array2<GeomGridEval::SurfD2> aGridD2 = anEvaluator.EvaluateGridD2(theU, theV);
+  const NCollection_Array2<GeomGridEval::SurfD3> aGridD3 = anEvaluator.EvaluateGridD3(theU, theV);
   for (int i = 1; i <= theU.Length(); ++i)
   {
     for (int j = 1; j <= theV.Length(); ++j)
@@ -203,6 +203,17 @@ void checkSurface(const occ::handle<SurfaceT>&      theSurface,
       expectNear(aPoint.D2U, aGridD2(i, j).D2U);
       expectNear(aPoint.D2V, aGridD2(i, j).D2V);
       expectNear(aPoint.D2UV, aGridD2(i, j).D2UV);
+      const Geom_Surface::ResD3 aThird = theSurface->EvalD3(theU(i), theV(j));
+      expectNear(aThird.Point, aGridD3(i, j).Point);
+      expectNear(aThird.D1U, aGridD3(i, j).D1U);
+      expectNear(aThird.D1V, aGridD3(i, j).D1V);
+      expectNear(aThird.D2U, aGridD3(i, j).D2U);
+      expectNear(aThird.D2V, aGridD3(i, j).D2V);
+      expectNear(aThird.D2UV, aGridD3(i, j).D2UV);
+      expectNear(aThird.D3U, aGridD3(i, j).D3U);
+      expectNear(aThird.D3V, aGridD3(i, j).D3V);
+      expectNear(aThird.D3UUV, aGridD3(i, j).D3UUV);
+      expectNear(aThird.D3UVV, aGridD3(i, j).D3UVV);
     }
   }
 }
@@ -342,4 +353,92 @@ TEST(GeomGridEval_SplineRowsTest, RationalSurfaces_MatchPointEvaluation)
   checkSurfaces(5, 2, true);
   checkSurfaces(2, 5, true);
   checkSurfaces(14, 14, true);
+}
+
+//==================================================================================================
+
+TEST(GeomGridEval_SplineRowsTest, SurfaceWithWeightsOfDifferentMagnitude_MatchesPointEvaluation)
+{
+  // Weights of the last spans are 1e-200 times smaller than weights of the first one.
+  const KnotVector           aKnots = makeKnots(3, KnotKind::Uneven);
+  NCollection_Array2<gp_Pnt> aPoles(1, aKnots.NbPoles, 1, aKnots.NbPoles);
+  NCollection_Array2<double> aWeights(1, aKnots.NbPoles, 1, aKnots.NbPoles);
+  for (int i = 1; i <= aKnots.NbPoles; ++i)
+  {
+    for (int j = 1; j <= aKnots.NbPoles; ++j)
+    {
+      aPoles(i, j)   = makePole(i, j);
+      aWeights(i, j) = makeWeight(i, j) * (j > aKnots.NbPoles - 4 ? 1.0e-100 : 1.0e100);
+    }
+  }
+  const occ::handle<Geom_BSplineSurface> aSurface = new Geom_BSplineSurface(aPoles,
+                                                                            aWeights,
+                                                                            aKnots.Knots,
+                                                                            aKnots.Knots,
+                                                                            aKnots.Mults,
+                                                                            aKnots.Mults,
+                                                                            3,
+                                                                            3);
+  const NCollection_Array1<double>       aFew     = makeParams(aKnots, 3, false);
+  const NCollection_Array1<double>       aMany    = makeParams(aKnots, 20, false);
+  const GeomGridEval_BSplineSurface      anEvaluator(aSurface);
+  for (const auto& [aU, aV] : {std::pair(&aFew, &aMany), std::pair(&aMany, &aFew)})
+  {
+    const NCollection_Array2<gp_Pnt> aGrid = anEvaluator.EvaluateGrid(*aU, *aV);
+    for (int i = 1; i <= aU->Length(); ++i)
+    {
+      for (int j = 1; j <= aV->Length(); ++j)
+      {
+        SCOPED_TRACE(testing::Message() << "U=" << (*aU)(i) << " V=" << (*aV)(j));
+        expectNear(aSurface->EvalD0((*aU)(i), (*aV)(j)), aGrid(i, j));
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(GeomGridEval_SplineRowsTest, FewPointsInDistantSpans_MatchPointEvaluation)
+{
+  constexpr int              aNbSpans = 60;
+  constexpr int              aDegree  = 3;
+  constexpr int              aNbPoles = aNbSpans + aDegree;
+  NCollection_Array1<double> aKnots(1, aNbSpans + 1);
+  NCollection_Array1<int>    aMults(1, aNbSpans + 1);
+  aMults.Init(1);
+  aMults(1) = aMults(aNbSpans + 1) = aDegree + 1;
+  for (int i = 1; i <= aNbSpans + 1; ++i)
+  {
+    aKnots(i) = i;
+  }
+  NCollection_Array2<gp_Pnt> aPoles(1, aNbPoles, 1, aNbPoles);
+  NCollection_Array2<double> aWeights(1, aNbPoles, 1, aNbPoles);
+  for (int i = 1; i <= aNbPoles; ++i)
+  {
+    for (int j = 1; j <= aNbPoles; ++j)
+    {
+      aPoles(i, j)   = makePole(i, j);
+      aWeights(i, j) = makeWeight(i, j);
+    }
+  }
+  const occ::handle<Geom_BSplineSurface> aPolynomial =
+    new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMults, aMults, aDegree, aDegree);
+  const occ::handle<Geom_BSplineSurface> aRational =
+    new Geom_BSplineSurface(aPoles, aWeights, aKnots, aKnots, aMults, aMults, aDegree, aDegree);
+
+  // Parameters are not sorted: last and first spans change.
+  NCollection_Array1<double> aU(1, 3);
+  aU(1) = 60.5;
+  aU(2) = 1.25;
+  aU(3) = 30.0;
+  NCollection_Array1<double> aV(1, 4);
+  aV(1) = 1.0;
+  aV(2) = 61.0;
+  aV(3) = 2.5;
+  aV(4) = 45.75;
+  for (const occ::handle<Geom_BSplineSurface>& aSurface : {aPolynomial, aRational})
+  {
+    checkSurface<GeomGridEval_BSplineSurface>(aSurface, aU, aV);
+    checkSurface<GeomGridEval_BSplineSurface>(aSurface, aV, aU);
+  }
 }

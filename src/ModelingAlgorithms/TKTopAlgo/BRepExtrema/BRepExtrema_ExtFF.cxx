@@ -59,7 +59,8 @@ void BRepExtrema_ExtFF::Initialize(const TopoDS_Face& F2)
   Tol        = std::max(Tol, Precision::PConfusion());
   double U1, U2, V1, V2;
   BRepTools::UVBounds(F2, U1, U2, V1, V2);
-  myExtSS.Initialize(*myHS, U1, U2, V1, V2, Tol);
+  myDomain2   = ExtremaSS::Domain2D(U1, U2, V1, V2);
+  myTolerance = Tol;
 }
 
 //=================================================================================================
@@ -67,8 +68,9 @@ void BRepExtrema_ExtFF::Initialize(const TopoDS_Face& F2)
 void BRepExtrema_ExtFF::Perform(const TopoDS_Face& F1, const TopoDS_Face& F2)
 {
   mySqDist.Clear();
-  myPointsOnS1.Clear();
-  myPointsOnS2.Clear();
+  myPoints.Clear();
+  myIsDone     = false;
+  myIsParallel = false;
 
   BRepAdaptor_Surface Surf1(F1);
   if (myHS.IsNull() || Surf1.GetType() == GeomAbs_OtherSurface)
@@ -82,43 +84,50 @@ void BRepExtrema_ExtFF::Perform(const TopoDS_Face& F1, const TopoDS_Face& F2)
   Tol1                                 = std::max(Tol1, Precision::PConfusion());
   double U1, U2, V1, V2;
   BRepTools::UVBounds(F1, U1, U2, V1, V2);
-  myExtSS.Perform(*HS1, U1, U2, V1, V2, Tol1);
-
-  if (!myExtSS.IsDone())
+  ExtremaSS::Config aConfig;
+  aConfig.ParameterTolerance = std::min(Tol1, myTolerance);
+  mySolver.SetConfig(aConfig);
+  mySolver.Initialize(*HS1,
+                      *myHS,
+                      ExtremaSS::Domain4D{ExtremaSS::Domain2D(U1, U2, V1, V2), myDomain2});
+  const ExtremaSS::Result& aResult =
+    mySolver.Perform(Precision::Confusion(), ExtremaSS::SearchMode::MinMax);
+  myIsDone     = aResult.IsDone() || aResult.IsInfinite();
+  myIsParallel = aResult.IsInfinite();
+  if (!myIsDone)
   {
     return;
   }
 
-  if (myExtSS.IsParallel())
+  if (myIsParallel)
   {
-    mySqDist.Append(myExtSS.SquareDistance(1));
+    mySqDist.Append(aResult.NbExt() > 0 ? aResult[0].SquareDistance
+                                        : *aResult.ConstantSquareDistance);
   }
   else
   {
     // Exploration of points and classification
     BRepClass_FaceClassifier classifier;
     const double             Tol2 = BRep_Tool::Tolerance(F2);
-    Extrema_POnSurf          P1, P2;
 
-    int i;
-    for (i = 1; i <= myExtSS.NbExt(); i++)
+    for (const ExtremaSS::ExtremumResult& anExtremum : aResult.Extrema)
     {
-      myExtSS.Points(i, P1, P2);
-      P1.Parameter(U1, U2);
+      U1 = anExtremum.U1;
+      U2 = anExtremum.V1;
       const gp_Pnt2d Puv1(U1, U2);
       classifier.Perform(F1, Puv1, Tol1);
       const TopAbs_State state1 = classifier.State();
       if (state1 == TopAbs_ON || state1 == TopAbs_IN)
       {
-        P2.Parameter(U1, U2);
+        U1 = anExtremum.U2;
+        U2 = anExtremum.V2;
         const gp_Pnt2d Puv2(U1, U2);
         classifier.Perform(F2, Puv2, Tol2);
         const TopAbs_State state2 = classifier.State();
         if (state2 == TopAbs_ON || state2 == TopAbs_IN)
         {
-          mySqDist.Append(myExtSS.SquareDistance(i));
-          myPointsOnS1.Append(P1);
-          myPointsOnS2.Append(P2);
+          mySqDist.Append(anExtremum.SquareDistance);
+          myPoints.Append(anExtremum);
         }
       }
     }

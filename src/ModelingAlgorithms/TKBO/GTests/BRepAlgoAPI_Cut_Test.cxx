@@ -19,6 +19,7 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopExp.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRep_Tool.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeHalfSpace.hxx>
 #include <Geom_BezierSurface.hxx>
@@ -29,6 +30,8 @@
 #include <Precision.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
+
+#include <cmath>
 
 #ifndef M_SQRT2
   #define M_SQRT2 1.41421356237309504880168872420969808
@@ -1857,9 +1860,7 @@ TEST_F(BCutSimpleTest, ComplexProfileReversedReversedVariation2_I9)
 // OCC825 Bug Tests
 //=================================================================================================
 
-// OCC825: BRepAlgoAPI_Cut of two spheres with a BSpline-defined half-space produces valid shapes.
-// Bug: BRepAlgoAPI_Cut failed on sphere and b-spline face.
-// Verifies both cut results are valid and have expected surface area (~5890.42).
+// Sphere cuts near poles retain closed face wires and spherical cap area.
 TEST(BRepAlgoAPI_CutTest, Bug825_SphereHalfSpaceCut)
 {
   constexpr double           aSize = 50.0;
@@ -1871,40 +1872,47 @@ TEST(BRepAlgoAPI_CutTest, Bug825_SphereHalfSpaceCut)
 
   const occ::handle<Geom_BezierSurface>  aBezSurf = new Geom_BezierSurface(aPoles);
   const occ::handle<Geom_BSplineSurface> aBSpSurf = GeomConvert::SurfaceToBSplineSurface(aBezSurf);
-  BRepBuilderAPI_MakeFace                aFaceMaker(aBSpSurf, Precision::Confusion());
-  ASSERT_TRUE(aFaceMaker.IsDone());
-  const TopoDS_Face& aFace = aFaceMaker.Face();
+  constexpr double                       aRadius  = 25.0;
+  for (const double anOffset : {0.0, 1.e-6, -1.e-6, 1.e-5, -1.e-5, 1.e-4, -1.e-4})
+  {
+    SCOPED_TRACE(anOffset);
+    BRepBuilderAPI_MakeFace aFaceMaker(aBSpSurf, Precision::Confusion());
+    ASSERT_TRUE(aFaceMaker.IsDone());
+    const TopoDS_Face& aFace = aFaceMaker.Face();
 
-  BRepPrimAPI_MakeHalfSpace aHSpaceMaker(aFace, gp_Pnt(0, aSize, 0));
-  ASSERT_TRUE(aHSpaceMaker.IsDone());
-  const TopoDS_Shape aHsp = aHSpaceMaker.Solid();
+    BRepPrimAPI_MakeHalfSpace aHSpaceMaker(aFace, gp_Pnt(0, aSize, 0));
+    ASSERT_TRUE(aHSpaceMaker.IsDone());
+    const TopoDS_Shape aHsp = aHSpaceMaker.Solid();
 
-  const TopoDS_Shape aSph1 = BRepPrimAPI_MakeSphere(gp_Pnt(0.0, 0.0, 0.0), 25.0).Shape();
-  const TopoDS_Shape aSph2 = BRepPrimAPI_MakeSphere(gp_Pnt(0.0, 0.00001, 0.0), 25.0).Shape();
+    const TopoDS_Shape aSphere =
+      BRepPrimAPI_MakeSphere(gp_Pnt(0.0, anOffset, 0.0), aRadius).Shape();
+    BRepAlgoAPI_Cut aCut(aSphere, aHsp);
+    ASSERT_TRUE(aCut.IsDone());
+    const TopoDS_Shape& aResult = aCut.Shape();
+    ASSERT_FALSE(aResult.IsNull());
+    // Smaller non-zero offsets put section within its tolerance of seam and poles.
+    if (anOffset == 0.0 || std::abs(anOffset) >= 1.e-4)
+    {
+      EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+      EXPECT_LT(BRep_Tool::MaxTolerance(aResult, TopAbs_VERTEX), 1.e-4);
+    }
 
-  BRepAlgoAPI_Cut aCut1(aSph1, aHsp);
-  ASSERT_TRUE(aCut1.IsDone()) << "BRepAlgoAPI_Cut failed for first sphere";
-  const TopoDS_Shape aResult1 = aCut1.Shape();
-  ASSERT_FALSE(aResult1.IsNull());
-
-  BRepAlgoAPI_Cut aCut2(aSph2, aHsp);
-  ASSERT_TRUE(aCut2.IsDone()) << "BRepAlgoAPI_Cut failed for second sphere";
-  const TopoDS_Shape aResult2 = aCut2.Shape();
-  ASSERT_FALSE(aResult2.IsNull());
-
-  GProp_GProps aProps1;
-  BRepGProp::SurfaceProperties(aResult1, aProps1);
-  EXPECT_NEAR(aProps1.Mass(), 5890.42, 5.89042);
-  EXPECT_EQ(countSubShapes(aResult1, TopAbs_FACE), 2);
-  EXPECT_EQ(countSubShapes(aResult1, TopAbs_SHELL), 1);
-  EXPECT_EQ(countSubShapes(aResult1, TopAbs_SOLID), 1);
-  EXPECT_EQ(aResult1.ShapeType(), TopAbs_COMPOUND);
-
-  GProp_GProps aProps2;
-  BRepGProp::SurfaceProperties(aResult2, aProps2);
-  EXPECT_NEAR(aProps2.Mass(), 5890.42, 5.89042);
-  EXPECT_EQ(countSubShapes(aResult2, TopAbs_FACE), 2);
-  EXPECT_EQ(countSubShapes(aResult2, TopAbs_SHELL), 1);
-  EXPECT_EQ(countSubShapes(aResult2, TopAbs_SOLID), 1);
-  EXPECT_EQ(aResult2.ShapeType(), TopAbs_COMPOUND);
+    GProp_GProps aProperties;
+    BRepGProp::SurfaceProperties(aResult, aProperties, 1.e-7);
+    const double anExpectedArea =
+      M_PI * (3.0 * aRadius * aRadius - 2.0 * aRadius * anOffset - anOffset * anOffset);
+    EXPECT_NEAR(aProperties.Mass(), anExpectedArea, 1.e-3);
+    GProp_GProps aVolume;
+    BRepGProp::VolumeProperties(aResult, aVolume, 1.e-7, true);
+    const double aHeight          = aRadius - anOffset;
+    const double anExpectedVolume = M_PI * aHeight * aHeight * (2.0 * aRadius + anOffset) / 3.0;
+    EXPECT_NEAR(aVolume.Mass(), anExpectedVolume, 1.e-2);
+    if (anOffset == 0.0 || anOffset == 1.e-5)
+    {
+      EXPECT_EQ(countSubShapes(aResult, TopAbs_FACE), 2);
+    }
+    EXPECT_EQ(countSubShapes(aResult, TopAbs_SHELL), 1);
+    EXPECT_EQ(countSubShapes(aResult, TopAbs_SOLID), 1);
+    EXPECT_EQ(aResult.ShapeType(), TopAbs_COMPOUND);
+  }
 }

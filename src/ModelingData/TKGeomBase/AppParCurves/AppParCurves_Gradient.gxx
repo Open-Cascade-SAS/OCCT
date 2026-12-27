@@ -185,13 +185,13 @@ AppParCurves_Gradient::AppParCurves_Gradient(
     Done = false;
     return;
   }
+  SCU      = MyF.CurveValue();
   MError3d = MyF.MaxError3d();
   MError2d = MyF.MaxError2d();
 
   if (MError3d <= Tol3d && MError2d <= Tol2d)
   {
     Done = true;
-    SCU  = MyF.CurveValue();
   }
   else if (NbIterations != 0)
   {

@@ -91,7 +91,7 @@ void STEPConstruct_Assembly::Init(
 
 //=================================================================================================
 
-void STEPConstruct_Assembly::MakeRelationship()
+void STEPConstruct_Assembly::MakeRelationship(const int theLinkIndex)
 {
   // get PDs for assembly (sdr0) and component (sdr)
   occ::handle<StepBasic_ProductDefinition> PDED =
@@ -102,11 +102,10 @@ void STEPConstruct_Assembly::MakeRelationship()
   // create NAUO
   //: k8 abv 06 Jan 99: TR10: writing unique names for NAUOs  !!!!!
   occ::handle<StepRepr_NextAssemblyUsageOccurrence> NAUO = new StepRepr_NextAssemblyUsageOccurrence;
-  static int                                        id   = 0;
-  occ::handle<TCollection_HAsciiString>             ocid = new TCollection_HAsciiString(++id);
-  occ::handle<TCollection_HAsciiString>             ocname = new TCollection_HAsciiString("");
-  occ::handle<TCollection_HAsciiString>             ocdesc = new TCollection_HAsciiString("");
-  occ::handle<TCollection_HAsciiString>             refdes; // reste nulle
+  occ::handle<TCollection_HAsciiString> ocid   = new TCollection_HAsciiString(theLinkIndex);
+  occ::handle<TCollection_HAsciiString> ocname = new TCollection_HAsciiString("");
+  occ::handle<TCollection_HAsciiString> ocdesc = new TCollection_HAsciiString("");
+  occ::handle<TCollection_HAsciiString> refdes; // reste nulle
   NAUO->Init(ocid, ocname, true, ocdesc, PDING, PDED, false, refdes);
 
   // create PDS for link CDSR->PDS->NAUO

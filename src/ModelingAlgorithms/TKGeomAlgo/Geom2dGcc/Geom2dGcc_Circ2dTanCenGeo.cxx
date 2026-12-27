@@ -21,8 +21,7 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <Extrema_ExtPC2d.hxx>
-#include <Extrema_POnCurv2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <GccEnt_BadQualifier.hxx>
 #include <Geom2dGcc_Circ2dTanCenGeo.hxx>
 #include <Geom2dGcc_CurveTool.hxx>
@@ -72,36 +71,36 @@ Geom2dGcc_Circ2dTanCenGeo::Geom2dGcc_Circ2dTanCenGeo(const Geom2dGcc_QCurve& Qua
   gp_Dir2d            dirx(gp_Dir2d::D::X);
   double              thePar;
   Geom2dAdaptor_Curve curve = Qualified1.Qualified();
-  Extrema_ExtPC2d     distmin(Pcenter,
-                          curve,
-                          Geom2dGcc_CurveTool::FirstParameter(curve),
-                          Geom2dGcc_CurveTool::LastParameter(curve),
-                          Tol);
-  if (!distmin.IsDone())
+  ExtremaPC2d_Solver  aSolver(curve,
+                             Geom2dGcc_CurveTool::FirstParameter(curve),
+                             Geom2dGcc_CurveTool::LastParameter(curve));
+  aSolver.SetConfig(ExtremaPC2d::Config::FromTolerance(Tol));
+  const ExtremaPC2d::Result& distmin = aSolver.Perform(Pcenter);
+  if (!distmin.IsDone() && !distmin.IsInfinite())
   {
     throw Standard_Failure();
   }
-  int nbext = distmin.NbExt();
+  int nbext = static_cast<int>(distmin.NbExt());
   if (nbext == 0)
   {
     throw Standard_Failure();
   }
   while (i <= nbext)
   {
-    thePar                       = distmin.Point(i).Parameter();
-    const double aSquareDistance = distmin.SquareDistance(i);
+    thePar                       = distmin[i - 1].Parameter;
+    const double aSquareDistance = distmin[i - 1].SquareDistance;
     if (Index(1) == 0 || aSquareDistance < theDist2(1))
     {
       theDist2(1) = aSquareDistance;
       theParam(1) = thePar;
-      pTan(1)     = distmin.Point(i).Value();
+      pTan(1)     = distmin[i - 1].Point;
       Index(1)    = i;
     }
     if (Index(2) == 0 || aSquareDistance > theDist2(2))
     {
       theDist2(2) = aSquareDistance;
       theParam(2) = thePar;
-      pTan(2)     = distmin.Point(i).Value();
+      pTan(2)     = distmin[i - 1].Point;
       Index(2)    = i;
     }
     i++;

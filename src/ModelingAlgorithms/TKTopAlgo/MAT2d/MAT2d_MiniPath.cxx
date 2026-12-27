@@ -23,9 +23,8 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <Extrema_ExtCC2d.hxx>
-#include <Extrema_ExtPC2d.hxx>
-#include <Extrema_POnCurv2d.hxx>
+#include <ExtremaCC_Solver.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <Geom2d_CartesianPoint.hxx>
 #include <Geom2d_Point.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
@@ -305,7 +304,6 @@ occ::handle<MAT2d_Connexion> MAT2d_MiniPath::MinimumL1L2(
   const int                                                                       IL1,
   const int                                                                       IL2) const
 {
-  Extrema_POnCurv2d                                  PointOnCurv1, PointOnCurv2;
   int                                                IC1, IC2, IMinC1 = 0, IMinC2 = 0, i;
   double                                             DistL1L2_2, DistP1P2_2;
   double                                             ParameterOnC1 = 0., ParameterOnC2 = 0.;
@@ -322,6 +320,11 @@ occ::handle<MAT2d_Connexion> MAT2d_MiniPath::MinimumL1L2(
   //---------------------------------------------------------------------------
   // Calcul des extremas de distances entre les composants de L1 et de L2.
   //---------------------------------------------------------------------------
+
+  ExtremaCC_Solver  aSolver;
+  ExtremaCC::Config aConfig;
+  aConfig.ParameterTolerance = ExtremaCC::THE_EXTREMA_TOLERANCE;
+  aSolver.SetConfig(aConfig);
 
   for (IC1 = 1; IC1 <= L1.Length(); IC1++)
   {
@@ -366,43 +369,43 @@ occ::handle<MAT2d_Connexion> MAT2d_MiniPath::MinimumL1L2(
       }
       else if (Type1 == STANDARD_TYPE(Geom2d_CartesianPoint))
       {
-        Geom2dAdaptor_Curve C2(Item2);
-        Extrema_ExtPC2d     Extremas(P1, C2);
-        if (Extremas.IsDone())
+        Geom2dAdaptor_Curve        C2(Item2);
+        const ExtremaPC2d_Solver   aSolver(C2);
+        const ExtremaPC2d::Result& Extremas = aSolver.Perform(P1);
+        if (Extremas.IsDone() || Extremas.IsInfinite())
         {
-          for (i = 1; i <= Extremas.NbExt(); i++)
+          for (i = 1; i <= static_cast<int>(Extremas.NbExt()); i++)
           {
-            if (Extremas.SquareDistance(i) < DistL1L2_2)
+            if (Extremas[i - 1].SquareDistance < DistL1L2_2)
             {
-              DistL1L2_2    = Extremas.SquareDistance(i);
+              DistL1L2_2    = Extremas[i - 1].SquareDistance;
               IMinC1        = IC1;
               IMinC2        = IC2;
-              PointOnCurv2  = Extremas.Point(i);
               ParameterOnC1 = 0.;
-              ParameterOnC2 = PointOnCurv2.Parameter();
+              ParameterOnC2 = Extremas[i - 1].Parameter;
               Point1        = P1;
-              Point2        = PointOnCurv2.Value();
+              Point2        = Extremas[i - 1].Point;
             }
           }
         }
       }
       else if (Type2 == STANDARD_TYPE(Geom2d_CartesianPoint))
       {
-        Geom2dAdaptor_Curve C1(Item1);
-        Extrema_ExtPC2d     Extremas(P2, C1);
-        if (Extremas.IsDone())
+        Geom2dAdaptor_Curve        C1(Item1);
+        const ExtremaPC2d_Solver   aSolver(C1);
+        const ExtremaPC2d::Result& Extremas = aSolver.Perform(P2);
+        if (Extremas.IsDone() || Extremas.IsInfinite())
         {
-          for (i = 1; i <= Extremas.NbExt(); i++)
+          for (i = 1; i <= static_cast<int>(Extremas.NbExt()); i++)
           {
-            if (Extremas.SquareDistance(i) < DistL1L2_2)
+            if (Extremas[i - 1].SquareDistance < DistL1L2_2)
             {
-              DistL1L2_2    = Extremas.SquareDistance(i);
+              DistL1L2_2    = Extremas[i - 1].SquareDistance;
               IMinC1        = IC1;
               IMinC2        = IC2;
-              PointOnCurv1  = Extremas.Point(i);
               ParameterOnC2 = 0.;
-              ParameterOnC1 = PointOnCurv1.Parameter();
-              Point1        = PointOnCurv1.Value();
+              ParameterOnC1 = Extremas[i - 1].Parameter;
+              Point1        = Extremas[i - 1].Point;
               Point2        = P2;
             }
           }
@@ -412,21 +415,21 @@ occ::handle<MAT2d_Connexion> MAT2d_MiniPath::MinimumL1L2(
       {
         Geom2dAdaptor_Curve C1(Item1);
         Geom2dAdaptor_Curve C2(Item2);
-        Extrema_ExtCC2d     Extremas(C1, C2);
-        if (!Extremas.IsParallel() && Extremas.IsDone())
+        aSolver.Initialize(C1, C2);
+        const ExtremaCC::Result& Extremas = aSolver.Perform();
+        if (Extremas.IsDone())
         {
-          for (i = 1; i <= Extremas.NbExt(); i++)
+          for (i = 1; i <= static_cast<int>(Extremas.NbExt()); i++)
           {
-            if (Extremas.SquareDistance(i) < DistL1L2_2)
+            if (Extremas[i - 1].SquareDistance < DistL1L2_2)
             {
-              DistL1L2_2 = Extremas.SquareDistance(i);
-              IMinC1     = IC1;
-              IMinC2     = IC2;
-              Extremas.Points(i, PointOnCurv1, PointOnCurv2);
-              ParameterOnC1 = PointOnCurv1.Parameter();
-              ParameterOnC2 = PointOnCurv2.Parameter();
-              Point1        = PointOnCurv1.Value();
-              Point2        = PointOnCurv2.Value();
+              DistL1L2_2    = Extremas[i - 1].SquareDistance;
+              IMinC1        = IC1;
+              IMinC2        = IC2;
+              ParameterOnC1 = Extremas[i - 1].Parameter1;
+              ParameterOnC2 = Extremas[i - 1].Parameter2;
+              Point1.SetCoord(Extremas[i - 1].Point1.X(), Extremas[i - 1].Point1.Y());
+              Point2.SetCoord(Extremas[i - 1].Point2.X(), Extremas[i - 1].Point2.Y());
             }
           }
         }

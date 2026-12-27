@@ -23,11 +23,12 @@
 
 #include <BRepClass3d_BndBoxTree.hxx>
 
+#include <ElCLib.hxx>
+#include <ExtremaCC_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <TopoDS.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Curve.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_ExtCC.hxx>
 #include <Bnd_Box.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <gp_Lin.hxx>
@@ -147,12 +148,14 @@ bool BRepClass3d_BndBoxTreeSelectorPoint::Accept(const int& theObj)
     BRep_Tool::Range(E, f, l);
 
     // Edge-Point interference.
-    Extrema_ExtPC ExtPC(myP, C, f, l);
-    if (ExtPC.IsDone() && ExtPC.NbExt() > 0)
+    ExtremaPC_Solver aSolver(C, f, l);
+    aSolver.SetConfig(ExtremaPC::Config::FromTolerance(1.e-10));
+    const ExtremaPC::Result& aResult = aSolver.Perform(myP);
+    if (aResult.IsDone() || aResult.IsInfinite())
     {
-      for (int i = 1; i <= ExtPC.NbExt(); i++)
+      for (size_t anIndex = 0; anIndex < aResult.NbExt(); ++anIndex)
       {
-        if (ExtPC.SquareDistance(i) < EdgeTSq)
+        if (aResult[anIndex].SquareDistance < EdgeTSq)
         {
           myStop = true; // exit from selector
           return true;
@@ -199,33 +202,31 @@ bool BRepClass3d_BndBoxTreeSelectorLine::Accept(const int& theObj)
     // Edge-Line interference.
     myRanges.Clear(false);
     collectCandidateRanges(C, myL, BRep_Tool::Tolerance(E), f, l, myRanges);
-    bool          IsInside = false;
-    Extrema_ExtCC ExtCC;
-    ExtCC.SetCurve(1, C);
-    ExtCC.SetCurve(2, myLC);
-    ExtCC.SetRange(2, myLC.FirstParameter(), myLC.LastParameter());
+    bool              IsInside = false;
+    ExtremaCC_Solver  aSolver(C, myLC);
+    ExtremaCC::Config aConfig;
+    aConfig.ParameterTolerance = 1.e-10;
+    aSolver.SetConfig(aConfig);
     for (const std::pair<double, double>& aRange : myRanges)
     {
-      ExtCC.SetRange(1, aRange.first, aRange.second);
-      ExtCC.Perform();
-      if (!ExtCC.IsDone())
-      {
-        continue;
-      }
-      if (ExtCC.IsParallel())
+      aSolver.SetDomain(
+        {{aRange.first, aRange.second}, {myLC.FirstParameter(), myLC.LastParameter()}});
+      const ExtremaCC::Result& aResult = aSolver.Perform(Precision::Confusion());
+      if (aResult.IsInfinite())
       {
         // Tangent case is invalid for classification
         myIsValid = false;
         break;
       }
-      for (int i = 1; i <= ExtCC.NbExt(); i++)
+      if (!aResult.IsDone())
       {
-        if (ExtCC.SquareDistance(i) < EdgeTSq)
+        continue;
+      }
+      for (size_t anIndex = 0; anIndex < aResult.NbExt(); ++anIndex)
+      {
+        if (aResult[anIndex].SquareDistance < EdgeTSq)
         {
-          Extrema_POnCurv P1, P2;
-          ExtCC.Points(i, P1, P2);
-
-          myEdgeParams.Append({E, P1.Parameter(), P2.Parameter()});
+          myEdgeParams.Append({E, aResult[anIndex].Parameter1, aResult[anIndex].Parameter2});
           IsInside = true;
         }
       }
@@ -241,18 +242,11 @@ bool BRepClass3d_BndBoxTreeSelectorLine::Accept(const int& theObj)
     double               VertTSq = BRep_Tool::Tolerance(V);
     VertTSq *= VertTSq;
     // Vertex-Line interference.
-    Extrema_ExtPElC ExtPL(BRep_Tool::Pnt(V),
-                          myL,
-                          Precision::Confusion(),
-                          -Precision::Infinite(),
-                          Precision::Infinite());
-    if (ExtPL.IsDone() && ExtPL.NbExt() > 0)
+    const gp_Pnt aVertexPoint = BRep_Tool::Pnt(V);
+    if (myL.SquareDistance(aVertexPoint) < VertTSq)
     {
-      if (ExtPL.SquareDistance(1) < VertTSq)
-      {
-        myVertexParams.Append({V, ExtPL.Point(1).Parameter()});
-        return true;
-      }
+      myVertexParams.Append({V, ElCLib::Parameter(myL, aVertexPoint)});
+      return true;
     }
   }
   return false;

@@ -636,11 +636,8 @@ occ::handle<Transfer_Binder> STEPControl_ActorWrite::Transfer(
     XSAlgo_ShapeProcessor::PrepareForTransfer(); // update unit info
     model->SetLocalLengthUnit(UnitsMethods::GetCasCadeLengthUnit());
   }
-  double aLFactor = model->WriteLengthUnit();
-  aLFactor /= model->LocalLengthUnit();
-  const int        anglemode = model->InternalParameters.AngleUnit;
   StepData_Factors aLocalFactors;
-  aLocalFactors.InitializeFactors(aLFactor, (anglemode <= 1 ? 1. : M_PI / 180.), 1.);
+  model->InitWriteFactors(aLocalFactors);
   // create SDR
   STEPConstruct_Part SDRTool;
   SDRTool.MakeSDR(nullptr, myContext.GetProductName(), myContext.GetAPD()->Application(), model);
@@ -2026,7 +2023,7 @@ occ::handle<Transfer_Binder> STEPControl_ActorWrite::TransferSubShape(
     AX1 = aMaker.Value();
   }
 
-  mkitem.MakeRelationship();
+  mkitem.MakeRelationship(aStepModel->NextLinkIndex());
   occ::handle<NCollection_HSequence<occ::handle<Standard_Transient>>> roots =
     myContext.GetRootsForAssemblyLink(mkitem);
 

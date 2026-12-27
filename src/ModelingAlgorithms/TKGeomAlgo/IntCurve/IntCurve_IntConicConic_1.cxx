@@ -49,7 +49,57 @@
 #define TOLERANCE_ANGULAIRE                                                                        \
   1.e-15 // the reason is at least to make an accordance between transition and position
          // computation.
+
 // modified by NIZHNY-MKK  Tue Feb 15 10:53:45 2000.END
+
+namespace
+{
+// Shifts parameter by full turns into domain. Sets flag and returns nearest end if it stays out.
+double snapToCircleDomain(const double theParam, const IntRes2d_Domain& theDomain, bool& theIsOut)
+{
+  const double aFirst = theDomain.FirstParameter();
+  const double aLast  = theDomain.LastParameter();
+  // Result is never above aLast, so only gap below aFirst is left.
+  const double aParam = NormalizeOnCircleDomain(theParam, theDomain);
+  if (aParam >= aFirst)
+  {
+    return aParam;
+  }
+  theIsOut = true;
+  return aFirst - aParam <= aParam + PIpPI - aLast ? aFirst : aLast;
+}
+
+//==================================================================================================
+
+// Makes intersection point of two coincident circles from parameters on both of them.
+IntRes2d_IntersectionPoint coincidentCirclePoint(const gp_Circ2d&       theCircle1,
+                                                 const IntRes2d_Domain& theDomain1,
+                                                 const gp_Circ2d&       theCircle2,
+                                                 const IntRes2d_Domain& theDomain2,
+                                                 const double           theParam1,
+                                                 const double           theParam2,
+                                                 const double           theTol)
+{
+  gp_Pnt2d aPoint1, aPoint2;
+  gp_Vec2d aTangent1, aTangent2, aNormal1, aNormal2;
+  ElCLib::CircleD2(theParam1, theCircle1.Axis(), theCircle1.Radius(), aPoint1, aTangent1, aNormal1);
+  ElCLib::CircleD2(theParam2, theCircle2.Axis(), theCircle2.Radius(), aPoint2, aTangent2, aNormal2);
+  IntRes2d_Position aPos1, aPos2;
+  IntImpParGen::DeterminePosition(aPos1, theDomain1, aPoint1, theParam1);
+  IntImpParGen::DeterminePosition(aPos2, theDomain2, aPoint2, theParam2);
+  IntRes2d_Transition aTrans1, aTrans2;
+  Determine_Transition_LC(aPos1,
+                          aTangent1,
+                          aNormal1,
+                          aTrans1,
+                          aPos2,
+                          aTangent2,
+                          aNormal2,
+                          aTrans2,
+                          theTol);
+  return IntRes2d_IntersectionPoint(aPoint1, theParam1, theParam2, aTrans1, aTrans2, false);
+}
+} // namespace
 
 const double PIsur2 = 0.5 * M_PI;
 
@@ -63,20 +113,25 @@ const IntRes2d_IntersectionPoint SegmentToPoint(const IntRes2d_IntersectionPoint
                                                 const IntRes2d_Transition&        T2b);
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-void ProjectOnC2AndIntersectWithC2Domain(const gp_Circ2d&  Circle1,
-                                         const gp_Circ2d&  Circle2,
-                                         PeriodicInterval& C1DomainAndRes,
-                                         PeriodicInterval& DomainC2,
-                                         PeriodicInterval* SolutionC1,
-                                         PeriodicInterval* SolutionC2,
-                                         int&              NbSolTotal,
-                                         const bool        IdentCircles)
+void ProjectOnC2AndIntersectWithC2Domain(const gp_Circ2d&       Circle1,
+                                         const gp_Circ2d&       Circle2,
+                                         PeriodicInterval&      C1DomainAndRes,
+                                         PeriodicInterval&      DomainC2,
+                                         PeriodicInterval*      SolutionC1,
+                                         PeriodicInterval*      SolutionC2,
+                                         int&                   NbSolTotal,
+                                         const IntRes2d_Domain& Domain1,
+                                         const IntRes2d_Domain& Domain2)
 {
 
   if (C1DomainAndRes.IsNull())
   {
     return;
   }
+  // Ends found on widened arc are brought to its bounds before projection.
+  bool isOut = false;
+  C1DomainAndRes.SetValues(snapToCircleDomain(C1DomainAndRes.Binf, Domain1, isOut),
+                           snapToCircleDomain(C1DomainAndRes.Bsup, Domain1, isOut));
   //-------------------------------------------------------------------------
   //--  On cherche l intervalle correspondant sur C2
   //--  Puis on intersecte l intervalle avec le domaine de C2
@@ -91,27 +146,9 @@ void ProjectOnC2AndIntersectWithC2Domain(const gp_Circ2d&  Circle1,
 
   PeriodicInterval C2Inter(C2inf, C2sup);
 
-  if (!IdentCircles)
+  if (C2Inter.Length() > M_PI)
   {
-    if (C2Inter.Length() > M_PI)
-    {
-      C2Inter.Complement();
-    }
-  }
-  else
-  {
-    if (C2sup <= C2inf)
-    {
-      C2sup += PIpPI;
-    }
-    if (C2inf >= PIpPI)
-    {
-      C2sup -= PIpPI;
-      C2inf -= PIpPI;
-    }
-    C2Inter.Binf = C2inf;
-    C2Inter.Bsup = C2sup; //--- Verifier la longueur de l'intervalle sur C2
-    C2Inter.Bsup = C2inf + C1DomainAndRes.Bsup - C1DomainAndRes.Binf;
+    C2Inter.Complement();
   }
 
   PeriodicInterval C2InterAndDomain[2];
@@ -123,6 +160,8 @@ void ProjectOnC2AndIntersectWithC2Domain(const gp_Circ2d&  Circle1,
 
     if (!C2InterAndDomain[i].IsNull())
     {
+      C2InterAndDomain[i].SetValues(snapToCircleDomain(C2InterAndDomain[i].Binf, Domain2, isOut),
+                                    snapToCircleDomain(C2InterAndDomain[i].Bsup, Domain2, isOut));
 
       double C1inf = ElCLib::CircleParameter(
         Circle1.Axis(),
@@ -132,24 +171,9 @@ void ProjectOnC2AndIntersectWithC2Domain(const gp_Circ2d&  Circle1,
         ElCLib::CircleValue(C2InterAndDomain[i].Bsup, Circle2.Axis(), Circle2.Radius()));
 
       SolutionC1[NbSolTotal] = PeriodicInterval(C1inf, C1sup);
-      if (!IdentCircles)
+      if (SolutionC1[NbSolTotal].Length() > M_PI)
       {
-        if (SolutionC1[NbSolTotal].Length() > M_PI)
-        {
-          SolutionC1[NbSolTotal].Complement();
-        }
-      }
-      else
-      {
-        if (SolutionC1[NbSolTotal].Bsup <= SolutionC1[NbSolTotal].Binf)
-        {
-          SolutionC1[NbSolTotal].Bsup += PIpPI;
-        }
-        if (SolutionC1[NbSolTotal].Binf >= PIpPI)
-        {
-          SolutionC1[NbSolTotal].Binf -= PIpPI;
-          SolutionC1[NbSolTotal].Bsup -= PIpPI;
-        }
+        SolutionC1[NbSolTotal].Complement();
       }
       SolutionC2[NbSolTotal] = C2InterAndDomain[i];
       NbSolTotal++;
@@ -225,7 +249,7 @@ void CircleCircleGeometricIntersection(const gp_Circ2d&  C1,
     //--           2 segments donnes par Inter C2 avec C1- C1 C1+
     //-- Seul le signe de dx change si dO1O2 < std::max(R1,R2)
     //--
-    else if (dO1O2 > AbsR1mR2 - Tol)
+    else if (dO1O2 >= AbsR1mR2 - Tol)
     { // -- +
       //------------------- Intersection C2 C1+ --------------------------
       double dx = (R1pTolR1pTol + dO1O2dO1O2 - R2R2) / (dO1O2 + dO1O2);
@@ -813,10 +837,10 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
     IndirectCircles = true;
     Circle2         = _Circle2.Reversed();
     DomainCirc2.SetValues(_DomainCirc2.LastPoint(),
-                          PIpPI - _DomainCirc2.LastParameter(),
+                          -_DomainCirc2.LastParameter(),
                           _DomainCirc2.LastTolerance(),
                           _DomainCirc2.FirstPoint(),
-                          PIpPI - _DomainCirc2.FirstParameter(),
+                          -_DomainCirc2.FirstParameter(),
                           _DomainCirc2.FirstTolerance());
     DomainCirc2.SetEquivalentParameters(0.0, PIpPI);
   }
@@ -831,6 +855,77 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
 
   if (nbsol == 0)
   { //-- Pas de solutions
+    return;
+  }
+
+  double R1   = Circle1.Radius();
+  double R2   = Circle2.Radius();
+  double Tol2 = Tol + Tol; //---- Pour eviter de toujours retourner
+                           // des segments
+  if (Tol < (1e-10))
+  {
+    Tol2 = 1e-10;
+  }
+
+  if (nbsol > 2)
+  {
+    // Coincident circles: parameter u2 of second circle is aShift + aSign * u2 on first one.
+    const bool   isSameSense = Circle1.IsDirect() == _Circle2.IsDirect();
+    const double aSign       = isSameSense ? 1. : -1.;
+    const double anXAngle    = Circle1.XAxis().Direction().Angle(_Circle2.XAxis().Direction());
+    const double aFirst1     = DomainCirc1.FirstParameter();
+    const double aLast1      = DomainCirc1.LastParameter();
+    // Bounds of second arc at lower and upper end of its image on first circle.
+    const double aBound2[2] = {
+      isSameSense ? _DomainCirc2.FirstParameter() : _DomainCirc2.LastParameter(),
+      isSameSense ? _DomainCirc2.LastParameter() : _DomainCirc2.FirstParameter()};
+    const double aShift0  = Circle1.IsDirect() ? anXAngle : -anXAngle;
+    const double anAngTol = Tol2 / R1;
+    const bool   isClosed =
+      aLast1 - aFirst1 >= PIpPI - anAngTol || std::abs(aBound2[1] - aBound2[0]) >= PIpPI - anAngTol;
+    const int aTurnMin =
+      static_cast<int>(std::floor((aFirst1 - aShift0 - aSign * aBound2[1]) / PIpPI));
+    const int aTurnMax =
+      static_cast<int>(std::ceil((aLast1 - aShift0 - aSign * aBound2[0]) / PIpPI));
+    for (int aTurn = aTurnMin; aTurn <= aTurnMax; ++aTurn)
+    {
+      const double aShift  = aShift0 + aTurn * PIpPI;
+      const double aLower  = aShift + aSign * aBound2[0];
+      const double anUpper = aShift + aSign * aBound2[1];
+      const double aLength = std::min(aLast1, anUpper) - std::max(aFirst1, aLower);
+      // Contact at end of closed arc repeats end of segment found on next turn.
+      if (aLength < -anAngTol || (aLength <= anAngTol && isClosed))
+      {
+        continue;
+      }
+      // Overlap end is bound of arc that limits it, and of both arcs when bounds match.
+      const double aParam1[2] = {aLower > aFirst1 + anAngTol ? aLower : aFirst1,
+                                 anUpper < aLast1 - anAngTol ? anUpper : aLast1};
+      const double aParam2[2] = {
+        aLower < aFirst1 - anAngTol ? (isSameSense ? aFirst1 - aShift : aShift - aFirst1)
+                                    : aBound2[0],
+        anUpper > aLast1 + anAngTol ? (isSameSense ? aLast1 - aShift : aShift - aLast1)
+                                    : aBound2[1]};
+      const auto makePoint = [&](const int theEnd1, const int theEnd2) {
+        return coincidentCirclePoint(Circle1,
+                                     DomainCirc1,
+                                     _Circle2,
+                                     _DomainCirc2,
+                                     aParam1[theEnd1],
+                                     aParam2[theEnd2],
+                                     Tol);
+      };
+      if (aLength > anAngTol)
+      {
+        Append(IntRes2d_IntersectionSegment(makePoint(0, 0), makePoint(1, 1), !isSameSense, false));
+      }
+      else
+      {
+        // Contact of arc ends takes bound of each arc.
+        const int anEnd1 = aLower < aFirst1 - anAngTol ? 0 : 1;
+        Append(makePoint(anEnd1, 1 - anEnd1));
+      }
+    }
     return;
   }
 
@@ -872,23 +967,16 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
 
   C2Domain.Bsup = C2Domain.Binf + deltat;
 
-  bool IdentCircles = false;
-
-  if (nbsol > 2)
+  // Arcs are widened by tolerance to keep contacts at their ends. Solutions are snapped back.
+  if (C1Domain.Length() + 2. * Tol2 / R1 < PIpPI)
   {
-    //-- Les 2 cercles sont confondus a Tol pres
-    C1_Int1.SetValues(0, PIpPI);
-    C1_Int2.SetNull();
-    //---------------------------------------------------------------
-    //-- Flag utilise pour specifier que les intervalles manipules
-    //--   peuvent etre de longueur superieure a pi.
-    //-- Pour des cercles non identiques, on a necessairement cette
-    //--   condition sur les resultats de l intersection geometrique
-    //--   ce qui permet de normaliser rapidement les intervalles.
-    //--   ex: -1 4 -> longueur > PI
-    //--        donc -1 4 devient  4 , 2*pi-1
-    //---------------------------------------------------------------
-    IdentCircles = true;
+    C1Domain.Binf -= Tol2 / R1;
+    C1Domain.Bsup += Tol2 / R1;
+  }
+  if (C2Domain.Length() + 2. * Tol2 / R2 < PIpPI)
+  {
+    C2Domain.Binf -= Tol2 / R2;
+    C2Domain.Bsup += Tol2 / R2;
   }
 
   int              NbSolTotal = 0;
@@ -913,7 +1001,8 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
                                       SolutionC1,
                                       SolutionC2,
                                       NbSolTotal,
-                                      IdentCircles);
+                                      DomainCirc1,
+                                      DomainCirc2);
   //----------------------------------------------------------------------
   //-- Seconde Intersection :  Par exemple :     2*PI-1  2*PI+1
   //--                         Intersecte avec     0.5   2*PI-0.5
@@ -928,7 +1017,8 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
                                       SolutionC1,
                                       SolutionC2,
                                       NbSolTotal,
-                                      IdentCircles);
+                                      DomainCirc1,
+                                      DomainCirc2);
 
   //----------------------------------------------------------------------
   //----------- Traitement du second intervalle Geometrique   C1_Int2 ----
@@ -944,7 +1034,8 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
                                         SolutionC1,
                                         SolutionC2,
                                         NbSolTotal,
-                                        IdentCircles);
+                                        DomainCirc1,
+                                        DomainCirc2);
     //--------------------------------------------------------------------
     C1DomainAndRes = C1Domain.SecondIntersection(C1_Int2);
 
@@ -955,7 +1046,8 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
                                         SolutionC1,
                                         SolutionC2,
                                         NbSolTotal,
-                                        IdentCircles);
+                                        DomainCirc1,
+                                        DomainCirc2);
   }
   //----------------------------------------------------------------------
   //-- Calcul de toutes les transitions et Positions.
@@ -964,16 +1056,7 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
   //-- On determine si des intervalles sont reduit a des points
   //--      ( Rayon * Intervalle.Length()    <    Tol   )
   //--
-  double R1   = Circle1.Radius();
-  double R2   = Circle2.Radius();
-  double Tol2 = Tol + Tol; //---- Pour eviter de toujours retourner
-                           // des segments
   int i;
-  if (Tol < (1e-10))
-  {
-    Tol2 = 1e-10;
-  }
-
   for (i = 0; i < NbSolTotal; i++)
   {
     if (((R1 * SolutionC1[i].Length()) <= Tol2) && ((R2 * SolutionC2[i].Length()) <= Tol2))
@@ -1004,64 +1087,11 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
 
   for (i = 0; i < NbSolTotal; i++)
   {
-    double C2inf  = isOpposite ? SolutionC2[i].Bsup : SolutionC2[i].Binf;
-    double C2sup  = isOpposite ? SolutionC2[i].Binf : SolutionC2[i].Bsup;
-    double C1tinf = SolutionC1[i].Binf, C2tinf = C2inf;
-    double C1inf = NormalizeOnCircleDomain(C1tinf, DomainCirc1);
-    C2inf        = NormalizeOnCircleDomain(C2tinf, DomainCirc2);
-
-    bool isOutOfRange = false;
-    if (C1inf < DomainCirc1.FirstParameter())
-    {
-      if (C1tinf < DomainCirc1.FirstParameter())
-      {
-        C1inf        = DomainCirc1.FirstParameter();
-        isOutOfRange = true;
-      }
-      else
-      {
-        C1inf = C1tinf;
-      }
-    }
-
-    if (C1inf > DomainCirc1.LastParameter())
-    {
-      if (C1tinf > DomainCirc1.LastParameter())
-      {
-        C1inf        = DomainCirc1.LastParameter();
-        isOutOfRange = true;
-      }
-      else
-      {
-        C1inf = C1tinf;
-      }
-    }
-
-    if (C2inf < DomainCirc2.FirstParameter())
-    {
-      if (C2tinf < DomainCirc2.FirstParameter())
-      {
-        C2inf        = DomainCirc2.FirstParameter();
-        isOutOfRange = true;
-      }
-      else
-      {
-        C2inf = C2tinf;
-      }
-    }
-
-    if (C2inf > DomainCirc2.LastParameter())
-    {
-      if (C2tinf > DomainCirc2.LastParameter())
-      {
-        C2inf        = DomainCirc2.LastParameter();
-        isOutOfRange = true;
-      }
-      else
-      {
-        C2inf = C2tinf;
-      }
-    }
+    double       C2inf        = isOpposite ? SolutionC2[i].Bsup : SolutionC2[i].Binf;
+    double       C2sup        = isOpposite ? SolutionC2[i].Binf : SolutionC2[i].Bsup;
+    bool         isOutOfRange = false;
+    const double C1inf        = snapToCircleDomain(SolutionC1[i].Binf, DomainCirc1, isOutOfRange);
+    C2inf                     = snapToCircleDomain(C2inf, DomainCirc2, isOutOfRange);
 
     if (isOutOfRange)
     {
@@ -1085,53 +1115,47 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
       Tan2.Reverse();
 
       IntImpParGen::DeterminePosition(Pos1a, DomainCirc1, P1a, C1inf);
-      IntImpParGen::DeterminePosition(Pos2a, _DomainCirc2, P2a, PIpPI - C2inf);
+      IntImpParGen::DeterminePosition(Pos2a, _DomainCirc2, P2a, -C2inf);
       Determine_Transition_LC(Pos1a, Tan1, Norm1, T1a, Pos2a, Tan2, Norm2, T2a, Tol);
 
-      IntRes2d_IntersectionPoint NewPoint1(P1a, C1inf, PIpPI - C2inf, T1a, T2a, false);
+      IntRes2d_IntersectionPoint NewPoint1(P1a, C1inf, -C2inf, T1a, T2a, false);
 
       if ((SolutionC1[i].Length() > 0.0) || (SolutionC2[i].Length() > 0.0))
       {
         //-- On traite un intervalle non reduit a un point
-        double C1sup = NormalizeOnCircleDomain(SolutionC1[i].Bsup, DomainCirc1);
+        double C1sup = snapToCircleDomain(SolutionC1[i].Bsup, DomainCirc1, isOutOfRange);
         if (C1sup < C1inf)
         {
           C1sup += PIpPI;
         }
-        C2sup = NormalizeOnCircleDomain(C2sup, DomainCirc2);
+        C2sup = snapToCircleDomain(C2sup, DomainCirc2, isOutOfRange);
 
         ElCLib::CircleD2(C1sup, Axis2C1, R1, P1b, Tan1, Norm1);
         ElCLib::CircleD2(C2sup, Axis2C2, R2, P2b, Tan2, Norm2);
         Tan2.Reverse();
 
         IntImpParGen::DeterminePosition(Pos1b, DomainCirc1, P1b, C1sup);
-        IntImpParGen::DeterminePosition(Pos2b, _DomainCirc2, P2b, PIpPI - C2sup);
+        IntImpParGen::DeterminePosition(Pos2b, _DomainCirc2, P2b, -C2sup);
         Determine_Transition_LC(Pos1b, Tan1, Norm1, T1b, Pos2b, Tan2, Norm2, T2b, Tol);
 
         //--------------------------------------------------
 
         if (isOpposite)
         {
-          if (nbsol != 3)
+          if (C2inf < C2sup)
           {
-            if (C2inf < C2sup)
-            {
-              C2inf += PIpPI;
-            }
+            C2inf += PIpPI;
           }
         }
         else
         {
-          if (nbsol != 3)
+          if (C2sup < C2inf)
           {
-            if (C2sup < C2inf)
-            {
-              C2sup += PIpPI;
-            }
+            C2sup += PIpPI;
           }
         }
 
-        IntRes2d_IntersectionPoint   NewPoint2(P1b, C1sup, PIpPI - C2sup, T1b, T2b, false);
+        IntRes2d_IntersectionPoint   NewPoint2(P1b, C1sup, -C2sup, T1b, T2b, false);
         IntRes2d_IntersectionSegment NewSeg(NewPoint1, NewPoint2, !isOpposite, false);
         Append(NewSeg);
       }
@@ -1154,12 +1178,12 @@ void IntCurve_IntConicConic::Perform(const gp_Circ2d&       Circle1,
       if ((SolutionC1[i].Length() > 0.0) || (SolutionC2[i].Length() > 0.0))
       {
         //-- On traite un intervalle non reduit a un point
-        double C1sup = NormalizeOnCircleDomain(SolutionC1[i].Bsup, DomainCirc1);
+        double C1sup = snapToCircleDomain(SolutionC1[i].Bsup, DomainCirc1, isOutOfRange);
         if (C1sup < C1inf)
         {
           C1sup += PIpPI;
         }
-        C2sup = NormalizeOnCircleDomain(C2sup, DomainCirc2);
+        C2sup = snapToCircleDomain(C2sup, DomainCirc2, isOutOfRange);
 
         ElCLib::CircleD2(C1sup, Axis2C1, R1, P1b, Tan1, Norm1);
         ElCLib::CircleD2(C2sup, Axis2C2, R2, P2b, Tan2, Norm2);

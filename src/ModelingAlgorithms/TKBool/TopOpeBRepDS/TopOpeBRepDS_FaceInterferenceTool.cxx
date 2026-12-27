@@ -25,7 +25,7 @@
 
 #include <BRep_Tool.hxx>
 #include <BRepLProp_SLProps.hxx>
-#include <Extrema_ExtPS.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Sphere.hxx>
 #include <Precision.hxx>
@@ -55,22 +55,24 @@ Standard_EXPORT bool FUN_Parameters(const gp_Pnt& Pnt, const TopoDS_Shape& F, do
 {
   BRepAdaptor_Surface Surf(TopoDS::Face(F));
   // Get 2d coord of the projection of <Pnt> on surface of <F>.
-  double        uvtol = Surf.Tolerance();
-  double        fu = Surf.FirstUParameter(), lu = Surf.LastUParameter();
-  double        fv = Surf.FirstVParameter(), lv = Surf.LastVParameter();
-  Extrema_ExtPS extps(Pnt, Surf, fu, lu, fv, lv, uvtol, uvtol, Extrema_ExtFlag_MIN);
-  if (!extps.IsDone())
+  double           uvtol = Surf.Tolerance();
+  double           fu = Surf.FirstUParameter(), lu = Surf.LastUParameter();
+  double           fv = Surf.FirstVParameter(), lv = Surf.LastVParameter();
+  ExtremaPS_Solver aSolver(Surf, ExtremaPS::Domain2D{fu, lu, fv, lv});
+  aSolver.SetConfig(ExtremaPS::Config::FromTolerances(uvtol, uvtol));
+  const ExtremaPS::Result& aResult =
+    aSolver.Perform(Pnt, Precision::Confusion(), ExtremaPS::MinimumSearchMode(Surf));
+  const std::optional<size_t> aNearest =
+    aResult.IsDone() || aResult.IsInfinite() ? aResult.MinIndex() : std::nullopt;
+  if (!aNearest)
   {
     return false;
   }
-  if (extps.NbExt() == 0)
-  {
-    return false;
-  }
-  extps.Point(1).Parameter(u, v);
+  u = aResult[*aNearest].U;
+  v = aResult[*aNearest].V;
 
   // xpu281098 : CTS21216 (FIR, f4,e7on)
-  double d2   = extps.SquareDistance(1);
+  double d2   = aResult[*aNearest].SquareDistance;
   double tolF = BRep_Tool::Tolerance(TopoDS::Face(F));
   bool   ok   = (d2 < tolF * tolF * 1.e6); // NYINYI
   return ok;

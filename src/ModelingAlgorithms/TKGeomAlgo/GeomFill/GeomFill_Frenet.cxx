@@ -23,10 +23,10 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <ExtremaPC_Solver.hxx>
 #include <GeomFill_Frenet.hxx>
 
 #include <Adaptor3d_Curve.hxx>
-#include <Extrema_ExtPC.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <GeomFill_SnglrFunc.hxx>
 #include <GeomFill_TrihedronLaw.hxx>
@@ -209,25 +209,27 @@ void GeomFill_Frenet::Init()
   NCollection_Sequence<double>* SeqArray = new NCollection_Sequence<double>[NbIntC2];
   NCollection_Sequence<double>  SnglSeq;
   //  double Value2, preValue=1.e200, t;
-  double        Value2, t;
-  Extrema_ExtPC Ext;
-  gp_Pnt        Origin(0, 0, 0);
+  double Value2, t;
+  gp_Pnt Origin(0, 0, 0);
+
+  ExtremaPC_Solver aSolver;
+  aSolver.SetConfig(ExtremaPC::Config::FromTolerance(TolF));
 
   for (i = 1; i <= NbIntC2; i++)
   {
     if (!IsLin->Value(i) && !IsConst->Value(i))
     {
       Func.SetRatio(1. / AveFunc(i)); // Normalization
-      Ext.Initialize(Func, myC2Disc->Value(i), myC2Disc->Value(i + 1), TolF);
-      Ext.Perform(Origin);
-      if (Ext.IsDone() && Ext.NbExt() != 0)
+      aSolver.Initialize(Func, myC2Disc->Value(i), myC2Disc->Value(i + 1));
+      const ExtremaPC::Result& Ext = aSolver.Perform(Origin);
+      if ((Ext.IsDone() || Ext.IsInfinite()) && !Ext.Extrema.IsEmpty())
       {
-        for (j = 1; j <= Ext.NbExt(); j++)
+        for (j = 1; j <= static_cast<int>(Ext.NbExt()); j++)
         {
-          Value2 = Ext.SquareDistance(j);
+          Value2 = Ext[j - 1].SquareDistance;
           if (Value2 < Tol2)
           {
-            t = Ext.Point(j).Parameter();
+            t = Ext[j - 1].Parameter;
             SeqArray[i - 1].Append(t);
           }
         }
@@ -269,16 +271,16 @@ void GeomFill_Frenet::Init()
       {
         if (SeqArray[i](j + 1) - SeqArray[i](j) > PTol)
         {
-          Ext.Initialize(Func, SeqArray[i](j), SeqArray[i](j + 1), TolF);
-          Ext.Perform(Origin);
-          if (Ext.IsDone())
+          aSolver.Initialize(Func, SeqArray[i](j), SeqArray[i](j + 1));
+          const ExtremaPC::Result& Ext = aSolver.Perform(Origin);
+          if (Ext.IsDone() || Ext.IsInfinite())
           {
-            for (int k = 1; k <= Ext.NbExt(); k++)
+            for (int k = 1; k <= static_cast<int>(Ext.NbExt()); k++)
             {
-              Value2 = Ext.SquareDistance(k);
+              Value2 = Ext[k - 1].SquareDistance;
               if (Value2 < Tol2)
               {
-                t = Ext.Point(k).Parameter();
+                t = Ext[k - 1].Parameter;
                 if (t - SeqArray[i](j) > PTol && SeqArray[i](j + 1) - t > PTol)
                 {
                   SnglSeq.Append(t);

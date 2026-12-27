@@ -89,24 +89,30 @@ GeomAPI_ProjectPointOnSurf::GeomAPI_ProjectPointOnSurf(const gp_Pnt&            
 
 void GeomAPI_ProjectPointOnSurf::Init()
 {
-  myIsDone = myExtPS.IsDone() && (myExtPS.NbExt() > 0);
-
-  if (myIsDone)
+  const std::optional<size_t> aNearest =
+    myResult->IsDone() || myResult->IsInfinite() ? myResult->MinIndex() : std::nullopt;
+  myIsDone = aNearest.has_value();
+  if (aNearest)
   {
-    // evaluate the lower distance and its index;
-    double Dist2, Dist2Min = myExtPS.SquareDistance(1);
-    myIndex = 1;
-
-    for (int i = 2; i <= myExtPS.NbExt(); i++)
-    {
-      Dist2 = myExtPS.SquareDistance(i);
-      if (Dist2 < Dist2Min)
-      {
-        Dist2Min = Dist2;
-        myIndex  = i;
-      }
-    }
+    myIndex = static_cast<int>(*aNearest) + 1;
   }
+}
+
+//==================================================================================================
+
+void GeomAPI_ProjectPointOnSurf::prepare(const double          theUMin,
+                                         const double          theUMax,
+                                         const double          theVMin,
+                                         const double          theVMax,
+                                         const double          theTolerance,
+                                         const Extrema_ExtAlgo theAlgo)
+{
+  myConfig.ToleranceU   = theTolerance;
+  myConfig.ToleranceV   = theTolerance;
+  myConfig.IsTreeSearch = theAlgo == Extrema_ExtAlgo_Tree;
+  mySolver.SetConfig(myConfig);
+  mySolver.Initialize(myGeomAdaptor, ExtremaPS::Domain2D(theUMin, theUMax, theVMin, theVMax));
+  myResult = nullptr;
 }
 
 //=================================================================================================
@@ -133,11 +139,8 @@ void GeomAPI_ProjectPointOnSurf::Init(const gp_Pnt&                    P,
   Surface->Bounds(Umin, Usup, Vmin, Vsup);
   myGeomAdaptor.Load(Surface, Umin, Usup, Vmin, Vsup);
 
-  myExtPS.SetAlgo(theProjAlgo);
-  myExtPS.Initialize(myGeomAdaptor, Umin, Usup, Vmin, Vsup, Tolerance, Tolerance);
-  myExtPS.Perform(P);
-
-  Init();
+  prepare(Umin, Usup, Vmin, Vsup, Tolerance, theProjAlgo);
+  Perform(P);
 }
 
 //=================================================================================================
@@ -154,11 +157,8 @@ void GeomAPI_ProjectPointOnSurf::Init(const gp_Pnt&                    P,
 
   myGeomAdaptor.Load(Surface, Umin, Usup, Vmin, Vsup);
 
-  myExtPS.SetAlgo(theProjAlgo);
-  myExtPS.Initialize(myGeomAdaptor, Umin, Usup, Vmin, Vsup, Tolerance, Tolerance);
-  myExtPS.Perform(P);
-
-  Init();
+  prepare(Umin, Usup, Vmin, Vsup, Tolerance, theProjAlgo);
+  Perform(P);
 }
 
 //=================================================================================================
@@ -174,11 +174,8 @@ void GeomAPI_ProjectPointOnSurf::Init(const gp_Pnt&                    P,
 {
   myGeomAdaptor.Load(Surface, Umin, Usup, Vmin, Vsup);
 
-  myExtPS.SetAlgo(theProjAlgo);
-  myExtPS.Initialize(myGeomAdaptor, Umin, Usup, Vmin, Vsup, Tolerance, Tolerance);
-  myExtPS.Perform(P);
-
-  Init();
+  prepare(Umin, Usup, Vmin, Vsup, Tolerance, theProjAlgo);
+  Perform(P);
 }
 
 //=================================================================================================
@@ -194,8 +191,7 @@ void GeomAPI_ProjectPointOnSurf::Init(const occ::handle<Geom_Surface>& Surface,
 
   myGeomAdaptor.Load(Surface, Umin, Usup, Vmin, Vsup);
 
-  myExtPS.SetAlgo(theProjAlgo);
-  myExtPS.Initialize(myGeomAdaptor, Umin, Usup, Vmin, Vsup, Tolerance, Tolerance);
+  prepare(Umin, Usup, Vmin, Vsup, Tolerance, theProjAlgo);
 
   myIsDone = false;
 }
@@ -213,8 +209,7 @@ void GeomAPI_ProjectPointOnSurf::Init(const occ::handle<Geom_Surface>& Surface,
 
   myGeomAdaptor.Load(Surface, Umin, Usup, Vmin, Vsup);
 
-  myExtPS.SetAlgo(theProjAlgo);
-  myExtPS.Initialize(myGeomAdaptor, Umin, Usup, Vmin, Vsup, Tolerance, Tolerance);
+  prepare(Umin, Usup, Vmin, Vsup, Tolerance, theProjAlgo);
   myIsDone = false;
 }
 
@@ -222,7 +217,11 @@ void GeomAPI_ProjectPointOnSurf::Init(const occ::handle<Geom_Surface>& Surface,
 
 void GeomAPI_ProjectPointOnSurf::Perform(const gp_Pnt& P)
 {
-  myExtPS.Perform(P);
+  // Elementary surfaces give all solutions for any flag.
+  const bool isElementary = myGeomAdaptor.GetType() <= GeomAbs_Torus;
+  myResult                = &mySolver.Perform(P,
+                               Precision::Confusion(),
+                               isElementary ? ExtremaPS::SearchMode::MinMax : myMode);
   Init();
 }
 
@@ -239,7 +238,7 @@ int GeomAPI_ProjectPointOnSurf::NbPoints() const
 {
   if (myIsDone)
   {
-    return myExtPS.NbExt();
+    return static_cast<int>(myResult->NbExt());
   }
   else
   {
@@ -253,7 +252,7 @@ gp_Pnt GeomAPI_ProjectPointOnSurf::Point(const int Index) const
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbPoints(),
                                "GeomAPI_ProjectPointOnSurf::Point");
-  return (myExtPS.Point(Index)).Value();
+  return solution(Index).Point;
 }
 
 //=================================================================================================
@@ -262,7 +261,8 @@ void GeomAPI_ProjectPointOnSurf::Parameters(const int Index, double& U, double& 
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbPoints(),
                                "GeomAPI_ProjectPointOnSurf::Parameter");
-  (myExtPS.Point(Index)).Parameter(U, V);
+  U = solution(Index).U;
+  V = solution(Index).V;
 }
 
 //=================================================================================================
@@ -271,7 +271,7 @@ double GeomAPI_ProjectPointOnSurf::Distance(const int Index) const
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbPoints(),
                                "GeomAPI_ProjectPointOnSurf::Distance");
-  return sqrt(myExtPS.SquareDistance(Index));
+  return sqrt(solution(Index).SquareDistance);
 }
 
 //=================================================================================================
@@ -280,7 +280,7 @@ gp_Pnt GeomAPI_ProjectPointOnSurf::NearestPoint() const
 {
   StdFail_NotDone_Raise_if(!myIsDone, "GeomAPI_ProjectPointOnSurf::NearestPoint");
 
-  return (myExtPS.Point(myIndex)).Value();
+  return solution(myIndex).Point;
 }
 
 //=================================================================================================
@@ -303,7 +303,8 @@ void GeomAPI_ProjectPointOnSurf::LowerDistanceParameters(double& U, double& V) c
 {
   StdFail_NotDone_Raise_if(!myIsDone, "GeomAPI_ProjectPointOnSurf::LowerDistanceParameters");
 
-  (myExtPS.Point(myIndex)).Parameter(U, V);
+  U = solution(myIndex).U;
+  V = solution(myIndex).V;
 }
 
 //=================================================================================================
@@ -312,7 +313,7 @@ double GeomAPI_ProjectPointOnSurf::LowerDistance() const
 {
   StdFail_NotDone_Raise_if(!myIsDone, "GeomAPI_ProjectPointOnSurf::LowerDistance");
 
-  return sqrt(myExtPS.SquareDistance(myIndex));
+  return sqrt(solution(myIndex).SquareDistance);
 }
 
 //=================================================================================================
@@ -320,4 +321,15 @@ double GeomAPI_ProjectPointOnSurf::LowerDistance() const
 GeomAPI_ProjectPointOnSurf::operator double() const
 {
   return LowerDistance();
+}
+
+//==================================================================================================
+
+const ExtremaPS::ExtremumResult& GeomAPI_ProjectPointOnSurf::solution(const int theIndex) const
+{
+  if (theIndex < 1 || theIndex > NbPoints())
+  {
+    throw Standard_OutOfRange("GeomAPI_ProjectPointOnSurf: no solution with this index");
+  }
+  return (*myResult)[theIndex - 1];
 }

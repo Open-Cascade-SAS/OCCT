@@ -48,6 +48,8 @@
 #include <NCollection_Sequence.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Solid.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -759,7 +761,7 @@ void BRepFeat_Form::GlobalPerform()
     //
 
     //--- generation of "just feature" for assembly = Parts of tool
-    bool             bFlag = myPerfSelection != BRepFeat_NoSelection;
+    bool             bFlag = myPerfSelection != BRepFeat_NoSelection || myJustFeat;
     BRepFeat_Builder theBuilder;
     theBuilder.Init(mySbase, theGShape);
     theBuilder.SetOperation(myFuse, bFlag);
@@ -1165,6 +1167,17 @@ void BRepFeat_Form::GlobalPerform()
         myShape = Compo;
       }
     }
+    else if (myJustFeat)
+    {
+      // Without selection all tool parts belong to feature.
+      TopoDS_Compound aParts;
+      B.MakeCompound(aParts);
+      for (it.Initialize(lshape); it.More(); it.Next())
+      {
+        B.Add(aParts, it.Value());
+      }
+      myShape = aParts;
+    }
 
     //--- Generation of result myShape
 
@@ -1185,7 +1198,12 @@ void BRepFeat_Form::GlobalPerform()
     }
     else
     {
-      // all is already done
+      if (!TopoDS_Iterator(myShape).More())
+      {
+        myStatusError = BRepFeat_NoParts;
+        NotDone();
+        return;
+      }
       Done();
     }
   }

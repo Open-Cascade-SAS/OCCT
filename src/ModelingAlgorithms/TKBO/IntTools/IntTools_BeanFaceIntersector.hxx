@@ -22,7 +22,6 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <Standard_Real.hxx>
-#include <Extrema_ExtCS.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <IntTools_MarkedRangeSet.hxx>
 #include <IntTools_Range.hxx>

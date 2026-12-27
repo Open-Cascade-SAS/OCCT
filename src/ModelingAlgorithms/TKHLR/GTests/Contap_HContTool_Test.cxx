@@ -15,8 +15,10 @@
 
 #include <Adaptor3d_TopolTool.hxx>
 #include <Contap_Contour.hxx>
+#include <Contap_Line.hxx>
 #include <GeomAPI_PointsToBSplineSurface.hxx>
 #include <GeomAdaptor_Surface.hxx>
+#include <Geom_BezierSurface.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Plane.hxx>
 #include <NCollection_Array1.hxx>
@@ -183,4 +185,46 @@ TEST(Contap_HContToolTest, ContourOfNonSquareBSplineIsFound)
     }
   }
   EXPECT_GE(aNbWalking, 1);
+}
+
+//==================================================================================================
+
+TEST(Contap_HContToolTest, BoundaryArrivalRetainsRequestedContourDeflection)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 3);
+  for (int u = 1; u <= 3; ++u)
+  {
+    for (int v = 1; v <= 3; ++v)
+    {
+      aPoles.SetValue(u,
+                      v,
+                      gp_Pnt(.5 * (u - 1), .5 * (v - 1), (u == 3 ? 1 : 0) + (v == 3 ? 1 : 0)));
+    }
+  }
+  const occ::handle<Geom_BezierSurface>  aGeometry   = new Geom_BezierSurface(aPoles);
+  const occ::handle<Adaptor3d_Surface>   aSurface    = new GeomAdaptor_Surface(aGeometry);
+  const occ::handle<Adaptor3d_TopolTool> aDomain     = new Adaptor3d_TopolTool(aSurface);
+  constexpr double                       aDeflection = 1.e-8;
+  for (const double aSum : {.001, 1.8, 1.999})
+  {
+    SCOPED_TRACE(aSum);
+    // S = (u, v, u*u + v*v), contour is line u + v = aSum.
+    Contap_Contour aContour;
+    aContour.Init(gp_Vec(1, 1, 2 * aSum));
+    aContour.Perform(aSurface, aDomain, 1.e-10, aDeflection);
+    ASSERT_TRUE(aContour.IsDone());
+    ASSERT_EQ(aContour.NbLines(), 1);
+    const Contap_Line& aLine = aContour.Line(1);
+    ASSERT_EQ(aLine.TypeContour(), Contap_Walking);
+    ASSERT_GT(aLine.NbPnts(), 2);
+    for (int i = 1; i < aLine.NbPnts(); ++i)
+    {
+      double u0, v0, u1, v1;
+      aLine.Point(i).ParametersOnS2(u0, v0);
+      aLine.Point(i + 1).ParametersOnS2(u1, v1);
+      const gp_Pnt aMiddle = aSurface->EvalD0(.5 * (u0 + u1), .5 * (v0 + v1));
+      const gp_Pnt aChord(.5 * (aLine.Point(i).Value().XYZ() + aLine.Point(i + 1).Value().XYZ()));
+      EXPECT_LE(aMiddle.Distance(aChord), 1.01 * aDeflection);
+    }
+  }
 }

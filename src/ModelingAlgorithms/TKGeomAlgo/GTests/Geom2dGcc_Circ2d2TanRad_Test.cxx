@@ -964,3 +964,49 @@ TEST(Geom2dGcc_Circ2d2TanRadTest, InclinedParabolas_KnownCircleIsFound)
   }
   EXPECT_TRUE(isFound);
 }
+
+
+//==================================================================================================
+
+TEST(Geom2dGcc_Circ2d2TanRadTest, CurvedSupportsRetainIndependentQualifiers)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(3);
+  aPoles.ChangeAt(0) = gp_Pnt2d(-10, 1);
+  aPoles.ChangeAt(1) = gp_Pnt2d(0, -1);
+  aPoles.ChangeAt(2) = gp_Pnt2d(10, 1);
+  const Geom2dAdaptor_Curve aFirst(new Geom2d_BezierCurve(aPoles));
+  aPoles.ChangeAt(0) = gp_Pnt2d(1, -10);
+  aPoles.ChangeAt(1) = gp_Pnt2d(-1, 0);
+  aPoles.ChangeAt(2) = gp_Pnt2d(1, 10);
+  const Geom2dAdaptor_Curve aSecond(new Geom2d_BezierCurve(aPoles));
+  for (const GccEnt_Position aFirstQualifier : {GccEnt_enclosed, GccEnt_outside})
+  {
+    for (const GccEnt_Position aSecondQualifier : {GccEnt_enclosed, GccEnt_outside})
+    {
+      SCOPED_TRACE(aFirstQualifier);
+      SCOPED_TRACE(aSecondQualifier);
+      const Geom2dGcc_Circ2d2TanRad aSolver(Geom2dGcc_QualifiedCurve(aFirst, aFirstQualifier),
+                                            Geom2dGcc_QualifiedCurve(aSecond, aSecondQualifier),
+                                            1,
+                                            1.e-7);
+      ASSERT_TRUE(aSolver.IsDone());
+      ASSERT_GT(aSolver.NbSolutions(), 0);
+      for (int i = 1; i <= aSolver.NbSolutions(); ++i)
+      {
+        GccEnt_Position aQ1, aQ2;
+        aSolver.WhichQualifier(i, aQ1, aQ2);
+        EXPECT_EQ(aQ1, aFirstQualifier);
+        EXPECT_EQ(aQ2, aSecondQualifier);
+        const gp_Circ2d aCircle = aSolver.ThisSolution(i);
+        double          aCircleU, aU, aCircleV, aV;
+        gp_Pnt2d        aP1, aP2;
+        aSolver.Tangency1(i, aCircleU, aU, aP1);
+        aSolver.Tangency2(i, aCircleV, aV, aP2);
+        EXPECT_LT(aP1.Distance(aFirst.EvalD0(aU)), 1.e-7);
+        EXPECT_LT(aP2.Distance(aSecond.EvalD0(aV)), 1.e-7);
+        EXPECT_NEAR(aP1.Distance(aCircle.Location()), 1, 1.e-7);
+        EXPECT_NEAR(aP2.Distance(aCircle.Location()), 1, 1.e-7);
+      }
+    }
+  }
+}

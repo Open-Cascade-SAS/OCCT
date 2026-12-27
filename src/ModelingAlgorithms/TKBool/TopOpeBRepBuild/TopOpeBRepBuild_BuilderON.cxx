@@ -44,57 +44,6 @@
 
 #ifdef OCCT_DEBUG
 
-Standard_EXPORT void debON(const int iF)
-{
-  std::cout << "++ debON " << iF << " " << std::endl;
-}
-
-Standard_EXPORT void debfillonf(const int iF)
-{
-  std::cout << "++ debfillonf " << iF << " " << std::endl;
-}
-
-Standard_EXPORT void debfillonfe() {}
-
-Standard_EXPORT void debfillonfemess(const int f, const int e)
-{
-  std::cout << "++ debfillonfe f" << f << " e" << e << std::endl;
-  debfillonfe();
-}
-
-Standard_EXPORT void debfillonfemess(const int                           iFOR,
-                                     const int                           iEG,
-                                     TopOpeBRepBuild_Builder* const&     PB,
-                                     TopOpeBRepBuild_WireEdgeSet* const& PWES,
-                                     const TCollection_AsciiString&      str)
-{
-  PB->GdumpSHASTA(iEG, TopAbs_ON, *PWES, str);
-  debfillonfemess(iFOR, iEG);
-}
-
-Standard_EXPORT void debaddpwes(const int                           iFOR,
-                                const TopAbs_State                  TB1,
-                                const int                           iEG,
-                                const TopAbs_Orientation            neworiE,
-                                TopOpeBRepBuild_Builder* const&     PB,
-                                TopOpeBRepBuild_WireEdgeSet* const& PWES,
-                                const TCollection_AsciiString&      str1,
-                                const TCollection_AsciiString&      str2)
-{
-  PB->GdumpSHASTA(iFOR, TB1, *PWES, str1, str2);
-  std::cout << iEG << " : 1 edge ";
-  TopAbs::Print(neworiE, std::cout);
-  std::cout << std::endl;
-}
-
-Standard_EXPORT bool DEBTEFOR(const TopOpeBRepBuild_Builder& B, const int iFOR, const int GI)
-{
-  return B.GtraceSPS(iFOR, GI);
-}
-#endif
-
-#ifdef OCCT_DEBUG
-
 static void FUN_cout(const TopoDS_Shape& eON)
 {
   TopAbs_Orientation oE = eON.Orientation();
@@ -135,13 +84,6 @@ void TopOpeBRepBuild_BuilderON::Perform(TopOpeBRepBuild_Builder* const&        P
   myPG       = PG;
   myPLSclass = PLSclass;
   myPWES     = PWES;
-
-#ifdef OCCT_DEBUG
-  int  iFOR;
-  bool tFOR = myPB->GtraceSPS(FOR, iFOR);
-  if (tFOR)
-    debfillonf(iFOR);
-#endif
 
   const TopOpeBRepDS_DataStructure&                               BDS = myPB->DataStructure()->DS();
   const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI =
@@ -241,12 +183,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES1(const occ::handle<TopOpeBRepDS_
 //  int iFS=BDS.Shape(FS);
 #endif
 
-#ifdef OCCT_DEBUG
-  bool tEFOR = DEBTEFOR(*myPB, iFOR, GI);
-  if (tEFOR)
-    debfillonfemess(iFOR, GI, myPB, myPWES, "--- GFillONPartsWES1");
-#endif
-
   const NCollection_List<TopoDS_Shape>& lEspON = myPB->Splits(EG, TopAbs_ON);
 #ifdef OCCT_DEBUG
 //  int nEspON=lEspON.Extent();
@@ -287,21 +223,6 @@ bool FUN_keepEON(const TopOpeBRepBuild_Builder&,
   TopoDS_Face FF = TopoDS::Face(sFOR);
   FF.Orientation(TopAbs_FORWARD);
   TopoDS_Face FS = TopoDS::Face(sFS);
-
-#ifdef OCCT_DEBUG
-  int iEG; /*bool tEG=*/
-  B.GtraceSPS(EG, iEG);
-  int iFF; /*bool tFF=*/
-  B.GtraceSPS(FF, iFF);
-  int iFS; /*bool tFS=*/
-  B.GtraceSPS(FS, iFS);
-  bool tFFEG = DEBTEFOR(B, iFF, iEG);
-  if (tFFEG)
-    debfillonfemess(iFF, iEG);
-  bool tFSEG = DEBTEFOR(B, iFS, iEG);
-  if (tFSEG)
-    debfillonfemess(iFS, iEG);
-#endif
 
 #ifdef OCCT_DEBUG
   bool keep1 = true;
@@ -351,20 +272,6 @@ bool FUN_keepEON(const TopOpeBRepBuild_Builder&,
       keep3 = (tfea == TB1 || tfeb == TB1);
     }
   }
-
-#ifdef OCCT_DEBUG
-  if (tFFEG || tFSEG)
-  {
-    if (keep1 != keep2 || keep1 != keep3 || keep2 != keep3)
-    {
-      std::cout << "\nkeepEON : EGB " << EGBoundFOR << " EG " << iEG << " FOR " << iFF << " FS "
-                << iFS;
-      std::cout << " keep1 " << keep1 << " keep2 " << keep2 << " keep3 " << keep3;
-      std::cout << " !=!=!=!=!=!=!=!=!=!=!=!=!=!=!=";
-      std::cout << std::endl;
-    }
-  }
-#endif
 
   return keep3;
 }
@@ -595,14 +502,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
 
   TopAbs_State TBFOR = FUN_build_TB(myPB, rankFOR);
 
-#ifdef OCCT_DEBUG
-  bool tFOR  = myPB->GtraceSPS(iFOR);
-  bool tE    = myPB->GtraceSPS(GI);
-  bool tEFOR = DEBTEFOR(*myPB, iFOR, GI);
-  if (tFOR)
-    debON(iFOR);
-#endif
-
   double factor = 1.e2;
   double tolEG  = BRep_Tool::Tolerance(EG) * factor;  // NYITOLXPU
   double tolFOR = BRep_Tool::Tolerance(FOR) * factor; // NYITOLXPU
@@ -740,19 +639,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
   //=========================================
   if (yap00)
   {
-#ifdef OCCT_DEBUG
-    if (tEFOR)
-      debfillonfemess(iFOR, iEG, myPB, myPWES, "yap0 GFillON");
-    if (tE)
-    {
-      std::cout << "yap00(FOR" << iFOR << " FS" << iFS << " EG" << GI << ") ";
-      std::cout << "TB1=";
-      TopAbs::Print(TB1, std::cout);
-      std::cout << " TB2=";
-      TopAbs::Print(TB2, std::cout);
-      std::cout << std::endl;
-    }
-#endif
 
     TopAbs_Orientation oeff;
     FUN_tool_orientEinFFORWARD(EG, FOR, oeff);
@@ -814,12 +700,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
 
     TopoDS_Shape newE = EspON;
     newE.Orientation(neworiE);
-#ifdef OCCT_DEBUG
-    if (tEFOR)
-      debaddpwes(iFOR, TB1, iEG, neworiE, myPB, myPWES, "yap00 GFillON", "WES+ EspON ");
-    if (tE)
-      FUN_cout(newE);
-#endif
     myPWES->AddStartElement(newE);
     return;
   }
@@ -827,19 +707,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
   //=========================================
   if (yap0)
   {
-#ifdef OCCT_DEBUG
-    if (tEFOR)
-      debfillonfemess(iFOR, iEG, myPB, myPWES, "yap0 GFillON");
-    if (tE)
-    {
-      std::cout << "yap0(FOR" << iFOR << " FS" << iFS << " EG" << GI << ") ";
-      std::cout << "TB1=";
-      TopAbs::Print(TB1, std::cout);
-      std::cout << " TB2=";
-      TopAbs::Print(TB2, std::cout);
-      std::cout << std::endl;
-    }
-#endif
 
     TopAbs_Orientation oeff;
     FUN_tool_orientEinFFORWARD(EG, FOR, oeff);
@@ -1138,12 +1005,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
     } // hsdFOR
 
     newE.Orientation(neworiE);
-#ifdef OCCT_DEBUG
-    if (tEFOR)
-      debaddpwes(iFOR, TB1, iEG, neworiE, myPB, myPWES, "yap0 GFillON", "WES+ EspON ");
-    if (tE)
-      FUN_cout(newE);
-#endif
     myPWES->AddStartElement(newE);
     return;
   } // yap0
@@ -1151,19 +1012,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
   //=========================================
   if (yapc1)
   {
-#ifdef OCCT_DEBUG
-    if (tEFOR)
-      debfillonfemess(iFOR, iEG, myPB, myPWES, "yapc1 GFillON");
-    if (tE)
-    {
-      std::cout << "yapc1(FOR" << iFOR << " FS" << iFS << " EG" << GI << ") ";
-      std::cout << "TB1=";
-      TopAbs::Print(TB1, std::cout);
-      std::cout << " TB2=";
-      TopAbs::Print(TB2, std::cout);
-      std::cout << std::endl;
-    }
-#endif
     const TopoDS_Edge& e3d = TopoDS::Edge(BDS.Shape(ie3d));
 
     // e3d = SameDomain3d de EG, arete de FOR, qui contient EspON
@@ -1221,12 +1069,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
       TopoDS_Shape newE = EspON;
       newE.Orientation(neworiE);
 
-#ifdef OCCT_DEBUG
-      if (tEFOR)
-        debaddpwes(iFOR, TB1, iEG, neworiE, myPB, myPWES, "yapc1 GFillON", "WES+ EspON ");
-      if (tE)
-        FUN_cout(newE);
-#endif
       myPWES->AddStartElement(newE);
     }
 
@@ -1236,19 +1078,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
   //=========================================
   if (yapc2)
   {
-#ifdef OCCT_DEBUG
-    if (tEFOR)
-      debfillonfemess(iFOR, iEG, myPB, myPWES, "yapc2 GFillON");
-    if (tE)
-    {
-      std::cout << "yapc2(FOR" << iFOR << " FS" << iFS << " EG" << GI << ") ";
-      std::cout << "TB1=";
-      TopAbs::Print(TB1, std::cout);
-      std::cout << " TB2=";
-      TopAbs::Print(TB2, std::cout);
-      std::cout << std::endl;
-    }
-#endif
 
     bool keep = false;
     if (EGBoundFOR)
@@ -1301,54 +1130,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
     }
     newE.Orientation(neworiEk);
 
-#ifdef OCCT_DEBUG
-    if (tEFOR)
-    {
-      if (!isclosedFF)
-        debaddpwes(iFOR, TB1, iEG, neworiE, myPB, myPWES, "yapc2 GFillON", "WES+ EspON not closed");
-      else if (M_FORWARD(neworiE) || M_REVERSED(neworiE))
-        debaddpwes(iFOR,
-                   TB1,
-                   iEG,
-                   neworiEk,
-                   myPB,
-                   myPWES,
-                   "yapc2 GFillON closed",
-                   "WES+ EspON F|R");
-      else if (M_INTERNAL(neworiE))
-      {
-        debaddpwes(iFOR,
-                   TB1,
-                   iEG,
-                   TopAbs_FORWARD,
-                   myPB,
-                   myPWES,
-                   "yapc2 GFillON closed",
-                   "WES+ EspON INTERNAL");
-        debaddpwes(iFOR,
-                   TB1,
-                   iEG,
-                   TopAbs_REVERSED,
-                   myPB,
-                   myPWES,
-                   "yapc2 GFillON closed",
-                   "WES+ EspON INTERNAL");
-      }
-    }
-    if (tE)
-    {
-      if (addFORREV)
-      {
-        newE.Orientation(TopAbs_FORWARD);
-        FUN_cout(newE);
-        newE.Orientation(TopAbs_REVERSED);
-        FUN_cout(newE);
-      }
-      else
-        FUN_cout(newE);
-    }
-#endif
-
     if (addFORREV)
     {
       newE.Orientation(TopAbs_FORWARD);
@@ -1367,19 +1148,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
   //=========================================
   if (yapc3)
   {
-#ifdef OCCT_DEBUG
-    if (tEFOR)
-      debfillonfemess(iFOR, iEG, myPB, myPWES, "yapc3 GFillON");
-    if (tE)
-    {
-      std::cout << "yapc3(FOR" << iFOR << " FS" << iFS << " EG" << GI << ") ";
-      std::cout << "TB1=";
-      TopAbs::Print(TB1, std::cout);
-      std::cout << " TB2=";
-      TopAbs::Print(TB2, std::cout);
-      std::cout << std::endl;
-    }
-#endif
 
     bool keep = false;
     if (EGBoundFOR)
@@ -1492,33 +1260,6 @@ void TopOpeBRepBuild_BuilderON::GFillONPartsWES2(const occ::handle<TopOpeBRepDS_
       }
       newE.Orientation(neworiEk);
     }
-
-#ifdef OCCT_DEBUG
-    if (tEFOR)
-    {
-      if (!addFORREV)
-        debaddpwes(iFOR, TB1, iEG, neworiEk, myPB, myPWES, "yapc3 GFillON", "WES+ EspON ");
-      else
-      {
-        debaddpwes(iFOR,
-                   TB1,
-                   iEG,
-                   TopAbs_FORWARD,
-                   myPB,
-                   myPWES,
-                   "yapc3 GFillON closed",
-                   "WES+ EspON ");
-        debaddpwes(iFOR,
-                   TB1,
-                   iEG,
-                   TopAbs_REVERSED,
-                   myPB,
-                   myPWES,
-                   "yapc3 GFillON closed",
-                   "WES+ EspON ");
-      }
-    }
-#endif
 
     if (addFORREV)
     {

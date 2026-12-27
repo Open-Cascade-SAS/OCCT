@@ -88,6 +88,8 @@
 #include <gp_Circ.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
+#include <Bnd_Box.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <gp_Vec2d.hxx>
 #include <BRepTools.hxx>
@@ -1557,6 +1559,32 @@ static bool GetNormalToSurface(const TopoDS_Face& theFace,
 
 //=================================================================================================
 
+// Upper bound of distance from thePlane to face lying in theFacePlane.
+static double MaxPlaneDeviation(const TopoDS_Face& theFace,
+                                const gp_Pln&      theFacePlane,
+                                const gp_Pln&      thePlane)
+{
+  Bnd_Box aBox;
+  BRepBndLib::Add(theFace, aBox, false);
+  if (aBox.IsVoid())
+  {
+    return 0.0;
+  }
+  if (aBox.IsOpen())
+  {
+    return Precision::Infinite();
+  }
+  // Center distance plus half box diagonal times sin(angle).
+  const gp_Dir& aNormal = theFacePlane.Position().Direction();
+  const gp_XYZ  aCenter = 0.5 * (aBox.CornerMin().XYZ() + aBox.CornerMax().XYZ());
+  const gp_Pnt  aProjected(
+    aCenter - aNormal.XYZ() * aNormal.XYZ().Dot(aCenter - theFacePlane.Location().XYZ()));
+  const double aSine = aNormal.XYZ().CrossMagnitude(thePlane.Position().Direction().XYZ());
+  return thePlane.Distance(aProjected) + aSine * 0.5 * std::sqrt(aBox.SquareExtent());
+}
+
+//=================================================================================================
+
 static bool IsSameDomain(const TopoDS_Face&                                aFace,
                          const TopoDS_Face&                                aCheckedFace,
                          const double                                      theLinTol,
@@ -1613,6 +1641,14 @@ static bool IsSameDomain(const TopoDS_Face&                                aFace
         else
         {
           aPlaneOfFaces = new Geom_Plane(aPln1);
+        }
+
+        // gp_Pln::Distance() is zero for planes that are not exactly parallel.
+        const gp_Pln aCommonPlane = aPlaneOfFaces->Pln();
+        if (MaxPlaneDeviation(aFace, aPln1, aCommonPlane) > theLinTol
+            || MaxPlaneDeviation(aCheckedFace, aPln2, aCommonPlane) > theLinTol)
+        {
+          return false;
         }
 
         theFacePlaneMap.Bind(aFace, aPlaneOfFaces);

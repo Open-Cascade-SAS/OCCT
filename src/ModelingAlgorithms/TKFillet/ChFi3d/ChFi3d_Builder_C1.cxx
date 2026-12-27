@@ -40,6 +40,9 @@
 #include <ChFiDS_CommonPoint.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_SurfData.hxx>
+#include <ExtremaCC_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <NCollection_Sequence.hxx>
 #include <NCollection_HSequence.hxx>
 #include <ChFiDS_Stripe.hxx>
@@ -47,11 +50,6 @@
 #include <ChFiDS_Map.hxx>
 #include <ChFiDS_Spine.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtCC.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_ExtPS.hxx>
-#include <Extrema_LocateExtCC.hxx>
-#include <Extrema_POnCurv.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
@@ -152,27 +150,22 @@ static bool Update(const occ::handle<Adaptor3d_Surface>& fb,
                    double&                               wop,
                    const double                          tol)
 {
-  Adaptor3d_CurveOnSurface         c1(pcfb, fb);
-  occ::handle<Geom2d_Curve>        pc  = fi.PCurveOnSurf();
-  occ::handle<Geom2dAdaptor_Curve> hpc = new Geom2dAdaptor_Curve(pc);
-  Adaptor3d_CurveOnSurface         c2(hpc, surf);
-  Extrema_LocateExtCC              ext(c1, c2, pared, wop);
-  if (ext.IsDone())
+  Adaptor3d_CurveOnSurface                       c1(pcfb, fb);
+  occ::handle<Geom2d_Curve>                      pc  = fi.PCurveOnSurf();
+  occ::handle<Geom2dAdaptor_Curve>               hpc = new Geom2dAdaptor_Curve(pc);
+  Adaptor3d_CurveOnSurface                       c2(hpc, surf);
+  ExtremaCC_Solver                               aSolver(c1, c2);
+  const std::optional<ExtremaCC::ExtremumResult> anExt =
+    aSolver.PerformLocal(pared, wop, Precision::Confusion());
+  if (anExt && anExt->SquareDistance < tol * tol)
   {
-    double dist2 = ext.SquareDistance();
-    if (dist2 < tol * tol)
-    {
-      Extrema_POnCurv ponc1, ponc2;
-      ext.Point(ponc1, ponc2);
-      double parfb = ponc1.Parameter();
-      p2dbout      = pcfb->Value(parfb);
-      pared        = ponc1.Parameter();
-      wop          = ponc2.Parameter();
-      fi.SetParameter(wop, isfirst);
-      cp.Reset();
-      cp.SetPoint(ponc1.Value());
-      return true;
-    }
+    p2dbout = pcfb->Value(anExt->Parameter1);
+    pared   = anExt->Parameter1;
+    wop     = anExt->Parameter2;
+    fi.SetParameter(wop, isfirst);
+    cp.Reset();
+    cp.SetPoint(anExt->Point1);
+    return true;
   }
   return false;
 }
@@ -366,13 +359,13 @@ static bool Update(const occ::handle<Adaptor3d_Surface>& face,
   occ::handle<Geom2dAdaptor_Curve> hpc = new Geom2dAdaptor_Curve(pc, f, l);
   Adaptor3d_CurveOnSurface         c2(hpc, surf);
 
-  Extrema_LocateExtCC ext(c1, c2, pared, parltg);
-  if (ext.IsDone())
+  ExtremaCC_Solver                               aSolver(c1, c2);
+  const std::optional<ExtremaCC::ExtremumResult> anExt =
+    aSolver.PerformLocal(pared, parltg, Precision::Confusion());
+  if (anExt)
   {
-    Extrema_POnCurv ponc1, ponc2;
-    ext.Point(ponc1, ponc2);
-    pared  = ponc1.Parameter();
-    parltg = ponc2.Parameter();
+    pared  = anExt->Parameter1;
+    parltg = anExt->Parameter2;
     if ((parltg > f) && (parltg < l))
     {
       ////modified by jgv, 10.05.2012 for the bug 23139, 25657////
@@ -1008,29 +1001,19 @@ void ChFi3d_Builder::PerformOneCorner(const int Index, const bool thePrepareOnSa
       occ::handle<Geom_TrimmedCurve> Ctrim = new Geom_TrimmedCurve(C, Ubid, Vbid);
       GeomAdaptor_Curve              cur1(Ctrim->BasisCurve());
       GeomAdaptor_Curve              cur2(Cc);
-      Extrema_ExtCC                  extCC(cur1, cur2);
-      if (extCC.IsDone() && extCC.NbExt() != 0)
+      ExtremaCC_Solver               aSolver(cur1, cur2);
+      const ExtremaCC::Result&       aResult = aSolver.Perform(Precision::Confusion());
+      const std::optional<size_t>    aMin    = aResult.MinIndex();
+      if ((aResult.IsDone() || aResult.IsInfinite()) && aMin)
       {
-        int    imin     = 0;
-        double distmin2 = RealLast();
-        for (int i = 1; i <= extCC.NbExt(); i++)
+        if (aResult[*aMin].SquareDistance <= Precision::SquareConfusion())
         {
-          if (extCC.SquareDistance(i) < distmin2)
-          {
-            distmin2 = extCC.SquareDistance(i);
-            imin     = i;
-          }
-        }
-        if (distmin2 <= Precision::SquareConfusion())
-        {
-          Extrema_POnCurv ponc1, ponc2;
-          extCC.Points(imin, ponc1, ponc2);
-          par1       = ponc1.Parameter();
-          par2       = ponc2.Parameter();
+          par1       = aResult[*aMin].Parameter1;
+          par2       = aResult[*aMin].Parameter2;
           double Tol = 1.e-4;
           if (std::abs(par2 - Udeb) > Tol && std::abs(Ufin - par2) > Tol)
           {
-            gp_Pnt             P1 = ponc1.Value();
+            gp_Pnt             P1 = aResult[*aMin].Point1;
             TopOpeBRepDS_Point tpoint(P1, Tol);
             indpt      = DStr.AddPoint(tpoint);
             intcouture = true;
@@ -2708,13 +2691,17 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
             {
               GeomAdaptor_Surface Asurf;
               Asurf.Load(Sfacemoins1);
-              Extrema_ExtPS ext(CV1.Point(), Asurf, tol, tol, Extrema_ExtFlag_MIN);
-              double        uc1, vc1;
-              if (ext.IsDone())
+              ExtremaPS_Solver aSolver(Asurf);
+              aSolver.SetConfig(ExtremaPS::Config::FromTolerances(tol, tol));
+              const ExtremaPS::Result& aResult =
+                aSolver.Perform(CV1.Point(),
+                                Precision::Confusion(),
+                                ExtremaPS::MinimumSearchMode(Asurf));
+              const std::optional<size_t> aMin = aResult.MinIndex();
+              if ((aResult.IsDone() || aResult.IsInfinite()) && aMin)
               {
-                ext.Point(1).Parameter(uc1, vc1);
-                pfac1.SetX(uc1);
-                pfac1.SetY(vc1);
+                pfac1.SetX(aResult[*aMin].U);
+                pfac1.SetY(aResult[*aMin].V);
               }
             }
           }
@@ -2944,13 +2931,16 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
           BRE.MakeFace(faceprol[nb - 1], Sfacemoins1, F.Location(), tol);
           GeomAdaptor_Surface Asurf;
           Asurf.Load(Sfacemoins1);
-          Extrema_ExtPS ext(CV2.Point(), Asurf, tol, tol, Extrema_ExtFlag_MIN);
-          double        uc2, vc2;
-          if (ext.IsDone())
+          ExtremaPS_Solver aSolver(Asurf);
+          aSolver.SetConfig(ExtremaPS::Config::FromTolerances(tol, tol));
+          const ExtremaPS::Result&    aResult = aSolver.Perform(CV2.Point(),
+                                                             Precision::Confusion(),
+                                                             ExtremaPS::MinimumSearchMode(Asurf));
+          const std::optional<size_t> aMin    = aResult.MinIndex();
+          if ((aResult.IsDone() || aResult.IsInfinite()) && aMin)
           {
-            ext.Point(1).Parameter(uc2, vc2);
-            pfac2.SetX(uc2);
-            pfac2.SetY(vc2);
+            pfac2.SetX(aResult[*aMin].U);
+            pfac2.SetY(aResult[*aMin].V);
           }
         }
       }
@@ -3302,12 +3292,14 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
           }
           cad.Load(csau);
         }
-        Extrema_ExtPC ext(pext, cad, tolpt);
-        double        par1, par2, par, ParVtx;
-        bool          vtx1 = false;
-        bool          vtx2 = false;
-        par1               = ChFi3d_NearestParameter(ext);
-        ParVtx             = par1;
+        ExtremaPC_Solver aProjector(cad);
+        aProjector.SetConfig(ExtremaPC::Config::FromTolerance(tolpt));
+        const ExtremaPC::Result& ext = aProjector.Perform(pext);
+        double                   par1, par2, par, ParVtx;
+        bool                     vtx1 = false;
+        bool                     vtx2 = false;
+        par1                          = ChFi3d_NearestParameter(ext);
+        ParVtx                        = par1;
         if (oneintersection1 || oneintersection2)
         {
           if (oneintersection2)
@@ -3320,8 +3312,8 @@ void ChFi3d_Builder::PerformIntersectionAtEnd(const int Index)
             pext = CV1.Point();
             ind  = indpoint1;
           }
-          Extrema_ExtPC ext2(pext, cad, tolpt);
-          par2 = ChFi3d_NearestParameter(ext2);
+          const ExtremaPC::Result& ext2 = aProjector.Perform(pext);
+          par2                          = ChFi3d_NearestParameter(ext2);
         }
         else
         {
@@ -3978,23 +3970,25 @@ void ChFi3d_Builder::PerformMoreSurfdata(const int Index)
   if (isPextFound)
   {
     GeomAdaptor_Curve aCad(aCracc);
-    Extrema_ExtPC     anExt(aPext, aCad, aTol3d);
+    ExtremaPC_Solver  aProjector(aCad);
+    aProjector.SetConfig(ExtremaPC::Config::FromTolerance(aTol3d));
+    const ExtremaPC::Result& anExt = aProjector.Perform(aPext);
 
-    if (!anExt.IsDone())
+    if (!anExt.IsDone() && !anExt.IsInfinite())
     {
       return;
     }
 
     isFound = false;
-    for (i = 1; i <= anExt.NbExt() && !isFound; i++)
+    for (size_t anIndex = 0; anIndex < anExt.NbExt() && !isFound; ++anIndex)
     {
-      if (anExt.IsMin(i))
+      if (anExt[anIndex].IsMinimum)
       {
-        gp_Pnt aProjPnt = anExt.Point(i).Value();
+        gp_Pnt aProjPnt = anExt[anIndex].Point;
 
         if (aPext.Distance(aProjPnt) <= aTol3d)
         {
-          aPar              = anExt.Point(i).Parameter();
+          aPar              = anExt[anIndex].Parameter;
           isDoSecondSection = true;
         }
       }
@@ -5000,29 +4994,19 @@ void ChFi3d_Builder::IntersectMoreCorner(const int Index)
       occ::handle<Geom_TrimmedCurve> Ctrim = new Geom_TrimmedCurve(C, Ubid, Vbid);
       GeomAdaptor_Curve              cur1(Ctrim->BasisCurve());
       GeomAdaptor_Curve              cur2(Cc);
-      Extrema_ExtCC                  extCC(cur1, cur2);
-      if (extCC.IsDone() && extCC.NbExt() != 0)
+      ExtremaCC_Solver               aSolver(cur1, cur2);
+      const ExtremaCC::Result&       aResult = aSolver.Perform(Precision::Confusion());
+      const std::optional<size_t>    aMin    = aResult.MinIndex();
+      if ((aResult.IsDone() || aResult.IsInfinite()) && aMin)
       {
-        int    imin     = 0;
-        double dist2min = RealLast();
-        for (int i = 1; i <= extCC.NbExt(); i++)
+        if (aResult[*aMin].SquareDistance <= Precision::SquareConfusion())
         {
-          if (extCC.SquareDistance(i) < dist2min)
-          {
-            dist2min = extCC.SquareDistance(i);
-            imin     = i;
-          }
-        }
-        if (dist2min <= Precision::SquareConfusion())
-        {
-          Extrema_POnCurv ponc1, ponc2;
-          extCC.Points(imin, ponc1, ponc2);
-          par1       = ponc1.Parameter();
-          par2       = ponc2.Parameter();
+          par1       = aResult[*aMin].Parameter1;
+          par2       = aResult[*aMin].Parameter2;
           double Tol = 1.e-4;
           if (std::abs(par2 - Udeb) > Tol && std::abs(Ufin - par2) > Tol)
           {
-            gp_Pnt             P1 = ponc1.Value();
+            gp_Pnt             P1 = aResult[*aMin].Point1;
             TopOpeBRepDS_Point tpoint(P1, Tol);
             indpt      = DStr.AddPoint(tpoint);
             intcouture = true;

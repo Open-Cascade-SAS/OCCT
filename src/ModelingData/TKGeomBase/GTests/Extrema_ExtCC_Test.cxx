@@ -192,7 +192,7 @@ TEST(Extrema_ExtCC_Test, BSplineWaveAndLine_ReportsAllEqualMinima)
     makeExtCCSegment(gp_Pnt(0.0, -2.0, 0.0), gp_Pnt(10.0, -2.0, 0.0));
   const GeomAPI_ExtremaCurveCurve anExtrema(aWave, aLine);
   ASSERT_EQ(anExtrema.NbExtrema(), 3);
-  EXPECT_FALSE(anExtrema.Extrema().IsParallel());
+  EXPECT_FALSE(anExtrema.Extrema().IsInfinite());
 
   double anX[3] = {};
   for (int anIndex = 1; anIndex <= 3; ++anIndex)
@@ -236,7 +236,7 @@ TEST(Extrema_ExtCC_Test, ParallelBSplineSegments_PartlyOverlapping_IsParallel)
   const GeomAPI_ExtremaCurveCurve anExtrema(
     makeExtCCSegment(gp_Pnt(0.0, 0.0, 0.0), gp_Pnt(10.0, 0.0, 0.0)),
     makeExtCCSegment(gp_Pnt(5.0, 3.0, 0.0), gp_Pnt(15.0, 3.0, 0.0)));
-  EXPECT_TRUE(anExtrema.Extrema().IsParallel());
+  EXPECT_TRUE(anExtrema.Extrema().IsInfinite());
   EXPECT_NEAR(anExtrema.LowerDistance(), 3.0, 1.e-7);
 }
 
@@ -248,7 +248,7 @@ TEST(Extrema_ExtCC_Test, TranslatedBSplineWaves_IsParallel)
   occ::handle<Geom_BSplineCurve>       aSecond = makeExtCCWave();
   aSecond->Translate(gp_Vec(0.0, 0.0, 2.5));
   const GeomAPI_ExtremaCurveCurve anExtrema(aFirst, aSecond);
-  EXPECT_TRUE(anExtrema.Extrema().IsParallel());
+  EXPECT_TRUE(anExtrema.Extrema().IsInfinite());
   EXPECT_NEAR(anExtrema.LowerDistance(), 2.5, 1.e-7);
 }
 
@@ -498,7 +498,7 @@ TEST(Extrema_ExtCC_Test, CrossingAtSeamOfClosedCurve_NotParallel)
   for (const occ::handle<Geom_BSplineCurve>& aCurve : {aLine, aCrossLine})
   {
     const GeomAPI_ExtremaCurveCurve anExtrema(aCurve, aCircle);
-    EXPECT_FALSE(anExtrema.Extrema().IsParallel());
+    EXPECT_FALSE(anExtrema.Extrema().IsInfinite());
     ASSERT_GE(anExtrema.NbExtrema(), 1);
     for (int anIndex = 1; anIndex <= anExtrema.NbExtrema(); ++anIndex)
     {
@@ -542,7 +542,7 @@ TEST(Extrema_ExtCC_Test, LineCrossingPeriodicCurveAtItsSeam_NotParallel)
   const occ::handle<Geom_BSplineCurve> aLine = makeExtCCSpline(aLinePoles, 1);
 
   const GeomAPI_ExtremaCurveCurve anExtrema(aLine, aGuide);
-  EXPECT_FALSE(anExtrema.Extrema().IsParallel());
+  EXPECT_FALSE(anExtrema.Extrema().IsInfinite());
   ASSERT_GE(anExtrema.NbExtrema(), 1);
   for (int anIndex = 1; anIndex <= anExtrema.NbExtrema(); ++anIndex)
   {

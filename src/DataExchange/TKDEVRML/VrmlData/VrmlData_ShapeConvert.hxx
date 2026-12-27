@@ -20,13 +20,15 @@
 #include <VrmlData_Group.hxx>
 #include <NCollection_List.hxx>
 #include <NCollection_DataMap.hxx>
+#include <NCollection_Array1.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Trsf.hxx>
 #include <TopoDS_Shape.hxx>
 
 class VrmlData_Scene;
 class VrmlData_Coordinate;
 class VrmlData_ShapeNode;
 class TopoDS_Face;
-class Poly_Polygon3D;
 class Poly_Triangulation;
 class XCAFPrs_Style;
 class TDocStd_Document;
@@ -111,7 +113,12 @@ protected:
                                                      const TopoDS_Face&,
                                                      const occ::handle<VrmlData_Coordinate>&);
 
-  occ::handle<VrmlData_Geometry> polToIndexedLineSet(const occ::handle<Poly_Polygon3D>&);
+  //! Converts polyline to indexed line set.
+  //! @param[in] theNodes nodes of polyline
+  //! @param[in] theLoc location of nodes
+  //! @return line set geometry
+  occ::handle<VrmlData_Geometry> polToIndexedLineSet(const NCollection_Array1<gp_Pnt>& theNodes,
+                                                     const TopLoc_Location&            theLoc);
 
   occ::handle<VrmlData_Appearance> defaultMaterialFace() const;
 
@@ -142,6 +149,11 @@ protected:
                 const occ::handle<TDocStd_Document>& theDoc,
                 const bool                           theExtractFaces,
                 const bool                           theExtractEdges);
+
+  //! Returns location transformation in scene units.
+  //! @param[in] theLoc location
+  //! @return transformation with scaled translation
+  gp_Trsf scaledTrsf(const TopLoc_Location& theLoc) const;
 
   //! Adds one geometry node under its location, scaling the translation to scene units.
   //! A null parent adds the located node at the scene root.

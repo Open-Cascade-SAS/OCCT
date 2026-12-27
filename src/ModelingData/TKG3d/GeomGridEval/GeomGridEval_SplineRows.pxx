@@ -24,27 +24,29 @@
 #define _GeomGridEval_SplineRows_HeaderFile
 
 #include <BSplCLib.hxx>
-#include <BSplSLib.hxx>
 #include <GeomGridEval.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_LocalArray.hxx>
-#include <PLib.hxx>
+#include <Precision.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <type_traits>
 
 //! Grid evaluation shared by B-spline and Bezier evaluators of package; internal header.
 //!
-//! Curves are evaluated for blocks of points from polynomial coefficients of a span. For a surface,
-//! each row of grid first gives coefficients of a curve, and points of row follow from this curve.
+//! Curves are evaluated for blocks of points from polynomial coefficients of a span.
+//!
+//! Surfaces are evaluated row by row: poles are summed across row once, for all its spans.
 //! @code
-//!   coefficients of a span         curve of one row        points of row
-//!     c00 c01 c02
-//!     c10 c11 c12   -- t_row -->     r0 r1 r2    -- t_i -->   P0 P1 P2 ...
+//!   poles of surface              poles of row curve      points of row
+//!     p00 p01 p02 p03 ...
+//!     p10 p11 p12 p13 ...  -- N(t_row) -->  r0 r1 r2 r3 ...  -- N(t_i) -->  P0 P1 P2 ...
 //! @endcode
 namespace GeomGridEval_SplineRows
 {
@@ -54,6 +56,12 @@ inline constexpr size_t THE_BLOCK_SIZE = 32;
 
 //! Smallest number of points in one span for which coefficients are calculated.
 inline constexpr size_t THE_MIN_NB_POINTS = 2;
+
+//! Number of values kept inside of a scratch array without heap allocation.
+inline constexpr size_t THE_NB_INLINE_VALUES = 256;
+
+//! Trim bound closer than this to knot is taken at knot, as in curve adaptor.
+inline constexpr double THE_KNOT_TOLERANCE = Precision::PConfusion() / 2;
 
 //! Spline curve data; a Bezier curve is given with its flat knots.
 struct CurveData
@@ -70,16 +78,14 @@ struct CurveData
 //! Spline surface data; a Bezier surface is given with its flat knots.
 struct SurfaceData
 {
-  const NCollection_Array2<gp_Pnt>& Poles;       //!< poles, owned by surface; rows are along U
-  const NCollection_Array2<double>* Weights;     //!< null if both rational flags are false
+  const NCollection_Array2<gp_Pnt>& Poles;   //!< poles owned by surface, rows are along U
+  const NCollection_Array2<double>* Weights; //!< weights of poles, null if surface is not rational
   const NCollection_Array1<double>& UFlatKnots;  //!< U knots repeated by their multiplicity
   const NCollection_Array1<double>& VFlatKnots;  //!< V knots repeated by their multiplicity
   int                               UDegree;     //!< degree in U of polynomial in each span
   int                               VDegree;     //!< degree in V of polynomial in each span
   bool                              IsUPeriodic; //!< U parameters are moved into base period
   bool                              IsVPeriodic; //!< V parameters are moved into base period
-  bool                              IsURational; //!< surface reports that it is rational in U
-  bool                              IsVRational; //!< surface reports that it is rational in V
 };
 
 //! Curve parameter with its span.
@@ -91,21 +97,27 @@ struct CurveSample
   const gp_Pnt* EndpointPole; //!< end pole equal to point, or null
 };
 
+//! Trim bound with span and parameter which evaluate it from inside of trim interval.
+struct TrimBound
+{
+  double Bound; //!< bound as given in grid parameters
+  double Param; //!< bound in base period, not outside its span
+  int    Span;  //!< index in flat knots of span inside trim interval
+};
+
+//! Both bounds of trim interval.
+struct TrimBounds
+{
+  TrimBound First; //!< first bound, evaluated in span which starts at or before it
+  TrimBound Last;  //!< last bound, evaluated in span which ends at or after it
+};
+
 //! Consecutive grid parameters of one span.
 struct SpanBlock
 {
-  size_t Start;      //!< index of first parameter in grid, from 0
-  size_t Count;      //!< number of parameters
-  int    Span;       //!< index of span in flat knots
-  double Middle;     //!< parameter in middle of span
-  double HalfLength; //!< half length of span, local parameters are in [-1, 1]
-};
-
-//! Surface parameter, in base period and local to its span.
-struct SurfaceParam
-{
-  double Adjusted; //!< parameter in base period
-  double Local;    //!< offset from middle of span, in units of its half length
+  size_t Start; //!< index of first parameter in grid, from 0
+  size_t Count; //!< number of parameters
+  int    Span;  //!< index of span in flat knots
 };
 
 //==================================================================================================
@@ -157,6 +169,93 @@ inline int locateSpan(const NCollection_Array1<double>& theFlatKnots,
                             aSpan,
                             theParam);
   return aSpan;
+}
+
+//==================================================================================================
+
+//! Finds spans inside trim interval for its bounds.
+inline TrimBounds locateTrimBounds(const NCollection_Array1<double>& theFlatKnots,
+                                   const int                         theDegree,
+                                   const bool                        theIsPeriodic,
+                                   const double                      theFirst,
+                                   const double                      theLast)
+{
+  const int    aMinSpan   = theFlatKnots.Lower() + theDegree;
+  const int    aMaxSpan   = theFlatKnots.Upper() - theDegree - 1;
+  const double aFirstKnot = theFlatKnots.Value(aMinSpan);
+  const double aLastKnot  = theFlatKnots.Value(aMaxSpan + 1);
+  TrimBounds   aBounds{{theFirst, theFirst, 0}, {theLast, theLast, 0}};
+
+  // First bound at knot takes span after knot. End of period is its start.
+  TrimBound& aFirst = aBounds.First;
+  BSplCLib::LocateParameter(theDegree,
+                            theFlatKnots,
+                            BSplCLib::NoMults(),
+                            theFirst,
+                            theIsPeriodic,
+                            aFirst.Span,
+                            aFirst.Param);
+  if (theIsPeriodic && aLastKnot - aFirst.Param <= THE_KNOT_TOLERANCE)
+  {
+    aFirst.Span  = aMinSpan;
+    aFirst.Param = aFirstKnot;
+  }
+  else
+  {
+    aFirst.Span = std::clamp(aFirst.Span, aMinSpan, aMaxSpan);
+    while (aFirst.Span < aMaxSpan
+           && theFlatKnots.Value(aFirst.Span + 1) - aFirst.Param <= THE_KNOT_TOLERANCE)
+    {
+      ++aFirst.Span;
+    }
+    aFirst.Param = std::max(aFirst.Param, theFlatKnots.Value(aFirst.Span));
+  }
+
+  // Last bound at knot takes span before knot. Start of period is its end.
+  TrimBound& aLast = aBounds.Last;
+  BSplCLib::LocateParameter(theDegree,
+                            theFlatKnots,
+                            BSplCLib::NoMults(),
+                            theLast,
+                            theIsPeriodic,
+                            aLast.Span,
+                            aLast.Param);
+  if (theIsPeriodic && aLast.Param - aFirstKnot <= THE_KNOT_TOLERANCE)
+  {
+    aLast.Span  = aMaxSpan;
+    aLast.Param = aLastKnot;
+  }
+  else
+  {
+    aLast.Span = std::clamp(aLast.Span, aMinSpan, aMaxSpan);
+    while (aLast.Span > aMinSpan
+           && aLast.Param - theFlatKnots.Value(aLast.Span) <= THE_KNOT_TOLERANCE)
+    {
+      --aLast.Span;
+    }
+    aLast.Param = std::min(aLast.Param, theFlatKnots.Value(aLast.Span + 1));
+  }
+  return aBounds;
+}
+
+//==================================================================================================
+
+//! Returns trim bound equal to theParam, or null.
+inline const TrimBound* trimBound(const std::optional<TrimBounds>& theTrim, const double theParam)
+{
+  if (!theTrim)
+  {
+    return nullptr;
+  }
+  if (theParam == theTrim->First.Bound)
+  {
+    return &theTrim->First;
+  }
+  if (theParam == theTrim->Last.Bound)
+  {
+    return &theTrim->Last;
+  }
+  return nullptr;
 }
 
 //==================================================================================================
@@ -292,86 +391,6 @@ void evaluatePoint(const CurveData& theData,
 
 //==================================================================================================
 
-//! Evaluates a surface point and its derivatives directly from poles.
-template <int theOrder, typename ResultT>
-void evaluatePoint(const SurfaceData& theData,
-                   const double       theU,
-                   const double       theV,
-                   const int          theUSpan,
-                   const int          theVSpan,
-                   ResultT&           theResult)
-{
-  if constexpr (theOrder == 0)
-  {
-    BSplSLib::D0(theU,
-                 theV,
-                 theUSpan,
-                 theVSpan,
-                 theData.Poles,
-                 theData.Weights,
-                 theData.UFlatKnots,
-                 theData.VFlatKnots,
-                 BSplCLib::NoMults(),
-                 BSplCLib::NoMults(),
-                 theData.UDegree,
-                 theData.VDegree,
-                 theData.IsURational,
-                 theData.IsVRational,
-                 theData.IsUPeriodic,
-                 theData.IsVPeriodic,
-                 theResult);
-  }
-  else if constexpr (theOrder == 1)
-  {
-    BSplSLib::D1(theU,
-                 theV,
-                 theUSpan,
-                 theVSpan,
-                 theData.Poles,
-                 theData.Weights,
-                 theData.UFlatKnots,
-                 theData.VFlatKnots,
-                 BSplCLib::NoMults(),
-                 BSplCLib::NoMults(),
-                 theData.UDegree,
-                 theData.VDegree,
-                 theData.IsURational,
-                 theData.IsVRational,
-                 theData.IsUPeriodic,
-                 theData.IsVPeriodic,
-                 theResult.Point,
-                 theResult.D1U,
-                 theResult.D1V);
-  }
-  else
-  {
-    BSplSLib::D2(theU,
-                 theV,
-                 theUSpan,
-                 theVSpan,
-                 theData.Poles,
-                 theData.Weights,
-                 theData.UFlatKnots,
-                 theData.VFlatKnots,
-                 BSplCLib::NoMults(),
-                 BSplCLib::NoMults(),
-                 theData.UDegree,
-                 theData.VDegree,
-                 theData.IsURational,
-                 theData.IsVRational,
-                 theData.IsUPeriodic,
-                 theData.IsVPeriodic,
-                 theResult.Point,
-                 theResult.D1U,
-                 theResult.D1V,
-                 theResult.D2U,
-                 theResult.D2V,
-                 theResult.D2UV);
-  }
-}
-
-//==================================================================================================
-
 //! Evaluates a block of curve points and their derivatives in one span.
 //! @param[in]  theCoeffs     coefficients of span, one row of coordinates for each power
 //! @param[in]  theLocals     parameters local to span, in [0, 1] inside of it
@@ -471,9 +490,11 @@ void evaluateCurveBlock(const double* theCoeffs,
 
 //! Evaluates curve points and derivatives up to theOrder for all parameters.
 //! Ends of curve are evaluated from poles, which avoids cancellation there.
+//! Parameter equal to bound of theTrim is evaluated in span inside trim interval.
 template <int theOrder, typename ResultT>
 NCollection_Array1<ResultT> evaluateCurveGrid(const CurveData&                  theData,
-                                              const NCollection_Array1<double>& theParams)
+                                              const NCollection_Array1<double>& theParams,
+                                              const std::optional<TrimBounds>&  theTrim = {})
 {
   const NCollection_Array1<double>& aKnots = theData.FlatKnots;
 
@@ -493,12 +514,21 @@ NCollection_Array1<ResultT> evaluateCurveGrid(const CurveData&                  
 
   const auto aLocate = [&](const size_t theIndex) {
     CurveSample aSample{theParams.At(theIndex), aSpan, false, nullptr};
-    // A parameter strictly inside last span needs no search and no periodic adjustment.
-    if (aSample.Param > aSpanStart && aSample.Param < aSpanEnd)
+    if (const TrimBound* aBound = trimBound(theTrim, aSample.Param))
     {
-      return aSample;
+      aSample.Param      = aBound->Param;
+      aSample.Span       = aBound->Span;
+      aSample.IsBoundary = true;
     }
-    aSample.Span = locateSpan(aKnots, theData.Degree, theData.IsPeriodic, aSample.Param);
+    else
+    {
+      // Parameter strictly inside last span needs no search.
+      if (aSample.Param > aSpanStart && aSample.Param < aSpanEnd)
+      {
+        return aSample;
+      }
+      aSample.Span = locateSpan(aKnots, theData.Degree, theData.IsPeriodic, aSample.Param);
+    }
     if (aSample.Param == aFirst)
     {
       aSample.IsBoundary   = true;
@@ -583,330 +613,436 @@ NCollection_Array1<ResultT> evaluateCurveGrid(const CurveData&                  
 
 //==================================================================================================
 
-//! Groups consecutive parameters by spans and calculates their local parameters.
-//! @return number of blocks
-inline size_t prepareSpanBlocks(const NCollection_Array1<double>&         theParams,
-                                const NCollection_Array1<double>&         theFlatKnots,
-                                const int                                 theDegree,
-                                const bool                                theIsPeriodic,
-                                NCollection_LocalArray<SurfaceParam, 64>& thePrepared,
-                                NCollection_LocalArray<SpanBlock, 32>&    theBlocks)
+//! Calculates values and derivatives of basis functions which are not zero in a span.
+//! @param[in]  theKnots  pointer to flat knot which starts the span
+//! @param[out] theBasis  degree + 1 values for each order
+template <int theOrder>
+void evaluateBasis(const double* theKnots,
+                   const int     theDegree,
+                   const double  theParam,
+                   double*       theBasis)
 {
-  size_t aNbBlocks  = 0;
-  double aSpanStart = 0.0;
-  double aSpanEnd   = 0.0;
-  for (size_t anIndex = 0; anIndex < theParams.Size(); ++anIndex)
+  const int aNbValues = theDegree + 1;
+  theBasis[0]         = 1.0;
+  for (int anOrder = theDegree + 1; anOrder <= theOrder; ++anOrder)
   {
-    double     anAdjusted = theParams.At(anIndex);
-    const bool isInside   = anAdjusted > aSpanStart && anAdjusted < aSpanEnd;
-    const int  aSpan      = isInside ? theBlocks[aNbBlocks - 1].Span
-                                     : locateSpan(theFlatKnots, theDegree, theIsPeriodic, anAdjusted);
-    if (aNbBlocks == 0 || aSpan != theBlocks[aNbBlocks - 1].Span)
-    {
-      aSpanStart             = theFlatKnots.Value(aSpan);
-      aSpanEnd               = theFlatKnots.Value(aSpan + 1);
-      const double aMiddle   = aSpanStart + 0.5 * (aSpanEnd - aSpanStart);
-      theBlocks[aNbBlocks++] = {anIndex, 0, aSpan, aMiddle, aMiddle - aSpanStart};
-    }
-    SpanBlock& aBlock = theBlocks[aNbBlocks - 1];
-    ++aBlock.Count;
-    thePrepared[anIndex] = {anAdjusted, (anAdjusted - aBlock.Middle) / aBlock.HalfLength};
+    std::fill_n(theBasis + anOrder * aNbValues, aNbValues, 0.0);
   }
-  return aNbBlocks;
+
+  for (int aDegree = 1; aDegree <= theDegree; ++aDegree)
+  {
+    // Order k is differentiated in last k steps.
+    for (int anOrder = std::max(1, theDegree + 1 - aDegree);
+         anOrder <= std::min(theOrder, theDegree);
+         ++anOrder)
+    {
+      double*       aTarget   = theBasis + anOrder * aNbValues;
+      const double* aSource   = aDegree == theDegree + 1 - anOrder ? theBasis : aTarget;
+      double        aPrevious = 0.0;
+      for (int i = 0; i < aDegree; ++i)
+      {
+        const double aSlope = aSource[i] * aDegree / (theKnots[i + 1] - theKnots[i + 1 - aDegree]);
+        aTarget[i]          = aPrevious - aSlope;
+        aPrevious           = aSlope;
+      }
+      aTarget[aDegree] = aPrevious;
+    }
+
+    double aCarry = 0.0;
+    for (int i = 0; i < aDegree; ++i)
+    {
+      // Both parts are exact at span ends with full knot multiplicity.
+      const double aLeft =
+        theBasis[i]
+        * ((theKnots[i + 1] - theParam) / (theKnots[i + 1] - theKnots[i + 1 - aDegree]));
+      const double aRight = theBasis[i] - aLeft;
+      theBasis[i]         = aCarry + aLeft;
+      aCarry              = aRight;
+    }
+    theBasis[aDegree] = aCarry;
+  }
 }
 
 //==================================================================================================
 
-//! Local parameters of a surface grid, grouped by spans of both directions.
-struct SurfaceSpans
+//! One direction of a surface grid: parameters grouped by spans.
+struct GridDirection
 {
-  SurfaceSpans(const SurfaceData&                theData,
-               const NCollection_Array1<double>& theUParams,
-               const NCollection_Array1<double>& theVParams)
-      : UParams(theUParams.Size()),
-        VParams(theVParams.Size()),
-        UBlocks(theUParams.Size()),
-        VBlocks(theVParams.Size()),
-        NbUBlocks(prepareSpanBlocks(theUParams,
-                                    theData.UFlatKnots,
-                                    theData.UDegree,
-                                    theData.IsUPeriodic,
-                                    UParams,
-                                    UBlocks)),
-        NbVBlocks(prepareSpanBlocks(theVParams,
-                                    theData.VFlatKnots,
-                                    theData.VDegree,
-                                    theData.IsVPeriodic,
-                                    VParams,
-                                    VBlocks))
+  GridDirection(const NCollection_Array1<double>& theParams,
+                const NCollection_Array1<double>& theFlatKnots,
+                const int                         theDegree,
+                const bool                        theIsPeriodic)
+      : FlatKnots(theFlatKnots),
+        Degree(theDegree),
+        Params(theParams.Size()),
+        Blocks(theParams.Size())
   {
+    double aSpanStart = 0.0;
+    double aSpanEnd   = 0.0;
+    for (size_t anIndex = 0; anIndex < theParams.Size(); ++anIndex)
+    {
+      double     aParam   = theParams.At(anIndex);
+      const bool isInside = aParam > aSpanStart && aParam < aSpanEnd;
+      const int  aSpan    = isInside ? Blocks[NbBlocks - 1].Span
+                                     : locateSpan(theFlatKnots, theDegree, theIsPeriodic, aParam);
+      if (NbBlocks == 0 || aSpan != Blocks[NbBlocks - 1].Span)
+      {
+        aSpanStart         = theFlatKnots.Value(aSpan);
+        aSpanEnd           = theFlatKnots.Value(aSpan + 1);
+        Blocks[NbBlocks++] = {anIndex, 0, aSpan};
+      }
+      ++Blocks[NbBlocks - 1].Count;
+      Params[anIndex] = aParam;
+    }
   }
 
-  NCollection_LocalArray<SurfaceParam, 64> UParams;   //!< U parameters in grid order
-  NCollection_LocalArray<SurfaceParam, 64> VParams;   //!< V parameters in grid order
-  NCollection_LocalArray<SpanBlock, 32>    UBlocks;   //!< blocks of UParams
-  NCollection_LocalArray<SpanBlock, 32>    VBlocks;   //!< blocks of VParams
-  size_t                                   NbUBlocks; //!< number of used elements of UBlocks
-  size_t                                   NbVBlocks; //!< number of used elements of VBlocks
+  //! Returns index of first pole of a span, from 0. It can be outside of poles if periodic.
+  int FirstPole(const SpanBlock& theBlock) const
+  {
+    return theBlock.Span - FlatKnots.Lower() - Degree;
+  }
+
+  //! Returns pointer to flat knot which starts the span.
+  const double* SpanKnots(const SpanBlock& theBlock) const
+  {
+    return &FlatKnots.Value(theBlock.Span);
+  }
+
+  const NCollection_Array1<double>&     FlatKnots;    //!< knots repeated by their multiplicity
+  int                                   Degree;       //!< degree of polynomial in each span
+  NCollection_LocalArray<double, 64>    Params;       //!< parameters in base period, in grid order
+  NCollection_LocalArray<SpanBlock, 32> Blocks;       //!< blocks of parameters
+  size_t                                NbBlocks = 0; //!< number of used elements of Blocks
 };
 
 //==================================================================================================
 
-//! Evaluates a block of points of one row (one parameter fixed), with derivatives up to theOrder.
-//! @param[in]  theRowCoeffs  coefficients of row and of its derivatives by fixed parameter
-//! @param[in]  theRowLength  half length of span of fixed parameter
-//! @param[in]  thePointLength half length of span along row
-//! @param[in]  theIsURow     true if fixed parameter is U
-//! @param[in]  theNbPoints   number of parameters, at most THE_BLOCK_SIZE
-//! @param[in]  theStride     number of results between two points
-template <int theOrder, bool theIsRational, typename ResultT>
-void evaluateSurfaceBlock(const double* theRowCoeffs,
-                          const int     thePointDegree,
-                          const double  theRowLength,
-                          const double  thePointLength,
-                          const bool    theIsURow,
-                          const double* theLocals,
-                          const size_t  theNbPoints,
-                          ResultT*      theResults,
-                          const size_t  theStride)
+//! Poles of one span of rows, for all spans of points.
+//! Neighbour spans share columns unless they are far apart or weights differ too much.
+class RowPoles
+{
+public:
+  //! Prepares positions of columns.
+  RowPoles(const SurfaceData&   theData,
+           const bool           theIsURow,
+           const GridDirection& theRows,
+           const GridDirection& thePoints)
+      : myData(theData),
+        myRows(theRows),
+        myPoints(thePoints),
+        myIsURow(theIsURow),
+        myDimension(theData.Weights != nullptr ? 4 : 3),
+        myOffsets(thePoints.NbBlocks)
+  {
+    int aLast     = thePoints.FirstPole(thePoints.Blocks[0]);
+    myFirstShared = aLast;
+    for (size_t aBlock = 1; aBlock < thePoints.NbBlocks; ++aBlock)
+    {
+      const int aPole = thePoints.FirstPole(thePoints.Blocks[aBlock]);
+      myFirstShared   = std::min(myFirstShared, aPole);
+      aLast           = std::max(aLast, aPole);
+    }
+    myNbShared   = static_cast<size_t>(aLast - myFirstShared + thePoints.Degree + 1);
+    myNbSeparate = thePoints.NbBlocks * static_cast<size_t>(thePoints.Degree + 1);
+    setLayout(myNbShared <= myNbSeparate);
+  }
+
+  //! Loads poles for a span of rows.
+  void Load(const SpanBlock& theRowBlock)
+  {
+    if (myIsShared && !loadColumns(theRowBlock, myFirstShared, myNbShared, 0))
+    {
+      setLayout(false);
+    }
+    if (!myIsShared)
+    {
+      const size_t aNbPoles = static_cast<size_t>(myPoints.Degree + 1);
+      for (size_t aBlock = 0; aBlock < myPoints.NbBlocks; ++aBlock)
+      {
+        loadColumns(theRowBlock,
+                    myPoints.FirstPole(myPoints.Blocks[aBlock]),
+                    aNbPoles,
+                    aBlock * aNbPoles);
+      }
+    }
+  }
+
+  //! Returns number of values in one row of poles.
+  size_t RowSize() const { return myRowSize; }
+
+  //! Returns coordinates of a row of poles.
+  const double* Row(const int theIndex) const { return &myValues[theIndex * myRowSize]; }
+
+  //! Returns position of first pole of a block of points in a row.
+  size_t Offset(const size_t theBlock) const { return myOffsets[theBlock]; }
+
+private:
+  //! Sets positions of columns and allocates storage.
+  void setLayout(const bool theIsShared)
+  {
+    myIsShared = theIsShared;
+    myRowSize  = (theIsShared ? myNbShared : myNbSeparate) * myDimension;
+    myValues.Allocate(myRowSize * (myRows.Degree + 1));
+    for (size_t aBlock = 0; aBlock < myPoints.NbBlocks; ++aBlock)
+    {
+      myOffsets[aBlock] =
+        myDimension
+        * (theIsShared
+             ? static_cast<size_t>(myPoints.FirstPole(myPoints.Blocks[aBlock]) - myFirstShared)
+             : aBlock * (myPoints.Degree + 1));
+    }
+  }
+
+  //! Copies columns of poles in homogeneous form.
+  //! @return false if weights of columns differ too much for a common scale
+  bool loadColumns(const SpanBlock& theRowBlock,
+                   const int        theFirst,
+                   const size_t     theNb,
+                   const size_t     theColumn)
+  {
+    const int  aNbU        = myData.Poles.ColLength();
+    const int  aNbV        = myData.Poles.RowLength();
+    const int  aNbRowPoles = myIsURow ? aNbU : aNbV;
+    const int  aNbColumns  = myIsURow ? aNbV : aNbU;
+    const int  aFirstRow   = myRows.FirstPole(theRowBlock);
+    const auto aWeightAt   = [&](const int theRow, const int theCol) {
+      return myIsURow ? myData.Weights->At(theRow, theCol) : myData.Weights->At(theCol, theRow);
+    };
+    // Indices of periodic surface wrap around.
+    const auto forEachPole = [&](const auto& theFunction) {
+      for (int aRow = 0; aRow <= myRows.Degree; ++aRow)
+      {
+        const int aRowPole = (aFirstRow + aRow + aNbRowPoles) % aNbRowPoles;
+        int       aColPole = (theFirst + aNbColumns) % aNbColumns;
+        double*   aValue   = &myValues[aRow * myRowSize + theColumn * myDimension];
+        for (size_t aCol = 0; aCol < theNb; ++aCol, aValue += myDimension)
+        {
+          theFunction(aRowPole, aColPole, aValue);
+          aColPole = aColPole + 1 == aNbColumns ? 0 : aColPole + 1;
+        }
+      }
+    };
+
+    double aScale = 1.0;
+    if (myData.Weights != nullptr)
+    {
+      double aMin = std::numeric_limits<double>::max();
+      double aMax = 0.0;
+      forEachPole([&](const int theRow, const int theCol, double*) {
+        const double aWeight = std::abs(aWeightAt(theRow, theCol));
+        aMin                 = std::min(aMin, aWeight);
+        aMax                 = std::max(aMax, aWeight);
+      });
+      // Power of 2 scale of weights to near 1 adds no rounding error.
+      aScale = std::scalbn(1.0, -std::ilogb(aMax));
+      // Product of two weights above 2^-500 stays above smallest normal double 2^-1022.
+      if (myIsShared && aMin * aScale < 0x1p-500)
+      {
+        return false;
+      }
+    }
+    forEachPole([&](const int theRow, const int theCol, double* theValue) {
+      const gp_Pnt& aPole =
+        myIsURow ? myData.Poles.At(theRow, theCol) : myData.Poles.At(theCol, theRow);
+      const double aWeight = myData.Weights != nullptr ? aWeightAt(theRow, theCol) * aScale : 1.0;
+      theValue[0]          = aPole.X() * aWeight;
+      theValue[1]          = aPole.Y() * aWeight;
+      theValue[2]          = aPole.Z() * aWeight;
+      if (myDimension == 4)
+      {
+        theValue[3] = aWeight;
+      }
+    });
+    return true;
+  }
+
+private:
+  const SurfaceData&                 myData;               //!< surface
+  const GridDirection&               myRows;               //!< direction of rows
+  const GridDirection&               myPoints;             //!< direction of points in a row
+  bool                               myIsURow;             //!< true if a row has constant U
+  size_t                             myDimension;          //!< 4 with weights, else 3
+  bool                               myIsShared    = true; //!< spans of points share columns
+  int                                myFirstShared = 0;    //!< first pole of shared columns
+  size_t                             myNbShared    = 0;    //!< number of shared columns
+  size_t                             myNbSeparate  = 0;    //!< number of columns if not shared
+  size_t                             myRowSize     = 0;    //!< number of values in one row of poles
+  NCollection_LocalArray<size_t, 32> myOffsets;            //!< position of each block of points
+  NCollection_LocalArray<double, THE_NB_INLINE_VALUES> myValues; //!< poles, row by row
+};
+
+//==================================================================================================
+
+//! Stores derivatives of a surface point.
+//! @param[in] theValues derivatives by parameter of row (first index) and of point (second index)
+template <int theOrder, bool theIsURow, typename ResultT>
+void setSurfaceResult(const double (&theValues)[theOrder + 1][theOrder + 1][4], ResultT& theResult)
+{
+  const auto aSet = [&](auto& theTriple, const int theU, const int theV) {
+    const double(&aValue)[4] = theIsURow ? theValues[theU][theV] : theValues[theV][theU];
+    theTriple.SetCoord(aValue[0], aValue[1], aValue[2]);
+  };
+  aSet(pointOf(theResult), 0, 0);
+  if constexpr (theOrder >= 1)
+  {
+    aSet(theResult.D1U, 1, 0);
+    aSet(theResult.D1V, 0, 1);
+  }
+  if constexpr (theOrder >= 2)
+  {
+    aSet(theResult.D2U, 2, 0);
+    aSet(theResult.D2V, 0, 2);
+    aSet(theResult.D2UV, 1, 1);
+  }
+  if constexpr (theOrder >= 3)
+  {
+    aSet(theResult.D3U, 3, 0);
+    aSet(theResult.D3V, 0, 3);
+    aSet(theResult.D3UUV, 2, 1);
+    aSet(theResult.D3UVV, 1, 2);
+  }
+}
+
+//==================================================================================================
+
+//! Evaluates a surface point from curves of its row.
+//! @param[in] theCurves     poles of row curve and of its derivatives across the row
+//! @param[in] theCurveSize  number of values of one curve
+//! @param[in] theBasis      basis functions of point
+template <int theOrder, bool theIsRational, bool theIsURow, typename ResultT>
+void evaluateSurfacePoint(const double* theCurves,
+                          const size_t  theCurveSize,
+                          const double* theBasis,
+                          const int     theDegree,
+                          ResultT&      theResult)
 {
   constexpr int aDimension = theIsRational ? 4 : 3;
-  const int     aRowSize   = (thePointDegree + 1) * aDimension;
 
-  // Derivatives by parameters along (P) and across (R) row: S, P, R, PP, PR, RR
-  constexpr int aNbDerivatives = (theOrder + 1) * (theOrder + 2) / 2;
-  double        aValues[aNbDerivatives][4][THE_BLOCK_SIZE];
-  for (int aCoord = 0; aCoord < aDimension; ++aCoord)
+  // First index is order across row, second one along row.
+  double aValues[theOrder + 1][theOrder + 1][4];
+  for (int anAcross = 0; anAcross <= theOrder; ++anAcross)
   {
-    const double* aCoeffs = theRowCoeffs + aCoord;
-    if constexpr (theOrder == 0)
+    for (int anAlong = 0; anAlong <= theOrder - anAcross; ++anAlong)
     {
-      evaluateComponent<0>(aCoeffs,
-                           thePointDegree,
-                           aDimension,
-                           theLocals,
-                           theNbPoints,
-                           {aValues[0][aCoord]});
-    }
-    else if constexpr (theOrder == 1)
-    {
-      evaluateComponent<1>(aCoeffs,
-                           thePointDegree,
-                           aDimension,
-                           theLocals,
-                           theNbPoints,
-                           {aValues[0][aCoord], aValues[1][aCoord]});
-      evaluateComponent<0>(aCoeffs + aRowSize,
-                           thePointDegree,
-                           aDimension,
-                           theLocals,
-                           theNbPoints,
-                           {aValues[2][aCoord]});
-    }
-    else
-    {
-      evaluateComponent<2>(aCoeffs,
-                           thePointDegree,
-                           aDimension,
-                           theLocals,
-                           theNbPoints,
-                           {aValues[0][aCoord], aValues[1][aCoord], aValues[3][aCoord]});
-      evaluateComponent<1>(aCoeffs + aRowSize,
-                           thePointDegree,
-                           aDimension,
-                           theLocals,
-                           theNbPoints,
-                           {aValues[2][aCoord], aValues[4][aCoord]});
-      evaluateComponent<0>(aCoeffs + 2 * aRowSize,
-                           thePointDegree,
-                           aDimension,
-                           theLocals,
-                           theNbPoints,
-                           {aValues[5][aCoord]});
+      const double* aPole            = theCurves + anAcross * theCurveSize;
+      const double* aBasis           = theBasis + anAlong * (theDegree + 1);
+      double        aSum[aDimension] = {};
+      for (int i = 0; i <= theDegree; ++i, aPole += aDimension)
+      {
+        for (int aCoord = 0; aCoord < aDimension; ++aCoord)
+        {
+          aSum[aCoord] += aBasis[i] * aPole[aCoord];
+        }
+      }
+      std::copy_n(aSum, aDimension, aValues[anAcross][anAlong]);
     }
   }
 
   if constexpr (theIsRational)
   {
-    // Quotient rule for S = A / w
-    for (int aCoord = 0; aCoord < 3; ++aCoord)
+    // Quotient rule for S = A / w by both parameters.
+    constexpr double THE_BINOMIALS[4][4] = {{1, 0, 0, 0}, {1, 1, 0, 0}, {1, 2, 1, 0}, {1, 3, 3, 1}};
+    const double     anInverse           = 1.0 / aValues[0][0][3];
+    for (int aTotal = 0; aTotal <= theOrder; ++aTotal)
     {
-      for (size_t i = 0; i < theNbPoints; ++i)
+      for (int anAcross = 0; anAcross <= aTotal; ++anAcross)
       {
-        if constexpr (theOrder == 0)
+        const int anAlong  = aTotal - anAcross;
+        double(&aValue)[4] = aValues[anAcross][anAlong];
+        for (int i = 0; i <= anAcross; ++i)
         {
-          aValues[0][aCoord][i] /= aValues[0][3][i];
-        }
-        else
-        {
-          const double anInverse = 1.0 / aValues[0][3][i];
-          const double aPoint    = aValues[0][aCoord][i] * anInverse;
-          const double aDP       = (aValues[1][aCoord][i] - aValues[1][3][i] * aPoint) * anInverse;
-          const double aDR       = (aValues[2][aCoord][i] - aValues[2][3][i] * aPoint) * anInverse;
-          aValues[0][aCoord][i]  = aPoint;
-          aValues[1][aCoord][i]  = aDP;
-          aValues[2][aCoord][i]  = aDR;
-          if constexpr (theOrder == 2)
+          for (int j = i == 0 ? 1 : 0; j <= anAlong; ++j)
           {
-            aValues[3][aCoord][i] =
-              (aValues[3][aCoord][i] - 2.0 * aValues[1][3][i] * aDP - aValues[3][3][i] * aPoint)
-              * anInverse;
-            aValues[4][aCoord][i] = (aValues[4][aCoord][i] - aValues[1][3][i] * aDR
-                                     - aValues[2][3][i] * aDP - aValues[4][3][i] * aPoint)
-                                    * anInverse;
-            aValues[5][aCoord][i] =
-              (aValues[5][aCoord][i] - 2.0 * aValues[2][3][i] * aDR - aValues[5][3][i] * aPoint)
-              * anInverse;
+            const double aFactor =
+              THE_BINOMIALS[anAcross][i] * THE_BINOMIALS[anAlong][j] * aValues[i][j][3];
+            for (int aCoord = 0; aCoord < 3; ++aCoord)
+            {
+              aValue[aCoord] -= aFactor * aValues[anAcross - i][anAlong - j][aCoord];
+            }
           }
         }
-      }
-    }
-  }
-
-  if constexpr (theOrder >= 1)
-  {
-    double aLengths[aNbDerivatives] = {1.0, thePointLength, theRowLength};
-    if constexpr (theOrder == 2)
-    {
-      aLengths[3] = thePointLength * thePointLength;
-      aLengths[4] = thePointLength * theRowLength;
-      aLengths[5] = theRowLength * theRowLength;
-    }
-    for (int aDerivative = 1; aDerivative < aNbDerivatives; ++aDerivative)
-    {
-      for (int aCoord = 0; aCoord < 3; ++aCoord)
-      {
-        for (size_t i = 0; i < theNbPoints; ++i)
+        for (int aCoord = 0; aCoord < 3; ++aCoord)
         {
-          aValues[aDerivative][aCoord][i] /= aLengths[aDerivative];
+          aValue[aCoord] *= anInverse;
         }
       }
     }
   }
-
-  for (size_t i = 0; i < theNbPoints; ++i)
-  {
-    ResultT& aResult = theResults[i * theStride];
-    setCoord(pointOf(aResult), aValues[0], i);
-    if constexpr (theOrder >= 1)
-    {
-      setCoord(theIsURow ? aResult.D1V : aResult.D1U, aValues[1], i);
-      setCoord(theIsURow ? aResult.D1U : aResult.D1V, aValues[2], i);
-    }
-    if constexpr (theOrder == 2)
-    {
-      setCoord(theIsURow ? aResult.D2V : aResult.D2U, aValues[3], i);
-      setCoord(aResult.D2UV, aValues[4], i);
-      setCoord(theIsURow ? aResult.D2U : aResult.D2V, aValues[5], i);
-    }
-  }
+  setSurfaceResult<theOrder, theIsURow>(aValues, theResult);
 }
 
 //==================================================================================================
 
-//! Calculates coefficients of one row directly from poles.
-//! @param[in]  theIsURow     true if parameter of row is U
-//! @param[in]  theRowParam   parameter of row in base period
-//! @param[in]  thePoles      storage for poles of span
-//! @param[out] theRowCoeffs  coefficients of row and of its derivatives by local parameter
-template <int theOrder>
-void buildRowCoefficients(const SurfaceData& theData,
-                          const bool         theIsURow,
-                          const double       theRowParam,
-                          const SpanBlock&   theRowBlock,
-                          const SpanBlock&   thePointBlock,
-                          double*            thePoles,
-                          double*            theRowCoeffs)
+//! Evaluates grid row by row. A row has constant U or constant V.
+template <int theOrder, bool theIsRational, bool theIsURow, typename ResultT>
+void evaluateSurfaceRows(const SurfaceData&           theData,
+                         const GridDirection&         theRows,
+                         const GridDirection&         thePoints,
+                         const size_t                 theNbPoints,
+                         NCollection_Array2<ResultT>& theGrid)
 {
-  const int aRowDegree   = theIsURow ? theData.UDegree : theData.VDegree;
-  const int aPointDegree = theIsURow ? theData.VDegree : theData.UDegree;
-  const int aDimension   = theData.Weights != nullptr ? 4 : 3;
-  const int aRowSize     = (aPointDegree + 1) * aDimension;
+  const size_t aNbRowParams = theGrid.Size() / theNbPoints;
+  const size_t aBasisSize   = static_cast<size_t>(theOrder + 1) * (thePoints.Degree + 1);
 
-  const NCollection_Array1<double>& aRowKnots = theIsURow ? theData.UFlatKnots : theData.VFlatKnots;
-  const NCollection_Array1<double>& aPointKnots =
-    theIsURow ? theData.VFlatKnots : theData.UFlatKnots;
-  const int aFirstRow   = theRowBlock.Span - aRowKnots.Lower() - aRowDegree;
-  const int aFirstPoint = thePointBlock.Span - aPointKnots.Lower() - aPointDegree;
-  const int aNbU        = theData.Poles.ColLength();
-  const int aNbV        = theData.Poles.RowLength();
-
-  // Scale weights near 1 to avoid an overflow. A power of 2 adds no rounding error.
-  const auto aPoleIndex = [](const int theIndex, const int theNb) {
-    return (theIndex + theNb) % theNb;
-  };
-  double aWeightScale = 1.0;
-  if (theData.Weights != nullptr)
+  NCollection_LocalArray<double, THE_NB_INLINE_VALUES> aPointBasis(theNbPoints * aBasisSize);
+  for (size_t aBlockIndex = 0; aBlockIndex < thePoints.NbBlocks; ++aBlockIndex)
   {
-    const double aFirstWeight =
-      theData.Weights->At(aPoleIndex(theIsURow ? aFirstRow : aFirstPoint, aNbU),
-                          aPoleIndex(theIsURow ? aFirstPoint : aFirstRow, aNbV));
-    aWeightScale = std::scalbn(1.0, -std::ilogb(aFirstWeight));
-  }
-
-  // Homogeneous poles of span; indices of a periodic surface wrap around.
-  double* aPole = thePoles;
-  for (int aRow = aFirstRow; aRow <= aFirstRow + aRowDegree; ++aRow)
-  {
-    for (int aPoint = aFirstPoint; aPoint <= aFirstPoint + aPointDegree; ++aPoint)
+    const SpanBlock& aBlock = thePoints.Blocks[aBlockIndex];
+    for (size_t aPoint = aBlock.Start; aPoint < aBlock.Start + aBlock.Count; ++aPoint)
     {
-      const int     aU           = aPoleIndex(theIsURow ? aRow : aPoint, aNbU);
-      const int     aV           = aPoleIndex(theIsURow ? aPoint : aRow, aNbV);
-      const gp_Pnt& aSurfacePole = theData.Poles.At(aU, aV);
-      const double  aWeight =
-        theData.Weights != nullptr ? theData.Weights->At(aU, aV) * aWeightScale : 1.0;
-      aPole[0] = aSurfacePole.X() * aWeight;
-      aPole[1] = aSurfacePole.Y() * aWeight;
-      aPole[2] = aSurfacePole.Z() * aWeight;
-      if (theData.Weights != nullptr)
-      {
-        aPole[3] = aWeight;
-      }
-      aPole += aDimension;
+      evaluateBasis<theOrder>(thePoints.SpanKnots(aBlock),
+                              thePoints.Degree,
+                              thePoints.Params[aPoint],
+                              &aPointBasis[aPoint * aBasisSize]);
     }
   }
 
-  double aKnots[2 * BSplCLib::MaxDegree()];
-  BSplCLib::BuildKnots(aRowDegree,
-                       theRowBlock.Span,
-                       false,
-                       aRowKnots,
-                       BSplCLib::NoMults(),
-                       aKnots[0]);
-  BSplCLib::Bohm(theRowParam, aRowDegree, theOrder, aKnots[0], aRowSize, thePoles[0]);
-
-  BSplCLib::BuildKnots(aPointDegree,
-                       thePointBlock.Span,
-                       false,
-                       aPointKnots,
-                       BSplCLib::NoMults(),
-                       aKnots[0]);
-  double aRowScale = 1.0;
-  for (int anOrder = 0; anOrder <= theOrder; ++anOrder, aRowScale *= theRowBlock.HalfLength)
+  RowPoles aPoles(theData, theIsURow, theRows, thePoints);
+  NCollection_LocalArray<double, THE_NB_INLINE_VALUES> aCurves;
+  double aRowBasis[(theOrder + 1) * (BSplCLib::MaxDegree() + 1)];
+  for (size_t aRowBlockIndex = 0; aRowBlockIndex < theRows.NbBlocks; ++aRowBlockIndex)
   {
-    double* aCoeffs = theRowCoeffs + anOrder * aRowSize;
-    if (anOrder > aRowDegree)
+    const SpanBlock& aRowBlock = theRows.Blocks[aRowBlockIndex];
+    aPoles.Load(aRowBlock);
+    const size_t aCurveSize = aPoles.RowSize();
+    aCurves.Allocate(aCurveSize * (theOrder + 1));
+    for (size_t aRow = aRowBlock.Start; aRow < aRowBlock.Start + aRowBlock.Count; ++aRow)
     {
-      std::fill_n(aCoeffs, aRowSize, 0.0);
-      continue;
-    }
-    std::copy_n(thePoles + anOrder * aRowSize, aRowSize, aCoeffs);
-    BSplCLib::Bohm(thePointBlock.Middle,
-                   aPointDegree,
-                   aPointDegree,
-                   aKnots[0],
-                   aDimension,
-                   aCoeffs[0]);
-
-    // Convert derivatives to Taylor coefficients in local parameter.
-    double aScale = aRowScale;
-    for (int aPower = 0; aPower <= aPointDegree; ++aPower)
-    {
-      for (int aCoord = 0; aCoord < aDimension; ++aCoord)
+      evaluateBasis<theOrder>(theRows.SpanKnots(aRowBlock),
+                              theRows.Degree,
+                              theRows.Params[aRow],
+                              aRowBasis);
+      for (int anOrder = 0; anOrder <= theOrder; ++anOrder)
       {
-        aCoeffs[aPower * aDimension + aCoord] *= aScale;
+        const double* aBasis = aRowBasis + anOrder * (theRows.Degree + 1);
+        double*       aCurve = &aCurves[anOrder * aCurveSize];
+        std::fill_n(aCurve, aCurveSize, 0.0);
+        for (int i = 0; i <= theRows.Degree; ++i)
+        {
+          const double  aFactor = aBasis[i];
+          const double* aPole   = aPoles.Row(i);
+          for (size_t aValue = 0; aValue < aCurveSize; ++aValue)
+          {
+            aCurve[aValue] += aFactor * aPole[aValue];
+          }
+        }
       }
-      aScale *= thePointBlock.HalfLength / (aPower + 1);
+
+      for (size_t aBlockIndex = 0; aBlockIndex < thePoints.NbBlocks; ++aBlockIndex)
+      {
+        const SpanBlock& aBlock      = thePoints.Blocks[aBlockIndex];
+        const double*    aBlockCurve = &aCurves[aPoles.Offset(aBlockIndex)];
+        for (size_t aPoint = aBlock.Start; aPoint < aBlock.Start + aBlock.Count; ++aPoint)
+        {
+          evaluateSurfacePoint<theOrder, theIsRational, theIsURow>(
+            aBlockCurve,
+            aCurveSize,
+            &aPointBasis[aPoint * aBasisSize],
+            thePoints.Degree,
+            theGrid.ChangeAt(theIsURow ? aRow * theNbPoints + aPoint
+                                       : aPoint * aNbRowParams + aRow));
+        }
+      }
     }
   }
 }
@@ -919,193 +1055,42 @@ NCollection_Array2<ResultT> evaluateSurfaceGrid(const SurfaceData&              
                                                 const NCollection_Array1<double>& theUParams,
                                                 const NCollection_Array1<double>& theVParams)
 {
-  const size_t aNbU = theUParams.Size();
-  const size_t aNbV = theVParams.Size();
-
   NCollection_Array2<ResultT> aGrid(1, theUParams.Length(), 1, theVParams.Length());
-  const SurfaceSpans          aSpans(theData, theUParams, theVParams);
+  const GridDirection aU(theUParams, theData.UFlatKnots, theData.UDegree, theData.IsUPeriodic);
+  const GridDirection aV(theVParams, theData.VFlatKnots, theData.VDegree, theData.IsVPeriodic);
 
-  const bool isRational = theData.Weights != nullptr;
+  // Rows take direction with less work.
+  const auto aRowCost =
+    [](const size_t theNbRows, const GridDirection& theRows, const GridDirection& thePoints) {
+      return theNbRows * (theRows.Degree + 1) * thePoints.NbBlocks * (thePoints.Degree + 1);
+    };
+  const bool isURow = aRowCost(theUParams.Size(), aU, aV) <= aRowCost(theVParams.Size(), aV, aU);
 
-  // BuildCache stores direction of higher degree in rows of coefficients.
-  const bool isUMajor    = theData.UDegree > theData.VDegree;
-  const int  aMajorOrder = std::max(theData.UDegree, theData.VDegree) + 1;
-  const int  aMinorOrder = std::min(theData.UDegree, theData.VDegree) + 1;
-  const int  aDimension  = isRational ? 4 : 3;
-
-  // Smallest number of points for which coefficients of a span are calculated: about
-  // lower degree / (theOrder + 1).
-  const size_t aMinPoints =
-    std::max(THE_MIN_NB_POINTS, static_cast<size_t>((aMinorOrder - 1 + theOrder) / (theOrder + 1)));
-
-  // Storage for coefficients of a span, also transposed, and of a row.
-  const size_t aNbCoeffs = static_cast<size_t>(aMajorOrder) * aMinorOrder * aDimension;
-  NCollection_LocalArray<double> aSpanCoeffs;
-  NCollection_LocalArray<double> aTransposed;
-  if (aNbU * aNbV >= THE_MIN_NB_POINTS)
-  {
-    aSpanCoeffs.Allocate(aNbCoeffs);
-    aTransposed.Allocate(aNbCoeffs);
-  }
-  double aRowCoeffs[(theOrder + 1) * (BSplCLib::MaxDegree() + 1) * 4];
-
-  const auto anEvaluate = isRational ? &evaluateSurfaceBlock<theOrder, true, ResultT>
-                                     : &evaluateSurfaceBlock<theOrder, false, ResultT>;
-
-  for (size_t aUBlockIndex = 0; aUBlockIndex < aSpans.NbUBlocks; ++aUBlockIndex)
-  {
-    const SpanBlock& aUBlock = aSpans.UBlocks[aUBlockIndex];
-    for (size_t aVBlockIndex = 0; aVBlockIndex < aSpans.NbVBlocks; ++aVBlockIndex)
+  const auto anEvaluate = [&](auto theIsRational) {
+    if (isURow)
     {
-      const SpanBlock& aVBlock = aSpans.VBlocks[aVBlockIndex];
-      // Inner loops run along direction with more points.
-      const bool isURow = aUBlock.Count == aVBlock.Count ? isUMajor : aUBlock.Count < aVBlock.Count;
-      const SpanBlock& aRowBlock   = isURow ? aUBlock : aVBlock;
-      const SpanBlock& aPointBlock = isURow ? aVBlock : aUBlock;
-      const bool       isSingleRow = aRowBlock.Count == 1;
-      if (aUBlock.Count * aVBlock.Count < (isSingleRow ? THE_MIN_NB_POINTS : aMinPoints))
-      {
-        for (size_t aU = aUBlock.Start; aU < aUBlock.Start + aUBlock.Count; ++aU)
-        {
-          for (size_t aV = aVBlock.Start; aV < aVBlock.Start + aVBlock.Count; ++aV)
-          {
-            evaluatePoint<theOrder>(theData,
-                                    aSpans.UParams[aU].Adjusted,
-                                    aSpans.VParams[aV].Adjusted,
-                                    aUBlock.Span,
-                                    aVBlock.Span,
-                                    aGrid.ChangeAt(aU * aNbV + aV));
-          }
-        }
-        continue;
-      }
-
-      const double* aCoeffs = &aSpanCoeffs[0];
-      if (isSingleRow)
-      {
-        const double aRowParam =
-          isURow ? aSpans.UParams[aUBlock.Start].Adjusted : aSpans.VParams[aVBlock.Start].Adjusted;
-        buildRowCoefficients<theOrder>(theData,
-                                       isURow,
-                                       aRowParam,
-                                       aRowBlock,
-                                       aPointBlock,
-                                       &aSpanCoeffs[0],
-                                       aRowCoeffs);
-      }
-      else
-      {
-        NCollection_Array2<double> aCoeffArray(aSpanCoeffs[0],
-                                               1,
-                                               aMajorOrder,
-                                               1,
-                                               aMinorOrder * aDimension);
-        BSplSLib::BuildCache(aUBlock.Middle,
-                             aVBlock.Middle,
-                             aUBlock.HalfLength,
-                             aVBlock.HalfLength,
-                             theData.IsUPeriodic,
-                             theData.IsVPeriodic,
-                             theData.UDegree,
-                             theData.VDegree,
-                             aUBlock.Span,
-                             aVBlock.Span,
-                             theData.UFlatKnots,
-                             theData.VFlatKnots,
-                             theData.Poles,
-                             theData.Weights,
-                             aCoeffArray);
-        if (isURow != isUMajor)
-        {
-          for (int aMajor = 0; aMajor < aMajorOrder; ++aMajor)
-          {
-            for (int aMinor = 0; aMinor < aMinorOrder; ++aMinor)
-            {
-              std::copy_n(&aSpanCoeffs[(aMajor * aMinorOrder + aMinor) * aDimension],
-                          aDimension,
-                          &aTransposed[(aMinor * aMajorOrder + aMajor) * aDimension]);
-            }
-          }
-          aCoeffs = &aTransposed[0];
-        }
-      }
-
-      const SurfaceParam* aRowParams   = isURow ? &aSpans.UParams[0] : &aSpans.VParams[0];
-      const SurfaceParam* aPointParams = isURow ? &aSpans.VParams[0] : &aSpans.UParams[0];
-      const int           aRowDegree   = isURow ? theData.UDegree : theData.VDegree;
-      const int           aPointDegree = isURow ? theData.VDegree : theData.UDegree;
-      const int           aRowSize     = (aPointDegree + 1) * aDimension;
-
-      // Evaluates one block of points of a row whose coefficients are ready.
-      const auto anEvaluatePoints = [&](const size_t theRow, const size_t theFirst) {
-        double       aLocals[THE_BLOCK_SIZE];
-        const size_t aLastPoint = aPointBlock.Start + aPointBlock.Count;
-        const size_t aCount     = std::min(THE_BLOCK_SIZE, aLastPoint - theFirst);
-        for (size_t i = 0; i < aCount; ++i)
-        {
-          aLocals[i] = aPointParams[theFirst + i].Local;
-        }
-        anEvaluate(aRowCoeffs,
-                   aPointDegree,
-                   aRowBlock.HalfLength,
-                   aPointBlock.HalfLength,
-                   isURow,
-                   aLocals,
-                   aCount,
-                   &aGrid.ChangeAt(isURow ? theRow * aNbV + theFirst : theFirst * aNbV + theRow),
-                   isURow ? 1 : aNbV);
-      };
-      const auto anEvaluateRow = [&](const size_t theRow) {
-        if (isSingleRow)
-        {
-          return; // coefficients are ready
-        }
-        if constexpr (theOrder == 0)
-        {
-          PLib::NoDerivativeEvalPolynomial(aRowParams[theRow].Local,
-                                           aRowDegree,
-                                           aRowSize,
-                                           aRowDegree * aRowSize,
-                                           aCoeffs[0],
-                                           aRowCoeffs[0]);
-        }
-        else
-        {
-          PLib::EvalPolynomial(aRowParams[theRow].Local,
-                               theOrder,
-                               aRowDegree,
-                               aRowSize,
-                               aCoeffs[0],
-                               aRowCoeffs[0]);
-        }
-      };
-
-      const size_t aRowEnd   = aRowBlock.Start + aRowBlock.Count;
-      const size_t aPointEnd = aPointBlock.Start + aPointBlock.Count;
-      if (isURow)
-      {
-        for (size_t aRow = aRowBlock.Start; aRow < aRowEnd; ++aRow)
-        {
-          anEvaluateRow(aRow);
-          for (size_t aPoint = aPointBlock.Start; aPoint < aPointEnd; aPoint += THE_BLOCK_SIZE)
-          {
-            anEvaluatePoints(aRow, aPoint);
-          }
-        }
-      }
-      else
-      {
-        // Points of a row are not contiguous in grid, so outer loop runs over blocks.
-        for (size_t aPoint = aPointBlock.Start; aPoint < aPointEnd; aPoint += THE_BLOCK_SIZE)
-        {
-          for (size_t aRow = aRowBlock.Start; aRow < aRowEnd; ++aRow)
-          {
-            anEvaluateRow(aRow);
-            anEvaluatePoints(aRow, aPoint);
-          }
-        }
-      }
+      evaluateSurfaceRows<theOrder, theIsRational.value, true>(theData,
+                                                               aU,
+                                                               aV,
+                                                               theVParams.Size(),
+                                                               aGrid);
     }
+    else
+    {
+      evaluateSurfaceRows<theOrder, theIsRational.value, false>(theData,
+                                                                aV,
+                                                                aU,
+                                                                theUParams.Size(),
+                                                                aGrid);
+    }
+  };
+  if (theData.Weights != nullptr)
+  {
+    anEvaluate(std::true_type());
+  }
+  else
+  {
+    anEvaluate(std::false_type());
   }
   return aGrid;
 }

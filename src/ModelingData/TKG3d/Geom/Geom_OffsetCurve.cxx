@@ -161,36 +161,12 @@ void Geom_OffsetCurve::SetBasisCurve(const occ::handle<Geom_Curve>& C, const boo
   occ::handle<Geom_Curve> aCheckingCurve = occ::down_cast<Geom_Curve>(C->Copy());
   bool                    isTrimmed      = false;
 
-  while (aCheckingCurve->IsKind(STANDARD_TYPE(Geom_TrimmedCurve))
-         || aCheckingCurve->IsKind(STANDARD_TYPE(Geom_OffsetCurve)))
+  // Only trims are unwrapped, nested offsets are not combined.
+  while (aCheckingCurve->IsKind(STANDARD_TYPE(Geom_TrimmedCurve)))
   {
-    if (aCheckingCurve->IsKind(STANDARD_TYPE(Geom_TrimmedCurve)))
-    {
-      occ::handle<Geom_TrimmedCurve> aTrimC = occ::down_cast<Geom_TrimmedCurve>(aCheckingCurve);
-      aCheckingCurve                        = aTrimC->BasisCurve();
-      isTrimmed                             = true;
-    }
-
-    if (aCheckingCurve->IsKind(STANDARD_TYPE(Geom_OffsetCurve)))
-    {
-      occ::handle<Geom_OffsetCurve> aOC = occ::down_cast<Geom_OffsetCurve>(aCheckingCurve);
-      aCheckingCurve                    = aOC->BasisCurve();
-      double PrevOff                    = aOC->Offset();
-      gp_Vec V1(aOC->Direction());
-      gp_Vec V2(direction);
-      gp_Vec Vdir(PrevOff * V1 + offsetValue * V2);
-
-      if (offsetValue >= 0.)
-      {
-        offsetValue = Vdir.Magnitude();
-        direction.SetXYZ(Vdir.XYZ());
-      }
-      else
-      {
-        offsetValue = -Vdir.Magnitude();
-        direction.SetXYZ((-Vdir).XYZ());
-      }
-    }
+    occ::handle<Geom_TrimmedCurve> aTrimC = occ::down_cast<Geom_TrimmedCurve>(aCheckingCurve);
+    aCheckingCurve                        = aTrimC->BasisCurve();
+    isTrimmed                             = true;
   }
 
   myBasisCurveContinuity = aCheckingCurve->Continuity();

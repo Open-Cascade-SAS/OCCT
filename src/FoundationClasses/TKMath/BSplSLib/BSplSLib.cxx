@@ -1831,6 +1831,43 @@ bool BSplSLib::IsRational(const NCollection_Array2<double>& Weights,
   return false;
 }
 
+//==================================================================================================
+
+void BSplSLib::IsRational(const NCollection_Array2<double>& theWeights,
+                          bool&                             theURational,
+                          bool&                             theVRational)
+{
+  // Weights are equal when spread <= max * epsilon.
+  const size_t aNbRows = theWeights.RowSize();
+  const size_t aNbCols = theWeights.ColSize();
+  const auto   aDiffer =
+    [&theWeights](const size_t theFirst, const size_t theCount, const size_t theStride) {
+      double aMin = theWeights.At(theFirst);
+      double aMax = aMin;
+      for (size_t anIndex = 1; anIndex < theCount; ++anIndex)
+      {
+        const double aWeight = theWeights.At(theFirst + anIndex * theStride);
+        aMin                 = std::min(aMin, aWeight);
+        aMax                 = std::max(aMax, aWeight);
+        if (aMax - aMin > aMax * std::numeric_limits<double>::epsilon())
+        {
+          return true;
+        }
+      }
+      return false;
+    };
+  theURational = false;
+  for (size_t aRow = 0; !theURational && aRow < aNbRows; ++aRow)
+  {
+    theURational = aDiffer(aRow * aNbCols, aNbCols, 1);
+  }
+  theVRational = false;
+  for (size_t aCol = 0; !theVRational && aCol < aNbCols; ++aCol)
+  {
+    theVRational = aDiffer(aCol, aNbRows, aNbCols);
+  }
+}
+
 //=================================================================================================
 
 void BSplSLib::SetPoles(const NCollection_Array2<gp_Pnt>& Poles,

@@ -18,6 +18,7 @@
 #define _HLRBRep_CurveTool_HeaderFile
 
 #include <Standard.hxx>
+#include <Bnd_Box2d.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
@@ -42,6 +43,15 @@ class HLRBRep_CurveTool
 {
 public:
   DEFINE_STANDARD_ALLOC
+
+  //! Returns box containing curve on parameter range.
+  //! @return whole box, bounds of projected curve are not computed
+  static Bnd_Box2d Bounds(const HLRBRep_CurvePtr, const double, const double, const double)
+  {
+    Bnd_Box2d aBox;
+    aBox.SetWhole();
+    return aBox;
+  }
 
   static double FirstParameter(const HLRBRep_CurvePtr C);
 
@@ -139,6 +149,12 @@ public:
   static occ::handle<Geom2d_BSplineCurve> BSpline(const HLRBRep_CurvePtr C);
 
   static double EpsX(const HLRBRep_CurvePtr C);
+
+  //! Returns parameter step which moves point of curve by given distance.
+  //! @param[in] C curve
+  //! @param[in] Eps_XYZ distance
+  //! @return parameter step
+  static double EpsX(const HLRBRep_CurvePtr C, const double Eps_XYZ);
 
   Standard_EXPORT static int NbSamples(const HLRBRep_CurvePtr C, const double U0, const double U1);
 

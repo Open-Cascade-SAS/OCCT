@@ -32,32 +32,6 @@
 #include <limits>
 #include <utility>
 
-class Geom_BSplineCurve_Test : public ::testing::Test
-{
-protected:
-  void SetUp() override
-  {
-    // Create a simple BSpline curve for testing
-    NCollection_Array1<gp_Pnt> aPoles(1, 4);
-    aPoles(1) = gp_Pnt(0, 0, 0);
-    aPoles(2) = gp_Pnt(1, 1, 0);
-    aPoles(3) = gp_Pnt(2, 1, 0);
-    aPoles(4) = gp_Pnt(3, 0, 0);
-
-    NCollection_Array1<double> aKnots(1, 2);
-    aKnots(1) = 0.0;
-    aKnots(2) = 1.0;
-
-    NCollection_Array1<int> aMults(1, 2);
-    aMults(1) = 4;
-    aMults(2) = 4;
-
-    myOriginalCurve = new Geom_BSplineCurve(aPoles, aKnots, aMults, 3);
-  }
-
-  occ::handle<Geom_BSplineCurve> myOriginalCurve;
-};
-
 namespace
 {
 void evaluateWithCompressedKnots(const Geom_BSplineCurve& theCurve,
@@ -100,7 +74,46 @@ void expectVectorNear(const gp_Vec& theActual, const gp_Vec& theExpected)
   EXPECT_NEAR(theActual.Y(), theExpected.Y(), 1.0e-12);
   EXPECT_NEAR(theActual.Z(), theExpected.Z(), 1.0e-12);
 }
+
+//==================================================================================================
+
+void expectUnitWeights(const Geom_BSplineCurve& theCurve)
+{
+  EXPECT_FALSE(theCurve.IsRational());
+  EXPECT_EQ(theCurve.Weights(), nullptr);
+  ASSERT_EQ(theCurve.WeightsArray().Length(), theCurve.NbPoles());
+  for (const double aWeight : theCurve.WeightsArray())
+  {
+    EXPECT_EQ(aWeight, 1.0);
+  }
+}
 } // namespace
+
+class Geom_BSplineCurve_Test : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    // Create a simple BSpline curve for testing
+    NCollection_Array1<gp_Pnt> aPoles(1, 4);
+    aPoles(1) = gp_Pnt(0, 0, 0);
+    aPoles(2) = gp_Pnt(1, 1, 0);
+    aPoles(3) = gp_Pnt(2, 1, 0);
+    aPoles(4) = gp_Pnt(3, 0, 0);
+
+    NCollection_Array1<double> aKnots(1, 2);
+    aKnots(1) = 0.0;
+    aKnots(2) = 1.0;
+
+    NCollection_Array1<int> aMults(1, 2);
+    aMults(1) = 4;
+    aMults(2) = 4;
+
+    myOriginalCurve = new Geom_BSplineCurve(aPoles, aKnots, aMults, 3);
+  }
+
+  occ::handle<Geom_BSplineCurve> myOriginalCurve;
+};
 
 TEST_F(Geom_BSplineCurve_Test, CopyConstructorBasicProperties)
 {
@@ -1246,4 +1259,105 @@ TEST_F(Geom_BSplineCurve_Test, PeriodicLocalEvaluationKeepsLastSpan)
   EXPECT_NEAR(aDV.Z(), 1.0, 1.e-14);
   EXPECT_NEAR(aDUV.Magnitude(), 0.0, 1.e-14);
   EXPECT_NEAR(aSurface->LocalDN(aBefore, .5, 3, 4, 1, 2, 4, 0).X(), 1152.0, 1.e-11);
+}
+
+//==================================================================================================
+
+TEST(Geom_BSplineCurveTest, EqualWeights_AreNotStored)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 4);
+  aPoles(1) = gp_Pnt(0, 0, 0);
+  aPoles(2) = gp_Pnt(1, 2, 1);
+  aPoles(3) = gp_Pnt(3, 2, -1);
+  aPoles(4) = gp_Pnt(4, 0, 0);
+  NCollection_Array1<double> aWeights(1, 4);
+  aWeights.Init(2.5);
+  NCollection_Array1<double> aKnots(1, 3);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  aKnots(3) = 2.0;
+  NCollection_Array1<int> aMults(1, 3);
+  aMults(1) = 3;
+  aMults(2) = 1;
+  aMults(3) = 3;
+
+  const Geom_BSplineCurve aCurve(aPoles, aWeights, aKnots, aMults, 2);
+  const Geom_BSplineCurve anImplicit(aPoles, aKnots, aMults, 2);
+
+  expectUnitWeights(aCurve);
+  EXPECT_EQ(aCurve.Weight(3), 1.0);
+  EXPECT_FALSE(anImplicit.IsRational());
+  EXPECT_EQ(anImplicit.Weight(3), 1.0);
+
+  const Geom_BSplineCurve aCopy(aCurve);
+  expectUnitWeights(aCopy);
+
+  // Equal weights cancel, so both curves use one polynomial evaluation.
+  for (const double aParam : {0.0, 0.4, 1.0, 1.7, 2.0})
+  {
+    EXPECT_NEAR(aCurve.EvalD0(aParam).Distance(anImplicit.EvalD0(aParam)), 0.0, 1.0e-14);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_BSplineCurveTest, EqualWeights_Mutators_StayPolynomial)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 4);
+  aPoles(1) = gp_Pnt(0, 0, 0);
+  aPoles(2) = gp_Pnt(1, 2, 1);
+  aPoles(3) = gp_Pnt(3, 2, -1);
+  aPoles(4) = gp_Pnt(4, 0, 0);
+  NCollection_Array1<double> aWeights(1, 4);
+  aWeights.Init(2.5);
+  NCollection_Array1<double> aKnots(1, 3);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  aKnots(3) = 2.0;
+  NCollection_Array1<int> aMults(1, 3);
+  aMults(1) = 3;
+  aMults(2) = 1;
+  aMults(3) = 3;
+  Geom_BSplineCurve aCurve(aPoles, aWeights, aKnots, aMults, 2);
+
+  aCurve.IncreaseDegree(3);
+  expectUnitWeights(aCurve);
+  aCurve.InsertKnot(0.5);
+  expectUnitWeights(aCurve);
+  aCurve.Segment(0.2, 1.5);
+  expectUnitWeights(aCurve);
+  aCurve.Reverse();
+  expectUnitWeights(aCurve);
+}
+
+//==================================================================================================
+
+TEST(Geom_BSplineCurveTest, SetWeight_StoresOnlyDifferingWeights)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles(1) = gp_Pnt(0, 0, 0);
+  aPoles(2) = gp_Pnt(1, 2, 0);
+  aPoles(3) = gp_Pnt(2, 0, 0);
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults(1) = 3;
+  aMults(2) = 3;
+  Geom_BSplineCurve aCurve(aPoles, aKnots, aMults, 2);
+  const gp_Pnt      aMidPolynomial = aCurve.EvalD0(0.5);
+  ASSERT_FALSE(aCurve.IsRational());
+
+  aCurve.SetWeight(1, 1.0);
+  expectUnitWeights(aCurve);
+
+  aCurve.SetWeight(2, 4.0);
+  EXPECT_TRUE(aCurve.IsRational());
+  ASSERT_NE(aCurve.Weights(), nullptr);
+  EXPECT_EQ(aCurve.Weight(2), 4.0);
+  EXPECT_GT(aCurve.EvalD0(0.5).Distance(aMidPolynomial), 0.1);
+
+  aCurve.SetWeight(2, 1.0);
+  expectUnitWeights(aCurve);
+  EXPECT_NEAR(aCurve.EvalD0(0.5).Distance(aMidPolynomial), 0.0, 1.0e-14);
 }

@@ -54,7 +54,9 @@ public:
 
   Standard_EXPORT void Next() override;
 
-  Standard_EXPORT void* Edge() const override;
+  //! Returns true if edge of theCurve has stored continuity with neighbour face.
+  Standard_EXPORT bool HasBoundaryContinuity(
+    const occ::handle<Adaptor2d_Curve2d>& theCurve) const override;
 
   Standard_EXPORT void InitVertexIterator() override;
 

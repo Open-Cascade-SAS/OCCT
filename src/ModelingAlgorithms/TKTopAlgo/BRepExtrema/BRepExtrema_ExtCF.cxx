@@ -63,7 +63,11 @@ void BRepExtrema_ExtCF::Initialize(const TopoDS_Edge& E, const TopoDS_Face& F)
   //
   double U1, U2, V1, V2;
   BRepTools::UVBounds(F, U1, U2, V1, V2);
-  myExtCS.Initialize(*myHS, U1, U2, V1, V2, aTolC, aTolS);
+  ExtremaCS::Config aConfig;
+  aConfig.ParameterTolerance = std::min(aTolC, aTolS);
+  mySolver.SetConfig(aConfig);
+  myDomain.SurfaceU = {U1, U2};
+  myDomain.SurfaceV = {V1, V2};
 }
 
 //=================================================================================================
@@ -71,8 +75,9 @@ void BRepExtrema_ExtCF::Initialize(const TopoDS_Edge& E, const TopoDS_Face& F)
 void BRepExtrema_ExtCF::Perform(const TopoDS_Edge& E, const TopoDS_Face& F2)
 {
   mySqDist.Clear();
-  myPointsOnS.Clear();
-  myPointsOnC.Clear();
+  myPoints.Clear();
+  myIsDone     = false;
+  myIsParallel = false;
 
   if (myHS.IsNull())
   {
@@ -84,16 +89,21 @@ void BRepExtrema_ExtCF::Perform(const TopoDS_Edge& E, const TopoDS_Face& F2)
 
   BRepAdaptor_Curve              Curv(E);
   occ::handle<BRepAdaptor_Curve> HC = new BRepAdaptor_Curve(Curv);
-  myExtCS.Perform(*HC, U1, U2);
-
-  if (!myExtCS.IsDone())
+  myDomain.Curve                    = {U1, U2};
+  mySolver.Initialize(*HC, *myHS, myDomain);
+  const ExtremaCS::Result& aResult =
+    mySolver.Perform(Precision::Confusion(), ExtremaCS::SearchMode::MinMax);
+  myIsDone     = aResult.IsDone() || aResult.IsInfinite();
+  myIsParallel = aResult.IsInfinite();
+  if (!myIsDone)
   {
     return;
   }
 
-  if (myExtCS.IsParallel())
+  if (myIsParallel)
   {
-    mySqDist.Append(myExtCS.SquareDistance(1));
+    mySqDist.Append(aResult.NbExt() > 0 ? aResult[0].SquareDistance
+                                        : *aResult.ConstantSquareDistance);
   }
   else
   {
@@ -106,20 +116,16 @@ void BRepExtrema_ExtCF::Perform(const TopoDS_Edge& E, const TopoDS_Face& F2)
     // so there is no point to adjust it in classifier.
     bool isAdjustPeriodic = false;
 
-    Extrema_POnCurv P1;
-    Extrema_POnSurf P2;
-
-    for (int i = 1; i <= myExtCS.NbExt(); i++)
+    for (const ExtremaCS::ExtremumResult& anExtremum : aResult.Extrema)
     {
-      myExtCS.Points(i, P1, P2);
-      P2.Parameter(U1, U2);
+      U1 = anExtremum.ParameterOnSurfaceU;
+      U2 = anExtremum.ParameterOnSurfaceV;
       const gp_Pnt2d     Puv(U1, U2);
       const TopAbs_State state = classifier.Perform(Puv, isAdjustPeriodic);
       if (state == TopAbs_ON || state == TopAbs_IN)
       {
-        mySqDist.Append(myExtCS.SquareDistance(i));
-        myPointsOnC.Append(P1);
-        myPointsOnS.Append(P2);
+        mySqDist.Append(anExtremum.SquareDistance);
+        myPoints.Append(anExtremum);
       }
     }
   }

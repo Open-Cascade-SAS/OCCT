@@ -47,6 +47,7 @@
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
 
+#include <Precision.hxx>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -1631,4 +1632,50 @@ TEST(GeomGridEval_BSplineCurveTest, ActiveAlternateRepresentationMatchesScalarEv
             0.0);
   aCurve->ClearEvalRepresentation();
   EXPECT_EQ(anEvaluator.EvaluateGrid(aParams).At(0).Distance(aCurve->EvalD0(aParams.At(0))), 0.0);
+}
+
+//==================================================================================================
+
+TEST(GeomGridEval_CurveTest, BSplineCurve_TrimAtKnot_DerivativesMatchAdaptor)
+{
+  // Degree-one spline with a corner at U = 1.
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles(1) = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles(2) = gp_Pnt(1.0, 0.0, 0.0);
+  aPoles(3) = gp_Pnt(1.0, 2.0, 0.0);
+  NCollection_Array1<double> aKnots(1, 3);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  aKnots(3) = 2.0;
+  NCollection_Array1<int> aMults(1, 3);
+  aMults(1)                                   = 2;
+  aMults(2)                                   = 1;
+  aMults(3)                                   = 2;
+  const occ::handle<Geom_BSplineCurve> aCurve = new Geom_BSplineCurve(aPoles, aKnots, aMults, 1);
+
+  for (const std::array<double, 2>& aTrim :
+       {std::array<double, 2>{0.0, 1.0}, std::array<double, 2>{1.0, 2.0}})
+  {
+    const GeomAdaptor_Curve         anAdaptor(aCurve, aTrim[0], aTrim[1]);
+    const GeomGridEval_BSplineCurve anEvaluator(aCurve, aTrim[0], aTrim[1]);
+    const GeomGridEval_Curve        aWrapped(anAdaptor);
+    NCollection_Array1<double>      aParams(1, 3);
+    aParams(1)                                              = aTrim[0];
+    aParams(2)                                              = 0.5 * (aTrim[0] + aTrim[1]);
+    aParams(3)                                              = aTrim[1];
+    const NCollection_Array1<GeomGridEval::CurveD1> aValues = anEvaluator.EvaluateGridD1(aParams);
+    const NCollection_Array1<GeomGridEval::CurveD1> aWrappedValues =
+      aWrapped.EvaluateGridD1(aParams);
+    const NCollection_Array1<gp_Vec> aDerivatives = anEvaluator.EvaluateGridDN(aParams, 1);
+    ASSERT_EQ(aValues.Size(), aParams.Size());
+    ASSERT_EQ(aWrappedValues.Size(), aParams.Size());
+    ASSERT_EQ(aDerivatives.Size(), aParams.Size());
+    for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+    {
+      const gp_Vec anExpected = anAdaptor.EvalD1(aParams.At(anIndex)).D1;
+      EXPECT_LT((aValues.At(anIndex).D1 - anExpected).Magnitude(), Precision::Confusion());
+      EXPECT_LT((aWrappedValues.At(anIndex).D1 - anExpected).Magnitude(), Precision::Confusion());
+      EXPECT_LT((aDerivatives.At(anIndex) - anExpected).Magnitude(), Precision::Confusion());
+    }
+  }
 }

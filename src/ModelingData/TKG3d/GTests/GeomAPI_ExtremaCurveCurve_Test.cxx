@@ -287,7 +287,7 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC862_ExtremaBSplineAndLine)
   GeomAPI_ExtremaCurveCurve anEx(aC1, aC2);
 
   // Check if curves are parallel
-  if (anEx.Extrema().IsParallel())
+  if (anEx.Extrema().IsInfinite())
   {
     // Parallel case - should have infinite number of extrema
     EXPECT_GT(anEx.LowerDistance(), 0.0) << "Parallel curves should have a distance";
@@ -335,7 +335,7 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC26269_1_TrimmedParallelLines)
   const occ::handle<Geom_TrimmedCurve> aTrimmed2 = new Geom_TrimmedCurve(aLine2, 0.0, 1.0);
 
   GeomAPI_ExtremaCurveCurve anExtrema(aTrimmed1, aTrimmed2);
-  ASSERT_FALSE(anExtrema.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema.NbExtrema(), 1);
   EXPECT_NEAR(anExtrema.Distance(1), std::sqrt(5.0), 1.e-12);
 }
@@ -352,7 +352,7 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC26269_2_TrimmedConcentricArcs)
   const occ::handle<Geom_TrimmedCurve> aTrimmed2 = new Geom_TrimmedCurve(aCircle2, 3.0, 4.0);
 
   GeomAPI_ExtremaCurveCurve anExtrema(aTrimmed1, aTrimmed2);
-  ASSERT_FALSE(anExtrema.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema.NbExtrema(), 1);
   EXPECT_GT(anExtrema.Distance(1), 0.0);
 }
@@ -418,11 +418,11 @@ static void checkOCC29712ConcentricCircles(const double theFirstCircleLastParame
     new Geom_TrimmedCurve(aCircle2, theSecondCircleFirstParameter, theSecondCircleLastParameter);
 
   GeomAPI_ExtremaCurveCurve anExtrema12(aTrimmed1, aTrimmed2);
-  ASSERT_TRUE(anExtrema12.Extrema().IsParallel());
+  ASSERT_TRUE(anExtrema12.Extrema().IsInfinite());
   EXPECT_NEAR(anExtrema12.LowerDistance(), 50.0, 1.e-7);
 
   GeomAPI_ExtremaCurveCurve anExtrema21(aTrimmed2, aTrimmed1);
-  ASSERT_TRUE(anExtrema21.Extrema().IsParallel());
+  ASSERT_TRUE(anExtrema21.Extrema().IsInfinite());
   EXPECT_NEAR(anExtrema21.LowerDistance(), 50.0, 1.e-7);
 }
 
@@ -431,11 +431,11 @@ static void checkParallelExtrema(const occ::handle<Geom_Curve>& theCurve1,
                                  const double                   theExpectedDistance)
 {
   GeomAPI_ExtremaCurveCurve anExtrema12(theCurve1, theCurve2);
-  ASSERT_TRUE(anExtrema12.Extrema().IsParallel());
+  ASSERT_TRUE(anExtrema12.Extrema().IsInfinite());
   EXPECT_NEAR(anExtrema12.LowerDistance(), theExpectedDistance, 1.e-8);
 
   GeomAPI_ExtremaCurveCurve anExtrema21(theCurve2, theCurve1);
-  ASSERT_TRUE(anExtrema21.Extrema().IsParallel());
+  ASSERT_TRUE(anExtrema21.Extrema().IsInfinite());
   EXPECT_NEAR(anExtrema21.LowerDistance(), theExpectedDistance, 1.e-8);
 }
 
@@ -444,12 +444,12 @@ static void checkOneFiniteExtremum(const occ::handle<Geom_Curve>& theCurve1,
                                    const double                   theExpectedDistance)
 {
   GeomAPI_ExtremaCurveCurve anExtrema12(theCurve1, theCurve2);
-  ASSERT_FALSE(anExtrema12.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema12.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema12.NbExtrema(), 1);
   EXPECT_NEAR(anExtrema12.Distance(1), theExpectedDistance, 2.e-8);
 
   GeomAPI_ExtremaCurveCurve anExtrema21(theCurve2, theCurve1);
-  ASSERT_FALSE(anExtrema21.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema21.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema21.NbExtrema(), 1);
   EXPECT_NEAR(anExtrema21.Distance(1), theExpectedDistance, 2.e-8);
 }
@@ -483,12 +483,12 @@ static void checkFiniteConcentricExtremum(const double theSecondCircleFirstParam
     makeOCC29712TrimmedCircle(50.0, theSecondCircleFirstParameter, theSecondCircleLastParameter);
 
   GeomAPI_ExtremaCurveCurve anExtrema12(aCurve1, aCurve2);
-  ASSERT_FALSE(anExtrema12.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema12.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema12.NbExtrema(), 1);
   EXPECT_NEAR(anExtrema12.Distance(1), 50.0, 1.e-7);
 
   GeomAPI_ExtremaCurveCurve anExtrema21(aCurve2, aCurve1);
-  ASSERT_FALSE(anExtrema21.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema21.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema21.NbExtrema(), 1);
   EXPECT_NEAR(anExtrema21.Distance(1), 50.0, 1.e-7);
 }
@@ -501,11 +501,11 @@ static void checkFiniteConcentricExtremumExists(const double theSecondCircleFirs
     makeOCC29712TrimmedCircle(50.0, theSecondCircleFirstParameter, theSecondCircleLastParameter);
 
   GeomAPI_ExtremaCurveCurve anExtrema12(aCurve1, aCurve2);
-  ASSERT_FALSE(anExtrema12.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema12.Extrema().IsInfinite());
   EXPECT_GT(anExtrema12.NbExtrema(), 0);
 
   GeomAPI_ExtremaCurveCurve anExtrema21(aCurve2, aCurve1);
-  ASSERT_FALSE(anExtrema21.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema21.Extrema().IsInfinite());
   EXPECT_GT(anExtrema21.NbExtrema(), 0);
 }
 } // namespace
@@ -533,7 +533,7 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_2_BoundedParallelBSplines)
     makeLinearBSpline(gp_Pnt(3.0, 4.0, 0.0), gp_Pnt(4.0, 4.0, 0.0));
 
   GeomAPI_ExtremaCurveCurve anExtrema(aCurve1, aCurve2);
-  ASSERT_FALSE(anExtrema.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema.NbExtrema(), 1);
   EXPECT_NEAR(anExtrema.Distance(1), std::sqrt(20.0), 2.e-8);
 }
@@ -548,12 +548,12 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_10_BoundedParallelLines)
   const occ::handle<Geom_TrimmedCurve> aTrimmed2 = new Geom_TrimmedCurve(aLine2, 5.0, 20.0);
 
   GeomAPI_ExtremaCurveCurve anExtrema12(aTrimmed1, aTrimmed2);
-  ASSERT_FALSE(anExtrema12.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema12.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema12.NbExtrema(), 1);
   EXPECT_NEAR(anExtrema12.Distance(1), 4.0, 2.e-8);
 
   GeomAPI_ExtremaCurveCurve anExtrema21(aTrimmed2, aTrimmed1);
-  ASSERT_FALSE(anExtrema21.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema21.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema21.NbExtrema(), 1);
   EXPECT_NEAR(anExtrema21.Distance(1), 4.0, 2.e-8);
 }
@@ -580,11 +580,11 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_40_CircleAndAxisSegment)
   const occ::handle<Geom_TrimmedCurve> aSegment = new Geom_TrimmedCurve(aLine, -1.0, -5.e-8);
 
   GeomAPI_ExtremaCurveCurve anExtrema12(aCircle, aSegment);
-  ASSERT_TRUE(anExtrema12.Extrema().IsParallel());
+  ASSERT_TRUE(anExtrema12.Extrema().IsInfinite());
   EXPECT_NEAR(anExtrema12.LowerDistance(), 5.0, 1.e-7);
 
   GeomAPI_ExtremaCurveCurve anExtrema21(aSegment, aCircle);
-  ASSERT_TRUE(anExtrema21.Extrema().IsParallel());
+  ASSERT_TRUE(anExtrema21.Extrema().IsInfinite());
   EXPECT_NEAR(anExtrema21.LowerDistance(), 5.0, 1.e-7);
 }
 
@@ -598,11 +598,11 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_43_CircleAndDegenerateSegment)
   const occ::handle<Geom_TrimmedCurve> aSegment = new Geom_TrimmedCurve(aLine, -1.5e-7, -1.0);
 
   GeomAPI_ExtremaCurveCurve anExtrema12(aCircle, aSegment);
-  EXPECT_FALSE(anExtrema12.Extrema().IsParallel());
+  EXPECT_FALSE(anExtrema12.Extrema().IsInfinite());
   EXPECT_EQ(anExtrema12.NbExtrema(), 0);
 
   GeomAPI_ExtremaCurveCurve anExtrema21(aSegment, aCircle);
-  EXPECT_FALSE(anExtrema21.Extrema().IsParallel());
+  EXPECT_FALSE(anExtrema21.Extrema().IsInfinite());
   EXPECT_EQ(anExtrema21.NbExtrema(), 0);
 }
 
@@ -638,10 +638,10 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_5_SeparatedTrimmedLines)
     new Geom_TrimmedCurve(new Geom_Line(gp_Pnt(5.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)), 10.0, 20.0);
 
   GeomAPI_ExtremaCurveCurve anExtrema12(aCurve1, aCurve2);
-  ASSERT_FALSE(anExtrema12.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema12.Extrema().IsInfinite());
   EXPECT_EQ(anExtrema12.NbExtrema(), 1);
   GeomAPI_ExtremaCurveCurve anExtrema21(aCurve2, aCurve1);
-  ASSERT_FALSE(anExtrema21.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema21.Extrema().IsInfinite());
   EXPECT_EQ(anExtrema21.NbExtrema(), 1);
 }
 
@@ -835,7 +835,7 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_34_AsymmetricConcentricArcs)
   const occ::handle<Geom_Curve> aCurve2 = makeOCC29712TrimmedCircle(50.0, -2.0, 0.0);
 
   GeomAPI_ExtremaCurveCurve anExtrema12(aCurve1, aCurve2);
-  ASSERT_FALSE(anExtrema12.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema12.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema12.NbExtrema(), 2);
   const double aDistance121 = anExtrema12.Distance(1);
   const double aDistance122 = anExtrema12.Distance(2);
@@ -843,7 +843,7 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_34_AsymmetricConcentricArcs)
   EXPECT_NEAR(std::max(aDistance121, aDistance122), 150.0, 1.e-7);
 
   GeomAPI_ExtremaCurveCurve anExtrema21(aCurve2, aCurve1);
-  ASSERT_FALSE(anExtrema21.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema21.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema21.NbExtrema(), 1);
   EXPECT_NEAR(anExtrema21.Distance(1), 50.0, 1.e-7);
 }
@@ -856,7 +856,7 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_35_OppositeConcentricArcs)
   const occ::handle<Geom_Curve> aCurve2 = makeOCC29712TrimmedCircle(50.0, M_PI, 2.0 * M_PI);
 
   GeomAPI_ExtremaCurveCurve anExtrema12(aCurve1, aCurve2);
-  ASSERT_FALSE(anExtrema12.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema12.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema12.NbExtrema(), 2);
   const double aDistance121 = anExtrema12.Distance(1);
   const double aDistance122 = anExtrema12.Distance(2);
@@ -864,7 +864,7 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_35_OppositeConcentricArcs)
   EXPECT_NEAR(std::max(aDistance121, aDistance122), 150.0, 1.e-7);
 
   GeomAPI_ExtremaCurveCurve anExtrema21(aCurve2, aCurve1);
-  ASSERT_FALSE(anExtrema21.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema21.Extrema().IsInfinite());
   ASSERT_EQ(anExtrema21.NbExtrema(), 2);
   const double aDistance211 = anExtrema21.Distance(1);
   const double aDistance212 = anExtrema21.Distance(2);
@@ -884,10 +884,10 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_37_SeparatedConcentricArcs)
   const occ::handle<Geom_Curve> aCurve1 = makeOCC29712MirroredTrimmedCircle(100.0, 3.0, 6.5);
   const occ::handle<Geom_Curve> aCurve2 = makeOCC29712TrimmedCircle(50.0, 4.0, 6.0);
   GeomAPI_ExtremaCurveCurve     anExtrema12(aCurve1, aCurve2);
-  ASSERT_FALSE(anExtrema12.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema12.Extrema().IsInfinite());
   EXPECT_GT(anExtrema12.NbExtrema(), 0);
   GeomAPI_ExtremaCurveCurve anExtrema21(aCurve2, aCurve1);
-  ASSERT_FALSE(anExtrema21.Extrema().IsParallel());
+  ASSERT_FALSE(anExtrema21.Extrema().IsInfinite());
   EXPECT_GT(anExtrema21.NbExtrema(), 0);
 }
 
@@ -925,9 +925,9 @@ TEST(GeomAPI_ExtremaCurveCurve_Test, OCC29712_42_CircleAndTooNearAxisSegment)
     new Geom_TrimmedCurve(new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)), 2.e-7, 1.0);
 
   GeomAPI_ExtremaCurveCurve anExtrema12(aCircle, aSegment);
-  EXPECT_FALSE(anExtrema12.Extrema().IsParallel());
+  EXPECT_FALSE(anExtrema12.Extrema().IsInfinite());
   EXPECT_EQ(anExtrema12.NbExtrema(), 0);
   GeomAPI_ExtremaCurveCurve anExtrema21(aSegment, aCircle);
-  EXPECT_FALSE(anExtrema21.Extrema().IsParallel());
+  EXPECT_FALSE(anExtrema21.Extrema().IsInfinite());
   EXPECT_EQ(anExtrema21.NbExtrema(), 0);
 }

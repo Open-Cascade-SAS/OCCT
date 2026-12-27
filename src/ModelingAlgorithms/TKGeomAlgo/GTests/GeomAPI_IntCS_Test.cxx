@@ -14,7 +14,17 @@
 #include <gtest/gtest.h>
 
 #include <GeomAPI_IntCS.hxx>
+#include <gp.hxx>
+#include <Geom_Plane.hxx>
+#include <Geom_Line.hxx>
+#include <Geom_CylindricalSurface.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
+#include <Precision.hxx>
+#include <cmath>
+#include <utility>
+#include <Geom_SphericalSurface.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Geom_BezierCurve.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_Parabola.hxx>
@@ -145,4 +155,284 @@ TEST(GeomAPI_IntCSTest, OCC26979_ParabolaLinearExtrusion)
 TEST(GeomAPI_IntCSTest, OCC26979_ParabolaRevolution)
 {
   expectOCC26979Intersection(makeOCC26979RevolutionSurface());
+}
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, CircleInPlaneReturnsOverlapSegment)
+{
+  const occ::handle<Geom_Curve> aCurve =
+    new Geom_Circle(gp_Ax2(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)), 2.0);
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  EXPECT_EQ(anIntersection.NbPoints(), 0);
+  ASSERT_EQ(anIntersection.NbSegments(), 1);
+  const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(1);
+  ASSERT_FALSE(aSegment.IsNull());
+  EXPECT_TRUE(aSegment->IsClosed());
+  EXPECT_NEAR(aSegment->FirstParameter(), 0.0, Precision::PConfusion());
+  EXPECT_NEAR(aSegment->LastParameter(), 2.0 * std::acos(-1.0), Precision::PConfusion());
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, TrimmedLineInPlaneRetainsOverlapBounds)
+{
+  const occ::handle<Geom_Curve> aBasis =
+    new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0));
+  const occ::handle<Geom_Curve>   aCurve = new Geom_TrimmedCurve(aBasis, -1.0, 3.0);
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  EXPECT_EQ(anIntersection.NbPoints(), 0);
+  ASSERT_EQ(anIntersection.NbSegments(), 1);
+  const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(1);
+  ASSERT_FALSE(aSegment.IsNull());
+  EXPECT_NEAR(aSegment->FirstParameter(), -1.0, Precision::PConfusion());
+  EXPECT_NEAR(aSegment->LastParameter(), 3.0, Precision::PConfusion());
+  double aU1 = 0.0, aV1 = 0.0, aU2 = 0.0, aV2 = 0.0;
+  anIntersection.Parameters(1, aU1, aV1, aU2, aV2);
+  EXPECT_NEAR(aSurface->EvalD0(aU1, aV1).Distance(aSegment->EvalD0(-1.0)),
+              0.0,
+              Precision::Confusion());
+  EXPECT_NEAR(aSurface->EvalD0(aU2, aV2).Distance(aSegment->EvalD0(3.0)),
+              0.0,
+              Precision::Confusion());
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, TrimmedLineOnCylinderReturnsOverlapSegment)
+{
+  const occ::handle<Geom_Curve> aBasis =
+    new Geom_Line(gp_Pnt(2.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0));
+  const occ::handle<Geom_Curve>   aCurve = new Geom_TrimmedCurve(aBasis, -1.0, 3.0);
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)), 2.0);
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  EXPECT_EQ(anIntersection.NbPoints(), 0);
+  ASSERT_EQ(anIntersection.NbSegments(), 1);
+  const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(1);
+  ASSERT_FALSE(aSegment.IsNull());
+  EXPECT_NEAR(aSegment->FirstParameter(), -1.0, Precision::PConfusion());
+  EXPECT_NEAR(aSegment->LastParameter(), 3.0, Precision::PConfusion());
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, UnboundedCoplanarLineReturnsOverlapSegment)
+{
+  const occ::handle<Geom_Curve> aCurve =
+    new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0));
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_EQ(anIntersection.NbSegments(), 1);
+  const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(1);
+  ASSERT_FALSE(aSegment.IsNull());
+  EXPECT_TRUE(Precision::IsNegativeInfinite(aSegment->FirstParameter()));
+  EXPECT_TRUE(Precision::IsPositiveInfinite(aSegment->LastParameter()));
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, TrimmedPlaneClipsCoplanarLineOverlap)
+{
+  const occ::handle<Geom_Curve> aBasis =
+    new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0));
+  const occ::handle<Geom_Curve>   aCurve = new Geom_TrimmedCurve(aBasis, -3.0, 3.0);
+  const occ::handle<Geom_Surface> aPlane =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_RectangularTrimmedSurface(aPlane, -1.0, 1.0, -2.0, 2.0);
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_EQ(anIntersection.NbSegments(), 1);
+  const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(1);
+  ASSERT_FALSE(aSegment.IsNull());
+  EXPECT_NEAR(aSegment->FirstParameter(), -1.0, Precision::PConfusion());
+  EXPECT_NEAR(aSegment->LastParameter(), 1.0, Precision::PConfusion());
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, DisjointParallelLineHasNoOverlap)
+{
+  const occ::handle<Geom_Curve> aCurve =
+    new Geom_Line(gp_Pnt(0.0, 0.0, 1.0), gp_Dir(1.0, 0.0, 0.0));
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  EXPECT_EQ(anIntersection.NbPoints(), 0);
+  EXPECT_EQ(anIntersection.NbSegments(), 0);
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, BezierOverlapRetainsNativeParametersAfterClipping)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 2);
+  aPoles(1)                              = gp_Pnt(-3.0, 0.0, 0.0);
+  aPoles(2)                              = gp_Pnt(3.0, 0.0, 0.0);
+  const occ::handle<Geom_Curve>   aCurve = new Geom_BezierCurve(aPoles);
+  const occ::handle<Geom_Surface> aPlane =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_RectangularTrimmedSurface(aPlane, -1.0, 1.0, -2.0, 2.0);
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_EQ(anIntersection.NbSegments(), 1);
+  const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(1);
+  ASSERT_FALSE(aSegment.IsNull());
+  EXPECT_NEAR(aSegment->FirstParameter(), 1.0 / 3.0, Precision::PConfusion());
+  EXPECT_NEAR(aSegment->LastParameter(), 2.0 / 3.0, Precision::PConfusion());
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, OverlapInsideTrimmedPlaneKeepsCompleteCurve)
+{
+  const occ::handle<Geom_Curve> aBasis =
+    new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0));
+  const occ::handle<Geom_Curve>   aCurve = new Geom_TrimmedCurve(aBasis, -0.5, 0.5);
+  const occ::handle<Geom_Surface> aPlane =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_RectangularTrimmedSurface(aPlane, -1.0, 1.0, -2.0, 2.0);
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_EQ(anIntersection.NbSegments(), 1);
+  const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(1);
+  ASSERT_FALSE(aSegment.IsNull());
+  EXPECT_NEAR(aSegment->FirstParameter(), -0.5, Precision::PConfusion());
+  EXPECT_NEAR(aSegment->LastParameter(), 0.5, Precision::PConfusion());
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, CurveOnTrimmedPlaneBoundaryKeepsOverlap)
+{
+  const occ::handle<Geom_Curve> aBasis =
+    new Geom_Line(gp_Pnt(0.0, -2.0, 0.0), gp_Dir(1.0, 0.0, 0.0));
+  const occ::handle<Geom_Curve>   aCurve = new Geom_TrimmedCurve(aBasis, -3.0, 3.0);
+  const occ::handle<Geom_Surface> aPlane =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_RectangularTrimmedSurface(aPlane, -1.0, 1.0, -2.0, 2.0);
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_EQ(anIntersection.NbSegments(), 1);
+  const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(1);
+  ASSERT_FALSE(aSegment.IsNull());
+  EXPECT_NEAR(aSegment->FirstParameter(), -1.0, Precision::PConfusion());
+  EXPECT_NEAR(aSegment->LastParameter(), 1.0, Precision::PConfusion());
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, TrimmedPeriodicSurfaceKeepsBothSeamIntervals)
+{
+  const occ::handle<Geom_Curve> aCurve =
+    new Geom_Circle(gp_Ax2(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)), 2.0);
+  const occ::handle<Geom_Surface> aCylinder =
+    new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)), 2.0);
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_RectangularTrimmedSurface(aCylinder, 5.0, 7.0, -1.0, 1.0);
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_EQ(anIntersection.NbSegments(), 2);
+  NCollection_Array1<double> aFirst(1, 2), aLast(1, 2);
+  for (int anIndex = 1; anIndex <= 2; ++anIndex)
+  {
+    const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(anIndex);
+    ASSERT_FALSE(aSegment.IsNull());
+    aFirst(anIndex) = aSegment->FirstParameter();
+    aLast(anIndex)  = aSegment->LastParameter();
+  }
+  if (aFirst(1) > aFirst(2))
+  {
+    std::swap(aFirst(1), aFirst(2));
+    std::swap(aLast(1), aLast(2));
+  }
+  EXPECT_NEAR(aFirst(1), 0.0, Precision::PConfusion());
+  EXPECT_NEAR(aLast(1), 7.0 - 2.0 * std::acos(-1.0), Precision::PConfusion());
+  EXPECT_NEAR(aFirst(2), 5.0, Precision::PConfusion());
+  EXPECT_NEAR(aLast(2), 2.0 * std::acos(-1.0), Precision::PConfusion());
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, ReversedOverlapKeepsBothParameterCharts)
+{
+  const occ::handle<Geom_Curve> aBasis =
+    new Geom_Line(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0));
+  const occ::handle<Geom_Curve>   aTrimmed = new Geom_TrimmedCurve(aBasis, -1.0, 3.0);
+  const occ::handle<Geom_Curve>   aCurve   = aTrimmed->Reversed();
+  const occ::handle<Geom_Surface> aPlane =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_RectangularTrimmedSurface(aPlane, -0.25, 0.75, -2.0, 2.0);
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_EQ(anIntersection.NbSegments(), 1);
+  const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(1);
+  ASSERT_FALSE(aSegment.IsNull());
+  EXPECT_NEAR(aSegment->FirstParameter(), -0.75, Precision::PConfusion());
+  EXPECT_NEAR(aSegment->LastParameter(), 0.25, Precision::PConfusion());
+  double aU1 = 0.0, aV1 = 0.0, aU2 = 0.0, aV2 = 0.0;
+  anIntersection.Parameters(1, aU1, aV1, aU2, aV2);
+  EXPECT_NEAR(aU1, 0.75, Precision::PConfusion());
+  EXPECT_NEAR(aU2, -0.25, Precision::PConfusion());
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, CoplanarCurveOutsideTrimmedDomainHasNoOverlap)
+{
+  const occ::handle<Geom_Curve> aBasis =
+    new Geom_Line(gp_Pnt(0.0, 3.0, 0.0), gp_Dir(1.0, 0.0, 0.0));
+  const occ::handle<Geom_Curve>   aCurve = new Geom_TrimmedCurve(aBasis, -3.0, 3.0);
+  const occ::handle<Geom_Surface> aPlane =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_RectangularTrimmedSurface(aPlane, -1.0, 1.0, -2.0, 2.0);
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  EXPECT_EQ(anIntersection.NbPoints(), 0);
+  EXPECT_EQ(anIntersection.NbSegments(), 0);
+}
+
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, TrimmedPlaneRetainsIsolatedBoundaryContact)
+{
+  const occ::handle<Geom_Curve> aCurve =
+    new Geom_Circle(gp_Ax2(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)), 2.0);
+  const occ::handle<Geom_Surface> aPlane =
+    new Geom_Plane(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const occ::handle<Geom_Surface> aSurface =
+    new Geom_RectangularTrimmedSurface(aPlane, 2.0, 3.0, -1.0, 1.0);
+  const GeomAPI_IntCS anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  EXPECT_EQ(anIntersection.NbSegments(), 0);
+  ASSERT_EQ(anIntersection.NbPoints(), 1);
+  EXPECT_NEAR(anIntersection.Point(1).Distance(gp_Pnt(2.0, 0.0, 0.0)), 0.0, Precision::Confusion());
 }
