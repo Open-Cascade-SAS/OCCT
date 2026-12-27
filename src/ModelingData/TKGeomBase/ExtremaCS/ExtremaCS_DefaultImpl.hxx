@@ -23,38 +23,41 @@
 class ExtremaCS_DefaultImpl : public ExtremaCS_Impl
 {
 public:
-  void Initialize(const Adaptor3d_Curve& theCurve, const Adaptor3d_Surface& theSurface) override;
+  Standard_EXPORT void Initialize(const Adaptor3d_Curve&   theCurve,
+                                  const Adaptor3d_Surface& theSurface) override;
 
-  void Initialize(const Adaptor3d_Curve&     theCurve,
-                  const Adaptor3d_Surface&   theSurface,
-                  const ExtremaCS::Domain3D& theDomain) override;
+  Standard_EXPORT void Initialize(const Adaptor3d_Curve&     theCurve,
+                                  const Adaptor3d_Surface&   theSurface,
+                                  const ExtremaCS::Domain3D& theDomain) override;
 
   Standard_EXPORT void Clear() override;
 
-  bool IsInitialized() const override;
+  Standard_EXPORT bool IsInitialized() const override;
 
-  void SetCurve(const Adaptor3d_Curve& theCurve) override;
+  Standard_EXPORT void SetCurve(const Adaptor3d_Curve& theCurve) override;
 
-  void SetSurface(const Adaptor3d_Surface& theSurface) override;
+  Standard_EXPORT void SetSurface(const Adaptor3d_Surface& theSurface) override;
 
-  void SetDomain(const ExtremaCS::Domain3D& theDomain) override;
+  Standard_EXPORT void SetDomain(const ExtremaCS::Domain3D& theDomain) override;
 
-  ExtremaCS::Domain3D Domain() const override;
+  Standard_EXPORT ExtremaCS::Domain3D Domain() const override;
 
-  void SetConfig(const ExtremaCS::Config& theConfig) override;
+  Standard_EXPORT void SetConfig(const ExtremaCS::Config& theConfig) override;
 
-  const ExtremaCS::Config& GetConfig() const override;
+  Standard_EXPORT const ExtremaCS::Config& GetConfig() const override;
 
-  const ExtremaCS::Result& Perform(const double                theTol,
-                                   const ExtremaCS::SearchMode theMode) override;
+  Standard_EXPORT const ExtremaCS::Result& Perform(const double                theTol,
+                                                   const ExtremaCS::SearchMode theMode) override;
 
-  const ExtremaCS::Result& PerformWithEndpoints(const double                theTol,
-                                                const ExtremaCS::SearchMode theMode) override;
+  Standard_EXPORT const ExtremaCS::Result& PerformWithEndpoints(
+    const double                theTol,
+    const ExtremaCS::SearchMode theMode) override;
 
-  std::optional<ExtremaCS::ExtremumResult> PerformLocal(const double theT,
-                                                        const double theU,
-                                                        const double theV,
-                                                        const double theTol) override;
+  Standard_EXPORT std::optional<ExtremaCS::ExtremumResult> PerformLocal(
+    const double theT,
+    const double theU,
+    const double theV,
+    const double theTol) override;
 
 private:
   //! Drops result and data of search after a change of surface, ranges or settings.

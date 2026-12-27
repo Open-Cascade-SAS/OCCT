@@ -21,40 +21,43 @@
 class ExtremaSS_DefaultImpl : public ExtremaSS_Impl
 {
 public:
-  void Initialize(const Adaptor3d_Surface& theSurface1,
-                  const Adaptor3d_Surface& theSurface2) override;
+  Standard_EXPORT void Initialize(const Adaptor3d_Surface& theSurface1,
+                                  const Adaptor3d_Surface& theSurface2) override;
 
-  void Initialize(const Adaptor3d_Surface&   theSurface1,
-                  const Adaptor3d_Surface&   theSurface2,
-                  const ExtremaSS::Domain4D& theDomain) override;
+  Standard_EXPORT void Initialize(const Adaptor3d_Surface&   theSurface1,
+                                  const Adaptor3d_Surface&   theSurface2,
+                                  const ExtremaSS::Domain4D& theDomain) override;
 
-  void SetSurface1(const Adaptor3d_Surface& theSurface) override;
+  Standard_EXPORT void SetSurface1(const Adaptor3d_Surface& theSurface) override;
 
-  void SetSurface2(const Adaptor3d_Surface& theSurface) override;
+  Standard_EXPORT void SetSurface2(const Adaptor3d_Surface& theSurface) override;
 
-  void Clear() override;
+  Standard_EXPORT void Clear() override;
 
-  bool IsInitialized() const override;
+  Standard_EXPORT bool IsInitialized() const override;
 
-  void SetDomain(const ExtremaSS::Domain4D& theDomain) override;
+  Standard_EXPORT void SetDomain(const ExtremaSS::Domain4D& theDomain) override;
 
-  ExtremaSS::Domain4D Domain() const override;
+  Standard_EXPORT ExtremaSS::Domain4D Domain() const override;
 
-  void SetConfig(const ExtremaSS::Config& theConfig) override;
+  Standard_EXPORT void SetConfig(const ExtremaSS::Config& theConfig) override;
 
-  const ExtremaSS::Config& GetConfig() const override;
+  Standard_EXPORT const ExtremaSS::Config& GetConfig() const override;
 
-  const ExtremaSS::Result& Perform(const double                theTol,
-                                   const ExtremaSS::SearchMode theMode) const override;
+  Standard_EXPORT const ExtremaSS::Result& Perform(
+    const double                theTol,
+    const ExtremaSS::SearchMode theMode) const override;
 
-  const ExtremaSS::Result& PerformWithEndpoints(const double                theTol,
-                                                const ExtremaSS::SearchMode theMode) const override;
+  Standard_EXPORT const ExtremaSS::Result& PerformWithEndpoints(
+    const double                theTol,
+    const ExtremaSS::SearchMode theMode) const override;
 
-  std::optional<ExtremaSS::ExtremumResult> PerformLocal(const double theU1,
-                                                        const double theV1,
-                                                        const double theU2,
-                                                        const double theV2,
-                                                        const double theTol) const override;
+  Standard_EXPORT std::optional<ExtremaSS::ExtremumResult> PerformLocal(
+    const double theU1,
+    const double theV1,
+    const double theU2,
+    const double theV2,
+    const double theTol) const override;
 
 private:
   //! Adds one pair of parallel surfaces which has their constant distance.

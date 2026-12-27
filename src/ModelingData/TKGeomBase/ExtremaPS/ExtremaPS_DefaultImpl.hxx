@@ -25,35 +25,38 @@
 class ExtremaPS_DefaultImpl : public ExtremaPS_Impl
 {
 public:
-  void Initialize(const Adaptor3d_Surface& theSurface) override;
+  Standard_EXPORT void Initialize(const Adaptor3d_Surface& theSurface) override;
 
-  void Initialize(const Adaptor3d_Surface&   theSurface,
-                  const ExtremaPS::Domain2D& theDomain) override;
+  Standard_EXPORT void Initialize(const Adaptor3d_Surface&   theSurface,
+                                  const ExtremaPS::Domain2D& theDomain) override;
 
-  void Clear() override;
+  Standard_EXPORT void Clear() override;
 
-  bool IsInitialized() const override;
+  Standard_EXPORT bool IsInitialized() const override;
 
-  void SetDomain(const ExtremaPS::Domain2D& theDomain) override;
+  Standard_EXPORT void SetDomain(const ExtremaPS::Domain2D& theDomain) override;
 
-  ExtremaPS::Domain2D Domain() const override;
+  Standard_EXPORT ExtremaPS::Domain2D Domain() const override;
 
-  void SetConfig(const ExtremaPS::Config& theConfig) override;
+  Standard_EXPORT void SetConfig(const ExtremaPS::Config& theConfig) override;
 
-  const ExtremaPS::Config& GetConfig() const override;
+  Standard_EXPORT const ExtremaPS::Config& GetConfig() const override;
 
-  const ExtremaPS::Result& Perform(const gp_Pnt&               thePoint,
-                                   const double                theTol,
-                                   const ExtremaPS::SearchMode theMode) const override;
+  Standard_EXPORT const ExtremaPS::Result& Perform(
+    const gp_Pnt&               thePoint,
+    const double                theTol,
+    const ExtremaPS::SearchMode theMode) const override;
 
-  const ExtremaPS::Result& PerformWithEndpoints(const gp_Pnt&               thePoint,
-                                                const double                theTol,
-                                                const ExtremaPS::SearchMode theMode) const override;
+  Standard_EXPORT const ExtremaPS::Result& PerformWithEndpoints(
+    const gp_Pnt&               thePoint,
+    const double                theTol,
+    const ExtremaPS::SearchMode theMode) const override;
 
-  std::optional<ExtremaPS::ExtremumResult> PerformLocal(const gp_Pnt& thePoint,
-                                                        const double  theU,
-                                                        const double  theV,
-                                                        const double  theTol) const override;
+  Standard_EXPORT std::optional<ExtremaPS::ExtremumResult> PerformLocal(
+    const gp_Pnt& thePoint,
+    const double  theU,
+    const double  theV,
+    const double  theTol) const override;
 
 private:
   //! Removes a prepared search.

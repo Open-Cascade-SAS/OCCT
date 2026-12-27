@@ -17,6 +17,7 @@
 #include <ExtremaPC2d_Impl.hxx>
 #include <Extrema_ExtPC2d.hxx>
 #include <Extrema_LocateExtPC2d.hxx>
+
 #include <array>
 #include <optional>
 
@@ -25,40 +26,41 @@
 class ExtremaPC2d_DefaultImpl : public ExtremaPC2d_Impl
 {
 public:
-  void Initialize(const Adaptor2d_Curve2d& theCurve) override;
+  Standard_EXPORT void Initialize(const Adaptor2d_Curve2d& theCurve) override;
 
-  void Initialize(const Adaptor2d_Curve2d& theCurve,
-                  const double             theUMin,
-                  const double             theUMax) override;
+  Standard_EXPORT void Initialize(const Adaptor2d_Curve2d& theCurve,
+                                  const double             theUMin,
+                                  const double             theUMax) override;
 
-  void Clear() override;
+  Standard_EXPORT void Clear() override;
 
-  bool IsInitialized() const override;
+  Standard_EXPORT bool IsInitialized() const override;
 
-  ExtremaPC2d::Domain1D Domain() const override;
+  Standard_EXPORT ExtremaPC2d::Domain1D Domain() const override;
 
-  void SetDomain(const double theUMin, const double theUMax) override;
+  Standard_EXPORT void SetDomain(const double theUMin, const double theUMax) override;
 
-  void SetConfig(const ExtremaPC2d::Config& theConfig) override;
+  Standard_EXPORT void SetConfig(const ExtremaPC2d::Config& theConfig) override;
 
-  const ExtremaPC2d::Config& GetConfig() const override;
+  Standard_EXPORT const ExtremaPC2d::Config& GetConfig() const override;
 
-  const ExtremaPC2d::Result& Perform(const gp_Pnt2d&               thePoint,
-                                     const double                  theTol,
-                                     const ExtremaPC2d::SearchMode theMode) const override;
-
-  const ExtremaPC2d::Result& PerformWithEndpoints(
+  Standard_EXPORT const ExtremaPC2d::Result& Perform(
     const gp_Pnt2d&               thePoint,
     const double                  theTol,
     const ExtremaPC2d::SearchMode theMode) const override;
 
-  std::optional<ExtremaPC2d::ExtremumResult> PerformLocal(
+  Standard_EXPORT const ExtremaPC2d::Result& PerformWithEndpoints(
+    const gp_Pnt2d&               thePoint,
+    const double                  theTol,
+    const ExtremaPC2d::SearchMode theMode) const override;
+
+  Standard_EXPORT std::optional<ExtremaPC2d::ExtremumResult> PerformLocal(
     const gp_Pnt2d&               thePoint,
     const double                  theU,
     const double                  theTol,
     const ExtremaPC2d::SearchMode theMode) const override;
 
-  std::array<std::optional<ExtremaPC2d::ExtremumResult>, 2> EndPoints(
+  Standard_EXPORT std::array<std::optional<ExtremaPC2d::ExtremumResult>, 2> EndPoints(
     const gp_Pnt2d& thePoint) const override;
 
 private:

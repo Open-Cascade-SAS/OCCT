@@ -24,49 +24,55 @@
 class ExtremaCC_DefaultImpl : public ExtremaCC_Impl
 {
 public:
-  void Initialize(const Adaptor3d_Curve& theCurve1, const Adaptor3d_Curve& theCurve2) override;
+  Standard_EXPORT void Initialize(const Adaptor3d_Curve& theCurve1,
+                                  const Adaptor3d_Curve& theCurve2) override;
 
-  void Initialize(const Adaptor3d_Curve&     theCurve1,
-                  const Adaptor3d_Curve&     theCurve2,
-                  const ExtremaCC::Domain2D& theDomain) override;
+  Standard_EXPORT void Initialize(const Adaptor3d_Curve&     theCurve1,
+                                  const Adaptor3d_Curve&     theCurve2,
+                                  const ExtremaCC::Domain2D& theDomain) override;
 
-  void SetCurve1(const Adaptor3d_Curve& theCurve) override;
+  Standard_EXPORT void SetCurve1(const Adaptor3d_Curve& theCurve) override;
 
-  void SetCurve2(const Adaptor3d_Curve& theCurve) override;
+  Standard_EXPORT void SetCurve2(const Adaptor3d_Curve& theCurve) override;
 
-  void Initialize(const Adaptor2d_Curve2d& theCurve1, const Adaptor2d_Curve2d& theCurve2) override;
+  Standard_EXPORT void Initialize(const Adaptor2d_Curve2d& theCurve1,
+                                  const Adaptor2d_Curve2d& theCurve2) override;
 
-  void Initialize(const Adaptor2d_Curve2d&   theCurve1,
-                  const Adaptor2d_Curve2d&   theCurve2,
-                  const ExtremaCC::Domain2D& theDomain) override;
+  Standard_EXPORT void Initialize(const Adaptor2d_Curve2d&   theCurve1,
+                                  const Adaptor2d_Curve2d&   theCurve2,
+                                  const ExtremaCC::Domain2D& theDomain) override;
 
-  void SetCurve1(const Adaptor2d_Curve2d& theCurve) override;
+  Standard_EXPORT void SetCurve1(const Adaptor2d_Curve2d& theCurve) override;
 
-  void SetCurve2(const Adaptor2d_Curve2d& theCurve) override;
+  Standard_EXPORT void SetCurve2(const Adaptor2d_Curve2d& theCurve) override;
 
-  void Clear() override;
+  Standard_EXPORT void Clear() override;
 
-  bool IsInitialized() const override;
+  Standard_EXPORT bool IsInitialized() const override;
 
-  void SetDomain(const ExtremaCC::Domain2D& theDomain) override;
+  Standard_EXPORT void SetDomain(const ExtremaCC::Domain2D& theDomain) override;
 
-  ExtremaCC::Domain2D Domain() const override;
+  Standard_EXPORT ExtremaCC::Domain2D Domain() const override;
 
-  void SetConfig(const ExtremaCC::Config& theConfig) override;
+  Standard_EXPORT void SetConfig(const ExtremaCC::Config& theConfig) override;
 
-  const ExtremaCC::Config& GetConfig() const override;
+  Standard_EXPORT const ExtremaCC::Config& GetConfig() const override;
 
-  const ExtremaCC::Result& Perform(const double                theTol,
-                                   const ExtremaCC::SearchMode theMode) const override;
+  Standard_EXPORT const ExtremaCC::Result& Perform(
+    const double                theTol,
+    const ExtremaCC::SearchMode theMode) const override;
 
-  const ExtremaCC::Result& PerformWithEndpoints(const double                theTol,
-                                                const ExtremaCC::SearchMode theMode) const override;
+  Standard_EXPORT const ExtremaCC::Result& PerformWithEndpoints(
+    const double                theTol,
+    const ExtremaCC::SearchMode theMode) const override;
 
-  std::optional<ExtremaCC::ExtremumResult> PerformLocal(const double theU1,
-                                                        const double theU2,
-                                                        const double theTol) const override;
+  Standard_EXPORT std::optional<ExtremaCC::ExtremumResult> PerformLocal(
+    const double theU1,
+    const double theU2,
+    const double theTol) const override;
 
-  std::array<std::optional<ExtremaCC::ExtremumResult>, 4> EndDistances() const override;
+  Standard_EXPORT std::array<std::optional<ExtremaCC::ExtremumResult>, 4> EndDistances()
+    const override;
 
 private:
   //! Converts a pair of points of Extrema.

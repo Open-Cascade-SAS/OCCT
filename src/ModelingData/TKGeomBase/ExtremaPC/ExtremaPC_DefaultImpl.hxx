@@ -17,6 +17,7 @@
 #include <ExtremaPC_Impl.hxx>
 #include <Extrema_ExtPC.hxx>
 #include <Extrema_LocateExtPC.hxx>
+
 #include <array>
 #include <optional>
 
@@ -25,39 +26,41 @@
 class ExtremaPC_DefaultImpl : public ExtremaPC_Impl
 {
 public:
-  void Initialize(const Adaptor3d_Curve& theCurve) override;
+  Standard_EXPORT void Initialize(const Adaptor3d_Curve& theCurve) override;
 
-  void Initialize(const Adaptor3d_Curve& theCurve,
-                  const double           theUMin,
-                  const double           theUMax) override;
+  Standard_EXPORT void Initialize(const Adaptor3d_Curve& theCurve,
+                                  const double           theUMin,
+                                  const double           theUMax) override;
 
-  void Clear() override;
+  Standard_EXPORT void Clear() override;
 
-  bool IsInitialized() const override;
+  Standard_EXPORT bool IsInitialized() const override;
 
-  ExtremaPC::Domain1D Domain() const override;
+  Standard_EXPORT ExtremaPC::Domain1D Domain() const override;
 
-  void SetDomain(const double theUMin, const double theUMax) override;
+  Standard_EXPORT void SetDomain(const double theUMin, const double theUMax) override;
 
-  void SetConfig(const ExtremaPC::Config& theConfig) override;
+  Standard_EXPORT void SetConfig(const ExtremaPC::Config& theConfig) override;
 
-  const ExtremaPC::Config& GetConfig() const override;
+  Standard_EXPORT const ExtremaPC::Config& GetConfig() const override;
 
-  const ExtremaPC::Result& Perform(const gp_Pnt&               thePoint,
-                                   const double                theTol,
-                                   const ExtremaPC::SearchMode theMode) const override;
+  Standard_EXPORT const ExtremaPC::Result& Perform(
+    const gp_Pnt&               thePoint,
+    const double                theTol,
+    const ExtremaPC::SearchMode theMode) const override;
 
-  const ExtremaPC::Result& PerformWithEndpoints(const gp_Pnt&               thePoint,
-                                                const double                theTol,
-                                                const ExtremaPC::SearchMode theMode) const override;
+  Standard_EXPORT const ExtremaPC::Result& PerformWithEndpoints(
+    const gp_Pnt&               thePoint,
+    const double                theTol,
+    const ExtremaPC::SearchMode theMode) const override;
 
-  std::optional<ExtremaPC::ExtremumResult> PerformLocal(
+  Standard_EXPORT std::optional<ExtremaPC::ExtremumResult> PerformLocal(
     const gp_Pnt&               thePoint,
     const double                theU,
     const double                theTol,
     const ExtremaPC::SearchMode theMode) const override;
 
-  std::array<std::optional<ExtremaPC::ExtremumResult>, 2> EndPoints(
+  Standard_EXPORT std::array<std::optional<ExtremaPC::ExtremumResult>, 2> EndPoints(
     const gp_Pnt& thePoint) const override;
 
 private:
