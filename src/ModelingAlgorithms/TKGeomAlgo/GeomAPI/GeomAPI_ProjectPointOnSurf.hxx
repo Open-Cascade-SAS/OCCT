@@ -26,8 +26,6 @@
 #include <Extrema_ExtAlgo.hxx>
 #include <Extrema_ExtFlag.hxx>
 #include <GeomAdaptor_Surface.hxx>
-#include <Extrema_ExtAlgo.hxx>
-#include <Extrema_ExtFlag.hxx>
 class gp_Pnt;
 class Geom_Surface;
 

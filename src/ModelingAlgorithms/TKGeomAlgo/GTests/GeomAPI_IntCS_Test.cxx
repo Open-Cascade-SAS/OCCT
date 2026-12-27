@@ -20,8 +20,6 @@
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Precision.hxx>
-#include <cmath>
-#include <utility>
 #include <Geom_SphericalSurface.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_BezierCurve.hxx>
@@ -39,6 +37,9 @@
 #include <gp_Ax3.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
+
+#include <cmath>
+#include <utility>
 
 namespace
 {
@@ -176,7 +177,6 @@ TEST(GeomAPI_IntCSTest, CircleInPlaneReturnsOverlapSegment)
   EXPECT_NEAR(aSegment->LastParameter(), 2.0 * std::acos(-1.0), Precision::PConfusion());
 }
 
-
 //==================================================================================================
 
 TEST(GeomAPI_IntCSTest, TrimmedLineInPlaneRetainsOverlapBounds)
@@ -204,7 +204,6 @@ TEST(GeomAPI_IntCSTest, TrimmedLineInPlaneRetainsOverlapBounds)
               Precision::Confusion());
 }
 
-
 //==================================================================================================
 
 TEST(GeomAPI_IntCSTest, TrimmedLineOnCylinderReturnsOverlapSegment)
@@ -224,7 +223,6 @@ TEST(GeomAPI_IntCSTest, TrimmedLineOnCylinderReturnsOverlapSegment)
   EXPECT_NEAR(aSegment->LastParameter(), 3.0, Precision::PConfusion());
 }
 
-
 //==================================================================================================
 
 TEST(GeomAPI_IntCSTest, UnboundedCoplanarLineReturnsOverlapSegment)
@@ -241,7 +239,6 @@ TEST(GeomAPI_IntCSTest, UnboundedCoplanarLineReturnsOverlapSegment)
   EXPECT_TRUE(Precision::IsNegativeInfinite(aSegment->FirstParameter()));
   EXPECT_TRUE(Precision::IsPositiveInfinite(aSegment->LastParameter()));
 }
-
 
 //==================================================================================================
 
@@ -263,7 +260,6 @@ TEST(GeomAPI_IntCSTest, TrimmedPlaneClipsCoplanarLineOverlap)
   EXPECT_NEAR(aSegment->LastParameter(), 1.0, Precision::PConfusion());
 }
 
-
 //==================================================================================================
 
 TEST(GeomAPI_IntCSTest, DisjointParallelLineHasNoOverlap)
@@ -277,7 +273,6 @@ TEST(GeomAPI_IntCSTest, DisjointParallelLineHasNoOverlap)
   EXPECT_EQ(anIntersection.NbPoints(), 0);
   EXPECT_EQ(anIntersection.NbSegments(), 0);
 }
-
 
 //==================================================================================================
 
@@ -300,7 +295,6 @@ TEST(GeomAPI_IntCSTest, BezierOverlapRetainsNativeParametersAfterClipping)
   EXPECT_NEAR(aSegment->LastParameter(), 2.0 / 3.0, Precision::PConfusion());
 }
 
-
 //==================================================================================================
 
 TEST(GeomAPI_IntCSTest, OverlapInsideTrimmedPlaneKeepsCompleteCurve)
@@ -321,7 +315,6 @@ TEST(GeomAPI_IntCSTest, OverlapInsideTrimmedPlaneKeepsCompleteCurve)
   EXPECT_NEAR(aSegment->LastParameter(), 0.5, Precision::PConfusion());
 }
 
-
 //==================================================================================================
 
 TEST(GeomAPI_IntCSTest, CurveOnTrimmedPlaneBoundaryKeepsOverlap)
@@ -341,7 +334,6 @@ TEST(GeomAPI_IntCSTest, CurveOnTrimmedPlaneBoundaryKeepsOverlap)
   EXPECT_NEAR(aSegment->FirstParameter(), -1.0, Precision::PConfusion());
   EXPECT_NEAR(aSegment->LastParameter(), 1.0, Precision::PConfusion());
 }
-
 
 //==================================================================================================
 
@@ -375,7 +367,6 @@ TEST(GeomAPI_IntCSTest, TrimmedPeriodicSurfaceKeepsBothSeamIntervals)
   EXPECT_NEAR(aLast(2), 2.0 * std::acos(-1.0), Precision::PConfusion());
 }
 
-
 //==================================================================================================
 
 TEST(GeomAPI_IntCSTest, ReversedOverlapKeepsBothParameterCharts)
@@ -401,7 +392,6 @@ TEST(GeomAPI_IntCSTest, ReversedOverlapKeepsBothParameterCharts)
   EXPECT_NEAR(aU2, -0.25, Precision::PConfusion());
 }
 
-
 //==================================================================================================
 
 TEST(GeomAPI_IntCSTest, CoplanarCurveOutsideTrimmedDomainHasNoOverlap)
@@ -418,7 +408,6 @@ TEST(GeomAPI_IntCSTest, CoplanarCurveOutsideTrimmedDomainHasNoOverlap)
   EXPECT_EQ(anIntersection.NbPoints(), 0);
   EXPECT_EQ(anIntersection.NbSegments(), 0);
 }
-
 
 //==================================================================================================
 

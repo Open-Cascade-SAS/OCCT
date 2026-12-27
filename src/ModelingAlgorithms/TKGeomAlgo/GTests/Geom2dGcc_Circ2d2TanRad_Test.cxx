@@ -965,7 +965,6 @@ TEST(Geom2dGcc_Circ2d2TanRadTest, InclinedParabolas_KnownCircleIsFound)
   EXPECT_TRUE(isFound);
 }
 
-
 //==================================================================================================
 
 TEST(Geom2dGcc_Circ2d2TanRadTest, CurvedSupportsRetainIndependentQualifiers)

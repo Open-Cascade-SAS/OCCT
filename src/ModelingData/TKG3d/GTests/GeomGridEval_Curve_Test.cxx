@@ -46,8 +46,8 @@
 #include <gp_Lin.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
-
 #include <Precision.hxx>
+
 #include <gtest/gtest.h>
 
 #include <array>

@@ -23,10 +23,10 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ExtremaPC_Solver.hxx>
 #include <GeomFill_Frenet.hxx>
 
 #include <Adaptor3d_Curve.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <GeomFill_SnglrFunc.hxx>
 #include <GeomFill_TrihedronLaw.hxx>

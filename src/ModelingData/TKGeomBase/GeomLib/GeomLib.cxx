@@ -23,7 +23,6 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ExtremaPC_Solver.hxx>
 #include <GeomLib.hxx>
 
 #include <Adaptor3d_Curve.hxx>
@@ -33,6 +32,7 @@
 #include <CSLib.hxx>
 #include <CSLib_NormalStatus.hxx>
 #include <ElCLib.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <Geom2d_BezierCurve.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_Curve.hxx>

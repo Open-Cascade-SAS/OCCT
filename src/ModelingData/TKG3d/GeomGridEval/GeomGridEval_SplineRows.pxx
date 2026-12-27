@@ -879,7 +879,7 @@ template <int theOrder, bool theIsURow, typename ResultT>
 void setSurfaceResult(const double (&theValues)[theOrder + 1][theOrder + 1][4], ResultT& theResult)
 {
   const auto aSet = [&](auto& theTriple, const int theU, const int theV) {
-    const double(&aValue)[4] = theIsURow ? theValues[theU][theV] : theValues[theV][theU];
+    const double (&aValue)[4] = theIsURow ? theValues[theU][theV] : theValues[theV][theU];
     theTriple.SetCoord(aValue[0], aValue[1], aValue[2]);
   };
   aSet(pointOf(theResult), 0, 0);
@@ -947,8 +947,8 @@ void evaluateSurfacePoint(const double* theCurves,
     {
       for (int anAcross = 0; anAcross <= aTotal; ++anAcross)
       {
-        const int anAlong  = aTotal - anAcross;
-        double(&aValue)[4] = aValues[anAcross][anAlong];
+        const int anAlong   = aTotal - anAcross;
+        double (&aValue)[4] = aValues[anAcross][anAlong];
         for (int i = 0; i <= anAcross; ++i)
         {
           for (int j = i == 0 ? 1 : 0; j <= anAlong; ++j)

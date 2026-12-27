@@ -608,9 +608,7 @@ double Geom2d_BezierCurve::Weight(const int Index) const
 
 void Geom2d_BezierCurve::Weights(NCollection_Array1<double>& W) const
 {
-
-  int nbpoles = NbPoles();
-  Standard_DimensionError_Raise_if(W.Length() != nbpoles, "Geom2d_BezierCurve::Weights");
+  Standard_DimensionError_Raise_if(W.Length() != NbPoles(), "Geom2d_BezierCurve::Weights");
   W.CopyValues(myWeights);
 }
 

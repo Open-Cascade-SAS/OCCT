@@ -41,8 +41,6 @@
 #include <gp_Pnt2d.hxx>
 #include <BndLib_Add2dCurve.hxx>
 #include <Bnd_Box2d.hxx>
-#include <algorithm>
-#include <cmath>
 #include <gp_Circ.hxx>
 #include <gp_Elips.hxx>
 #include <gp_Hypr.hxx>
@@ -61,6 +59,9 @@
 #include <IntCurveSurface_TheQuadCurvFuncOfTheQuadCurvExactHInter.hxx>
 
 #include "IntCurveSurface_Inter.pxx"
+
+#include <algorithm>
+#include <cmath>
 
 // Type aliases for readability
 using TheCurve              = occ::handle<Adaptor3d_Curve>;

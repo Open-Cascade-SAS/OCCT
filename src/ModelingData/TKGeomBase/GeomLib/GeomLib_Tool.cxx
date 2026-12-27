@@ -22,12 +22,12 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ExtremaPC2d_Solver.hxx>
-#include <ExtremaPC_Solver.hxx>
-#include <ExtremaPS_Solver.hxx>
 #include <GeomLib_Tool.hxx>
 
 #include <ElCLib.hxx>
+#include <ExtremaPC2d_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomAdaptor_Surface.hxx>

@@ -15,6 +15,7 @@
 #define _ExtremaCC_DefaultImpl_HeaderFile
 
 #include <ExtremaCC_Impl.hxx>
+
 #include <array>
 #include <optional>
 

@@ -9,4 +9,5 @@ set(OCCT_ExtremaPC2d_FILES
   ExtremaPC2d_Factory.hxx
   ExtremaPC2d_Factory.cxx
   ExtremaPC2d_DefaultImpl.hxx
+  ExtremaPC2d_DefaultImpl.cxx
 )

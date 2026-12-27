@@ -104,7 +104,7 @@ TEST(ProjLib_ProjectOnPlaneTest, Load_SkewEllipse_KeepsPointsDerivativesAndTrave
 
 TEST(ProjLib_ProjectOnPlaneTest, Load_LineWithUnitSpeedWithinTolerance_KeepsLine)
 {
-  ProjLib_ProjectOnPlane aProjection(gp_Ax3(gp::XOY()));
+  ProjLib_ProjectOnPlane aProjection{gp_Ax3(gp::XOY())};
   // Projected speed differs from one by 5e-13.
   const occ::handle<Geom_Line> aNearUnit = new Geom_Line(gp::Origin(), gp_Dir(1., 0., 1.e-6));
   aProjection.Load(new GeomAdaptor_Curve(aNearUnit, 0., 1.), 1.e-7, true);

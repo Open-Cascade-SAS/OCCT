@@ -30,7 +30,6 @@
 #define No_Standard_RangeError
 #define No_Standard_OutOfRange
 
-#include <algorithm>
 #include <GeomAdaptor_Curve.hxx>
 
 #include <Adaptor3d_Curve.hxx>
@@ -65,6 +64,8 @@
 #include <Standard_Integer.hxx>
 
 #include "../Geom/Geom_OffsetCurveUtils.pxx"
+
+#include <algorithm>
 
 // #include <GeomConvert_BSplineCurveKnotSplitting.hxx>
 static const double PosTol = Precision::PConfusion() / 2;

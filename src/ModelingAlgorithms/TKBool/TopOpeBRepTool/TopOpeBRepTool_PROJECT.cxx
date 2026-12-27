@@ -23,10 +23,9 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ExtremaPC_Solver.hxx>
-#include <StdFail_NotDone.hxx>
 #include <TopOpeBRepTool_PROJECT.hxx>
 
+#include <ExtremaPC_Solver.hxx>
 #include <Geom_Surface.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
@@ -36,6 +35,7 @@
 #include <gp_Pnt.hxx>
 #include <BRep_Tool.hxx>
 #include <Precision.hxx>
+#include <StdFail_NotDone.hxx>
 
 #include <TopOpeBRepTool_GEOMETRY.hxx>
 

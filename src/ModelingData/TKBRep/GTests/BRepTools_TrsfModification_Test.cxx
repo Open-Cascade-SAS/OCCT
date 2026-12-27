@@ -202,14 +202,13 @@ TEST(BRepTools_TrsfModificationTest, MirroredGeometryMeshMatchesSurfaceOrientati
   aModification->IsCopyMesh() = true;
   BRepTools_Modifier aModifier(aFace, aModification);
   ASSERT_TRUE(aModifier.IsDone());
-  const TopoDS_Face anOutput = TopoDS::Face(aModifier.ModifiedShape(aFace));
-  TopLoc_Location   aLocation;
+  const TopoDS_Face               anOutput = TopoDS::Face(aModifier.ModifiedShape(aFace));
+  TopLoc_Location                 aLocation;
   const occ::handle<Geom_Surface> aSurface = BRep_Tool::Surface(anOutput, aLocation);
   ASSERT_FALSE(aSurface.IsNull());
   const auto [aPoint, aDU, aDV] = aSurface->EvalD1(0., 0.);
-  const gp_Dir aNormal(aDU.Crossed(aDV));
-  const occ::handle<Poly_Triangulation> aResult =
-    BRep_Tool::Triangulation(anOutput, aLocation);
+  const gp_Dir                          aNormal(aDU.Crossed(aDV));
+  const occ::handle<Poly_Triangulation> aResult = BRep_Tool::Triangulation(anOutput, aLocation);
   ASSERT_FALSE(aResult.IsNull());
   int aN1, aN2, aN3;
   aResult->Triangle(1).Get(aN1, aN2, aN3);

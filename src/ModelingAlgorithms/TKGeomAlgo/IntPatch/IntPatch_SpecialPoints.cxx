@@ -22,11 +22,11 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ExtremaPS_Solver.hxx>
 #include <IntPatch_SpecialPoints.hxx>
 
 #include <Adaptor3d_Surface.hxx>
 #include <ElCLib.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <GeomLib_SystemSolver.hxx>
 #include <IntPatch_Point.hxx>
 #include <IntSurf.hxx>

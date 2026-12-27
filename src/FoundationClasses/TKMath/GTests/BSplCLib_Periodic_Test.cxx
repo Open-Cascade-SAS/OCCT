@@ -18,9 +18,9 @@
 #include <NCollection_LinearVector.hxx>
 #include <Precision.hxx>
 
-#include <cstddef>
-
 #include <gtest/gtest.h>
+
+#include <cstddef>
 
 namespace
 {

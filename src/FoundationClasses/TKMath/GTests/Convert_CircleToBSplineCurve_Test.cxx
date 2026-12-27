@@ -19,6 +19,7 @@
 #include <gp_Circ2d.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt2d.hxx>
+
 #include <cmath>
 #include <initializer_list>
 

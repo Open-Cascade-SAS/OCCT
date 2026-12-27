@@ -11,35 +11,35 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-#include <IntCurve_IntConicConic.hxx>
-#include <IntImpParGen.hxx>
-#include <Geom2d_Circle.hxx>
-#include <Geom2d_Ellipse.hxx>
+#include <ElCLib.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2dInt_GInter.hxx>
-#include <IntCurve_IntImpConicParConic.hxx>
-#include <gp_Vec2d.hxx>
+#include <Geom2d_Circle.hxx>
+#include <Geom2d_Ellipse.hxx>
 #include <IntCurve_IConicTool.hxx>
+#include <IntCurve_IntConicConic.hxx>
+#include <IntCurve_IntImpConicParConic.hxx>
 #include <IntCurve_PConic.hxx>
-#include <gp_Elips2d.hxx>
-
+#include <IntImpParGen.hxx>
 #include <IntRes2d_Domain.hxx>
 #include <IntRes2d_IntersectionPoint.hxx>
 #include <IntRes2d_IntersectionSegment.hxx>
+#include <IntRes2d_Position.hxx>
+#include <IntRes2d_Situation.hxx>
 #include <IntRes2d_Transition.hxx>
 #include <IntRes2d_TypeTrans.hxx>
-#include <IntRes2d_Situation.hxx>
-#include <IntRes2d_Position.hxx>
-#include <ElCLib.hxx>
-#include <gp_Ax2d.hxx>
-#include <gp_Ax22d.hxx>
-#include <gp_Circ2d.hxx>
-#include <gp_Dir2d.hxx>
-#include <gp_Lin2d.hxx>
-#include <gp_Pnt2d.hxx>
-#include <gtest/gtest.h>
 #include <Precision.hxx>
 #include <gp.hxx>
+#include <gp_Ax22d.hxx>
+#include <gp_Ax2d.hxx>
+#include <gp_Circ2d.hxx>
+#include <gp_Dir2d.hxx>
+#include <gp_Elips2d.hxx>
+#include <gp_Lin2d.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_Vec2d.hxx>
+
+#include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>

@@ -35,10 +35,12 @@
 #include <gp_Lin2d.hxx>
 #include <gp_Vec2d.hxx>
 #include <gp_Dir2d.hxx>
+
+#include <gtest/gtest.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <gtest/gtest.h>
 
 namespace
 {
@@ -70,7 +72,8 @@ TEST(Geom2dInt_PolygonSampling, PreservesVerticesAndMidpointDeflection)
   const occ::handle<Geom2d_BSplineCurve> aSpline = Geom2dConvert::CurveToBSplineCurve(aBezier);
   aSpline->InsertKnot(0.4, 2);
   aSpline->InsertKnot(0.7, 1);
-  const occ::handle<Geom2d_Curve> aCurves[] = {aBezier, aSpline};
+  const occ::handle<Geom2d_Curve> aCurves[] = {occ::handle<Geom2d_Curve>(aBezier),
+                                               occ::handle<Geom2d_Curve>(aSpline)};
   for (const occ::handle<Geom2d_Curve>& aCurve : aCurves)
   {
     const Geom2dAdaptor_Curve                                anAdaptor(aCurve, 0.1, 0.9);

@@ -20,8 +20,6 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ExtremaCS_Solver.hxx>
-#include <ExtremaPS_Solver.hxx>
 #include <IntTools_BeanFaceIntersector.hxx>
 
 #include <BndLib_Add3dCurve.hxx>
@@ -31,6 +29,8 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <ElCLib.hxx>
 #include <ElSLib.hxx>
+#include <ExtremaCS_Solver.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_Surface.hxx>

@@ -201,39 +201,38 @@ TEST(Geom_OffsetCurve_NestedTest, SignedNormalsAndDifferentDirections)
   for (int aCase = 0; aCase < 4; ++aCase)
   {
     SCOPED_TRACE(aCase);
-    const double anInnerDistance = aCase == 1 ? -3. : 1.;
-    const double anOuterDistance = aCase == 0 ? -1. : .5;
-    const gp_Dir aDirection = aCase == 2 ? gp_Dir(1, 0, 1) : gp_Dir(0, 0, 1);
+    const double                  anInnerDistance = aCase == 1 ? -3. : 1.;
+    const double                  anOuterDistance = aCase == 0 ? -1. : .5;
+    const gp_Dir                  aDirection      = aCase == 2 ? gp_Dir(1, 0, 1) : gp_Dir(0, 0, 1);
     const occ::handle<Geom_Curve> anInner =
       new Geom_OffsetCurve(aCircle, anInnerDistance, gp_Dir(0, 0, 1));
-    const double aFirst = .2, aLast = 1.2;
-    const occ::handle<Geom_Curve> aBasis = aCase == 3
-      ? occ::handle<Geom_Curve>(new Geom_TrimmedCurve(anInner, aFirst, aLast)) : anInner;
+    const double                  aFirst = .2, aLast = 1.2;
+    const occ::handle<Geom_Curve> aBasis =
+      aCase == 3 ? occ::handle<Geom_Curve>(new Geom_TrimmedCurve(anInner, aFirst, aLast)) : anInner;
     const Geom_OffsetCurve anOuter(aBasis, anOuterDistance, aDirection);
     EXPECT_NE(anOuter.BasisCurve(), aBasis);
-    const auto expected = [&](const double u)
-    {
+    const auto expected = [&](const double u) {
       const double r = 2. + anInnerDistance;
       const gp_Pnt p(r * std::cos(u), r * std::sin(u), 0.);
-      gp_Vec n = gp_Vec(-r * std::sin(u), r * std::cos(u), 0.).Crossed(gp_Vec(aDirection));
+      gp_Vec       n = gp_Vec(-r * std::sin(u), r * std::cos(u), 0.).Crossed(gp_Vec(aDirection));
       n.Normalize();
       return p.Translated(n * anOuterDistance);
     };
     for (double u : {.2, .7, 1.2})
     {
       const auto actual = anOuter.EvalD1(u);
-      const auto point = expected(u);
+      const auto point  = expected(u);
       ASSERT_TRUE(std::isfinite(actual.Point.X()));
       ASSERT_TRUE(std::isfinite(actual.Point.Y()));
       ASSERT_TRUE(std::isfinite(actual.Point.Z()));
       EXPECT_NEAR(actual.Point.Distance(point), 0., 1.e-12);
       const double h = 1.e-5;
-      const gp_Vec derivative(expected(u-h), expected(u+h));
-      EXPECT_NEAR(actual.D1.X(), derivative.X()/(2*h), 1.e-9);
-      EXPECT_NEAR(actual.D1.Y(), derivative.Y()/(2*h), 1.e-9);
-      EXPECT_NEAR(actual.D1.Z(), derivative.Z()/(2*h), 1.e-9);
+      const gp_Vec derivative(expected(u - h), expected(u + h));
+      EXPECT_NEAR(actual.D1.X(), derivative.X() / (2 * h), 1.e-9);
+      EXPECT_NEAR(actual.D1.Y(), derivative.Y() / (2 * h), 1.e-9);
+      EXPECT_NEAR(actual.D1.Z(), derivative.Z() / (2 * h), 1.e-9);
     }
-    EXPECT_NEAR(anInner->Value(.7).X(), (2.+anInnerDistance)*std::cos(.7), 1.e-12);
+    EXPECT_NEAR(anInner->Value(.7).X(), (2. + anInnerDistance) * std::cos(.7), 1.e-12);
     if (aCase == 3)
     {
       EXPECT_EQ(anOuter.FirstParameter(), aFirst);

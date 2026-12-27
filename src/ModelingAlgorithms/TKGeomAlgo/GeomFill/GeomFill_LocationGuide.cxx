@@ -23,11 +23,11 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ExtremaCS_Solver.hxx>
 #include <GeomFill_LocationGuide.hxx>
 
 #include <Adaptor3d_Curve.hxx>
 #include <ElCLib.hxx>
+#include <ExtremaCS_Solver.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_SurfaceOfRevolution.hxx>

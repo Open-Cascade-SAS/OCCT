@@ -16,6 +16,7 @@
 
 #include <ExtremaPS_Impl.hxx>
 #include <Extrema_ExtPS.hxx>
+
 #include <optional>
 
 //! Default implementation of ExtremaPS_Impl by Extrema algorithms.

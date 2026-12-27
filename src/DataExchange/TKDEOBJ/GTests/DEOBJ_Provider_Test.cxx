@@ -36,12 +36,12 @@
 #include <TDF_Label.hxx>
 #include <OSD_File.hxx>
 #include <OSD_Path.hxx>
-
 #include <RWObj_CafReader.hxx>
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
+
 #include <gtest/gtest.h>
 
 #include <sstream>

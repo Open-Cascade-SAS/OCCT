@@ -22,8 +22,8 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ExtremaPS_Solver.hxx>
 #include <ProjLib_ComputeApproxOnPolarSurface.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <ElSLib.hxx>
 #include <ElCLib.hxx>
 #include <Standard_NoSuchObject.hxx>

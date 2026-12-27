@@ -9,7 +9,7 @@ set(OCCT_ExtremaPC_FILES
   ExtremaPC_Impl.hxx
   ExtremaPC_Factory.hxx
   ExtremaPC_Factory.cxx
-  ExtremaPC_GDefaultImpl.pxx
   ExtremaPC_DefaultImpl.hxx
+  ExtremaPC_DefaultImpl.cxx
   ExtremaPC_ImplTools.pxx
 )

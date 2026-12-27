@@ -30,7 +30,6 @@
 #include <StepVisual_DraughtingCalloutElement.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Pnt.hxx>
-#include <sstream>
 #include <IFSelect_ReturnStatus.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
@@ -52,6 +51,7 @@
 #include <gtest/gtest.h>
 #include <initializer_list>
 #include <istream>
+#include <sstream>
 #include <string_view>
 
 namespace

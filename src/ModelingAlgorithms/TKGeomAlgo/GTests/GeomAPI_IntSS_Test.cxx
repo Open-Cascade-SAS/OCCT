@@ -3806,7 +3806,6 @@ TEST(GeomAPI_IntSSTest, TorusTouchingCylinder_CurvesLieOnBothSurfaces)
   }
 }
 
-
 //==================================================================================================
 
 TEST(IntPatch_SpecialPointsTest, NonzeroIsolinesRetainBothSurfaceParameters)
@@ -3880,7 +3879,6 @@ TEST(IntPatch_SpecialPointsTest, NonzeroIsolinesRetainBothSurfaceParameters)
   }
 }
 
-
 //==================================================================================================
 
 TEST(IntPatch_SpecialPointsTest, SeparatedSeamLeavesOutputUnchanged)
@@ -3920,7 +3918,6 @@ TEST(IntPatch_SpecialPointsTest, SeparatedSeamLeavesOutputUnchanged)
   EXPECT_EQ(aV2, 7.0);
   EXPECT_TRUE(aResult.Value().IsEqual(gp_Pnt(1, 2, 3), 0.0));
 }
-
 
 //==================================================================================================
 
@@ -3967,7 +3964,6 @@ TEST(GeomAPI_IntSS, ImplicitApproximationRestoresCachedOutputs)
     }
   }
 }
-
 
 //==================================================================================================
 

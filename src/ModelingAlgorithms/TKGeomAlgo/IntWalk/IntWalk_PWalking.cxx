@@ -21,11 +21,11 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ExtremaPS_Solver.hxx>
 #include <IntWalk_PWalking.hxx>
 
 #include <Adaptor3d_Surface.hxx>
 #include <Adaptor3d_HSurfaceTool.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom_Surface.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>

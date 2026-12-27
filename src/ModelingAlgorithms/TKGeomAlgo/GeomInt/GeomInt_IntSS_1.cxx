@@ -24,13 +24,13 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <algorithm>
-#include <ExtremaPS_Solver.hxx>
 #include <GeomInt_IntSS.hxx>
 
 #include <Adaptor3d_TopolTool.hxx>
 #include <Adaptor2d_Curve2d.hxx>
 #include <Approx_CurveOnSurface.hxx>
 #include <ElSLib.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom2dAdaptor.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2dInt_GInter.hxx>

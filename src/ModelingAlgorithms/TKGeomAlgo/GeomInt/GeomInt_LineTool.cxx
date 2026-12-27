@@ -23,9 +23,9 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <ExtremaPS_Solver.hxx>
 #include <GeomInt_LineTool.hxx>
 
+#include <ExtremaPS_Solver.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <Geom_Surface.hxx>
 #include <IntPatch_ALine.hxx>

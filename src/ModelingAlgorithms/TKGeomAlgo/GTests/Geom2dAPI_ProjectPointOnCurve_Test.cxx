@@ -19,7 +19,9 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Ax2d.hxx>
+
 #include <gtest/gtest.h>
+
 #include <cmath>
 
 namespace

@@ -27,9 +27,6 @@
 #include <gp_Pnt2d.hxx>
 #include <GCPnts_UniformAbscissa.hxx>
 #include <gp_Trsf.hxx>
-
-#include <array>
-#include <cmath>
 #include <gp_Ax2.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>

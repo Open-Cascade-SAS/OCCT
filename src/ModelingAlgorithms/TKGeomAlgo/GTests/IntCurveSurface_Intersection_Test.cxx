@@ -40,12 +40,9 @@ void PointStore::Add(const double                            theU,
                      const IntCurveSurface_TransitionOnCurve theTransition,
                      const double                            theParamResolution)
 {
-  Append(IntCurveSurface_IntersectionPoint(gp_Pnt(theU, theV, theW),
-                                           theU,
-                                           theV,
-                                           theW,
-                                           theTransition),
-         theParamResolution);
+  Append(
+    IntCurveSurface_IntersectionPoint(gp_Pnt(theU, theV, theW), theU, theV, theW, theTransition),
+    theParamResolution);
   done = true;
 }
 } // namespace

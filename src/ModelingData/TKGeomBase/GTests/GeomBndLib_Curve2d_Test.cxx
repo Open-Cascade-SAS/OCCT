@@ -415,13 +415,13 @@ TEST(GeomBndLib_Curve2dTest, BSplineCurve_CompareWithBndLib)
 
 TEST(GeomBndLib_Curve2dTest, BSplineCurve_NarrowParameterRange)
 {
-  const occ::handle<Geom2d_BSplineCurve> aCurve = sampleBSplineCurve2d();
-  const double aHalfWidth = Precision::PConfusion() / 4.0;
+  const occ::handle<Geom2d_BSplineCurve> aCurve     = sampleBSplineCurve2d();
+  const double                           aHalfWidth = Precision::PConfusion() / 4.0;
   for (const double aCenter : {0.1, 0.5})
   {
     const double aFirst = aCenter - aHalfWidth;
     const double aLast  = aCenter + aHalfWidth;
-    Bnd_Box2d aBox;
+    Bnd_Box2d    aBox;
     ASSERT_NO_THROW(BndLib_Add2dCurve::Add(aCurve, aFirst, aLast, 0.0, aBox));
     ASSERT_FALSE(aBox.IsVoid());
     const auto [aXMin, aXMax, aYMin, aYMax] = aBox.Get();
@@ -438,7 +438,7 @@ TEST(GeomBndLib_Curve2dTest, BSplineCurve_NarrowParameterRange)
   }
   const double aFirst = 0.1;
   const double aLast  = std::nextafter(aFirst, 1.0);
-  Bnd_Box2d aAdjacentBox;
+  Bnd_Box2d    aAdjacentBox;
   ASSERT_NO_THROW(BndLib_Add2dCurve::Add(aCurve, aFirst, aLast, 0.0, aAdjacentBox));
   EXPECT_FALSE(aAdjacentBox.IsOut(aCurve->EvalD0(aFirst)));
   EXPECT_FALSE(aAdjacentBox.IsOut(aCurve->EvalD0(aLast)));

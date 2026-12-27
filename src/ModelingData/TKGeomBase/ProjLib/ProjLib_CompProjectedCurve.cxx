@@ -23,12 +23,12 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <ProjLib_CompProjectedCurve.hxx>
+
 #include <ExtremaCC_Solver.hxx>
 #include <ExtremaCS_Solver.hxx>
 #include <ExtremaPC_Solver.hxx>
 #include <ExtremaPS_Solver.hxx>
-#include <ProjLib_CompProjectedCurve.hxx>
-
 #include <Geom_Curve.hxx>
 #include <Geom_Surface.hxx>
 #include <gp.hxx>

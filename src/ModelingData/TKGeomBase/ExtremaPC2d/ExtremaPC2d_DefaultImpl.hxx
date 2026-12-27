@@ -14,46 +14,83 @@
 #ifndef _ExtremaPC2d_DefaultImpl_HeaderFile
 #define _ExtremaPC2d_DefaultImpl_HeaderFile
 
-#include <ExtremaPC_GDefaultImpl.pxx>
 #include <ExtremaPC2d_Impl.hxx>
 #include <Extrema_ExtPC2d.hxx>
 #include <Extrema_LocateExtPC2d.hxx>
-#include <Extrema_POnCurv2d.hxx>
+#include <array>
+#include <optional>
 
-//! Types used by ExtremaPC_GDefaultImpl for ExtremaPC2d.
-struct ExtremaPC2d_DefaultTraits
+//! Default implementation of ExtremaPC2d_Impl by Extrema algorithms.
+//! PerformWithEndpoints() adds ends of range which are local minima or maxima.
+class ExtremaPC2d_DefaultImpl : public ExtremaPC2d_Impl
 {
-  using Base           = ExtremaPC2d_Impl;            //!< Implemented interface
-  using Domain1D       = ExtremaPC2d::Domain1D;       //!< Parameter range
-  using Config         = ExtremaPC2d::Config;         //!< Settings
-  using Status         = ExtremaPC2d::Status;         //!< State of result
-  using SearchMode     = ExtremaPC2d::SearchMode;     //!< Needed extrema
-  using ExtremumResult = ExtremaPC2d::ExtremumResult; //!< One extremum
-  using Result         = ExtremaPC2d::Result;         //!< Extrema of query
-  using Adaptor        = Adaptor2d_Curve2d;           //!< Curve
-  using Point          = gp_Pnt2d;                    //!< Point
-  using Vector         = gp_Vec2d;                    //!< Vector
-  using Search         = Extrema_ExtPC2d;             //!< Search
-  using Locator        = Extrema_LocateExtPC2d;       //!< Local search
+public:
+  void Initialize(const Adaptor2d_Curve2d& theCurve) override;
 
-  //! Parameter tolerance used if Config has none.
-  static constexpr double THE_EXTREMA_TOLERANCE = ExtremaPC2d::THE_EXTREMA_TOLERANCE;
+  void Initialize(const Adaptor2d_Curve2d& theCurve,
+                  const double             theUMin,
+                  const double             theUMax) override;
 
-  //! Returns true if a tolerance of distance is finite and positive.
-  //! @param[in] theTolerance tolerance of distance
-  //! @return true if tolerance can be used
-  static bool IsValidTolerance(const double theTolerance)
-  {
-    return ExtremaPC2d::IsValidTolerance(theTolerance);
-  }
+  void Clear() override;
 
-  //! Returns true if coordinates of a point are finite.
-  //! @param[in] thePoint point
-  //! @return true if point is finite
-  static bool IsFinite(const Point& thePoint) { return ExtremaPC2d::IsFinitePoint(thePoint); }
+  bool IsInitialized() const override;
+
+  ExtremaPC2d::Domain1D Domain() const override;
+
+  void SetDomain(const double theUMin, const double theUMax) override;
+
+  void SetConfig(const ExtremaPC2d::Config& theConfig) override;
+
+  const ExtremaPC2d::Config& GetConfig() const override;
+
+  const ExtremaPC2d::Result& Perform(const gp_Pnt2d&               thePoint,
+                                     const double                  theTol,
+                                     const ExtremaPC2d::SearchMode theMode) const override;
+
+  const ExtremaPC2d::Result& PerformWithEndpoints(
+    const gp_Pnt2d&               thePoint,
+    const double                  theTol,
+    const ExtremaPC2d::SearchMode theMode) const override;
+
+  std::optional<ExtremaPC2d::ExtremumResult> PerformLocal(
+    const gp_Pnt2d&               thePoint,
+    const double                  theU,
+    const double                  theTol,
+    const ExtremaPC2d::SearchMode theMode) const override;
+
+  std::array<std::optional<ExtremaPC2d::ExtremumResult>, 2> EndPoints(
+    const gp_Pnt2d& thePoint) const override;
+
+private:
+  //! Drops data of searches after a change of curve, range or settings.
+  void reset();
+
+  //! Passes curve, range and tolerance to global search.
+  void prepare() const;
+
+  //! Returns tolerance of parameters.
+  double tolerance() const;
+
+  //! Returns status of a query which is not possible, or empty.
+  std::optional<ExtremaPC2d::Status> check(const gp_Pnt2d& thePoint, const double theTol) const;
+
+  //! Runs a query.
+  const ExtremaPC2d::Result& perform(const gp_Pnt2d&               thePoint,
+                                     const double                  theTol,
+                                     const ExtremaPC2d::SearchMode theMode,
+                                     const bool                    theWithEnds) const;
+
+  //! Adds ends of range which are local minima or maxima.
+  void addEnds(const gp_Pnt2d& thePoint) const;
+
+private:
+  occ::handle<Adaptor2d_Curve2d>               myCurve;              //!< Curve
+  ExtremaPC2d::Domain1D                        myDomain;             //!< Parameter range
+  ExtremaPC2d::Config                          myConfig;             //!< Settings
+  mutable Extrema_ExtPC2d                      myExtrema;            //!< Search with data of curve
+  mutable std::optional<Extrema_LocateExtPC2d> myLocator;            //!< Local search, on demand
+  mutable ExtremaPC2d::Result                  myResult;             //!< Result of last query
+  mutable bool                                 myIsPrepared = false; //!< True if search is ready
 };
-
-//! Default implementation of ExtremaPC2d_Impl.
-using ExtremaPC2d_DefaultImpl = ExtremaPC_GDefaultImpl<ExtremaPC2d_DefaultTraits>;
 
 #endif // _ExtremaPC2d_DefaultImpl_HeaderFile
