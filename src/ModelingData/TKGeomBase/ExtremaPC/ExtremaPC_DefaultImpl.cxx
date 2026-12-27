@@ -219,11 +219,10 @@ std::optional<ExtremaPC::Status> ExtremaPC_DefaultImpl::check(const gp_Pnt& theP
 
 //==================================================================================================
 
-const ExtremaPC::Result& ExtremaPC_DefaultImpl::perform(
-  const gp_Pnt&               thePoint,
-  const double                theTol,
-  const ExtremaPC::SearchMode theMode,
-  const bool                  theWithEnds) const
+const ExtremaPC::Result& ExtremaPC_DefaultImpl::perform(const gp_Pnt&               thePoint,
+                                                        const double                theTol,
+                                                        const ExtremaPC::SearchMode theMode,
+                                                        const bool theWithEnds) const
 {
   myResult.Clear();
   if (const std::optional<ExtremaPC::Status> aStatus = check(thePoint, theTol))

@@ -220,11 +220,10 @@ std::optional<ExtremaPC2d::Status> ExtremaPC2d_DefaultImpl::check(const gp_Pnt2d
 
 //==================================================================================================
 
-const ExtremaPC2d::Result& ExtremaPC2d_DefaultImpl::perform(
-  const gp_Pnt2d&               thePoint,
-  const double                  theTol,
-  const ExtremaPC2d::SearchMode theMode,
-  const bool                    theWithEnds) const
+const ExtremaPC2d::Result& ExtremaPC2d_DefaultImpl::perform(const gp_Pnt2d&               thePoint,
+                                                            const double                  theTol,
+                                                            const ExtremaPC2d::SearchMode theMode,
+                                                            const bool theWithEnds) const
 {
   myResult.Clear();
   if (const std::optional<ExtremaPC2d::Status> aStatus = check(thePoint, theTol))
