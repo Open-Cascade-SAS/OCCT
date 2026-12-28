@@ -1460,7 +1460,6 @@ char TCollection_AsciiString::Value(const int theWhere) const
 
 void TCollection_AsciiString::allocate(const int theLength)
 {
-  myLength = theLength;
   if (theLength == 0)
   {
     myString = THE_DEFAULT_CHAR_STRING;
@@ -1468,9 +1467,10 @@ void TCollection_AsciiString::allocate(const int theLength)
   else
   {
     const size_t aRoundSize = calculatePaddedSize(theLength);
-    myString           = static_cast<Standard_PCharacter>(Standard::AllocateOptimal(aRoundSize));
-    myString[myLength] = '\0';
+    myString            = static_cast<Standard_PCharacter>(Standard::AllocateOptimal(aRoundSize));
+    myString[theLength] = '\0';
   }
+  myLength = theLength;
 }
 
 //=================================================================================================

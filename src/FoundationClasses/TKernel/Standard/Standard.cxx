@@ -408,11 +408,26 @@ void* Standard::AllocateOptimal(const size_t theSize)
 #ifdef OCCT_MMGT_OPT_FLEXIBLE
   return Standard_MMgrFactory::GetMMgr()->Allocate(theSize);
 #elif defined OCCT_MMGT_OPT_JEMALLOC
-  return je_malloc(theSize);
+  void* aPtr = je_malloc(theSize);
+  if (!aPtr)
+  {
+    throw Standard_OutOfMemory("Standard::AllocateOptimal(): malloc failed");
+  }
+  return aPtr;
 #elif defined OCCT_MMGT_OPT_TBB
-  return scalable_malloc(theSize);
+  void* aPtr = scalable_malloc(theSize);
+  if (!aPtr)
+  {
+    throw Standard_OutOfMemory("Standard::AllocateOptimal(): malloc failed");
+  }
+  return aPtr;
 #else
-  return malloc(theSize);
+  void* aPtr = malloc(theSize);
+  if (!aPtr)
+  {
+    throw Standard_OutOfMemory("Standard::AllocateOptimal(): malloc failed");
+  }
+  return aPtr;
 #endif
 }
 
