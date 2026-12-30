@@ -888,15 +888,17 @@ bool Approx_BSplComputeLine::Compute(const MultiLine&                  Line,
     const int aNbFree = nbpoles - static_cast<int>(realfirstC) - static_cast<int>(reallastC);
     if (aNbFree < 0 || aNbFree > aNbRows)
     {
-      if (aNbFree > aNbRows && realfirstC <= AppParCurves_PassPoint
-          && reallastC <= AppParCurves_PassPoint)
+      if (aNbFree > aNbRows && !hasCurvature)
       {
         AppParCurves_MultiBSpCurve               aCurve;
         occ::handle<NCollection_HArray1<double>> aCurveParams;
         double                                   aTol3d = 0.0;
         double                                   aTol2d = 0.0;
-        if (interpolate(Line, aCurve, aCurveParams, aTol3d, aTol2d) && aTol3d <= currenttol3d
-            && aTol2d <= currenttol2d)
+        // Fit with almost as many poles as points can have loops between points,
+        // so interpolation is preferred if errors differ only by rounding.
+        if (interpolate(Line, aCurve, aCurveParams, aTol3d, aTol2d)
+            && aTol3d <= std::max(currenttol3d, Precision::Confusion())
+            && aTol2d <= std::max(currenttol2d, Precision::PConfusion()))
         {
           TheMultiBSpCurve = aCurve;
           myParameters     = aCurveParams;
