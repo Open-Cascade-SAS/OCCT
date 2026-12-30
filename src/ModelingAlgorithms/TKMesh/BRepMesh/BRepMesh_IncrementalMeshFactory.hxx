@@ -25,7 +25,6 @@ class BRepMesh_IncrementalMeshFactory : public BRepMesh_DiscretAlgoFactory
 
 public:
   //! Creates factory named "FastDiscret".
-  //! Registry of BRepMesh_DiscretAlgoFactory holds one such factory from its first use.
   Standard_EXPORT BRepMesh_IncrementalMeshFactory();
 
   //! Creates a new BRepMesh_IncrementalMesh instance.

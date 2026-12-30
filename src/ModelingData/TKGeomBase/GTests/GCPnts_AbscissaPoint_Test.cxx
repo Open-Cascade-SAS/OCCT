@@ -171,7 +171,7 @@ TEST(GCPnts_AbscissaPointTest, RationalArcAbscissaAndUniformSpacing)
   aWeights.ChangeAt(1) = std::sqrt(.5);
   GeomAdaptor_Curve    aCurve(new Geom_BezierCurve(aPoles, aWeights));
   Geom2dAdaptor_Curve  aCurve2d(new Geom2d_BezierCurve(aPoles2d, aWeights));
-  const double         aHalfLength = std::acos(-1.) / 4;
+  const double         aHalfLength = M_PI / 4;
   GCPnts_AbscissaPoint aMiddle(1e-10, aCurve, aHalfLength, 0);
   GCPnts_AbscissaPoint aMiddle2d(1e-10, aCurve2d, aHalfLength, 0);
   ASSERT_TRUE(aMiddle.IsDone());
@@ -246,7 +246,7 @@ TEST(GCPnts_AbscissaPointTest, DirectedSplineSetbacksKeepPhysicalToleranceAcross
           ASSERT_EQ(aDistribution.NbPoints(), 7);
           for (int i = 1; i <= 7; ++i)
           {
-            // Six consecutive solves can each contribute physical length tolerance.
+            // Each of six consecutive solves adds length tolerance.
             EXPECT_NEAR(arc(aDistribution.Parameter(i) / aWidth),
                         aLength * double(i - 1) / 6,
                         7e-7);

@@ -67,9 +67,6 @@ private:
   //! Drops data of searches after a change of curve, range or settings.
   void reset();
 
-  //! Passes curve, range and tolerance to global search.
-  void prepare() const;
-
   //! Returns tolerance of parameters.
   double tolerance() const;
 

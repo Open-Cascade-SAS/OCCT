@@ -180,9 +180,9 @@ struct Result
 //! Settings of search which rarely need a change.
 struct Config
 {
-  //! Tolerance of parameters. If it is empty, it follows from 3D tolerance and speed of curve.
+  //! Tolerance of parameters. If empty, it is computed from 3D tolerance and speed of curve.
   std::optional<double> ParameterTolerance;
-  //! Extrema with a larger distance are not needed. A small value makes search faster.
+  //! Search may skip extrema with a larger distance.
   std::optional<double> MaxDistance;
   //! Limit of examined (curve part, surface part) pairs and a twentieth of surface evaluations.
   uint32_t MaxNbPairs = 100000;

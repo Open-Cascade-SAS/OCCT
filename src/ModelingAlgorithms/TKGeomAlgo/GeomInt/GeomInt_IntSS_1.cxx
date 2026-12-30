@@ -1300,10 +1300,7 @@ void GeomInt_IntSS::BuildPCurves(const double                     theFirst,
       {
         const gp_Pnt2d aP2d1(aU, aV);
 
-        // Refreshes the result referred by anExtr.
-        static_cast<void>(aSolver.Perform(aP3d2));
-
-        if (ParametersOfNearestPointOnSurface(anExtr, aU, aV))
+        if (ParametersOfNearestPointOnSurface(aSolver.Perform(aP3d2), aU, aV))
         {
           const gp_Pnt2d aP2d2(aU, aV);
 

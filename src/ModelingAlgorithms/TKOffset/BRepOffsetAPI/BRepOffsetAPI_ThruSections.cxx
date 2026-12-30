@@ -1649,18 +1649,26 @@ const NCollection_List<TopoDS_Shape>& BRepOffsetAPI_ThruSections::Generated(cons
       // Find the chain of longitudinal edges from first to last
       for (int i = 2; i < myWires.Length(); i++)
       {
-        FirstVertex                                  = TopExp::LastVertex(anEdge);
-        const NCollection_List<TopoDS_Shape>& Elist1 = VEmap.FindFromKey(FirstVertex);
-        TopoDS_Edge FirstEdge = (anEdge.IsSame(Elist1.First())) ? TopoDS::Edge(Elist1.Last())
-                                                                : TopoDS::Edge(Elist1.First());
+        FirstVertex = TopExp::LastVertex(anEdge);
+        // A face with a seam lists an edge once for each of its uses.
+        const auto anOtherEdge = [](const NCollection_List<TopoDS_Shape>& theEdges,
+                                    const TopoDS_Edge&                    theEdge) {
+          for (const TopoDS_Shape& aCandidate : theEdges)
+          {
+            if (!aCandidate.IsSame(theEdge))
+            {
+              return TopoDS::Edge(aCandidate);
+            }
+          }
+          return theEdge;
+        };
+        const TopoDS_Edge FirstEdge = anOtherEdge(VEmap.FindFromKey(FirstVertex), anEdge);
         Eindex += myNbEdgesInSection;
         FirstFace = TopoDS::Face(AllFaces(Eindex));
         FirstFace.Orientation(TopAbs_FORWARD);
         VEmap.Clear();
         TopExp::MapShapesAndAncestors(FirstFace, TopAbs_VERTEX, TopAbs_EDGE, VEmap);
-        const NCollection_List<TopoDS_Shape>& Elist2 = VEmap.FindFromKey(FirstVertex);
-        anEdge = (FirstEdge.IsSame(Elist2.First())) ? TopoDS::Edge(Elist2.Last())
-                                                    : TopoDS::Edge(Elist2.First());
+        anEdge = anOtherEdge(VEmap.FindFromKey(FirstVertex), FirstEdge);
         myGenerated.Append(anEdge);
       }
     }

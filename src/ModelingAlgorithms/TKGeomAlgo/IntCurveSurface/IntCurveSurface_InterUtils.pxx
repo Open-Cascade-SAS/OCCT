@@ -1411,7 +1411,7 @@ bool CompanionStartPoint(const CurveType&   theCurve,
   SurfaceTool::D2(theSurface, theRoot.U, theRoot.V, aPoint, aD1U, aD1V, aD2U, aD2V, aD2UV);
   CurveTool::D2(theCurve, theRoot.W, aPoint, aD1W, aD2W);
 
-  // All terms are multiplied by powers of |D1U ^ D1V| to divide only once.
+  // All terms are multiplied by powers of |D1U ^ D1V|.
   const gp_Vec aNormal = aD1U.Crossed(aD1V);
   const double aE      = aD1U.Dot(aD1U);
   const double aF      = aD1U.Dot(aD1V);

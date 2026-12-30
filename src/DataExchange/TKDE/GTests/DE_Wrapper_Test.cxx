@@ -352,7 +352,6 @@ TEST(DE_WrapperTest, Assignment_ReplacesConfigurationWithIndependentNodes)
   ASSERT_TRUE(aCopy.Bind(new TestConfigurationNode("Other")));
   aCopy = aSource;
   occ::handle<DE_ConfigurationNode> aCopiedNode;
-  ASSERT_TRUE(aCopy.Find("STEP", "OCC", aCopiedNode));
   EXPECT_FALSE(aCopy.Find("STEP", "Other", aCopiedNode));
   ASSERT_TRUE(aCopy.Find("STEP", "OCC", aCopiedNode));
   EXPECT_NE(aCopiedNode.get(), aStep.get());

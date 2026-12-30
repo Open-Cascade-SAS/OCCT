@@ -63,11 +63,9 @@ static const double tole = 5.e-6;
 
 namespace
 {
-//! Returns largest box side up to 10000, or 1 for infinite surface.
-double surfaceSize(const occ::handle<Adaptor3d_Surface>& theSurf);
-
 //==================================================================================================
 
+// Returns largest box side up to 10000, or 1 for infinite surface.
 double surfaceSize(const occ::handle<Adaptor3d_Surface>& theSurf)
 {
   constexpr double THE_MAX_SIZE = 10000.0;
@@ -1635,11 +1633,10 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain,
 
   const occ::handle<Adaptor3d_Surface>& Surf = mySFunc.Surface();
 
-  double       EpsU   = Adaptor3d_HSurfaceTool::UResolution(Surf, theTolerance);
-  double       EpsV   = Adaptor3d_HSurfaceTool::VResolution(Surf, theTolerance);
-  double       Preci  = std::min(EpsU, EpsV);
-  const double Fleche = theDeflection;
-  const double Pas    = 0.005;
+  double       EpsU  = Adaptor3d_HSurfaceTool::UResolution(Surf, theTolerance);
+  double       EpsV  = Adaptor3d_HSurfaceTool::VResolution(Surf, theTolerance);
+  double       Preci = std::min(EpsU, EpsV);
+  const double Pas   = 0.005;
 
   // gp_Pnt valpt;
 
@@ -1712,7 +1709,7 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain,
   {
 
     bool               theToFillHoles = true;
-    Contap_TheIWalking iwalk(Preci, Fleche, Pas, theToFillHoles, theTolerance);
+    Contap_TheIWalking iwalk(Preci, theDeflection, Pas, theToFillHoles, theTolerance);
     iwalk.Perform(seqpdep, seqpins, mySFunc, Surf);
     if (!iwalk.IsDone())
     {

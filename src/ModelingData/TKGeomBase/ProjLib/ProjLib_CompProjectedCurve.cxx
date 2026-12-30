@@ -2012,22 +2012,11 @@ gp_Pnt2d ProjLib_CompProjectedCurve::EvalD0(const double U) const
       aExtPSSolver.Perform(thePoint,
                            Precision::Confusion(),
                            ExtremaPS::MinimumSearchMode(*mySurface));
-    if ((aExtPS.IsDone() || aExtPS.IsInfinite()) && static_cast<int>(aExtPS.NbExt()))
+    const std::optional<size_t> aNearest =
+      (aExtPS.IsDone() || aExtPS.IsInfinite()) ? aExtPS.MinIndex() : std::nullopt;
+    if (aNearest)
     {
-      int k, Nend, imin = 1;
-      // Search for the nearest solution which is also a normal projection
-      Nend = static_cast<int>(aExtPS.NbExt());
-      for (k = 2; k <= Nend; k++)
-      {
-        if (aExtPS[k - 1].SquareDistance < aExtPS[imin - 1].SquareDistance)
-        {
-          imin = k;
-        }
-      }
-      double ParU, ParV;
-      ParU = aExtPS[imin - 1].U;
-      ParV = aExtPS[imin - 1].V;
-      P.SetCoord(ParU, ParV);
+      P.SetCoord(aExtPS[*aNearest].U, aExtPS[*aNearest].V);
     }
     else
     {
@@ -2530,7 +2519,7 @@ void FindSplitPoint(SplitDS& theSplitDS, const double theMinParam, const double 
   {
     for (size_t aPairIdx = 0; aPairIdx < aPairs.NbExt(); ++aPairIdx)
     {
-      const double aBorderParam = aPairs[aPairIdx].Parameter2;
+      const double aParam       = aPairs[aPairIdx].Parameter2;
       const gp_Pnt aBorderPoint = aPairs[aPairIdx].Point2;
 
       const ExtremaPS::Result& aProjection =
@@ -2559,16 +2548,12 @@ void FindSplitPoint(SplitDS& theSplitDS, const double theMinParam, const double 
       }
 
       // Check that is point will be projected to the periodic border.
-      const ExtremaPS::ExtremumResult& aPOnS = aProjection[aMinIdx - 1];
-      double                           U, V, aProjParam;
-      U          = aPOnS.U;
-      V          = aPOnS.V;
-      aProjParam = theSplitDS.myPeriodicDir ? V : U;
+      const ExtremaPS::ExtremumResult& aPOnS      = aProjection[aMinIdx - 1];
+      const double                     aProjParam = theSplitDS.myPeriodicDir ? aPOnS.V : aPOnS.U;
 
       if (std::abs(aProjParam - theSplitDS.myPerMinParam) < Precision::PConfusion()
           || std::abs(aProjParam - theSplitDS.myPerMaxParam) < Precision::PConfusion())
       {
-        const double aParam   = aBorderParam;
         const double aCFParam = theSplitDS.myCurve->FirstParameter();
         const double aCLParam = theSplitDS.myCurve->LastParameter();
 

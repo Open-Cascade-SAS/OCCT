@@ -775,7 +775,7 @@ TEST(Geom_BezierSurfaceTest, EqualWeights_AreNotStored)
   const Geom_BezierSurface aCopy(aSurface);
   expectUnitWeights(aCopy);
 
-  // Equal weights cancel, so both surfaces use one polynomial evaluation.
+  // Equal weights give same points as unit weights.
   for (const double anU : {0.0, 0.3, 1.0})
   {
     for (const double aV : {0.0, 0.6, 1.0})

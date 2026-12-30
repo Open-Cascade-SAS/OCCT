@@ -67,9 +67,9 @@ public:
                                                 const double           Tol);
 
   //! Shifts parameter of closed domain by its period into domain bounds.
-  //! @param[in] theParameter parameter to shift, not modified
+  //! @param[in] theParameter parameter to shift
   //! @param[in] theDomain domain of curve
-  //! @return shifted parameter, or input parameter when domain is not closed
+  //! @return shifted parameter, or theParameter for domain which is not closed
   Standard_EXPORT static double NormalizeOnDomain(double&                theParameter,
                                                   const IntRes2d_Domain& theDomain);
 

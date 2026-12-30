@@ -349,12 +349,9 @@ TEST(STEPCAFControl_Datum_Test, AreaDatumTargetWithUnwrittenFace)
   NCollection_Sequence<TDF_Label> aDatums;
   XCAFDoc_DocumentTool::DimTolTool(aDocument->Main())->GetDatumLabels(aDatums);
   ASSERT_EQ(aDatums.Length(), 1);
-  for (const TDF_Label& aLabel : aDatums)
-  {
-    occ::handle<XCAFDoc_Datum> aDatum;
-    ASSERT_TRUE(aLabel.FindAttribute(XCAFDoc_Datum::GetID(), aDatum));
-    EXPECT_FALSE(aDatum->GetObject()->IsDatumTarget());
-  }
+  occ::handle<XCAFDoc_Datum> aDatum;
+  ASSERT_TRUE(aDatums.First().FindAttribute(XCAFDoc_Datum::GetID(), aDatum));
+  EXPECT_FALSE(aDatum->GetObject()->IsDatumTarget());
 }
 
 //==================================================================================================

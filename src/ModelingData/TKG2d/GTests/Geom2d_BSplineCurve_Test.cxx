@@ -878,19 +878,7 @@ TEST(Geom2d_BSplineCurveTest, Segment_TwoUlpAndCoincidentBounds_ValidCurve)
 
 TEST(Geom2d_BSplineCurveTest, ExplicitEqualWeightsAreNotStored)
 {
-  NCollection_Array1<gp_Pnt2d> aPoles(3);
-  aPoles.ChangeAt(0) = {0, 0};
-  aPoles.ChangeAt(1) = {4, 8};
-  aPoles.ChangeAt(2) = {8, 0};
-  NCollection_Array1<double> aKnots(2);
-  aKnots.ChangeAt(0) = 0;
-  aKnots.ChangeAt(1) = 1;
-  NCollection_Array1<int> aMultiplicities(2);
-  aMultiplicities.Init(3);
-  NCollection_Array1<double> aWeights(3);
-  aWeights.Init(7.9);
-  const occ::handle<Geom2d_BSplineCurve> aCurve =
-    new Geom2d_BSplineCurve(aPoles, aWeights, aKnots, aMultiplicities, 2);
+  const occ::handle<Geom2d_BSplineCurve> aCurve = equalWeightSpline();
   EXPECT_FALSE(aCurve->IsRational());
   EXPECT_EQ(aCurve->Weight(1), 1.0);
   EXPECT_EQ(aCurve->Weights(), nullptr);
@@ -1078,8 +1066,6 @@ TEST(Geom2d_BSplineCurveTest, RationalClassificationAndGeometryAreIndependentOfW
     {
       const double   aParameter = static_cast<double>(anIndex) / 20;
       const gp_Pnt2d aPoint     = aCurve->EvalD0(aParameter);
-      EXPECT_TRUE(std::isfinite(aPoint.X()));
-      EXPECT_TRUE(std::isfinite(aPoint.Y()));
       EXPECT_LT(aPoint.Distance(aReference->EvalD0(aParameter)), 1.e-11);
     }
   }

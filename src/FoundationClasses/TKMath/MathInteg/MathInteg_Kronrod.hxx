@@ -75,6 +75,33 @@ struct KronrodRuleResult : IntegResult
   double Variation = 0.0;
 };
 
+//! QUADPACK error estimate of a Kronrod rule on one interval.
+//! @param[in] theDifference absolute difference of Kronrod and embedded Gauss values
+//! @param[in] theVariation integral of |f - mean of f| by Kronrod rule
+//! @param[in] theAbsIntegral integral of |f| by Kronrod rule
+//! @return absolute error estimate, not below roundoff limit of theAbsIntegral
+inline double KronrodError(const double theDifference,
+                           const double theVariation,
+                           const double theAbsIntegral)
+{
+  // QUADPACK factor of ratio of Gauss-Kronrod difference to variation of function.
+  constexpr double THE_ERROR_SCALE = 200.0;
+  // QUADPACK exponent of scaled ratio.
+  constexpr double THE_ERROR_EXPONENT = 1.5;
+
+  double anError = theDifference;
+  if (theVariation != 0.0 && anError != 0.0)
+  {
+    const double aScale = std::pow(THE_ERROR_SCALE * anError / theVariation, THE_ERROR_EXPONENT);
+    anError             = theVariation * std::min(1.0, aScale);
+  }
+  if (theAbsIntegral > RealSmall() / THE_KRONROD_ROUNDOFF_LIMIT)
+  {
+    anError = std::max(anError, THE_KRONROD_ROUNDOFF_LIMIT * theAbsIntegral);
+  }
+  return anError;
+}
+
 //! Apply Gauss-Kronrod rule to a single interval.
 //!
 //! The Gauss-Kronrod rule uses n Gauss points embedded in 2n+1 Kronrod points.
@@ -93,11 +120,6 @@ KronrodRuleResult KronrodRule(Function& theFunc,
                               double    theUpper,
                               size_t    theNbGauss = 7)
 {
-  // QUADPACK factor of ratio of Gauss-Kronrod difference to variation of function.
-  constexpr double THE_KRONROD_ERROR_SCALE = 200.0;
-  // QUADPACK exponent of scaled ratio.
-  constexpr double THE_KRONROD_ERROR_EXPONENT = 1.5;
-
   KronrodRuleResult aResult;
   if (const std::optional<KronrodRuleResult> aSpecial =
         Utils::IntegrateSpecialBounds<KronrodRuleResult>(
@@ -236,21 +258,7 @@ KronrodRuleResult KronrodRule(Function& theFunc,
     return aResult;
   }
 
-  // Basic error estimate
-  double aAbsError = std::abs(aKronrodVal - aGaussVal);
-
-  // QUADPACK rescales the embedded-rule difference using the function variability.
-  if (aAsc != 0.0 && aAbsError != 0.0)
-  {
-    const double aScale =
-      std::pow(THE_KRONROD_ERROR_SCALE * aAbsError / aAsc, THE_KRONROD_ERROR_EXPONENT);
-    aAbsError = aAsc * std::min(1.0, aScale);
-  }
-  // QUADPACK limits unrealistically small estimates using the absolute integral estimate.
-  if (anAbsVal > RealSmall() / THE_KRONROD_ROUNDOFF_LIMIT)
-  {
-    aAbsError = std::max(aAbsError, THE_KRONROD_ROUNDOFF_LIMIT * anAbsVal);
-  }
+  const double aAbsError = KronrodError(std::abs(aKronrodVal - aGaussVal), aAsc, anAbsVal);
 
   aResult.AbsIntegral   = anAbsVal;
   aResult.Variation     = aAsc;

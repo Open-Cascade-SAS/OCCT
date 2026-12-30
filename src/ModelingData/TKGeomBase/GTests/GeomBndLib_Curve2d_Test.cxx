@@ -422,7 +422,7 @@ TEST(GeomBndLib_Curve2dTest, BSplineCurve_NarrowParameterRange)
     const double aFirst = aCenter - aHalfWidth;
     const double aLast  = aCenter + aHalfWidth;
     Bnd_Box2d    aBox;
-    ASSERT_NO_THROW(BndLib_Add2dCurve::Add(aCurve, aFirst, aLast, 0.0, aBox));
+    BndLib_Add2dCurve::Add(aCurve, aFirst, aLast, 0.0, aBox);
     ASSERT_FALSE(aBox.IsVoid());
     const auto [aXMin, aXMax, aYMin, aYMax] = aBox.Get();
     for (const double aParameter : {aFirst, aCenter, aLast})
@@ -439,7 +439,7 @@ TEST(GeomBndLib_Curve2dTest, BSplineCurve_NarrowParameterRange)
   const double aFirst = 0.1;
   const double aLast  = std::nextafter(aFirst, 1.0);
   Bnd_Box2d    aAdjacentBox;
-  ASSERT_NO_THROW(BndLib_Add2dCurve::Add(aCurve, aFirst, aLast, 0.0, aAdjacentBox));
+  BndLib_Add2dCurve::Add(aCurve, aFirst, aLast, 0.0, aAdjacentBox);
   EXPECT_FALSE(aAdjacentBox.IsOut(aCurve->EvalD0(aFirst)));
   EXPECT_FALSE(aAdjacentBox.IsOut(aCurve->EvalD0(aLast)));
 }

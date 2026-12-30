@@ -117,7 +117,7 @@ Bnd_Box2d Geom2dInt_Geom2dCurveTool::Bounds(const Adaptor2d_Curve2d& theCurve,
     aBox.Enlarge(theTolerance);
     return aBox;
   }
-  // Conic boxes live above adaptor toolkit.
+  // Box of conic is not available from adaptor.
   const GeomAbs_CurveType aType = theCurve.GetType();
   if (aType == GeomAbs_Line || aType == GeomAbs_Circle || aType == GeomAbs_Ellipse
       || aType == GeomAbs_Hyperbola || aType == GeomAbs_Parabola)

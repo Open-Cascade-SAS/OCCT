@@ -506,9 +506,9 @@ void Approx_BSplComputeLine::Perform(const MultiLine& Line)
     }
   }
 
-  for (int aPoint = Thefirstpt; aPoint <= Thelastpt; ++aPoint)
+  for (int aPoint = Thefirstpt + 1; aPoint <= Thelastpt; ++aPoint)
   {
-    if (aPoint > Thefirstpt && TheParam(aPoint) < TheParam(aPoint - 1))
+    if (TheParam(aPoint) < TheParam(aPoint - 1))
     {
       return;
     }
@@ -833,9 +833,15 @@ bool Approx_BSplComputeLine::Compute(const MultiLine&                  Line,
         myParameters->SetValue(aPoint, aParams(aPoint));
       }
     };
+  // Fit with forward ends replaces fit with reversed end. Else smaller tolerances decide.
   const auto keepIfBest =
     [&](const AppParCurves_MultiBSpCurve& theCurve, const double theTol3d, const double theTol2d) {
-      if (theTol3d <= currenttol3d && theTol2d <= currenttol2d)
+      const bool hasBest        = currenttol3d < RealLast() && TheMultiBSpCurve.NbCurves() > 0;
+      const bool isBestForward  = hasBest && isForward(TheMultiBSpCurve);
+      const bool isCurveForward = isForward(theCurve);
+      if (hasBest && isBestForward != isCurveForward
+            ? isCurveForward
+            : theTol3d <= currenttol3d && theTol2d <= currenttol2d)
       {
         keep(theCurve, theTol3d, theTol2d);
       }
@@ -1216,12 +1222,8 @@ void Approx_BSplComputeLine::Interpol(const MultiLine& Line)
   occ::handle<NCollection_HArray1<double>> aCurveParams;
   double                                   aTol3d = RealLast();
   double                                   aTol2d = RealLast();
-  if (!interpolate(Line, aCurve, aCurveParams, aTol3d, aTol2d))
-  {
-    aCurve = AppParCurves_MultiBSpCurve();
-    aCurveParams.Nullify();
-    aTol3d = aTol2d = RealLast();
-  }
+  // Outputs keep their initial values if interpolation fails.
+  interpolate(Line, aCurve, aCurveParams, aTol3d, aTol2d);
   TheMultiBSpCurve = aCurve;
   myParameters     = aCurveParams;
   currenttol3d     = aTol3d;
@@ -1260,9 +1262,9 @@ bool Approx_BSplComputeLine::interpolate(const MultiLine&                       
   {
     return false;
   }
-  for (int aPoint = Thefirstpt; aPoint <= Thelastpt; ++aPoint)
+  for (int aPoint = Thefirstpt + 1; aPoint <= Thelastpt; ++aPoint)
   {
-    if (aPoint > Thefirstpt && TheParam(aPoint) <= TheParam(aPoint - 1))
+    if (TheParam(aPoint) <= TheParam(aPoint - 1))
     {
       return false;
     }

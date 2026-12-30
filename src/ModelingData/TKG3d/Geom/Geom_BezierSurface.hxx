@@ -566,7 +566,7 @@ public:
 
   //! Returns False if for each row of weights all the weights
   //! are identical.
-  //! The tolerance criterion is Epsilon of weight value.
+  //! Tolerance criterion is Epsilon of weight value.
   //! Example :
   //! |1.0, 1.0, 1.0|
   //! if Weights =  |0.5, 0.5, 0.5|   returns False
@@ -575,7 +575,7 @@ public:
 
   //! Returns False if for each column of weights all the weights
   //! are identical.
-  //! The tolerance criterion is Epsilon of weight value.
+  //! Tolerance criterion is Epsilon of weight value.
   //! Example :
   //! |1.0, 2.0, 0.5|
   //! if Weights =  |1.0, 2.0, 0.5|   returns False

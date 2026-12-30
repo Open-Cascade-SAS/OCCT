@@ -128,13 +128,13 @@ private:
   //! Returns a solution with points.
   const ExtremaPC2d::ExtremumResult& solution(const int theIndex) const;
 
-  //! Selects the nearest of the found solutions.
+  //! Selects nearest of found solutions.
   void setNearest();
 
   bool                       myIsDone;
   int                        myIndex;
   ExtremaPC2d_Solver         mySolver;           //!< Search, owns its result
-  const ExtremaPC2d::Result* myResult = nullptr; //!< Result of the last search
+  const ExtremaPC2d::Result* myResult = nullptr; //!< Result of last search
   Geom2dAdaptor_Curve        myC;
 };
 

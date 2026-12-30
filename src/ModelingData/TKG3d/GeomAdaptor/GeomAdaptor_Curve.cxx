@@ -620,12 +620,11 @@ bool GeomAdaptor_Curve::IsBoundary(const double theU,
                                    int&         theSpanStart,
                                    int&         theSpanFinish) const
 {
-  const auto* aBSplData = std::get_if<BSplineData>(&myCurveData);
-  if (!(aBSplData != nullptr && (theU == myFirst || theU == myLast)))
+  if (theU != myFirst && theU != myLast)
   {
     return false;
   }
-  const auto&  aBSpl    = aBSplData->Curve;
+  const auto&  aBSpl    = std::get<BSplineData>(myCurveData).Curve;
   const int    aNbKnots = aBSpl->NbKnots();
   const double aPeriod  = aBSpl->Knot(aNbKnots) - aBSpl->Knot(1);
   const bool   isFirst  = theU == myFirst;
@@ -1309,7 +1308,6 @@ Bnd_Box GeomAdaptor_Curve::Bounds(const double theFirst, const double theLast) c
       aBox.SetWhole();
       return aBox;
     }
-    // Positive weights keep each span inside hull of its active poles.
     const NCollection_Array1<double>& aKnots     = aCurve->KnotSequence();
     const NCollection_Array1<gp_Pnt>& aPoles     = aCurve->Poles();
     const int                         aDegree    = aCurve->Degree();

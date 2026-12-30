@@ -11,11 +11,6 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-// Copyright (c) 2026 OPEN CASCADE SAS
-//
-// This file is part of Open CASCADE Technology software library.
-// Distributed under the OCCT LGPL exception; see LICENSE_LGPL_21.txt.
-
 #include <MathInteg_Kronrod.hxx>
 #include <MathUtils_Types.hxx>
 

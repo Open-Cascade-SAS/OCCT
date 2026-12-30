@@ -299,7 +299,6 @@ static void BuildDomains(TopoDS_Face&                           myFace,
         ExtPSSolver.Perform(P3d, Precision::Confusion(), ExtremaPS::MinimumSearchMode(S));
       double Dist2Min = Precision::Infinite();
       double Found    = false;
-      // Failed search is error.
       StdFail_NotDone_Raise_if(!ExtPS.IsDone() && !ExtPS.IsInfinite(),
                                "BRepOffsetAPI_MakeOffset: projection failed");
       for (int ie = 1; ie <= static_cast<int>(ExtPS.NbExt()); ie++)

@@ -59,7 +59,7 @@ double snapToCircleDomain(const double theParam, const IntRes2d_Domain& theDomai
 {
   const double aFirst = theDomain.FirstParameter();
   const double aLast  = theDomain.LastParameter();
-  // Result is never above aLast, so only gap below aFirst is left.
+  // Normalized parameter is never above aLast.
   const double aParam = NormalizeOnCircleDomain(theParam, theDomain);
   if (aParam >= aFirst)
   {

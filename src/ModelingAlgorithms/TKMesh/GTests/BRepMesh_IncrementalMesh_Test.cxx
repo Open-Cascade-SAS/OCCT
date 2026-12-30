@@ -61,6 +61,7 @@
 #include <gp.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Trsf.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <TopoDS_Edge.hxx>
@@ -888,4 +889,42 @@ TEST(BRepMesh_IncrementalMeshTest, SmallLoopOnRationalSurface_IsTriangulated)
   // Signed areas are used because triangle between crossing edges is reversed.
   // Mesh can differ from face only by ignored loop.
   EXPECT_NEAR(aMeshArea.Magnitude(), anArea, 0.126);
+}
+
+TEST(BRepMesh_IncrementalMeshTest, ConeWithScaledLocation_SeamNodes_LieOnCone)
+{
+  // Lateral face of cone gets additional nodes on its seam edge.
+  const double       aBottomRadius = 10.0, aTopRadius = 5.0, aHeight = 10.0;
+  const TopoDS_Shape aCone = BRepPrimAPI_MakeCone(aBottomRadius, aTopRadius, aHeight).Shape();
+  gp_Trsf            aScale;
+  aScale.SetScale(gp_Pnt(0.0, 0.0, 0.0), 0.1);
+  const TopoDS_Shape aScaledCone = aCone.Moved(TopLoc_Location(aScale), false);
+
+  const BRepMesh_IncrementalMesh aMesher(aScaledCone, 0.05, false, 20.0 * M_PI / 180.0);
+  ASSERT_TRUE(aMesher.IsDone());
+
+  bool hasConeFace = false;
+  for (TopExp_Explorer anExp(aScaledCone, TopAbs_FACE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Face& aFace = TopoDS::Face(anExp.Current());
+    if (BRepAdaptor_Surface(aFace).GetType() != GeomAbs_Cone)
+    {
+      continue;
+    }
+    hasConeFace = true;
+    TopLoc_Location                        aLocation;
+    const occ::handle<Poly_Triangulation>& aTriangulation =
+      BRep_Tool::Triangulation(aFace, aLocation);
+    ASSERT_FALSE(aTriangulation.IsNull());
+    // Nodes are stored without face location, on cone of original size.
+    for (int aNodeIndex = 1; aNodeIndex <= aTriangulation->NbNodes(); ++aNodeIndex)
+    {
+      const gp_Pnt aNode   = aTriangulation->Node(aNodeIndex);
+      const double aRadius = std::hypot(aNode.X(), aNode.Y());
+      const double anExpectedRadius =
+        aBottomRadius + (aTopRadius - aBottomRadius) * aNode.Z() / aHeight;
+      EXPECT_NEAR(aRadius, anExpectedRadius, Precision::Confusion()) << "node " << aNodeIndex;
+    }
+  }
+  EXPECT_TRUE(hasConeFace);
 }

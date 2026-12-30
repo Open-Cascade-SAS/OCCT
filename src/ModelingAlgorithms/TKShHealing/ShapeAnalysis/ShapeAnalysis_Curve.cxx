@@ -279,7 +279,7 @@ double ShapeAnalysis_Curve::ProjectAct(const Adaptor3d_Curve& theCurve,
 {
   bool OK      = false;
   theProjParam = 0.;
-  // One solver serves the global and the local search
+  // One solver serves global and local search
   std::optional<ExtremaPC_Solver> aProjector;
   try
   {

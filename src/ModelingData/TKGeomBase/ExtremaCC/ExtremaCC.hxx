@@ -173,12 +173,15 @@ struct Result
 //! Settings of search. Tolerance and limits must be positive.
 struct Config
 {
-  //! An extremum outside of range by a smaller value is moved to end of range.
-  //! If it is empty, it is a part of 3D tolerance divided by speed of curve.
+  //! Parameter tolerance. An extremum outside of range by less is moved to end of range.
+  //! If empty, it is computed from 3D tolerance and speed of curve.
   std::optional<double> ParameterTolerance;
 
   //! Search may skip solutions of same distance.
   bool IsSingleSolution = false;
+
+  //! Search may skip solutions farther than this distance. It must be finite and not negative.
+  std::optional<double> MaxDistance;
 
   //! Number of pieces of both curves for which MaxNbCells is given.
   static constexpr size_t THE_NB_USUAL_PIECES = 100;

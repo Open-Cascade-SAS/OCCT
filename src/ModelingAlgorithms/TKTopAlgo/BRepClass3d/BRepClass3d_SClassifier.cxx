@@ -366,7 +366,7 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
                     aProjSolver.Perform(P,
                                         Precision::Confusion(),
                                         ExtremaPS::MinimumSearchMode(aBAS));
-                  if ((aProj.IsDone() || aProj.IsInfinite()) && static_cast<int>(aProj.NbExt()) > 0)
+                  if ((aProj.IsDone() || aProj.IsInfinite()) && aProj.NbExt() > 0)
                   {
                     int    i, indmin = 0;
                     double d = RealLast();

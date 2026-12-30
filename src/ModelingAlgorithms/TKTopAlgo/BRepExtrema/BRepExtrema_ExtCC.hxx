@@ -98,8 +98,8 @@ private:
   const ExtremaCC::ExtremumResult& extremum(const int N) const;
 
 private:
-  ExtremaCC_Solver               mySolver;                 //!< Search between the edges
-  const ExtremaCC::Result*       myResult = nullptr;       //!< Result of the last search
+  ExtremaCC_Solver               mySolver;                 //!< Search between edges
+  const ExtremaCC::Result*       myResult = nullptr;       //!< Result of last search
   occ::handle<BRepAdaptor_Curve> myHC;                     //!< Second edge
   occ::handle<BRepAdaptor_Curve> myHC1;                    //!< First edge
   double                         myRange1[2] = {0.0, 0.0}; //!< Range of first edge

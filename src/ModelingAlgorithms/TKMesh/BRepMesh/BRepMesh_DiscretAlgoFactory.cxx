@@ -29,14 +29,9 @@ IMPLEMENT_STANDARD_RTTIEXT(BRepMesh_DiscretAlgoFactory, Standard_Transient)
 
 namespace
 {
-// Returns list which holds default algorithm only.
-NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>> defaultFactories();
-
-// Returns registry, filled with default algorithm on first call.
-NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>>& getFactories();
-
 //==================================================================================================
 
+// Returns list which holds default algorithm only.
 NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>> defaultFactories()
 {
   NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>> aFactories;
@@ -47,6 +42,7 @@ NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>> defaultFactories()
 
 //==================================================================================================
 
+// Returns registry, filled with default algorithm on first call.
 NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>>& getFactories()
 {
   static NCollection_List<occ::handle<BRepMesh_DiscretAlgoFactory>> TheFactories =

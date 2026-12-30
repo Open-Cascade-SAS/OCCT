@@ -18,6 +18,7 @@
 #include <GCPnts_AbscissaPoint.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2dConvert_ApproxCurve.hxx>
+#include <Geom2dGridEval_Curve.hxx>
 #include <Geom2d_OffsetCurve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <NCollection_Array1.hxx>
@@ -263,5 +264,88 @@ TEST_F(Geom2d_OffsetCurve_Test, PeriodicTrimPreservesNativeParameters)
                                           false);
     EXPECT_EQ(aSecondTrim.FirstParameter(), aFirst);
     EXPECT_EQ(aSecondTrim.LastParameter(), aLast);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2dOffsetCurveTest, EvalDerivatives_QuinticBezierBasis_MatchCentralDifferences)
+{
+  const gp_Pnt2d                  aPoleValues[] = {gp_Pnt2d(0.0, 0.0),
+                                                   gp_Pnt2d(1.0, 0.3),
+                                                   gp_Pnt2d(2.0, -0.1),
+                                                   gp_Pnt2d(3.0, 0.4),
+                                                   gp_Pnt2d(4.0, 0.0),
+                                                   gp_Pnt2d(5.0, 0.2)};
+  const occ::handle<Geom2d_Curve> aBasis =
+    new Geom2d_BezierCurve(NCollection_Array1<gp_Pnt2d>(aPoleValues[0], 1, 6));
+  const occ::handle<Geom2d_Curve> aCurve = new Geom2d_OffsetCurve(aBasis, 0.5);
+
+  // Central difference error is about aStep^2, below aTolerance.
+  constexpr double aStep      = 1.e-5;
+  constexpr double aTolerance = 1.e-6;
+  const auto       expectDerivative =
+    [&](const gp_Vec2d& theActual, const gp_Vec2d& theBefore, const gp_Vec2d& theAfter) {
+      const gp_Vec2d aDifference = (theAfter - theBefore) / (2.0 * aStep);
+      EXPECT_NEAR((theActual - aDifference).Magnitude(),
+                  0.0,
+                  aTolerance * std::max(1.0, theActual.Magnitude()));
+    };
+
+  const double                       aParamValues[] = {0.2, 0.45, 0.8};
+  const NCollection_Array1<double>   aParams(aParamValues[0], 1, 3);
+  Geom2dGridEval_Curve               anEvaluator(aCurve);
+  const NCollection_Array1<gp_Vec2d> aGridD4 = anEvaluator.EvaluateGridDN(aParams, 4);
+  ASSERT_EQ(aGridD4.Size(), aParams.Size());
+  for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+  {
+    const double aU = aParams.At(anIndex);
+    SCOPED_TRACE(aU);
+    const Geom2d_Curve::ResD1 aD1     = aCurve->EvalD1(aU);
+    const Geom2d_Curve::ResD2 aD2     = aCurve->EvalD2(aU);
+    const Geom2d_Curve::ResD3 aD3     = aCurve->EvalD3(aU);
+    const gp_Vec2d            aD4     = aCurve->EvalDN(aU, 4);
+    const gp_Vec2d            aD5     = aCurve->EvalDN(aU, 5);
+    const Geom2d_Curve::ResD3 aBefore = aCurve->EvalD3(aU - aStep);
+    const Geom2d_Curve::ResD3 aAfter  = aCurve->EvalD3(aU + aStep);
+
+    expectDerivative(aD1.D1,
+                     gp_Vec2d(aCurve->EvalD0(aU - aStep).XY()),
+                     gp_Vec2d(aCurve->EvalD0(aU + aStep).XY()));
+    expectDerivative(aD2.D2, aCurve->EvalD1(aU - aStep).D1, aCurve->EvalD1(aU + aStep).D1);
+    expectDerivative(aD3.D3, aCurve->EvalD2(aU - aStep).D2, aCurve->EvalD2(aU + aStep).D2);
+    expectDerivative(aD4, aBefore.D3, aAfter.D3);
+    expectDerivative(aD5, aCurve->EvalDN(aU - aStep, 4), aCurve->EvalDN(aU + aStep, 4));
+
+    EXPECT_EQ((aCurve->EvalDN(aU, 1) - aD1.D1).SquareMagnitude(), 0.0);
+    EXPECT_EQ((aCurve->EvalDN(aU, 2) - aD2.D2).SquareMagnitude(), 0.0);
+    EXPECT_EQ((aCurve->EvalDN(aU, 3) - aD3.D3).SquareMagnitude(), 0.0);
+    EXPECT_NEAR((aGridD4.At(anIndex) - aD4).Magnitude(), 0.0, 1.e-9);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2dOffsetCurveTest, EvalLowOrders_TinyTangent_SucceedWithFullOffset)
+{
+  // |p'| is about 1e-30, above gp::Resolution().
+  constexpr double                aScale        = 1.e-30;
+  constexpr double                anOffset      = 0.25;
+  const gp_Pnt2d                  aPoleValues[] = {gp_Pnt2d(0.0, 0.0),
+                                                   gp_Pnt2d(0.5 * aScale, 0.0),
+                                                   gp_Pnt2d(aScale, aScale)};
+  const occ::handle<Geom2d_Curve> aBasis =
+    new Geom2d_BezierCurve(NCollection_Array1<gp_Pnt2d>(aPoleValues[0], 1, 3));
+  const Geom2d_OffsetCurve aCurve(aBasis, anOffset);
+  for (const double aU : {0.0, 0.5, 1.0})
+  {
+    SCOPED_TRACE(aU);
+    const gp_Pnt2d            aBasisPoint = aBasis->EvalD0(aU);
+    const gp_Pnt2d            aD0         = aCurve.EvalD0(aU);
+    const Geom2d_Curve::ResD1 aD1         = aCurve.EvalD1(aU);
+    const Geom2d_Curve::ResD2 aD2         = aCurve.EvalD2(aU);
+    EXPECT_NEAR(aD0.Distance(aBasisPoint), anOffset, 1.e-12 * anOffset);
+    EXPECT_NEAR(aD1.Point.Distance(aBasisPoint), anOffset, 1.e-12 * anOffset);
+    EXPECT_NEAR(aD2.Point.Distance(aBasisPoint), anOffset, 1.e-12 * anOffset);
   }
 }

@@ -634,15 +634,6 @@ void IntCurveSurface_HInter::AppendSegment(const TheCurve&   theCurve,
                                            const double      theLast,
                                            const TheSurface& theSurface)
 {
-  const TheCurve               aCurve = theCurve->Trim(theFirst, theLast, Precision::PConfusion());
-  const ProjLib_ProjectedCurve aProjection(theSurface, aCurve);
-  const occ::handle<Geom2d_Curve> aPCurve = Geom2dAdaptor::MakeCurve(aProjection);
-  if (aPCurve.IsNull())
-  {
-    done = false;
-    return;
-  }
-  Geom2dAdaptor_Curve aCurve2d(aPCurve, theFirst, theLast);
   double aUFirst = theSurface->FirstUParameter(), aULast = theSurface->LastUParameter();
   double aVFirst = theSurface->FirstVParameter(), aVLast = theSurface->LastVParameter();
   // Full period has no boundary to clip against.
@@ -656,18 +647,64 @@ void IntCurveSurface_HInter::AppendSegment(const TheCurve&   theCurve,
     aVFirst = -Precision::Infinite();
     aVLast  = Precision::Infinite();
   }
+  if (theSurface->GetType() == GeomAbs_Sphere)
+  {
+    // Pole of sphere is not a boundary.
+    constexpr double aPole = M_PI / 2.0 - Precision::PConfusion();
+    if (aVFirst <= -aPole)
+    {
+      aVFirst = -Precision::Infinite();
+    }
+    if (aVLast >= aPole)
+    {
+      aVLast = Precision::Infinite();
+    }
+  }
+  if (Precision::IsInfinite(aUFirst) && Precision::IsInfinite(aULast)
+      && Precision::IsInfinite(aVFirst) && Precision::IsInfinite(aVLast))
+  {
+    // Surface without boundary: complete interval is kept without projection of curve.
+    const auto makePoint = [&theCurve, &theSurface](const double theParameter) {
+      const gp_Pnt aPoint = theCurve->EvalD0(theParameter);
+      double       aU = 0.0, aV = 0.0;
+      IntCurveSurface_InterUtils::ComputeParamsOnQuadric<TheSurface, TheSurfaceTool>(theSurface,
+                                                                                     aPoint,
+                                                                                     aU,
+                                                                                     aV);
+      if (theSurface->IsUPeriodic())
+      {
+        const double aFirst = theSurface->FirstUParameter();
+        aU                  = ElCLib::InPeriod(aU, aFirst, aFirst + theSurface->UPeriod());
+      }
+      return IntCurveSurface_IntersectionPoint(aPoint,
+                                               aU,
+                                               aV,
+                                               theParameter,
+                                               IntCurveSurface_Tangent);
+    };
+    Append(IntCurveSurface_IntersectionSegment(makePoint(theFirst), makePoint(theLast)));
+    return;
+  }
+  const TheCurve               aCurve = theCurve->Trim(theFirst, theLast, Precision::PConfusion());
+  const ProjLib_ProjectedCurve aProjection(theSurface, aCurve);
+  const occ::handle<Geom2d_Curve> aPCurve = Geom2dAdaptor::MakeCurve(aProjection);
+  if (aPCurve.IsNull())
+  {
+    done = false;
+    return;
+  }
+  Geom2dAdaptor_Curve           aCurve2d(aPCurve, theFirst, theLast);
   const Geom2dHatch_Intersector anIntersector(Precision::PConfusion(), Precision::PConfusion());
   Geom2dHatch_Hatcher           aHatcher(anIntersector,
                                Precision::PConfusion(),
                                Precision::Confusion(),
                                true,
                                true);
-  bool                          hasBoundary = false;
-  const auto                    addBoundary = [&aHatcher, &hasBoundary](const double theFixed,
-                                                     const bool   theIsU,
-                                                     const bool   theReversed,
-                                                     const double theStart,
-                                                     const double theEnd) {
+  const auto                    addBoundary = [&aHatcher](const double theFixed,
+                                       const bool   theIsU,
+                                       const bool   theReversed,
+                                       const double theStart,
+                                       const double theEnd) {
     if (Precision::IsInfinite(theFixed))
     {
       return;
@@ -679,7 +716,6 @@ void IntCurveSurface_HInter::AppendSegment(const TheCurve&   theCurve,
     aHatcher.AddElement(Geom2dAdaptor_Curve(aLine,
                                             theReversed ? -theEnd : theStart,
                                             theReversed ? -theStart : theEnd));
-    hasBoundary = true;
   };
   double       aUShiftFirst = 0.0, aVShiftFirst = 0.0;
   int          aUCopyCount = 1, aVCopyCount = 1;
@@ -752,11 +788,6 @@ void IntCurveSurface_HInter::AppendSegment(const TheCurve&   theCurve,
                                                   IntCurveSurface_Tangent);
     Append(IntCurveSurface_IntersectionSegment(aFirst, aLast));
   };
-  if (!hasBoundary)
-  {
-    appendInterval(theFirst, theLast);
-    return;
-  }
   const int aHatching = aHatcher.Trim(aCurve2d);
   aHatcher.ComputeDomains(aHatching);
   if (!aHatcher.IsDone(aHatching))

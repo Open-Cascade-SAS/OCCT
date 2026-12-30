@@ -18,13 +18,10 @@
 #include <Adaptor3d_Curve.hxx>
 #include <Adaptor3d_Surface.hxx>
 #include <ExtremaPC.hxx>
-#include <Extrema_POnCurv.hxx>
-#include <Extrema_POnSurf.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <Precision.hxx>
-#include <NCollection_LinearVector.hxx>
 #include <MathUtils_Domain.hxx>
 
 #include <algorithm>
@@ -39,7 +36,7 @@
 namespace ExtremaPC_ImplTools
 {
 
-//! Sampled length of a range without finite end. Parallel geometry has same distance anywhere.
+//! Sampled length of a range without finite end.
 constexpr double THE_UNBOUNDED_LENGTH = 2.0;
 
 //! Returns first, middle and last finite parameters of a range.
@@ -60,12 +57,6 @@ inline bool IsSameDistance(const double theSquare1, const double theSquare2)
   return std::abs(std::sqrt(theSquare1) - std::sqrt(theSquare2)) <= Precision::Confusion();
 }
 
-//! Point which has no parameters, one side of a point-surface distance.
-struct FixedPoint
-{
-  gp_Pnt Point; //!< Query point
-};
-
 //! Derivatives of one side of a distance by its parameters.
 struct Derivatives
 {
@@ -76,9 +67,9 @@ struct Derivatives
 };
 
 //! Returns a point without parameters.
-inline gp_Pnt Value(const FixedPoint& theGeometry, const double*)
+inline gp_Pnt Value(const gp_Pnt& thePoint, const double*)
 {
-  return theGeometry.Point;
+  return thePoint;
 }
 
 //! Returns point of a 3D curve.
@@ -100,11 +91,11 @@ inline gp_Pnt Value(const Adaptor3d_Surface& theSurface, const double* theParams
   return theSurface.EvalD0(theParams[0], theParams[1]);
 }
 
-//! Returns derivatives of a point, it has none.
-inline Derivatives Evaluate(const FixedPoint& theGeometry, const double*)
+//! Returns empty derivatives of a point.
+inline Derivatives Evaluate(const gp_Pnt& thePoint, const double*)
 {
   Derivatives aResult;
-  aResult.Point = theGeometry.Point;
+  aResult.Point = thePoint;
   return aResult;
 }
 
@@ -160,21 +151,21 @@ void Classify(const Geometry1&                          theGeometry1,
               const std::array<MathUtils::Domain1D, 4>& theDomains,
               SolutionType&                             theSolution)
 {
-  // Hessian pivot below this part of largest diagonal term is singular, value not derived.
+  // Hessian pivot below this part of largest diagonal term is singular.
   constexpr double THE_PIVOT_RATIO = 1.0e-10;
   // Relative rounding error of compared squared distances: differences, squares and their sum.
   constexpr double THE_NOISE_RATIO = 64.0 * std::numeric_limits<double>::epsilon();
   // Step to neighbours of a singular solution, part of range length.
-  // Its fourth power 1e-12, least change of distance at such a solution, is above noise.
   constexpr double THE_STEP_RATIO = 1.0e-3;
 
   const Derivatives aFirst  = Evaluate(theGeometry1, theParams.data());
   const Derivatives aSecond = Evaluate(theGeometry2, theParams.data() + aFirst.NbParams);
   const size_t      aNb     = aFirst.NbParams + aSecond.NbParams;
   const gp_Vec      aDiff(aSecond.Point, aFirst.Point);
+  const double      aSquare = aDiff.SquareMagnitude();
 
-  // An intersection is a minimum even where second derivatives are singular.
-  if (aDiff.SquareMagnitude() <= Precision::SquareConfusion())
+  // Zero distance is a minimum.
+  if (aSquare <= Precision::SquareConfusion())
   {
     theSolution.IsMinimum = true;
     theSolution.IsMaximum = false;
@@ -203,7 +194,7 @@ void Classify(const Geometry1&                          theGeometry1,
     aScale = std::max(aScale, std::abs(aHessian[aRow][aRow]));
   }
 
-  // Signs of pivots of elimination are signs of eigenvalues.
+  // All pivots positive: minimum. All pivots negative: maximum.
   bool isMin     = true;
   bool isMax     = true;
   bool isRegular = true;
@@ -229,7 +220,6 @@ void Classify(const Geometry1&                          theGeometry1,
 
   if (!isRegular)
   {
-    const double aSquare       = aDiff.SquareMagnitude();
     const double aNoise        = THE_NOISE_RATIO * std::max(aSquare, 1.0);
     size_t       aNbNeighbours = 1;
     for (size_t anIndex = 0; anIndex < aNb; ++anIndex)
@@ -265,7 +255,7 @@ void Classify(const Geometry1&                          theGeometry1,
 }
 
 //! Keeps extrema needed by a mode and sets status of a successful search.
-//! An entry of a set with constant distance is needed by every mode.
+//! Entries with constant distance are kept in every mode.
 //! @param[in,out] theResult result with all found and classified extrema
 //! @param[in] theMode needed extrema
 template <class ResultType, class ModeType>

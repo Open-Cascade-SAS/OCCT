@@ -150,7 +150,7 @@ protected:
                 const bool                           theExtractFaces,
                 const bool                           theExtractEdges);
 
-  //! Returns location transformation in scene units.
+  //! Returns transformation of location with translation scaled to scene units.
   //! @param[in] theLoc location
   //! @return transformation with scaled translation
   gp_Trsf scaledTrsf(const TopLoc_Location& theLoc) const;

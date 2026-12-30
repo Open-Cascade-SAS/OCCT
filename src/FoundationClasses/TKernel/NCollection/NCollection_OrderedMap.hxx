@@ -355,7 +355,7 @@ public:
     return *this;
   }
 
-  //! Same as ReSize(), with name of flat maps.
+  //! Same as ReSize().
   //! @param[in] theN expected number of entries
   void Reserve(const size_t theN) { ReSize(theN); }
 

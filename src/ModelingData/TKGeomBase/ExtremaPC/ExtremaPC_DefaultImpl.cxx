@@ -183,18 +183,6 @@ void ExtremaPC_DefaultImpl::reset()
 
 //==================================================================================================
 
-void ExtremaPC_DefaultImpl::prepare() const
-{
-  // Local search alone does not build global one.
-  if (!myIsPrepared)
-  {
-    myExtrema.Initialize(*myCurve, myDomain.Min, myDomain.Max, tolerance());
-    myIsPrepared = true;
-  }
-}
-
-//==================================================================================================
-
 double ExtremaPC_DefaultImpl::tolerance() const
 {
   return myConfig.ParameterTolerance.value_or(ExtremaPC::THE_EXTREMA_TOLERANCE);
@@ -230,15 +218,19 @@ const ExtremaPC::Result& ExtremaPC_DefaultImpl::perform(const gp_Pnt&           
     myResult.Status = *aStatus;
     return myResult;
   }
-  prepare();
+  if (!myIsPrepared)
+  {
+    myExtrema.Initialize(*myCurve, myDomain.Min, myDomain.Max, tolerance());
+    myIsPrepared = true;
+  }
   myExtrema.Perform(thePoint);
   // For a line "not done" means projection is outside of range.
-  const bool isDone = myExtrema.IsDone();
-  if (!isDone && myCurve->GetType() != GeomAbs_Line)
+  if (!myExtrema.IsDone() && myCurve->GetType() != GeomAbs_Line)
   {
     return myResult;
   }
-  for (int anIndex = 1; isDone && anIndex <= myExtrema.NbExt(); ++anIndex)
+  const int aNbExt = myExtrema.IsDone() ? myExtrema.NbExt() : 0;
+  for (int anIndex = 1; anIndex <= aNbExt; ++anIndex)
   {
     ExtremaPC::ExtremumResult anExtremum;
     anExtremum.Parameter      = myExtrema.Point(anIndex).Parameter();
@@ -276,12 +268,11 @@ void ExtremaPC_DefaultImpl::addEnds(const gp_Pnt& thePoint) const
     {
       continue;
     }
-    bool isFound = false;
-    for (const ExtremaPC::ExtremumResult& anExtremum : myResult.Extrema)
-    {
-      isFound = isFound || std::abs(anExtremum.Parameter - aParam) <= aTolerance;
-    }
-    if (isFound)
+    if (std::any_of(myResult.Extrema.begin(),
+                    myResult.Extrema.end(),
+                    [&](const ExtremaPC::ExtremumResult& theExtremum) {
+                      return std::abs(theExtremum.Parameter - aParam) <= aTolerance;
+                    }))
     {
       continue;
     }

@@ -205,10 +205,10 @@ private:
   //! Returns a solution with points.
   const ExtremaPS::ExtremumResult& solution(const int theIndex) const;
 
-  //! Selects the nearest of the found solutions.
+  //! Selects nearest of found solutions.
   Standard_EXPORT void Init();
 
-  //! Prepares the search on the loaded surface.
+  //! Prepares search on loaded surface.
   void prepare(const double          theUMin,
                const double          theUMax,
                const double          theVMin,
@@ -219,7 +219,7 @@ private:
   bool                     myIsDone;
   int                      myIndex;
   ExtremaPS_Solver         mySolver;           //!< Search, owns its result
-  const ExtremaPS::Result* myResult = nullptr; //!< Result of the last search
+  const ExtremaPS::Result* myResult = nullptr; //!< Result of last search
   ExtremaPS::Config        myConfig;           //!< Tolerances and search of samples
   ExtremaPS::SearchMode    myMode = ExtremaPS::SearchMode::MinMax; //!< Kind of solutions
   GeomAdaptor_Surface      myGeomAdaptor;

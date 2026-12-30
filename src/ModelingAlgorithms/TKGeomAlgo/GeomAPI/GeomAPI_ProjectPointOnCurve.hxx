@@ -131,13 +131,13 @@ private:
   //! Returns a solution with points.
   const ExtremaPC::ExtremumResult& solution(const int theIndex) const;
 
-  //! Selects the nearest of the found solutions.
+  //! Selects nearest of found solutions.
   void setNearest();
 
   bool                     myIsDone;
   int                      myIndex;
   ExtremaPC_Solver         mySolver;           //!< Search, owns its result
-  const ExtremaPC::Result* myResult = nullptr; //!< Result of the last search
+  const ExtremaPC::Result* myResult = nullptr; //!< Result of last search
   GeomAdaptor_Curve        myC;
 };
 

@@ -614,8 +614,7 @@ TEST(AppDef_BSplineCompute, FailedInterpolationPreservesFitDuringRefinement)
   for (int i = 1; i <= 6; ++i)
   {
     gp_Pnt aPoint;
-    gp_Vec aD1, aD2;
-    aFit.Value().D2(1, aParams(i), aPoint, aD1, aD2);
+    aFit.Value().Value(1, aParams(i), aPoint);
     EXPECT_NEAR(aPoint.Distance(aLine.Value(i).Point(1)), 0.0, 1.e-12);
   }
 }
@@ -642,8 +641,8 @@ TEST(AppDef_BSplineCompute, FullyConstrainedStationaryEndpoints)
     for (const double aU : {0.0, 1.0})
     {
       gp_Pnt aPoint;
-      gp_Vec aD1, aD2;
-      aFit.Value().D2(1, aU, aPoint, aD1, aD2);
+      gp_Vec aD1;
+      aFit.Value().D1(1, aU, aPoint, aD1);
       EXPECT_NEAR(aPoint.Distance(gp_Pnt(aU, 0.0, 0.0)), 0.0, 1.e-12);
       EXPECT_NEAR(aD1.Magnitude(), 0.0, 1.e-12);
     }

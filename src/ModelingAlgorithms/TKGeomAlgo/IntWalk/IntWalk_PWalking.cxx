@@ -924,7 +924,7 @@ void IntWalk_PWalking::Perform(const NCollection_Array1<double>& ParDep)
 
 //=======================================================================
 // function : SQDistPointSurface
-// purpose  : Returns square distance between thePnt and the surface of theSolver.
+// purpose  : Returns square distance between thePnt and surface of theSolver.
 //            (theU0, theV0) is initial point for extrema
 //=======================================================================
 static double SQDistPointSurface(const gp_Pnt&           thePnt,

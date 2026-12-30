@@ -64,6 +64,134 @@ static double VectorInfNorm(const MathUtils_Vector& theVector)
   return aNorm;
 }
 
+//==================================================================================================
+
+//! Smallest ratio of Cholesky pivot of normal equations to its diagonal entry.
+//! Limits relative error of solution to about 1e-10.
+static constexpr double THE_MIN_PIVOT_RATIO = 1.0e-6;
+
+//==================================================================================================
+
+//! Solves least squares problem theBasis * X ~= theRhs.
+//! Normal equations with Cholesky factorization are used while each pivot keeps
+//! THE_MIN_PIVOT_RATIO of its diagonal entry, else orthogonal factorization.
+//! @param[in] theBasis m x n matrix, m >= n
+//! @param[in] theRhs m x k matrix of right-hand sides
+//! @param[out] theSolution n x k matrix of solutions
+//! @return false if theBasis has no full column rank
+static bool SolveLeastSquares(const MathUtils_Matrix& theBasis,
+                              const MathUtils_Matrix& theRhs,
+                              MathUtils_Matrix&       theSolution)
+{
+  const size_t aNbRows = theBasis.RowSize();
+  const size_t aNbCols = theBasis.ColSize();
+  const size_t aNbRhs  = theRhs.ColSize();
+
+  // Upper triangle of B^T * B, and B^T * theRhs in theSolution.
+  // aBand is largest distance between columns of non-zero values of one row of theBasis.
+  // B^T * B and its factor are zero outside of this band.
+  MathUtils_Matrix aGram(1, theBasis.ColNumber(), 1, theBasis.ColNumber(), 0.0);
+  theSolution.Init(0.0);
+  size_t aBand = 0;
+  for (size_t aRow = 0; aRow < aNbRows; ++aRow)
+  {
+    const double* aBasisRow = &theBasis.At(aRow, 0);
+    const double* aRhsRow   = &theRhs.At(aRow, 0);
+    size_t        aFirst    = 0;
+    size_t        aLast     = aNbCols;
+    while (aFirst < aLast && aBasisRow[aFirst] == 0.0)
+    {
+      ++aFirst;
+    }
+    while (aLast > aFirst && aBasisRow[aLast - 1] == 0.0)
+    {
+      --aLast;
+    }
+    if (aFirst == aLast)
+    {
+      continue;
+    }
+    aBand = std::max(aBand, aLast - aFirst - 1);
+    for (size_t i = aFirst; i < aLast; ++i)
+    {
+      const double aValue   = aBasisRow[i];
+      double*      aGramRow = &aGram.ChangeAt(i, 0);
+      for (size_t j = i; j < aLast; ++j)
+      {
+        aGramRow[j] += aValue * aBasisRow[j];
+      }
+      double* aSolutionRow = &theSolution.ChangeAt(i, 0);
+      for (size_t k = 0; k < aNbRhs; ++k)
+      {
+        aSolutionRow[k] += aValue * aRhsRow[k];
+      }
+    }
+  }
+  // First row or column of band which holds theIndex.
+  const auto aBandFirst = [aBand](const size_t theIndex) {
+    return theIndex > aBand ? theIndex - aBand : 0;
+  };
+
+  // Factorization B^T * B = U^T * U in place.
+  for (size_t j = 0; j < aNbCols; ++j)
+  {
+    const double aDiagonal = aGram.At(j, j);
+    double       aPivot    = aDiagonal;
+    for (size_t k = aBandFirst(j); k < j; ++k)
+    {
+      aPivot -= aGram.At(k, j) * aGram.At(k, j);
+    }
+    if (!(aPivot > THE_MIN_PIVOT_RATIO * aDiagonal))
+    {
+      const MathLin::LinearMultipleResult aFit = MathLin::SolveQRMultiple(theBasis, theRhs);
+      if (aFit.IsDone())
+      {
+        theSolution = *aFit.Solutions;
+      }
+      return aFit.IsDone();
+    }
+    const double aRoot    = std::sqrt(aPivot);
+    aGram.ChangeAt(j, j)  = aRoot;
+    const size_t aBandEnd = std::min(aNbCols, j + aBand + 1);
+    for (size_t i = j + 1; i < aBandEnd; ++i)
+    {
+      double aValue = aGram.At(j, i);
+      for (size_t k = aBandFirst(i); k < j; ++k)
+      {
+        aValue -= aGram.At(k, j) * aGram.At(k, i);
+      }
+      aGram.ChangeAt(j, i) = aValue / aRoot;
+    }
+  }
+
+  // U^T * Y = B^T * theRhs, then U * X = Y.
+  for (size_t k = 0; k < aNbRhs; ++k)
+  {
+    for (size_t i = 0; i < aNbCols; ++i)
+    {
+      double aValue = theSolution.At(i, k);
+      for (size_t j = aBandFirst(i); j < i; ++j)
+      {
+        aValue -= aGram.At(j, i) * theSolution.At(j, k);
+      }
+      theSolution.ChangeAt(i, k) = aValue / aGram.At(i, i);
+    }
+    for (size_t i = aNbCols; i-- > 0;)
+    {
+      double       aValue   = theSolution.At(i, k);
+      const size_t aBandEnd = std::min(aNbCols, i + aBand + 1);
+      for (size_t j = i + 1; j < aBandEnd; ++j)
+      {
+        aValue -= aGram.At(i, j) * theSolution.At(j, k);
+      }
+      theSolution.ChangeAt(i, k) = aValue / aGram.At(i, i);
+    }
+  }
+  return true;
+}
+
+//==================================================================================================
+
 AppParCurves_LeastSquare::AppParCurves_LeastSquare(const MultiLine&              SSP,
                                                    const int                     FirstPoint,
                                                    const int                     LastPoint,
@@ -278,10 +406,6 @@ void AppParCurves_LeastSquare::Perform(const MathUtils_Vector& Parameters)
       || LastConstraint == AppParCurves_CurvaturePoint)
   {
     // Curvature data fixes D1 and D2 magnitudes.
-    if (deg < 2)
-    {
-      return;
-    }
     double aFirstScale = 1.0 / deg;
     double aLastScale  = aFirstScale;
     if (!myknots.IsNull())
@@ -450,19 +574,20 @@ void AppParCurves_LeastSquare::Perform(const MathUtils_Vector& Parameters,
 
 void AppParCurves_LeastSquare::Solve(const bool theOptimizeTangents)
 {
-  const int    aNbFree       = resfin - resinit + 1;
-  const int    aNbRows       = LastP - FirstP + 1;
-  const int    aNbCoords     = mypoles.ColNumber();
-  const double aFirstNorm    = theOptimizeTangents && FirstConstraint == AppParCurves_TangencyPoint
-                                 ? VectorInfNorm(Vec1t)
-                                 : 0.0;
-  const double aLastNorm     = theOptimizeTangents && LastConstraint == AppParCurves_TangencyPoint
-                                 ? VectorInfNorm(Vec2t)
-                                 : 0.0;
-  const bool   hasFirstScale = aFirstNorm > 0.0;
-  const bool   hasLastScale  = aLastNorm > 0.0;
-  const int    aNbScales     = static_cast<int>(hasFirstScale) + static_cast<int>(hasLastScale);
-  if (aNbFree < 0 || aNbFree > aNbRows || (aNbRows - aNbFree) * aNbCoords < aNbScales)
+  const int    aNbFree    = resfin - resinit + 1;
+  const int    aNbRows    = LastP - FirstP + 1;
+  const int    aNbCoords  = mypoles.ColNumber();
+  const double aFirstNorm = theOptimizeTangents && FirstConstraint == AppParCurves_TangencyPoint
+                              ? VectorInfNorm(Vec1t)
+                              : 0.0;
+  const double aLastNorm  = theOptimizeTangents && LastConstraint == AppParCurves_TangencyPoint
+                              ? VectorInfNorm(Vec2t)
+                              : 0.0;
+  // Zero tangent has no scale unknown.
+  const bool hasFirstScale = aFirstNorm > 0.0;
+  const bool hasLastScale  = aLastNorm > 0.0;
+  const int  aNbScales     = static_cast<int>(hasFirstScale) + static_cast<int>(hasLastScale);
+  if (aNbFree > aNbRows || (aNbRows - aNbFree) * aNbCoords < aNbScales)
   {
     return;
   }
@@ -511,12 +636,10 @@ void AppParCurves_LeastSquare::Solve(const bool theOptimizeTangents)
         aBasis(aRow, aPole) = A(FirstP + aRow - 1, resinit + aPole - 1);
       }
     }
-    const MathLin::LinearMultipleResult aFit = MathLin::SolveQRMultiple(aBasis, aRhs);
-    if (!aFit.IsDone())
+    if (!SolveLeastSquares(aBasis, aRhs, aFree))
     {
       return;
     }
-    aFree = *aFit.Solutions;
     if (aNbScales > 0)
     {
       aRhs -= aBasis * aFree;
@@ -525,38 +648,99 @@ void AppParCurves_LeastSquare::Solve(const bool theOptimizeTangents)
 
   if (aNbScales > 0)
   {
-    // Zero direction has no scale unknown.
-    MathUtils_Matrix aScaleBasis(1, aNbRows * aNbCoords, 1, aNbScales);
-    MathUtils_Vector aResidual(1, aNbRows * aNbCoords);
+    // Column of a scale is t(row) * d(coord), where d is scaled tangent direction.
+    // Normal equations of scales are sums over rows. Absent scale has unit diagonal.
+    double aDir11 = 0.0, aDir12 = 0.0, aDir22 = 0.0;
+    for (int aCoord = 1; aCoord <= aNbCoords; ++aCoord)
+    {
+      const double aDir1 = hasFirstScale ? Vec1t(aCoord) / aFirstNorm : 0.0;
+      const double aDir2 = hasLastScale ? Vec2t(aCoord) / aLastNorm : 0.0;
+      aDir11 += aDir1 * aDir1;
+      aDir12 += aDir1 * aDir2;
+      aDir22 += aDir2 * aDir2;
+    }
+    double aGram11 = 0.0, aGram12 = 0.0, aGram22 = 0.0, aProj1 = 0.0, aProj2 = 0.0;
     for (int aRow = 1; aRow <= aNbRows; ++aRow)
     {
+      const double aT1   = hasFirstScale ? aRhs(aRow, aNbCoords + 1) : 0.0;
+      const double aT2   = hasLastScale ? aRhs(aRow, aNbCoords + aNbScales) : 0.0;
+      double       aDot1 = 0.0, aDot2 = 0.0;
       for (int aCoord = 1; aCoord <= aNbCoords; ++aCoord)
       {
-        const int anEquation  = (aRow - 1) * aNbCoords + aCoord;
-        aResidual(anEquation) = aRhs(aRow, aCoord);
-        if (hasFirstScale)
-        {
-          aScaleBasis(anEquation, 1) = aRhs(aRow, aNbCoords + 1) * (Vec1t(aCoord) / aFirstNorm);
-        }
-        if (hasLastScale)
-        {
-          aScaleBasis(anEquation, aNbScales) =
-            aRhs(aRow, aNbCoords + aNbScales) * (Vec2t(aCoord) / aLastNorm);
-        }
+        aDot1 += aRhs(aRow, aCoord) * Vec1t(aCoord);
+        aDot2 += aRhs(aRow, aCoord) * Vec2t(aCoord);
       }
+      aGram11 += aT1 * aT1;
+      aGram12 += aT1 * aT2;
+      aGram22 += aT2 * aT2;
+      aProj1 += aT1 * aDot1;
+      aProj2 += aT2 * aDot2;
     }
-    const MathLin::LinearResult aFit = MathLin::SolveQR(aScaleBasis, aResidual);
-    if (!aFit.IsDone())
-    {
-      return;
-    }
+    aGram12 *= aDir12;
     if (hasFirstScale)
     {
-      lambda1 = aFit.Solution->At(0) / aFirstNorm;
+      aGram11 *= aDir11;
+      aProj1 /= aFirstNorm;
+    }
+    else
+    {
+      aGram11 = 1.0;
+      aProj1  = 0.0;
     }
     if (hasLastScale)
     {
-      lambda2 = aFit.Solution->At(aNbScales - 1) / aLastNorm;
+      aGram22 *= aDir22;
+      aProj2 /= aLastNorm;
+    }
+    else
+    {
+      aGram22 = 1.0;
+      aProj2  = 0.0;
+    }
+    double       aScale1 = 0.0, aScale2 = 0.0;
+    const double aPivot = aGram11 > 0.0 ? aGram22 - aGram12 * aGram12 / aGram11 : 0.0;
+    if (aPivot > THE_MIN_PIVOT_RATIO * aGram22)
+    {
+      aScale2 = (aProj2 - aGram12 * aProj1 / aGram11) / aPivot;
+      aScale1 = (aProj1 - aGram12 * aScale2) / aGram11;
+    }
+    else
+    {
+      // Nearly dependent scale columns need orthogonal factorization of whole system.
+      MathUtils_Matrix aScaleBasis(1, aNbRows * aNbCoords, 1, aNbScales);
+      MathUtils_Matrix aResidual(1, aNbRows * aNbCoords, 1, 1);
+      for (int aRow = 1; aRow <= aNbRows; ++aRow)
+      {
+        for (int aCoord = 1; aCoord <= aNbCoords; ++aCoord)
+        {
+          const int anEquation     = (aRow - 1) * aNbCoords + aCoord;
+          aResidual(anEquation, 1) = aRhs(aRow, aCoord);
+          if (hasFirstScale)
+          {
+            aScaleBasis(anEquation, 1) = aRhs(aRow, aNbCoords + 1) * (Vec1t(aCoord) / aFirstNorm);
+          }
+          if (hasLastScale)
+          {
+            aScaleBasis(anEquation, aNbScales) =
+              aRhs(aRow, aNbCoords + aNbScales) * (Vec2t(aCoord) / aLastNorm);
+          }
+        }
+      }
+      const MathLin::LinearMultipleResult aFit = MathLin::SolveQRMultiple(aScaleBasis, aResidual);
+      if (!aFit.IsDone())
+      {
+        return;
+      }
+      aScale1 = aFit.Solutions->At(0, 0);
+      aScale2 = aFit.Solutions->At(static_cast<size_t>(aNbScales) - 1, 0);
+    }
+    if (hasFirstScale)
+    {
+      lambda1 = aScale1 / aFirstNorm;
+    }
+    if (hasLastScale)
+    {
+      lambda2 = aScale2 / aLastNorm;
     }
   }
 
@@ -944,7 +1128,6 @@ const AppParCurves_MultiBSpCurve& AppParCurves_LeastSquare::BSplineValue()
   int      i, j, j2, npoints = nbP + nbP2d;
   gp_Pnt   Pt;
   gp_Pnt2d Pt2d;
-  // Includes endpoints changed by a Perform overload.
   for (i = 1; i <= nbpoles; i++)
   {
     j2 = 1;

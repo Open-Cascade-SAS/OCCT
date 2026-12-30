@@ -39,7 +39,7 @@ class AppDef_MyLineTool;
 class AppParCurves_MultiCurve;
 class AppParCurves_MultiBSpCurve;
 
-//! Fits Bezier or B-spline curves to a multiline using Householder QR,
+//! Fits Bezier or B-spline curves to a multiline by least squares,
 //! with optional position, tangency or curvature constraints at either endpoint.
 //! All curves of multiline share parameters and basis.
 //! Constructors taking Parameters fit immediately. Others need Perform().
@@ -233,7 +233,7 @@ protected:
   //! @return false when Parameters are not indexed by sample range
   Standard_EXPORT bool ComputeFunction(const MathUtils_Vector& Parameters);
 
-  //! Solves free poles by QR, optionally fits common endpoint tangent scales.
+  //! Solves free poles, optionally fits common endpoint tangent scales.
   //! @param[in] theOptimizeTangents true to fit common endpoint tangent scales
   Standard_EXPORT void Solve(const bool theOptimizeTangents);
 

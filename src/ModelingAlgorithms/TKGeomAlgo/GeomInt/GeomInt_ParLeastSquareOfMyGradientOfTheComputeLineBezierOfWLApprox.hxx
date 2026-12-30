@@ -40,7 +40,7 @@ class AppParCurves_MultiCurve;
 class AppParCurves_MultiBSpCurve;
 class MathUtils_Matrix;
 
-//! Fits Bezier or B-spline curves to a multiline by least squares (Householder QR),
+//! Fits Bezier or B-spline curves to a multiline by least squares,
 //! with optional position, tangency or curvature constraints at end points.
 class GeomInt_ParLeastSquareOfMyGradientOfTheComputeLineBezierOfWLApprox
 {

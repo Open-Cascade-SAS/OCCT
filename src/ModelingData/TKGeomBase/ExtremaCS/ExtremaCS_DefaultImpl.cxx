@@ -162,14 +162,11 @@ const ExtremaCS::Result& ExtremaCS_DefaultImpl::Perform(const double            
     if (myExtrema.NbExt() > 0)
     {
       addConstant(myExtrema.SquareDistance(1));
+      myResult.ConstantSquareDistance = myExtrema.SquareDistance(1);
     }
     ExtremaPC_ImplTools::Finish(myResult, theMode);
     // Extrema reports parallel geometry even if ranges have no pair with this distance.
     myResult.Status = ExtremaCS::Status::InfiniteSolutions;
-    if (myExtrema.NbExt() > 0)
-    {
-      myResult.ConstantSquareDistance = myExtrema.SquareDistance(1);
-    }
     return myResult;
   }
   for (int anIndex = 1; anIndex <= myExtrema.NbExt(); ++anIndex)
@@ -187,7 +184,7 @@ const ExtremaCS::Result& ExtremaCS_DefaultImpl::Perform(const double            
 
 void ExtremaCS_DefaultImpl::performSampled(const ExtremaCS::SearchMode theMode)
 {
-  // Samples of curve and of each surface direction, value of IntTools_BeanFaceIntersector.
+  // Number of samples of curve and of each surface direction, as in IntTools_BeanFaceIntersector.
   constexpr int THE_NB_SAMPLES = 10;
 
   const double aTolerance = myConfig.ParameterTolerance.value_or(Precision::PConfusion());
@@ -248,7 +245,6 @@ void ExtremaCS_DefaultImpl::addSolution(const Extrema_POnCurv& theCurvePoint,
 
 void ExtremaCS_DefaultImpl::addConstant(const double theSquareDistance)
 {
-  // Search a pair inside of both ranges.
   const std::array<MathUtils::Domain1D, 1> aCurveDomain{myDomain.Curve};
   const std::array<MathUtils::Domain1D, 2> aSurfaceDomain{myDomain.SurfaceU, myDomain.SurfaceV};
   std::array<double, 4>                    aParams{};

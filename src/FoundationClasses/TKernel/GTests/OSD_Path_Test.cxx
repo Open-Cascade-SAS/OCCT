@@ -399,9 +399,10 @@ TEST_F(OSD_PathTest, OCC309_CurrentDirectoryAndUpTrek)
 TEST_F(OSD_PathTest, EmptyInput_DoesNotThrow)
 {
   OSD_Path aPath;
-  EXPECT_NO_THROW(aPath.DownTrek(""));
+  aPath.DownTrek("");
   EXPECT_TRUE(aPath.Trek().IsEmpty());
-  EXPECT_NO_THROW(aPath.RemoveATrek("bin"));
+  aPath.RemoveATrek("bin");
+  EXPECT_TRUE(aPath.Trek().IsEmpty());
   EXPECT_TRUE(OSD_Path::RelativePath("", "/usr/file.txt").IsEmpty());
   EXPECT_TRUE(OSD_Path::RelativePath("/usr", "").IsEmpty());
   EXPECT_STREQ("/usr/", OSD_Path::AbsolutePath("/usr", "").ToCString());

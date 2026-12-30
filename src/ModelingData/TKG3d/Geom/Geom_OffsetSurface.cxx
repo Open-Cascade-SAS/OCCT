@@ -103,6 +103,62 @@ occ::handle<Geom_Surface> directRepSurface(const Geom_OffsetSurface& theSurface)
   }
   return aDesc->Representation;
 }
+
+//==================================================================================================
+
+// Returns true if normal of theNested is opposite to normal of its basis at each sample
+// of parameter range. With theIsOneSide side is same on whole surface and one sample is used.
+// Otherwise false is returned for infinite range, except V range of extrusion.
+bool isNormalReversed(const occ::handle<Geom_OffsetSurface>& theNested,
+                      const bool                             theIsOneSide,
+                      const double                           theUFirst,
+                      const double                           theULast,
+                      const double                           theVFirst,
+                      const double                           theVLast)
+{
+  constexpr int THE_NB_SAMPLES = 8;
+
+  const bool isUInfinite = Precision::IsInfinite(theUFirst) || Precision::IsInfinite(theULast);
+  const bool isVInfinite = Precision::IsInfinite(theVFirst) || Precision::IsInfinite(theVLast);
+  const bool isExtrusion =
+    theNested->BasisSurface()->IsKind(STANDARD_TYPE(Geom_SurfaceOfLinearExtrusion));
+  if (!theIsOneSide && (isUInfinite || (isVInfinite && !isExtrusion)))
+  {
+    return false;
+  }
+  const int aNbU = theIsOneSide || isUInfinite ? 1 : THE_NB_SAMPLES;
+  const int aNbV = theIsOneSide || isVInfinite ? 1 : THE_NB_SAMPLES;
+  // Sample is middle of cell of finite range, else finite end of range or zero.
+  const auto aParameter =
+    [](const double theFirst, const double theLast, const int theIndex, const int theCount) {
+      if (Precision::IsInfinite(theFirst))
+      {
+        return Precision::IsInfinite(theLast) ? 0. : theLast;
+      }
+      return Precision::IsInfinite(theLast)
+               ? theFirst
+               : theFirst + (theLast - theFirst) * (theIndex + 0.5) / theCount;
+    };
+
+  const GeomAdaptor_Surface aNested(theNested);
+  const GeomAdaptor_Surface aBasis(theNested->BasisSurface());
+  for (int i = 0; i < aNbU; ++i)
+  {
+    const double aU = aParameter(theUFirst, theULast, i, aNbU);
+    for (int j = 0; j < aNbV; ++j)
+    {
+      const double aV                                   = aParameter(theVFirst, theVLast, j, aNbV);
+      const auto [aNestedPoint, aNestedD1U, aNestedD1V] = aNested.EvalD1(aU, aV);
+      const auto [aBasisPoint, aBasisD1U, aBasisD1V]    = aBasis.EvalD1(aU, aV);
+      // Zero product of singular normal is not reversed.
+      if (aNestedD1U.Crossed(aNestedD1V).Dot(aBasisD1U.Crossed(aBasisD1V)) >= 0.)
+      {
+        return false;
+      }
+    }
+  }
+  return true;
+}
 } // namespace
 
 //=================================================================================================
@@ -173,14 +229,21 @@ void Geom_OffsetSurface::SetBasisSurface(const occ::handle<Geom_Surface>& S,
 
     if (aCheckingSurf->IsKind(STANDARD_TYPE(Geom_OffsetSurface)))
     {
+      const occ::handle<Geom_OffsetSurface> aNested =
+        occ::down_cast<Geom_OffsetSurface>(aCheckingSurf);
       // Equivalent surface keeps points, parameters and normal of nested offset.
-      const occ::handle<Geom_Surface> anEquivalent =
-        occ::down_cast<Geom_OffsetSurface>(aCheckingSurf)->Surface();
-      if (anEquivalent.IsNull())
+      const occ::handle<Geom_Surface> anEquivalent = aNested->Surface();
+      const bool isReversed = isNormalReversed(aNested, !anEquivalent.IsNull(), aUf, aUl, aVf, aVl);
+      if (isReversed && !anEquivalent.IsNull())
       {
-        break;
+        aCheckingSurf = anEquivalent;
       }
-      aCheckingSurf = anEquivalent;
+      else
+      {
+        // Distances subtract when normal of nested offset is reversed on whole range.
+        offsetValue   = aNested->Offset() + (isReversed ? -offsetValue : offsetValue);
+        aCheckingSurf = aNested->BasisSurface();
+      }
     }
   }
 

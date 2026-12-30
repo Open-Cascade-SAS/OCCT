@@ -18,6 +18,8 @@
 #include <TopoDS_Edge.hxx>
 #include <Geom_Curve.hxx>
 #include <Adaptor3d_Surface.hxx>
+#include <BRepAdaptor_Curve2d.hxx>
+#include <BRep_Tool.hxx>
 #include <Adaptor3d_CurveOnSurface.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <Geom_Line.hxx>
@@ -965,6 +967,12 @@ int TreatLC(const TheArc&                         A,
             IntStart_SequenceOfPathPoint&         pnt)
 {
   const int anExitCode = 1;
+  // Only boundary that is a non-degenerated edge is treated.
+  const occ::handle<BRepAdaptor_Curve2d> anEdgeArc = occ::down_cast<BRepAdaptor_Curve2d>(A);
+  if (anEdgeArc.IsNull() || BRep_Tool::Degenerated(anEdgeArc->Edge()))
+  {
+    return anExitCode;
+  }
   if (aQuadric.TypeQuadric() != GeomAbs_Cylinder)
   {
     return anExitCode;

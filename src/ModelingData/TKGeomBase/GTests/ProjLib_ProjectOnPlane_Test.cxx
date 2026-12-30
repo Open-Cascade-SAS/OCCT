@@ -112,7 +112,7 @@ TEST(ProjLib_ProjectOnPlaneTest, Load_LineWithUnitSpeedWithinTolerance_KeepsLine
   EXPECT_DOUBLE_EQ(aProjection.FirstParameter(), 0.);
   EXPECT_DOUBLE_EQ(aProjection.LastParameter(), 1.);
 
-  // A tilted line changes its speed, so source parameters need a spline.
+  // Projection of tilted line has non-unit speed.
   const occ::handle<Geom_Line> aTilted = new Geom_Line(gp::Origin(), gp_Dir(1., 0., 1.));
   aProjection.Load(new GeomAdaptor_Curve(aTilted, 0., 1.), 1.e-7, true);
   EXPECT_EQ(aProjection.GetType(), GeomAbs_BSplineCurve);

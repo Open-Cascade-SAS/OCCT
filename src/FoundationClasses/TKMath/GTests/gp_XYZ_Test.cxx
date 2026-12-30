@@ -174,7 +174,6 @@ TEST(gp_XYZTest, IsEqual_ZeroTolerance_SameValuesAreEqual)
 
 TEST(gp_XYZTest, IsEqual_DifferenceEqualToTolerance_IsEqual)
 {
-  // Differences equal tolerance exactly.
   const gp_XYZ aA(1.0, 2.0, 3.0);
   EXPECT_TRUE(aA.IsEqual(gp_XYZ(1.5, 2.0, 3.0), 0.5));
   EXPECT_TRUE(aA.IsEqual(gp_XYZ(1.0, 2.5, 2.5), 0.5));

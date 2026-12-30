@@ -176,10 +176,10 @@ private:
   //! Returns square distance of a solution.
   double squareDistance(const int theIndex) const;
 
-  //! Searches extrema between the loaded curves.
+  //! Searches extrema between loaded curves.
   void prepare(const ExtremaCC::Domain2D& theDomain);
 
-  //! Selects the nearest of the found solutions.
+  //! Selects nearest of found solutions.
   void setSolutions(const ExtremaCC::Result& theResult);
 
   Standard_EXPORT void TotalPerform();
@@ -187,9 +187,9 @@ private:
   bool                     myIsDone;
   int                      myIndex;
   ExtremaCC_Solver         mySolver;           //!< Search, owns its result
-  const ExtremaCC::Result* myResult = nullptr; //!< Result of the last search
+  const ExtremaCC::Result* myResult = nullptr; //!< Result of last search
   int                      myNbExt  = 0; //!< Number of solutions, 1 for a distance without points
-  ExtremaCC::Domain2D      myDomain;     //!< Searched ranges of the curves
+  ExtremaCC::Domain2D      myDomain;     //!< Searched ranges of curves
   GeomAdaptor_Curve        myC1;
   GeomAdaptor_Curve        myC2;
   bool                     myTotalExt;

@@ -948,9 +948,9 @@ void IntTools_BeanFaceIntersector::ComputeUsingExtremum()
       }
     }
 
-    GeomAdaptor_Curve aGACurve(aCurve, anarg1, anarg2);
-    const double      first = aCurve->FirstParameter(), last = aCurve->LastParameter();
-    bool              isSearched = false;
+    GeomAdaptor_Curve        aGACurve(aCurve, anarg1, anarg2);
+    const double             first = aCurve->FirstParameter(), last = aCurve->LastParameter();
+    const ExtremaCS::Result* aFound = nullptr;
     if (aCurve->IsPeriodic()
         || (anarg1 >= first - Precision::PConfusion() && anarg2 <= last + Precision::PConfusion()))
     {
@@ -966,9 +966,8 @@ void IntTools_BeanFaceIntersector::ComputeUsingExtremum()
       {
         aSolver.Initialize(aGACurve, mySurface, aDomain);
       }
-      isSearched = true;
+      aFound = &aSolver.Perform();
     }
-    const ExtremaCS::Result* aFound = isSearched ? &aSolver.Perform() : nullptr;
 
     if (aFound != nullptr && (aFound->IsInfinite() || (aFound->IsDone() && aFound->NbExt() > 0)))
     {

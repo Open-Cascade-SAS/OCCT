@@ -60,7 +60,7 @@ inline bool IsValidParameterTolerance(const std::optional<double>& theTolerance)
 //! @return true if parameter is finite
 inline bool IsFiniteParameter(const double theParameter)
 {
-  return std::isfinite(theParameter) && !Precision::IsInfinite(theParameter);
+  return Precision::IsFinite(theParameter);
 }
 
 //! Returns true when a finite domain spans an integral number of periods.
@@ -87,7 +87,7 @@ inline bool IsClosedPeriodicDomain(const MathUtils::Domain1D& theDomain,
 //! @return true if point is finite
 inline bool IsFinitePoint(const gp_Pnt2d& thePoint)
 {
-  return IsFiniteParameter(thePoint.X()) && IsFiniteParameter(thePoint.Y());
+  return Precision::IsFinite(thePoint.X()) && Precision::IsFinite(thePoint.Y());
 }
 
 //! 1D parameter domain for curves.

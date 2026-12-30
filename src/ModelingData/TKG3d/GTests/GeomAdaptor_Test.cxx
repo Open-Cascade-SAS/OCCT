@@ -126,7 +126,7 @@ void checkIntervalStorage(const TheCurve&                            theCurve,
                                          theLower,
                                          theLower + static_cast<int>(TheNbParameters)
                                            + theExtraCapacity - 1);
-  ASSERT_NO_THROW(theCurve.Intervals(anIntervals, GeomAbs_CN));
+  theCurve.Intervals(anIntervals, GeomAbs_CN);
   EXPECT_EQ(anIntervals.Lower(), theLower);
   EXPECT_EQ(anIntervals.Size(), TheNbParameters + theExtraCapacity);
   EXPECT_EQ(&anIntervals.At(0), &aStorage[1]);

@@ -562,13 +562,13 @@ void Geom2d_BSplineCurve::InsertPoleAfter(const int Index, const gp_Pnt2d& P, co
   myPoles = std::move(npoles);
   if (aRational)
   {
-    myWeights = std::move(nweights);
+    myWeights  = std::move(nweights);
+    myRational = Rational(myWeights);
   }
   else
   {
     myWeights = BSplCLib::UnitWeights(myPoles.Length());
   }
-  myRational      = aRational && Rational(myWeights);
   myKnots         = std::move(nknots);
   myMults         = std::move(nmults);
   myMaxDerivInvOk = false;

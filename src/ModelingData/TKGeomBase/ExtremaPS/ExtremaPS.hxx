@@ -34,7 +34,7 @@
 //! `Perform()` returns stationary points inside domain (seam and pole are inside).
 //! `PerformWithEndpoints()` adds local extrema of closed domain on its boundary.
 //!
-//! A domain of one point is only solution with boundary. Other zero lengths are invalid.
+//! A domain of one point has a solution only with boundary. Other zero lengths are invalid.
 //!
 //! Solutions are sorted by U, then V. A constant curve or region is one solution.
 //! Results are valid until next call. Use one solver per thread.
@@ -279,8 +279,7 @@ struct Result
                                 const bool      theWithBoundary);
 };
 
-//! Nearest point which was examined by a search in a closed finite domain.
-//! Such a domain always has a nearest point, even if all candidates are rejected.
+//! Nearest examined point of a closed finite domain, solution if all candidates are rejected.
 class NearestPoint
 {
 public:

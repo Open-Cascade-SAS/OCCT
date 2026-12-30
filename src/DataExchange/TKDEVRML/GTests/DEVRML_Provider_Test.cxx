@@ -887,7 +887,7 @@ TEST(VrmlAPI_WriterTest, WriteShape_LocatedPolygonWithoutCurve_KeepsPlacement)
   VrmlAPI_Writer aWriter;
   aWriter.SetRepresentation(VrmlAPI_WireFrameRepresentation);
   std::ostringstream aOutput;
-  ASSERT_NO_THROW(EXPECT_TRUE(aWriter.Write(anEdge, aOutput, 2)));
+  ASSERT_TRUE(aWriter.Write(anEdge, aOutput, 2));
   EXPECT_NE(aOutput.str().find("1 50 0"), std::string::npos) << aOutput.str();
 }
 
@@ -916,7 +916,7 @@ TEST(DEVRML_ShapeConvertTest, TriangulationPolygonWithoutCurve_WritesMeshNodes)
   VrmlData_Scene        aScene;
   VrmlData_ShapeConvert aConverter(aScene);
   aConverter.AddShape(anEdge, "edge");
-  ASSERT_NO_THROW(aConverter.Convert(false, true));
+  aConverter.Convert(false, true);
 
   std::ostringstream aOutput;
   aOutput << aScene;

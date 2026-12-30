@@ -228,9 +228,8 @@ gp_Pnt2d Geom2d_OffsetCurve::EvalD0(const double theU) const
     return aEvalRepResult;
   }
 
-  const Geom2d_Curve::ResD1 aBasisD1 = basisCurve->EvalD1(theU);
-  gp_Pnt2d                  aValue   = aBasisD1.Point;
-  if (!Geom2d_OffsetCurveUtils::CalculateD0(aValue, aBasisD1.D1, offsetValue))
+  gp_Pnt2d aValue;
+  if (!Geom2d_OffsetCurveUtils::EvaluateD0(theU, basisCurve, offsetValue, aValue))
   {
     throw Geom2d_UndefinedValue("Geom2d_OffsetCurve::EvalD0");
   }
@@ -247,10 +246,9 @@ Geom2d_Curve::ResD1 Geom2d_OffsetCurve::EvalD1(const double theU) const
     return aEvalRepResult;
   }
 
-  const Geom2d_Curve::ResD2 aBasisD2 = basisCurve->EvalD2(theU);
-  gp_Pnt2d                  aValue   = aBasisD2.Point;
-  gp_Vec2d                  aD1      = aBasisD2.D1;
-  if (!Geom2d_OffsetCurveUtils::CalculateD1(aValue, aD1, aBasisD2.D2, offsetValue))
+  gp_Pnt2d aValue;
+  gp_Vec2d aD1;
+  if (!Geom2d_OffsetCurveUtils::EvaluateD1(theU, basisCurve, offsetValue, aValue, aD1))
   {
     throw Geom2d_UndefinedDerivative("Geom2d_OffsetCurve::EvalD1");
   }
@@ -267,26 +265,9 @@ Geom2d_Curve::ResD2 Geom2d_OffsetCurve::EvalD2(const double theU) const
     return aEvalRepResult;
   }
 
-  const Geom2d_Curve::ResD3 aBasisD3 = basisCurve->EvalD3(theU);
-  gp_Pnt2d                  aValue   = aBasisD3.Point;
-  gp_Vec2d                  aD1 = aBasisD3.D1, aD2 = aBasisD3.D2, aD3 = aBasisD3.D3;
-  bool                      isDirectionChange = false;
-  if (aD1.SquareMagnitude() <= gp::Resolution())
-  {
-    gp_Vec2d aDummyD4;
-    if (!Geom2d_OffsetCurveUtils::AdjustDerivative(*basisCurve,
-                                                   3,
-                                                   theU,
-                                                   aD1,
-                                                   aD2,
-                                                   aD3,
-                                                   aDummyD4,
-                                                   isDirectionChange))
-    {
-      throw Geom2d_UndefinedDerivative("Geom2d_OffsetCurve::EvalD2");
-    }
-  }
-  if (!Geom2d_OffsetCurveUtils::CalculateD2(aValue, aD1, aD2, aD3, isDirectionChange, offsetValue))
+  gp_Pnt2d aValue;
+  gp_Vec2d aD1, aD2;
+  if (!Geom2d_OffsetCurveUtils::EvaluateD2(theU, basisCurve, offsetValue, aValue, aD1, aD2))
   {
     throw Geom2d_UndefinedDerivative("Geom2d_OffsetCurve::EvalD2");
   }
@@ -303,33 +284,9 @@ Geom2d_Curve::ResD3 Geom2d_OffsetCurve::EvalD3(const double theU) const
     return aEvalRepResult;
   }
 
-  const Geom2d_Curve::ResD3 aBasisD3 = basisCurve->EvalD3(theU);
-  const gp_Vec2d            aD4Basis = basisCurve->EvalDN(theU, 4);
-  gp_Pnt2d                  aValue   = aBasisD3.Point;
-  gp_Vec2d                  aD1 = aBasisD3.D1, aD2 = aBasisD3.D2, aD3 = aBasisD3.D3;
-  gp_Vec2d                  aD4               = aD4Basis;
-  bool                      isDirectionChange = false;
-  if (aD1.SquareMagnitude() <= gp::Resolution())
-  {
-    if (!Geom2d_OffsetCurveUtils::AdjustDerivative(*basisCurve,
-                                                   4,
-                                                   theU,
-                                                   aD1,
-                                                   aD2,
-                                                   aD3,
-                                                   aD4,
-                                                   isDirectionChange))
-    {
-      throw Geom2d_UndefinedDerivative("Geom2d_OffsetCurve::EvalD3");
-    }
-  }
-  if (!Geom2d_OffsetCurveUtils::CalculateD3(aValue,
-                                            aD1,
-                                            aD2,
-                                            aD3,
-                                            aD4,
-                                            isDirectionChange,
-                                            offsetValue))
+  gp_Pnt2d aValue;
+  gp_Vec2d aD1, aD2, aD3;
+  if (!Geom2d_OffsetCurveUtils::EvaluateD3(theU, basisCurve, offsetValue, aValue, aD1, aD2, aD3))
   {
     throw Geom2d_UndefinedDerivative("Geom2d_OffsetCurve::EvalD3");
   }
@@ -360,8 +317,14 @@ gp_Vec2d Geom2d_OffsetCurve::EvalDN(const double U, const int N) const
     case 3: {
       return EvalD3(U).D3;
     }
-    default:
-      return basisCurve->EvalDN(U, N);
+    default: {
+      gp_Vec2d aDN;
+      if (!Geom2d_OffsetCurveUtils::EvaluateDN(U, basisCurve, offsetValue, N, aDN))
+      {
+        throw Geom2d_UndefinedDerivative("Geom2d_OffsetCurve::EvalDN");
+      }
+      return aDN;
+    }
   }
 }
 

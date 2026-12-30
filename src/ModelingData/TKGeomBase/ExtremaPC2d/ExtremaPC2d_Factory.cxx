@@ -53,7 +53,7 @@ Registry& registry()
 
 void ExtremaPC2d_Factory::RegisterFactory(const occ::handle<ExtremaPC2d_Factory>& theFactory)
 {
-  // Factories are kept until program end, so CreateImpl() reads Current without a lock.
+  // CreateImpl() reads Current without a lock. Factories are kept until program end.
   Registry& aRegistry = registry();
   if (!theFactory.IsNull())
   {

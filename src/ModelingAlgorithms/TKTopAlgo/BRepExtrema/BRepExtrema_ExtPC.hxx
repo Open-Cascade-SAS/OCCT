@@ -81,7 +81,7 @@ public:
   }
 
 private:
-  //! Returns the <N>th solution, raises if there is no such solution.
+  //! Returns <N>th solution, raises if there is no such solution.
   const ExtremaPC::ExtremumResult& extremum(const int N) const
   {
     if (N < 1 || N > NbExt())
@@ -92,10 +92,10 @@ private:
   }
 
 private:
-  ExtremaPC_Solver         mySolver;                          //!< Search on the edge
-  const ExtremaPC::Result* myResult = nullptr;                //!< Result of the last search
-  gp_Pnt                   myEnds[2];                         //!< Ends of the edge
-  double                   mySquareDistances[2] = {0.0, 0.0}; //!< Distances from the vertex to ends
+  ExtremaPC_Solver         mySolver;                          //!< Search on edge
+  const ExtremaPC::Result* myResult = nullptr;                //!< Result of last search
+  gp_Pnt                   myEnds[2];                         //!< Ends of edge
+  double                   mySquareDistances[2] = {0.0, 0.0}; //!< Distances from vertex to ends
   occ::handle<BRepAdaptor_Curve> myHC;
 };
 

@@ -649,7 +649,7 @@ TEST(Geom_BezierCurveTest, EqualWeights_AreNotStored)
   const Geom_BezierCurve aCopy(aCurve);
   expectUnitWeights(aCopy);
 
-  // Equal weights cancel, so both curves use one polynomial evaluation.
+  // Equal weights give same points as unit weights.
   for (const double aParam : {0.0, 0.3, 0.5, 0.8, 1.0})
   {
     EXPECT_NEAR(aCurve.EvalD0(aParam).Distance(anImplicit.EvalD0(aParam)), 0.0, 1.0e-14);

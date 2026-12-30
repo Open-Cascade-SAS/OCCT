@@ -1239,7 +1239,7 @@ double ElCLib::LineParameter(const gp_Ax1& L, const gp_Pnt& P)
 
 double ElCLib::CircleParameter(const gp_Ax2& Pos, const gp_Pnt& P)
 {
-  // atan2 needs no normalization and gives 0 at center.
+  // Parameter is 0 at center: atan2(0, 0) = 0.
   const gp_XYZ aVec = P.XYZ() - Pos.Location().XYZ();
   double aTeta = std::atan2(aVec.Dot(Pos.YDirection().XYZ()), aVec.Dot(Pos.XDirection().XYZ()));
   normalizeAngle(aTeta);
@@ -1293,7 +1293,6 @@ double ElCLib::LineParameter(const gp_Ax2d& L, const gp_Pnt2d& P)
 
 double ElCLib::CircleParameter(const gp_Ax22d& Pos, const gp_Pnt2d& P)
 {
-  // Y direction carries frame sense.
   const gp_XY aVec  = P.XY() - Pos.Location().XY();
   double      aTeta = std::atan2(aVec.Dot(Pos.YDirection().XY()), aVec.Dot(Pos.XDirection().XY()));
   normalizeAngle(aTeta);

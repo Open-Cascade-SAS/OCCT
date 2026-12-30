@@ -93,8 +93,7 @@ void ProjectPointOnSurf::Init(const occ::handle<Geom_Surface>& Surface,
 void ProjectPointOnSurf::Init()
 {
   const std::optional<size_t> aNearest =
-    myResult != nullptr && (myResult->IsDone() || myResult->IsInfinite()) ? myResult->MinIndex()
-                                                                          : std::nullopt;
+    myResult->IsDone() || myResult->IsInfinite() ? myResult->MinIndex() : std::nullopt;
   myIsDone = aNearest.has_value();
   if (myIsDone)
   {

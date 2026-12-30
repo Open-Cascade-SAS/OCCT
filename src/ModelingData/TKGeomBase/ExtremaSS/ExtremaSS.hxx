@@ -115,7 +115,7 @@ struct Config
   size_t MaxNbSecondPairs = 400000;
   //! Largest number of cells in one search of nearest points for a cell, 0 disables.
   size_t MaxNbFeet = 2048;
-  //! Largest number of cells in such searches without success before they are not tried any more.
+  //! Limit of cells in failed searches of this kind, they are not tried after it.
   size_t MaxNbLostFeet = 20000;
   //! Largest number of bisections of one cell.
   uint32_t MaxDepth = 48;

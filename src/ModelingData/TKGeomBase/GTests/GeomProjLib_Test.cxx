@@ -575,7 +575,7 @@ TEST(GeomProjLibTest, PeriodicProjection_RetainsTurnsAndDirectedEndpoints)
 
 TEST(GeomProjLibTest, ParabolaProjection_AlongItsAxis_ReturnsLine)
 {
-  // Parabola axis is projection direction, so projection is a line.
+  // Parabola axis is projection direction.
   const occ::handle<Geom_Parabola> aParabola =
     new Geom_Parabola(gp_Ax2(gp::Origin(), gp::DY(), gp::DZ()), 3.0);
   const occ::handle<Geom_TrimmedCurve> aSource = new Geom_TrimmedCurve(aParabola, -3.0, 4.0);

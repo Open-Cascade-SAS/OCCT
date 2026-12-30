@@ -583,7 +583,7 @@ int BRepClass3d_SolidExplorer::OtherSegment(const gp_Pnt& P, gp_Lin& L, double& 
       const ExtremaPS::Result& Ext =
         ExtSolver.Perform(P, Precision::Confusion(), ExtremaPS::MinimumSearchMode(GA));
       //
-      if ((Ext.IsDone() || Ext.IsInfinite()) && static_cast<int>(Ext.NbExt()) > 0)
+      if ((Ext.IsDone() || Ext.IsInfinite()) && Ext.NbExt() > 0)
       {
         int    i, iNear, iEnd;
         double aUx, aVx, Dist2, Dist2Min;

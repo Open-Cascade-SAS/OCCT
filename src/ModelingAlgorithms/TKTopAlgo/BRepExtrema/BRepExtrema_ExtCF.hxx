@@ -67,12 +67,12 @@ public:
   gp_Pnt PointOnFace(const int N) const { return myPoints.Value(N - 1).PointOnSurface; }
 
 private:
-  ExtremaCS_Solver             mySolver; //!< Search between the edge and the face
-  NCollection_Sequence<double> mySqDist; //!< Square distances of solutions
-  NCollection_LinearVector<ExtremaCS::ExtremumResult> myPoints; //!< Solutions inside of the face
-  ExtremaCS::Domain3D                                 myDomain; //!< Ranges of the face
-  bool                             myIsDone     = false;        //!< State of the last search
-  bool                             myIsParallel = false;        //!< Distance is constant
+  ExtremaCS_Solver                                    mySolver; //!< Search between edge and face
+  NCollection_Sequence<double>                        mySqDist; //!< Square distances of solutions
+  NCollection_LinearVector<ExtremaCS::ExtremumResult> myPoints; //!< Solutions inside of face
+  ExtremaCS::Domain3D                                 myDomain; //!< Ranges of face
+  bool                                                myIsDone = false; //!< State of last search
+  bool                             myIsParallel                = false; //!< Distance is constant
   occ::handle<BRepAdaptor_Surface> myHS;
 };
 

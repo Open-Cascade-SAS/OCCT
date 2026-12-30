@@ -70,12 +70,12 @@ public:
   gp_Pnt PointOnFace2(const int N) const { return myPoints.Value(N - 1).Point2; }
 
 private:
-  ExtremaSS_Solver                                    mySolver;  //!< Search between the faces
+  ExtremaSS_Solver                                    mySolver;  //!< Search between faces
   NCollection_Sequence<double>                        mySqDist;  //!< Square distances of solutions
-  NCollection_LinearVector<ExtremaSS::ExtremumResult> myPoints;  //!< Solutions inside of the faces
+  NCollection_LinearVector<ExtremaSS::ExtremumResult> myPoints;  //!< Solutions inside of faces
   ExtremaSS::Domain2D                                 myDomain2; //!< Range of second face
   double                           myTolerance  = 0.0;   //!< Parameter tolerance of second face
-  bool                             myIsDone     = false; //!< State of the last search
+  bool                             myIsDone     = false; //!< State of last search
   bool                             myIsParallel = false; //!< Distance is constant
   occ::handle<BRepAdaptor_Surface> myHS;
 };

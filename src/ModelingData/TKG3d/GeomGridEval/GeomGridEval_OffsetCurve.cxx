@@ -137,31 +137,14 @@ NCollection_Array1<GeomGridEval::CurveD2> GeomGridEval_OffsetCurve::EvaluateGrid
     gp_Vec                       aD2    = aBasis.D2;
     gp_Vec                       aD3    = aBasis.D3;
 
-    // Check for direction change at singular points
-    bool isDirectionChange = false;
-    if (aD1.SquareMagnitude() <= gp::Resolution())
-    {
-      gp_Vec aDummyD4;
-      if (!Geom_OffsetCurveUtils::AdjustDerivative(*myBasis,
-                                                   3,
-                                                   theParams.Value(theParams.Lower() + i - 1),
-                                                   aD1,
-                                                   aD2,
-                                                   aD3,
-                                                   aDummyD4,
-                                                   isDirectionChange))
-      {
-        return NCollection_Array1<GeomGridEval::CurveD2>();
-      }
-    }
-
-    if (!Geom_OffsetCurveUtils::CalculateD2(aP,
-                                            aD1,
-                                            aD2,
-                                            aD3,
-                                            aDirXYZ,
-                                            myOffset,
-                                            isDirectionChange))
+    if (!Geom_OffsetCurveUtils::CalculateAdjustedD2(*myBasis,
+                                                    theParams.Value(theParams.Lower() + i - 1),
+                                                    aP,
+                                                    aD1,
+                                                    aD2,
+                                                    aD3,
+                                                    aDirXYZ,
+                                                    myOffset))
     {
       return NCollection_Array1<GeomGridEval::CurveD2>();
     }
@@ -205,33 +188,17 @@ NCollection_Array1<GeomGridEval::CurveD3> GeomGridEval_OffsetCurve::EvaluateGrid
     gp_Vec                       aD1    = aBasis.D1;
     gp_Vec                       aD2    = aBasis.D2;
     gp_Vec                       aD3    = aBasis.D3;
-    gp_Vec                       aD4    = myBasis->DN(aParam, 4);
+    gp_Vec                       aD4    = myBasis->EvalDN(aParam, 4);
 
-    // Check for direction change at singular points
-    bool isDirectionChange = false;
-    if (aD1.SquareMagnitude() <= gp::Resolution())
-    {
-      if (!Geom_OffsetCurveUtils::AdjustDerivative(*myBasis,
-                                                   4,
-                                                   aParam,
-                                                   aD1,
-                                                   aD2,
-                                                   aD3,
-                                                   aD4,
-                                                   isDirectionChange))
-      {
-        return NCollection_Array1<GeomGridEval::CurveD3>();
-      }
-    }
-
-    if (!Geom_OffsetCurveUtils::CalculateD3(aP,
-                                            aD1,
-                                            aD2,
-                                            aD3,
-                                            aD4,
-                                            aDirXYZ,
-                                            myOffset,
-                                            isDirectionChange))
+    if (!Geom_OffsetCurveUtils::CalculateAdjustedD3(*myBasis,
+                                                    aParam,
+                                                    aP,
+                                                    aD1,
+                                                    aD2,
+                                                    aD3,
+                                                    aD4,
+                                                    aDirXYZ,
+                                                    myOffset))
     {
       return NCollection_Array1<GeomGridEval::CurveD3>();
     }
@@ -258,7 +225,11 @@ NCollection_Array1<gp_Vec> GeomGridEval_OffsetCurve::EvaluateGridDN(
   if (theN == 1)
   {
     NCollection_Array1<GeomGridEval::CurveD1> aD1Grid = EvaluateGridD1(theParams);
-    NCollection_Array1<gp_Vec>                aResult(1, aNbParams);
+    if (aD1Grid.IsEmpty())
+    {
+      return NCollection_Array1<gp_Vec>();
+    }
+    NCollection_Array1<gp_Vec> aResult(1, aNbParams);
     for (int i = 1; i <= aNbParams; ++i)
     {
       aResult.SetValue(i, aD1Grid.Value(i).D1);
@@ -268,7 +239,11 @@ NCollection_Array1<gp_Vec> GeomGridEval_OffsetCurve::EvaluateGridDN(
   else if (theN == 2)
   {
     NCollection_Array1<GeomGridEval::CurveD2> aD2Grid = EvaluateGridD2(theParams);
-    NCollection_Array1<gp_Vec>                aResult(1, aNbParams);
+    if (aD2Grid.IsEmpty())
+    {
+      return NCollection_Array1<gp_Vec>();
+    }
+    NCollection_Array1<gp_Vec> aResult(1, aNbParams);
     for (int i = 1; i <= aNbParams; ++i)
     {
       aResult.SetValue(i, aD2Grid.Value(i).D2);
@@ -278,7 +253,11 @@ NCollection_Array1<gp_Vec> GeomGridEval_OffsetCurve::EvaluateGridDN(
   else if (theN == 3)
   {
     NCollection_Array1<GeomGridEval::CurveD3> aD3Grid = EvaluateGridD3(theParams);
-    NCollection_Array1<gp_Vec>                aResult(1, aNbParams);
+    if (aD3Grid.IsEmpty())
+    {
+      return NCollection_Array1<gp_Vec>();
+    }
+    NCollection_Array1<gp_Vec> aResult(1, aNbParams);
     for (int i = 1; i <= aNbParams; ++i)
     {
       aResult.SetValue(i, aD3Grid.Value(i).D3);
@@ -287,9 +266,19 @@ NCollection_Array1<gp_Vec> GeomGridEval_OffsetCurve::EvaluateGridDN(
   }
   else
   {
-    // For orders > 3, offset curve DN = basis curve DN (no offset contribution)
-    // Batch evaluate basis curve DN
-    GeomGridEval_Curve aBasisEval(myBasis);
-    return aBasisEval.EvaluateGridDN(theParams, theN);
+    NCollection_Array1<gp_Vec> aResult(1, aNbParams);
+    for (int i = 1; i <= aNbParams; ++i)
+    {
+      if (!Geom_OffsetCurveUtils::EvaluateDN(theParams.Value(theParams.Lower() + i - 1),
+                                             myBasis,
+                                             myDirection,
+                                             myOffset,
+                                             theN,
+                                             aResult.ChangeValue(i)))
+      {
+        return NCollection_Array1<gp_Vec>();
+      }
+    }
+    return aResult;
   }
 }

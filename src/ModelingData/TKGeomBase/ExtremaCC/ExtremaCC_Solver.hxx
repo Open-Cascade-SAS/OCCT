@@ -88,7 +88,7 @@ public:
   ExtremaCC_Solver(const ExtremaCC_Solver&)            = delete;
   ExtremaCC_Solver& operator=(const ExtremaCC_Solver&) = delete;
 
-  //! Takes algorithm and data of another object, which can only be assigned or destroyed then.
+  //! Moves algorithm and data. Moved-from object can only be assigned or destroyed.
   //! @param[in] theOther object to move from
   Standard_EXPORT                   ExtremaCC_Solver(ExtremaCC_Solver&& theOther) noexcept;
   Standard_EXPORT ExtremaCC_Solver& operator=(ExtremaCC_Solver&& theOther) noexcept;

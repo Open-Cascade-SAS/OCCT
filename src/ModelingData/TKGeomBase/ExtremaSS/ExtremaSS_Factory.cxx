@@ -53,7 +53,7 @@ Registry& registry()
 
 void ExtremaSS_Factory::RegisterFactory(const occ::handle<ExtremaSS_Factory>& theFactory)
 {
-  // Factories are kept until program end, so CreateImpl() reads Current without a lock.
+  // Factories are never released: CreateImpl() reads Current without a lock.
   Registry& aRegistry = registry();
   if (!theFactory.IsNull())
   {

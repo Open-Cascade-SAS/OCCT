@@ -110,7 +110,7 @@ class Base;
 //! Weight <= Resolution from package gp.
 //! For two parametric values (or two knot values) U1, U2 we
 //! consider that U1 = U2 if Abs (U2 - U1) <= Epsilon (U1).
-//! The method Epsilon is defined in the class Real from package Standard.
+//! Method Epsilon is defined in class Real from package Standard.
 //!
 //! References :
 //! . A survey of curve and surface methods in CADG Wolfgang BOHM

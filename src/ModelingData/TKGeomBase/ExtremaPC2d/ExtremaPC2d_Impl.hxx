@@ -70,7 +70,7 @@ public:
 
   //! Finds extrema inside of domain.
   //! @param[in] thePoint query point
-  //! @param[in] theTol 3D tolerance
+  //! @param[in] theTol tolerance of distance
   //! @param[in] theMode needed extrema
   //! @return result owned by this object, valid until its next call
   virtual const ExtremaPC2d::Result& Perform(const gp_Pnt2d&               thePoint,
@@ -79,7 +79,7 @@ public:
 
   //! Finds extrema of closed domain, including those on its bounds.
   //! @param[in] thePoint query point
-  //! @param[in] theTol 3D tolerance
+  //! @param[in] theTol tolerance of distance
   //! @param[in] theMode needed extrema
   //! @return result owned by this object, valid until its next call
   virtual const ExtremaPC2d::Result& PerformWithEndpoints(
@@ -90,7 +90,7 @@ public:
   //! Finds an interior extremum near a start parameter.
   //! @param[in] thePoint query point
   //! @param[in] theU start parameter
-  //! @param[in] theTol 3D tolerance
+  //! @param[in] theTol tolerance of distance
   //! @param[in] theMode needed extrema
   //! @return extremum, empty if not found or not supported
   virtual std::optional<ExtremaPC2d::ExtremumResult> PerformLocal(

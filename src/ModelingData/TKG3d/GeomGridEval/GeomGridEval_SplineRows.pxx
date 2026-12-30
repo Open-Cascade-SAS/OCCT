@@ -614,7 +614,7 @@ NCollection_Array1<ResultT> evaluateCurveGrid(const CurveData&                  
 //==================================================================================================
 
 //! Calculates values and derivatives of basis functions which are not zero in a span.
-//! @param[in]  theKnots  pointer to flat knot which starts the span
+//! @param[in]  theKnots  pointer to flat knot which starts span
 //! @param[out] theBasis  degree + 1 values for each order
 template <int theOrder>
 void evaluateBasis(const double* theKnots,
@@ -702,7 +702,7 @@ struct GridDirection
     return theBlock.Span - FlatKnots.Lower() - Degree;
   }
 
-  //! Returns pointer to flat knot which starts the span.
+  //! Returns pointer to flat knot which starts span.
   const double* SpanKnots(const SpanBlock& theBlock) const
   {
     return &FlatKnots.Value(theBlock.Span);
@@ -833,9 +833,9 @@ private:
         aMin                 = std::min(aMin, aWeight);
         aMax                 = std::max(aMax, aWeight);
       });
-      // Power of 2 scale of weights to near 1 adds no rounding error.
+      // Weights are scaled to near 1 by power of 2.
       aScale = std::scalbn(1.0, -std::ilogb(aMax));
-      // Product of two weights above 2^-500 stays above smallest normal double 2^-1022.
+      // Product of two scaled weights must stay normal double.
       if (myIsShared && aMin * aScale < 0x1p-500)
       {
         return false;
@@ -879,7 +879,7 @@ template <int theOrder, bool theIsURow, typename ResultT>
 void setSurfaceResult(const double (&theValues)[theOrder + 1][theOrder + 1][4], ResultT& theResult)
 {
   const auto aSet = [&](auto& theTriple, const int theU, const int theV) {
-    const double (&aValue)[4] = theIsURow ? theValues[theU][theV] : theValues[theV][theU];
+    const double(&aValue)[4] = theIsURow ? theValues[theU][theV] : theValues[theV][theU];
     theTriple.SetCoord(aValue[0], aValue[1], aValue[2]);
   };
   aSet(pointOf(theResult), 0, 0);
@@ -906,7 +906,7 @@ void setSurfaceResult(const double (&theValues)[theOrder + 1][theOrder + 1][4], 
 //==================================================================================================
 
 //! Evaluates a surface point from curves of its row.
-//! @param[in] theCurves     poles of row curve and of its derivatives across the row
+//! @param[in] theCurves     poles of row curve and of its derivatives across row
 //! @param[in] theCurveSize  number of values of one curve
 //! @param[in] theBasis      basis functions of point
 template <int theOrder, bool theIsRational, bool theIsURow, typename ResultT>
@@ -947,8 +947,8 @@ void evaluateSurfacePoint(const double* theCurves,
     {
       for (int anAcross = 0; anAcross <= aTotal; ++anAcross)
       {
-        const int anAlong   = aTotal - anAcross;
-        double (&aValue)[4] = aValues[anAcross][anAlong];
+        const int anAlong  = aTotal - anAcross;
+        double(&aValue)[4] = aValues[anAcross][anAlong];
         for (int i = 0; i <= anAcross; ++i)
         {
           for (int j = i == 0 ? 1 : 0; j <= anAlong; ++j)

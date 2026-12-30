@@ -158,13 +158,13 @@ const ExtremaPS::Result& ExtremaPS_DefaultImpl::Perform(const gp_Pnt&           
     anExtremum.Point          = myExtrema->Point(anIndex).Value();
     anExtremum.SquareDistance = myExtrema->SquareDistance(anIndex);
     ExtremaPC_ImplTools::Classify(*mySurface,
-                                  ExtremaPC_ImplTools::FixedPoint{thePoint},
+                                  thePoint,
                                   {anExtremum.U, anExtremum.V},
                                   {myDomain.U(), myDomain.V()},
                                   anExtremum);
     myResult.Extrema.Append(anExtremum);
   }
-  // Flag applies to free-form surfaces, keeping boundary solutions.
+  // Free-form surface is filtered by search flag, which keeps boundary solutions.
   const bool isFiltered =
     theMode == ExtremaPS::SearchMode::Nearest || mySurface->GetType() <= GeomAbs_Torus;
   ExtremaPC_ImplTools::Finish(myResult, isFiltered ? theMode : ExtremaPS::SearchMode::MinMax);
@@ -205,7 +205,7 @@ bool ExtremaPS_DefaultImpl::addConstant(const gp_Pnt& thePoint) const
     anExtremum.SquareDistance = thePoint.SquareDistance(anExtremum.Point);
     anExtremum.IsConstant     = true;
     ExtremaPC_ImplTools::Classify(*mySurface,
-                                  ExtremaPC_ImplTools::FixedPoint{thePoint},
+                                  thePoint,
                                   {anExtremum.U, anExtremum.V},
                                   {myDomain.U(), myDomain.V()},
                                   anExtremum);
@@ -253,7 +253,7 @@ std::optional<ExtremaPS::ExtremumResult> ExtremaPS_DefaultImpl::PerformLocal(
     return std::nullopt;
   }
   ExtremaPC_ImplTools::Classify(*mySurface,
-                                ExtremaPC_ImplTools::FixedPoint{thePoint},
+                                thePoint,
                                 {anExtremum.U, anExtremum.V},
                                 {myDomain.U(), myDomain.V()},
                                 anExtremum);

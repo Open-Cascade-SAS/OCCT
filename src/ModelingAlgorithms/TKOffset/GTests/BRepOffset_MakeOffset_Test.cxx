@@ -11,6 +11,10 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <BRepOffset.hxx>
+#include <BRepOffset_Status.hxx>
+#include <Geom_OffsetSurface.hxx>
+#include <Geom_Surface.hxx>
 #include <gtest/gtest.h>
 
 #include <BRepAdaptor_Surface.hxx>
@@ -1578,4 +1582,45 @@ TEST(BRepOffset_MakeOffsetTest, EllipticOffset_UsesRequestedSide)
       }
     }
   }
+}
+
+TEST(BRepOffsetTest, Surface_OffsetOfOffsetSurface_AddsDistancesOnOneBasis)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 4, 1, 4);
+  for (int aRow = 1; aRow <= 4; ++aRow)
+  {
+    for (int aColumn = 1; aColumn <= 4; ++aColumn)
+    {
+      const bool isInner = aRow > 1 && aRow < 4 && aColumn > 1 && aColumn < 4;
+      aPoles.SetValue(aRow, aColumn, gp_Pnt(10. * aRow, 10. * aColumn, isInner ? 6. : 0.));
+    }
+  }
+  const occ::handle<Geom_Surface> aBasis  = new Geom_BezierSurface(aPoles);
+  const double                    aFirst  = 0.3;
+  const double                    aSecond = 0.2;
+  const occ::handle<Geom_Surface> aStart  = new Geom_OffsetSurface(aBasis, aFirst);
+
+  BRepOffset_Status               aStatus = BRepOffset_Good;
+  const occ::handle<Geom_Surface> aResult = BRepOffset::Surface(aStart, aSecond, aStatus);
+
+  const occ::handle<Geom_OffsetSurface> anOffset = occ::down_cast<Geom_OffsetSurface>(aResult);
+  ASSERT_FALSE(anOffset.IsNull());
+  // Offset surface owns copy of its basis.
+  EXPECT_FALSE(occ::down_cast<Geom_BezierSurface>(anOffset->BasisSurface()).IsNull());
+  EXPECT_DOUBLE_EQ(anOffset->Offset(), aFirst + aSecond);
+
+  // Same points as offset of offset surface.
+  const Geom_OffsetSurface aNested(aStart, aSecond);
+  for (const double aU : {0., 0.25, 0.6, 1.})
+  {
+    for (const double aV : {0., 0.4, 0.75, 1.})
+    {
+      EXPECT_LT(aResult->EvalD0(aU, aV).Distance(aNested.EvalD0(aU, aV)), 1.e-12);
+    }
+  }
+
+  // Opposite distance gives basis back.
+  const occ::handle<Geom_Surface> aBack = BRepOffset::Surface(aStart, -aFirst, aStatus);
+  ASSERT_FALSE(occ::down_cast<Geom_BezierSurface>(aBack).IsNull());
+  EXPECT_LT(aBack->EvalD0(0.3, 0.7).Distance(aBasis->EvalD0(0.3, 0.7)), 1.e-15);
 }

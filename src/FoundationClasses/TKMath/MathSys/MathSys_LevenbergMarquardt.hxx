@@ -246,7 +246,6 @@ SystemResult LMImpl(FuncSetType&            theFunc,
   for (; anIter < theConfig.MaxIterations; ++anIter)
   {
     aResult.NbIterations = anIter;
-    // Root needs no further step.
     if (SafeNorm(aResidual) <= theConfig.FTolerance + theConfig.RelativeTolerance * aResidualNorm)
     {
       break;

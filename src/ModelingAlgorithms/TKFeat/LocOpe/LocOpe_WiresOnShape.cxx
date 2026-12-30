@@ -1370,16 +1370,11 @@ void FindInternalIntersections(
     }
     // Check extremity distances
     double                                                        dists[4];
-    gp_Pnt                                                        aP11, aP12, aP21, aP22;
     const std::array<std::optional<ExtremaCC::ExtremumResult>, 4> anEnds = aSolver.EndDistances();
     for (i = 0; i < 4; ++i)
     {
       dists[i] = anEnds[i] ? anEnds[i]->SquareDistance : RealLast();
     }
-    aP11 = anEnds[0] ? anEnds[0]->Point1 : gp_Pnt();
-    aP12 = anEnds[2] ? anEnds[2]->Point1 : gp_Pnt();
-    aP21 = anEnds[0] ? anEnds[0]->Point2 : gp_Pnt();
-    aP22 = anEnds[1] ? anEnds[1]->Point2 : gp_Pnt();
     for (i = 0; i < 4; ++i)
     {
       if (i < 2)
@@ -1601,7 +1596,7 @@ bool LocOpe_WiresOnShape::Add(const NCollection_Sequence<TopoDS_Shape>& theEdges
       const ExtremaPS::Result& anExtr =
         anExtrSolver.Perform(aP, Precision::Confusion(), ExtremaPS::MinimumSearchMode(anAdF));
 
-      if ((!anExtr.IsDone() && !anExtr.IsInfinite()) || !static_cast<int>(anExtr.NbExt()))
+      if ((!anExtr.IsDone() && !anExtr.IsInfinite()) || anExtr.NbExt() == 0)
       {
         continue;
       }

@@ -77,11 +77,11 @@ public:
   }
 
 private:
-  ExtremaPS_Solver      mySolver; //!< Search on the face
+  ExtremaPS_Solver      mySolver; //!< Search on face
   ExtremaPS::Config     myConfig; //!< Tolerances and search of samples
   ExtremaPS::SearchMode myMode   = ExtremaPS::SearchMode::MinMax; //!< Kind of solutions
-  bool                  myIsDone = false;                         //!< State of the last search
-  NCollection_LinearVector<ExtremaPS::ExtremumResult> myPoints;   //!< Solutions inside of the face
+  bool                  myIsDone = false;                         //!< State of last search
+  NCollection_LinearVector<ExtremaPS::ExtremumResult> myPoints;   //!< Solutions inside of face
   BRepAdaptor_Surface                                 mySurf;
 };
 

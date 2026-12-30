@@ -24,6 +24,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <BRepFill_Filling.hxx>
+#include <Standard_Failure.hxx>
 
 #include <Adaptor3d_CurveOnSurface.hxx>
 #include <BRep_Builder.hxx>
@@ -69,6 +70,33 @@
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <Geom_Surface.hxx>
+
+namespace
+{
+
+//==================================================================================================
+
+// Returns order of contact that constraints take: 0 position, 1 tangent plane, 2 curvature.
+int contactOrder(const GeomAbs_Shape theContinuity)
+{
+  switch (theContinuity)
+  {
+    case GeomAbs_C0:
+      return 0;
+    case GeomAbs_G1:
+    case GeomAbs_C1:
+      return 1;
+    case GeomAbs_G2:
+    case GeomAbs_C2:
+      return 2;
+    case GeomAbs_C3:
+    case GeomAbs_CN:
+      break;
+  }
+  throw Standard_Failure("BRepFill : The continuity is not G0 G1 or G2");
+}
+
+} // namespace
 
 static gp_Vec MakeFinVec(const TopoDS_Wire& aWire, const TopoDS_Vertex& aVertex)
 {
@@ -298,7 +326,7 @@ int BRepFill_Filling::Add(const double        U,
     new GeomPlate_PointConstraint(U,
                                   V,
                                   BRep_Tool::Surface(HSurf->Face()),
-                                  Order,
+                                  contactOrder(Order),
                                   myTol3d,
                                   myTolAng,
                                   myTolCurv);
@@ -331,7 +359,8 @@ void BRepFill_Filling::AddConstraints(
         occ::handle<BRepAdaptor_Curve> HCurve = new BRepAdaptor_Curve();
         HCurve->Initialize(CurEdge);
         const occ::handle<Adaptor3d_Curve>& aHCurve = HCurve; // to avoid ambiguity
-        Constr = new BRepFill_CurveConstraint(aHCurve, CurOrder, myNbPtsOnCur, myTol3d);
+        Constr =
+          new BRepFill_CurveConstraint(aHCurve, contactOrder(CurOrder), myNbPtsOnCur, myTol3d);
       }
       else
       { // Pas de representation Topologique
@@ -356,7 +385,7 @@ void BRepFill_Filling::AddConstraints(
           new Adaptor3d_CurveOnSurface(CurvOnSurf);
 
         Constr = new GeomPlate_CurveConstraint(HCurvOnSurf,
-                                               CurOrder,
+                                               contactOrder(CurOrder),
                                                myNbPtsOnCur,
                                                myTol3d,
                                                myTolAng,
@@ -376,7 +405,7 @@ void BRepFill_Filling::AddConstraints(
       occ::handle<Adaptor3d_CurveOnSurface> HCurvOnSurf = new Adaptor3d_CurveOnSurface(CurvOnSurf);
 
       Constr = new BRepFill_CurveConstraint(HCurvOnSurf,
-                                            CurOrder,
+                                            contactOrder(CurOrder),
                                             myNbPtsOnCur,
                                             myTol3d,
                                             myTolAng,

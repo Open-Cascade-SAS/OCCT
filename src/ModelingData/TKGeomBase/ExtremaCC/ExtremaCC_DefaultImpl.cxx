@@ -115,14 +115,11 @@ void ExtremaCC_DefaultImpl::collect(const CurveCurve&           theExtrema,
     if (theExtrema.NbExt() > 0)
     {
       addConstant<PointCurve, PointOnCurve>(theCurve1, theCurve2, theExtrema.SquareDistance(1));
+      myResult.ConstantSquareDistance = theExtrema.SquareDistance(1);
     }
     ExtremaPC_ImplTools::Finish(myResult, theMode);
     // Extrema reports parallel geometry even if ranges have no pair with this distance.
     myResult.Status = ExtremaCC::Status::InfiniteSolutions;
-    if (theExtrema.NbExt() > 0)
-    {
-      myResult.ConstantSquareDistance = theExtrema.SquareDistance(1);
-    }
     return;
   }
   for (int anIndex = 1; anIndex <= theExtrema.NbExt(); ++anIndex)
@@ -408,10 +405,8 @@ std::array<std::optional<ExtremaCC::ExtremumResult>, 4> ExtremaCC_DefaultImpl::E
     }
     else
     {
-      const gp_Pnt2d aPoint1 = myCurve1_2d->EvalD0(aParam1);
-      const gp_Pnt2d aPoint2 = myCurve2_2d->EvalD0(aParam2);
-      anExtremum.Point1.SetCoord(aPoint1.X(), aPoint1.Y(), 0.0);
-      anExtremum.Point2.SetCoord(aPoint2.X(), aPoint2.Y(), 0.0);
+      anExtremum.Point1 = point3d(myCurve1_2d->EvalD0(aParam1));
+      anExtremum.Point2 = point3d(myCurve2_2d->EvalD0(aParam2));
     }
     anExtremum.SquareDistance = anExtremum.Point1.SquareDistance(anExtremum.Point2);
   }

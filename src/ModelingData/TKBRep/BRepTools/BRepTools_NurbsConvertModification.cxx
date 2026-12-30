@@ -178,9 +178,7 @@ static bool newParameter(const gp_Pnt2d&                  theUV,
   }
   else
   {
-    // Try to use general extrema to find the parameter, because local search
-    // sometimes could not find a solution if the parameter's first approach is several
-    // spans away from the expected solution (test bugs/modalg_7/bug28722).
+    // Local search can fail when start parameter is several spans from solution.
     aProjector.SetDomain(theFirst, theLast);
     const ExtremaPC2d::Result&  aResult = aProjector.Perform(theUV);
     const std::optional<size_t> aNearest =

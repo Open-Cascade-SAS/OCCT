@@ -983,7 +983,7 @@ TEST(NCollection_LinearVectorTest, EmplaceAppend_OwnElementWithGrowth_CopiesValu
 
 TEST(NCollection_LinearVectorTest, InsertBefore_OwnElement_CopiesValue)
 {
-  // With growth and with free capacity, element before and after the insertion point.
+  // With growth and with free capacity, element before and after insertion point.
   for (const bool isFull : {true, false})
   {
     for (const size_t aSource : {size_t(0), size_t(1), size_t(3)})

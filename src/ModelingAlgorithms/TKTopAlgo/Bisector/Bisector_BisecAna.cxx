@@ -55,6 +55,32 @@
 
 IMPLEMENT_STANDARD_RTTIEXT(Bisector_BisecAna, Bisector_Curve)
 
+namespace
+{
+
+//==================================================================================================
+
+// Returns parameter of parabola point nearest to thePoint among its two axis projections.
+// Parameter from ordinate alone is not accurate for small focal length.
+double nearestParabolaParameter(const gp_Parab2d& theParabola, const gp_Pnt2d& thePoint)
+{
+  const double   anOrdinate = ElCLib::Parameter(theParabola, thePoint);
+  const gp_Vec2d aVec(theParabola.Location(), thePoint);
+  const double   anAbscissa = aVec.Dot(gp_Vec2d(theParabola.MirrorAxis().Direction()));
+  if (anAbscissa <= 0.0)
+  {
+    return anOrdinate;
+  }
+  const double aByAbscissa =
+    std::copysign(std::sqrt(4.0 * theParabola.Focal() * anAbscissa), anOrdinate);
+  return thePoint.SquareDistance(ElCLib::Value(aByAbscissa, theParabola))
+             < thePoint.SquareDistance(ElCLib::Value(anOrdinate, theParabola))
+           ? aByAbscissa
+           : anOrdinate;
+}
+
+} // namespace
+
 static bool Degenerate(occ::handle<GccInt_Bisec>& aBisector, const double Tolerance);
 
 //=============================================================================
@@ -120,7 +146,7 @@ double Bisector_BisecAna::Distance(const gp_Pnt2d&                  apoint,
   else if (type == GccInt_Par)
   {
     gpparabola = abisector->Parabola();
-    aparameter = ElCLib::Parameter(gpparabola, apoint);
+    aparameter = nearestParabolaParameter(gpparabola, apoint);
     ElCLib::D1(aparameter, gpparabola, point, tangent);
   }
   else if (type == GccInt_Ell)

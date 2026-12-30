@@ -23,6 +23,7 @@
 #include <gp_Ax2.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 
 #include <gtest/gtest.h>
 
@@ -222,9 +223,6 @@ TEST(Geom_OffsetCurve_NestedTest, SignedNormalsAndDifferentDirections)
     {
       const auto actual = anOuter.EvalD1(u);
       const auto point  = expected(u);
-      ASSERT_TRUE(std::isfinite(actual.Point.X()));
-      ASSERT_TRUE(std::isfinite(actual.Point.Y()));
-      ASSERT_TRUE(std::isfinite(actual.Point.Z()));
       EXPECT_NEAR(actual.Point.Distance(point), 0., 1.e-12);
       const double h = 1.e-5;
       const gp_Vec derivative(expected(u - h), expected(u + h));
@@ -239,4 +237,130 @@ TEST(Geom_OffsetCurve_NestedTest, SignedNormalsAndDifferentDirections)
       EXPECT_EQ(anOuter.LastParameter(), aLast);
     }
   }
+}
+
+//==================================================================================================
+
+TEST(Geom_OffsetCurve_DerivativeTest, EvalDerivatives_QuinticBezierBasis_MatchCentralDifferences)
+{
+  const gp_Pnt                  aPoleValues[] = {gp_Pnt(0.0, 0.0, 0.0),
+                                                 gp_Pnt(1.0, 0.3, 0.2),
+                                                 gp_Pnt(2.0, -0.1, 0.3),
+                                                 gp_Pnt(3.0, 0.4, -0.1),
+                                                 gp_Pnt(4.0, 0.0, 0.1),
+                                                 gp_Pnt(5.0, 0.2, 0.0)};
+  const occ::handle<Geom_Curve> aBasis =
+    new Geom_BezierCurve(NCollection_Array1<gp_Pnt>(aPoleValues[0], 1, 6));
+  const occ::handle<Geom_Curve> aCurve = new Geom_OffsetCurve(aBasis, 0.5, gp_Dir(0, 0, 1));
+
+  // Central difference error is about aStep^2, below aTolerance.
+  constexpr double aStep      = 1.e-5;
+  constexpr double aTolerance = 1.e-6;
+  const auto       expectDerivative =
+    [&](const gp_Vec& theActual, const gp_Vec& theBefore, const gp_Vec& theAfter) {
+      const gp_Vec aDifference = (theAfter - theBefore) / (2.0 * aStep);
+      EXPECT_NEAR((theActual - aDifference).Magnitude(),
+                  0.0,
+                  aTolerance * std::max(1.0, theActual.Magnitude()));
+    };
+
+  const double                     aParamValues[] = {0.2, 0.45, 0.8};
+  const NCollection_Array1<double> aParams(aParamValues[0], 1, 3);
+  GeomGridEval_Curve               anEvaluator(aCurve);
+  const NCollection_Array1<gp_Vec> aGridD4 = anEvaluator.EvaluateGridDN(aParams, 4);
+  ASSERT_EQ(aGridD4.Size(), aParams.Size());
+  for (size_t anIndex = 0; anIndex < aParams.Size(); ++anIndex)
+  {
+    const double aU = aParams.At(anIndex);
+    SCOPED_TRACE(aU);
+    const Geom_Curve::ResD1 aD1     = aCurve->EvalD1(aU);
+    const Geom_Curve::ResD2 aD2     = aCurve->EvalD2(aU);
+    const Geom_Curve::ResD3 aD3     = aCurve->EvalD3(aU);
+    const gp_Vec            aD4     = aCurve->EvalDN(aU, 4);
+    const gp_Vec            aD5     = aCurve->EvalDN(aU, 5);
+    const Geom_Curve::ResD3 aBefore = aCurve->EvalD3(aU - aStep);
+    const Geom_Curve::ResD3 aAfter  = aCurve->EvalD3(aU + aStep);
+
+    expectDerivative(aD1.D1,
+                     gp_Vec(aCurve->EvalD0(aU - aStep).XYZ()),
+                     gp_Vec(aCurve->EvalD0(aU + aStep).XYZ()));
+    expectDerivative(aD2.D2, aCurve->EvalD1(aU - aStep).D1, aCurve->EvalD1(aU + aStep).D1);
+    expectDerivative(aD3.D3, aCurve->EvalD2(aU - aStep).D2, aCurve->EvalD2(aU + aStep).D2);
+    expectDerivative(aD4, aBefore.D3, aAfter.D3);
+    expectDerivative(aD5, aCurve->EvalDN(aU - aStep, 4), aCurve->EvalDN(aU + aStep, 4));
+
+    EXPECT_EQ((aCurve->EvalDN(aU, 1) - aD1.D1).SquareMagnitude(), 0.0);
+    EXPECT_EQ((aCurve->EvalDN(aU, 2) - aD2.D2).SquareMagnitude(), 0.0);
+    EXPECT_EQ((aCurve->EvalDN(aU, 3) - aD3.D3).SquareMagnitude(), 0.0);
+    EXPECT_NEAR((aGridD4.At(anIndex) - aD4).Magnitude(), 0.0, 1.e-9);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_OffsetCurve_DerivativeTest, EvalLowOrders_TinyTangent_SucceedWithFullOffset)
+{
+  // |p'| is about 1e-30, above gp::Resolution().
+  constexpr double              aScale        = 1.e-30;
+  constexpr double              anOffset      = 0.25;
+  const gp_Pnt                  aPoleValues[] = {gp_Pnt(0.0, 0.0, 0.0),
+                                                 gp_Pnt(0.5 * aScale, 0.0, 0.0),
+                                                 gp_Pnt(aScale, aScale, 0.0)};
+  const occ::handle<Geom_Curve> aBasis =
+    new Geom_BezierCurve(NCollection_Array1<gp_Pnt>(aPoleValues[0], 1, 3));
+  const Geom_OffsetCurve aCurve(aBasis, anOffset, gp_Dir(0, 0, 1));
+  for (const double aU : {0.0, 0.5, 1.0})
+  {
+    SCOPED_TRACE(aU);
+    const gp_Pnt            aBasisPoint = aBasis->EvalD0(aU);
+    const gp_Pnt            aD0         = aCurve.EvalD0(aU);
+    const Geom_Curve::ResD1 aD1         = aCurve.EvalD1(aU);
+    const Geom_Curve::ResD2 aD2         = aCurve.EvalD2(aU);
+    EXPECT_NEAR(aD0.Distance(aBasisPoint), anOffset, 1.e-12 * anOffset);
+    EXPECT_NEAR(aD1.Point.Distance(aBasisPoint), anOffset, 1.e-12 * anOffset);
+    EXPECT_NEAR(aD2.Point.Distance(aBasisPoint), anOffset, 1.e-12 * anOffset);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_OffsetCurve_NestedTest, NestedOffsetOfCircle_AxisDirection_MergesDistances)
+{
+  const occ::handle<Geom_Curve> aCircle = new Geom_Circle(gp_Ax2(), 5.0);
+  const occ::handle<Geom_Curve> anInner = new Geom_OffsetCurve(aCircle, 1.0, gp_Dir(0, 0, 1));
+  const Geom_OffsetCurve        anOuter(anInner, 2.0, gp_Dir(0, 0, 1));
+
+  ASSERT_FALSE(anOuter.BasisCurve().IsNull());
+  EXPECT_TRUE(anOuter.BasisCurve()->IsKind(STANDARD_TYPE(Geom_Circle)));
+  // Radius grows or shrinks by same sign for both offsets.
+  const gp_Pnt anOrigin(0.0, 0.0, 0.0);
+  const double anInnerStep = anInner->EvalD0(0.7).Distance(anOrigin) - 5.0;
+  EXPECT_NEAR(std::abs(anInnerStep), 1.0, 1.0e-12);
+  for (const double aParam : {0.0, 0.7, 2.5, 5.9})
+  {
+    EXPECT_NEAR(anOuter.EvalD0(aParam).Distance(anOrigin), 5.0 + 3.0 * anInnerStep, 1.0e-12);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_OffsetCurve_NestedTest, NestedOffsetOfBezier_StaysNested)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 4);
+  aPoles(1)                             = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles(2)                             = gp_Pnt(1.0, 2.0, 0.0);
+  aPoles(3)                             = gp_Pnt(3.0, 2.0, 0.0);
+  aPoles(4)                             = gp_Pnt(4.0, 0.0, 0.0);
+  const occ::handle<Geom_Curve> aBezier = new Geom_BezierCurve(aPoles);
+  const occ::handle<Geom_Curve> anInner = new Geom_OffsetCurve(aBezier, 0.1, gp_Dir(0, 0, 1));
+  const Geom_OffsetCurve        anOuter(anInner, 0.2, gp_Dir(0, 0, 1));
+
+  ASSERT_FALSE(anOuter.BasisCurve().IsNull());
+  EXPECT_TRUE(anOuter.BasisCurve()->IsKind(STANDARD_TYPE(Geom_OffsetCurve)));
+  EXPECT_NEAR(anOuter.Offset(), 0.2, Precision::Confusion());
+  // Outer point lies at outer distance from inner point, across inner tangent.
+  const auto [anInnerPoint, anInnerD1] = anInner->EvalD1(0.4);
+  const gp_Pnt anOuterPoint            = anOuter.EvalD0(0.4);
+  EXPECT_NEAR(anOuterPoint.Distance(anInnerPoint), 0.2, 1.0e-9);
+  EXPECT_NEAR(gp_Vec(anInnerPoint, anOuterPoint).Dot(anInnerD1), 0.0, 1.0e-9);
 }

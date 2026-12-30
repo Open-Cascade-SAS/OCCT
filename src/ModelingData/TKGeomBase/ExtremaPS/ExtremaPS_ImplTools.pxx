@@ -126,10 +126,10 @@ bool FindPair(const Geometry1&                           theGeometry1,
               const double                               theSquareDistance,
               std::array<double, 4>&                     theParams)
 {
-  // Cap of alternating projections from one start which reach no fixed point, value not derived.
+  // Limit of alternating projections from one start.
   constexpr size_t THE_NB_STEPS = 100;
 
-  // Projectors keep data of geometry for all steps. One parameter is a curve, two are a surface.
+  // Projectors are reused by all steps.
   std::conditional_t<N1 == 1, Extrema_ExtPC, Extrema_ExtPS> aProjector1;
   std::conditional_t<N2 == 1, Extrema_ExtPC, Extrema_ExtPS> aProjector2;
   Prepare(aProjector1, theGeometry1);
@@ -169,7 +169,7 @@ bool FindPair(const Geometry1&                           theGeometry1,
       {
         return true;
       }
-      // Projections which change nothing can not reach a pair from this start.
+      // No progress from this start.
       if (theParams == aPrevious)
       {
         break;

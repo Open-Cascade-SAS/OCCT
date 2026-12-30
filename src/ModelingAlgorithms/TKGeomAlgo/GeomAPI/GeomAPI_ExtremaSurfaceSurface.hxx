@@ -182,13 +182,13 @@ private:
   //! Returns square distance of a solution.
   double squareDistance(const int theIndex) const;
 
-  //! Selects the nearest of the found solutions.
+  //! Selects nearest of found solutions.
   void setSolutions(const ExtremaSS::Result& theResult);
 
   bool                     myIsDone;
   int                      myIndex;
   ExtremaSS_Solver         mySolver;           //!< Search, owns its result
-  const ExtremaSS::Result* myResult = nullptr; //!< Result of the last search
+  const ExtremaSS::Result* myResult = nullptr; //!< Result of last search
   int                      myNbExt  = 0; //!< Number of solutions, 1 for a distance without points
 };
 

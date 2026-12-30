@@ -1227,12 +1227,12 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
       TolU = std::min(TolU, Precision::PConfusion());
       TolV = std::min(TolV, Precision::PConfusion());
       aExtPSSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
-      // Refreshes result referred by aExtPS.
+      // aExtPS refers to result of this solver.
       static_cast<void>(
         aExtPSSolver.Perform(pntproj, Precision::Confusion(), ExtremaPS::MinimumSearchMode(*Surf)));
     }
 
-    // Surface data is kept for all points, aPointSolver stays valid.
+    // Separate solver: aExtPS must stay valid during point queries.
     ExtremaPS_Solver aPointSolver(*Surf);
     aPointSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
 

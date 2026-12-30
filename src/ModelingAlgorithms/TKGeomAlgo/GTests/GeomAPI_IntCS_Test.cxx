@@ -174,7 +174,7 @@ TEST(GeomAPI_IntCSTest, CircleInPlaneReturnsOverlapSegment)
   ASSERT_FALSE(aSegment.IsNull());
   EXPECT_TRUE(aSegment->IsClosed());
   EXPECT_NEAR(aSegment->FirstParameter(), 0.0, Precision::PConfusion());
-  EXPECT_NEAR(aSegment->LastParameter(), 2.0 * std::acos(-1.0), Precision::PConfusion());
+  EXPECT_NEAR(aSegment->LastParameter(), 2.0 * M_PI, Precision::PConfusion());
 }
 
 //==================================================================================================
@@ -362,9 +362,9 @@ TEST(GeomAPI_IntCSTest, TrimmedPeriodicSurfaceKeepsBothSeamIntervals)
     std::swap(aLast(1), aLast(2));
   }
   EXPECT_NEAR(aFirst(1), 0.0, Precision::PConfusion());
-  EXPECT_NEAR(aLast(1), 7.0 - 2.0 * std::acos(-1.0), Precision::PConfusion());
+  EXPECT_NEAR(aLast(1), 7.0 - 2.0 * M_PI, Precision::PConfusion());
   EXPECT_NEAR(aFirst(2), 5.0, Precision::PConfusion());
-  EXPECT_NEAR(aLast(2), 2.0 * std::acos(-1.0), Precision::PConfusion());
+  EXPECT_NEAR(aLast(2), 2.0 * M_PI, Precision::PConfusion());
 }
 
 //==================================================================================================
@@ -424,4 +424,30 @@ TEST(GeomAPI_IntCSTest, TrimmedPlaneRetainsIsolatedBoundaryContact)
   EXPECT_EQ(anIntersection.NbSegments(), 0);
   ASSERT_EQ(anIntersection.NbPoints(), 1);
   EXPECT_NEAR(anIntersection.Point(1).Distance(gp_Pnt(2.0, 0.0, 0.0)), 0.0, Precision::Confusion());
+}
+
+//==================================================================================================
+
+TEST(GeomAPI_IntCSTest, CircleThroughSpherePolesReturnsOneOverlapSegment)
+{
+  // Great circle in plane X = 0 passes through both poles of sphere.
+  const occ::handle<Geom_Curve> aCurve =
+    new Geom_Circle(gp_Ax2(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0)), 2.0);
+  const occ::handle<Geom_Surface> aSurface = new Geom_SphericalSurface(gp_Ax3(), 2.0);
+  const GeomAPI_IntCS             anIntersection(aCurve, aSurface);
+  ASSERT_TRUE(anIntersection.IsDone());
+  EXPECT_EQ(anIntersection.NbPoints(), 0);
+  ASSERT_EQ(anIntersection.NbSegments(), 1);
+  const occ::handle<Geom_Curve> aSegment = anIntersection.Segment(1);
+  ASSERT_FALSE(aSegment.IsNull());
+  EXPECT_NEAR(aSegment->FirstParameter(), 0.0, Precision::PConfusion());
+  EXPECT_NEAR(aSegment->LastParameter(), 2.0 * M_PI, Precision::PConfusion());
+  double aU1 = 0.0, aV1 = 0.0, aU2 = 0.0, aV2 = 0.0;
+  anIntersection.Parameters(1, aU1, aV1, aU2, aV2);
+  EXPECT_NEAR(aSurface->EvalD0(aU1, aV1).Distance(aSegment->EvalD0(aSegment->FirstParameter())),
+              0.0,
+              Precision::Confusion());
+  EXPECT_NEAR(aSurface->EvalD0(aU2, aV2).Distance(aSegment->EvalD0(aSegment->LastParameter())),
+              0.0,
+              Precision::Confusion());
 }

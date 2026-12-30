@@ -359,7 +359,7 @@ TEST(GeomGridEval_SplineRowsTest, RationalSurfaces_MatchPointEvaluation)
 
 TEST(GeomGridEval_SplineRowsTest, SurfaceWithWeightsOfDifferentMagnitude_MatchesPointEvaluation)
 {
-  // Weights of the last spans are 1e-200 times smaller than weights of the first one.
+  // Weights of last spans are 1e-200 times smaller than weights of first one.
   const KnotVector           aKnots = makeKnots(3, KnotKind::Uneven);
   NCollection_Array2<gp_Pnt> aPoles(1, aKnots.NbPoles, 1, aKnots.NbPoles);
   NCollection_Array2<double> aWeights(1, aKnots.NbPoles, 1, aKnots.NbPoles);

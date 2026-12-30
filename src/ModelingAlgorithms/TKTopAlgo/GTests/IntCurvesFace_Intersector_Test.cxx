@@ -81,27 +81,6 @@ occ::handle<Geom_BSplineSurface> capSurface()
 
 //==================================================================================================
 
-void checkCrossings(IntCurvesFace_Intersector& theIntersector, const gp_Lin& theLine)
-{
-  theIntersector.Perform(theLine, -0.402, 40.603);
-  ASSERT_TRUE(theIntersector.IsDone());
-  ASSERT_EQ(theIntersector.NbPnt(), 2);
-  EXPECT_NEAR(theIntersector.WParameter(1), 0.0025936222303358371, 1.e-7);
-  EXPECT_NEAR(theIntersector.WParameter(2), 0.18411708382231728, 1.e-7);
-  EXPECT_LT(theIntersector.VParameter(1), 0.5);
-  EXPECT_GT(theIntersector.VParameter(2), 0.5);
-  EXPECT_EQ(theIntersector.Transition(1), IntCurveSurface_In);
-  EXPECT_EQ(theIntersector.Transition(2), IntCurveSurface_Out);
-  const occ::handle<GeomAdaptor_Curve> aCurve = new GeomAdaptor_Curve(new Geom_Line(theLine));
-  theIntersector.Perform(aCurve, -0.402, 40.603);
-  ASSERT_TRUE(theIntersector.IsDone());
-  ASSERT_EQ(theIntersector.NbPnt(), 2);
-  EXPECT_NEAR(theIntersector.WParameter(1), 0.0025936222303358371, 1.e-7);
-  EXPECT_NEAR(theIntersector.WParameter(2), 0.18411708382231728, 1.e-7);
-}
-
-//==================================================================================================
-
 occ::handle<Geom_BSplineSurface> transitionSurface()
 {
   NCollection_Array2<gp_Pnt> aPoles(1, 8, 1, 5);
@@ -180,7 +159,21 @@ TEST(IntCurvesFace_IntersectorTest, C2Patches_PreserveBothCloseCrossings)
   BRepBuilderAPI_MakeFace                aFace(aSurface, 0.0, 1.0, 0.0, 1.0, 1.e-7);
   ASSERT_TRUE(aFace.IsDone());
   IntCurvesFace_Intersector anIntersector(aFace.Face(), 1.e-7);
-  checkCrossings(anIntersector, aLine);
+  anIntersector.Perform(aLine, -0.402, 40.603);
+  ASSERT_TRUE(anIntersector.IsDone());
+  ASSERT_EQ(anIntersector.NbPnt(), 2);
+  EXPECT_NEAR(anIntersector.WParameter(1), 0.0025936222303358371, 1.e-7);
+  EXPECT_NEAR(anIntersector.WParameter(2), 0.18411708382231728, 1.e-7);
+  EXPECT_LT(anIntersector.VParameter(1), 0.5);
+  EXPECT_GT(anIntersector.VParameter(2), 0.5);
+  EXPECT_EQ(anIntersector.Transition(1), IntCurveSurface_In);
+  EXPECT_EQ(anIntersector.Transition(2), IntCurveSurface_Out);
+  const occ::handle<GeomAdaptor_Curve> aCurve = new GeomAdaptor_Curve(new Geom_Line(aLine));
+  anIntersector.Perform(aCurve, -0.402, 40.603);
+  ASSERT_TRUE(anIntersector.IsDone());
+  ASSERT_EQ(anIntersector.NbPnt(), 2);
+  EXPECT_NEAR(anIntersector.WParameter(1), 0.0025936222303358371, 1.e-7);
+  EXPECT_NEAR(anIntersector.WParameter(2), 0.18411708382231728, 1.e-7);
 }
 
 //==================================================================================================

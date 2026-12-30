@@ -745,7 +745,6 @@ bool Approx_SameParameter::CheckSameParameter(Approx_SameParameter_Data& theData
 
     // Whole parameter space search using general extrema.
     const ExtremaPC::Result& aResult = Projector.Perform(Pcons);
-    // Lazy evaluation is used if nothing is found.
     if (const std::optional<size_t> aNearest =
           (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt)
     {

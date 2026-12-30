@@ -37,7 +37,8 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(__clang__)
+// WebAssembly has no floating-point exceptions.
+#if defined(__clang__) && !defined(__wasm__)
   // Vector code must not compare unused elements, because floating-point exceptions can be enabled.
   #pragma clang fp exceptions(maytrap)
 #endif

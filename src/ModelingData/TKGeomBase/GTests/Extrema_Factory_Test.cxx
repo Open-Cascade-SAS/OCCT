@@ -277,6 +277,41 @@ double CurveWithoutCopy::LastParameter() const
   return 1.0;
 }
 
+//! Returns bilinear B-spline patch over unit square of XY plane.
+occ::handle<Geom_BSplineSurface> unitSquarePatch()
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  for (int i = 1; i <= 2; ++i)
+  {
+    for (int j = 1; j <= 2; ++j)
+    {
+      aPoles(i, j) = gp_Pnt(i - 1.0, j - 1.0, 0.0);
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  NCollection_Array1<int>    aMults(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  aMults.Init(2);
+  return new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMults, aMults, 1, 1);
+}
+
+//! Checks that registered factory creates implementation of solver until reset.
+template <class FactoryType, class ImplType, class SolverType>
+void checkFactoryIsUsedUntilReset()
+{
+  const occ::handle<CountingFactory<FactoryType, ImplType>> aFactory =
+    new CountingFactory<FactoryType, ImplType>();
+  FactoryType::RegisterFactory(aFactory);
+  const SolverType aRegistered;
+  FactoryType::ResetFactory();
+  const SolverType anAfter;
+
+  EXPECT_EQ(aFactory->NbCalls(), 1);
+  EXPECT_FALSE(aRegistered.Implementation().IsNull());
+  EXPECT_FALSE(anAfter.Implementation().IsNull());
+}
+
 class Extrema_FactoryTest : public testing::Test
 {
 protected:
@@ -319,7 +354,6 @@ TEST_F(Extrema_FactoryTest, RegisterFactory_NullAlgorithm_UsesDefaultOne)
 {
   ExtremaPC_Factory::RegisterFactory(new SingleFactory(nullptr));
   ExtremaPC_Solver anExtrema(circle());
-  ExtremaPC_Factory::ResetFactory();
   ASSERT_FALSE(anExtrema.Implementation().IsNull());
   EXPECT_EQ(anExtrema.Perform(gp_Pnt(5.0, 0.0, 0.0), THE_TOL).NbExt(), 2u);
 }
@@ -328,96 +362,42 @@ TEST_F(Extrema_FactoryTest, RegisterFactory_NullAlgorithm_UsesDefaultOne)
 
 TEST_F(Extrema_FactoryTest, RegisterFactory_PC_IsUsedUntilReset)
 {
-  const occ::handle<CountingFactory<ExtremaPC_Factory, ExtremaPC_Impl>> aFactory =
-    new CountingFactory<ExtremaPC_Factory, ExtremaPC_Impl>();
-  ExtremaPC_Factory::RegisterFactory(aFactory);
-  const ExtremaPC_Solver aRegistered;
-  ExtremaPC_Factory::ResetFactory();
-  const ExtremaPC_Solver anAfter;
-
-  EXPECT_EQ(aFactory->NbCalls(), 1);
-  EXPECT_FALSE(aRegistered.Implementation().IsNull());
-  EXPECT_FALSE(anAfter.Implementation().IsNull());
+  checkFactoryIsUsedUntilReset<ExtremaPC_Factory, ExtremaPC_Impl, ExtremaPC_Solver>();
 }
 
 //==================================================================================================
 
 TEST_F(Extrema_FactoryTest, RegisterFactory_PC2d_IsUsedUntilReset)
 {
-  const occ::handle<CountingFactory<ExtremaPC2d_Factory, ExtremaPC2d_Impl>> aFactory =
-    new CountingFactory<ExtremaPC2d_Factory, ExtremaPC2d_Impl>();
-  ExtremaPC2d_Factory::RegisterFactory(aFactory);
-  const ExtremaPC2d_Solver aRegistered;
-  ExtremaPC2d_Factory::ResetFactory();
-  const ExtremaPC2d_Solver anAfter;
-
-  EXPECT_EQ(aFactory->NbCalls(), 1);
-  EXPECT_FALSE(aRegistered.Implementation().IsNull());
-  EXPECT_FALSE(anAfter.Implementation().IsNull());
+  checkFactoryIsUsedUntilReset<ExtremaPC2d_Factory, ExtremaPC2d_Impl, ExtremaPC2d_Solver>();
 }
 
 //==================================================================================================
 
 TEST_F(Extrema_FactoryTest, RegisterFactory_PS_IsUsedUntilReset)
 {
-  const occ::handle<CountingFactory<ExtremaPS_Factory, ExtremaPS_Impl>> aFactory =
-    new CountingFactory<ExtremaPS_Factory, ExtremaPS_Impl>();
-  ExtremaPS_Factory::RegisterFactory(aFactory);
-  const ExtremaPS_Solver aRegistered;
-  ExtremaPS_Factory::ResetFactory();
-  const ExtremaPS_Solver anAfter;
-
-  EXPECT_EQ(aFactory->NbCalls(), 1);
-  EXPECT_FALSE(aRegistered.Implementation().IsNull());
-  EXPECT_FALSE(anAfter.Implementation().IsNull());
+  checkFactoryIsUsedUntilReset<ExtremaPS_Factory, ExtremaPS_Impl, ExtremaPS_Solver>();
 }
 
 //==================================================================================================
 
 TEST_F(Extrema_FactoryTest, RegisterFactory_CC_IsUsedUntilReset)
 {
-  const occ::handle<CountingFactory<ExtremaCC_Factory, ExtremaCC_Impl>> aFactory =
-    new CountingFactory<ExtremaCC_Factory, ExtremaCC_Impl>();
-  ExtremaCC_Factory::RegisterFactory(aFactory);
-  const ExtremaCC_Solver aRegistered;
-  ExtremaCC_Factory::ResetFactory();
-  const ExtremaCC_Solver anAfter;
-
-  EXPECT_EQ(aFactory->NbCalls(), 1);
-  EXPECT_FALSE(aRegistered.Implementation().IsNull());
-  EXPECT_FALSE(anAfter.Implementation().IsNull());
+  checkFactoryIsUsedUntilReset<ExtremaCC_Factory, ExtremaCC_Impl, ExtremaCC_Solver>();
 }
 
 //==================================================================================================
 
 TEST_F(Extrema_FactoryTest, RegisterFactory_CS_IsUsedUntilReset)
 {
-  const occ::handle<CountingFactory<ExtremaCS_Factory, ExtremaCS_Impl>> aFactory =
-    new CountingFactory<ExtremaCS_Factory, ExtremaCS_Impl>();
-  ExtremaCS_Factory::RegisterFactory(aFactory);
-  const ExtremaCS_Solver aRegistered;
-  ExtremaCS_Factory::ResetFactory();
-  const ExtremaCS_Solver anAfter;
-
-  EXPECT_EQ(aFactory->NbCalls(), 1);
-  EXPECT_FALSE(aRegistered.Implementation().IsNull());
-  EXPECT_FALSE(anAfter.Implementation().IsNull());
+  checkFactoryIsUsedUntilReset<ExtremaCS_Factory, ExtremaCS_Impl, ExtremaCS_Solver>();
 }
 
 //==================================================================================================
 
 TEST_F(Extrema_FactoryTest, RegisterFactory_SS_IsUsedUntilReset)
 {
-  const occ::handle<CountingFactory<ExtremaSS_Factory, ExtremaSS_Impl>> aFactory =
-    new CountingFactory<ExtremaSS_Factory, ExtremaSS_Impl>();
-  ExtremaSS_Factory::RegisterFactory(aFactory);
-  const ExtremaSS_Solver aRegistered;
-  ExtremaSS_Factory::ResetFactory();
-  const ExtremaSS_Solver anAfter;
-
-  EXPECT_EQ(aFactory->NbCalls(), 1);
-  EXPECT_FALSE(aRegistered.Implementation().IsNull());
-  EXPECT_FALSE(anAfter.Implementation().IsNull());
+  checkFactoryIsUsedUntilReset<ExtremaSS_Factory, ExtremaSS_Impl, ExtremaSS_Solver>();
 }
 
 //==================================================================================================
@@ -909,21 +889,7 @@ TEST(Extrema_SolverTest, PointCurve_DefaultTolerance_FindsNearest)
 
 TEST(Extrema_SolverTest, PointSurface_OutsideSplinePatch_FindsBoundaryPoint)
 {
-  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
-  for (int i = 1; i <= 2; ++i)
-  {
-    for (int j = 1; j <= 2; ++j)
-    {
-      aPoles(i, j) = gp_Pnt(i - 1.0, j - 1.0, 0.0);
-    }
-  }
-  NCollection_Array1<double> aKnots(1, 2);
-  NCollection_Array1<int>    aMults(1, 2);
-  aKnots(1) = 0.0;
-  aKnots(2) = 1.0;
-  aMults.Init(2);
-  const occ::handle<Geom_BSplineSurface> aSurface =
-    new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMults, aMults, 1, 1);
+  const occ::handle<Geom_BSplineSurface> aSurface = unitSquarePatch();
 
   ExtremaPS_Solver         aSolver(aSurface);
   const gp_Pnt             aPoint(2.0, 0.5, 1.0);
@@ -936,21 +902,7 @@ TEST(Extrema_SolverTest, PointSurface_OutsideSplinePatch_FindsBoundaryPoint)
 
 TEST(Extrema_SolverTest, PointSurfaceLocal_OutsideSplinePatch_FindsBoundaryPoint)
 {
-  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
-  for (int i = 1; i <= 2; ++i)
-  {
-    for (int j = 1; j <= 2; ++j)
-    {
-      aPoles(i, j) = gp_Pnt(i - 1.0, j - 1.0, 0.0);
-    }
-  }
-  NCollection_Array1<double> aKnots(1, 2);
-  NCollection_Array1<int>    aMults(1, 2);
-  aKnots(1) = 0.0;
-  aKnots(2) = 1.0;
-  aMults.Init(2);
-  const occ::handle<Geom_BSplineSurface> aSurface =
-    new Geom_BSplineSurface(aPoles, aKnots, aKnots, aMults, aMults, 1, 1);
+  const occ::handle<Geom_BSplineSurface> aSurface = unitSquarePatch();
 
   ExtremaPS_Solver                               aSolver(aSurface);
   const std::optional<ExtremaPS::ExtremumResult> anExtremum =

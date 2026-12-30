@@ -27,13 +27,13 @@
 class GeomProjLib_ProjectedCurve : public Adaptor2d_Curve2d
 {
 public:
-  //! Retain a source adaptor and project orthogonally into plane frame.
+  //! Projects curve orthogonally into plane frame.
   //! @param[in] theCurve source curve, not null
   //! @param[in] thePlane plane frame
   Standard_EXPORT GeomProjLib_ProjectedCurve(const occ::handle<Adaptor3d_Curve>& theCurve,
                                              const gp_Ax3&                       thePlane);
 
-  //! Retain a source adaptor and project along specified direction.
+  //! Projects curve along direction into plane frame.
   //! @param[in] theCurve source curve, not null
   //! @param[in] thePlane plane frame
   //! @param[in] theDirection projection direction, not parallel to plane
@@ -41,7 +41,7 @@ public:
                                              const gp_Ax3&                       thePlane,
                                              const gp_Dir&                       theDirection);
 
-  //! Copy source adaptor's evaluation state, sharing its immutable geometry.
+  //! Returns copy with shallow copy of source adaptor.
   Standard_EXPORT occ::handle<Adaptor2d_Curve2d> ShallowCopy() const override;
 
   //! Return source first parameter.
@@ -50,7 +50,7 @@ public:
   //! Return source last parameter.
   double LastParameter() const override { return myCurve->LastParameter(); }
 
-  //! Return guaranteed source continuity. Projection may increase it.
+  //! Returns source continuity. Continuity of projection is not lower.
   GeomAbs_Shape Continuity() const override { return myCurve->Continuity(); }
 
   //! Return source continuity interval count.
@@ -59,7 +59,7 @@ public:
     return myCurve->NbIntervals(theShape);
   }
 
-  //! Copy source interval boundaries without changing their parameterization.
+  //! Returns source interval bounds.
   void Intervals(NCollection_Array1<double>& theValues, const GeomAbs_Shape theShape) const override
   {
     myCurve->Intervals(theValues, theShape);
@@ -69,41 +69,41 @@ public:
   Standard_EXPORT occ::handle<Adaptor2d_Curve2d> Trim(const double theFirst,
                                                       const double theLast,
                                                       const double theTolerance) const override;
-  //! Test finite projected endpoints with Precision::Confusion(), as curve adaptors do.
+  //! Returns true if projected ends coincide within Precision::Confusion().
   Standard_EXPORT bool IsClosed() const override;
 
-  //! Return source periodicity. Any source period is also a projection period.
+  //! Returns source periodicity.
   bool IsPeriodic() const override { return myCurve->IsPeriodic(); }
 
   //! Return source period. Requires a periodic source.
   double Period() const override { return myCurve->Period(); }
 
-  //! Account for projection operator norm 1/abs(N.D) in source resolution.
+  //! Returns source resolution for tolerance scaled by abs(N.D).
   double Resolution(const double theTolerance) const override
   {
     return myCurve->Resolution(theTolerance * myNormalComponent);
   }
 
-  //! Return OtherCurve. No equivalent elementary representation is asserted.
+  //! Returns GeomAbs_OtherCurve.
   GeomAbs_CurveType GetType() const override { return GeomAbs_OtherCurve; }
 
-  //! Project source point at its native parameter.
+  //! Returns projected point.
   Standard_EXPORT gp_Pnt2d EvalD0(const double theParameter) const override;
-  //! Project source point and first derivative in one evaluation.
+  //! Returns projected point and first derivative.
   Standard_EXPORT Geom2d_Curve::ResD1 EvalD1(const double theParameter) const override;
-  //! Project source point and first two derivatives in one evaluation.
+  //! Returns projected point and first two derivatives.
   Standard_EXPORT Geom2d_Curve::ResD2 EvalD2(const double theParameter) const override;
-  //! Project source point and first three derivatives in one evaluation.
+  //! Returns projected point and first three derivatives.
   Standard_EXPORT Geom2d_Curve::ResD3 EvalD3(const double theParameter) const override;
-  //! Project derivative of order theOrder. Requires theOrder >= 1.
+  //! Returns projected derivative of order theOrder >= 1.
   Standard_EXPORT gp_Vec2d EvalDN(const double theParameter, const int theOrder) const override;
 
   DEFINE_STANDARD_RTTIEXT(GeomProjLib_ProjectedCurve, Adaptor2d_Curve2d)
 
 private:
-  //! Map a point, including plane-origin translation.
+  //! Returns plane coordinates of projected point.
   gp_Pnt2d projectPoint(const gp_Pnt& thePoint) const;
-  //! Map a derivative vector without translation.
+  //! Returns plane coordinates of projected vector.
   gp_Vec2d projectVector(const gp_Vec& theVector) const;
 
   occ::handle<Adaptor3d_Curve> myCurve;

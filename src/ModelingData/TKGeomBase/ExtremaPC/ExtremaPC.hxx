@@ -37,7 +37,6 @@ namespace ExtremaPC
 {
 
 //! Default tolerance for root finding and distance comparison.
-//! Used when no explicit tolerance is provided.
 constexpr double THE_DEFAULT_TOLERANCE = Precision::Confusion();
 
 //! Parameter tolerance equal to default of constructors of Extrema package classes.
@@ -64,9 +63,8 @@ inline bool IsValidParameterTolerance(const std::optional<double>& theTolerance)
 //! @return true if point is finite
 inline bool IsFinitePoint(const gp_XYZ& thePoint)
 {
-  return std::isfinite(thePoint.X()) && !Precision::IsInfinite(thePoint.X())
-         && std::isfinite(thePoint.Y()) && !Precision::IsInfinite(thePoint.Y())
-         && std::isfinite(thePoint.Z()) && !Precision::IsInfinite(thePoint.Z());
+  return Precision::IsFinite(thePoint.X()) && Precision::IsFinite(thePoint.Y())
+         && Precision::IsFinite(thePoint.Z());
 }
 
 //! Largest parameter tolerance derived from a 3D tolerance, except for a line.
@@ -91,7 +89,7 @@ inline bool IsClosedPeriodicDomain(const Domain1D& theDomain, double thePeriod, 
 //! Returns true when a parameter can be evaluated as a finite endpoint.
 inline bool IsFiniteParameter(double theParameter)
 {
-  return std::isfinite(theParameter) && !Precision::IsInfinite(theParameter);
+  return Precision::IsFinite(theParameter);
 }
 
 //! Status of extrema computation.

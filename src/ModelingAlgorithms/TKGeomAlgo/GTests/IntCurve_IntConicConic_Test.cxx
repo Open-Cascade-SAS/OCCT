@@ -48,11 +48,9 @@
 
 namespace
 {
-// Keep X-axis contact strictly inside one full native period.
-IntRes2d_Domain fullCircleDomain(const gp_Circ2d& theCircle);
-
 //==================================================================================================
 
+// Returns full turn domain with X-axis point strictly inside.
 IntRes2d_Domain fullCircleDomain(const gp_Circ2d& theCircle)
 {
   const double    aFirst = .5 * M_PI;
@@ -81,15 +79,6 @@ constexpr double THE_SLOT_TOLERANCE  = 1.5e-7;
 // Performs slot line/arc intersection with given domain ends and zero end tolerances.
 void performSlotLineArc(IntCurve_IntConicConic& theIntersection,
                         const double            theArcLast,
-                        const double            theLineFirst);
-
-// Returns theValue moved by theCount ulps.
-double ulpStep(double theValue, const int theCount);
-
-//==================================================================================================
-
-void performSlotLineArc(IntCurve_IntConicConic& theIntersection,
-                        const double            theArcLast,
                         const double            theLineFirst)
 {
   const gp_Circ2d aCircle(gp_Ax22d(gp_Pnt2d(-2.2655437084278844, 1.0804449579940538),
@@ -116,6 +105,7 @@ void performSlotLineArc(IntCurve_IntConicConic& theIntersection,
 
 //==================================================================================================
 
+// Returns theValue moved by theCount ulps.
 double ulpStep(double theValue, const int theCount)
 {
   for (int i = 0; i < std::abs(theCount); ++i)
@@ -125,58 +115,13 @@ double ulpStep(double theValue, const int theCount)
   return theValue;
 }
 
-//! Returns domain of circle arc with zero end tolerances.
 //! @param[in] theCircle circle carrying arc
 //! @param[in] theFirst first parameter of arc
 //! @param[in] theLast last parameter of arc
 //! @return domain with one turn of equivalent parameters
-IntRes2d_Domain arcDomain(const gp_Circ2d& theCircle, const double theFirst, const double theLast);
-
-//! Intersects two arcs of one circle for both senses and two X axes of second circle.
-//! Checks result count, domain bounds of result parameters, point match and overlap length.
-//! Each segment end must be bound of at least one arc.
-//! @param[in] theFirst1 first parameter of first arc
-//! @param[in] theLast1 last parameter of first arc
-//! @param[in] theFirst2 first angle of second arc in frame of first circle
-//! @param[in] theLast2 last angle of second arc in frame of first circle
-//! @param[in] theNbPoints expected number of isolated points
-//! @param[in] theOverlap expected total angular length of segments
-void checkCoincidentArcs(const double theFirst1,
-                         const double theLast1,
-                         const double theFirst2,
-                         const double theLast2,
-                         const int    theNbPoints,
-                         const double theOverlap);
-
-//! Intersects two arcs given on same turn of one circle with one X axis, for both senses.
-//! Checks that single segment has given ends on both arcs with no rounding.
-//! @param[in] theFirst1 first parameter of first arc
-//! @param[in] theLast1 last parameter of first arc
-//! @param[in] theFirst2 first angle of second arc in frame of first circle
-//! @param[in] theLast2 last angle of second arc in frame of first circle
-//! @param[in] theOverlapFirst expected first angle of overlap
-//! @param[in] theOverlapLast expected last angle of overlap
-void checkExactOverlapEnds(const double theFirst1,
-                           const double theLast1,
-                           const double theFirst2,
-                           const double theLast2,
-                           const double theOverlapFirst,
-                           const double theOverlapLast);
-
-//! Intersects arcs of two different circles that meet at one common point.
-//! Each arc starts at point, ends at it or has it inside, on three turns, for both senses.
-//! Checks that single point is found there with parameters inside both arcs.
-//! @param[in] theCircle1 first circle
-//! @param[in] theCircle2 second circle
-//! @param[in] thePoint common point of circles
-//! @param[in] theTolerance intersection tolerance
-void checkSharedEndContact(const gp_Circ2d& theCircle1,
-                           const gp_Circ2d& theCircle2,
-                           const gp_Pnt2d&  thePoint,
-                           const double     theTolerance);
-
 //==================================================================================================
 
+// Returns domain of circle arc with zero end tolerances and one turn of equivalent parameters.
 IntRes2d_Domain arcDomain(const gp_Circ2d& theCircle, const double theFirst, const double theLast)
 {
   IntRes2d_Domain aDomain(ElCLib::Value(theFirst, theCircle),
@@ -191,6 +136,8 @@ IntRes2d_Domain arcDomain(const gp_Circ2d& theCircle, const double theFirst, con
 
 //==================================================================================================
 
+// Intersects two arcs of one circle for both senses and two X axes of second circle.
+// Checks point count and total angular length of overlap segments.
 void checkCoincidentArcs(const double theFirst1,
                          const double theLast1,
                          const double theFirst2,
@@ -263,6 +210,8 @@ void checkCoincidentArcs(const double theFirst1,
 
 //==================================================================================================
 
+// Intersects two arcs on same turn of one circle, for both senses.
+// Checks exact ends of single overlap segment.
 void checkExactOverlapEnds(const double theFirst1,
                            const double theLast1,
                            const double theFirst2,
@@ -300,6 +249,8 @@ void checkExactOverlapEnds(const double theFirst1,
 
 //==================================================================================================
 
+// Intersects arcs of two circles which meet at thePoint, on three turns, for both senses.
+// Checks that single point is found with parameters inside both arcs.
 void checkSharedEndContact(const gp_Circ2d& theCircle1,
                            const gp_Circ2d& theCircle2,
                            const gp_Pnt2d&  thePoint,
@@ -436,7 +387,7 @@ TEST(IntCurve_IntConicConicTest, ClosedInternalToleranceBoundaryIsNotDropped)
 
 TEST(IntCurve_IntConicConicTest, CoincidentQuarterArcsKeepSharedEndpoint)
 {
-  const double          aQuarter = std::acos(0.0);
+  const double          aQuarter = M_PI / 2;
   const gp_Circ2d       aFirst(gp_Ax2d(gp_Pnt2d(10, 2), gp_Dir2d(0, -1)), 2);
   const gp_Circ2d       aSecond(gp_Ax2d(gp_Pnt2d(10, 2), gp_Dir2d(1, 0)), 2);
   const IntRes2d_Domain aFirstDomain(ElCLib::Value(0, aFirst),

@@ -7,6 +7,7 @@ set(OCCT_TKBool_GTests_FILES
   BRepAlgoAPI_Fuse_Test.cxx
   BRepAlgo_Image_Test.cxx
   BRepAlgoAPI_Section_Test.cxx
+  BRepFill_Filling_Test.cxx
   BRepFill_PipeShell_Test.cxx
   BRepFill_Test.cxx
   BRepFill_TrimEdgeTool_Test.cxx

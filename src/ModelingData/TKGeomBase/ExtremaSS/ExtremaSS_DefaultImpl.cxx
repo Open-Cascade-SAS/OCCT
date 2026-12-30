@@ -148,14 +148,11 @@ const ExtremaSS::Result& ExtremaSS_DefaultImpl::Perform(const double            
     if (anExtrema.NbExt() > 0)
     {
       addConstant(anExtrema.SquareDistance(1));
+      myResult.ConstantSquareDistance = anExtrema.SquareDistance(1);
     }
     ExtremaPC_ImplTools::Finish(myResult, theMode);
     // Extrema reports parallel geometry even if ranges have no pair with this distance.
     myResult.Status = ExtremaSS::Status::InfiniteSolutions;
-    if (anExtrema.NbExt() > 0)
-    {
-      myResult.ConstantSquareDistance = anExtrema.SquareDistance(1);
-    }
     return myResult;
   }
   for (int anIndex = 1; anIndex <= anExtrema.NbExt(); ++anIndex)
@@ -183,7 +180,6 @@ const ExtremaSS::Result& ExtremaSS_DefaultImpl::Perform(const double            
 
 void ExtremaSS_DefaultImpl::addConstant(const double theSquareDistance) const
 {
-  // Search a pair inside of both ranges.
   const std::array<MathUtils::Domain1D, 2> aDomain1{myDomain.Domain1.U, myDomain.Domain1.V};
   const std::array<MathUtils::Domain1D, 2> aDomain2{myDomain.Domain2.U, myDomain.Domain2.V};
   std::array<double, 4>                    aParams{};

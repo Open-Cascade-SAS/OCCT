@@ -200,6 +200,12 @@ occ::handle<Geom_Surface> BRepOffset::Surface(const occ::handle<Geom_Surface>& S
   }
   else if (TheType == STANDARD_TYPE(Geom_OffsetSurface))
   {
+    // Nested offset is replaced by one offset of its basis with sum of distances.
+    const occ::handle<Geom_OffsetSurface> aNested = occ::down_cast<Geom_OffsetSurface>(Surface);
+    const double                          aTotal  = aNested->Offset() + Offset;
+    Result                                        = aTotal == 0.
+                                                      ? aNested->BasisSurface()
+                                                      : BRepOffset::Surface(aNested->BasisSurface(), aTotal, theStatus, allowC0);
   }
 
   if (Result.IsNull())

@@ -158,11 +158,7 @@ bool CheckOn(IntRes2d_IntersectionPoint& thePntInter,
   const ExtremaPC2d::Result&  aResult = anExtrema.Perform(theL.Location());
   const std::optional<size_t> aNearest =
     (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
-  double aMinDist = RealLast();
-  if (aNearest)
-  {
-    aMinDist = std::sqrt(aResult[*aNearest].SquareDistance);
-  }
+  const double aMinDist = aNearest ? std::sqrt(aResult[*aNearest].SquareDistance) : RealLast();
   if (aNearest && aMinDist <= theTolZ)
   {
     const gp_Pnt2d aPntExact = aResult[*aNearest].Point;

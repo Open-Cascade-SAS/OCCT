@@ -43,7 +43,6 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   GeomFill_ConstrainedFilling_Test.cxx
   GeomFill_CoonsAlgPatch_Test.cxx
   GeomFill_CorrectedFrenet_Test.cxx
-  GeomFill_Gordon_Test.cxx
   GeomFill_GuideTrihedronAC_Test.cxx
   GeomPlate_BuildPlateSurface_Test.cxx
   Plate_Plate_Test.cxx

@@ -29,10 +29,12 @@
 
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_Circle.hxx>
 #include <Geom_Curve.hxx>
 #include <GeomEval_RepCurveDesc.hxx>
 #include <GeomEval_RepUtils.pxx>
 #include <Geom_Geometry.hxx>
+#include <Geom_Line.hxx>
 #include <Geom_OffsetCurve.hxx>
 #include <Geom_OffsetCurveUtils.pxx>
 #include <Geom_TrimmedCurve.hxx>
@@ -54,6 +56,63 @@
 IMPLEMENT_STANDARD_RTTIEXT(Geom_OffsetCurve, Geom_Curve)
 
 static const double MyAngularToleranceForG1 = Precision::Angular();
+
+namespace
+{
+//==================================================================================================
+
+// Calculates offset theTotal of basis of theNested which gives same curve as
+// offset of theNested by theOffset. Returns false if no such offset is known.
+bool mergedOffset(const occ::handle<Geom_OffsetCurve>& theNested,
+                  const gp_Dir&                        theDirection,
+                  const double                         theOffset,
+                  double&                              theTotal)
+{
+  const gp_Dir& aNestedDirection = theNested->Direction();
+  const bool    isSameDirection  = aNestedDirection.IsEqual(theDirection, Precision::Angular());
+  if (!isSameDirection && !aNestedDirection.IsOpposite(theDirection, Precision::Angular()))
+  {
+    return false;
+  }
+
+  occ::handle<Geom_Curve> aBasis = theNested->BasisCurve();
+  while (aBasis->IsKind(STANDARD_TYPE(Geom_TrimmedCurve)))
+  {
+    aBasis = occ::down_cast<Geom_TrimmedCurve>(aBasis)->BasisCurve();
+  }
+  // Offset of line, and of circle along its axis, has same side on whole curve.
+  if (aBasis->IsKind(STANDARD_TYPE(Geom_Circle)))
+  {
+    const gp_Dir& anAxis = occ::down_cast<Geom_Circle>(aBasis)->Axis().Direction();
+    if (!anAxis.IsParallel(theDirection, Precision::Angular()))
+    {
+      return false;
+    }
+  }
+  else if (!aBasis->IsKind(STANDARD_TYPE(Geom_Line)))
+  {
+    return false;
+  }
+
+  const double aFirst        = theNested->FirstParameter();
+  const double aParam        = Precision::IsInfinite(aFirst) ? 0. : aFirst;
+  const gp_Vec aBasisTangent = aBasis->EvalD1(aParam).D1;
+  if (aBasisTangent.Crossed(gp_Vec(aNestedDirection)).SquareMagnitude() <= gp::Resolution())
+  {
+    return false;
+  }
+  const gp_Vec aNestedTangent = theNested->EvalD1(aParam).D1;
+  if (aNestedTangent.SquareMagnitude() <= gp::Resolution())
+  {
+    return false;
+  }
+  // Both offset vectors are measured along cross product of basis tangent and theDirection.
+  const double aNestedSign = isSameDirection ? 1. : -1.;
+  const double aSideSign   = aBasisTangent.Dot(aNestedTangent) > 0. ? 1. : -1.;
+  theTotal                 = aNestedSign * theNested->Offset() + aSideSign * theOffset;
+  return true;
+}
+} // namespace
 
 //=================================================================================================
 
@@ -161,12 +220,24 @@ void Geom_OffsetCurve::SetBasisCurve(const occ::handle<Geom_Curve>& C, const boo
   occ::handle<Geom_Curve> aCheckingCurve = occ::down_cast<Geom_Curve>(C->Copy());
   bool                    isTrimmed      = false;
 
-  // Only trims are unwrapped, nested offsets are not combined.
-  while (aCheckingCurve->IsKind(STANDARD_TYPE(Geom_TrimmedCurve)))
+  // Trims are unwrapped. Nested offset is merged only where one offset gives same curve.
+  while (aCheckingCurve->IsKind(STANDARD_TYPE(Geom_TrimmedCurve))
+         || aCheckingCurve->IsKind(STANDARD_TYPE(Geom_OffsetCurve)))
   {
-    occ::handle<Geom_TrimmedCurve> aTrimC = occ::down_cast<Geom_TrimmedCurve>(aCheckingCurve);
-    aCheckingCurve                        = aTrimC->BasisCurve();
-    isTrimmed                             = true;
+    if (aCheckingCurve->IsKind(STANDARD_TYPE(Geom_TrimmedCurve)))
+    {
+      aCheckingCurve = occ::down_cast<Geom_TrimmedCurve>(aCheckingCurve)->BasisCurve();
+      isTrimmed      = true;
+      continue;
+    }
+    const occ::handle<Geom_OffsetCurve> aNested = occ::down_cast<Geom_OffsetCurve>(aCheckingCurve);
+    double                              aTotalOffset = 0.;
+    if (!mergedOffset(aNested, direction, offsetValue, aTotalOffset))
+    {
+      break;
+    }
+    offsetValue    = aTotalOffset;
+    aCheckingCurve = aNested->BasisCurve();
   }
 
   myBasisCurveContinuity = aCheckingCurve->Continuity();
@@ -251,9 +322,8 @@ gp_Pnt Geom_OffsetCurve::EvalD0(const double theU) const
     return aEvalRepResult;
   }
 
-  const Geom_Curve::ResD1 aBasisD1 = basisCurve->EvalD1(theU);
-  gp_Pnt                  aValue   = aBasisD1.Point;
-  if (!Geom_OffsetCurveUtils::CalculateD0(aValue, aBasisD1.D1, direction.XYZ(), offsetValue))
+  gp_Pnt aValue;
+  if (!Geom_OffsetCurveUtils::EvaluateD0(theU, basisCurve, direction, offsetValue, aValue))
   {
     throw Geom_UndefinedValue("Geom_OffsetCurve::EvalD0");
   }
@@ -270,10 +340,9 @@ Geom_Curve::ResD1 Geom_OffsetCurve::EvalD1(const double theU) const
     return aEvalRepResult;
   }
 
-  const Geom_Curve::ResD2 aBasisD2 = basisCurve->EvalD2(theU);
-  gp_Pnt                  aValue   = aBasisD2.Point;
-  gp_Vec                  aD1      = aBasisD2.D1;
-  if (!Geom_OffsetCurveUtils::CalculateD1(aValue, aD1, aBasisD2.D2, direction.XYZ(), offsetValue))
+  gp_Pnt aValue;
+  gp_Vec aD1;
+  if (!Geom_OffsetCurveUtils::EvaluateD1(theU, basisCurve, direction, offsetValue, aValue, aD1))
   {
     throw Geom_UndefinedDerivative("Geom_OffsetCurve::EvalD1");
   }
@@ -290,32 +359,15 @@ Geom_Curve::ResD2 Geom_OffsetCurve::EvalD2(const double theU) const
     return aEvalRepResult;
   }
 
-  const Geom_Curve::ResD3 aBasisD3 = basisCurve->EvalD3(theU);
-  gp_Pnt                  aValue   = aBasisD3.Point;
-  gp_Vec                  aD1 = aBasisD3.D1, aD2 = aBasisD3.D2, aD3 = aBasisD3.D3;
-  bool                    isDirectionChange = false;
-  if (aD1.SquareMagnitude() <= gp::Resolution())
-  {
-    gp_Vec aDummyD4;
-    if (!Geom_OffsetCurveUtils::AdjustDerivative(*basisCurve,
-                                                 3,
-                                                 theU,
-                                                 aD1,
-                                                 aD2,
-                                                 aD3,
-                                                 aDummyD4,
-                                                 isDirectionChange))
-    {
-      throw Geom_UndefinedDerivative("Geom_OffsetCurve::EvalD2");
-    }
-  }
-  if (!Geom_OffsetCurveUtils::CalculateD2(aValue,
-                                          aD1,
-                                          aD2,
-                                          aD3,
-                                          direction.XYZ(),
-                                          offsetValue,
-                                          isDirectionChange))
+  gp_Pnt aValue;
+  gp_Vec aD1, aD2;
+  if (!Geom_OffsetCurveUtils::EvaluateD2(theU,
+                                         basisCurve,
+                                         direction,
+                                         offsetValue,
+                                         aValue,
+                                         aD1,
+                                         aD2))
   {
     throw Geom_UndefinedDerivative("Geom_OffsetCurve::EvalD2");
   }
@@ -332,34 +384,16 @@ Geom_Curve::ResD3 Geom_OffsetCurve::EvalD3(const double theU) const
     return aEvalRepResult;
   }
 
-  const Geom_Curve::ResD3 aBasisD3 = basisCurve->EvalD3(theU);
-  const gp_Vec            aD4Basis = basisCurve->EvalDN(theU, 4);
-  gp_Pnt                  aValue   = aBasisD3.Point;
-  gp_Vec                  aD1 = aBasisD3.D1, aD2 = aBasisD3.D2, aD3 = aBasisD3.D3;
-  gp_Vec                  aD4               = aD4Basis;
-  bool                    isDirectionChange = false;
-  if (aD1.SquareMagnitude() <= gp::Resolution())
-  {
-    if (!Geom_OffsetCurveUtils::AdjustDerivative(*basisCurve,
-                                                 4,
-                                                 theU,
-                                                 aD1,
-                                                 aD2,
-                                                 aD3,
-                                                 aD4,
-                                                 isDirectionChange))
-    {
-      throw Geom_UndefinedDerivative("Geom_OffsetCurve::EvalD3");
-    }
-  }
-  if (!Geom_OffsetCurveUtils::CalculateD3(aValue,
-                                          aD1,
-                                          aD2,
-                                          aD3,
-                                          aD4,
-                                          direction.XYZ(),
-                                          offsetValue,
-                                          isDirectionChange))
+  gp_Pnt aValue;
+  gp_Vec aD1, aD2, aD3;
+  if (!Geom_OffsetCurveUtils::EvaluateD3(theU,
+                                         basisCurve,
+                                         direction,
+                                         offsetValue,
+                                         aValue,
+                                         aD1,
+                                         aD2,
+                                         aD3))
   {
     throw Geom_UndefinedDerivative("Geom_OffsetCurve::EvalD3");
   }
@@ -390,8 +424,14 @@ gp_Vec Geom_OffsetCurve::EvalDN(const double U, const int N) const
     case 3: {
       return EvalD3(U).D3;
     }
-    default:
-      return basisCurve->EvalDN(U, N);
+    default: {
+      gp_Vec aDN;
+      if (!Geom_OffsetCurveUtils::EvaluateDN(U, basisCurve, direction, offsetValue, N, aDN))
+      {
+        throw Geom_UndefinedDerivative("Geom_OffsetCurve::EvalDN");
+      }
+      return aDN;
+    }
   }
 }
 

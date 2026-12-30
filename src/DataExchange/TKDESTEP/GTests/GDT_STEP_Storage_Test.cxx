@@ -210,7 +210,6 @@ static bool WriteStepStream(const occ::handle<TDocStd_Document>& theDocument,
 
 //==================================================================================================
 
-// gdt/dimensions/A7a: signed plus-minus tolerances remain present after STEP import.
 TEST(GDT_STEP_Storage_Test, A7a_DimensionSignedPlusMinusTolerance)
 {
   const auto checkTolerance = [](const double theLower, const double theUpper) {
