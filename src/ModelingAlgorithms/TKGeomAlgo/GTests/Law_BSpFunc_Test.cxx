@@ -140,3 +140,52 @@ TEST(Law_BSplineTest, LocalEvaluationContinuesSelectedSpan)
     EXPECT_NEAR(aD3, 0.0, 1.0e-14);
   }
 }
+
+//==================================================================================================
+
+TEST(Law_BSpFuncTest, TrimBoundNearKnotUsesTheSpanInsideTheTrim)
+{
+  NCollection_Array1<double> aPoles(1, 3);
+  aPoles.ChangeAt(0) = 1;
+  aPoles.ChangeAt(1) = 2;
+  aPoles.ChangeAt(2) = 4;
+  NCollection_Array1<double> aKnots(1, 3);
+  aKnots.ChangeAt(0) = 0;
+  aKnots.ChangeAt(1) = .5;
+  aKnots.ChangeAt(2) = 1;
+  NCollection_Array1<int> aMults(1, 3);
+  aMults.ChangeAt(0)                    = 2;
+  aMults.ChangeAt(1)                    = 1;
+  aMults.ChangeAt(2)                    = 2;
+  const occ::handle<Law_BSpline> aCurve = new Law_BSpline(aPoles, aKnots, aMults, 1);
+  Law_BSpFunc                    aLaw(aCurve, 0, 1);
+  // Bound within PConfusion() / 2 of knot counts as bound at knot.
+  const double aLeft  = .5 - 1.0e-12;
+  const double aRight = .5 + 1.0e-12;
+  for (const double aParameter : std::array<double, 2>{aLeft, aRight})
+  {
+    for (const bool isStart : std::array<bool, 2>{false, true})
+    {
+      const double anExpectedD1    = isStart ? 4 : 2;
+      const double anExpectedValue = isStart ? 4 * aParameter : 1 + 2 * aParameter;
+      const occ::handle<Law_Function> aTrim =
+        isStart ? aLaw.Trim(aParameter, 1, 0) : aLaw.Trim(0, aParameter, 0);
+      EXPECT_NEAR(aTrim->Value(aParameter), anExpectedValue, 1.0e-15);
+      double aValue, aD1, aD2;
+      aTrim->D1(aParameter, aValue, aD1);
+      EXPECT_NEAR(aValue, anExpectedValue, 1.0e-15);
+      EXPECT_EQ(aD1, anExpectedD1);
+      aTrim->D2(aParameter, aValue, aD1, aD2);
+      EXPECT_NEAR(aValue, anExpectedValue, 1.0e-15);
+      EXPECT_EQ(aD1, anExpectedD1);
+      EXPECT_EQ(aD2, 0);
+    }
+  }
+  double aValue, aD1;
+  aLaw.Trim(0, .5, 0)->D1(.5, aValue, aD1);
+  EXPECT_EQ(aValue, 2);
+  EXPECT_EQ(aD1, 2);
+  aLaw.Trim(.5, 1, 0)->D1(.5, aValue, aD1);
+  EXPECT_EQ(aValue, 2);
+  EXPECT_EQ(aD1, 4);
+}

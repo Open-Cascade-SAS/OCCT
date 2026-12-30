@@ -41,31 +41,6 @@ set(OCCT_TKGeomBase_GTests_FILES
   Extrema_GenLocateExtPS_Test.cxx
   Extrema_LocateExtPC_Test.cxx
   Extrema_ExtSS_Test.cxx
-  ExtremaPC_BezierCurve_Test.cxx
-  ExtremaPC_BSplineCurve_Test.cxx
-  ExtremaPC_Circle_Test.cxx
-  ExtremaPC_Comparison_Test.cxx
-  ExtremaPC_Curve_Test.cxx
-  ExtremaPC_Ellipse_Test.cxx
-  ExtremaPC_ExtendedGeometry_Test.cxx
-  ExtremaPC_Hyperbola_Test.cxx
-  ExtremaPC_Line_Test.cxx
-  ExtremaPC_OffsetCurve_Test.cxx
-  ExtremaPC_Parabola_Test.cxx
-  ExtremaPC_SearchMode_Test.cxx
-  ExtremaPC2d_Curve_Test.cxx
-  ExtremaPC2d_Circle_Test.cxx
-  ExtremaPC2d_BSplineCurve_Test.cxx
-  ExtremaPC2d_BezierCurve_Test.cxx
-  ExtremaPC2d_DistanceFunction_Test.cxx
-  ExtremaPC2d_Ellipse_Test.cxx
-  ExtremaPC2d_GridEvaluator_Test.cxx
-  ExtremaPC2d_Hyperbola_Test.cxx
-  ExtremaPC2d_Line_Test.cxx
-  ExtremaPC2d_OffsetCurve_Test.cxx
-  ExtremaPC2d_OtherCurve_Test.cxx
-  ExtremaPC2d_Parabola_Test.cxx
-  ExtremaPC2d_Test.cxx
   FEmTool_Assembly_Test.cxx
   FEmTool_LinearCriteria_Test.cxx
   GC_MakeArcOfCircle_Test.cxx
@@ -112,6 +87,7 @@ set(OCCT_TKGeomBase_GTests_FILES
   Approx_MCurvesToBSpCurve_Test.cxx
   ProjLib_ParabolaProjection_Test.cxx
   ProjLib_PrjResolve_Test.cxx
+  ProjLib_ProjectOnPlane_Test.cxx
   AppDef_TwoPointFitting_Test.cxx
   AppDef_Variational_Test.cxx
   Extrema_ExtPElC_Test.cxx
@@ -120,4 +96,5 @@ set(OCCT_TKGeomBase_GTests_FILES
   Extrema_ExtPRevS_Test.cxx
   Extrema_GenExtPS_Test.cxx
   GeomBndLib_BSplineCurve2d_Test.cxx
+  Extrema_Factory_Test.cxx
 )

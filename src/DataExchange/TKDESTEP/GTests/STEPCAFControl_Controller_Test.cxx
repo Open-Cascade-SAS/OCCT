@@ -16,9 +16,11 @@
 #include <atomic>
 #include <sstream>
 
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <NCollection_Sequence.hxx>
 #include <TDF_Label.hxx>
 #include <DESTEP_Parameters.hxx>
@@ -29,12 +31,18 @@
 #include <STEPCAFControl_Controller.hxx>
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
+#include <StepBasic_Product.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_StepModelType.hxx>
 #include <STEPControl_Writer.hxx>
+#include <StepData_StepModel.hxx>
+#include <StepRepr_NextAssemblyUsageOccurrence.hxx>
+#include <TCollection_AsciiString.hxx>
+#include <TCollection_HAsciiString.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
@@ -44,6 +52,64 @@
 #include <XSAlgo_ShapeProcessor.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Trsf.hxx>
+#include <gp_Vec.hxx>
+
+namespace
+{
+//==================================================================================================
+
+//! Transfers cube to writer.
+void transferCube(STEPControl_Writer& theWriter, const double theSize)
+{
+  DESTEP_Parameters aParams;
+  aParams.WriteProductName = "Product";
+  const TopoDS_Shape aCube = BRepPrimAPI_MakeBox(theSize, theSize, theSize).Shape();
+  ASSERT_EQ(theWriter.Transfer(aCube, STEPControl_AsIs, aParams), IFSelect_RetDone);
+}
+
+//==================================================================================================
+
+//! Returns names of all model products in entity order, each followed by ";".
+TCollection_AsciiString productNames(const occ::handle<StepData_StepModel>& theModel)
+{
+  TCollection_AsciiString aNames;
+  for (int i = 1; i <= theModel->NbEntities(); ++i)
+  {
+    const occ::handle<StepBasic_Product> aProduct =
+      occ::down_cast<StepBasic_Product>(theModel->Value(i));
+    if (!aProduct.IsNull())
+    {
+      aNames += aProduct->Name()->String() + ";";
+    }
+  }
+  return aNames;
+}
+
+//==================================================================================================
+
+//! Returns assembly link identifiers of newly written document in model order.
+NCollection_LinearVector<TCollection_AsciiString> linkIdentifiers(
+  const occ::handle<TDocStd_Document>& theDocument)
+{
+  NCollection_LinearVector<TCollection_AsciiString> anIdentifiers;
+  STEPCAFControl_Writer                             aWriter;
+  if (!aWriter.Transfer(theDocument, STEPControl_AsIs))
+  {
+    return anIdentifiers;
+  }
+  const occ::handle<StepData_StepModel> aModel = aWriter.ChangeWriter().Model();
+  for (int anIndex = 1; anIndex <= aModel->NbEntities(); ++anIndex)
+  {
+    const occ::handle<StepRepr_NextAssemblyUsageOccurrence> aLink =
+      occ::down_cast<StepRepr_NextAssemblyUsageOccurrence>(aModel->Value(anIndex));
+    if (!aLink.IsNull())
+    {
+      anIdentifiers.Append(aLink->Id()->String());
+    }
+  }
+  return anIdentifiers;
+}
+} // namespace
 
 // Test OCC33657 (case 1): STEPCAFControl_Reader and STEPCAFControl_Writer constructors
 // can be created and destroyed in parallel without crashing.
@@ -156,6 +222,59 @@ TEST(STEPCAFControl_ControllerTest, STEPControlWriter_InitializesMissingShapePro
   ASSERT_TRUE(aStepWriter.GetShapeFixParameters().IsEmpty());
   EXPECT_EQ(aStepWriter.Transfer(aBox, STEPControl_AsIs), IFSelect_RetDone);
   EXPECT_FALSE(aStepWriter.GetShapeFixParameters().IsEmpty());
+}
+
+//==================================================================================================
+
+TEST(STEPCAFControl_ControllerTest, STEPCAFControlWriter_NumbersAssemblyLinksPerModel)
+{
+  const occ::handle<TDocStd_Document> aDocument = new TDocStd_Document("BinXCAF");
+  XCAFDoc_DocumentTool::SetLengthUnit(aDocument, 0.001);
+  const occ::handle<XCAFDoc_ShapeTool> aShapes = XCAFDoc_DocumentTool::ShapeTool(aDocument->Main());
+  const TDF_Label aPart = aShapes->AddShape(BRepPrimAPI_MakeBox(2, 3, 4).Shape(), false);
+  for (int aRoot = 0; aRoot < 2; ++aRoot)
+  {
+    TopoDS_Compound aCompound;
+    BRep_Builder().MakeCompound(aCompound);
+    const TDF_Label anAssembly = aShapes->AddShape(aCompound, true);
+    for (int aUse = 0; aUse < 2; ++aUse)
+    {
+      gp_Trsf aMove;
+      aMove.SetTranslation(gp_Vec(20. * aUse, 50. * aRoot, 0.));
+      aShapes->AddComponent(anAssembly, aPart, TopLoc_Location(aMove));
+    }
+  }
+  aShapes->UpdateAssemblies();
+  for (int aPass = 0; aPass < 2; ++aPass)
+  {
+    SCOPED_TRACE(aPass);
+    const NCollection_LinearVector<TCollection_AsciiString> anIdentifiers =
+      linkIdentifiers(aDocument);
+    ASSERT_EQ(anIdentifiers.Size(), 4u);
+    for (int anIndex = 1; anIndex <= 4; ++anIndex)
+    {
+      bool isFound = false;
+      for (const TCollection_AsciiString& anIdentifier : anIdentifiers)
+      {
+        isFound = isFound || anIdentifier == TCollection_AsciiString(anIndex);
+      }
+      EXPECT_TRUE(isFound) << anIndex;
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(STEPCAFControl_ControllerTest, STEPControlWriter_NumbersRootProductsPerModel)
+{
+  STEPControl_Writer aWriter;
+  transferCube(aWriter, 1.0);
+  transferCube(aWriter, 2.0);
+  EXPECT_STREQ(productNames(aWriter.Model()).ToCString(), "Product 1;Product 2;");
+
+  ASSERT_FALSE(aWriter.Model(true).IsNull());
+  transferCube(aWriter, 3.0);
+  EXPECT_STREQ(productNames(aWriter.Model()).ToCString(), "Product 1;");
 }
 
 // Verify that XDE transfer uses STEP writer shape-processing defaults when they are missing.

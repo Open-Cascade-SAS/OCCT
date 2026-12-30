@@ -11,6 +11,10 @@ set(OCCT_TKGeomBase_LIST_OF_PACKAGES
   Extrema
   ExtremaPC
   ExtremaPC2d
+  ExtremaCS
+  ExtremaSS
+  ExtremaPS
+  ExtremaCC
   IntAna
   IntAna2d
   GeomConvert

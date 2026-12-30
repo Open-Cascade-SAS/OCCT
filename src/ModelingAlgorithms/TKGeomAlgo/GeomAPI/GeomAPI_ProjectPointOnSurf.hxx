@@ -22,10 +22,10 @@
 #include <Standard_Handle.hxx>
 
 #include <Standard_Integer.hxx>
-#include <Extrema_ExtPS.hxx>
-#include <GeomAdaptor_Surface.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Extrema_ExtAlgo.hxx>
 #include <Extrema_ExtFlag.hxx>
+#include <GeomAdaptor_Surface.hxx>
 class gp_Pnt;
 class Geom_Surface;
 
@@ -126,11 +126,23 @@ public:
 
   //! Sets the Extrema search algorithm - Grad or Tree.
   //! By default the Extrema is initialized with Grad algorithm.
-  void SetExtremaAlgo(const Extrema_ExtAlgo theAlgo) { myExtPS.SetAlgo(theAlgo); }
+  void SetExtremaAlgo(const Extrema_ExtAlgo theAlgo)
+  {
+    myConfig.IsTreeSearch = theAlgo == Extrema_ExtAlgo_Tree;
+    mySolver.SetConfig(myConfig);
+    // Solutions are not available until Perform().
+    myResult = nullptr;
+    myIsDone = false;
+  }
 
   //! Sets the Extrema search flag - MIN or MAX or MINMAX.
   //! By default the Extrema is set to search the MinMax solutions.
-  void SetExtremaFlag(const Extrema_ExtFlag theExtFlag) { myExtPS.SetFlag(theExtFlag); }
+  void SetExtremaFlag(const Extrema_ExtFlag theExtFlag)
+  {
+    myMode = theExtFlag == Extrema_ExtFlag_MINMAX ? ExtremaPS::SearchMode::MinMax
+             : theExtFlag == Extrema_ExtFlag_MAX  ? ExtremaPS::SearchMode::Max
+                                                  : ExtremaPS::SearchMode::Min;
+  }
 
   //! Performs the projection of a point on the current surface.
   Standard_EXPORT void Perform(const gp_Pnt& P);
@@ -186,15 +198,31 @@ public:
   Standard_EXPORT        operator double() const;
 
   //! return the algorithmic object from Extrema
-  const Extrema_ExtPS& Extrema() const;
+  //! @return result of last search, empty when there is none
+  const ExtremaPS::Result& Extrema() const;
 
 private:
+  //! Returns a solution with points.
+  const ExtremaPS::ExtremumResult& solution(const int theIndex) const;
+
+  //! Selects nearest of found solutions.
   Standard_EXPORT void Init();
 
-  bool                myIsDone;
-  int                 myIndex;
-  Extrema_ExtPS       myExtPS;
-  GeomAdaptor_Surface myGeomAdaptor;
+  //! Prepares search on loaded surface.
+  void prepare(const double          theUMin,
+               const double          theUMax,
+               const double          theVMin,
+               const double          theVMax,
+               const double          theTolerance,
+               const Extrema_ExtAlgo theAlgo);
+
+  bool                     myIsDone;
+  int                      myIndex;
+  ExtremaPS_Solver         mySolver;           //!< Search, owns its result
+  const ExtremaPS::Result* myResult = nullptr; //!< Result of last search
+  ExtremaPS::Config        myConfig;           //!< Tolerances and search of samples
+  ExtremaPS::SearchMode    myMode = ExtremaPS::SearchMode::MinMax; //!< Kind of solutions
+  GeomAdaptor_Surface      myGeomAdaptor;
 };
 
 #include <GeomAPI_ProjectPointOnSurf.lxx>

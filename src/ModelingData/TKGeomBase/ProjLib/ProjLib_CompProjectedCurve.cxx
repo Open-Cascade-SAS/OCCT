@@ -25,15 +25,15 @@
 
 #include <ProjLib_CompProjectedCurve.hxx>
 
+#include <ExtremaCC_Solver.hxx>
+#include <ExtremaCS_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_Surface.hxx>
 #include <gp.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Approx_CurveOnSurface.hxx>
-#include <Extrema_ExtCS.hxx>
-#include <Extrema_ExtPS.hxx>
-#include <Extrema_POnCurv.hxx>
-#include <Extrema_POnSurf.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <GeomLib.hxx>
@@ -59,7 +59,6 @@
 #include <Geom2d_Line.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
-#include <Extrema_ExtCC.hxx>
 #include <NCollection_DynamicArray.hxx>
 
 #include <algorithm>
@@ -101,7 +100,7 @@ struct SplitDS
   Adaptor3d_CurveOnSurface* myExtCCCurve1;
   double                    myExtCCLast2DParam;
 
-  Extrema_ExtPS* myExtPS;
+  ExtremaPS_Solver* myExtPS;
 
 private:
   // Assignment operator is forbidden.
@@ -600,30 +599,30 @@ static bool InitialPoint(const gp_Pnt&                         Point,
 
   ProjLib_PrjResolve aPrjPS(*C, *S, 1);
   double             ParU, ParV;
-  Extrema_ExtPS      aExtPS(Point,
-                       *S,
-                       S->FirstUParameter(),
-                       S->LastUParameter(),
-                       S->FirstVParameter(),
-                       S->LastVParameter(),
-                       TolU,
-                       TolV,
-                       Extrema_ExtFlag_MIN);
-  if (!aExtPS.IsDone())
+  ExtremaPS_Solver   aExtPSSolver(*S);
+  aExtPSSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
+  const ExtremaPS::Result& aExtPS =
+    aExtPSSolver.Perform(Point, Precision::Confusion(), ExtremaPS::MinimumSearchMode(*S));
+  if (!aExtPS.IsDone() && !aExtPS.IsInfinite())
   {
     return false;
   }
 
   // Search for the nearest solution which is also a normal projection
   std::optional<double> aMinSqDist;
-  for (int i = 1; i <= aExtPS.NbExt(); i++)
+  for (int i = 1; i <= static_cast<int>(aExtPS.NbExt()); i++)
   {
-    double aSqDist = aExtPS.SquareDistance(i);
+    if (aExtPS[i - 1].IsMaximum)
+    {
+      continue;
+    }
+    double aSqDist = aExtPS[i - 1].SquareDistance;
     if (theMaxDist.has_value() && aSqDist > *theMaxDist * *theMaxDist)
     {
       continue;
     }
-    aExtPS.Point(i).Parameter(ParU, ParV);
+    ParU = aExtPS[i - 1].U;
+    ParV = aExtPS[i - 1].V;
     aPrjPS.Perform(t,
                    ParU,
                    ParV,
@@ -779,33 +778,27 @@ void ProjLib_CompProjectedCurve::Init()
   NCollection_DynamicArray<double> aSplits;
   aSplits.Clear();
 
-  int  i, Nend = 0, aSplitIdx = 0;
+  int  i, aSplitIdx = 0;
   bool FromLastU = false, isSplitsComputed = false;
 
-  Extrema_ExtCS CExt;
+  ExtremaCS_Solver         CExt;
+  const ExtremaCS::Result* aSeeds = nullptr;
   // Extrema seed the walk only for a distance-limited projection.
   // Extrusion extrema are unsuitable for the distance test.
   if (myMaxDist.has_value() && mySurface->GetType() != GeomAbs_SurfaceOfExtrusion)
   {
-    constexpr double aTolExt = Precision::PConfusion();
-    CExt.Initialize(*mySurface, aTolExt, aTolExt);
-    CExt.Perform(*myCurve, myCurve->FirstParameter(), myCurve->LastParameter());
-    if (CExt.IsDone() && CExt.NbExt() > 0)
+    CExt.Initialize(*myCurve, *mySurface);
+    const ExtremaCS::Result&    aResult  = CExt.Perform();
+    const std::optional<size_t> aNearest = aResult.MinIndex();
+    if ((aResult.IsDone() || aResult.IsInfinite()) && aNearest)
     {
-      double min_val2;
-      min_val2 = CExt.SquareDistance(1);
-
-      Nend = CExt.NbExt();
-      for (i = 2; i <= Nend; i++)
-      {
-        if (CExt.SquareDistance(i) < min_val2)
-        {
-          min_val2 = CExt.SquareDistance(i);
-        }
-      }
-      if (min_val2 > *myMaxDist * *myMaxDist)
+      if (aResult[*aNearest].SquareDistance > *myMaxDist * *myMaxDist)
       {
         return; // No near solution -> exit.
+      }
+      if (aResult.IsDone())
+      {
+        aSeeds = &aResult;
       }
     }
   }
@@ -969,26 +962,24 @@ void ProjLib_CompProjectedCurve::Init()
       double ParT, ParU, ParV;
 
       // Search an initial point in the list of Extrema Curve-Surface
-      if (Nend != 0 && !CExt.IsParallel())
+      if (aSeeds != nullptr)
       {
-        for (i = 1; i <= Nend; i++)
+        for (size_t anIndex = 0; anIndex < aSeeds->NbExt(); ++anIndex)
         {
-          Extrema_POnCurv P1;
-          Extrema_POnSurf P2;
-          CExt.Points(i, P1, P2);
-          ParT = P1.Parameter();
-          P2.Parameter(ParU, ParV);
+          const ExtremaCS::ExtremumResult& aSeed = (*aSeeds)[anIndex];
+          ParT                                   = aSeed.ParameterOnCurve;
+          ParU                                   = aSeed.ParameterOnSurfaceU;
+          ParV                                   = aSeed.ParameterOnSurfaceV;
 
           aPrjPS.Perform(ParT, ParU, ParV, aTol, aLowBorder, aUppBorder, FuncTol, true);
 
-          if (aPrjPS.IsDone()
-              && P1.Parameter() > std::max(FirstU, t - Step + Precision::PConfusion())
-              && P1.Parameter() <= t)
+          if (aPrjPS.IsDone() && ParT > std::max(FirstU, t - Step + Precision::PConfusion())
+              && ParT <= t)
           {
             t         = ParT;
             U         = ParU;
             V         = ParV;
-            CPoint    = P1.Value();
+            CPoint    = aSeed.PointOnCurve;
             initpoint = true;
             break;
           }
@@ -2014,24 +2005,18 @@ gp_Pnt2d ProjLib_CompProjectedCurve::EvalD0(const double U) const
   }
   else
   {
-    gp_Pnt        thePoint = myCurve->Value(U);
-    Extrema_ExtPS aExtPS(thePoint, *mySurface, myTolU, myTolV, Extrema_ExtFlag_MIN);
-    if (aExtPS.IsDone() && aExtPS.NbExt())
+    gp_Pnt           thePoint = myCurve->Value(U);
+    ExtremaPS_Solver aExtPSSolver(*mySurface);
+    aExtPSSolver.SetConfig(ExtremaPS::Config::FromTolerances(myTolU, myTolV));
+    const ExtremaPS::Result& aExtPS =
+      aExtPSSolver.Perform(thePoint,
+                           Precision::Confusion(),
+                           ExtremaPS::MinimumSearchMode(*mySurface));
+    const std::optional<size_t> aNearest =
+      (aExtPS.IsDone() || aExtPS.IsInfinite()) ? aExtPS.MinIndex() : std::nullopt;
+    if (aNearest)
     {
-      int k, Nend, imin = 1;
-      // Search for the nearest solution which is also a normal projection
-      Nend = aExtPS.NbExt();
-      for (k = 2; k <= Nend; k++)
-      {
-        if (aExtPS.SquareDistance(k) < aExtPS.SquareDistance(imin))
-        {
-          imin = k;
-        }
-      }
-      const Extrema_POnSurf& POnS = aExtPS.Point(imin);
-      double                 ParU, ParV;
-      POnS.Parameter(ParU, ParV);
-      P.SetCoord(ParU, ParV);
+      P.SetCoord(aExtPS[*aNearest].U, aExtPS[*aNearest].V);
     }
     else
     {
@@ -2462,15 +2447,8 @@ void BuildCurveSplits(const occ::handle<Adaptor3d_Curve>&   theCurve,
 {
   SplitDS aDS(theCurve, theSurface, theSplits);
 
-  Extrema_ExtPS anExtPS;
-  anExtPS.Initialize(*theSurface,
-                     theSurface->FirstUParameter(),
-                     theSurface->LastUParameter(),
-                     theSurface->FirstVParameter(),
-                     theSurface->LastVParameter(),
-                     theTolU,
-                     theTolV);
-  anExtPS.SetFlag(Extrema_ExtFlag_MIN);
+  ExtremaPS_Solver anExtPS(*theSurface);
+  anExtPS.SetConfig(ExtremaPS::Config::FromTolerances(theTolU, theTolV));
   aDS.myExtPS = &anExtPS;
 
   if (theSurface->IsUPeriodic())
@@ -2527,26 +2505,28 @@ void SplitOnDirection(SplitDS& theSplitDS)
 void FindSplitPoint(SplitDS& theSplitDS, const double theMinParam, const double theMaxParam)
 {
   // Make extrema copy to avoid dependencies between different levels of the recursion.
-  Extrema_ExtCC anExtCC;
-  anExtCC.SetCurve(1, *theSplitDS.myExtCCCurve1);
-  anExtCC.SetCurve(2, *theSplitDS.myCurve);
-  // clang-format off
-  anExtCC.SetSingleSolutionFlag (true); // Search only one solution since multiple invocations are needed.
-  // clang-format on
-  anExtCC.SetRange(1, 0, theSplitDS.myExtCCLast2DParam);
-  anExtCC.SetRange(2, theMinParam, theMaxParam);
-  anExtCC.Perform();
+  ExtremaCC_Solver  aSolver(*theSplitDS.myExtCCCurve1,
+                           *theSplitDS.myCurve,
+                            {{0, theSplitDS.myExtCCLast2DParam}, {theMinParam, theMaxParam}});
+  ExtremaCC::Config aConfig;
+  aConfig.ParameterTolerance = ExtremaCC::THE_EXTREMA_TOLERANCE;
+  // One solution of same distance is enough for each invocation.
+  aConfig.IsSingleSolution = true;
+  aSolver.SetConfig(aConfig);
+  const ExtremaCC::Result& aPairs = aSolver.Perform();
 
-  if (anExtCC.IsDone() && !anExtCC.IsParallel())
+  if (aPairs.IsDone())
   {
-    const int aNbExt = anExtCC.NbExt();
-    for (int anIdx = 1; anIdx <= aNbExt; ++anIdx)
+    for (size_t aPairIdx = 0; aPairIdx < aPairs.NbExt(); ++aPairIdx)
     {
-      Extrema_POnCurv aPOnC1, aPOnC2;
-      anExtCC.Points(anIdx, aPOnC1, aPOnC2);
+      const double aParam       = aPairs[aPairIdx].Parameter2;
+      const gp_Pnt aBorderPoint = aPairs[aPairIdx].Point2;
 
-      theSplitDS.myExtPS->Perform(aPOnC2.Value());
-      if (!theSplitDS.myExtPS->IsDone())
+      const ExtremaPS::Result& aProjection =
+        theSplitDS.myExtPS->Perform(aBorderPoint,
+                                    Precision::Confusion(),
+                                    ExtremaPS::MinimumSearchMode(*theSplitDS.mySurface));
+      if (!aProjection.IsDone() && !aProjection.IsInfinite())
       {
         return;
       }
@@ -2555,10 +2535,10 @@ void FindSplitPoint(SplitDS& theSplitDS, const double theMinParam, const double 
       // false positive points detection.
       int       aMinIdx    = -1;
       double    aMinSqDist = RealLast();
-      const int aNbPext    = theSplitDS.myExtPS->NbExt();
+      const int aNbPext    = static_cast<int>(aProjection.NbExt());
       for (int aPIdx = 1; aPIdx <= aNbPext; ++aPIdx)
       {
-        const double aCurrSqDist = theSplitDS.myExtPS->SquareDistance(aPIdx);
+        const double aCurrSqDist = aProjection[aPIdx - 1].SquareDistance;
 
         if (aCurrSqDist < aMinSqDist)
         {
@@ -2568,15 +2548,12 @@ void FindSplitPoint(SplitDS& theSplitDS, const double theMinParam, const double 
       }
 
       // Check that is point will be projected to the periodic border.
-      const Extrema_POnSurf& aPOnS = theSplitDS.myExtPS->Point(aMinIdx);
-      double                 U, V, aProjParam;
-      aPOnS.Parameter(U, V);
-      aProjParam = theSplitDS.myPeriodicDir ? V : U;
+      const ExtremaPS::ExtremumResult& aPOnS      = aProjection[aMinIdx - 1];
+      const double                     aProjParam = theSplitDS.myPeriodicDir ? aPOnS.V : aPOnS.U;
 
       if (std::abs(aProjParam - theSplitDS.myPerMinParam) < Precision::PConfusion()
           || std::abs(aProjParam - theSplitDS.myPerMaxParam) < Precision::PConfusion())
       {
-        const double aParam   = aPOnC2.Parameter();
         const double aCFParam = theSplitDS.myCurve->FirstParameter();
         const double aCLParam = theSplitDS.myCurve->LastParameter();
 
@@ -2600,6 +2577,6 @@ void FindSplitPoint(SplitDS& theSplitDS, const double theMinParam, const double 
           FindSplitPoint(theSplitDS, aParam + aDelta, theMaxParam); // Curve parameters.
         }
       }
-    } // for (int anIdx = 1; anIdx <= aNbExt; ++anIdx)
+    }
   }
 }

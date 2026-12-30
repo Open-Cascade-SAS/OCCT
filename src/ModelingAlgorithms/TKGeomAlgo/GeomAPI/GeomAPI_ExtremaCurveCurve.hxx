@@ -22,7 +22,7 @@
 #include <Standard_Handle.hxx>
 
 #include <Standard_Integer.hxx>
-#include <Extrema_ExtCC.hxx>
+#include <ExtremaCC_Solver.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <gp_Pnt.hxx>
 class Geom_Curve;
@@ -130,7 +130,7 @@ public:
   Standard_EXPORT double Distance(const int Index) const;
 
   //! Returns True if the two curves are parallel.
-  bool IsParallel() const { return myExtCC.IsParallel(); }
+  bool IsParallel() const { return myResult != nullptr && myResult->IsInfinite(); }
 
   //! Returns the points P1 on the first curve and P2 on
   //! the second curve, which are the ends of the shortest
@@ -151,7 +151,8 @@ public:
   Standard_EXPORT        operator double() const;
 
   //! return the algorithmic object from Extrema
-  const Extrema_ExtCC& Extrema() const;
+  //! @return result of last search, empty when there is none
+  const ExtremaCC::Result& Extrema() const;
 
   //! set in <P1> and <P2> the couple solution points
   //! such a the distance [P1,P2] is the minimum. taking in account
@@ -169,18 +170,33 @@ public:
   Standard_EXPORT double TotalLowerDistance();
 
 private:
+  //! Returns a solution with points.
+  const ExtremaCC::ExtremumResult& solution(const int theIndex) const;
+
+  //! Returns square distance of a solution.
+  double squareDistance(const int theIndex) const;
+
+  //! Searches extrema between loaded curves.
+  void prepare(const ExtremaCC::Domain2D& theDomain);
+
+  //! Selects nearest of found solutions.
+  void setSolutions(const ExtremaCC::Result& theResult);
+
   Standard_EXPORT void TotalPerform();
 
-  bool              myIsDone;
-  int               myIndex;
-  Extrema_ExtCC     myExtCC;
-  GeomAdaptor_Curve myC1;
-  GeomAdaptor_Curve myC2;
-  bool              myTotalExt;
-  bool              myIsInfinite;
-  double            myTotalDist;
-  gp_Pnt            myTotalPoints[2];
-  double            myTotalPars[2];
+  bool                     myIsDone;
+  int                      myIndex;
+  ExtremaCC_Solver         mySolver;           //!< Search, owns its result
+  const ExtremaCC::Result* myResult = nullptr; //!< Result of last search
+  int                      myNbExt  = 0; //!< Number of solutions, 1 for a distance without points
+  ExtremaCC::Domain2D      myDomain;     //!< Searched ranges of curves
+  GeomAdaptor_Curve        myC1;
+  GeomAdaptor_Curve        myC2;
+  bool                     myTotalExt;
+  bool                     myIsInfinite;
+  double                   myTotalDist;
+  gp_Pnt                   myTotalPoints[2];
+  double                   myTotalPars[2];
 };
 
 #include <GeomAPI_ExtremaCurveCurve.lxx>

@@ -304,7 +304,7 @@ static int extrema(Draw_Interpretor& di, int n, const char** a)
   const double U2l = GC2->LastParameter();
 
   Geom2dAPI_ExtremaCurveCurve Ex(GC1, GC2, U1f, U1l, U2f, U2l);
-  bool                        isInfinitySolutions = Ex.Extrema().IsParallel();
+  bool                        isInfinitySolutions = Ex.Extrema().IsInfinite();
   const int                   aNExtr              = Ex.NbExtrema();
 
   if (aNExtr == 0 || isInfinitySolutions)

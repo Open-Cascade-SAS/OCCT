@@ -66,6 +66,30 @@ public:
                const bool                              ApproxS1 = false,
                const bool                              ApproxS2 = false);
 
+  //! Builds 3D curves and pcurves of line found outside this object, replacing previous result.
+  //! IsDone() and point queries are not affected.
+  //! @param[in] theLine intersection line of theHS1 and theHS2
+  //! @param[in] theHS1 first surface
+  //! @param[in] theDomain1 domain of first surface
+  //! @param[in] theHS2 second surface
+  //! @param[in] theDomain2 domain of second surface
+  //! @param[in] theTol 3D tolerance of curve construction
+  //! @param[in] theTolApprox 3D tolerance of walking line approximation
+  //! @param[in] theApprox true to approximate walking line by B-spline curve
+  //! @param[in] theApproxS1 true to build pcurve on first surface
+  //! @param[in] theApproxS2 true to build pcurve on second surface
+  //! @return false when line could not be split by domains
+  Standard_EXPORT bool PerformLine(const occ::handle<IntPatch_Line>&       theLine,
+                                   const occ::handle<GeomAdaptor_Surface>& theHS1,
+                                   const occ::handle<Adaptor3d_TopolTool>& theDomain1,
+                                   const occ::handle<GeomAdaptor_Surface>& theHS2,
+                                   const occ::handle<Adaptor3d_TopolTool>& theDomain2,
+                                   const double                            theTol,
+                                   const double                            theTolApprox,
+                                   const bool                              theApprox   = true,
+                                   const bool                              theApproxS1 = false,
+                                   const bool                              theApproxS2 = false);
+
   //! general intersection using a starting point
   Standard_EXPORT void Perform(const occ::handle<Geom_Surface>& S1,
                                const occ::handle<Geom_Surface>& S2,
@@ -178,13 +202,27 @@ protected:
                                        const double U2,
                                        const double V2);
 
-  Standard_EXPORT void MakeCurve(const int                               Ind,
+  //! Appends curves of one intersection line.
+  //! @param[in] theLine intersection line
+  //! @param[in] D1 domain of first surface
+  //! @param[in] D2 domain of second surface
+  //! @param[in] Tol 3D tolerance of curve construction
+  //! @param[in] theTolApprox 3D tolerance of walking line approximation
+  //! @param[in] Approx true to approximate walking line by B-spline curve
+  //! @param[in] Approx1 true to build pcurve on first surface
+  //! @param[in] Approx2 true to build pcurve on second surface
+  Standard_EXPORT void MakeCurve(const occ::handle<IntPatch_Line>&       theLine,
                                  const occ::handle<Adaptor3d_TopolTool>& D1,
                                  const occ::handle<Adaptor3d_TopolTool>& D2,
                                  const double                            Tol,
+                                 const double                            theTolApprox,
                                  const bool                              Approx,
                                  const bool                              Approx1,
                                  const bool                              Approx2);
+
+private:
+  //! Clears curves and reached tolerances.
+  void clearResult();
 
 private:
   IntPatch_Intersection                           myIntersector;

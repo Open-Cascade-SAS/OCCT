@@ -7,9 +7,11 @@ puts ""
 restore [locate_data_file bug32058_c] c
 restore [locate_data_file bug32058_s] s
 
-extrema c s
-# The circle lies in the plane of the surface, so the distance is 0 within the confusion tolerance
-regexp {is +([-0-9.+eE]+)} [length ext_1] full extLength
+# The circle lies in the plane of the surface: extremum is a point or a curve of zero length
+set extLength 0
+if { ![regexp {Extrema 1 is point} [extrema c s]] } {
+  regexp {is +([-0-9.+eE]+)} [length ext_1] full extLength
+}
 checkreal "Distance" ${extLength} 0 1.0e-7 0
 
 smallview

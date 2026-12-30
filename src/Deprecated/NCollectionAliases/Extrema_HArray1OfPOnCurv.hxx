@@ -20,7 +20,6 @@
 #define _Extrema_HArray1OfPOnCurv_hxx
 
 #include <Standard_Macro.hxx>
-#include <Extrema_Array1OfPOnCurv.hxx>
 #include <NCollection_HArray1.hxx>
 
 Standard_HEADER_DEPRECATED("Extrema_HArray1OfPOnCurv.hxx is deprecated since OCCT 8.0.0. Use "

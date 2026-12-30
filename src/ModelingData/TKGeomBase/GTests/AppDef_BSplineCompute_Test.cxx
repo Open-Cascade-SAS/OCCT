@@ -236,6 +236,45 @@ TEST(AppDef_BSplineComputeTest, TangencyConstraint_Interpolation_KeepsTangentDir
 
 //==================================================================================================
 
+TEST(AppDef_BSplineComputeTest, TangencyConstraint_UnreachableTolerance_GivesNoLoops)
+{
+  // Input changes of rounding size select different best fits; none of them may have loops.
+  constexpr int THE_NB_SAMPLES = 2000;
+  for (int aVariant = 0; aVariant < 5; ++aVariant)
+  {
+    SCOPED_TRACE(aVariant);
+    AppDef_MultiLine aLine = sineWithSecondPointAt(101, 0.1);
+    for (int anIndex = 2; anIndex <= 100; ++anIndex)
+    {
+      const gp_Pnt                aPoint = aLine.Value(anIndex).Point(1);
+      const double                aScale = 1.0 + ((anIndex * 7919 * aVariant) % 5 - 2) * 2.2e-16;
+      AppDef_MultiPointConstraint aConstraint(1, 0);
+      aConstraint.SetPoint(1, gp_Pnt(aPoint.X(), aPoint.Y() * aScale, 0.0));
+      aLine.SetValue(anIndex, aConstraint);
+    }
+
+    AppDef_BSplineCompute aCompute(4, 8, 1.e-15, 1.e-15, 5, true, Approx_ChordLength, true);
+    aCompute.SetConstraints(AppParCurves_TangencyPoint, AppParCurves_TangencyPoint);
+    aCompute.Perform(aLine);
+
+    ASSERT_TRUE(aCompute.IsAllApproximated());
+    ASSERT_GT(aCompute.Value().NbCurves(), 0);
+    double aMaxDeviation = 0.0;
+    for (int aSample = 0; aSample <= THE_NB_SAMPLES; ++aSample)
+    {
+      gp_Pnt aPoint;
+      aCompute.Value().Value(1, double(aSample) / THE_NB_SAMPLES, aPoint);
+      aMaxDeviation = std::max(aMaxDeviation, std::abs(aPoint.Y() - std::sin(0.3 * aPoint.X())));
+      EXPECT_GE(aPoint.X(), -1.e-6);
+      EXPECT_LE(aPoint.X(), 10.0 + 1.e-6);
+    }
+    EXPECT_LE(aMaxDeviation, 1.e-6);
+    EXPECT_LE(maxDistanceToFit(aLine, aCompute.Value()), 1.e-6);
+  }
+}
+
+//==================================================================================================
+
 TEST(AppDef_BSplineComputeTest, EqualPointsInside_GivesNoCurveWithEqualKnots)
 {
   // Every knot vector which meets tolerance has two knots among equal points.

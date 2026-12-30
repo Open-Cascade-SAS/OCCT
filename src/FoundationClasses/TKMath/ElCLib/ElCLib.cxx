@@ -1239,27 +1239,11 @@ double ElCLib::LineParameter(const gp_Ax1& L, const gp_Pnt& P)
 
 double ElCLib::CircleParameter(const gp_Ax2& Pos, const gp_Pnt& P)
 {
-  const gp_Vec aVec(Pos.Location(), P);
-  if (aVec.SquareMagnitude() < gp::Resolution())
-  {
-    // coinciding points -> infinite number of parameters
-    return 0.0;
-  }
-
-  const gp_Dir& dir = Pos.Direction();
-  // Project vector on circle's plane
-  const gp_XYZ aVProj = dir.XYZ().CrossCrossed(aVec.XYZ(), dir.XYZ());
-
-  if (aVProj.SquareModulus() < gp::Resolution())
-  {
-    return 0.0;
-  }
-
-  // Angle between X direction and projected vector
-  double Teta = (Pos.XDirection()).AngleWithRef(aVProj, dir);
-
-  normalizeAngle(Teta);
-  return Teta;
+  // Parameter is 0 at center: atan2(0, 0) = 0.
+  const gp_XYZ aVec = P.XYZ() - Pos.Location().XYZ();
+  double aTeta = std::atan2(aVec.Dot(Pos.YDirection().XYZ()), aVec.Dot(Pos.XDirection().XYZ()));
+  normalizeAngle(aTeta);
+  return aTeta;
 }
 
 //=================================================================================================
@@ -1269,24 +1253,12 @@ double ElCLib::EllipseParameter(const gp_Ax2& Pos,
                                 const double  MinorRadius,
                                 const gp_Pnt& P)
 {
-  const gp_XYZ& OP    = P.XYZ() - Pos.Location().XYZ();
-  const gp_XYZ& xaxis = Pos.XDirection().XYZ();
-  gp_XYZ        yaxis = Pos.YDirection().XYZ();
-  const double  NY    = OP.Dot(yaxis);
-  const double  NX    = OP.Dot(xaxis);
-
-  if ((std::abs(NX) <= gp::Resolution()) && (std::abs(NY) <= gp::Resolution()))
-  {
-    //-- The point P is on the Axis of the Ellipse.
-    return (0.0);
-  }
-
-  yaxis.Multiply(NY * (MajorRadius / MinorRadius));
-  gp_XYZ Om = xaxis.Multiplied(NX);
-  Om.Add(yaxis);
-  double Teta = gp_Vec(xaxis).AngleWithRef(gp_Vec(Om), gp_Vec(Pos.Direction()));
-  normalizeAngle(Teta);
-  return Teta;
+  // Scaled to circle of radius a: t = atan2(y a / b, x).
+  const gp_XYZ aVec  = P.XYZ() - Pos.Location().XYZ();
+  double       aTeta = std::atan2(aVec.Dot(Pos.YDirection().XYZ()) * (MajorRadius / MinorRadius),
+                            aVec.Dot(Pos.XDirection().XYZ()));
+  normalizeAngle(aTeta);
+  return aTeta;
 }
 
 //=================================================================================================
@@ -1321,10 +1293,10 @@ double ElCLib::LineParameter(const gp_Ax2d& L, const gp_Pnt2d& P)
 
 double ElCLib::CircleParameter(const gp_Ax22d& Pos, const gp_Pnt2d& P)
 {
-  double Teta = (Pos.XDirection()).Angle(gp_Vec2d(Pos.Location(), P));
-  Teta        = ((Pos.XDirection() ^ Pos.YDirection()) >= 0.0) ? Teta : -Teta;
-  normalizeAngle(Teta);
-  return Teta;
+  const gp_XY aVec  = P.XY() - Pos.Location().XY();
+  double      aTeta = std::atan2(aVec.Dot(Pos.YDirection().XY()), aVec.Dot(Pos.XDirection().XY()));
+  normalizeAngle(aTeta);
+  return aTeta;
 }
 
 //=================================================================================================
@@ -1334,17 +1306,11 @@ double ElCLib::EllipseParameter(const gp_Ax22d& Pos,
                                 const double    MinorRadius,
                                 const gp_Pnt2d& P)
 {
-  gp_XY OP = P.XY();
-  OP.Subtract(Pos.Location().XY());
-  const gp_XY& xaxis = Pos.XDirection().XY();
-  gp_XY        yaxis = Pos.YDirection().XY();
-  gp_XY        Om    = xaxis.Multiplied(OP.Dot(xaxis));
-  yaxis.Multiply((OP.Dot(yaxis)) * (MajorRadius / MinorRadius));
-  Om.Add(yaxis);
-  double Teta = gp_Vec2d(xaxis).Angle(gp_Vec2d(Om));
-  Teta        = ((Pos.XDirection() ^ Pos.YDirection()) >= 0.0) ? Teta : -Teta;
-  normalizeAngle(Teta);
-  return Teta;
+  const gp_XY aVec  = P.XY() - Pos.Location().XY();
+  double      aTeta = std::atan2(aVec.Dot(Pos.YDirection().XY()) * (MajorRadius / MinorRadius),
+                            aVec.Dot(Pos.XDirection().XY()));
+  normalizeAngle(aTeta);
+  return aTeta;
 }
 
 //=================================================================================================

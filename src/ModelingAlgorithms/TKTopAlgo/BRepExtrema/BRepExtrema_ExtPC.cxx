@@ -49,7 +49,13 @@ void BRepExtrema_ExtPC::Initialize(const TopoDS_Edge& E)
   double Tol = std::min(BRep_Tool::Tolerance(E), Precision::Confusion());
   Tol        = std::max(myHC->Resolution(Tol), Precision::PConfusion());
   BRep_Tool::Range(E, U1, U2);
-  myExtPC.Initialize(*myHC, U1, U2, Tol);
+  ExtremaPC::Config aConfig;
+  aConfig.ParameterTolerance = Tol;
+  mySolver.SetConfig(aConfig);
+  mySolver.Initialize(*myHC, U1, U2);
+  myResult  = nullptr;
+  myEnds[0] = myHC->Value(U1);
+  myEnds[1] = myHC->Value(U2);
 }
 
 //=================================================================================================
@@ -59,6 +65,8 @@ void BRepExtrema_ExtPC::Perform(const TopoDS_Vertex& V)
   if (!myHC.IsNull())
   {
     gp_Pnt P = BRep_Tool::Pnt(V);
-    myExtPC.Perform(P);
+    myResult = &mySolver.Perform(P, Precision::Confusion(), ExtremaPC::SearchMode::MinMax);
+    mySquareDistances[0] = P.SquareDistance(myEnds[0]);
+    mySquareDistances[1] = P.SquareDistance(myEnds[1]);
   }
 }

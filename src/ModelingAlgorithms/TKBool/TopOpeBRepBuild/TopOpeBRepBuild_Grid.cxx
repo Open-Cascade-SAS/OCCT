@@ -39,22 +39,6 @@ bool TopOpeBRepBuild_Builder::GToSplit(const TopoDS_Shape& S, const TopAbs_State
   bool hassame = myDataStructure->HasSameDomain(S);
   bool tosplit = (!issplit) && (facshap || hasgeom || hassame);
 
-#ifdef OCCT_DEBUG
-  int  iS;
-  bool tSPS = GtraceSPS(S, iS);
-  if (tSPS)
-  {
-    std::cout << "GToSplit ";
-    GdumpSHA(S);
-    std::cout << " ";
-    TopAbs::Print(TB, std::cout);
-    std::cout << " " << tosplit << " : !issplit " << (!issplit);
-    std::cout << " && (facshap || hasgeom || hassame) ";
-    std::cout << "(" << facshap << " || " << hasgeom << " || " << hassame << ")" << std::endl;
-    std::cout.flush();
-  }
-#endif
-
   return tosplit;
 } // GToSplit
 
@@ -67,23 +51,6 @@ bool TopOpeBRepBuild_Builder::GToMerge(const TopoDS_Shape& S) const
   bool ismerged = IsMerged(S, TB);
   bool hassame  = myDataStructure->HasSameDomain(S);
   bool tomerge  = (!ismerged && hassame);
-
-#ifdef OCCT_DEBUG
-  int  iS;
-  bool tSPS = GtraceSPS(S, iS);
-  if (tSPS)
-  {
-    std::cout << "GToMerge ";
-    GdumpSHA(S);
-    std::cout << " ";
-    TopAbs::Print(TB, std::cout);
-  }
-  if (tSPS)
-  {
-    std::cout << " " << tomerge << " : !ismerged " << (!ismerged) << " && hassame " << hassame
-              << std::endl;
-  }
-#endif
 
   return tomerge;
 } // GToMerge
@@ -199,19 +166,6 @@ void TopOpeBRepBuild_Builder::GFindSamDomSODO(NCollection_List<TopoDS_Shape>& LS
   TopOpeBRepDS_Config oref = myDataStructure->SameDomainOrientation(sref);
 
   GFindSamDom(LSO, LDO);
-
-#ifdef OCCT_DEBUG
-  int  iS;
-  bool tSPS = GtraceSPS(sref, iS);
-  if (tSPS)
-  {
-    TCollection_AsciiString ss("GFindSamDom result on ");
-    GdumpSHA(sref, (void*)ss.ToCString());
-    std::cout << std::endl;
-    GdumpSAMDOM(LSO, (char*)"L1 : ");
-    GdumpSAMDOM(LDO, (char*)"L2 : ");
-  }
-#endif
 
   NCollection_List<TopoDS_Shape> LLSO, LLDO;
 

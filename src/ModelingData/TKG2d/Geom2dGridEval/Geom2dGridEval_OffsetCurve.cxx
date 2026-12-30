@@ -128,25 +128,13 @@ NCollection_Array1<Geom2dGridEval::CurveD2> Geom2dGridEval_OffsetCurve::Evaluate
     gp_Vec2d                       aD2    = aBasis.D2;
     gp_Vec2d                       aD3    = aBasis.D3;
 
-    // Check for direction change at singular points
-    bool isDirectionChange = false;
-    if (aD1.SquareMagnitude() <= gp::Resolution())
-    {
-      gp_Vec2d aDummyD4;
-      if (!Geom2d_OffsetCurveUtils::AdjustDerivative(*myBasis,
-                                                     3,
-                                                     theParams.Value(theParams.Lower() + i - 1),
-                                                     aD1,
-                                                     aD2,
-                                                     aD3,
-                                                     aDummyD4,
-                                                     isDirectionChange))
-      {
-        return NCollection_Array1<Geom2dGridEval::CurveD2>();
-      }
-    }
-
-    if (!Geom2d_OffsetCurveUtils::CalculateD2(aP, aD1, aD2, aD3, isDirectionChange, myOffset))
+    if (!Geom2d_OffsetCurveUtils::CalculateAdjustedD2(*myBasis,
+                                                      theParams.Value(theParams.Lower() + i - 1),
+                                                      aP,
+                                                      aD1,
+                                                      aD2,
+                                                      aD3,
+                                                      myOffset))
     {
       return NCollection_Array1<Geom2dGridEval::CurveD2>();
     }
@@ -189,24 +177,14 @@ NCollection_Array1<Geom2dGridEval::CurveD3> Geom2dGridEval_OffsetCurve::Evaluate
     gp_Vec2d                       aD3    = aBasis.D3;
     gp_Vec2d                       aD4    = myBasis->EvalDN(aParam, 4);
 
-    // Check for direction change at singular points
-    bool isDirectionChange = false;
-    if (aD1.SquareMagnitude() <= gp::Resolution())
-    {
-      if (!Geom2d_OffsetCurveUtils::AdjustDerivative(*myBasis,
-                                                     4,
-                                                     aParam,
-                                                     aD1,
-                                                     aD2,
-                                                     aD3,
-                                                     aD4,
-                                                     isDirectionChange))
-      {
-        return NCollection_Array1<Geom2dGridEval::CurveD3>();
-      }
-    }
-
-    if (!Geom2d_OffsetCurveUtils::CalculateD3(aP, aD1, aD2, aD3, aD4, isDirectionChange, myOffset))
+    if (!Geom2d_OffsetCurveUtils::CalculateAdjustedD3(*myBasis,
+                                                      aParam,
+                                                      aP,
+                                                      aD1,
+                                                      aD2,
+                                                      aD3,
+                                                      aD4,
+                                                      myOffset))
     {
       return NCollection_Array1<Geom2dGridEval::CurveD3>();
     }
@@ -274,8 +252,18 @@ NCollection_Array1<gp_Vec2d> Geom2dGridEval_OffsetCurve::EvaluateGridDN(
   }
   else
   {
-    // For orders > 3, batch evaluate basis curve DN
-    Geom2dGridEval_Curve aBasisEval(myBasis);
-    return aBasisEval.EvaluateGridDN(theParams, theN);
+    NCollection_Array1<gp_Vec2d> aResult(1, aNbParams);
+    for (int i = 1; i <= aNbParams; ++i)
+    {
+      if (!Geom2d_OffsetCurveUtils::EvaluateDN(theParams.Value(theParams.Lower() + i - 1),
+                                               myBasis,
+                                               myOffset,
+                                               theN,
+                                               aResult.ChangeValue(i)))
+      {
+        return NCollection_Array1<gp_Vec2d>();
+      }
+    }
+    return aResult;
   }
 }

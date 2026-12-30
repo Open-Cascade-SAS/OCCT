@@ -27,8 +27,7 @@
 
 #include <Adaptor3d_Curve.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtCS.hxx>
-#include <Extrema_POnSurf.hxx>
+#include <ExtremaCS_Solver.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_SurfaceOfRevolution.hxx>
@@ -268,6 +267,11 @@ void GeomFill_LocationGuide::SetRotation(const double PrecAngle, double& LastAng
     UPeriod = Ul - Uf;
   }
 
+  ExtremaCS_Solver  DistMini;
+  ExtremaCS::Config aConfig;
+  aConfig.ParameterTolerance = Precision::Confusion();
+  DistMini.SetConfig(aConfig);
+
   for (ii = 1; ii <= myNbPts; ii++)
   {
     t = double(myNbPts - ii) * f + double(ii - 1) * l;
@@ -360,33 +364,23 @@ void GeomFill_LocationGuide::SetRotation(const double PrecAngle, double& LastAng
       Revol = new (Geom_SurfaceOfRevolution)(S, Ax);
 
       GeomAdaptor_Surface GArevol(Revol);
-      Extrema_ExtCS   DistMini(*myGuide, GArevol, Precision::Confusion(), Precision::Confusion());
-      Extrema_POnCurv Pc;
-      Extrema_POnSurf Ps;
+      DistMini.Initialize(*myGuide, GArevol);
+      const ExtremaCS::Result&    aResult  = DistMini.Perform(Precision::Confusion());
+      const std::optional<size_t> aNearest = aResult.MinIndex();
 
-      if (DistMini.IsDone() && DistMini.NbExt() > 0)
+      if ((aResult.IsDone() || aResult.IsInfinite()) && aNearest)
       {
-        double MinDist = RealLast();
-        int    jref    = 0;
-        for (int j = 1; j <= DistMini.NbExt(); j++)
-        {
-          double aDist = DistMini.SquareDistance(j);
-          if (aDist < MinDist)
-          {
-            MinDist = aDist;
-            jref    = j;
-          }
-        }
-        DistMini.Points(jref, Pc, Ps);
-        Ps.Parameter(theU, theV);
-        w = Pc.Parameter();
+        theU                  = aResult[*aNearest].ParameterOnSurfaceU;
+        theV                  = aResult[*aNearest].ParameterOnSurfaceV;
+        w                     = aResult[*aNearest].ParameterOnCurve;
+        const gp_Pnt aOnRevol = aResult[*aNearest].PointOnSurface;
         if (ii > 1)
         {
           // Several points of section can be equally near: keep point of previous station.
           const double aPreviousV = myPoles2d->Value(2, ii - 1).Y();
           const gp_Vec anAxis(Ax.Direction());
           const gp_Vec aFrom(Ax.Location(), S->EvalD0(aPreviousV));
-          const gp_Vec aTo(Ax.Location(), Ps.Value());
+          const gp_Vec aTo(Ax.Location(), aOnRevol);
           const gp_Vec aRadialFrom = aFrom - anAxis * aFrom.Dot(anAxis);
           const gp_Vec aRadialTo   = aTo - anAxis * aTo.Dot(anAxis);
           if (std::abs((aTo - aFrom).Dot(anAxis)) <= Precision::Confusion()
@@ -402,7 +396,7 @@ void GeomFill_LocationGuide::SetRotation(const double PrecAngle, double& LastAng
           // First station: keep angle PrecAngle of previous spine edge if it gives an equal point.
           double aParameter = 0.;
           if (GeomLib_Tool::Parameter(S,
-                                      Ps.Value().Rotated(Ax, -PrecAngle),
+                                      aOnRevol.Rotated(Ax, -PrecAngle),
                                       Precision::Confusion(),
                                       aParameter))
           {

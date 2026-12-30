@@ -31,7 +31,7 @@ TEST(GeomAPI_ExtremaSurfaceSurfaceTest, OCC29712_44_ParallelPlanes)
     new Geom_Plane(gp_Pln(gp_Pnt(0.0, 0.0, 10.0), gp_Dir(0.0, 0.0, 1.0)));
 
   GeomAPI_ExtremaSurfaceSurface anExtrema(aPlane1, aPlane2);
-  ASSERT_TRUE(anExtrema.Extrema().IsParallel());
+  ASSERT_TRUE(anExtrema.Extrema().IsInfinite());
   EXPECT_NEAR(anExtrema.LowerDistance(), 10.0, 1.e-7);
 }
 
@@ -43,6 +43,6 @@ TEST(GeomAPI_ExtremaSurfaceSurfaceTest, OCC29712_44_SelfComparisonHasZeroDistanc
     new Geom_Plane(gp_Pln(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
 
   GeomAPI_ExtremaSurfaceSurface anExtrema(aPlane, aPlane);
-  ASSERT_TRUE(anExtrema.Extrema().IsParallel());
+  ASSERT_TRUE(anExtrema.Extrema().IsInfinite());
   EXPECT_NEAR(anExtrema.LowerDistance(), 0.0, 1.e-7);
 }

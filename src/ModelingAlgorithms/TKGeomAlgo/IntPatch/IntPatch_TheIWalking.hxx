@@ -19,6 +19,7 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <IntSurf_PathPoint.hxx>
+#include <Precision.hxx>
 #include <NCollection_Sequence.hxx>
 #include <MathUtils_Vector.hxx>
 #include <IntWalk_VectorOfWalkingData.hxx>
@@ -57,10 +58,16 @@ public:
   //! theToFillHoles is the flag defining whether possible holes
   //! between resulting curves are filled or not
   //! in case of IntPatch walking theToFillHoles is False
+  //! @param[in] Epsilon tolerance to confuse two points
+  //! @param[in] Deflection maximal deflection between consecutive points
+  //! @param[in] Step maximal increment between consecutive points in 2d space
+  //! @param[in] theToFillHoles true to fill holes between resulting lines
+  //! @param[in] theSpatialTolerance model-space tolerance, source of U/V root tolerances
   Standard_EXPORT IntPatch_TheIWalking(const double Epsilon,
                                        const double Deflection,
                                        const double Step,
-                                       const bool   theToFillHoles = false);
+                                       const bool   theToFillHoles      = false,
+                                       const double theSpatialTolerance = Precision::Confusion());
 
   //! Deflection is the maximum deflection admitted between two
   //! consecutive points on a resulting polyline.
@@ -231,6 +238,7 @@ private:
   NCollection_DataMap<int, NCollection_List<int>> PointLineLine;
   NCollection_Sequence<occ::handle<IntPatch_TheIWLineOfTheIWalking>> lines;
   bool                                                               ToFillHoles;
+  double mySpatialTolerance; //!< Model-space tolerance, source of U/V root tolerances.
 };
 
 #define ThePointOfPath IntSurf_PathPoint

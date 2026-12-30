@@ -28,7 +28,7 @@
 #include <BRepLib_MakeEdge2d.hxx>
 #include <ElCLib.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_ExtPC2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Ellipse.hxx>
@@ -98,27 +98,15 @@ static bool Project(const occ::handle<Geom2d_Curve>& C, const TopoDS_Vertex& V, 
   }
   else
   {
-    Extrema_ExtPC2d extrema(P, AC);
-    if (extrema.IsDone())
-    {
-      int i, n = extrema.NbExt();
-
-      double d2 = RealLast();
-      for (i = 1; i <= n; i++)
-      {
-        // OCC16852:if (extrema.IsMin(i)) {
-        const double dd2 = extrema.SquareDistance(i);
-        if (dd2 < d2)
-        {
-          d2 = dd2;
-          p  = extrema.Point(i).Parameter();
-        }
-        // OCC16852:}
-      }
-    }
-    else
+    const ExtremaPC2d_Solver   anExtrema(AC);
+    const ExtremaPC2d::Result& aResult = anExtrema.Perform(P);
+    if (!aResult.IsDone() && !aResult.IsInfinite())
     {
       return false;
+    }
+    if (const std::optional<size_t> aNearest = aResult.MinIndex())
+    {
+      p = aResult[*aNearest].Parameter;
     }
   }
   return true;

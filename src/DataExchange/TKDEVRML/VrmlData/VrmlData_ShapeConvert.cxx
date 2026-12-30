@@ -51,7 +51,6 @@
 #include <GCPnts_TangentialDeflection.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <NCollection_Array1.hxx>
-#include <NCollection_HArray1.hxx>
 #include <GeomLib.hxx>
 #include <Standard_ShortReal.hxx>
 #include <VrmlData_Appearance.hxx>
@@ -173,83 +172,51 @@ occ::handle<VrmlData_Geometry> VrmlData_ShapeConvert::makeTShapeNode(
         // Line set is shared between locations, so its points are local.
         const TopoDS_Edge aEdge = TopoDS::Edge(theShape.Located(TopLoc_Location()));
         theLoc                  = theShape.Location();
-        if (myRelMap.IsBound(aTestedShape))
+        // Geometry does not depend on edge orientation.
+        aTestedShape.Orientation(TopAbs_FORWARD);
+        if (myRelMap.Find(aTestedShape, aTShapeNode))
         {
-          aTShapeNode = myRelMap(aTestedShape);
-          break;
-        }
-        // Check the presence of reversly oriented Edge. It can also be used
-        // because we do not distinguish the orientation for edges.
-        aTestedShape.Orientation(isReverse ? TopAbs_FORWARD : TopAbs_REVERSED);
-        if (myRelMap.IsBound(aTestedShape))
-        {
-          aTShapeNode = myRelMap(aTestedShape);
           break;
         }
 
-        // try to find PolygonOnTriangulation
         occ::handle<Poly_PolygonOnTriangulation> aPT;
         occ::handle<Poly_Triangulation>          aT;
         TopLoc_Location                          aL;
         BRep_Tool::PolygonOnTriangulation(aEdge, aPT, aT, aL);
-
-        // If PolygonOnTriangulation was found -> get the Polygon3D
-        occ::handle<Poly_Polygon3D> aPol;
-        if (!aPT.IsNull() && !aT.IsNull() && aPT->HasParameters())
+        if (!aPT.IsNull() && !aT.IsNull())
         {
-          BRepAdaptor_Curve                        aCurve(aEdge);
-          occ::handle<NCollection_HArray1<double>> aPrs    = aPT->Parameters();
-          int                                      nbNodes = aPT->NbNodes();
-          NCollection_Array1<gp_Pnt>               arrNodes(1, nbNodes);
-          NCollection_Array1<double>               arrUVNodes(1, nbNodes);
-
-          for (int j = 1; j <= nbNodes; j++)
+          NCollection_Array1<gp_Pnt> aNodes(1, aPT->NbNodes());
+          for (int j = 1; j <= aPT->NbNodes(); j++)
           {
-            arrUVNodes(j) = aPrs->Value(aPrs->Lower() + j - 1);
-            arrNodes(j)   = aCurve.Value(arrUVNodes(j));
+            aNodes(j) = aT->Node(aPT->Node(j));
           }
-          aPol = new Poly_Polygon3D(arrNodes, arrUVNodes);
-          aPol->Deflection(aPT->Deflection());
+          aTShapeNode = polToIndexedLineSet(aNodes, aL);
         }
-        else
+        else if (const occ::handle<Poly_Polygon3D>& aPol = BRep_Tool::Polygon3D(aEdge, aL);
+                 !aPol.IsNull())
         {
-          aPol = BRep_Tool::Polygon3D(aEdge, aL);
-
-          // If polygon was not found -> generate it
-          if (aPol.IsNull())
+          aTShapeNode = polToIndexedLineSet(aPol->Nodes(), aL);
+        }
+        else if (BRep_Tool::IsGeometric(aEdge))
+        {
+          BRepAdaptor_Curve           aCurve(aEdge);
+          GCPnts_TangentialDeflection aPoints(aCurve,
+                                              aCurve.FirstParameter(),
+                                              aCurve.LastParameter(),
+                                              myDeflAngle,
+                                              myDeflection,
+                                              2);
+          NCollection_Array1<gp_Pnt>  aNodes(1, aPoints.NbPoints());
+          for (int j = 1; j <= aPoints.NbPoints(); j++)
           {
-            BRepAdaptor_Curve aCurve(aEdge);
-            const double      aFirst = aCurve.FirstParameter();
-            const double      aLast  = aCurve.LastParameter();
-
-            GCPnts_TangentialDeflection TD(aCurve, aFirst, aLast, myDeflAngle, myDeflection, 2);
-            const int                   nbNodes = TD.NbPoints();
-
-            NCollection_Array1<gp_Pnt> arrNodes(1, nbNodes);
-            NCollection_Array1<double> arrUVNodes(1, nbNodes);
-            for (int j = 1; j <= nbNodes; j++)
-            {
-              arrNodes(j)   = TD.Value(j);
-              arrUVNodes(j) = TD.Parameter(j);
-            }
-            aPol = new Poly_Polygon3D(arrNodes, arrUVNodes);
-            aPol->Deflection(myDeflection);
+            aNodes(j) = aPoints.Value(j);
           }
-          else if (!aL.IsIdentity())
-          {
-            aPol = aPol->Copy();
-            for (gp_Pnt& aNode : aPol->ChangeNodes())
-            {
-              aNode.Transform(aL.Transformation());
-            }
-          }
+          aTShapeNode = polToIndexedLineSet(aNodes, TopLoc_Location());
         }
 
-        if (!aPol.IsNull())
+        if (!aTShapeNode.IsNull())
         {
-          aTShapeNode = polToIndexedLineSet(aPol);
           myScene.AddNode(aTShapeNode, false);
-          // Bind the converted face
           myRelMap.Bind(aTestedShape, aTShapeNode);
         }
       }
@@ -495,16 +462,17 @@ occ::handle<VrmlData_Geometry> VrmlData_ShapeConvert::triToIndexedFaceSet(
 
 //=======================================================================
 // function : polToIndexedLineSet
-// purpose  : single polygon3D => IndexedLineSet
+// purpose  : one polyline => IndexedLineSet
 //=======================================================================
 
 occ::handle<VrmlData_Geometry> VrmlData_ShapeConvert::polToIndexedLineSet(
-  const occ::handle<Poly_Polygon3D>& thePol)
+  const NCollection_Array1<gp_Pnt>& theNodes,
+  const TopLoc_Location&            theLoc)
 {
   int                                          i;
-  const int                                    nNodes(thePol->NbNodes());
-  const NCollection_Array1<gp_Pnt>&            arrPolyNodes = thePol->Nodes();
-  const occ::handle<NCollection_IncAllocator>& anAlloc      = myScene.Allocator();
+  const int                                    nNodes  = theNodes.Length();
+  const gp_Trsf&                               aTrsf   = theLoc.Transformation();
+  const occ::handle<NCollection_IncAllocator>& anAlloc = myScene.Allocator();
 
   const occ::handle<VrmlData_IndexedLineSet> aLineSet =
     new VrmlData_IndexedLineSet(myScene, nullptr);
@@ -526,7 +494,7 @@ occ::handle<VrmlData_Geometry> VrmlData_ShapeConvert::polToIndexedLineSet(
   gp_XYZ* arrNodes = static_cast<gp_XYZ*>(anAlloc->Allocate(nNodes * sizeof(gp_XYZ)));
   for (i = 0; i < nNodes; i++)
   {
-    arrNodes[i] = arrPolyNodes(i + 1).XYZ() * myScale;
+    arrNodes[i] = theNodes(theNodes.Lower() + i).Transformed(aTrsf).XYZ() * myScale;
   }
 
   const occ::handle<VrmlData_Coordinate> aCoordNode =
@@ -716,6 +684,15 @@ void VrmlData_ShapeConvert::addShape(const occ::handle<VrmlData_Group>&   thePar
 
 //==================================================================================================
 
+gp_Trsf VrmlData_ShapeConvert::scaledTrsf(const TopLoc_Location& theLoc) const
+{
+  gp_Trsf aTrsf(theLoc);
+  aTrsf.SetTranslationPart(aTrsf.TranslationPart() * myScale);
+  return aTrsf;
+}
+
+//==================================================================================================
+
 void VrmlData_ShapeConvert::addShapeNode(const occ::handle<VrmlData_Group>&     theParent,
                                          const occ::handle<VrmlData_ShapeNode>& theNode,
                                          const TopLoc_Location&                 theLocation)
@@ -733,12 +710,7 @@ void VrmlData_ShapeConvert::addShapeNode(const occ::handle<VrmlData_Group>&     
   // Located geometry belongs only below its transform, including at the scene root.
   myScene.AddNode(theNode, false);
   const occ::handle<VrmlData_Group> aTransform = new VrmlData_Group(myScene, nullptr, true);
-  gp_Trsf                           aTrsf(theLocation);
-  if (std::abs(myScale - 1.0) > Precision::Confusion())
-  {
-    aTrsf.SetTranslationPart(aTrsf.TranslationPart() * myScale);
-  }
-  aTransform->SetTransform(aTrsf);
+  aTransform->SetTransform(scaledTrsf(theLocation));
   myScene.AddNode(aTransform, theParent.IsNull());
   if (!theParent.IsNull())
   {
@@ -788,13 +760,7 @@ void VrmlData_ShapeConvert::addInstance(const occ::handle<VrmlData_Group>&   the
   {
     // Create a Transform grouping node
     aTrans = new VrmlData_Group(myScene, nullptr, true);
-    gp_Trsf aTrsf(aLoc);
-    if (fabs(myScale - 1.) > Precision::Confusion())
-    {
-      const gp_XYZ aTransl = aTrsf.TranslationPart() * myScale;
-      aTrsf.SetTranslationPart(aTransl);
-    }
-    aTrans->SetTransform(aTrsf);
+    aTrans->SetTransform(scaledTrsf(aLoc));
     myScene.AddNode(aTrans, theParent.IsNull());
     if (!theParent.IsNull())
     {
@@ -861,13 +827,7 @@ void VrmlData_ShapeConvert::addAssembly(const occ::handle<VrmlData_Group>&   the
     TopLoc_Location aLoc = aShapeTool->GetLocation(theLabel);
     if (!aLoc.IsIdentity())
     {
-      gp_Trsf aTrsf(aLoc);
-      if (fabs(myScale - 1.) > Precision::Confusion())
-      {
-        const gp_XYZ aTransl = aTrsf.TranslationPart() * myScale;
-        aTrsf.SetTranslationPart(aTransl);
-      }
-      anAssembly->SetTransform(aTrsf);
+      anAssembly->SetTransform(scaledTrsf(aLoc));
     }
     myScene.AddNode(anAssembly, theParent.IsNull());
     if (!theParent.IsNull())

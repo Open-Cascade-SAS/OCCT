@@ -28,7 +28,7 @@
 #include <Adaptor3d_CurveOnSurface.hxx>
 #include <BRep_Tool.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
@@ -176,28 +176,26 @@ static bool FindParameterWithExt(const gp_Pnt&                   Pt1,
   try
   { // et allez donc !
     OCC_CATCH_SIGNALS
-    Extrema_ExtPC myExtPC(Pt1, COnS, Uinf, Usup, preci);
-
-    // ShapeFix_ExtPCOnS myExtPCOnS1 =
-    // ShapeFix_ExtPCOnS(Pt1, COnS, Uinf, Usup, preci);
-
-    if (myExtPC.IsDone())
-    {
-      int NbExt1 = myExtPC.NbExt();
-      for (int i = 1; i <= NbExt1; i++)
-      {
-        if (myExtPC.IsMin(i))
-        {
-          // double dist = myExtPC.Value(i); //szv#4:S4163:12Mar99 debug mode only
-          w1 = myExtPC.Point(i).Parameter();
-        }
-      }
-      return true;
-    }
-    else
+    ExtremaPC_Solver aSolver(COnS);
+    aSolver.SetDomain(Uinf, Usup);
+    aSolver.SetConfig(
+      ExtremaPC::Config::FromTolerance(std::max(preci, Precision::Computational())));
+    const ExtremaPC::Result& aResult =
+      aSolver.Perform(Pt1, Precision::Confusion(), ExtremaPC::SearchMode::MinMax);
+    // A point projected outside of a line has no solution.
+    if ((!aResult.IsDone() && !aResult.IsInfinite())
+        || (aResult.Extrema.IsEmpty() && COnS.GetType() == GeomAbs_Line))
     {
       return false;
     }
+    for (const ExtremaPC::ExtremumResult& anExtremum : aResult.Extrema)
+    {
+      if (anExtremum.IsMinimum)
+      {
+        w1 = anExtremum.Parameter;
+      }
+    }
+    return true;
   } // end try
   catch (Standard_Failure const& anException)
   {

@@ -20,6 +20,9 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 
+#include <array>
+#include <optional>
+
 //! @brief Efficient batch evaluator for B-spline curve grid points.
 //!
 //! Parameters can be given in any order; consecutive ones in same knot span are faster.
@@ -41,6 +44,18 @@ public:
   //! @param theCurve the B-spline curve to evaluate
   GeomGridEval_BSplineCurve(const occ::handle<Geom_BSplineCurve>& theCurve)
       : myGeom(theCurve)
+  {
+  }
+
+  //! Constructs with trim interval. Derivatives at its bounds use knot span inside it.
+  //! @param[in] theCurve curve to evaluate
+  //! @param[in] theFirst first trim parameter
+  //! @param[in] theLast last trim parameter
+  GeomGridEval_BSplineCurve(const occ::handle<Geom_BSplineCurve>& theCurve,
+                            const double                          theFirst,
+                            const double                          theLast)
+      : myGeom(theCurve),
+        myTrim(std::array<double, 2>{theFirst, theLast})
   {
   }
 
@@ -91,7 +106,8 @@ public:
     int                               theN) const;
 
 private:
-  occ::handle<Geom_BSplineCurve> myGeom;
+  occ::handle<Geom_BSplineCurve>       myGeom; //!< Basis curve.
+  std::optional<std::array<double, 2>> myTrim; //!< First and last trim parameters.
 };
 
 #endif // _GeomGridEval_BSplineCurve_HeaderFile

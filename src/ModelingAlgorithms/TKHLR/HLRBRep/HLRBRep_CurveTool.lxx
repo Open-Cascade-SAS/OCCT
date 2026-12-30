@@ -246,6 +246,13 @@ inline double HLRBRep_CurveTool::EpsX(const HLRBRep_CurvePtr /*C*/)
 
 //=================================================================================================
 
+inline double HLRBRep_CurveTool::EpsX(const HLRBRep_CurvePtr C, const double Eps_XYZ)
+{
+  return Resolution(C, Eps_XYZ);
+}
+
+//=================================================================================================
+
 inline int HLRBRep_CurveTool::Degree(const HLRBRep_CurvePtr C)
 {
   return (((HLRBRep_Curve*)C)->Degree());

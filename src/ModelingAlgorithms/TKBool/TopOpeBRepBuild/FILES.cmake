@@ -47,7 +47,6 @@ set(OCCT_TopOpeBRepBuild_FILES
   TopOpeBRepBuild_FuseFace.hxx
   TopOpeBRepBuild_FuseFace.lxx
   TopOpeBRepBuild_Grid.cxx
-  TopOpeBRepBuild_Griddump.cxx
   TopOpeBRepBuild_GridEE.cxx
   TopOpeBRepBuild_GridFF.cxx
   TopOpeBRepBuild_GridSS.cxx

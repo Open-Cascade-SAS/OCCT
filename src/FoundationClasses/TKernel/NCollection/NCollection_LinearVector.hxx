@@ -46,6 +46,7 @@
 //!          references, and raw pointers into the vector whenever it
 //!          actually reallocates. Erase/EraseLast also invalidate references
 //!          at or beyond the removed position.
+//!          Passed value can be element of same vector.
 template <typename TheItemType>
 class NCollection_LinearVector
 {
@@ -246,11 +247,19 @@ public:
     {
       if (theSize > myCapacity)
       {
+        const TheItemType aValue(theValue);
         grow(theSize);
+        for (size_t i = mySize; i < theSize; ++i)
+        {
+          constructAt(data() + i, aValue);
+        }
       }
-      for (size_t i = mySize; i < theSize; ++i)
+      else
       {
-        constructAt(data() + i, theValue);
+        for (size_t i = mySize; i < theSize; ++i)
+        {
+          constructAt(data() + i, theValue);
+        }
       }
     }
     else if (theSize < mySize)
@@ -323,7 +332,7 @@ public:
   {
     if (mySize == myCapacity)
     {
-      grow(mySize + 1);
+      return growAppend(theValue);
     }
     constructAt(data() + mySize, theValue);
     return data()[mySize++];
@@ -336,7 +345,7 @@ public:
   {
     if (mySize == myCapacity)
     {
-      grow(mySize + 1);
+      return growAppend(std::move(theValue));
     }
     constructAt(data() + mySize, std::move(theValue));
     return data()[mySize++];
@@ -362,7 +371,7 @@ public:
   {
     if (mySize == myCapacity)
     {
-      grow(mySize + 1);
+      return growAppend(std::forward<Args>(theArgs)...);
     }
     constructAt(data() + mySize, std::forward<Args>(theArgs)...);
     return data()[mySize++];
@@ -376,7 +385,10 @@ public:
   {
     if (theIndex >= mySize)
     {
+      TheItemType aValue(theValue);
       Resize(theIndex + 1);
+      data()[theIndex] = std::move(aValue);
+      return data()[theIndex];
     }
     data()[theIndex] = theValue;
     return data()[theIndex];
@@ -390,7 +402,10 @@ public:
   {
     if (theIndex >= mySize)
     {
+      TheItemType aValue(std::move(theValue));
       Resize(theIndex + 1);
+      data()[theIndex] = std::move(aValue);
+      return data()[theIndex];
     }
     data()[theIndex] = std::move(theValue);
     return data()[theIndex];
@@ -402,6 +417,7 @@ public:
   void InsertBefore(const size_t theIndex, const TheItemType& theValue)
   {
     Standard_OutOfRange_Raise_if(theIndex > mySize, "NCollection_LinearVector::InsertBefore");
+    TheItemType aValue(theValue);
     if (mySize == myCapacity)
     {
       grow(mySize + 1);
@@ -410,7 +426,7 @@ public:
     {
       shiftRight(theIndex, 1);
     }
-    constructAt(data() + theIndex, theValue);
+    constructAt(data() + theIndex, std::move(aValue));
     ++mySize;
   }
 
@@ -429,6 +445,7 @@ public:
   void InsertBefore(const size_t theIndex, TheItemType&& theValue)
   {
     Standard_OutOfRange_Raise_if(theIndex > mySize, "NCollection_LinearVector::InsertBefore");
+    TheItemType aValue(std::move(theValue));
     if (mySize == myCapacity)
     {
       grow(mySize + 1);
@@ -437,7 +454,7 @@ public:
     {
       shiftRight(theIndex, 1);
     }
-    constructAt(data() + theIndex, std::move(theValue));
+    constructAt(data() + theIndex, std::move(aValue));
     ++mySize;
   }
 
@@ -596,6 +613,16 @@ private:
       destroyRange(0, mySize);
       replaceStorage(aNewData, aNewCap);
     }
+  }
+
+  //! Append element to full buffer. Arguments can refer to old buffer.
+  template <class... Args>
+  TheItemType& growAppend(Args&&... theArgs)
+  {
+    TheItemType aValue = TheItemType(std::forward<Args>(theArgs)...);
+    grow(mySize + 1);
+    constructAt(data() + mySize, std::move(aValue));
+    return data()[mySize++];
   }
 
   //! Destroy elements in range [theFrom, theTo).

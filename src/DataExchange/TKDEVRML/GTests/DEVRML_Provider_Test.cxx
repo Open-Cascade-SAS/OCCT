@@ -31,6 +31,8 @@
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Builder.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS.hxx>
 #include <TopExp_Explorer.hxx>
@@ -39,6 +41,7 @@
 #include <gp_Pln.hxx>
 #include <gp_Dir.hxx>
 #include <Poly_Polygon3D.hxx>
+#include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Poly_Triangle.hxx>
 #include <Precision.hxx>
@@ -109,6 +112,20 @@ TCollection_AsciiString writeDocumentWithRepresentation(const occ::handle<TDocSt
   std::ostringstream aOutput;
   EXPECT_TRUE(aWriter.WriteDoc(theDoc, aOutput, 1.0));
   return TCollection_AsciiString(aOutput.str().c_str());
+}
+
+//==================================================================================================
+
+size_t countOf(const TCollection_AsciiString& theText, const std::string_view theToken)
+{
+  const std::string_view aText  = static_cast<std::string_view>(theText);
+  size_t                 aCount = 0;
+  for (size_t aPos = aText.find(theToken); aPos != std::string_view::npos;
+       aPos        = aText.find(theToken, aPos + theToken.size()))
+  {
+    ++aCount;
+  }
+  return aCount;
 }
 } // namespace
 
@@ -819,15 +836,97 @@ TEST_F(DEVRML_ProviderTest, WriteDocument_Representation_SelectsFacesAndEdges)
   EXPECT_GT(aWire.Search("IndexedLineSet"), 0);
   EXPECT_GT(aBoth.Search("IndexedFaceSet"), 0);
   EXPECT_GT(aBoth.Search("IndexedLineSet"), 0);
-  const std::string_view aWireText   = static_cast<std::string_view>(aWire);
-  size_t                 aShapeCount = 0;
-  for (size_t aPosition = aWireText.find("Shape {"); aPosition != std::string_view::npos;
-       aPosition        = aWireText.find("Shape {", aPosition + 1))
-  {
-    ++aShapeCount;
-  }
-  EXPECT_EQ(aShapeCount, 12u);
+  EXPECT_EQ(countOf(aWire, "Shape {"), 12u) << "a box edge must be written once";
 }
+
+//==================================================================================================
+
+TEST_F(DEVRML_ProviderTest, WriteDocument_RepeatedEdges_KeepTheirPlacement)
+{
+  gp_Trsf aShift;
+  aShift.SetTranslation(gp_Vec(100.0, 0.0, 0.0));
+  TopoDS_Compound aCompound;
+  BRep_Builder    aBuilder;
+  aBuilder.MakeCompound(aCompound);
+  aBuilder.Add(aCompound, myBox);
+  aBuilder.Add(aCompound, myBox.Moved(TopLoc_Location(aShift)));
+  XCAFDoc_DocumentTool::ShapeTool(myDocument->Main())->AddShape(aCompound, false);
+
+  const TCollection_AsciiString aWire =
+    writeDocumentWithRepresentation(myDocument, VrmlAPI_WireFrameRepresentation);
+
+  EXPECT_EQ(countOf(aWire, "Shape {"), 24u);
+  EXPECT_EQ(countOf(aWire, "translation 100 0 0"), 12u);
+}
+
+//==================================================================================================
+
+TEST(VrmlAPI_WriterTest, WriteShape_WireFrame_WritesEachEdgeOnce)
+{
+  VrmlAPI_Writer aWriter;
+  aWriter.SetRepresentation(VrmlAPI_WireFrameRepresentation);
+  std::ostringstream aOutput;
+  ASSERT_TRUE(aWriter.Write(BRepPrimAPI_MakeBox(10.0, 20.0, 30.0).Shape(), aOutput, 2));
+  EXPECT_EQ(countOf(TCollection_AsciiString(aOutput.str().c_str()), "Shape {"), 12u);
+}
+
+//==================================================================================================
+
+TEST(VrmlAPI_WriterTest, WriteShape_LocatedPolygonWithoutCurve_KeepsPlacement)
+{
+  NCollection_Array1<gp_Pnt> aNodes(1, 2);
+  aNodes(1) = gp_Pnt(0.0, 0.0, 0.0);
+  aNodes(2) = gp_Pnt(1.0, 0.0, 0.0);
+  gp_Trsf aShift;
+  aShift.SetTranslation(gp_Vec(0.0, 50.0, 0.0));
+  TopoDS_Edge  anEdge;
+  BRep_Builder aBuilder;
+  aBuilder.MakeEdge(anEdge);
+  aBuilder.UpdateEdge(anEdge, new Poly_Polygon3D(aNodes), TopLoc_Location(aShift));
+
+  VrmlAPI_Writer aWriter;
+  aWriter.SetRepresentation(VrmlAPI_WireFrameRepresentation);
+  std::ostringstream aOutput;
+  ASSERT_TRUE(aWriter.Write(anEdge, aOutput, 2));
+  EXPECT_NE(aOutput.str().find("1 50 0"), std::string::npos) << aOutput.str();
+}
+
+//==================================================================================================
+
+TEST(DEVRML_ShapeConvertTest, TriangulationPolygonWithoutCurve_WritesMeshNodes)
+{
+  const occ::handle<Poly_Triangulation> aTriangulation = new Poly_Triangulation(3, 1, false);
+  aTriangulation->SetNode(1, gp_Pnt(0.0, 0.0, 0.0));
+  aTriangulation->SetNode(2, gp_Pnt(4.0, 0.0, 0.0));
+  aTriangulation->SetNode(3, gp_Pnt(0.0, 4.0, 0.0));
+  aTriangulation->SetTriangle(1, Poly_Triangle(1, 2, 3));
+  NCollection_Array1<int> anIndices(1, 2);
+  anIndices(1) = 2;
+  anIndices(2) = 3;
+
+  // Edge has no curve and polygon has no parameters.
+  TopoDS_Edge  anEdge;
+  BRep_Builder aBuilder;
+  aBuilder.MakeEdge(anEdge);
+  aBuilder.UpdateEdge(anEdge,
+                      new Poly_PolygonOnTriangulation(anIndices),
+                      aTriangulation,
+                      TopLoc_Location());
+
+  VrmlData_Scene        aScene;
+  VrmlData_ShapeConvert aConverter(aScene);
+  aConverter.AddShape(anEdge, "edge");
+  aConverter.Convert(false, true);
+
+  std::ostringstream aOutput;
+  aOutput << aScene;
+  const TCollection_AsciiString aText(aOutput.str().c_str());
+  EXPECT_EQ(countOf(aText, "IndexedLineSet"), 1u);
+  EXPECT_EQ(countOf(aText, "4 0 0"), 1u) << aOutput.str();
+  EXPECT_EQ(countOf(aText, "0 4 0"), 1u) << aOutput.str();
+}
+
+//==================================================================================================
 
 TEST_F(DEVRML_ProviderTest, ReadFile_Missing_ReturnsFalse)
 {

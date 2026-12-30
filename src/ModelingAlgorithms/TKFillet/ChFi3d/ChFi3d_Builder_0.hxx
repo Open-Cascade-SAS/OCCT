@@ -17,6 +17,7 @@
 #ifndef ChFi3d_Builder_0_HeaderFile
 #define ChFi3d_Builder_0_HeaderFile
 
+#include <ExtremaPC.hxx>
 #include <TopOpeBRepDS_SurfaceCurveInterference.hxx>
 #include <TopOpeBRepDS_CurvePointInterference.hxx>
 #include <TopOpeBRepDS_DataStructure.hxx>
@@ -30,7 +31,6 @@
 #include <NCollection_List.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_Map.hxx>
-#include <Extrema_ExtPC.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopAbs_Orientation.hxx>
@@ -477,7 +477,8 @@ void ChFi3d_Parameters(const occ::handle<Geom_Surface>& S, const gp_Pnt& p3d, do
 
 //! Returns curve parameter of nearest extremum, first one if several are equally near.
 //! @param[in] theExtrema point-curve extrema, at least one has to exist
-double ChFi3d_NearestParameter(const Extrema_ExtPC& theExtrema);
+//! @return curve parameter of extremum
+double ChFi3d_NearestParameter(const ExtremaPC::Result& theExtrema);
 
 void ChFi3d_TrimCurve(const occ::handle<Geom_Curve>&  gc,
                       const gp_Pnt&                   FirstP,

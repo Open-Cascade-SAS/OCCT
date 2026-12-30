@@ -107,6 +107,7 @@ bool RWObj_CafReader::performMesh(std::istream&                  theStream,
                                   const Message_ProgressRange&   theProgress,
                                   const bool                     theToProbe)
 {
+  myObjMaterialMap.Clear();
   occ::handle<RWObj_TriangulationReader> aCtx = createReaderContext();
   if (myResourceStreams != nullptr)
   {

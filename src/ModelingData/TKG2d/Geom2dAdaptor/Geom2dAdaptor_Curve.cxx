@@ -65,6 +65,8 @@
 #include <Standard_Integer.hxx>
 #include <NCollection_Array1.hxx>
 
+#include <algorithm>
+
 // #include <Geom2dConvert_BSplineCurveKnotSplitting.hxx>
 static const double PosTol = Precision::PConfusion() / 2;
 
@@ -661,40 +663,58 @@ void Geom2dAdaptor_Curve::RebuildCache(const double theParameter) const
 
 //=================================================================================================
 
-bool Geom2dAdaptor_Curve::IsBoundary(const double theU, int& theSpanStart, int& theSpanFinish) const
+bool Geom2dAdaptor_Curve::IsBoundary(const double theU,
+                                     double&      theParam,
+                                     int&         theSpanStart,
+                                     int&         theSpanFinish) const
 {
-  const auto* aBSplineData = std::get_if<BSplineData>(&myCurveData);
-  if (aBSplineData != nullptr && !aBSplineData->Curve.IsNull()
-      && (theU == myFirst || theU == myLast))
+  if (theU != myFirst && theU != myLast)
   {
-    const auto& aBSpline = aBSplineData->Curve;
-    if (theU == myFirst)
-    {
-      aBSpline->LocateU(myFirst, PosTol, theSpanStart, theSpanFinish);
-      if (theSpanStart < 1)
-      {
-        theSpanStart = 1;
-      }
-      if (theSpanStart >= theSpanFinish)
-      {
-        theSpanFinish = theSpanStart + 1;
-      }
-    }
-    else if (theU == myLast)
-    {
-      aBSpline->LocateU(myLast, PosTol, theSpanStart, theSpanFinish);
-      if (theSpanFinish > aBSpline->NbKnots())
-      {
-        theSpanFinish = aBSpline->NbKnots();
-      }
-      if (theSpanStart >= theSpanFinish)
-      {
-        theSpanStart = theSpanFinish - 1;
-      }
-    }
-    return true;
+    return false;
   }
-  return false;
+  const auto&  aBSpline = std::get<BSplineData>(myCurveData).Curve;
+  const int    aNbKnots = aBSpline->NbKnots();
+  const double aPeriod  = aBSpline->Knot(aNbKnots) - aBSpline->Knot(1);
+  const bool   isFirst  = theU == myFirst;
+  // Periodic bound is located in base period, span is one inside trim interval.
+  theParam = aBSpline->IsPeriodic()
+               ? ElCLib::InPeriod(theU, aBSpline->Knot(1), aBSpline->Knot(aNbKnots))
+               : theU;
+  aBSpline->LocateU(theParam, PosTol, theSpanStart, theSpanFinish);
+  if (isFirst)
+  {
+    if (aBSpline->IsPeriodic() && theSpanStart >= aNbKnots)
+    {
+      // End of period is its start for first bound.
+      theParam -= aPeriod;
+      theSpanStart = theSpanFinish = 1;
+    }
+    theSpanStart = std::max(theSpanStart, 1);
+    if (theSpanStart >= theSpanFinish)
+    {
+      theSpanFinish = theSpanStart + 1;
+    }
+  }
+  else
+  {
+    if (aBSpline->IsPeriodic() && theSpanFinish <= 1)
+    {
+      // Start of period is its end for last bound.
+      theParam += aPeriod;
+      theSpanStart = theSpanFinish = aNbKnots;
+    }
+    theSpanFinish = std::min(theSpanFinish, aNbKnots);
+    if (theSpanStart >= theSpanFinish)
+    {
+      theSpanStart = theSpanFinish - 1;
+    }
+  }
+  if (aBSpline->IsPeriodic())
+  {
+    // Bound within tolerance of knot is evaluated at that knot.
+    theParam = std::clamp(theParam, aBSpline->Knot(theSpanStart), aBSpline->Knot(theSpanFinish));
+  }
+  return true;
 }
 
 //=================================================================================================
@@ -745,10 +765,11 @@ gp_Pnt2d Geom2dAdaptor_Curve::EvalD0(const double theU) const
         return myCurve->EvalD0(U);
       }
       int                aStart = 0, aFinish = 0;
+      double             aParam       = U;
       const BSplineData& aBSplineData = std::get<BSplineData>(myCurveData);
-      if (IsBoundary(U, aStart, aFinish))
+      if (IsBoundary(U, aParam, aStart, aFinish))
       {
-        aBSplineData.Curve->LocalD0(U, aStart, aFinish, P);
+        aBSplineData.Curve->LocalD0(aParam, aStart, aFinish, P);
       }
       else
       {
@@ -830,10 +851,11 @@ Geom2d_Curve::ResD1 Geom2dAdaptor_Curve::EvalD1(const double theU) const
         return myCurve->EvalD1(U);
       }
       int                aStart = 0, aFinish = 0;
+      double             aParam       = U;
       const BSplineData& aBSplineData = std::get<BSplineData>(myCurveData);
-      if (IsBoundary(U, aStart, aFinish))
+      if (IsBoundary(U, aParam, aStart, aFinish))
       {
-        aBSplineData.Curve->LocalD1(U, aStart, aFinish, aResult.Point, aResult.D1);
+        aBSplineData.Curve->LocalD1(aParam, aStart, aFinish, aResult.Point, aResult.D1);
       }
       else
       {
@@ -917,10 +939,11 @@ Geom2d_Curve::ResD2 Geom2dAdaptor_Curve::EvalD2(const double theU) const
         return myCurve->EvalD2(U);
       }
       int                aStart = 0, aFinish = 0;
+      double             aParam       = U;
       const BSplineData& aBSplineData = std::get<BSplineData>(myCurveData);
-      if (IsBoundary(U, aStart, aFinish))
+      if (IsBoundary(U, aParam, aStart, aFinish))
       {
-        aBSplineData.Curve->LocalD2(U, aStart, aFinish, aResult.Point, aResult.D1, aResult.D2);
+        aBSplineData.Curve->LocalD2(aParam, aStart, aFinish, aResult.Point, aResult.D1, aResult.D2);
       }
       else
       {
@@ -1022,11 +1045,12 @@ Geom2d_Curve::ResD3 Geom2dAdaptor_Curve::EvalD3(const double theU) const
         return myCurve->EvalD3(U);
       }
       int                aStart = 0, aFinish = 0;
+      double             aParam       = U;
       const BSplineData& aBSplineData = std::get<BSplineData>(myCurveData);
-      if (IsBoundary(U, aStart, aFinish))
+      if (IsBoundary(U, aParam, aStart, aFinish))
       {
         aBSplineData.Curve
-          ->LocalD3(U, aStart, aFinish, aResult.Point, aResult.D1, aResult.D2, aResult.D3);
+          ->LocalD3(aParam, aStart, aFinish, aResult.Point, aResult.D1, aResult.D2, aResult.D3);
       }
       else
       {
@@ -1094,10 +1118,11 @@ gp_Vec2d Geom2dAdaptor_Curve::EvalDN(const double theU, const int theN) const
       {
         return myCurve->EvalDN(U, N);
       }
-      int aStart = 0, aFinish = 0;
-      if (IsBoundary(U, aStart, aFinish))
+      int    aStart = 0, aFinish = 0;
+      double aParam = U;
+      if (IsBoundary(U, aParam, aStart, aFinish))
       {
-        return std::get<BSplineData>(myCurveData).Curve->LocalDN(U, aStart, aFinish, N);
+        return std::get<BSplineData>(myCurveData).Curve->LocalDN(aParam, aStart, aFinish, N);
       }
       else
       {
@@ -1294,6 +1319,59 @@ occ::handle<Geom2d_BSplineCurve> Geom2dAdaptor_Curve::BSpline() const
     return aBSplineData->Curve;
   }
   return occ::handle<Geom2d_BSplineCurve>();
+}
+
+//=================================================================================================
+
+Bnd_Box2d Geom2dAdaptor_Curve::Bounds(const double theFirst, const double theLast) const
+{
+  Bnd_Box2d               aBox;
+  const GeomAbs_CurveType aType = GetType();
+  if (aType == GeomAbs_BSplineCurve)
+  {
+    const occ::handle<Geom2d_BSplineCurve> aCurve = BSpline();
+    if (aCurve->IsPeriodic() || aCurve->HasEvalRepresentation()
+        || theFirst < aCurve->FirstParameter() || theLast > aCurve->LastParameter())
+    {
+      aBox.SetWhole();
+      return aBox;
+    }
+    const NCollection_Array1<double>&   aKnots     = aCurve->KnotSequence();
+    const NCollection_Array1<gp_Pnt2d>& aPoles     = aCurve->Poles();
+    const int                           aDegree    = aCurve->Degree();
+    const int                           aFirstSpan = std::clamp(
+      static_cast<int>(std::upper_bound(aKnots.cbegin(), aKnots.cend(), theFirst) - aKnots.cbegin())
+        - 1,
+      aDegree,
+      aCurve->NbPoles() - 1);
+    const int aLastSpan = std::clamp(
+      static_cast<int>(std::lower_bound(aKnots.cbegin(), aKnots.cend(), theLast) - aKnots.cbegin())
+        - 1,
+      aDegree,
+      aCurve->NbPoles() - 1);
+    for (int aPole = aFirstSpan - aDegree; aPole <= aLastSpan; ++aPole)
+    {
+      aBox.Add(aPoles.At(static_cast<size_t>(aPole)));
+    }
+    return aBox;
+  }
+  if (aType == GeomAbs_BezierCurve)
+  {
+    const occ::handle<Geom2d_BezierCurve> aCurve = Bezier();
+    if (aCurve->HasEvalRepresentation() || theFirst < aCurve->FirstParameter()
+        || theLast > aCurve->LastParameter())
+    {
+      aBox.SetWhole();
+      return aBox;
+    }
+    for (const gp_Pnt2d& aPole : aCurve->Poles())
+    {
+      aBox.Add(aPole);
+    }
+    return aBox;
+  }
+  aBox.SetWhole();
+  return aBox;
 }
 
 static int nbPoints(const occ::handle<Geom2d_Curve>& theCurve)

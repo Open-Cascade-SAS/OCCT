@@ -32,6 +32,7 @@
 #include <CSLib.hxx>
 #include <CSLib_NormalStatus.hxx>
 #include <ElCLib.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <Geom2d_BezierCurve.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_Curve.hxx>
@@ -292,8 +293,6 @@ static void ComputeLambda(const MathUtils_Matrix& Constraint,
   }
 }
 
-#include <Extrema_LocateExtPC.hxx>
-
 //=================================================================================================
 
 void GeomLib::RemovePointsFromArray(const int                         NumPoints,
@@ -463,12 +462,12 @@ void GeomLib::EvalMaxDistanceAlongParameter(const Adaptor3d_Curve&            AC
                                             const NCollection_Array1<double>& Parameters,
                                             double&                           MaxDistance)
 {
-  double              max_squared       = 0.0;
-  const double        tolerance_squared = Tolerance * Tolerance;
-  double              other_parameter   = Parameters.First();
-  const double        para_tolerance    = AReferenceCurve.Resolution(Tolerance);
-  const gp_Pnt        anInitialPoint    = ACurve.EvalD0(other_parameter);
-  Extrema_LocateExtPC a_projector(anInitialPoint, AReferenceCurve, other_parameter, para_tolerance);
+  double           max_squared       = 0.0;
+  const double     tolerance_squared = Tolerance * Tolerance;
+  double           other_parameter   = Parameters.First();
+  const double     para_tolerance    = AReferenceCurve.Resolution(Tolerance);
+  ExtremaPC_Solver a_projector(AReferenceCurve);
+  a_projector.SetConfig(ExtremaPC::Config::FromTolerance(para_tolerance));
   for (const double aParameter : Parameters)
   {
     const gp_Pnt aPoint                 = ACurve.EvalD0(aParameter);
@@ -477,10 +476,11 @@ void GeomLib::EvalMaxDistanceAlongParameter(const Adaptor3d_Curve&            AC
     if (local_distance_squared > tolerance_squared)
     {
 
-      a_projector.Perform(aPoint, other_parameter);
-      if (a_projector.IsDone())
+      const std::optional<ExtremaPC::ExtremumResult> aLocal =
+        a_projector.PerformLocal(aPoint, other_parameter, Precision::Confusion());
+      if (aLocal)
       {
-        other_parameter        = a_projector.Point().Parameter();
+        other_parameter        = aLocal->Parameter;
         local_distance_squared = aPoint.SquareDistance(AReferenceCurve.EvalD0(other_parameter));
       }
       else

@@ -24,6 +24,7 @@
 
 #include <BRepMesh_ModelPreProcessor.hxx>
 
+#include <BRep_Tool.hxx>
 #include <BRepMesh_Deflection.hxx>
 #include <BRepMesh_ShapeTool.hxx>
 #include <IMeshData_Model.hxx>
@@ -34,6 +35,10 @@
 #include <OSD_Parallel.hxx>
 #include <BRepMesh_ConeRangeSplitter.hxx>
 #include <Poly_TriangulationParameters.hxx>
+#include <Geom_Curve.hxx>
+#include <Geom2d_Curve.hxx>
+#include <TopLoc_Location.hxx>
+#include <gp_Trsf.hxx>
 
 IMPLEMENT_STANDARD_RTTIEXT(BRepMesh_ModelPreProcessor, IMeshTools_ModelAlgo)
 
@@ -195,7 +200,10 @@ private:
 
     double aFParam, aLParam;
 
-    occ::handle<Geom_Curve> aHC = BRep_Tool::Curve(aE, aFParam, aLParam);
+    // Edge parameters are of curve without location. Points are moved after evaluation.
+    TopLoc_Location                aLocation;
+    const occ::handle<Geom_Curve>& aHC   = BRep_Tool::Curve(aE, aLocation, aFParam, aLParam);
+    const gp_Trsf                  aTrsf = aLocation.Transformation();
 
     const IMeshData::IPCurveHandle& aIPC1 = theDEdge->GetPCurve(0);
     const IMeshData::IPCurveHandle& aIPC2 = theDEdge->GetPCurve(1);
@@ -212,7 +220,10 @@ private:
 
     const double aDT = std::abs(aLParam - aFParam) / aMod * theDU;
 
-    if (!splitCurve<gp_Pnt>(aHC, theDEdge->GetCurve(), aDT))
+    const auto aPoint3d = [&aHC, &aTrsf](const double theParam) {
+      return aHC->EvalD0(theParam).Transformed(aTrsf);
+    };
+    if (!splitCurve(aPoint3d, theDEdge->GetCurve(), aDT))
     {
       return false;
     }
@@ -238,15 +249,15 @@ private:
       std::swap(aPC1, aPC2);
     }
 
-    splitCurve<gp_Pnt2d>(aPC1, aIPC1, aDT);
-    splitCurve<gp_Pnt2d>(aPC2, aIPC2, aDT);
+    splitCurve([&aPC1](const double theParam) { return aPC1->EvalD0(theParam); }, aIPC1, aDT);
+    splitCurve([&aPC2](const double theParam) { return aPC2->EvalD0(theParam); }, aIPC2, aDT);
 
     return true;
   }
 
-  //! Splits the given curve using the specified step.
-  template <class PointType, class GeomCurve, class Curve>
-  bool splitCurve(GeomCurve& theGeomCurve, Curve& theCurve, const double theDT) const
+  //! Adds points of thePoint function to theCurve with parameter step theDT.
+  template <class PointFunction, class Curve>
+  bool splitCurve(const PointFunction& thePoint, Curve& theCurve, const double theDT) const
   {
     bool isUpdated = false;
 
@@ -263,9 +274,7 @@ private:
         break;
       }
 
-      theCurve->InsertPoint(theCurve->ParametersNb() - 1,
-                            theGeomCurve->Value(aCurrParam),
-                            aCurrParam);
+      theCurve->InsertPoint(theCurve->ParametersNb() - 1, thePoint(aCurrParam), aCurrParam);
 
       isUpdated = true;
     }

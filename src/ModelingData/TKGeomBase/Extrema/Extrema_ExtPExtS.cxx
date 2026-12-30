@@ -418,31 +418,7 @@ void Extrema_ExtPExtS::Perform(const gp_Pnt& P)
 
   if (myIsPlanarSection)
   {
-    // An exact normal section separates the two stationary equations.
-    const double aV = gp_Vec(myPosition.Location(), P).Dot(myDirection);
-    if (aV < myvinf || aV > myvsup)
-    {
-      myDone = true;
-      return;
-    }
-    myExtPC.Perform(ProjectPnt(myPosition, myDirection, P));
-    if (!myExtPC.IsDone())
-    {
-      return;
-    }
-    const size_t aCount = static_cast<size_t>(myExtPC.NbExt());
-    if (myResults.Size() < aCount)
-    {
-      myResults.Allocate(aCount);
-    }
-    for (int i = 1; i <= myExtPC.NbExt(); ++i)
-    {
-      const Extrema_POnCurv& aPoint        = myExtPC.Point(i);
-      const gp_Pnt           aSurfacePoint = aPoint.Value().Translated(myDirection.Multiplied(aV));
-      myResults[myNbExt].Point             = Extrema_POnSurf(aPoint.Parameter(), aV, aSurfacePoint);
-      myResults[myNbExt++].SquareDistance  = P.SquareDistance(aSurfacePoint);
-    }
-    myDone = true;
+    performPlanar(P);
     return;
   }
 
@@ -454,6 +430,60 @@ void Extrema_ExtPExtS::Perform(const gp_Pnt& P)
   }
 
   visitConic(*myC, [this, &P](const auto& theConic) { performConic(P, theConic); });
+}
+
+//==================================================================================================
+
+void Extrema_ExtPExtS::performPlanar(const gp_Pnt& thePoint)
+{
+  // Nearest V does not depend on U.
+  const double aPointV      = gp_Vec(myPosition.Location(), thePoint).Dot(myDirection);
+  const double aV           = std::clamp(aPointV, myvinf, myvsup);
+  const bool   isVClamped   = aV != aPointV;
+  const gp_Pnt aPlanarPoint = ProjectPnt(myPosition, myDirection, thePoint);
+  myExtPC.Perform(aPlanarPoint);
+  if (!myExtPC.IsDone())
+  {
+    return;
+  }
+  // Two more items for minima at ends of U range.
+  const size_t aMaxCount = static_cast<size_t>(myExtPC.NbExt()) + 2;
+  if (myResults.Size() < aMaxCount)
+  {
+    myResults.Allocate(aMaxCount);
+  }
+  for (int anIndex = 1; anIndex <= myExtPC.NbExt(); ++anIndex)
+  {
+    // On V bound only minimum of section is extremum of bounded surface.
+    if (isVClamped && !myExtPC.IsMin(anIndex))
+    {
+      continue;
+    }
+    const Extrema_POnCurv& aPoint        = myExtPC.Point(anIndex);
+    const gp_Pnt           aSurfacePoint = aPoint.Value().Translated(myDirection.Multiplied(aV));
+    myResults[myNbExt].Point             = Extrema_POnSurf(aPoint.Parameter(), aV, aSurfacePoint);
+    myResults[myNbExt++].SquareDistance  = thePoint.SquareDistance(aSurfacePoint);
+  }
+  myDone = true;
+
+  if (myC->IsPeriodic() && std::abs(myusup - myuinf - myC->Period()) <= mytolu)
+  {
+    return;
+  }
+  // End of open range is minimum if distance does not decrease into range.
+  for (const double aU : {myuinf, myusup})
+  {
+    if (Precision::IsInfinite(aU))
+    {
+      continue;
+    }
+    const auto [aCurvePoint, aTangent] = myC->EvalD1(aU);
+    const double anInward              = aU == myuinf ? 1.0 : -1.0;
+    if (gp_Vec(aPlanarPoint, aCurvePoint).Dot(aTangent) * anInward >= 0.0)
+    {
+      addResult(thePoint, aCurvePoint, aU, aV);
+    }
+  }
 }
 
 //==================================================================================================

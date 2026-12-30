@@ -25,7 +25,7 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <Adaptor3d_HSurfaceTool.hxx>
-#include <Extrema_GenLocateExtPS.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom_Surface.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
@@ -924,23 +924,17 @@ void IntWalk_PWalking::Perform(const NCollection_Array1<double>& ParDep)
 
 //=======================================================================
 // function : SQDistPointSurface
-// purpose  : Returns square distance between thePnt and theSurf.
+// purpose  : Returns square distance between thePnt and surface of theSolver.
 //            (theU0, theV0) is initial point for extrema
 //=======================================================================
-static double SQDistPointSurface(const gp_Pnt&            thePnt,
-                                 const Adaptor3d_Surface& theSurf,
-                                 const double             theU0,
-                                 const double             theV0)
+static double SQDistPointSurface(const gp_Pnt&           thePnt,
+                                 const ExtremaPS_Solver& theSolver,
+                                 const double            theU0,
+                                 const double            theV0)
 {
-  Extrema_GenLocateExtPS aExtPS(theSurf);
-  aExtPS.Perform(thePnt, theU0, theV0);
-
-  if (!aExtPS.IsDone())
-  {
-    return RealLast();
-  }
-
-  return aExtPS.SquareDistance();
+  const std::optional<ExtremaPS::ExtremumResult> aLocal =
+    theSolver.PerformLocal(thePnt, theU0, theV0, Precision::Confusion());
+  return aLocal ? aLocal->SquareDistance : RealLast();
 }
 
 //==================================================================================
@@ -986,10 +980,11 @@ static bool IsTangentExtCheck(const occ::handle<Adaptor3d_Surface>& theSurf1,
   const double aParUS2[aNbItems] = {theU20 + theArrStep[2], theU20 - theArrStep[2], theU20, theU20};
   const double aParVS2[aNbItems] = {theV20, theV20, theV20 + theArrStep[3], theV20 - theArrStep[3]};
 
+  const ExtremaPS_Solver aSolver1(*theSurf1), aSolver2(*theSurf2);
   for (int i = 0; i < aNbItems; i++)
   {
     gp_Pnt       aP(theSurf1->Value(aParUS1[i], aParVS1[i]));
-    const double aSqDist = SQDistPointSurface(aP, *theSurf2, theU20, theV20);
+    const double aSqDist = SQDistPointSurface(aP, aSolver2, theU20, theV20);
     if (aSqDist > aSQToler)
     {
       return false;
@@ -999,7 +994,7 @@ static bool IsTangentExtCheck(const occ::handle<Adaptor3d_Surface>& theSurf1,
   for (int i = 0; i < aNbItems; i++)
   {
     gp_Pnt       aP(theSurf2->Value(aParUS2[i], aParVS2[i]));
-    const double aSqDist = SQDistPointSurface(aP, *theSurf1, theU10, theV10);
+    const double aSqDist = SQDistPointSurface(aP, aSolver1, theU10, theV10);
     if (aSqDist > aSQToler)
     {
       return false;

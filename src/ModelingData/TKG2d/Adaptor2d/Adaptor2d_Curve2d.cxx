@@ -227,6 +227,15 @@ gp_Pnt2d Adaptor2d_Curve2d::EvalD0(const double theU) const
 
 //=================================================================================================
 
+Bnd_Box2d Adaptor2d_Curve2d::Bounds(const double, const double) const
+{
+  Bnd_Box2d aBox;
+  aBox.SetWhole();
+  return aBox;
+}
+
+//=================================================================================================
+
 Geom2d_Curve::ResD1 Adaptor2d_Curve2d::EvalD1(const double theU) const
 {
   (void)theU;

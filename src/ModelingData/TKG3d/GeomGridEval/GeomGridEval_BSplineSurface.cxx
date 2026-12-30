@@ -22,6 +22,7 @@
 
 #include <GeomGridEval_BSplineSurface.hxx>
 
+#include <BSplSLib.hxx>
 #include <GeomGridEval_SplineRows.pxx>
 
 namespace
@@ -36,45 +37,7 @@ GeomGridEval_SplineRows::SurfaceData surfaceData(const Geom_BSplineSurface& theS
           theSurface.UDegree(),
           theSurface.VDegree(),
           theSurface.IsUPeriodic(),
-          theSurface.IsVPeriodic(),
-          theSurface.IsURational(),
-          theSurface.IsVRational()};
-}
-
-//! Evaluates every grid point directly from poles.
-//! @tparam ResultT result type
-//! @tparam EvalF functor: (data, adjU, adjV, uSpan, vSpan, result) -> void
-template <typename ResultT, typename EvalF>
-NCollection_Array2<ResultT> evaluateGridDirect(const GeomGridEval_SplineRows::SurfaceData& theData,
-                                               const NCollection_Array1<double>& theUParams,
-                                               const NCollection_Array1<double>& theVParams,
-                                               EvalF                             theEval)
-{
-  const GeomGridEval_SplineRows::SurfaceSpans aSpans(theData, theUParams, theVParams);
-
-  NCollection_Array2<ResultT> aGrid(1, theUParams.Length(), 1, theVParams.Length());
-  size_t                      aResult = 0;
-  for (size_t aUBlock = 0; aUBlock < aSpans.NbUBlocks; ++aUBlock)
-  {
-    const size_t aUEnd = aSpans.UBlocks[aUBlock].Start + aSpans.UBlocks[aUBlock].Count;
-    for (size_t aU = aSpans.UBlocks[aUBlock].Start; aU < aUEnd; ++aU)
-    {
-      for (size_t aVBlock = 0; aVBlock < aSpans.NbVBlocks; ++aVBlock)
-      {
-        const size_t aVEnd = aSpans.VBlocks[aVBlock].Start + aSpans.VBlocks[aVBlock].Count;
-        for (size_t aV = aSpans.VBlocks[aVBlock].Start; aV < aVEnd; ++aV)
-        {
-          theEval(theData,
-                  aSpans.UParams[aU].Adjusted,
-                  aSpans.VParams[aV].Adjusted,
-                  aSpans.UBlocks[aUBlock].Span,
-                  aSpans.VBlocks[aVBlock].Span,
-                  aGrid.ChangeAt(aResult++));
-        }
-      }
-    }
-  }
-  return aGrid;
+          theSurface.IsVPeriodic()};
 }
 
 } // namespace
@@ -134,44 +97,9 @@ NCollection_Array2<GeomGridEval::SurfD3> GeomGridEval_BSplineSurface::EvaluateGr
   {
     return NCollection_Array2<GeomGridEval::SurfD3>();
   }
-
-  return evaluateGridDirect<GeomGridEval::SurfD3>(
-    surfaceData(*myGeom),
-    theUParams,
-    theVParams,
-    [](const GeomGridEval_SplineRows::SurfaceData& theData,
-       double                                      theU,
-       double                                      theV,
-       int                                         theUSpan,
-       int                                         theVSpan,
-       GeomGridEval::SurfD3&                       theResult) {
-      BSplSLib::D3(theU,
-                   theV,
-                   theUSpan,
-                   theVSpan,
-                   theData.Poles,
-                   theData.Weights,
-                   theData.UFlatKnots,
-                   theData.VFlatKnots,
-                   BSplCLib::NoMults(),
-                   BSplCLib::NoMults(),
-                   theData.UDegree,
-                   theData.VDegree,
-                   theData.IsURational,
-                   theData.IsVRational,
-                   theData.IsUPeriodic,
-                   theData.IsVPeriodic,
-                   theResult.Point,
-                   theResult.D1U,
-                   theResult.D1V,
-                   theResult.D2U,
-                   theResult.D2V,
-                   theResult.D2UV,
-                   theResult.D3U,
-                   theResult.D3V,
-                   theResult.D3UUV,
-                   theResult.D3UVV);
-    });
+  return GeomGridEval_SplineRows::evaluateSurfaceGrid<3, GeomGridEval::SurfD3>(surfaceData(*myGeom),
+                                                                               theUParams,
+                                                                               theVParams);
 }
 
 //=================================================================================================
@@ -200,34 +128,50 @@ NCollection_Array2<gp_Vec> GeomGridEval_BSplineSurface::EvaluateGridDN(
     return aGrid;
   }
 
-  return evaluateGridDirect<gp_Vec>(
-    surfaceData(*myGeom),
-    theUParams,
-    theVParams,
-    [theNU, theNV](const GeomGridEval_SplineRows::SurfaceData& theData,
-                   double                                      theU,
-                   double                                      theV,
-                   int                                         theUSpan,
-                   int                                         theVSpan,
-                   gp_Vec&                                     theResult) {
-      BSplSLib::DN(theU,
-                   theV,
-                   theNU,
-                   theNV,
-                   theUSpan,
-                   theVSpan,
-                   theData.Poles,
-                   theData.Weights,
-                   theData.UFlatKnots,
-                   theData.VFlatKnots,
-                   BSplCLib::NoMults(),
-                   BSplCLib::NoMults(),
-                   theData.UDegree,
-                   theData.VDegree,
-                   theData.IsURational,
-                   theData.IsVRational,
-                   theData.IsUPeriodic,
-                   theData.IsVPeriodic,
-                   theResult);
-    });
+  const NCollection_Array1<double>&            aUKnots = myGeom->UKnotSequence();
+  const NCollection_Array1<double>&            aVKnots = myGeom->VKnotSequence();
+  const GeomGridEval_SplineRows::GridDirection aU(theUParams,
+                                                  aUKnots,
+                                                  myGeom->UDegree(),
+                                                  myGeom->IsUPeriodic());
+  const GeomGridEval_SplineRows::GridDirection aV(theVParams,
+                                                  aVKnots,
+                                                  myGeom->VDegree(),
+                                                  myGeom->IsVPeriodic());
+
+  NCollection_Array2<gp_Vec> aGrid(1, theUParams.Length(), 1, theVParams.Length());
+  for (size_t aUBlockIndex = 0; aUBlockIndex < aU.NbBlocks; ++aUBlockIndex)
+  {
+    const GeomGridEval_SplineRows::SpanBlock& aUBlock = aU.Blocks[aUBlockIndex];
+    for (size_t aUIndex = aUBlock.Start; aUIndex < aUBlock.Start + aUBlock.Count; ++aUIndex)
+    {
+      for (size_t aVBlockIndex = 0; aVBlockIndex < aV.NbBlocks; ++aVBlockIndex)
+      {
+        const GeomGridEval_SplineRows::SpanBlock& aVBlock = aV.Blocks[aVBlockIndex];
+        for (size_t aVIndex = aVBlock.Start; aVIndex < aVBlock.Start + aVBlock.Count; ++aVIndex)
+        {
+          BSplSLib::DN(aU.Params[aUIndex],
+                       aV.Params[aVIndex],
+                       theNU,
+                       theNV,
+                       aUBlock.Span,
+                       aVBlock.Span,
+                       myGeom->Poles(),
+                       myGeom->Weights(),
+                       aUKnots,
+                       aVKnots,
+                       BSplCLib::NoMults(),
+                       BSplCLib::NoMults(),
+                       myGeom->UDegree(),
+                       myGeom->VDegree(),
+                       myGeom->IsURational(),
+                       myGeom->IsVRational(),
+                       myGeom->IsUPeriodic(),
+                       myGeom->IsVPeriodic(),
+                       aGrid.ChangeAt(aUIndex, aVIndex));
+        }
+      }
+    }
+  }
+  return aGrid;
 }

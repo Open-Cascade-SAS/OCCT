@@ -17,6 +17,8 @@
 #include <Geom_Plane.hxx>
 #include <IntCurveSurface_HInter.hxx>
 #include <IntCurveSurface_IntersectionPoint.hxx>
+#include <IntCurveSurface_IntersectionSegment.hxx>
+#include <IntCurveSurface_Intersection.hxx>
 #include <NCollection_Array1.hxx>
 #include <gp.hxx>
 #include <gp_Pnt.hxx>
@@ -24,6 +26,17 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+
+namespace
+{
+// Gives access to result state of an unfinished calculation.
+struct IntCurveSurface_TestResult : IntCurveSurface_Intersection
+{
+  using IntCurveSurface_Intersection::Append;
+  using IntCurveSurface_Intersection::done;
+  using IntCurveSurface_Intersection::ResetFields;
+};
+} // namespace
 
 TEST(IntCurveSurface_HInterTest, FlatTouchOfPlane_PointIsReported)
 {
@@ -44,4 +57,29 @@ TEST(IntCurveSurface_HInterTest, FlatTouchOfPlane_PointIsReported)
   ASSERT_EQ(anIntersection.NbPoints(), 1);
   EXPECT_NEAR(anIntersection.Point(1).W(), 0.45, 0.1);
   EXPECT_NEAR(anIntersection.Point(1).Pnt().Z(), 0.0, 1.0e-8);
+}
+
+//==================================================================================================
+
+TEST(IntCurveSurface_IntersectionLifecycle, ResetClearsUnfinishedResults)
+{
+  IntCurveSurface_TestResult              aResult;
+  const IntCurveSurface_IntersectionPoint aFirst(gp_Pnt(0.0, 0.0, 0.0),
+                                                 0.0,
+                                                 0.0,
+                                                 0.0,
+                                                 IntCurveSurface_Tangent);
+  const IntCurveSurface_IntersectionPoint aLast(gp_Pnt(1.0, 0.0, 0.0),
+                                                1.0,
+                                                0.0,
+                                                1.0,
+                                                IntCurveSurface_Tangent);
+  aResult.Append(aFirst, 0.0);
+  aResult.Append(IntCurveSurface_IntersectionSegment(aFirst, aLast));
+  ASSERT_FALSE(aResult.IsDone());
+  aResult.ResetFields();
+  EXPECT_FALSE(aResult.IsDone());
+  aResult.done = true;
+  EXPECT_EQ(aResult.NbPoints(), 0);
+  EXPECT_EQ(aResult.NbSegments(), 0);
 }

@@ -1272,19 +1272,6 @@ int TopOpeBRepBuild_Builder::KPiskoletge()
 //  bool isb2 = myKPMAPf1f2.IsBound(f2); // DEB
 #endif
 
-#ifdef OCCT_DEBUG
-  int  iF1, iF2;
-  bool tSPS1 = GtraceSPS(f1, iF1);
-  bool tSPS2 = GtraceSPS(f2, iF2);
-  if (tSPS1 || tSPS2)
-  {
-    GdumpSHA(f1, (char*)"KPiskoletge ");
-    std::cout << std::endl;
-    GdumpSHA(f2, (char*)"KPiskoletge ");
-    std::cout << std::endl;
-  }
-#endif
-
   TopoDS_Wire outerw1 = BRepTools::OuterWire(f1);
   TopoDS_Wire outerw2 = BRepTools::OuterWire(f2);
 
@@ -2172,22 +2159,6 @@ bool TopOpeBRepBuild_Builder::KPiskoleFF(const TopoDS_Shape& F1,
                                          TopAbs_State&       St1,
                                          TopAbs_State&       St2)
 {
-#ifdef OCCT_DEBUG
-  int  iF1;
-  bool tSPS1 = GtraceSPS(F1, iF1);
-  int  iF2;
-  bool tSPS2 = GtraceSPS(F2, iF2);
-  if (tSPS1)
-  {
-    GdumpSHA(F1, (char*)"KPiskoleFF ");
-    std::cout << std::endl;
-  }
-  if (tSPS2)
-  {
-    GdumpSHA(F2, (char*)"KPiskoleFF ");
-    std::cout << std::endl;
-  }
-#endif
 
   KPclassFF(F1, F2, St1, St2);
   bool st1ok = (St1 == TopAbs_OUT || St1 == TopAbs_IN);

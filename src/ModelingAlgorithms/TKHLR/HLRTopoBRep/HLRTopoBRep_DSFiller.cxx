@@ -35,7 +35,6 @@
 #include <Contap_Contour.hxx>
 #include <Contap_Line.hxx>
 #include <Contap_Point.hxx>
-#include <Extrema_LocateExtPC.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom_BSplineCurve.hxx>

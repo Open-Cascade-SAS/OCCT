@@ -509,3 +509,44 @@ TEST(Geom2dInt_GInterTest, CircleAndCurveTangentAtItsEnd_EndPointIsReturned)
   ASSERT_EQ(anIntersection.NbPoints(), 1);
   EXPECT_EQ(anIntersection.Point(1).ParamOnSecond(), 1.0);
 }
+
+//==================================================================================================
+
+TEST(Geom2dInt_GInterTest, FastParametrization_CrossingsAreFoundAtAnyParameterScale)
+{
+  // Same parabola and line on knot ranges 1 and 1.0e-7.
+  constexpr double aTolerance = 1.0e-8;
+  for (const double aScale : {1.0, 1.0e-7})
+  {
+    SCOPED_TRACE(testing::Message() << "parameter range " << aScale);
+    NCollection_Array1<gp_Pnt2d> aPoles(1, 3), aLinePoles(1, 3);
+    aPoles(1)     = gp_Pnt2d(0.0, 1.0);
+    aPoles(2)     = gp_Pnt2d(1.0, -2.0);
+    aPoles(3)     = gp_Pnt2d(2.0, 1.0);
+    aLinePoles(1) = gp_Pnt2d(0.0, 0.0);
+    aLinePoles(2) = gp_Pnt2d(1.0, 0.0);
+    aLinePoles(3) = gp_Pnt2d(2.0, 0.0);
+    NCollection_Array1<double> aKnots(1, 2);
+    aKnots(1) = 0.0;
+    aKnots(2) = aScale;
+    NCollection_Array1<int> aMults(1, 2);
+    aMults(1) = aMults(2) = 3;
+    const Geom2dAdaptor_Curve aCurve(new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 2));
+    const Geom2dAdaptor_Curve aLine(new Geom2d_BSplineCurve(aLinePoles, aKnots, aMults, 2));
+
+    const Geom2dInt_GInter anIntersection(aCurve, aLine, aTolerance, aTolerance);
+
+    ASSERT_TRUE(anIntersection.IsDone());
+    ASSERT_EQ(anIntersection.NbPoints(), 2);
+    EXPECT_EQ(anIntersection.NbSegments(), 0);
+    for (int i = 1; i <= 2; ++i)
+    {
+      const IntRes2d_IntersectionPoint& aPoint = anIntersection.Point(i);
+      EXPECT_LT(aCurve.EvalD0(aPoint.ParamOnFirst()).Distance(aLine.EvalD0(aPoint.ParamOnSecond())),
+                aTolerance);
+      const double aNormalized = aPoint.ParamOnFirst() / aScale;
+      EXPECT_NEAR(6.0 * aNormalized * aNormalized - 6.0 * aNormalized + 1.0, 0.0, aTolerance);
+    }
+    EXPECT_GT(anIntersection.Point(1).Value().Distance(anIntersection.Point(2).Value()), 1.0);
+  }
+}

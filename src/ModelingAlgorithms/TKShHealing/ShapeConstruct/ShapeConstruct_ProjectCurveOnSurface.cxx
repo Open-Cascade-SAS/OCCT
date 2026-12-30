@@ -36,6 +36,7 @@
 #include <Bnd_Range.hxx>
 #include <ElCLib.hxx>
 #include <Geom2d_BSplineCurve.hxx>
+#include <Geom2d_BezierCurve.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Ellipse.hxx>
@@ -1545,6 +1546,9 @@ bool ShapeConstruct_ProjectCurveOnSurface::PerformByProjLib(const occ::handle<Ge
         break;
       case GeomAbs_BSplineCurve:
         theC2D = aProjector.BSpline();
+        break;
+      case GeomAbs_BezierCurve:
+        theC2D = aProjector.Bezier();
         break;
       default:
         break;

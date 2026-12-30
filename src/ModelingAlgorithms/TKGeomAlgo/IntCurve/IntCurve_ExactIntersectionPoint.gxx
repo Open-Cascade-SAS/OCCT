@@ -37,8 +37,9 @@ IntCurve_ExactIntersectionPoint::IntCurve_ExactIntersectionPoint(const TheCurve&
       Root(1, 2),
       anErrorOccurred(false)
 {
-  ToleranceVector.Value(1) = TheCurveTool::EpsX(C1);
-  ToleranceVector.Value(2) = TheCurveTool::EpsX(C2);
+  // Step tolerance is bounded by parameter step which moves point by Tol.
+  ToleranceVector.Value(1) = std::min(TheCurveTool::EpsX(C1), TheCurveTool::EpsX(C1, Tol));
+  ToleranceVector.Value(2) = std::min(TheCurveTool::EpsX(C2), TheCurveTool::EpsX(C2, Tol));
 }
 
 //=================================================================================================

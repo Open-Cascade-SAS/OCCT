@@ -64,7 +64,8 @@ public:
 
   //! Make a (ShapeRepresentationRelationship,...WithTransformation)
   //! Resulting Value is returned by ItemValue
-  Standard_EXPORT void MakeRelationship();
+  //! @param[in] theLinkIndex identifier of assembly link, unique in model
+  Standard_EXPORT void MakeRelationship(const int theLinkIndex);
 
   //! Returns the Value
   //! If no Make... has been called, returns the starting SR

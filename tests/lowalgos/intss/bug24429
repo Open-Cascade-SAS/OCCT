@@ -3,8 +3,6 @@ puts "OCC24429: Cylinder-torus intersection throws an ex-ception and produces no
 puts "========"
 puts ""
 
-puts "TODO OCC24429 ALL: Error: 0 vertices are expected but 2 are found."
-
 set GoodNbCurves 8
 
 restore [locate_data_file bug24429_s1.draw] s1

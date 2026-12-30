@@ -26,9 +26,8 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <ElCLib.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <GeomLib_SystemSolver.hxx>
-#include <Extrema_ExtPS.hxx>
-#include <Extrema_GenLocateExtPS.hxx>
 #include <IntPatch_Point.hxx>
 #include <IntSurf.hxx>
 #include <IntSurf_PntOn2S.hxx>
@@ -161,22 +160,22 @@ static bool IsPointOnSurface(const occ::handle<Adaptor3d_Surface>& theSurf,
     case GeomAbs_Torus:
     case GeomAbs_SurfaceOfExtrusion:
     case GeomAbs_SurfaceOfRevolution: {
-      Extrema_ExtPS anExtr(thePt,
-                           *theSurf,
-                           theSurf->UResolution(theTol),
-                           theSurf->VResolution(theTol),
-                           Extrema_ExtFlag_MIN);
-      if (!anExtr.IsDone() || (anExtr.NbExt() < 1))
+      ExtremaPS_Solver anExtrSolver(*theSurf);
+      anExtrSolver.SetConfig(ExtremaPS::Config::FromTolerances(theSurf->UResolution(theTol),
+                                                               theSurf->VResolution(theTol)));
+      const ExtremaPS::Result& anExtr =
+        anExtrSolver.Perform(thePt, Precision::Confusion(), ExtremaPS::MinimumSearchMode(*theSurf));
+      if ((!anExtr.IsDone() && !anExtr.IsInfinite()) || anExtr.Extrema.IsEmpty())
       {
         aRetVal = false;
       }
       else
       {
         int    anExtrIndex = 1;
-        double aSqDistMin  = anExtr.SquareDistance(anExtrIndex);
-        for (int i = anExtrIndex + 1; i <= anExtr.NbExt(); i++)
+        double aSqDistMin  = anExtr[anExtrIndex - 1].SquareDistance;
+        for (int i = anExtrIndex + 1; i <= static_cast<int>(anExtr.NbExt()); i++)
         {
-          const double aSqD = anExtr.SquareDistance(i);
+          const double aSqD = anExtr[i - 1].SquareDistance;
           if (aSqD < aSqDistMin)
           {
             aSqDistMin  = aSqD;
@@ -190,24 +189,27 @@ static bool IsPointOnSurface(const occ::handle<Adaptor3d_Surface>& theSurf,
         }
         else
         {
-          theProjPt.SetXYZ(anExtr.Point(anExtrIndex).Value().XYZ());
-          anExtr.Point(anExtrIndex).Parameter(theUpar, theVpar);
+          theProjPt.SetXYZ(anExtr[anExtrIndex - 1].Point.XYZ());
+          theUpar = anExtr[anExtrIndex - 1].U;
+          theVpar = anExtr[anExtrIndex - 1].V;
           aRetVal = true;
         }
       }
     }
     break;
     default: {
-      Extrema_GenLocateExtPS anExtr(*theSurf);
-      anExtr.Perform(thePt, theUpar, theVpar);
-      if (!anExtr.IsDone() || (anExtr.SquareDistance() > theTol * theTol))
+      const ExtremaPS_Solver                         anExtrSolver(*theSurf);
+      const std::optional<ExtremaPS::ExtremumResult> anExtr =
+        anExtrSolver.PerformLocal(thePt, theUpar, theVpar, Precision::Confusion());
+      if (!anExtr || (anExtr->SquareDistance > theTol * theTol))
       {
         aRetVal = false;
       }
       else
       {
-        anExtr.Point().Parameter(theUpar, theVpar);
-        theProjPt.SetXYZ(anExtr.Point().Value().XYZ());
+        theUpar = anExtr->U;
+        theVpar = anExtr->V;
+        theProjPt.SetXYZ(anExtr->Point.XYZ());
         aRetVal = true;
       }
     }
@@ -252,21 +254,22 @@ bool IntPatch_SpecialPoints::AddCrossUVIsoPoint(const occ::handle<Adaptor3d_Surf
 
   theQSurf->D0(aUquad, aVquad, aPQuad);
 
-  Extrema_GenLocateExtPS anExtr(*thePSurf);
-  anExtr.Perform(aPQuad, aU0, aV0);
-
-  if (!anExtr.IsDone())
+  const ExtremaPS_Solver                         anExtrSolver(*thePSurf);
+  const std::optional<ExtremaPS::ExtremumResult> anExtr =
+    anExtrSolver.PerformLocal(aPQuad, aU0, aV0, Precision::Confusion());
+  if (!anExtr)
   {
     return false;
   }
 
-  if (anExtr.SquareDistance() > theTol * theTol)
+  if (anExtr->SquareDistance > theTol * theTol)
   {
     return false;
   }
 
-  anExtr.Point().Parameter(aU0, aV0);
-  gp_Pnt aP0(anExtr.Point().Value());
+  aU0 = anExtr->U;
+  aV0 = anExtr->V;
+  gp_Pnt aP0(anExtr->Point);
 
   if (theIsReversed)
   {
@@ -327,13 +330,13 @@ bool IntPatch_SpecialPoints::AddPointOnUorVIso(const occ::handle<Adaptor3d_Surfa
   const MathUtils_Vector& aRoots = *aResult.Solution;
 
   // On parametric
-  double aU0 = aRoots.At(0), aV0 = aRoots.At(1);
+  const double aU0 = aRoots.At(0), aV0 = aRoots.At(1);
 
   // On quadric
-  double       aUquad = theIsU ? 0.0 : aRoots.At(2);
-  double       aVquad = theIsU ? aRoots.At(2) : 0.0;
-  const gp_Pnt aPQuad(theQSurf->Value(aUquad, aVquad));
-  const gp_Pnt aP0(thePSurf->Value(aU0, aV0));
+  const double aUquad = theIsU ? theIsoParameter : aRoots.At(2);
+  const double aVquad = theIsU ? aRoots.At(2) : theIsoParameter;
+  const gp_Pnt aPQuad = theQSurf->EvalD0(aUquad, aVquad);
+  const gp_Pnt aP0    = thePSurf->EvalD0(aU0, aV0);
 
   if (theIsReversed)
   {

@@ -419,6 +419,10 @@ public:
   //! Raised if the length of K is not equal to NbPoles + Degree + 1
   Standard_EXPORT void KnotSequence(NCollection_Array1<double>& K) const;
 
+  //! Returns knot sequence with repeated knots (flat knots).
+  //! @return flat knots of this curve
+  [[nodiscard]] Standard_EXPORT const NCollection_Array1<double>& KnotSequence() const;
+
   //! Returns NonUniform or Uniform or QuasiUniform or PiecewiseBezier.
   //! If all the knots differ by a positive constant from the
   //! preceding knot the BSpline Curve can be :

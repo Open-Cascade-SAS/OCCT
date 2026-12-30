@@ -100,8 +100,11 @@ class Base;
 //! Note: It is not possible to build a Bezier surface with
 //! negative weights. Any weight value that is less than,
 //! or equal to, gp::Resolution() is considered
-//! to be zero. Two weight values, W1 and W2, are
-//! considered equal if: |W2-W1| <= gp::Resolution()
+//! to be zero.
+//!
+//! Weights:
+//! - Weights are stored only when they differ (BSplSLib::IsRational), else surface is polynomial.
+//! - Without storage Weights() returns null, WeightsArray() and Weight() return unit weights.
 class Geom_BezierSurface : public Geom_BoundedSurface
 {
 
@@ -371,12 +374,14 @@ public:
                                   const NCollection_Array1<double>& CPoleWeights);
 
   //! Modifies the weight of the pole of range UIndex, VIndex.
-  //! If the surface was non-rational it can become rational.
-  //! If the surface was rational it can become non-rational.
+  //! Weights are stored only while they differ. Rational flags are updated.
   //!
   //! Raised if UIndex < 1 or UIndex > NbUPoles or VIndex < 1 or
   //! VIndex > NbVPoles.
   //! Raised if Weight <= Resolution from package gp.
+  //! @param[in] UIndex pole index in U
+  //! @param[in] VIndex pole index in V
+  //! @param[in] Weight new weight, positive
   Standard_EXPORT void SetWeight(const int UIndex, const int VIndex, const double Weight);
 
   //! Modifies a column of weights.
@@ -519,23 +524,21 @@ public:
   //! VIndex < 1 or VIndex > NbVPoles.
   Standard_EXPORT double Weight(const int UIndex, const int VIndex) const;
 
-  //! Returns the weights of the Bezier surface.
+  //! Copies stored weights, or unit weights without storage, to W.
   //!
   //! Raised if the length of W in the U an V direction is not
   //! equal to NbUPoles and NbVPoles.
+  //! @param[out] W array of weights
   Standard_DEPRECATED("use Weights() returning const pointer instead")
   Standard_EXPORT void Weights(NCollection_Array2<double>& W) const;
 
-  //! Returns the weights of the Bezier surface.
+  //! Returns stored weights of rational object, null otherwise.
   const NCollection_Array2<double>* Weights() const
   {
     return (myURational || myVRational) ? &myWeights : BSplSLib::NoWeights();
   }
 
-  //! Returns a const reference to the weights array.
-  //! For rational surfaces: the internal owning weights array.
-  //! For non-rational surfaces: a non-owning view of unit weights from BSplSLib.
-  //! The array is always sized to match NbUPoles() x NbVPoles().
+  //! Returns stored or BSplSLib unit weights, bounds [1, NbUPoles()] x [1, NbVPoles()].
   //! @warning Do NOT modify elements through the returned reference.
   const NCollection_Array2<double>& WeightsArray() const { return myWeights; }
 
@@ -563,7 +566,7 @@ public:
 
   //! Returns False if for each row of weights all the weights
   //! are identical.
-  //! The tolerance criterion is Resolution from package gp.
+  //! Tolerance criterion is Epsilon of weight value.
   //! Example :
   //! |1.0, 1.0, 1.0|
   //! if Weights =  |0.5, 0.5, 0.5|   returns False
@@ -572,7 +575,7 @@ public:
 
   //! Returns False if for each column of weights all the weights
   //! are identical.
-  //! The tolerance criterion is Resolution from package gp.
+  //! Tolerance criterion is Epsilon of weight value.
   //! Example :
   //! |1.0, 2.0, 0.5|
   //! if Weights =  |1.0, 2.0, 0.5|   returns False
@@ -626,8 +629,9 @@ public:
 
 protected:
   //! Set poles to thePoles, weights to theWeights.
-  //! If theWeights is null the surface is non rational.
-  //! Update rational flags.
+  //! Null theWeights means no stored weights. Updates rational flags.
+  //! @param[in] thePoles poles
+  //! @param[in] theWeights weights, or null
   void init(const NCollection_Array2<gp_Pnt>& thePoles,
             const NCollection_Array2<double>* theWeights);
 

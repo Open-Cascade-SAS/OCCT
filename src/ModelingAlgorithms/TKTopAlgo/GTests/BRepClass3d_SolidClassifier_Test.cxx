@@ -13,10 +13,15 @@
 
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
+#include <GeomAbs_CurveType.hxx>
 #include <Geom_Surface.hxx>
 #include <gp_Pnt.hxx>
 #include <Precision.hxx>
@@ -33,6 +38,9 @@
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Dir.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
@@ -559,5 +567,76 @@ TEST(BRepClass3d_SolidClassifierTest, ReusedClassifierAfterIntersectorReplacemen
     aFresh.Perform(aPnt, Precision::Confusion());
     EXPECT_EQ(aReused.State(), aFresh.State())
       << "Point (" << aPnt.X() << "," << aPnt.Y() << "," << aPnt.Z() << ")";
+  }
+}
+
+//==================================================================================================
+
+TEST(BRepClass3d_SolidClassifierTest, LineInsideEdgeTolerance_MaterialPointsStayIn)
+{
+  // Box with sphere and cylinder cavity, points 1e-4 outside of it.
+  const TopoDS_Shape aBox =
+    BRepPrimAPI_MakeBox(gp_Pnt(-10.0, -10.0, -10.0), 20.0, 20.0, 20.0).Shape();
+  const TopoDS_Shape aSphere = BRepPrimAPI_MakeSphere(5.0).Shape();
+  const TopoDS_Shape aCylinder =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0)), 5.0, 15.0)
+      .Shape();
+  BRepAlgoAPI_Fuse aCavity(aSphere, aCylinder);
+  ASSERT_TRUE(aCavity.IsDone());
+  BRepAlgoAPI_Cut aCut(aBox, aCavity.Shape());
+  ASSERT_TRUE(aCut.IsDone());
+  const TopoDS_Shape aShape = aCut.Shape();
+
+  BRep_Builder aBuilder;
+  for (TopExp_Explorer anEdgeExp(aShape, TopAbs_EDGE); anEdgeExp.More(); anEdgeExp.Next())
+  {
+    const TopoDS_Edge& anEdge = TopoDS::Edge(anEdgeExp.Current());
+    if (BRep_Tool::Degenerated(anEdge))
+    {
+      continue;
+    }
+    const BRepAdaptor_Curve aCurve(anEdge);
+    if (aCurve.GetType() == GeomAbs_Circle
+        && std::abs(aCurve.Circle().Location().X()) <= Precision::Confusion())
+    {
+      aBuilder.UpdateEdge(anEdge, 0.051);
+    }
+  }
+  NCollection_LinearVector<TopoDS_Face> aFaces;
+  for (TopExp_Explorer aFaceExp(aShape, TopAbs_FACE); aFaceExp.More(); aFaceExp.Next())
+  {
+    aFaces.Append(TopoDS::Face(aFaceExp.Current()));
+  }
+  ASSERT_EQ(aFaces.Size(), 8u);
+
+  // State must not depend on face order.
+  for (size_t aFirstFace = 0; aFirstFace < aFaces.Size(); ++aFirstFace)
+  {
+    TopoDS_Shell aShell;
+    aBuilder.MakeShell(aShell);
+    for (size_t aFaceIndex = 0; aFaceIndex < aFaces.Size(); ++aFaceIndex)
+    {
+      aBuilder.Add(aShell, aFaces[(aFirstFace + aFaceIndex) % aFaces.Size()]);
+    }
+    TopoDS_Solid aSolid;
+    aBuilder.MakeSolid(aSolid);
+    aBuilder.Add(aSolid, aShell);
+
+    BRepClass3d_SolidClassifier aClassifier(aSolid);
+    for (const gp_Pnt& aPoint :
+         {gp_Pnt(-0.12498947931315313, -1.8400843997192229, 4.6475226779404712),
+          gp_Pnt(-0.24990084427031872, -2.675839270774468, 4.2164480045429409),
+          gp_Pnt(-0.12498947931315313, -1.5446330500115275, 4.7538917089972834),
+          gp_Pnt(-0.24990084427031872, -1.8383592307072971, 4.6431653984007788)})
+    {
+      SCOPED_TRACE(testing::Message() << "first face " << aFirstFace << " point (" << aPoint.X()
+                                      << ", " << aPoint.Y() << ", " << aPoint.Z() << ")");
+      aClassifier.Perform(aPoint, 0.0);
+      EXPECT_EQ(aClassifier.State(), TopAbs_IN);
+      // Same direction, 1e-4 inside cavity.
+      const gp_Pnt aCavityPoint(aPoint.XYZ() * (4.9999 / 5.0001));
+      aClassifier.Perform(aCavityPoint, 0.0);
+      EXPECT_EQ(aClassifier.State(), TopAbs_OUT);
+    }
   }
 }

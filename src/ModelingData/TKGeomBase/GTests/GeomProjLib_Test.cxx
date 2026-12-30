@@ -16,6 +16,10 @@
 #include <Geom_CylindricalSurface.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GeomProjLib.hxx>
+#include <GeomProjLib_ProjectedCurve.hxx>
+#include <Adaptor2d_Curve2d.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_Vec2d.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <ProjLib_ProjectOnPlane.hxx>
 #include <Geom_BezierCurve.hxx>
@@ -513,6 +517,168 @@ TEST(ProjLib_ProjectOnPlaneTest, ClosedCircle_EndsRoundToOneParameter_KeepsFullT
 
   ASSERT_FALSE(aResult.IsNull());
   EXPECT_NEAR(aResult->LastParameter() - aResult->FirstParameter(), 2.0 * M_PI, 1.0e-9);
+}
+
+//==================================================================================================
+
+TEST(GeomProjLibTest, ConicProjectionRecoversEndpointsWhenParametersChange)
+{
+  const occ::handle<Geom_Plane> aPlane = new Geom_Plane(gp::XOY());
+  const occ::handle<Geom_Curve> aConic =
+    new Geom_Ellipse(gp_Ax2(gp_Pnt(1, 2, 4), gp_Dir(1, 2, 3)), 3, 1);
+  const occ::handle<Geom_Curve> aTrim = new Geom_TrimmedCurve(aConic, 0.3, 2.7);
+  const occ::handle<Geom_Curve> aProjection =
+    GeomProjLib::ProjectOnPlane(aTrim, aPlane, gp::DZ(), false);
+  ASSERT_FALSE(aProjection.IsNull());
+  gp_Pnt aFirst = aTrim->Value(aTrim->FirstParameter());
+  gp_Pnt aLast  = aTrim->Value(aTrim->LastParameter());
+  aFirst.SetZ(0);
+  aLast.SetZ(0);
+  EXPECT_LT(aFirst.Distance(aProjection->Value(aProjection->FirstParameter())),
+            Precision::Confusion());
+  EXPECT_LT(aLast.Distance(aProjection->Value(aProjection->LastParameter())),
+            Precision::Confusion());
+}
+
+//==================================================================================================
+
+TEST(GeomProjLibTest, PeriodicProjection_RetainsTurnsAndDirectedEndpoints)
+{
+  const occ::handle<Geom_Plane> aPlane = new Geom_Plane(gp_Pln(gp::XOY()));
+  for (const gp_Dir& aNormal : {gp::DZ(), gp::DZ().Reversed()})
+  {
+    const occ::handle<Geom_Circle> aCircle = new Geom_Circle(gp_Ax2(gp::Origin(), aNormal), 4);
+    for (const auto& anInterval :
+         std::array<std::pair<double, double>, 3>{std::pair<double, double>{0.4, 2.4},
+                                                  {7, 7 + 4 * M_PI},
+                                                  {-8, -3}})
+    {
+      const occ::handle<Geom_TrimmedCurve> aSource =
+        new Geom_TrimmedCurve(aCircle, anInterval.first, anInterval.second, true, false);
+      const occ::handle<Geom_Curve> aResult =
+        GeomProjLib::ProjectOnPlane(aSource, aPlane, gp::DZ(), false);
+      ASSERT_FALSE(aResult.IsNull());
+      const double aSourceWidth = anInterval.second - anInterval.first;
+      EXPECT_NEAR(aResult->LastParameter() - aResult->FirstParameter(), aSourceWidth, 1.e-12);
+      for (int anIndex = 0; anIndex <= 8; ++anIndex)
+      {
+        const double aFraction = double(anIndex) / 8;
+        EXPECT_TRUE(
+          aResult->EvalD0(aResult->FirstParameter() + aFraction * aSourceWidth)
+            .IsEqual(aSource->EvalD0(anInterval.first + aFraction * aSourceWidth), 1.e-10));
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(GeomProjLibTest, ParabolaProjection_AlongItsAxis_ReturnsLine)
+{
+  // Parabola axis is projection direction.
+  const occ::handle<Geom_Parabola> aParabola =
+    new Geom_Parabola(gp_Ax2(gp::Origin(), gp::DY(), gp::DZ()), 3.0);
+  const occ::handle<Geom_TrimmedCurve> aSource = new Geom_TrimmedCurve(aParabola, -3.0, 4.0);
+  const occ::handle<Geom_Plane>        aPlane  = new Geom_Plane(gp_Pln(gp::XOY()));
+
+  const occ::handle<Geom_Curve> aResult =
+    GeomProjLib::ProjectOnPlane(aSource, aPlane, gp::DZ(), false);
+
+  ASSERT_FALSE(aResult.IsNull());
+  EXPECT_EQ(GeomAdaptor_Curve(aResult).GetType(), GeomAbs_Line);
+  for (const double aParameter : {-3.0, 0.0, 4.0})
+  {
+    gp_Pnt anExpected = aSource->EvalD0(aParameter);
+    anExpected.SetZ(0.0);
+    EXPECT_LT(aResult->EvalD0(aParameter).Distance(anExpected), Precision::Confusion());
+  }
+}
+
+//==================================================================================================
+
+TEST(GeomProjLibTest, ProjectedAdaptorPreservesParametersAndDerivatives)
+{
+  const occ::handle<Geom_Circle>       aCircle = new Geom_Circle(makeOCC31661CurveAxis(), 3.0);
+  const occ::handle<GeomAdaptor_Curve> aSource = new GeomAdaptor_Curve(aCircle, -0.7, 2.1);
+  const gp_Ax3                         aFrame(gp_Pnt(4, -2, 7), gp_Dir(1, 3, -2));
+  const GeomProjLib_ProjectedCurve     aProjection(aSource, aFrame);
+  EXPECT_EQ(aProjection.FirstParameter(), -0.7);
+  EXPECT_EQ(aProjection.LastParameter(), 2.1);
+  EXPECT_EQ(aProjection.GetType(), GeomAbs_OtherCurve);
+  gp_Trsf aToPlane;
+  aToPlane.SetTransformation(aFrame);
+  for (const double aParameter : {-0.7, 0.3, 2.1})
+  {
+    const Geom_Curve::ResD3   aValue     = aSource->EvalD3(aParameter);
+    const Geom2d_Curve::ResD3 aProjected = aProjection.EvalD3(aParameter);
+    const gp_Pnt              aPoint     = aValue.Point.Transformed(aToPlane);
+    EXPECT_NEAR(aProjected.Point.X(), aPoint.X(), 1.0e-14);
+    EXPECT_NEAR(aProjected.Point.Y(), aPoint.Y(), 1.0e-14);
+    const std::array<gp_Vec, 3>   aDerivatives          = {aValue.D1, aValue.D2, aValue.D3};
+    const std::array<gp_Vec2d, 3> aProjectedDerivatives = {aProjected.D1,
+                                                           aProjected.D2,
+                                                           aProjected.D3};
+    for (size_t i = 0; i < aDerivatives.size(); ++i)
+    {
+      const gp_Vec aVector = aDerivatives[i].Transformed(aToPlane);
+      EXPECT_NEAR(aProjectedDerivatives[i].X(), aVector.X(), 1.0e-14);
+      EXPECT_NEAR(aProjectedDerivatives[i].Y(), aVector.Y(), 1.0e-14);
+      const gp_Vec2d aDN = aProjection.EvalDN(aParameter, static_cast<int>(i + 1));
+      EXPECT_NEAR(aDN.X(), aVector.X(), 1.0e-14);
+      EXPECT_NEAR(aDN.Y(), aVector.Y(), 1.0e-14);
+    }
+    EXPECT_LT(aProjection.EvalD0(aParameter).Distance(aProjected.Point), 1.0e-14);
+    EXPECT_LT(aProjection.EvalD1(aParameter).Point.Distance(aProjected.Point), 1.0e-14);
+    EXPECT_LT(aProjection.EvalD2(aParameter).Point.Distance(aProjected.Point), 1.0e-14);
+  }
+  const occ::handle<Adaptor2d_Curve2d> aCopy = aProjection.ShallowCopy();
+  const occ::handle<Adaptor2d_Curve2d> aTrim = aProjection.Trim(0.2, 1.0, 1.0e-7);
+  aSource->Load(aCircle, 4.0, 5.0);
+  EXPECT_EQ(aCopy->FirstParameter(), -0.7);
+  EXPECT_EQ(aTrim->FirstParameter(), 0.2);
+  EXPECT_EQ(aTrim->LastParameter(), 1.0);
+}
+
+//=================================================================================================
+
+TEST(GeomProjLibTest, ObliqueAdaptorPreservesRayAndResolution)
+{
+  const occ::handle<GeomAdaptor_Curve> aSource =
+    new GeomAdaptor_Curve(new Geom_Circle(makeOCC31661CurveAxis(), 3.0));
+  const gp_Ax3                         aFrame(gp_Pnt(4, -2, 7), gp_Dir(1, 3, -2));
+  const gp_Dir                         aDirection(2, -1, 4);
+  const GeomProjLib_ProjectedCurve     aProjection(aSource, aFrame, aDirection);
+  const double                         aDot  = aDirection.Dot(aFrame.Direction());
+  const occ::handle<Adaptor2d_Curve2d> aCopy = aProjection.ShallowCopy();
+  const occ::handle<Adaptor2d_Curve2d> aTrim = aProjection.Trim(0.1, 1.2, 1.0e-7);
+  for (const double aParameter : {0.1, 0.5, 1.2})
+  {
+    const gp_Pnt aSourcePoint = aSource->EvalD0(aParameter);
+    const double aDepth =
+      gp_Vec(aSourcePoint, aFrame.Location()).Dot(gp_Vec(aFrame.Direction())) / aDot;
+    const gp_Pnt   aHit           = aSourcePoint.Translated(gp_Vec(aDirection) * aDepth);
+    const gp_Pnt2d aUV            = aProjection.EvalD0(aParameter);
+    const gp_Pnt   aReconstructed = aFrame.Location().Translated(
+      gp_Vec(aFrame.XDirection()) * aUV.X() + gp_Vec(aFrame.YDirection()) * aUV.Y());
+    EXPECT_LT(aHit.Distance(aReconstructed), 1.0e-13);
+    EXPECT_LT(aCopy->EvalD0(aParameter).Distance(aUV), 1.0e-14);
+    EXPECT_LT(aTrim->EvalD0(aParameter).Distance(aUV), 1.0e-14);
+  }
+  EXPECT_DOUBLE_EQ(aProjection.Resolution(1.0e-7), aSource->Resolution(1.0e-7 * std::abs(aDot)));
+}
+
+//=================================================================================================
+
+TEST(GeomProjLibTest, ProjectedAdaptorClosureUsesFiniteEndpoints)
+{
+  const occ::handle<GeomAdaptor_Curve> aCircle =
+    new GeomAdaptor_Curve(new Geom_Circle(gp_Ax2(), 3));
+  EXPECT_TRUE(GeomProjLib_ProjectedCurve(aCircle, gp_Ax3()).IsClosed());
+  const occ::handle<GeomAdaptor_Curve> aLine =
+    new GeomAdaptor_Curve(new Geom_Line(gp_Pnt(), gp::DZ()));
+  EXPECT_FALSE(GeomProjLib_ProjectedCurve(aLine, gp_Ax3()).IsClosed());
+  aLine->Load(aLine->Curve(), 0, 1);
+  EXPECT_TRUE(GeomProjLib_ProjectedCurve(aLine, gp_Ax3()).IsClosed());
 }
 
 //==================================================================================================

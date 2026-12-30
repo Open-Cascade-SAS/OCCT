@@ -23,6 +23,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <ProjLib_ComputeApproxOnPolarSurface.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <ElSLib.hxx>
 #include <ElCLib.hxx>
 #include <Standard_NoSuchObject.hxx>
@@ -63,8 +64,6 @@
 #include <GeomAdaptor_Surface.hxx>
 
 #include <gp_Vec2d.hxx>
-#include <Extrema_GenLocateExtPS.hxx>
-#include <Extrema_ExtPS.hxx>
 #include <GCPnts_QuasiUniformAbscissa.hxx>
 #include <Standard_DomainError.hxx>
 #include <algorithm>
@@ -184,7 +183,9 @@ static double anOrthogSqValue(const gp_Pnt&                         aBasePnt,
 }
 
 //=================================================================================================
-static gp_Pnt2d Function_Value(const double theU, const aFuncStruct& theData)
+static gp_Pnt2d Function_Value(const double       theU,
+                               const aFuncStruct& theData,
+                               ExtremaPS_Solver&  theSolver)
 {
   gp_Pnt2d p2d          = theData.myInitCurve2d->Value(theU);
   gp_Pnt   p            = theData.myCurve->Value(theU);
@@ -444,14 +445,17 @@ static gp_Pnt2d Function_Value(const double theU, const aFuncStruct& theData)
   }
 
   // Try to run simple search with initial point (U0, V0).
-  Extrema_GenLocateExtPS locext(SurfLittle, theData.myTolU, theData.myTolV);
-  locext.Perform(p, U0, V0);
-  if (locext.IsDone())
+  theSolver.Initialize(SurfLittle);
+  theSolver.SetConfig(ExtremaPS::Config::FromTolerances(theData.myTolU, theData.myTolV));
+  const std::optional<ExtremaPS::ExtremumResult> locext =
+    theSolver.PerformLocal(p, U0, V0, Precision::Confusion());
+  if (locext)
   {
-    locext.Point().Parameter(u, v);
+    u        = locext->U;
+    v        = locext->V;
     Dist2Min = anOrthogSqValue(p, theData.mySurf, u, v);
     if (Dist2Min < theData.mySqProjOrtTol && // Point is projection.
-        locext.SquareDistance()
+        locext->SquareDistance
           < aSurfPntDist + Precision::SquareConfusion()) // Point better than initial.
     {
       gp_Pnt2d pnt(u - decalU * uperiod, v - decalV * vperiod);
@@ -460,23 +464,25 @@ static gp_Pnt2d Function_Value(const double theU, const aFuncStruct& theData)
   }
 
   // Perform whole param space search.
-  Extrema_ExtPS ext(p, SurfLittle, theData.myTolU, theData.myTolV, Extrema_ExtFlag_MIN);
-  if (ext.IsDone() && ext.NbExt() >= 1)
+  const ExtremaPS::Result& ext =
+    theSolver.Perform(p, Precision::Confusion(), ExtremaPS::MinimumSearchMode(SurfLittle));
+  if ((ext.IsDone() || ext.IsInfinite()) && static_cast<int>(ext.NbExt()) >= 1)
   {
-    Dist2Min      = ext.SquareDistance(1);
+    Dist2Min      = ext[0].SquareDistance;
     int GoodValue = 1;
-    for (int i = 2; i <= ext.NbExt(); i++)
+    for (int i = 2; i <= static_cast<int>(ext.NbExt()); i++)
     {
-      if (Dist2Min > ext.SquareDistance(i))
+      if (Dist2Min > ext[i - 1].SquareDistance)
       {
-        Dist2Min  = ext.SquareDistance(i);
+        Dist2Min  = ext[i - 1].SquareDistance;
         GoodValue = i;
       }
     }
-    ext.Point(GoodValue).Parameter(u, v);
+    u        = ext[GoodValue - 1].U;
+    v        = ext[GoodValue - 1].V;
     Dist2Min = anOrthogSqValue(p, theData.mySurf, u, v);
     if (Dist2Min < theData.mySqProjOrtTol && // Point is projection.
-        ext.SquareDistance(GoodValue)
+        ext[GoodValue - 1].SquareDistance
           < aSurfPntDist + Precision::SquareConfusion()) // Point better than initial.
     {
       gp_Pnt2d pnt(u - decalU * uperiod, v - decalV * vperiod);
@@ -492,7 +498,8 @@ static gp_Pnt2d Function_Value(const double theU, const aFuncStruct& theData)
 
 class ProjLib_PolarFunction : public AppCont_Function
 {
-  aFuncStruct myStruct;
+  aFuncStruct              myStruct;
+  mutable ExtremaPS_Solver mySolver; //!< Projector kept for all points
 
 public:
   ProjLib_PolarFunction(const occ::handle<Adaptor3d_Curve>&   C,
@@ -520,13 +527,13 @@ public:
 
   double LastParameter() const override { return myStruct.myCurve->LastParameter(); }
 
-  gp_Pnt2d Value(const double t) const { return Function_Value(t, myStruct); }
+  gp_Pnt2d Value(const double t) const { return Function_Value(t, myStruct, mySolver); }
 
   bool Value(const double                  theT,
              NCollection_Array1<gp_Pnt2d>& thePnt2d,
              NCollection_Array1<gp_Pnt>& /*thePnt*/) const override
   {
-    thePnt2d(1) = Function_Value(theT, myStruct);
+    thePnt2d(1) = Function_Value(theT, myStruct, mySolver);
     return true;
   }
 
@@ -1199,13 +1206,16 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
     bool                           areManyZeros = false;
 
     pntproj = Pts(1);
-    Extrema_ExtPS aExtPS(pntproj, *Surf, TolU, TolV, Extrema_ExtFlag_MIN);
-    double        aMinSqDist = RealLast();
-    if (aExtPS.IsDone())
+    ExtremaPS_Solver aExtPSSolver(*Surf);
+    aExtPSSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
+    const ExtremaPS::Result& aExtPS =
+      aExtPSSolver.Perform(pntproj, Precision::Confusion(), ExtremaPS::MinimumSearchMode(*Surf));
+    double aMinSqDist = RealLast();
+    if (aExtPS.IsDone() || aExtPS.IsInfinite())
     {
-      for (i = 1; i <= aExtPS.NbExt(); i++)
+      for (i = 1; i <= static_cast<int>(aExtPS.NbExt()); i++)
       {
-        double aSqDist = aExtPS.SquareDistance(i);
+        double aSqDist = aExtPS[i - 1].SquareDistance;
         if (aSqDist < aMinSqDist)
         {
           aMinSqDist = aSqDist;
@@ -1216,28 +1226,29 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
     {
       TolU = std::min(TolU, Precision::PConfusion());
       TolV = std::min(TolV, Precision::PConfusion());
-      aExtPS.Initialize(*Surf,
-                        Surf->FirstUParameter(),
-                        Surf->LastUParameter(),
-                        Surf->FirstVParameter(),
-                        Surf->LastVParameter(),
-                        TolU,
-                        TolV);
-      aExtPS.Perform(pntproj);
+      aExtPSSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
+      // aExtPS refers to result of this solver.
+      static_cast<void>(
+        aExtPSSolver.Perform(pntproj, Precision::Confusion(), ExtremaPS::MinimumSearchMode(*Surf)));
     }
 
-    if (aExtPS.IsDone() && aExtPS.NbExt() >= 1)
+    // Separate solver: aExtPS must stay valid during point queries.
+    ExtremaPS_Solver aPointSolver(*Surf);
+    aPointSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
+
+    if ((aExtPS.IsDone() || aExtPS.IsInfinite()) && static_cast<int>(aExtPS.NbExt()) >= 1)
     {
 
       int GoodValue = 1;
 
-      for (i = 1; i <= aExtPS.NbExt(); i++)
+      for (i = 1; i <= static_cast<int>(aExtPS.NbExt()); i++)
       {
-        if (aExtPS.SquareDistance(i) < DistTol3d2)
+        if (aExtPS[i - 1].SquareDistance < DistTol3d2)
         {
-          if (aExtPS.SquareDistance(i) <= 1.e-18)
+          if (aExtPS[i - 1].SquareDistance <= 1.e-18)
           {
-            aExtPS.Point(i).Parameter(u, v);
+            u = aExtPS[i - 1].U;
+            v = aExtPS[i - 1].V;
             gp_Pnt2d p2d(u, v);
             bool     isSame = false;
             for (j = 1; j <= Sols.Length(); j++)
@@ -1253,9 +1264,9 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
               Sols.Append(p2d);
             }
           }
-          if (Dist2Min > aExtPS.SquareDistance(i))
+          if (Dist2Min > aExtPS[i - 1].SquareDistance)
           {
-            Dist2Min  = aExtPS.SquareDistance(i);
+            Dist2Min  = aExtPS[i - 1].SquareDistance;
             GoodValue = i;
           }
         }
@@ -1270,7 +1281,8 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
       {
         if (!areManyZeros)
         {
-          aExtPS.Point(GoodValue).Parameter(u, v);
+          u = aExtPS[GoodValue - 1].U;
+          v = aExtPS[GoodValue - 1].V;
           Pts2d(1).SetCoord(u, v);
           myProjIsDone = true;
         }
@@ -1302,18 +1314,21 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
               int indExt  = 0;
               int iT      = 1 + (NbOfPnts - 1) / 5 * i;
               pntproj     = Pts(iT);
-              Extrema_ExtPS aTPS(pntproj, *Surf, TolU, TolV, Extrema_ExtFlag_MIN);
+              const ExtremaPS::Result& aTPS =
+                aPointSolver.Perform(pntproj,
+                                     Precision::Confusion(),
+                                     ExtremaPS::MinimumSearchMode(*Surf));
               Dist2Min = 1.e+200;
-              if (aTPS.IsDone() && aTPS.NbExt() >= 1)
+              if ((aTPS.IsDone() || aTPS.IsInfinite()) && static_cast<int>(aTPS.NbExt()) >= 1)
               {
-                for (j = 1; j <= aTPS.NbExt(); j++)
+                for (j = 1; j <= static_cast<int>(aTPS.NbExt()); j++)
                 {
-                  if (aTPS.SquareDistance(j) < DistTol3d2)
+                  if (aTPS[j - 1].SquareDistance < DistTol3d2)
                   {
                     nbExtOk++;
-                    if (aTPS.SquareDistance(j) < Dist2Min)
+                    if (aTPS[j - 1].SquareDistance < Dist2Min)
                     {
-                      Dist2Min = aTPS.SquareDistance(j);
+                      Dist2Min = aTPS[j - 1].SquareDistance;
                       indExt   = j;
                     }
                   }
@@ -1322,7 +1337,8 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
               if (nbExtOk == 1)
               {
                 tPp = iT;
-                aTPS.Point(indExt).Parameter(u, v);
+                u   = aTPS[indExt - 1].U;
+                v   = aTPS[indExt - 1].V;
                 break;
               }
             }
@@ -1335,22 +1351,27 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
               for (j = tPp + 1; j <= NbOfPnts; ++j)
               {
                 pntproj = Pts(j);
-                Extrema_ExtPS aTPS(pntproj, *Surf, TolU, TolV, Extrema_ExtFlag_MIN);
+                const ExtremaPS::Result& aTPS =
+                  aPointSolver.Perform(pntproj,
+                                       Precision::Confusion(),
+                                       ExtremaPS::MinimumSearchMode(*Surf));
                 Dist2Min = RealLast();
-                if (aTPS.IsDone() && aTPS.NbExt() >= 1)
+                if ((aTPS.IsDone() || aTPS.IsInfinite()) && static_cast<int>(aTPS.NbExt()) >= 1)
                 {
                   int indExt = 0;
-                  for (i = 1; i <= aTPS.NbExt(); i++)
+                  for (i = 1; i <= static_cast<int>(aTPS.NbExt()); i++)
                   {
-                    if (aTPS.SquareDistance(i) < DistTol3d2 && aTPS.SquareDistance(i) < Dist2Min)
+                    if (aTPS[i - 1].SquareDistance < DistTol3d2
+                        && aTPS[i - 1].SquareDistance < Dist2Min)
                     {
-                      Dist2Min = aTPS.SquareDistance(i);
+                      Dist2Min = aTPS[i - 1].SquareDistance;
                       indExt   = i;
                     }
                   }
                   if (indExt > 0)
                   {
-                    aTPS.Point(indExt).Parameter(u, v);
+                    u       = aTPS[indExt - 1].U;
+                    v       = aTPS[indExt - 1].V;
                     aPn     = gp_Pnt2d(u, v);
                     isFound = true;
                     break;
@@ -1378,28 +1399,32 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
                 }
                 if (!isChosen)
                 {
-                  aExtPS.Point(GoodValue).Parameter(u, v);
+                  u = aExtPS[GoodValue - 1].U;
+                  v = aExtPS[GoodValue - 1].V;
                   Pts2d(1).SetCoord(u, v);
                   myProjIsDone = true;
                 }
               }
               else
               {
-                aExtPS.Point(GoodValue).Parameter(u, v);
+                u = aExtPS[GoodValue - 1].U;
+                v = aExtPS[GoodValue - 1].V;
                 Pts2d(1).SetCoord(u, v);
                 myProjIsDone = true;
               }
             }
             else
             {
-              aExtPS.Point(GoodValue).Parameter(u, v);
+              u = aExtPS[GoodValue - 1].U;
+              v = aExtPS[GoodValue - 1].V;
               Pts2d(1).SetCoord(u, v);
               myProjIsDone = true;
             }
           }
           else
           {
-            aExtPS.Point(GoodValue).Parameter(u, v);
+            u = aExtPS[GoodValue - 1].U;
+            v = aExtPS[GoodValue - 1].V;
             Pts2d(1).SetCoord(u, v);
             myProjIsDone = true;
           }
@@ -1422,19 +1447,19 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
           myProjIsDone = false;
           Dist2Min     = RealLast();
           pntproj      = Pts(i);
-          Extrema_GenLocateExtPS aLocateExtPS(*Surf, TolU, TolV);
-          aLocateExtPS.Perform(pntproj, U0, V0);
-
-          if (aLocateExtPS.IsDone())
+          const std::optional<ExtremaPS::ExtremumResult> aLocateExtPS =
+            aPointSolver.PerformLocal(pntproj, U0, V0, Precision::Confusion());
+          if (aLocateExtPS)
           {
-            if (aLocateExtPS.SquareDistance() < DistTol3d2)
+            if (aLocateExtPS->SquareDistance < DistTol3d2)
             { // OCC217
-              // if (aLocateExtPS.SquareDistance() < Tol3d * Tol3d) {
-              if (aLocateExtPS.SquareDistance() > myDist)
+              // if (aLocateExtPS->SquareDistance < Tol3d * Tol3d) {
+              if (aLocateExtPS->SquareDistance > myDist)
               {
-                myDist = aLocateExtPS.SquareDistance();
+                myDist = aLocateExtPS->SquareDistance;
               }
-              (aLocateExtPS.Point()).Parameter(U0, V0);
+              U0 = aLocateExtPS->U;
+              V0 = aLocateExtPS->V;
               U1 = U0 + usens * uperiod;
               V1 = V0 + vsens * vperiod;
               Pts2d(i).SetCoord(U1, V1);
@@ -1442,14 +1467,17 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
             }
             else
             {
-              Extrema_ExtPS aGlobalExtr(pntproj, *Surf, TolU, TolV, Extrema_ExtFlag_MIN);
-              if (aGlobalExtr.IsDone())
+              const ExtremaPS::Result& aGlobalExtr =
+                aPointSolver.Perform(pntproj,
+                                     Precision::Confusion(),
+                                     ExtremaPS::MinimumSearchMode(*Surf));
+              if (aGlobalExtr.IsDone() || aGlobalExtr.IsInfinite())
               {
                 double LocalMinSqDist = RealLast();
                 int    imin           = 0;
-                for (int isol = 1; isol <= aGlobalExtr.NbExt(); isol++)
+                for (int isol = 1; isol <= static_cast<int>(aGlobalExtr.NbExt()); isol++)
                 {
-                  double aSqDist = aGlobalExtr.SquareDistance(isol);
+                  double aSqDist = aGlobalExtr[isol - 1].SquareDistance;
                   if (aSqDist < LocalMinSqDist)
                   {
                     LocalMinSqDist = aSqDist;
@@ -1463,7 +1491,8 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
                     myDist = LocalMinSqDist;
                   }
                   double LocalU, LocalV;
-                  aGlobalExtr.Point(imin).Parameter(LocalU, LocalV);
+                  LocalU = aGlobalExtr[imin - 1].U;
+                  LocalV = aGlobalExtr[imin - 1].V;
                   if (uperiod > 0. && std::abs(U0 - LocalU) >= uperiod / 2.)
                   {
                     if (LocalU > U0)
@@ -1542,19 +1571,19 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
               Uaux = 2 * aUsup - U0 - uperiod;
             }
 
-            Extrema_GenLocateExtPS locext(*Surf, TolU, TolV);
-            locext.Perform(pntproj, Uaux, V0);
-
-            if (locext.IsDone())
+            const std::optional<ExtremaPS::ExtremumResult> locext =
+              aPointSolver.PerformLocal(pntproj, Uaux, V0, Precision::Confusion());
+            if (locext)
             {
-              if (locext.SquareDistance() < DistTol3d2)
+              if (locext->SquareDistance < DistTol3d2)
               { // OCC217
-                // if (locext.SquareDistance() < Tol3d * Tol3d) {
-                if (locext.SquareDistance() > myDist)
+                // if (locext->SquareDistance < Tol3d * Tol3d) {
+                if (locext->SquareDistance > myDist)
                 {
-                  myDist = locext.SquareDistance();
+                  myDist = locext->SquareDistance;
                 }
-                (locext.Point()).Parameter(u, v);
+                u = locext->U;
+                v = locext->V;
                 if ((aUsup - U0) > (U0 - aUinf))
                 {
                   usens--;
@@ -1586,19 +1615,19 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
               Vaux = 2 * aVsup - V0 - vperiod;
             }
 
-            Extrema_GenLocateExtPS locext(*Surf, TolU, TolV);
-            locext.Perform(pntproj, U0, Vaux);
-
-            if (locext.IsDone())
+            const std::optional<ExtremaPS::ExtremumResult> locext =
+              aPointSolver.PerformLocal(pntproj, U0, Vaux, Precision::Confusion());
+            if (locext)
             {
-              if (locext.SquareDistance() < DistTol3d2)
+              if (locext->SquareDistance < DistTol3d2)
               { // OCC217
-                // if (locext.SquareDistance() < Tol3d * Tol3d) {
-                if (locext.SquareDistance() > myDist)
+                // if (locext->SquareDistance < Tol3d * Tol3d) {
+                if (locext->SquareDistance > myDist)
                 {
-                  myDist = locext.SquareDistance();
+                  myDist = locext->SquareDistance;
                 }
-                (locext.Point()).Parameter(u, v);
+                u = locext->U;
+                v = locext->V;
                 if ((aVsup - V0) > (V0 - aVinf))
                 {
                   vsens--;
@@ -1636,19 +1665,19 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
               Vaux = 2 * Vsup - V0 - vperiod;
             }
 
-            Extrema_GenLocateExtPS locext(*Surf, TolU, TolV);
-            locext.Perform(pntproj, Uaux, Vaux);
-
-            if (locext.IsDone())
+            const std::optional<ExtremaPS::ExtremumResult> locext =
+              aPointSolver.PerformLocal(pntproj, Uaux, Vaux, Precision::Confusion());
+            if (locext)
             {
-              if (locext.SquareDistance() < DistTol3d2)
+              if (locext->SquareDistance < DistTol3d2)
               {
-                // if (locext.SquareDistance() < Tol3d * Tol3d) {
-                if (locext.SquareDistance() > myDist)
+                // if (locext->SquareDistance < Tol3d * Tol3d) {
+                if (locext->SquareDistance > myDist)
                 {
-                  myDist = locext.SquareDistance();
+                  myDist = locext->SquareDistance;
                 }
-                (locext.Point()).Parameter(u, v);
+                u = locext->U;
+                v = locext->V;
                 if ((Usup - U0) > (U0 - Uinf))
                 {
                   usens--;
@@ -1676,16 +1705,19 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
           }
           if (!myProjIsDone)
           {
-            Extrema_ExtPS ext(pntproj, *Surf, TolU, TolV, Extrema_ExtFlag_MIN);
-            if (ext.IsDone())
+            const ExtremaPS::Result& ext =
+              aPointSolver.Perform(pntproj,
+                                   Precision::Confusion(),
+                                   ExtremaPS::MinimumSearchMode(*Surf));
+            if (ext.IsDone() || ext.IsInfinite())
             {
-              Dist2Min       = ext.SquareDistance(1);
+              Dist2Min       = ext[0].SquareDistance;
               int aGoodValue = 1;
-              for (j = 2; j <= ext.NbExt(); j++)
+              for (j = 2; j <= static_cast<int>(ext.NbExt()); j++)
               {
-                if (Dist2Min > ext.SquareDistance(j))
+                if (Dist2Min > ext[j - 1].SquareDistance)
                 {
-                  Dist2Min   = ext.SquareDistance(j);
+                  Dist2Min   = ext[j - 1].SquareDistance;
                   aGoodValue = j;
                 }
               }
@@ -1696,7 +1728,8 @@ occ::handle<Adaptor2d_Curve2d> ProjLib_ComputeApproxOnPolarSurface::BuildInitial
                 {
                   myDist = Dist2Min;
                 }
-                (ext.Point(aGoodValue)).Parameter(u, v);
+                u = ext[aGoodValue - 1].U;
+                v = ext[aGoodValue - 1].V;
                 if (uperiod)
                 {
                   if ((U0 - u) > (2 * uperiod / 3))
@@ -1900,20 +1933,25 @@ occ::handle<Geom2d_BSplineCurve> ProjLib_ComputeApproxOnPolarSurface::ProjectUsi
           myTolReached                       = Tol3d;
           occ::handle<Geom_BSplineCurve> BSC = Curve->BSpline();
           NCollection_Array1<gp_Pnt2d>   Poles2d(1, Curve->NbPoles());
+          ExtremaPS_Solver               extrlocSolver(*Surf);
+          extrlocSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
           for (i = 1; i <= Curve->NbPoles(); i++)
           {
             myProjIsDone = false;
             Dist2Min     = IntegerLast();
 
-            Extrema_GenLocateExtPS extrloc(*Surf, TolU, TolV);
-            extrloc.Perform(BSC->Pole(i), (p11.X() + p22.X()) / 2, (p11.Y() + p22.Y()) / 2);
-
-            if (extrloc.IsDone())
+            const std::optional<ExtremaPS::ExtremumResult> extrloc =
+              extrlocSolver.PerformLocal(BSC->Pole(i),
+                                         (p11.X() + p22.X()) / 2,
+                                         (p11.Y() + p22.Y()) / 2,
+                                         Precision::Confusion());
+            if (extrloc)
             {
-              Dist2Min = (int)extrloc.SquareDistance();
+              Dist2Min = (int)extrloc->SquareDistance;
               if (Dist2Min < DistTol3d2)
               {
-                (extrloc.Point()).Parameter(u, v);
+                u = extrloc->U;
+                v = extrloc->V;
                 Poles2d(i).SetCoord(u, v);
                 myProjIsDone = true;
               }
@@ -1952,19 +1990,21 @@ occ::handle<Geom2d_BSplineCurve> ProjLib_ComputeApproxOnPolarSurface::ProjectUsi
           myTolReached                     = Tol3d;
           occ::handle<Geom_BezierCurve> BC = Curve->Bezier();
           NCollection_Array1<gp_Pnt2d>  Poles2d(1, Curve->NbPoles());
+          ExtremaPS_Solver              extrlocSolver(*Surf);
+          extrlocSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
           for (i = 1; i <= Curve->NbPoles(); i++)
           {
             Dist2Min = IntegerLast();
 
-            Extrema_GenLocateExtPS extrloc(*Surf, TolU, TolV);
-            extrloc.Perform(BC->Pole(i), 0.5, 0.5);
-
-            if (extrloc.IsDone())
+            const std::optional<ExtremaPS::ExtremumResult> extrloc =
+              extrlocSolver.PerformLocal(BC->Pole(i), 0.5, 0.5, Precision::Confusion());
+            if (extrloc)
             {
-              Dist2Min = (int)extrloc.SquareDistance();
+              Dist2Min = (int)extrloc->SquareDistance;
               if (Dist2Min < DistTol3d2)
               {
-                (extrloc.Point()).Parameter(u, v);
+                u = extrloc->U;
+                v = extrloc->V;
                 Poles2d(i).SetCoord(u, v);
                 myProjIsDone = true;
               }
@@ -2030,20 +2070,25 @@ occ::handle<Geom2d_BSplineCurve> ProjLib_ComputeApproxOnPolarSurface::ProjectUsi
           myTolReached                       = Tol3d;
           occ::handle<Geom_BSplineCurve> BSC = Curve->BSpline();
           NCollection_Array1<gp_Pnt2d>   Poles2d(1, Curve->NbPoles());
+          ExtremaPS_Solver               extrlocSolver(*Surf);
+          extrlocSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
           for (i = 1; i <= Curve->NbPoles(); i++)
           {
             myProjIsDone = false;
             Dist2Min     = IntegerLast();
 
-            Extrema_GenLocateExtPS extrloc(*Surf, TolU, TolV);
-            extrloc.Perform(BSC->Pole(i), (p11.X() + p22.X()) / 2, (p11.Y() + p22.Y()) / 2);
-
-            if (extrloc.IsDone())
+            const std::optional<ExtremaPS::ExtremumResult> extrloc =
+              extrlocSolver.PerformLocal(BSC->Pole(i),
+                                         (p11.X() + p22.X()) / 2,
+                                         (p11.Y() + p22.Y()) / 2,
+                                         Precision::Confusion());
+            if (extrloc)
             {
-              Dist2Min = (int)extrloc.SquareDistance();
+              Dist2Min = (int)extrloc->SquareDistance;
               if (Dist2Min < DistTol3d2)
               {
-                (extrloc.Point()).Parameter(u, v);
+                u = extrloc->U;
+                v = extrloc->V;
                 Poles2d(i).SetCoord(u, v);
                 myProjIsDone = true;
               }
@@ -2082,19 +2127,21 @@ occ::handle<Geom2d_BSplineCurve> ProjLib_ComputeApproxOnPolarSurface::ProjectUsi
           myTolReached                     = Tol3d;
           occ::handle<Geom_BezierCurve> BC = Curve->Bezier();
           NCollection_Array1<gp_Pnt2d>  Poles2d(1, Curve->NbPoles());
+          ExtremaPS_Solver              extrlocSolver(*Surf);
+          extrlocSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
           for (i = 1; i <= Curve->NbPoles(); i++)
           {
             Dist2Min = IntegerLast();
 
-            Extrema_GenLocateExtPS extrloc(*Surf, TolU, TolV);
-            extrloc.Perform(BC->Pole(i), 0.5, 0.5);
-
-            if (extrloc.IsDone())
+            const std::optional<ExtremaPS::ExtremumResult> extrloc =
+              extrlocSolver.PerformLocal(BC->Pole(i), 0.5, 0.5, Precision::Confusion());
+            if (extrloc)
             {
-              Dist2Min = (int)extrloc.SquareDistance();
+              Dist2Min = (int)extrloc->SquareDistance;
               if (Dist2Min < DistTol3d2)
               {
-                (extrloc.Point()).Parameter(u, v);
+                u = extrloc->U;
+                v = extrloc->V;
                 Poles2d(i).SetCoord(u, v);
                 myProjIsDone = true;
               }

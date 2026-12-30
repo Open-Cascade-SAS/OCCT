@@ -432,6 +432,15 @@ public:
                                          const int                         J2,
                                          const double                      Epsilon = 0.0);
 
+  //! Computes rational flags of a grid of positive weights.
+  //! Weights of a line are equal when max - min <= max * DBL_EPSILON.
+  //! @param[in] theWeights grid of positive weights
+  //! @param[out] theURational true if weights differ inside a row
+  //! @param[out] theVRational true if weights differ inside a column
+  Standard_EXPORT static void IsRational(const NCollection_Array2<double>& theWeights,
+                                         bool&                             theURational,
+                                         bool&                             theVRational);
+
   //! Copy in FP the coordinates of the poles.
   Standard_EXPORT static void SetPoles(const NCollection_Array2<gp_Pnt>& Poles,
                                        NCollection_Array1<double>&       FP,

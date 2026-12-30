@@ -23,7 +23,7 @@
 
 #include <gp_Ax1.hxx>
 #include <GeomAdaptor_Curve.hxx>
-#include <Extrema_ExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <gp_Pnt.hxx>
 class GeomFill_LocationLaw;
 class Geom_Curve;
@@ -90,7 +90,7 @@ private:
   double                            PathParam;
   double                            Dist;
   double                            AngleMax;
-  Extrema_ExtPC                     myExt;
+  ExtremaPC_Solver                  myExt;
   bool                              myIsPoint;
   gp_Pnt                            myPoint;
 };

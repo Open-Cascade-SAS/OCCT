@@ -16,6 +16,13 @@
 
 #include <gtest/gtest.h>
 
+#include <Bnd_Box.hxx>
+#include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <DESTEP_ConfigurationNode.hxx>
+#include <DESTEP_Provider.hxx>
+#include <gp_Pln.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <NCollection_Sequence.hxx>
 #include <Standard_ArrayStreamBuffer.hxx>
@@ -27,15 +34,23 @@
 #include <STEPControl_Reader.hxx>
 #include <StepData_StepModel.hxx>
 #include <StepData_StepWriter.hxx>
+#include <StepDimTol_DatumTarget.hxx>
+#include <StepRepr_FeatureForDatumTargetRelationship.hxx>
+#include <StepRepr_RepresentationItem.hxx>
 #include <TCollection_AsciiString.hxx>
 #include <TCollection_HAsciiString.hxx>
 #include <TDF_Label.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopAbs_ShapeEnum.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopoDS_Shape.hxx>
 #include <Transfer_TransientProcess.hxx>
 #include <TransferBRep.hxx>
+#include <XCAFDimTolObjects_DatumObject.hxx>
+#include <XCAFDimTolObjects_GeomToleranceObject.hxx>
+#include <XCAFDoc_Datum.hxx>
 #include <XCAFDoc_DimTolTool.hxx>
+#include <XCAFDoc_GeomTolerance.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XSControl_TransferReader.hxx>
@@ -173,7 +188,171 @@ void checkIdentifiedItems(const occ::handle<StepData_StepModel>& theModel)
   ASSERT_EQ(aSingle->NbIdentifiedItem(), 1);
   EXPECT_EQ(aSingle->IdentifiedItemValue(1), theModel->Value(12));
 }
+
+//==================================================================================================
+
+// Box with area datum target A1 on host face.
+void writeAreaTarget(const TopoDS_Shape& theBox,
+                     const TopoDS_Shape& theHost,
+                     const TopoDS_Shape& theToleranced,
+                     const TopoDS_Shape& theArea,
+                     std::stringstream&  theStream)
+{
+  const occ::handle<TDocStd_Document>  aDocument = new TDocStd_Document("BinXCAF");
+  const occ::handle<XCAFDoc_ShapeTool> aShapeTool =
+    XCAFDoc_DocumentTool::ShapeTool(aDocument->Main());
+  const occ::handle<XCAFDoc_DimTolTool> aDimTolTool =
+    XCAFDoc_DocumentTool::DimTolTool(aDocument->Main());
+  const TDF_Label aBoxLabel  = aShapeTool->AddShape(theBox, false);
+  const TDF_Label aHostLabel = aShapeTool->AddSubShape(aBoxLabel, theHost);
+  const TDF_Label aFaceLabel = aShapeTool->AddSubShape(aBoxLabel, theToleranced);
+  ASSERT_FALSE(aHostLabel.IsNull());
+  ASSERT_FALSE(aFaceLabel.IsNull());
+
+  const TDF_Label                 aDatumLabel = aDimTolTool->AddDatum();
+  NCollection_Sequence<TDF_Label> aHostLabels;
+  aHostLabels.Append(aHostLabel);
+  aDimTolTool->SetDatum(aHostLabels, aDatumLabel);
+  occ::handle<XCAFDoc_Datum> aDatum;
+  ASSERT_TRUE(aDatumLabel.FindAttribute(XCAFDoc_Datum::GetID(), aDatum));
+  const occ::handle<XCAFDimTolObjects_DatumObject> aDatumObject = aDatum->GetObject();
+  aDatumObject->SetName(new TCollection_HAsciiString("A"));
+  aDatumObject->SetPosition(1);
+  aDatumObject->IsDatumTarget(true);
+  aDatumObject->SetDatumTargetType(XCAFDimTolObjects_DatumTargetType_Area);
+  aDatumObject->SetDatumTargetNumber(1);
+  aDatumObject->SetDatumTarget(theArea);
+  aDatum->SetObject(aDatumObject);
+
+  const TDF_Label aToleranceLabel = aDimTolTool->AddGeomTolerance();
+  aDimTolTool->SetGeomTolerance(aFaceLabel, aToleranceLabel);
+  occ::handle<XCAFDoc_GeomTolerance> aTolerance;
+  ASSERT_TRUE(aToleranceLabel.FindAttribute(XCAFDoc_GeomTolerance::GetID(), aTolerance));
+  const occ::handle<XCAFDimTolObjects_GeomToleranceObject> aToleranceObject =
+    aTolerance->GetObject();
+  aToleranceObject->SetType(XCAFDimTolObjects_GeomToleranceType_Parallelism);
+  aToleranceObject->SetValue(0.05);
+  aTolerance->SetObject(aToleranceObject);
+  aDimTolTool->SetDatumToGeomTol(aDatumLabel, aToleranceLabel);
+
+  const occ::handle<DESTEP_ConfigurationNode> aNode = new DESTEP_ConfigurationNode();
+  aNode->InternalParameters.WriteSchema = DESTEP_Parameters::WriteMode_StepSchema_AP242DIS;
+  DESTEP_Provider              aProvider(aNode);
+  DE_Provider::WriteStreamList aStreams;
+  aStreams.Append(DE_Provider::WriteStreamNode("target.step", theStream));
+  ASSERT_TRUE(aProvider.Write(aStreams, aDocument));
+}
+
+//==================================================================================================
+
+void checkTargetLink(const occ::handle<StepData_StepModel>& theModel)
+{
+  ASSERT_FALSE(theModel.IsNull());
+  int aNbLinks = 0;
+  for (int anIndex = 1; anIndex <= theModel->NbEntities(); ++anIndex)
+  {
+    const occ::handle<StepRepr_FeatureForDatumTargetRelationship> aLink =
+      occ::down_cast<StepRepr_FeatureForDatumTargetRelationship>(theModel->Value(anIndex));
+    if (aLink.IsNull())
+    {
+      continue;
+    }
+    ++aNbLinks;
+    const occ::handle<StepDimTol_DatumTarget> aTarget =
+      occ::down_cast<StepDimTol_DatumTarget>(aLink->RelatedShapeAspect());
+    ASSERT_FALSE(aTarget.IsNull());
+    EXPECT_STREQ(aTarget->Description()->ToCString(), "area");
+    EXPECT_STREQ(aTarget->TargetId()->ToCString(), "1");
+  }
+  EXPECT_EQ(aNbLinks, 1);
+}
+
+//==================================================================================================
+
+void checkSameBounds(const TopoDS_Shape& theActual, const TopoDS_Shape& theExpected)
+{
+  ASSERT_FALSE(theActual.IsNull());
+  Bnd_Box anActualBox, anExpectedBox;
+  BRepBndLib::Add(theActual, anActualBox);
+  BRepBndLib::Add(theExpected, anExpectedBox);
+  const Bnd_Box::Limits anActual = anActualBox.Get(), anExpected = anExpectedBox.Get();
+  EXPECT_NEAR(anActual.Xmin, anExpected.Xmin, 1.e-4);
+  EXPECT_NEAR(anActual.Xmax, anExpected.Xmax, 1.e-4);
+  EXPECT_NEAR(anActual.Ymin, anExpected.Ymin, 1.e-4);
+  EXPECT_NEAR(anActual.Ymax, anExpected.Ymax, 1.e-4);
+  EXPECT_NEAR(anActual.Zmin, anExpected.Zmin, 1.e-4);
+  EXPECT_NEAR(anActual.Zmax, anExpected.Zmax, 1.e-4);
+}
 } // namespace
+
+//==================================================================================================
+
+TEST(STEPCAFControl_Datum_Test, AreaDatumTargetRoundTrip)
+{
+  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(10.0, 20.0, 30.0).Shape();
+  TopExp_Explorer    aFaces(aBox, TopAbs_FACE);
+  const TopoDS_Shape aHost = aFaces.Current();
+  aFaces.Next();
+  const TopoDS_Shape aToleranced = aFaces.Current();
+  aFaces.Next();
+  // Area differs from host face.
+  const TopoDS_Shape anArea = aFaces.Current();
+
+  std::stringstream aStream;
+  ASSERT_NO_FATAL_FAILURE(writeAreaTarget(aBox, aHost, aToleranced, anArea, aStream));
+
+  STEPCAFControl_Reader aReader;
+  ASSERT_EQ(aReader.ReadStream("target.step", aStream), IFSelect_RetDone);
+  checkTargetLink(aReader.Reader().StepModel());
+  const occ::handle<TDocStd_Document> aDocument = new TDocStd_Document("BinXCAF");
+  ASSERT_TRUE(aReader.Transfer(aDocument));
+
+  NCollection_Sequence<TDF_Label> aDatums;
+  XCAFDoc_DocumentTool::DimTolTool(aDocument->Main())->GetDatumLabels(aDatums);
+  ASSERT_EQ(aDatums.Length(), 1);
+  occ::handle<XCAFDoc_Datum> aDatum;
+  ASSERT_TRUE(aDatums.First().FindAttribute(XCAFDoc_Datum::GetID(), aDatum));
+  const occ::handle<XCAFDimTolObjects_DatumObject> anObject = aDatum->GetObject();
+  EXPECT_TRUE(anObject->IsDatumTarget());
+  EXPECT_STREQ(anObject->GetName()->ToCString(), "A");
+  EXPECT_EQ(anObject->GetDatumTargetNumber(), 1);
+  EXPECT_EQ(anObject->GetDatumTargetType(), XCAFDimTolObjects_DatumTargetType_Area);
+  checkSameBounds(anObject->GetDatumTarget(), anArea);
+
+  NCollection_Sequence<TDF_Label> aLabels, aSecondLabels;
+  ASSERT_TRUE(XCAFDoc_DimTolTool::GetRefShapeLabel(aDatums.First(), aLabels, aSecondLabels));
+  ASSERT_EQ(aLabels.Length(), 1);
+  checkSameBounds(XCAFDoc_ShapeTool::GetShape(aLabels.First()), aHost);
+}
+
+//==================================================================================================
+
+TEST(STEPCAFControl_Datum_Test, AreaDatumTargetWithUnwrittenFace)
+{
+  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(10.0, 20.0, 30.0).Shape();
+  TopExp_Explorer    aFaces(aBox, TopAbs_FACE);
+  const TopoDS_Shape aHost = aFaces.Current();
+  aFaces.Next();
+  const TopoDS_Shape aToleranced = aFaces.Current();
+  const TopoDS_Shape anArea      = BRepBuilderAPI_MakeFace(gp_Pln(), 0.0, 1.0, 0.0, 1.0).Shape();
+
+  std::stringstream aStream;
+  ASSERT_NO_FATAL_FAILURE(writeAreaTarget(aBox, aHost, aToleranced, anArea, aStream));
+
+  STEPCAFControl_Reader aReader;
+  ASSERT_EQ(aReader.ReadStream("target.step", aStream), IFSelect_RetDone);
+  checkTargetLink(aReader.Reader().StepModel());
+  const occ::handle<TDocStd_Document> aDocument = new TDocStd_Document("BinXCAF");
+  ASSERT_TRUE(aReader.Transfer(aDocument));
+
+  // Target without geometry is not restored.
+  NCollection_Sequence<TDF_Label> aDatums;
+  XCAFDoc_DocumentTool::DimTolTool(aDocument->Main())->GetDatumLabels(aDatums);
+  ASSERT_EQ(aDatums.Length(), 1);
+  occ::handle<XCAFDoc_Datum> aDatum;
+  ASSERT_TRUE(aDatums.First().FindAttribute(XCAFDoc_Datum::GetID(), aDatum));
+  EXPECT_FALSE(aDatum->GetObject()->IsDatumTarget());
+}
 
 //==================================================================================================
 

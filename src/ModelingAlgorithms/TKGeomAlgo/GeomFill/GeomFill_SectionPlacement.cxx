@@ -26,8 +26,8 @@
 #include <Adaptor3d_Curve.hxx>
 #include <Bnd_Box.hxx>
 #include <BndLib_Add3dCurve.hxx>
-#include <Extrema_ExtCC.hxx>
-#include <Extrema_POnCurv.hxx>
+#include <ExtremaCC_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_CartesianPoint.hxx>
@@ -120,17 +120,19 @@ static double EvalAngle(const gp_Vec& V1, const gp_Vec& V2)
 // Function :DistMini
 // Purpose : Examine un extrema pour updater <Dist> & <Param>
 //===============================================================
-static void DistMini(const Extrema_ExtPC&   Ext,
-                     const Adaptor3d_Curve& C,
-                     double&                Dist,
-                     double&                Param)
+static void DistMini(const ExtremaPC_Solver&  theSolver,
+                     const ExtremaPC::Result& theResult,
+                     const gp_Pnt&            thePoint,
+                     const Adaptor3d_Curve&   C,
+                     double&                  Dist,
+                     double&                  Param)
 {
-  double dist1, dist2;
-  int    ii;
-  gp_Pnt P1, P2;
-  double Dist2 = RealLast();
+  const std::array<std::optional<ExtremaPC::ExtremumResult>, 2> anEnds =
+    theSolver.EndPoints(thePoint);
+  const double dist1 = anEnds[0] ? anEnds[0]->SquareDistance : RealLast();
+  const double dist2 = anEnds[1] ? anEnds[1]->SquareDistance : RealLast();
+  double       Dist2 = RealLast();
 
-  Ext.TrimmedSquareDistances(dist1, dist2, P1, P2);
   if ((dist1 < Dist2) || (dist2 < Dist2))
   {
     if (dist1 < dist2)
@@ -145,14 +147,14 @@ static void DistMini(const Extrema_ExtPC&   Ext,
     }
   }
 
-  if (Ext.IsDone())
+  if (theResult.IsDone() || theResult.IsInfinite())
   {
-    for (ii = 1; ii <= Ext.NbExt(); ii++)
+    for (size_t anIndex = 0; anIndex < theResult.NbExt(); ++anIndex)
     {
-      if (Ext.SquareDistance(ii) < Dist2)
+      if (theResult[anIndex].SquareDistance < Dist2)
       {
-        Dist2 = Ext.SquareDistance(ii);
-        Param = Ext.Point(ii).Parameter();
+        Dist2 = theResult[anIndex].SquareDistance;
+        Param = theResult[anIndex].Parameter;
       }
     }
   }
@@ -380,10 +382,8 @@ GeomFill_SectionPlacement::GeomFill_SectionPlacement(const occ::handle<GeomFill_
       }
     }
 
-    myExt.Initialize(myAdpSection,
-                     myAdpSection.FirstParameter(),
-                     myAdpSection.LastParameter(),
-                     Precision::Confusion());
+    myExt.Initialize(myAdpSection, myAdpSection.FirstParameter(), myAdpSection.LastParameter());
+    myExt.SetConfig(ExtremaPC::Config::FromTolerance(Precision::Confusion()));
   }
 }
 
@@ -412,8 +412,9 @@ void GeomFill_SectionPlacement::Perform(const occ::handle<Adaptor3d_Curve>& Path
 
   if (myIsPoint)
   {
-    Extrema_ExtPC Projector(myPoint, *Path, Precision::Confusion());
-    DistMini(Projector, *Path, Dist, PathParam);
+    ExtremaPC_Solver Projector(*Path);
+    Projector.SetConfig(ExtremaPC::Config::FromTolerance(Precision::Confusion()));
+    DistMini(Projector, Projector.Perform(myPoint), myPoint, *Path, Dist, PathParam);
     AngleMax = M_PI / 2;
   }
   else
@@ -431,10 +432,10 @@ void GeomFill_SectionPlacement::Perform(const occ::handle<Adaptor3d_Curve>& Path
     Dist   = PonPath.Distance(PonSec);
     if (Dist > Tol)
     { // On Cherche un meilleur point sur la section
-      myExt.Perform(PonPath);
-      if (myExt.IsDone())
+      const ExtremaPC::Result& aSectionProjection = myExt.Perform(PonPath);
+      if (aSectionProjection.IsDone() || aSectionProjection.IsInfinite())
       {
-        DistMini(myExt, myAdpSection, Dist, SecParam);
+        DistMini(myExt, aSectionProjection, PonPath, myAdpSection, Dist, SecParam);
         PonSec = myAdpSection.Value(SecParam);
       }
     }
@@ -519,10 +520,10 @@ void GeomFill_SectionPlacement::Perform(const occ::handle<Adaptor3d_Curve>& Path
           Dist   = PonPath.Distance(PonSec);
           if (Dist > Tol)
           { // On Cherche un meilleur point sur la section
-            myExt.Perform(PonPath);
-            if (myExt.IsDone())
+            const ExtremaPC::Result& aSectionProjection = myExt.Perform(PonPath);
+            if (aSectionProjection.IsDone() || aSectionProjection.IsInfinite())
             {
-              DistMini(myExt, myAdpSection, Dist, SecParam);
+              DistMini(myExt, aSectionProjection, PonPath, myAdpSection, Dist, SecParam);
               PonSec = myAdpSection.Value(SecParam);
             }
           }
@@ -543,10 +544,10 @@ void GeomFill_SectionPlacement::Perform(const occ::handle<Adaptor3d_Curve>& Path
     if (!isplan)
     {
       // (2.1) Distance avec les extremites ...
-      myExt.Perform(PonPath);
-      if (myExt.IsDone())
+      const ExtremaPC::Result& aSectionProjection = myExt.Perform(PonPath);
+      if (aSectionProjection.IsDone() || aSectionProjection.IsInfinite())
       {
-        DistMini(myExt, myAdpSection, distaux, taux);
+        DistMini(myExt, aSectionProjection, PonPath, myAdpSection, distaux, taux);
         if (distaux < Dist)
         {
           Dist     = distaux;
@@ -557,21 +558,18 @@ void GeomFill_SectionPlacement::Perform(const occ::handle<Adaptor3d_Curve>& Path
       if (!Trouve)
       {
         Tangente(*Path, Path->LastParameter(), P, dp1);
-        alpha = EvalAngle(VRef, dp1);
-        myExt.Perform(P);
-        if (myExt.IsDone())
+        alpha                                    = EvalAngle(VRef, dp1);
+        const ExtremaPC::Result& anEndProjection = myExt.Perform(P);
+        if (anEndProjection.IsDone() || anEndProjection.IsInfinite())
         {
-          if (myExt.IsDone())
+          DistMini(myExt, anEndProjection, P, myAdpSection, distaux, taux);
+          if (Choix(distaux, alpha))
           {
-            DistMini(myExt, myAdpSection, distaux, taux);
-            if (Choix(distaux, alpha))
-            {
-              Dist      = distaux;
-              SecParam  = taux;
-              AngleMax  = alpha;
-              PonPath   = P;
-              PathParam = Path->LastParameter();
-            }
+            Dist      = distaux;
+            SecParam  = taux;
+            AngleMax  = alpha;
+            PonPath   = P;
+            PathParam = Path->LastParameter();
           }
         }
         Trouve = (Dist <= Tol);
@@ -580,30 +578,29 @@ void GeomFill_SectionPlacement::Perform(const occ::handle<Adaptor3d_Curve>& Path
       // (2.2) Distance courbe-courbe
       if (!Trouve)
       {
-        Extrema_ExtCC Ext(*Path,
-                          myAdpSection,
-                          Path->FirstParameter(),
-                          Path->LastParameter(),
-                          myAdpSection.FirstParameter(),
-                          myAdpSection.LastParameter(),
-                          Path->Resolution(Tol / 100),
-                          myAdpSection.Resolution(Tol / 100));
-        if (Ext.IsDone() && !Ext.IsParallel())
+        ExtremaCC_Solver  Ext(*Path,
+                             myAdpSection,
+                              {{Path->FirstParameter(), Path->LastParameter()},
+                               {myAdpSection.FirstParameter(), myAdpSection.LastParameter()}});
+        ExtremaCC::Config aConfig;
+        aConfig.ParameterTolerance =
+          std::min(Path->Resolution(Tol / 100), myAdpSection.Resolution(Tol / 100));
+        Ext.SetConfig(aConfig);
+        const ExtremaCC::Result& aPairs = Ext.Perform(Tol / 100);
+        if (aPairs.IsDone())
         {
-          Extrema_POnCurv P1, P2;
-          for (ii = 1; ii <= Ext.NbExt(); ii++)
+          for (size_t anIndex = 0; anIndex < aPairs.NbExt(); ++anIndex)
           {
-            distaux = sqrt(Ext.SquareDistance(ii));
-            Ext.Points(ii, P1, P2);
-            Tangente(*Path, P1.Parameter(), P, dp1);
+            distaux = sqrt(aPairs[anIndex].SquareDistance);
+            Tangente(*Path, aPairs[anIndex].Parameter1, P, dp1);
             alpha = EvalAngle(VRef, dp1);
             if (Choix(distaux, alpha))
             {
               Trouve    = true;
               Dist      = distaux;
-              PathParam = P1.Parameter();
-              SecParam  = P2.Parameter();
-              PonSec    = P2.Value();
+              PathParam = aPairs[anIndex].Parameter1;
+              SecParam  = aPairs[anIndex].Parameter2;
+              PonSec    = aPairs[anIndex].Point2;
               PonPath   = P;
               AngleMax  = alpha;
             }
@@ -613,17 +610,14 @@ void GeomFill_SectionPlacement::Perform(const occ::handle<Adaptor3d_Curve>& Path
         {
           // Si l'on a toujours rien, on essai une distance point/path
           // c'est la derniere chance.
-          Extrema_ExtPC PExt;
-          PExt.Initialize(*Path,
-                          Path->FirstParameter(),
-                          Path->LastParameter(),
-                          Precision::Confusion());
-          PExt.Perform(PonSec);
-          if (PExt.IsDone())
+          ExtremaPC_Solver PExt(*Path);
+          PExt.SetConfig(ExtremaPC::Config::FromTolerance(Precision::Confusion()));
+          const ExtremaPC::Result& aPathProjection = PExt.Perform(PonSec);
+          if (aPathProjection.IsDone() || aPathProjection.IsInfinite())
           {
             // modified for OCC13595  Tue Oct 17 15:00:08 2006.BEGIN
             // 	      DistMini(PExt, myAdpSection, distaux, taux);
-            DistMini(PExt, *Path, distaux, taux);
+            DistMini(PExt, aPathProjection, PonSec, *Path, distaux, taux);
             // modified for OCC13595  Tue Oct 17 15:00:11 2006.END
             Tangente(*Path, taux, P, dp1);
             alpha = EvalAngle(VRef, dp1);
@@ -675,10 +669,10 @@ void GeomFill_SectionPlacement::Perform(const double Param, const double Tol)
     Dist   = PonPath.Distance(PonSec);
     if (Dist > Tol)
     { // On Cherche un meilleur point sur la section
-      myExt.Perform(PonPath);
-      if (myExt.IsDone())
+      const ExtremaPC::Result& aSectionProjection = myExt.Perform(PonPath);
+      if (aSectionProjection.IsDone() || aSectionProjection.IsInfinite())
       {
-        DistMini(myExt, myAdpSection, Dist, SecParam);
+        DistMini(myExt, aSectionProjection, PonPath, myAdpSection, Dist, SecParam);
         PonSec = myAdpSection.Value(SecParam);
       }
     }

@@ -311,12 +311,8 @@ gp_Vec ElSLib::ConeDN(const double  U,
                       const int     Nu,
                       const int     Nv)
 {
-  gp_XYZ Xdir = Pos.XDirection().XYZ();
-  gp_XYZ Ydir = Pos.YDirection().XYZ();
-  double Um   = U + Nu * M_PI_2; // M_PI * 0.5
-  Xdir.Multiply(cos(Um));
-  Ydir.Multiply(sin(Um));
-  Xdir.Add(Ydir);
+  gp_XYZ Xdir =
+    torusRadialDerivative(Pos.XDirection().XYZ(), Pos.YDirection().XYZ(), torusSinCos(U), Nu);
   if (Nv == 0)
   {
     Xdir.Multiply(Radius + V * sin(SAngle));
@@ -1233,11 +1229,9 @@ void ElSLib::TorusD3(const double  U,
 
 void ElSLib::PlaneParameters(const gp_Ax3& Pos, const gp_Pnt& P, double& U, double& V)
 {
-  gp_Trsf T;
-  T.SetTransformation(Pos);
-  gp_Pnt Ploc = P.Transformed(T);
-  U           = Ploc.X();
-  V           = Ploc.Y();
+  const gp_XYZ aRelative = P.XYZ() - Pos.Location().XYZ();
+  U                      = aRelative.Dot(Pos.XDirection().XYZ());
+  V                      = aRelative.Dot(Pos.YDirection().XYZ());
 }
 
 //=================================================================================================
@@ -1497,12 +1491,10 @@ gp_Circ ElSLib::SphereVIso(const gp_Ax3& Pos, const double Radius, const double 
   Ve.Multiply(Radius * sin(V));
   axes.Translate(Ve);
   double radius = Radius * cos(V);
-  // #23170: if V is even slightly (e.g. by double epsilon) greater than PI/2,
-  // radius will become negative and constructor of gp_Circ will raise exception.
-  // Lets try to create correct isoline even on analytical continuation for |V| > PI/2...
+  // Negative radius reverses both in-plane axes.
   if (radius < 0.)
   {
-    axes.SetDirection(-axes.Direction());
+    axes.SetXDirection(-axes.XDirection());
     radius = -radius;
   }
   gp_Circ Circ(axes, radius);

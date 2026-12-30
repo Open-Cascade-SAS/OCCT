@@ -41,6 +41,7 @@
 #include <ChFiDS_ChamfSpine.hxx>
 #include <ChFiDS_CircSection.hxx>
 #include <ChFiDS_SurfData.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <NCollection_Sequence.hxx>
 #include <NCollection_HSequence.hxx>
 #include <ChFiDS_ElSpine.hxx>
@@ -51,7 +52,6 @@
 #include <NCollection_HArray1.hxx>
 #include <ChFiDS_Spine.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_GenLocateExtPS.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Standard_DomainError.hxx>
 #include <Standard_NotImplemented.hxx>
@@ -1393,18 +1393,24 @@ bool ChFi3d_ChBuilder::PerformFirstSection(const occ::handle<ChFiDS_Spine>&     
 
     double tol = tolesp * 1.e2;
     //    double u,v;
-    Extrema_GenLocateExtPS proj1(*S1, tol, tol);
-    proj1.Perform(pt1, SolDep(1), SolDep(2));
-    Extrema_GenLocateExtPS proj2(*S2, tol, tol);
-    proj2.Perform(pt2, SolDep(3), SolDep(4));
+    ExtremaPS_Solver proj1Solver(*S1);
+    proj1Solver.SetConfig(ExtremaPS::Config::FromTolerances(tol, tol));
+    const std::optional<ExtremaPS::ExtremumResult> proj1 =
+      proj1Solver.PerformLocal(pt1, SolDep(1), SolDep(2), Precision::Confusion());
+    ExtremaPS_Solver proj2Solver(*S2);
+    proj2Solver.SetConfig(ExtremaPS::Config::FromTolerances(tol, tol));
+    const std::optional<ExtremaPS::ExtremumResult> proj2 =
+      proj2Solver.PerformLocal(pt2, SolDep(3), SolDep(4), Precision::Confusion());
 
-    if (proj1.IsDone())
+    if (proj1)
     {
-      (proj1.Point()).Parameter(SolDep(1), SolDep(2));
+      SolDep(1) = proj1->U;
+      SolDep(2) = proj1->V;
     }
-    if (proj2.IsDone())
+    if (proj2)
     {
-      (proj2.Point()).Parameter(SolDep(3), SolDep(4));
+      SolDep(3) = proj2->U;
+      SolDep(4) = proj2->V;
     }
 
     return TheWalk.PerformFirstSection(*pFunc, Par, SolDep, tolapp3d, TolGuide, Pos1, Pos2);
@@ -1494,18 +1500,24 @@ bool ChFi3d_ChBuilder::PerformFirstSection(const occ::handle<ChFiDS_Spine>&     
     double tol = tolesp * 1.e2;
     //    double u,v;
 
-    Extrema_GenLocateExtPS proj1(*S1, tol, tol);
-    proj1.Perform(pt1, SolDep(1), SolDep(2));
-    Extrema_GenLocateExtPS proj2(*S2, tol, tol);
-    proj2.Perform(pt2, SolDep(3), SolDep(4));
+    ExtremaPS_Solver proj1Solver(*S1);
+    proj1Solver.SetConfig(ExtremaPS::Config::FromTolerances(tol, tol));
+    const std::optional<ExtremaPS::ExtremumResult> proj1 =
+      proj1Solver.PerformLocal(pt1, SolDep(1), SolDep(2), Precision::Confusion());
+    ExtremaPS_Solver proj2Solver(*S2);
+    proj2Solver.SetConfig(ExtremaPS::Config::FromTolerances(tol, tol));
+    const std::optional<ExtremaPS::ExtremumResult> proj2 =
+      proj2Solver.PerformLocal(pt2, SolDep(3), SolDep(4), Precision::Confusion());
 
-    if (proj1.IsDone())
+    if (proj1)
     {
-      (proj1.Point()).Parameter(SolDep(1), SolDep(2));
+      SolDep(1) = proj1->U;
+      SolDep(2) = proj1->V;
     }
-    if (proj2.IsDone())
+    if (proj2)
     {
-      (proj2.Point()).Parameter(SolDep(3), SolDep(4));
+      SolDep(3) = proj2->U;
+      SolDep(4) = proj2->V;
     }
 
     return TheWalk.PerformFirstSection(*pFunc, Par, SolDep, tolapp3d, TolGuide, Pos1, Pos2);
@@ -1574,17 +1586,23 @@ bool ChFi3d_ChBuilder::PerformFirstSection(const occ::handle<ChFiDS_Spine>&     
 
     double tol = tolesp * 1.e2;
     //      double u,v;
-    Extrema_GenLocateExtPS proj1(*S1, tol, tol);
-    proj1.Perform(pt1, SolDep(1), SolDep(2));
-    Extrema_GenLocateExtPS proj2(*S2, tol, tol);
-    proj2.Perform(pt2, SolDep(3), SolDep(4));
-    if (proj1.IsDone())
+    ExtremaPS_Solver proj1Solver(*S1);
+    proj1Solver.SetConfig(ExtremaPS::Config::FromTolerances(tol, tol));
+    const std::optional<ExtremaPS::ExtremumResult> proj1 =
+      proj1Solver.PerformLocal(pt1, SolDep(1), SolDep(2), Precision::Confusion());
+    ExtremaPS_Solver proj2Solver(*S2);
+    proj2Solver.SetConfig(ExtremaPS::Config::FromTolerances(tol, tol));
+    const std::optional<ExtremaPS::ExtremumResult> proj2 =
+      proj2Solver.PerformLocal(pt2, SolDep(3), SolDep(4), Precision::Confusion());
+    if (proj1)
     {
-      (proj1.Point()).Parameter(SolDep(1), SolDep(2));
+      SolDep(1) = proj1->U;
+      SolDep(2) = proj1->V;
     }
-    if (proj2.IsDone())
+    if (proj2)
     {
-      (proj2.Point()).Parameter(SolDep(3), SolDep(4));
+      SolDep(3) = proj2->U;
+      SolDep(4) = proj2->V;
     }
 
     return TheWalk.PerformFirstSection(Func, Par, SolDep, tolapp3d, TolGuide, Pos1, Pos2);

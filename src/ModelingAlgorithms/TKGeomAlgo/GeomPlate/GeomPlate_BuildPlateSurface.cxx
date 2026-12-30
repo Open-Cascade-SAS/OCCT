@@ -29,7 +29,6 @@
 #include <Adaptor3d_Curve.hxx>
 #include <Adaptor3d_CurveOnSurface.hxx>
 #include <Approx_CurveOnSurface.hxx>
-#include <Extrema_POnSurf.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <Geom2d_BezierCurve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
@@ -69,6 +68,7 @@
 #include <Standard_ConstructionError.hxx>
 #include <Standard_Integer.hxx>
 #include <Message_ProgressScope.hxx>
+#include <StdFail_NotDone.hxx>
 
 #ifdef OCCT_DEBUG
   #include <OSD_Chronometer.hxx>
@@ -378,25 +378,12 @@ occ::handle<Adaptor2d_Curve2d> GeomPlate_BuildPlateSurface::ProjectedCurve(
 //---------------------------------------------------------
 gp_Pnt2d GeomPlate_BuildPlateSurface::ProjectPoint(const gp_Pnt& p3d)
 {
-  Extrema_POnSurf P;
-  myProj.Perform(p3d);
-  int nearest = 1;
-  if (myProj.NbExt() > 1)
-  {
-    double dist2mini = myProj.SquareDistance(1);
-    for (int i = 2; i <= myProj.NbExt(); i++)
-    {
-      if (myProj.SquareDistance(i) < dist2mini)
-      {
-        dist2mini = myProj.SquareDistance(i);
-        nearest   = i;
-      }
-    }
-  }
-  P = myProj.Point(nearest);
-  double u, v;
-  P.Parameter(u, v);
-  gp_Pnt2d p2d;
+  const ExtremaPS::Result&    aResult  = myProj.Perform(p3d);
+  const std::optional<size_t> aNearest = aResult.MinIndex();
+  StdFail_NotDone_Raise_if(!aNearest, "GeomPlate_BuildPlateSurface: projection failed");
+  const double u = aResult[*aNearest].U;
+  const double v = aResult[*aNearest].V;
+  gp_Pnt2d     p2d;
   p2d.SetCoord(u, v);
 
   return p2d;
@@ -546,7 +533,8 @@ void GeomPlate_BuildPlateSurface::Perform(const Message_ProgressRange& theProgre
   GeomAdaptor_Surface aSurfInit(mySurfInit);
   myTolU = aSurfInit.UResolution(myTol3d);
   myTolV = aSurfInit.VResolution(myTol3d);
-  myProj.Initialize(aSurfInit, u1, v1, u2, v2, myTolU, myTolV);
+  myProj.Initialize(aSurfInit, ExtremaPS::Domain2D{u1, v1, u2, v2});
+  myProj.SetConfig(ExtremaPS::Config::FromTolerances(myTolU, myTolV));
 
   //======================================================================
   // Projection of curves
@@ -576,7 +564,8 @@ void GeomPlate_BuildPlateSurface::Perform(const Message_ProgressRange& theProgre
     GeomAdaptor_Surface Surf(mySurfInit);
     myTolU = Surf.UResolution(myTol3d);
     myTolV = Surf.VResolution(myTol3d);
-    myProj.Initialize(Surf, u1, v1, u2, v2, myTolU, myTolV);
+    myProj.Initialize(Surf, ExtremaPS::Domain2D{u1, v1, u2, v2});
+    myProj.SetConfig(ExtremaPS::Config::FromTolerances(myTolU, myTolV));
 
     Ok = true;
     for (int i = 1; i <= NTLinCont; i++)
@@ -597,7 +586,8 @@ void GeomPlate_BuildPlateSurface::Perform(const Message_ProgressRange& theProgre
       GeomAdaptor_Surface SurfNew(mySurfInit);
       myTolU = SurfNew.UResolution(myTol3d);
       myTolV = SurfNew.VResolution(myTol3d);
-      myProj.Initialize(SurfNew, u1, v1, u2, v2, myTolU, myTolV);
+      myProj.Initialize(SurfNew, ExtremaPS::Domain2D{u1, v1, u2, v2});
+      myProj.SetConfig(ExtremaPS::Config::FromTolerances(myTolU, myTolV));
 
       for (int i = 1; i <= NTLinCont; i++)
       {
@@ -913,7 +903,8 @@ void GeomPlate_BuildPlateSurface::Disc2dContour(const int /*nbp*/,
 
   mySurfInit->Bounds(u1, v1, u2, v2);
   GeomAdaptor_Surface Surf(mySurfInit);
-  myProj.Initialize(Surf, u1, v1, u2, v2, myTolU, myTolV);
+  myProj.Initialize(Surf, ExtremaPS::Domain2D{u1, v1, u2, v2});
+  myProj.SetConfig(ExtremaPS::Config::FromTolerances(myTolU, myTolV));
 
   for (i = 1; i <= NTPntCont; i++)
   {
@@ -1061,7 +1052,9 @@ void GeomPlate_BuildPlateSurface::Disc3dContour(const int /*nbp*/,
   double u1, v1, u2, v2;
   mySurfInit->Bounds(u1, v1, u2, v2);
   GeomAdaptor_Surface Surf(mySurfInit);
-  myProj.Initialize(Surf, u1, v1, u2, v2, Surf.UResolution(myTol3d), Surf.VResolution(myTol3d));
+  myProj.Initialize(Surf, ExtremaPS::Domain2D{u1, v1, u2, v2});
+  myProj.SetConfig(
+    ExtremaPS::Config::FromTolerances(Surf.UResolution(myTol3d), Surf.VResolution(myTol3d)));
   int NTCurve   = myLinCont->Length();
   int NTPntCont = myPntCont->Length();
   //  gp_Pnt2d P2d;
@@ -1829,7 +1822,8 @@ void GeomPlate_BuildPlateSurface::ComputeSurfInit(const Message_ProgressRange& t
     GeomAdaptor_Surface Surf(mySurfInit);
     myTolU = Surf.UResolution(myTol3d);
     myTolV = Surf.VResolution(myTol3d);
-    myProj.Initialize(Surf, u1, v1, u2, v2, myTolU, myTolV);
+    myProj.Initialize(Surf, ExtremaPS::Domain2D{u1, v1, u2, v2});
+    myProj.SetConfig(ExtremaPS::Config::FromTolerances(myTolU, myTolV));
 
     //======================================================================
     // Projection of curves

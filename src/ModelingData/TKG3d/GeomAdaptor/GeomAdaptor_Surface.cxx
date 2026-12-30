@@ -79,6 +79,9 @@
 #include "../Geom/Geom_OffsetSurfaceUtils.pxx"
 #include "../Geom/Geom_RevolutionUtils.pxx"
 
+#include <algorithm>
+#include <cmath>
+
 IMPLEMENT_STANDARD_RTTIEXT(GeomAdaptor_Surface, Adaptor3d_Surface)
 
 namespace
@@ -2258,10 +2261,21 @@ bool GeomAdaptor_Surface::IfUVBound(double&   theU,
                                     const int theUSide,
                                     const int theVSide) const
 {
-  const auto& aSurface = std::get<BSplineData>(mySurfaceData).Surface;
-  int         aUFirst, aULast, aVFirst, aVLast;
-  aSurface->LocateU(theU, 0.0, aUFirst, aULast, false);
-  aSurface->LocateV(theV, 0.0, aVFirst, aVLast, false);
+  const auto&                       aSurface = std::get<BSplineData>(mySurfaceData).Surface;
+  int                               aUFirst, aULast, aVFirst, aVLast;
+  const NCollection_Array1<double>& aUKnots = aSurface->UKnots();
+  const NCollection_Array1<double>& aVKnots = aSurface->VKnots();
+  // Periodic alias of knot can differ from it by rounding.
+  const double aUTolerance =
+    aSurface->IsUPeriodic()
+      ? Epsilon(std::max({std::abs(theU), std::abs(aUKnots.First()), std::abs(aUKnots.Last())}))
+      : 0.0;
+  const double aVTolerance =
+    aSurface->IsVPeriodic()
+      ? Epsilon(std::max({std::abs(theV), std::abs(aVKnots.First()), std::abs(aVKnots.Last())}))
+      : 0.0;
+  aSurface->LocateU(theU, aUTolerance, aUFirst, aULast, false);
+  aSurface->LocateV(theV, aVTolerance, aVFirst, aVLast, false);
   const BSplSLib::LocalSpan aUSpan = BSplSLib::SelectLocalSpan(theU,
                                                                theUSide,
                                                                aUFirst,

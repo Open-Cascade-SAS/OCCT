@@ -17,6 +17,7 @@
 #ifndef _Adaptor2d_Curve2d_HeaderFile
 #define _Adaptor2d_Curve2d_HeaderFile
 
+#include <Bnd_Box2d.hxx>
 #include <Geom2d_Curve.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <GeomAbs_Shape.hxx>
@@ -169,6 +170,13 @@ public:
   Standard_EXPORT virtual occ::handle<Geom2d_BezierCurve> Bezier() const;
 
   Standard_EXPORT virtual occ::handle<Geom2d_BSplineCurve> BSpline() const;
+
+  //! Returns box containing curve image on parameter range.
+  //! @param[in] theFirst first parameter of range
+  //! @param[in] theLast last parameter of range
+  //! @return box of curve on range, or whole box when bounds are not known
+  [[nodiscard]] Standard_EXPORT virtual Bnd_Box2d Bounds(const double theFirst,
+                                                         const double theLast) const;
 
   //! Computes the point of parameter U on the curve.
   //! Raises an exception on failure.

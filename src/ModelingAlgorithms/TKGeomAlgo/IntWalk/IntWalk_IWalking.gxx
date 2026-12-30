@@ -170,7 +170,8 @@ static bool IsTangentExtCheck(TheIWFunction& theFunc,
 IntWalk_IWalking::IntWalk_IWalking(const double Epsilon,
                                    const double Deflection,
                                    const double Increment,
-                                   const bool   theToFillHoles)
+                                   const bool   theToFillHoles,
+                                   const double theSpatialTolerance)
     : done(false),
       fleche(Deflection),
       pas(Increment),
@@ -184,7 +185,8 @@ IntWalk_IWalking::IntWalk_IWalking(const double Epsilon,
       UM(0.0),
       Vm(0.0),
       VM(0.0),
-      ToFillHoles(theToFillHoles)
+      ToFillHoles(theToFillHoles),
+      mySpatialTolerance(theSpatialTolerance)
 {
 }
 
@@ -325,8 +327,8 @@ void IntWalk_IWalking::Perform(const ThePOPIterator& Pnts1,
     wd2.Append(aWD2);
   }
 
-  tolerance(1) = ThePSurfaceTool::UResolution(Caro, Precision::Confusion());
-  tolerance(2) = ThePSurfaceTool::VResolution(Caro, Precision::Confusion());
+  tolerance(1) = ThePSurfaceTool::UResolution(Caro, mySpatialTolerance);
+  tolerance(2) = ThePSurfaceTool::VResolution(Caro, mySpatialTolerance);
 
   Func.Set(Caro);
 
@@ -440,8 +442,8 @@ void IntWalk_IWalking::Perform(const ThePOPIterator& Pnts1,
     }
   }
 
-  tolerance(1) = ThePSurfaceTool::UResolution(Caro, Precision::Confusion());
-  tolerance(2) = ThePSurfaceTool::VResolution(Caro, Precision::Confusion());
+  tolerance(1) = ThePSurfaceTool::UResolution(Caro, mySpatialTolerance);
+  tolerance(2) = ThePSurfaceTool::VResolution(Caro, mySpatialTolerance);
 
   Um = ThePSurfaceTool::FirstUParameter(Caro);
   Vm = ThePSurfaceTool::FirstVParameter(Caro);
@@ -2886,7 +2888,18 @@ IntWalk_StatusDeflection IntWalk_IWalking::TestDeflection(
     }
   }
 
-  if (!Finished)
+  if (Finished)
+  {
+    // Deflection of chord to stop point: sag ~ chord * sin(a) / 4, a to previous tangent.
+    if (aStatus != IntWalk_PointConfondu
+        && previousd3d.CrossSquareMagnitude(Corde)
+             > 16. * fleche * fleche * previousd3d.SquareMagnitude())
+    {
+      Step    = Step / 2.;
+      aStatus = IntWalk_PasTropGrand;
+    }
+  }
+  else
   {
     if (aStatus == IntWalk_PointConfondu)
     {

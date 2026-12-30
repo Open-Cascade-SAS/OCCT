@@ -13,7 +13,6 @@
 // commercial license or contractual agreement.
 
 // lpa, le 27/07/91
-// pmn, 30/10/98 : Protection for overconstrained cases -> "isready"
 
 // Approximation of a MultiLine of points described by the tool MLineTool.
 // This program uses the least squares method for the following case:
@@ -24,9 +23,7 @@
 #define No_Standard_DimensionError
 
 #include <AppParCurves_GradientSettings.pxx>
-#include <MathLin_Utils.hxx>
 #include <MathLin_Householder.hxx>
-#include <MathLin_Skyline.hxx>
 #include <AppParCurves.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
@@ -40,6 +37,9 @@
 #include <StdFail_NotDone.hxx>
 #include <Standard_NoSuchObject.hxx>
 
+#include <algorithm>
+#include <cmath>
+
 static int FlatLength(const NCollection_Array1<int>& Mults)
 {
 
@@ -51,91 +51,146 @@ static int FlatLength(const NCollection_Array1<int>& Mults)
   return sum;
 }
 
-//=======================================================================
-// function : CheckTangents
-// purpose  : Checks if theArrTg3d and theArrTg2d have direction
-//            corresponded to the direction between theArrPt1 and theArrPt2.
-//            If it is not then reverses tangent vectors.
-//              theArrPt1 (as same as theArrPt2) is sub-set of all 3D-points in
-//            one multy-point (multy-point is union of sets of 2D- and 3D-points).
-//
-// ATTENTION!!!
-//              The property of correlation between Tg3d and Tg2d is used here.
-//            Therefore, only 3D-coinciding is checked.
-//=======================================================================
-static void CheckTangents(const NCollection_Array1<gp_Pnt>& theArrPt1,
-                          const NCollection_Array1<gp_Pnt>& theArrPt2,
-                          NCollection_Array1<gp_Vec>&       theArrTg3d,
-                          NCollection_Array1<gp_Vec2d>&     theArrTg2d)
+//==================================================================================================
+
+//! Largest absolute value of vector elements.
+static double VectorInfNorm(const MathUtils_Vector& theVector)
 {
-  if (theArrPt1.Lower() != theArrPt2.Lower())
-    return;
-
-  if (theArrPt1.Upper() != theArrPt2.Upper())
-    return;
-
-  if (theArrTg3d.Length() != theArrPt1.Length())
-    return;
-
-  bool isToChangeDir = false;
-
-  for (int i = theArrPt1.Lower(); i <= theArrPt1.Upper(); i++)
+  double aNorm = 0.0;
+  for (size_t anOffset = 0; anOffset < theVector.Size(); ++anOffset)
   {
-    const gp_Vec  aV1(theArrPt1(i), theArrPt2(i));
-    const gp_Vec& aV2 = theArrTg3d(i);
+    aNorm = std::max(aNorm, std::abs(theVector.At(anOffset)));
+  }
+  return aNorm;
+}
 
-    if (aV1.Dot(aV2) < 0.0)
+//==================================================================================================
+
+//! Smallest ratio of Cholesky pivot of normal equations to its diagonal entry.
+//! Limits relative error of solution to about 1e-10.
+static constexpr double THE_MIN_PIVOT_RATIO = 1.0e-6;
+
+//==================================================================================================
+
+//! Solves least squares problem theBasis * X ~= theRhs.
+//! Normal equations with Cholesky factorization are used while each pivot keeps
+//! THE_MIN_PIVOT_RATIO of its diagonal entry, else orthogonal factorization.
+//! @param[in] theBasis m x n matrix, m >= n
+//! @param[in] theRhs m x k matrix of right-hand sides
+//! @param[out] theSolution n x k matrix of solutions
+//! @return false if theBasis has no full column rank
+static bool SolveLeastSquares(const MathUtils_Matrix& theBasis,
+                              const MathUtils_Matrix& theRhs,
+                              MathUtils_Matrix&       theSolution)
+{
+  const size_t aNbRows = theBasis.RowSize();
+  const size_t aNbCols = theBasis.ColSize();
+  const size_t aNbRhs  = theRhs.ColSize();
+
+  // Upper triangle of B^T * B, and B^T * theRhs in theSolution.
+  // aBand is largest distance between columns of non-zero values of one row of theBasis.
+  // B^T * B and its factor are zero outside of this band.
+  MathUtils_Matrix aGram(1, theBasis.ColNumber(), 1, theBasis.ColNumber(), 0.0);
+  theSolution.Init(0.0);
+  size_t aBand = 0;
+  for (size_t aRow = 0; aRow < aNbRows; ++aRow)
+  {
+    const double* aBasisRow = &theBasis.At(aRow, 0);
+    const double* aRhsRow   = &theRhs.At(aRow, 0);
+    size_t        aFirst    = 0;
+    size_t        aLast     = aNbCols;
+    while (aFirst < aLast && aBasisRow[aFirst] == 0.0)
     {
-      isToChangeDir = true;
-      break;
+      ++aFirst;
+    }
+    while (aLast > aFirst && aBasisRow[aLast - 1] == 0.0)
+    {
+      --aLast;
+    }
+    if (aFirst == aLast)
+    {
+      continue;
+    }
+    aBand = std::max(aBand, aLast - aFirst - 1);
+    for (size_t i = aFirst; i < aLast; ++i)
+    {
+      const double aValue   = aBasisRow[i];
+      double*      aGramRow = &aGram.ChangeAt(i, 0);
+      for (size_t j = i; j < aLast; ++j)
+      {
+        aGramRow[j] += aValue * aBasisRow[j];
+      }
+      double* aSolutionRow = &theSolution.ChangeAt(i, 0);
+      for (size_t k = 0; k < aNbRhs; ++k)
+      {
+        aSolutionRow[k] += aValue * aRhsRow[k];
+      }
+    }
+  }
+  // First row or column of band which holds theIndex.
+  const auto aBandFirst = [aBand](const size_t theIndex) {
+    return theIndex > aBand ? theIndex - aBand : 0;
+  };
+
+  // Factorization B^T * B = U^T * U in place.
+  for (size_t j = 0; j < aNbCols; ++j)
+  {
+    const double aDiagonal = aGram.At(j, j);
+    double       aPivot    = aDiagonal;
+    for (size_t k = aBandFirst(j); k < j; ++k)
+    {
+      aPivot -= aGram.At(k, j) * aGram.At(k, j);
+    }
+    if (!(aPivot > THE_MIN_PIVOT_RATIO * aDiagonal))
+    {
+      const MathLin::LinearMultipleResult aFit = MathLin::SolveQRMultiple(theBasis, theRhs);
+      if (aFit.IsDone())
+      {
+        theSolution = *aFit.Solutions;
+      }
+      return aFit.IsDone();
+    }
+    const double aRoot    = std::sqrt(aPivot);
+    aGram.ChangeAt(j, j)  = aRoot;
+    const size_t aBandEnd = std::min(aNbCols, j + aBand + 1);
+    for (size_t i = j + 1; i < aBandEnd; ++i)
+    {
+      double aValue = aGram.At(j, i);
+      for (size_t k = aBandFirst(i); k < j; ++k)
+      {
+        aValue -= aGram.At(k, j) * aGram.At(k, i);
+      }
+      aGram.ChangeAt(j, i) = aValue / aRoot;
     }
   }
 
-  if (!isToChangeDir)
-    return;
-
-  // Change directions for every 2D- and 3D-tangents
-
-  for (int i = theArrTg3d.Lower(); i <= theArrTg3d.Upper(); i++)
+  // U^T * Y = B^T * theRhs, then U * X = Y.
+  for (size_t k = 0; k < aNbRhs; ++k)
   {
-    theArrTg3d(i).Reverse();
-  }
-
-  for (int i = theArrTg2d.Lower(); i <= theArrTg2d.Upper(); i++)
-  {
-    theArrTg2d(i).Reverse();
-  }
-}
-
-//=======================================================================
-// function : CheckTangents
-// purpose  : Checks if theArrTg2d have direction
-//            corresponded to the direction between theArrPt1 and theArrPt2.
-//            If it is not then reverses tangent vector.
-//              theArrPt1 (as same as theArrPt2) is sub-set of all 2D-points in
-//            one multy-point (multy-point is union of sets of 2D- and 3D-points).
-//=======================================================================
-static void CheckTangents(const NCollection_Array1<gp_Pnt2d>& theArrPt1,
-                          const NCollection_Array1<gp_Pnt2d>& theArrPt2,
-                          NCollection_Array1<gp_Vec2d>&       theArrTg2d)
-{
-  if (theArrPt1.Lower() != theArrPt2.Lower())
-    return;
-
-  if (theArrPt1.Upper() != theArrPt2.Upper())
-    return;
-
-  for (int i = theArrPt1.Lower(); i <= theArrPt1.Upper(); i++)
-  {
-    const gp_Vec2d  aV1(theArrPt1(i), theArrPt2(i));
-    const gp_Vec2d& aV2 = theArrTg2d(i);
-
-    if (aV1.Dot(aV2) < 0.0)
+    for (size_t i = 0; i < aNbCols; ++i)
     {
-      theArrTg2d(i).Reverse();
+      double aValue = theSolution.At(i, k);
+      for (size_t j = aBandFirst(i); j < i; ++j)
+      {
+        aValue -= aGram.At(j, i) * theSolution.At(j, k);
+      }
+      theSolution.ChangeAt(i, k) = aValue / aGram.At(i, i);
+    }
+    for (size_t i = aNbCols; i-- > 0;)
+    {
+      double       aValue   = theSolution.At(i, k);
+      const size_t aBandEnd = std::min(aNbCols, i + aBand + 1);
+      for (size_t j = i + 1; j < aBandEnd; ++j)
+      {
+        aValue -= aGram.At(i, j) * theSolution.At(j, k);
+      }
+      theSolution.ChangeAt(i, k) = aValue / aGram.At(i, i);
     }
   }
+  return true;
 }
+
+//==================================================================================================
 
 AppParCurves_LeastSquare::AppParCurves_LeastSquare(const MultiLine&              SSP,
                                                    const int                     FirstPoint,
@@ -148,10 +203,6 @@ AppParCurves_LeastSquare::AppParCurves_LeastSquare(const MultiLine&             
       mypoles(1, NbPol, 1, NbBColumns(SSP)),
       A(FirstPoint, LastPoint, 1, NbPol),
       DA(FirstPoint, LastPoint, 1, NbPol),
-      B2(TheFirstPoint(FirstCons, FirstPoint),
-         std::max(TheFirstPoint(FirstCons, FirstPoint), TheLastPoint(LastCons, LastPoint)),
-         1,
-         NbBColumns(SSP)),
       mypoints(FirstPoint, LastPoint, 1, NbBColumns(SSP)),
       Vflatknots(1, 1),
       Vec1t(1, NbBColumns(SSP)),
@@ -178,10 +229,6 @@ AppParCurves_LeastSquare::AppParCurves_LeastSquare(const MultiLine&             
       mypoles(1, NbPol, 1, NbBColumns(SSP)),
       A(FirstPoint, LastPoint, 1, NbPol),
       DA(FirstPoint, LastPoint, 1, NbPol),
-      B2(TheFirstPoint(FirstCons, FirstPoint),
-         std::max(TheFirstPoint(FirstCons, FirstPoint), TheLastPoint(LastCons, LastPoint)),
-         1,
-         NbBColumns(SSP)),
       mypoints(FirstPoint, LastPoint, 1, NbBColumns(SSP)),
       Vflatknots(1, 1),
       Vec1t(1, NbBColumns(SSP)),
@@ -210,10 +257,6 @@ AppParCurves_LeastSquare::AppParCurves_LeastSquare(const MultiLine&             
       mypoles(1, NbPol, 1, NbBColumns(SSP)),
       A(FirstPoint, LastPoint, 1, NbPol),
       DA(FirstPoint, LastPoint, 1, NbPol),
-      B2(TheFirstPoint(FirstCons, FirstPoint),
-         std::max(TheFirstPoint(FirstCons, FirstPoint), TheLastPoint(LastCons, LastPoint)),
-         1,
-         NbBColumns(SSP)),
       mypoints(FirstPoint, LastPoint, 1, NbBColumns(SSP)),
       Vflatknots(1, FlatLength(Mults)),
       Vec1t(1, NbBColumns(SSP)),
@@ -248,10 +291,6 @@ AppParCurves_LeastSquare::AppParCurves_LeastSquare(const MultiLine&             
       mypoles(1, NbPol, 1, NbBColumns(SSP)),
       A(FirstPoint, LastPoint, 1, NbPol),
       DA(FirstPoint, LastPoint, 1, NbPol),
-      B2(TheFirstPoint(FirstCons, FirstPoint),
-         std::max(TheFirstPoint(FirstCons, FirstPoint), TheLastPoint(LastCons, LastPoint)),
-         1,
-         NbBColumns(SSP)),
       mypoints(FirstPoint, LastPoint, 1, NbBColumns(SSP)),
       Vflatknots(1, FlatLength(Mults)),
       Vec1t(1, NbBColumns(SSP)),
@@ -277,8 +316,7 @@ void AppParCurves_LeastSquare::Init(const MultiLine& SSP, const int FirstPoint, 
 {
   // Variable de controle
   iscalculated = false;
-  isready      = true;
-  // Lengths stay zero for ends without a tangency constraint.
+  done         = false;
   lambda1 = lambda2 = 0.0;
 
   myfirstp = FirstPoint;
@@ -290,12 +328,8 @@ void AppParCurves_LeastSquare::Init(const MultiLine& SSP, const int FirstPoint, 
   // ========================================
   int i, j, k, i2;
 
-  nbP2d = ToolLine::NbP2d(SSP);
-  nbP   = ToolLine::NbP3d(SSP);
-  gp_Pnt   Poi;
-  gp_Pnt2d Poi2d;
-  //  gp_Vec V3d;
-  //  gp_Vec2d V2d;
+  nbP2d       = ToolLine::NbP2d(SSP);
+  nbP         = ToolLine::NbP3d(SSP);
   int mynbP2d = nbP2d, mynbP = nbP;
   if (nbP2d == 0)
     mynbP2d = 1;
@@ -354,412 +388,58 @@ void AppParCurves_LeastSquare::Init(const MultiLine& SSP, const int FirstPoint, 
     }
   }
 
-  AppParCurves_MultiPoint Pole1(nbP, nbP2d), PoleN(nbP, nbP2d);
-
-  if (FirstConstraint == AppParCurves_PassPoint || FirstConstraint == AppParCurves_TangencyPoint
-      || FirstConstraint == AppParCurves_CurvaturePoint)
-  {
-    i2 = 1;
-    for (i = 1; i <= nbP; i++)
-    {
-      Poi.SetCoord(mypoints(myfirstp, i2), mypoints(myfirstp, i2 + 1), mypoints(myfirstp, i2 + 2));
-      Pole1.SetPoint(i, Poi);
-      i2 += 3;
-    }
-    for (i = 1; i <= nbP2d; i++)
-    {
-      Poi2d.SetCoord(mypoints(myfirstp, i2), mypoints(myfirstp, i2 + 1));
-      Pole1.SetPoint2d(i + nbP, Poi2d);
-      i2 += 2;
-    }
-    for (i = 1; i <= mypoles.ColNumber(); i++)
-      mypoles(1, i) = mypoints(myfirstp, i);
-  }
-
-  if (LastConstraint == AppParCurves_PassPoint || LastConstraint == AppParCurves_TangencyPoint
-      || LastConstraint == AppParCurves_CurvaturePoint)
-  {
-    i2 = 1;
-    for (i = 1; i <= nbP; i++)
-    {
-      Poi.SetCoord(mypoints(mylastp, i2), mypoints(mylastp, i2 + 1), mypoints(mylastp, i2 + 2));
-      PoleN.SetPoint(i, Poi);
-      i2 += 3;
-    }
-    for (i = 1; i <= nbP2d; i++)
-    {
-      Poi2d.SetCoord(mypoints(mylastp, i2), mypoints(mylastp, i2 + 1));
-      PoleN.SetPoint2d(i + nbP, Poi2d);
-      i2 += 2;
-    }
-
-    for (i = 1; i <= mypoles.ColNumber(); i++)
-      mypoles(nbpoles, i) = mypoints(mylastp, i);
-  }
-
-  if (FirstConstraint == AppParCurves_NoConstraint)
-  {
-    resinit = 1;
-    SCU.SetValue(1, Pole1);
-    if (LastConstraint == AppParCurves_NoConstraint)
-    {
-      resfin = nbpoles;
-    }
-    else if (LastConstraint == AppParCurves_PassPoint)
-    {
-      resfin = nbpoles - 1;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-    else if (LastConstraint == AppParCurves_TangencyPoint)
-    {
-      resfin = nbpoles - 2;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-    else if (LastConstraint == AppParCurves_CurvaturePoint)
-    {
-      resfin = nbpoles - 3;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-  }
-  else if (FirstConstraint == AppParCurves_PassPoint)
-  {
-    resinit = 2;
-    SCU.SetValue(1, Pole1);
-    if (LastConstraint == AppParCurves_NoConstraint)
-    {
-      resfin = nbpoles;
-    }
-    else if (LastConstraint == AppParCurves_PassPoint)
-    {
-      resfin = nbpoles - 1;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-    else if (LastConstraint == AppParCurves_TangencyPoint)
-    {
-      resfin = nbpoles - 2;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-    else if (LastConstraint == AppParCurves_CurvaturePoint)
-    {
-      resfin = nbpoles - 3;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-  }
-  else if (FirstConstraint == AppParCurves_TangencyPoint)
-  {
-    resinit = 3;
-    SCU.SetValue(1, Pole1);
-    if (LastConstraint == AppParCurves_NoConstraint)
-    {
-      resfin = nbpoles;
-    }
-    if (LastConstraint == AppParCurves_PassPoint)
-    {
-      resfin = nbpoles - 1;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-    if (LastConstraint == AppParCurves_TangencyPoint)
-    {
-      resfin = nbpoles - 2;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-    else if (LastConstraint == AppParCurves_CurvaturePoint)
-    {
-      resfin = nbpoles - 3;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-  }
-  else if (FirstConstraint == AppParCurves_CurvaturePoint)
-  {
-    resinit = 4;
-    SCU.SetValue(1, Pole1);
-    if (LastConstraint == AppParCurves_NoConstraint)
-    {
-      resfin = nbpoles;
-    }
-    if (LastConstraint == AppParCurves_PassPoint)
-    {
-      resfin = nbpoles - 1;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-    if (LastConstraint == AppParCurves_TangencyPoint)
-    {
-      resfin = nbpoles - 2;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-    else if (LastConstraint == AppParCurves_CurvaturePoint)
-    {
-      resfin = nbpoles - 3;
-      SCU.SetValue(nbpoles, PoleN);
-    }
-  }
-
-  int Nincx = resfin - resinit + 1;
-  // Endpoint positions can determine every pole without a linear solve.
-  if (Nincx < 0
-      || (Nincx == 0
-          && (FirstConstraint >= AppParCurves_TangencyPoint
-              || LastConstraint >= AppParCurves_TangencyPoint)))
-  {
-    isready = false;
-    return;
-  }
-  int Neq = LastP - FirstP + 1;
-
-  NA      = 3 * nbP + 2 * nbP2d;
-  Nlignes = NA * Neq;
-  Ninc    = NA * Nincx;
-  if (FirstConstraint >= AppParCurves_TangencyPoint)
-    Ninc++;
-  if (LastConstraint >= AppParCurves_TangencyPoint)
-    Ninc++;
+  // Constraint enum counts fixed endpoint poles: 0, 1, 2 or 3.
+  resinit = 1 + static_cast<int>(FirstConstraint);
+  resfin  = nbpoles - static_cast<int>(LastConstraint);
+  FirstP  = TheFirstPoint(FirstConstraint, myfirstp);
+  LastP   = TheLastPoint(LastConstraint, mylastp);
 }
 
 void AppParCurves_LeastSquare::Perform(const MathUtils_Vector& Parameters)
 {
-
   done = false;
-  if (!isready)
+  if (resinit > resfin + 1)
   {
     return;
   }
-  int    i, j, k, Ci, i2, k1, k2;
-  int    nbpol1 = nbpoles - 1, Ninc1 = Ninc - 1;
-  double AD1, A0;
-  //  gp_Pnt Pt;
-  //  gp_Pnt2d Pt2d;
+  if (FirstConstraint == AppParCurves_CurvaturePoint
+      || LastConstraint == AppParCurves_CurvaturePoint)
+  {
+    // Curvature data fixes D1 and D2 magnitudes.
+    double aFirstScale = 1.0 / deg;
+    double aLastScale  = aFirstScale;
+    if (!myknots.IsNull())
+    {
+      aFirstScale *= Vflatknots(deg + 2) - Vflatknots(2);
+      const int aLast = Vflatknots.Upper();
+      aLastScale *= Vflatknots(aLast - 1) - Vflatknots(aLast - deg - 1);
+    }
+    Perform(Parameters, aFirstScale, aLastScale);
+    return;
+  }
+  if (FirstConstraint < AppParCurves_TangencyPoint && LastConstraint < AppParCurves_TangencyPoint)
+  {
+    Perform(Parameters, 0.0, 0.0);
+    return;
+  }
   iscalculated = false;
-
-  // Calculation of matrix A and DA of approximation functions:
-  ComputeFunction(Parameters);
-
-  if (FirstConstraint != AppParCurves_TangencyPoint && LastConstraint != AppParCurves_TangencyPoint)
+  lambda1 = lambda2 = 0.0;
+  for (int aCoord = 1; aCoord <= mypoles.ColNumber(); ++aCoord)
   {
-    if (FirstConstraint == AppParCurves_NoConstraint)
+    for (int aPole = 1; aPole < resinit; ++aPole)
     {
-      if (LastConstraint == AppParCurves_NoConstraint)
-      {
-
-        // Diagonal values of R below this absolute limit mean a singular matrix.
-        const MathUtils::LinearMultipleResult aSolution =
-          MathLin::SolveQRMultiple(A, mypoints, 0.0, MathLin::THE_ABSOLUTE_MIN_PIVOT);
-        if (!aSolution.IsDone())
-        {
-          done = false;
-          return;
-        }
-        done    = true;
-        mypoles = *aSolution.Solutions;
-        return;
-      }
-      else
-      {
-        for (j = FirstP; j <= LastP; j++)
-        {
-          AD1 = A(j, nbpoles);
-          for (i = 1; i <= B2.ColNumber(); i++)
-          {
-            B2(j, i) = mypoints(j, i) - AD1 * mypoles(nbpoles, i);
-          }
-        }
-      }
+      mypoles(aPole, aCoord) = mypoints(myfirstp, aCoord);
     }
-    else if (FirstConstraint == AppParCurves_PassPoint)
+    for (int aPole = resfin + 1; aPole <= nbpoles; ++aPole)
     {
-      if (LastConstraint == AppParCurves_NoConstraint)
-      {
-        for (j = FirstP; j <= LastP; j++)
-        {
-          A0 = A(j, 1);
-          for (i = 1; i <= B2.ColNumber(); i++)
-          {
-            B2(j, i) = mypoints(j, i) - A0 * mypoles(1, i);
-          }
-        }
-      }
-      else if (LastConstraint == AppParCurves_PassPoint)
-      {
-        for (j = FirstP; j <= LastP; j++)
-        {
-          A0  = A(j, 1);
-          AD1 = A(j, nbpoles);
-          for (i = 1; i <= B2.ColNumber(); i++)
-          {
-            B2(j, i) = mypoints(j, i) - A0 * mypoles(1, i) - AD1 * mypoles(nbpoles, i);
-          }
-        }
-      }
+      mypoles(aPole, aCoord) = mypoints(mylastp, aCoord);
     }
-
-    // resolution:
-
-    int Nincx = resfin - resinit + 1;
-    if (Nincx < 1)
-    {
-      done = true;
-      return;
-    }
-    // Each free pole needs an independent data equation.
-    if (LastP - FirstP + 1 < Nincx)
-    {
-      return;
-    }
-    MathUtils_IntegerVector Index(1, Nincx);
-    SearchIndex(Index);
-    MathUtils_Matrix mytab(resinit, resfin, 1, B2.ColNumber(), 0.0);
-    MathUtils_Vector TheAA(1, Index(Nincx), 0.0);
-    MathUtils_Vector myTABB(1, Nincx, 0.0);
-
-    MakeTAA(TheAA, mytab);
-    const MathLin::SkylineResult aDecomposition = MathLin::DecomposeSkyline(TheAA, Index);
-    if (!aDecomposition.IsDone())
-    {
-      return;
-    }
-
-    int kk2;
-    for (j = 1; j <= B2.ColNumber(); j++)
-    {
-      kk2 = 1;
-      for (i = resinit; i <= resfin; i++)
-      {
-        myTABB(kk2) = mytab(i, j);
-        kk2++;
-      }
-      if (MathLin::SolveSkylineInPlace(aDecomposition, myTABB) != MathUtils::Status::OK)
-      {
-        return;
-      }
-
-      i2 = 1;
-      for (k = resinit; k <= resfin; k++)
-      {
-        mypoles(k, j) = myTABB.Value(i2);
-        i2++;
-      }
-    }
-    done = true;
   }
-
-  // ===========================================================
-  // cas de tangence:
-  // ===========================================================
-
-  int Nincx  = resfin - resinit + 1;
-  int deport = 0, Nincx2 = 2 * Nincx;
-
-  if (Nlignes < Ninc)
+  if (!ComputeFunction(Parameters))
   {
-    done = false;
     return;
   }
-  MathUtils_IntegerVector InternalIndex(1, Nincx);
-  SearchIndex(InternalIndex);
-  MathUtils_IntegerVector Index(1, Ninc);
-
-  int l = 1;
-  if (resinit <= resfin)
-  {
-    for (j = 0; j <= NA - 1; j++)
-    {
-      deport = j * InternalIndex(Nincx);
-      for (i = 1; i <= Nincx; i++)
-      {
-        Index(l) = InternalIndex(i) + deport;
-        l++;
-      }
-    }
-  }
-
-  if (resinit > resfin)
-    Index(1) = 1;
-  if (Ninc1 > 1)
-  {
-    if (FirstConstraint >= AppParCurves_TangencyPoint
-        && LastConstraint >= AppParCurves_TangencyPoint)
-      Index(Ninc1) = Index(Ninc1 - 1) + Ninc1;
-  }
-  if (FirstConstraint >= AppParCurves_TangencyPoint || LastConstraint >= AppParCurves_TangencyPoint)
-    Index(Ninc) = Index(Ninc - 1) + Ninc;
-
-  MathUtils_Vector TheA(1, Index(Ninc), 0.0);
-  MathUtils_Vector myTAB(1, Ninc, 0.0);
-
-  MakeTAA(TheA, myTAB);
-
-  if (MathLin::SolveSkylineInPlace(MathLin::DecomposeSkyline(TheA, Index), myTAB)
-      != MathUtils::Status::OK)
-  {
-    done = false;
-    return;
-  }
-  done = true;
-
-  if (FirstConstraint >= AppParCurves_TangencyPoint && LastConstraint >= AppParCurves_TangencyPoint)
-  {
-    lambda1 = myTAB.Value(Ninc1);
-    lambda2 = myTAB.Value(Ninc);
-  }
-  else if (FirstConstraint >= AppParCurves_TangencyPoint)
-    lambda1 = myTAB.Value(Ninc);
-  else if (LastConstraint >= AppParCurves_TangencyPoint)
-    lambda2 = myTAB.Value(Ninc);
-
-  // The results are stored in mypoles.
-  //=========================================
-  k  = 1;
-  i2 = 1;
-  for (Ci = 1; Ci <= nbP; Ci++)
-  {
-    k1 = k + 1;
-    k2 = k + 2;
-    for (j = resinit; j <= resfin; j++)
-    {
-      mypoles(j, k)  = myTAB.Value(i2);
-      mypoles(j, k1) = myTAB.Value(i2 + Nincx);
-      mypoles(j, k2) = myTAB.Value(i2 + Nincx2);
-      i2++;
-    }
-
-    if (FirstConstraint >= AppParCurves_TangencyPoint)
-    {
-      mypoles(2, k)  = mypoints(myfirstp, k) + lambda1 * Vec1t(k);
-      mypoles(2, k1) = mypoints(myfirstp, k1) + lambda1 * Vec1t(k1);
-      mypoles(2, k2) = mypoints(myfirstp, k2) + lambda1 * Vec1t(k2);
-    }
-    if (LastConstraint >= AppParCurves_TangencyPoint)
-    {
-      mypoles(nbpol1, k)  = mypoints(mylastp, k) - lambda2 * Vec2t(k);
-      mypoles(nbpol1, k1) = mypoints(mylastp, k1) - lambda2 * Vec2t(k1);
-      mypoles(nbpol1, k2) = mypoints(mylastp, k2) - lambda2 * Vec2t(k2);
-    }
-    k += 3;
-    i2 += Nincx2;
-  }
-
-  for (Ci = 1; Ci <= nbP2d; Ci++)
-  {
-    k1 = k + 1;
-    k2 = k + 2;
-    for (j = resinit; j <= resfin; j++)
-    {
-      mypoles(j, k)  = myTAB.Value(i2);
-      mypoles(j, k1) = myTAB.Value(i2 + Nincx);
-      i2++;
-    }
-    if (FirstConstraint >= AppParCurves_TangencyPoint)
-    {
-      mypoles(2, k)  = mypoints(myfirstp, k) + lambda1 * Vec1t(k);
-      mypoles(2, k1) = mypoints(myfirstp, k1) + lambda1 * Vec1t(k1);
-    }
-    if (LastConstraint >= AppParCurves_TangencyPoint)
-    {
-      mypoles(nbpol1, k)  = mypoints(mylastp, k) - lambda2 * Vec2t(k);
-      mypoles(nbpol1, k1) = mypoints(mylastp, k1) - lambda2 * Vec2t(k1);
-    }
-    k += 2;
-    i2 += Nincx;
-  }
+  Solve(true);
 }
 
 void AppParCurves_LeastSquare::Perform(const MathUtils_Vector& Parameters,
@@ -769,15 +449,9 @@ void AppParCurves_LeastSquare::Perform(const MathUtils_Vector& Parameters,
                                        const double            l2)
 {
   done = false;
-  if (!isready)
-  {
-    return;
-  }
   int i, lower1 = V1t.Lower(), lower2 = V2t.Lower();
   resinit         = 3;
   resfin          = nbpoles - 2;
-  int Nincx       = resfin - resinit + 1;
-  Ninc            = NA * Nincx + 2;
   FirstConstraint = AppParCurves_TangencyPoint;
   LastConstraint  = AppParCurves_TangencyPoint;
   for (i = 1; i <= Vec1t.Upper(); i++)
@@ -797,16 +471,10 @@ void AppParCurves_LeastSquare::Perform(const MathUtils_Vector& Parameters,
                                        const double            l2)
 {
   done = false;
-  if (!isready)
-  {
-    return;
-  }
   int i, lower1 = V1t.Lower(), lower2 = V2t.Lower();
   int lowc1 = V1c.Lower(), lowc2 = V2c.Lower();
   resinit         = 4;
   resfin          = nbpoles - 3;
-  int Nincx       = resfin - resinit + 1;
-  Ninc            = NA * Nincx + 2;
   FirstConstraint = AppParCurves_CurvaturePoint;
   LastConstraint  = AppParCurves_CurvaturePoint;
 
@@ -824,27 +492,54 @@ void AppParCurves_LeastSquare::Perform(const MathUtils_Vector& Parameters,
                                        const double            l1,
                                        const double            l2)
 {
-  done = false;
-  if (!isready)
+  done   = false;
+  FirstP = TheFirstPoint(FirstConstraint, myfirstp);
+  LastP  = TheLastPoint(LastConstraint, mylastp);
+  if (resinit > resfin + 1
+      || (deg < 2
+          && (FirstConstraint == AppParCurves_CurvaturePoint
+              || LastConstraint == AppParCurves_CurvaturePoint)))
   {
-    return;
-  }
-  if (FirstConstraint < AppParCurves_TangencyPoint && LastConstraint < AppParCurves_TangencyPoint)
-  {
-    Perform(Parameters);
     return;
   }
   iscalculated = false;
 
   lambda1 = l1;
   lambda2 = l2;
-  int    i, j, k, i2;
-  double AD0, AD1, AD2, A0, A1, A2;
-  //  gp_Pnt Pt, P1, P2;
-  //  gp_Pnt2d Pt2d, P12d, P22d;
-  double l11 = deg * l1, l22 = deg * l2;
+  int i;
+  // Same parameter scale for both derivatives.
+  double aFirstSecondScale = l1;
+  double aLastSecondScale  = l2;
+  if (!myknots.IsNull())
+  {
+    if (FirstConstraint == AppParCurves_CurvaturePoint)
+    {
+      aFirstSecondScale *=
+        (Vflatknots(deg + 3) - Vflatknots(3)) / (Vflatknots(deg + 2) - Vflatknots(2));
+    }
+    if (LastConstraint == AppParCurves_CurvaturePoint)
+    {
+      const int aLast = Vflatknots.Upper();
+      aLastSecondScale *= (Vflatknots(aLast - 2) - Vflatknots(aLast - deg - 2))
+                          / (Vflatknots(aLast - 1) - Vflatknots(aLast - deg - 1));
+    }
+  }
 
-  ComputeFunction(Parameters);
+  for (int aCoord = 1; aCoord <= mypoles.ColNumber(); ++aCoord)
+  {
+    if (FirstConstraint != AppParCurves_NoConstraint)
+    {
+      mypoles(1, aCoord) = mypoints(myfirstp, aCoord);
+    }
+    if (LastConstraint != AppParCurves_NoConstraint)
+    {
+      mypoles(nbpoles, aCoord) = mypoints(mylastp, aCoord);
+    }
+  }
+  if (!ComputeFunction(Parameters))
+  {
+    return;
+  }
 
   if (FirstConstraint >= AppParCurves_TangencyPoint)
   {
@@ -855,7 +550,8 @@ void AppParCurves_LeastSquare::Perform(const MathUtils_Vector& Parameters,
   if (FirstConstraint == AppParCurves_CurvaturePoint)
   {
     for (i = 1; i <= mypoles.ColNumber(); i++)
-      mypoles(3, i) = 2 * mypoles(2, i) - mypoles(1, i) + l11 * l11 * Vec1c(i) / (deg * (deg - 1));
+      mypoles(3, i) = mypoles(2, i) + aFirstSecondScale * Vec1t(i)
+                      + aFirstSecondScale * l1 * deg / (deg - 1) * Vec1c(i);
   }
 
   if (LastConstraint >= AppParCurves_TangencyPoint)
@@ -867,230 +563,211 @@ void AppParCurves_LeastSquare::Perform(const MathUtils_Vector& Parameters,
   if (LastConstraint == AppParCurves_CurvaturePoint)
   {
     for (i = 1; i <= mypoles.ColNumber(); i++)
-      mypoles(nbpoles - 2, i) = 2 * mypoles(nbpoles - 1, i) - mypoles(nbpoles, i)
-                                + l22 * l22 * Vec2c(i) / (deg * (deg - 1));
+      mypoles(nbpoles - 2, i) = mypoles(nbpoles - 1, i) - aLastSecondScale * Vec2t(i)
+                                + aLastSecondScale * l2 * deg / (deg - 1) * Vec2c(i);
   }
 
-  if (resinit > resfin)
+  Solve(false);
+}
+
+//=================================================================================================
+
+void AppParCurves_LeastSquare::Solve(const bool theOptimizeTangents)
+{
+  const int    aNbFree    = resfin - resinit + 1;
+  const int    aNbRows    = LastP - FirstP + 1;
+  const int    aNbCoords  = mypoles.ColNumber();
+  const double aFirstNorm = theOptimizeTangents && FirstConstraint == AppParCurves_TangencyPoint
+                              ? VectorInfNorm(Vec1t)
+                              : 0.0;
+  const double aLastNorm  = theOptimizeTangents && LastConstraint == AppParCurves_TangencyPoint
+                              ? VectorInfNorm(Vec2t)
+                              : 0.0;
+  // Zero tangent has no scale unknown.
+  const bool hasFirstScale = aFirstNorm > 0.0;
+  const bool hasLastScale  = aLastNorm > 0.0;
+  const int  aNbScales     = static_cast<int>(hasFirstScale) + static_cast<int>(hasLastScale);
+  if (aNbFree > aNbRows || (aNbRows - aNbFree) * aNbCoords < aNbScales)
+  {
+    return;
+  }
+  if (aNbFree == 0 && aNbScales == 0)
   {
     done = true;
     return;
   }
 
-  if (FirstConstraint == AppParCurves_NoConstraint)
+  // Common tangent lambdas: F * p + t1 * (lambda1 * v1) + t2 * (lambda2 * v2) ~= y
+  MathUtils_Matrix aRhs(1, aNbRows, 1, aNbCoords + aNbScales, 0.0);
+  for (int aRow = 1; aRow <= aNbRows; ++aRow)
   {
-    if (LastConstraint == AppParCurves_TangencyPoint)
+    const int aPoint = FirstP + aRow - 1;
+    for (int aCoord = 1; aCoord <= aNbCoords; ++aCoord)
     {
-      for (j = FirstP; j <= LastP; j++)
+      double aValue = mypoints(aPoint, aCoord);
+      for (int aPole = 1; aPole < resinit; ++aPole)
       {
-        AD0 = A(j, nbpoles);
-        AD1 = A(j, nbpoles - 1);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) = mypoints(j, i) - AD0 * mypoles(nbpoles, i) - AD1 * mypoles(nbpoles - 1, i);
-        }
+        aValue -= A(aPoint, aPole) * mypoles(aPole, aCoord);
       }
+      for (int aPole = resfin + 1; aPole <= nbpoles; ++aPole)
+      {
+        aValue -= A(aPoint, aPole) * mypoles(aPole, aCoord);
+      }
+      aRhs(aRow, aCoord) = aValue;
     }
-    if (LastConstraint == AppParCurves_CurvaturePoint)
+    if (hasFirstScale)
     {
-      for (j = FirstP; j <= LastP; j++)
-      {
-        AD0 = A(j, nbpoles);
-        AD1 = A(j, nbpoles - 1);
-        AD2 = A(j, nbpoles - 2);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) = mypoints(j, i) - AD0 * mypoles(nbpoles, i) - AD1 * mypoles(nbpoles - 1, i)
-                     - AD2 * mypoles(nbpoles - 2, i);
-        }
-      }
+      aRhs(aRow, aNbCoords + 1) = A(aPoint, 2);
     }
-  }
-  else if (FirstConstraint == AppParCurves_PassPoint)
-  {
-    if (LastConstraint == AppParCurves_TangencyPoint)
+    if (hasLastScale)
     {
-      for (j = FirstP; j <= LastP; j++)
-      {
-        A0  = A(j, 1);
-        AD0 = A(j, nbpoles);
-        AD1 = A(j, nbpoles - 1);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) = mypoints(j, i) - A0 * mypoles(1, i) - AD0 * mypoles(nbpoles, i)
-                     - AD1 * mypoles(nbpoles - 1, i);
-        }
-      }
-    }
-    if (LastConstraint == AppParCurves_CurvaturePoint)
-    {
-      for (j = FirstP; j <= LastP; j++)
-      {
-        A0  = A(j, 1);
-        AD0 = A(j, nbpoles);
-        AD1 = A(j, nbpoles - 1);
-        AD2 = A(j, nbpoles - 2);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) = mypoints(j, i) - A0 * mypoles(1, i) - AD0 * mypoles(nbpoles, i)
-                     - AD1 * mypoles(nbpoles - 1, i) - AD2 * mypoles(nbpoles - 2, i);
-        }
-      }
-    }
-  }
-  else if (FirstConstraint == AppParCurves_TangencyPoint)
-  {
-    if (LastConstraint == AppParCurves_NoConstraint)
-    {
-      for (j = FirstP; j <= LastP; j++)
-      {
-        A0 = A(j, 1);
-        A1 = A(j, 2);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) = mypoints(j, i) - A0 * mypoles(1, i) - A1 * mypoles(2, i);
-        }
-      }
-    }
-    else if (LastConstraint == AppParCurves_PassPoint)
-    {
-      for (j = FirstP; j <= LastP; j++)
-      {
-        A0  = A(j, 1);
-        AD0 = A(j, nbpoles);
-        A1  = A(j, 2);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) =
-            mypoints(j, i) - A0 * mypoles(1, i) - AD0 * mypoles(nbpoles, i) - A1 * mypoles(2, i);
-        }
-      }
-    }
-    else if (LastConstraint == AppParCurves_TangencyPoint)
-    {
-      for (j = FirstP; j <= LastP; j++)
-      {
-        A0  = A(j, 1);
-        AD0 = A(j, nbpoles);
-        A1  = A(j, 2);
-        AD1 = A(j, nbpoles - 1);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) = mypoints(j, i) - A0 * mypoles(1, i) - AD0 * mypoles(nbpoles, i)
-                     - A1 * mypoles(2, i) - AD1 * mypoles(nbpoles - 1, i);
-        }
-      }
-    }
-  }
-  else if (FirstConstraint == AppParCurves_CurvaturePoint)
-  {
-    if (LastConstraint == AppParCurves_NoConstraint)
-    {
-      for (j = FirstP; j <= LastP; j++)
-      {
-        A0 = A(j, 1);
-        A1 = A(j, 2);
-        A2 = A(j, 3);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) = mypoints(j, i) - A0 * mypoles(1, i) - A1 * mypoles(2, i) - A2 * mypoles(3, i);
-        }
-      }
-    }
-    else if (LastConstraint == AppParCurves_PassPoint)
-    {
-      for (j = FirstP; j <= LastP; j++)
-      {
-        A0  = A(j, 1);
-        A1  = A(j, 2);
-        A2  = A(j, 3);
-        AD0 = A(j, nbpoles);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) = mypoints(j, i) - A0 * mypoles(1, i) - A1 * mypoles(2, i) - A2 * mypoles(3, i)
-                     - AD0 * mypoles(nbpoles, i);
-        }
-      }
-    }
-    else if (LastConstraint == AppParCurves_TangencyPoint)
-    {
-      for (j = FirstP; j <= LastP; j++)
-      {
-        A0  = A(j, 1);
-        A1  = A(j, 2);
-        A2  = A(j, 3);
-        AD0 = A(j, nbpoles);
-        AD1 = A(j, nbpoles - 1);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) = mypoints(j, i) - A0 * mypoles(1, i) - A1 * mypoles(2, i) - A2 * mypoles(3, i)
-                     - AD0 * mypoles(nbpoles, i) - AD1 * mypoles(nbpoles - 1, i);
-        }
-      }
-    }
-    else if (LastConstraint == AppParCurves_CurvaturePoint)
-    {
-      for (j = FirstP; j <= LastP; j++)
-      {
-        A0  = A(j, 1);
-        A1  = A(j, 2);
-        A2  = A(j, 3);
-        AD0 = A(j, nbpoles);
-        AD1 = A(j, nbpoles - 1);
-        AD2 = A(j, nbpoles - 2);
-        for (i = 1; i <= B2.ColNumber(); i++)
-        {
-          B2(j, i) = mypoints(j, i) - A0 * mypoles(1, i) - A1 * mypoles(2, i) - A2 * mypoles(3, i)
-                     - AD0 * mypoles(nbpoles, i) - AD1 * mypoles(nbpoles - 1, i)
-                     - AD2 * mypoles(nbpoles - 2, i);
-        }
-      }
+      aRhs(aRow, aNbCoords + aNbScales) = -A(aPoint, nbpoles - 1);
     }
   }
 
-  int Nincx = resfin - resinit + 1;
-  if (LastP - FirstP + 1 < Nincx)
+  MathUtils_Matrix aFree(1, std::max(1, aNbFree), 1, aNbCoords + aNbScales, 0.0);
+  if (aNbFree > 0)
   {
-    return;
-  }
-
-  MathUtils_Matrix        mytab(resinit, resfin, 1, B2.ColNumber(), 0.0);
-  MathUtils_IntegerVector Index(1, Nincx);
-  SearchIndex(Index);
-  MathUtils_Vector AA(1, Index(Nincx), 0.0);
-  MakeTAA(AA, mytab);
-
-  MathUtils_Vector myTABB(1, Nincx, 0.0);
-
-  const MathLin::SkylineResult aDecomposition = MathLin::DecomposeSkyline(AA, Index);
-  if (!aDecomposition.IsDone())
-  {
-    return;
-  }
-
-  int kk2;
-  for (j = 1; j <= B2.ColNumber(); j++)
-  {
-    kk2 = 1;
-    for (i = resinit; i <= resfin; i++)
+    MathUtils_Matrix aBasis(1, aNbRows, 1, aNbFree);
+    for (int aRow = 1; aRow <= aNbRows; ++aRow)
     {
-      myTABB(kk2) = mytab(i, j);
-      kk2++;
+      for (int aPole = 1; aPole <= aNbFree; ++aPole)
+      {
+        aBasis(aRow, aPole) = A(FirstP + aRow - 1, resinit + aPole - 1);
+      }
     }
-
-    if (MathLin::SolveSkylineInPlace(aDecomposition, myTABB) != MathUtils::Status::OK)
+    if (!SolveLeastSquares(aBasis, aRhs, aFree))
     {
       return;
     }
-
-    i2 = 1;
-    for (k = resinit; k <= resfin; k++)
+    if (aNbScales > 0)
     {
-      mypoles(k, j) = myTABB.Value(i2);
-      i2++;
+      aRhs -= aBasis * aFree;
     }
   }
 
+  if (aNbScales > 0)
+  {
+    // Column of a scale is t(row) * d(coord), where d is scaled tangent direction.
+    // Normal equations of scales are sums over rows. Absent scale has unit diagonal.
+    double aDir11 = 0.0, aDir12 = 0.0, aDir22 = 0.0;
+    for (int aCoord = 1; aCoord <= aNbCoords; ++aCoord)
+    {
+      const double aDir1 = hasFirstScale ? Vec1t(aCoord) / aFirstNorm : 0.0;
+      const double aDir2 = hasLastScale ? Vec2t(aCoord) / aLastNorm : 0.0;
+      aDir11 += aDir1 * aDir1;
+      aDir12 += aDir1 * aDir2;
+      aDir22 += aDir2 * aDir2;
+    }
+    double aGram11 = 0.0, aGram12 = 0.0, aGram22 = 0.0, aProj1 = 0.0, aProj2 = 0.0;
+    for (int aRow = 1; aRow <= aNbRows; ++aRow)
+    {
+      const double aT1   = hasFirstScale ? aRhs(aRow, aNbCoords + 1) : 0.0;
+      const double aT2   = hasLastScale ? aRhs(aRow, aNbCoords + aNbScales) : 0.0;
+      double       aDot1 = 0.0, aDot2 = 0.0;
+      for (int aCoord = 1; aCoord <= aNbCoords; ++aCoord)
+      {
+        aDot1 += aRhs(aRow, aCoord) * Vec1t(aCoord);
+        aDot2 += aRhs(aRow, aCoord) * Vec2t(aCoord);
+      }
+      aGram11 += aT1 * aT1;
+      aGram12 += aT1 * aT2;
+      aGram22 += aT2 * aT2;
+      aProj1 += aT1 * aDot1;
+      aProj2 += aT2 * aDot2;
+    }
+    aGram12 *= aDir12;
+    if (hasFirstScale)
+    {
+      aGram11 *= aDir11;
+      aProj1 /= aFirstNorm;
+    }
+    else
+    {
+      aGram11 = 1.0;
+      aProj1  = 0.0;
+    }
+    if (hasLastScale)
+    {
+      aGram22 *= aDir22;
+      aProj2 /= aLastNorm;
+    }
+    else
+    {
+      aGram22 = 1.0;
+      aProj2  = 0.0;
+    }
+    double       aScale1 = 0.0, aScale2 = 0.0;
+    const double aPivot = aGram11 > 0.0 ? aGram22 - aGram12 * aGram12 / aGram11 : 0.0;
+    if (aPivot > THE_MIN_PIVOT_RATIO * aGram22)
+    {
+      aScale2 = (aProj2 - aGram12 * aProj1 / aGram11) / aPivot;
+      aScale1 = (aProj1 - aGram12 * aScale2) / aGram11;
+    }
+    else
+    {
+      // Nearly dependent scale columns need orthogonal factorization of whole system.
+      MathUtils_Matrix aScaleBasis(1, aNbRows * aNbCoords, 1, aNbScales);
+      MathUtils_Matrix aResidual(1, aNbRows * aNbCoords, 1, 1);
+      for (int aRow = 1; aRow <= aNbRows; ++aRow)
+      {
+        for (int aCoord = 1; aCoord <= aNbCoords; ++aCoord)
+        {
+          const int anEquation     = (aRow - 1) * aNbCoords + aCoord;
+          aResidual(anEquation, 1) = aRhs(aRow, aCoord);
+          if (hasFirstScale)
+          {
+            aScaleBasis(anEquation, 1) = aRhs(aRow, aNbCoords + 1) * (Vec1t(aCoord) / aFirstNorm);
+          }
+          if (hasLastScale)
+          {
+            aScaleBasis(anEquation, aNbScales) =
+              aRhs(aRow, aNbCoords + aNbScales) * (Vec2t(aCoord) / aLastNorm);
+          }
+        }
+      }
+      const MathLin::LinearMultipleResult aFit = MathLin::SolveQRMultiple(aScaleBasis, aResidual);
+      if (!aFit.IsDone())
+      {
+        return;
+      }
+      aScale1 = aFit.Solutions->At(0, 0);
+      aScale2 = aFit.Solutions->At(static_cast<size_t>(aNbScales) - 1, 0);
+    }
+    if (hasFirstScale)
+    {
+      lambda1 = aScale1 / aFirstNorm;
+    }
+    if (hasLastScale)
+    {
+      lambda2 = aScale2 / aLastNorm;
+    }
+  }
+
+  for (int aCoord = 1; aCoord <= aNbCoords; ++aCoord)
+  {
+    for (int aPole = 1; aPole <= aNbFree; ++aPole)
+    {
+      double aValue = aFree(aPole, aCoord);
+      if (hasFirstScale)
+      {
+        aValue -= aFree(aPole, aNbCoords + 1) * lambda1 * Vec1t(aCoord);
+      }
+      if (hasLastScale)
+      {
+        aValue -= aFree(aPole, aNbCoords + aNbScales) * lambda2 * Vec2t(aCoord);
+      }
+      mypoles(resinit + aPole - 1, aCoord) = aValue;
+    }
+    if (hasFirstScale)
+    {
+      mypoles(2, aCoord) += lambda1 * Vec1t(aCoord);
+    }
+    if (hasLastScale)
+    {
+      mypoles(nbpoles - 1, aCoord) -= lambda2 * Vec2t(aCoord);
+    }
+  }
   done = true;
 }
 
@@ -1195,47 +872,6 @@ void AppParCurves_LeastSquare::Affect(const MultiLine&         SSP,
 
       if (Ok)
       {
-        NCollection_LocalArray<gp_Pnt, 4> anArrPts3d1Buffer(mynbP);
-        NCollection_Array1<gp_Pnt>        anArrPts3d1(anArrPts3d1Buffer[0], 1, mynbP);
-        NCollection_LocalArray<gp_Pnt, 4> anArrPts3d2Buffer(mynbP);
-        NCollection_Array1<gp_Pnt>        anArrPts3d2(anArrPts3d2Buffer[0], 1, mynbP);
-
-        if (nbP != 0)
-        {
-          if (Index < ToolLine::LastPoint(SSP))
-          {
-            ToolLine::Value(SSP, Index, anArrPts3d1);
-            ToolLine::Value(SSP, Index + 1, anArrPts3d2);
-          }
-          else
-          { // (Index == ToolLine::LastPoint(theML))
-            ToolLine::Value(SSP, Index - 1, anArrPts3d1);
-            ToolLine::Value(SSP, Index, anArrPts3d2);
-          }
-
-          CheckTangents(anArrPts3d1, anArrPts3d2, TabV, TabV2d);
-        }
-        else if (nbP2d != 0)
-        {
-          NCollection_LocalArray<gp_Pnt2d, 4> anArrPts2d1Buffer(mynbP2d);
-          NCollection_Array1<gp_Pnt2d>        anArrPts2d1(anArrPts2d1Buffer[0], 1, mynbP2d);
-          NCollection_LocalArray<gp_Pnt2d, 4> anArrPts2d2Buffer(mynbP2d);
-          NCollection_Array1<gp_Pnt2d>        anArrPts2d2(anArrPts2d2Buffer[0], 1, mynbP2d);
-
-          if (Index < ToolLine::LastPoint(SSP))
-          {
-            ToolLine::Value(SSP, Index, anArrPts3d1, anArrPts2d1);
-            ToolLine::Value(SSP, Index + 1, anArrPts3d2, anArrPts2d2);
-          }
-          else
-          { // (Index == ToolLine::LastPoint(theML))
-            ToolLine::Value(SSP, Index - 1, anArrPts3d1, anArrPts2d1);
-            ToolLine::Value(SSP, Index, anArrPts3d2, anArrPts2d2);
-          }
-
-          CheckTangents(anArrPts2d1, anArrPts2d2, TabV2d);
-        }
-
         for (i = 1; i <= nbP; i++)
         {
           (TabV(i)).Coord(Vt(i2), Vt(i2 + 1), Vt(i2 + 2));
@@ -1492,14 +1128,7 @@ const AppParCurves_MultiBSpCurve& AppParCurves_LeastSquare::BSplineValue()
   int      i, j, j2, npoints = nbP + nbP2d;
   gp_Pnt   Pt;
   gp_Pnt2d Pt2d;
-  int      ideb = resinit, ifin = resfin;
-  if (ideb >= 2)
-    ideb = 2;
-  if (ifin <= nbpoles - 1)
-    ifin = nbpoles - 1;
-
-  // Put the result in the corresponding curves
-  for (i = ideb; i <= ifin; i++)
+  for (i = 1; i <= nbpoles; i++)
   {
     j2 = 1;
     AppParCurves_MultiPoint MPole(nbP, nbP2d);
@@ -1556,8 +1185,12 @@ int AppParCurves_LeastSquare::TheLastPoint(const AppParCurves_Constraint LastCon
     return LastPoint - 1;
 }
 
-void AppParCurves_LeastSquare::ComputeFunction(const MathUtils_Vector& Parameters)
+bool AppParCurves_LeastSquare::ComputeFunction(const MathUtils_Vector& Parameters)
 {
+  if (Parameters.Lower() != myfirstp || Parameters.Upper() != mylastp)
+  {
+    return false;
+  }
   if (myknots.IsNull())
   {
     AppParCurves::Bernstein(nbpoles, Parameters.Array1(), A.ChangeArray2(), DA.ChangeArray2());
@@ -1572,6 +1205,7 @@ void AppParCurves_LeastSquare::ComputeFunction(const MathUtils_Vector& Parameter
                                  DA.ChangeArray2(),
                                  myindex.ChangeArray1());
   }
+  return true;
 }
 
 const MathUtils_Matrix& AppParCurves_LeastSquare::Points() const
@@ -1587,261 +1221,4 @@ const MathUtils_Matrix& AppParCurves_LeastSquare::Poles() const
 const MathUtils_IntegerVector& AppParCurves_LeastSquare::KIndex() const
 {
   return myindex;
-}
-
-void AppParCurves_LeastSquare::MakeTAA(MathUtils_Vector& TheA, MathUtils_Vector& myTAB)
-{
-  const bool isFirstTangent = FirstConstraint >= AppParCurves_TangencyPoint;
-  const bool isLastTangent  = LastConstraint >= AppParCurves_TangencyPoint;
-  const int  Nincx          = resfin - resinit + 1;
-  const int  Ninc1          = isFirstTangent && isLastTangent ? Ninc - 1 : Ninc;
-
-  // Last rows of TheA belong to lengths of tangent vectors.
-  const int length = TheA.Length();
-  const int aRow1  = isLastTangent ? length - 2 * Ninc + 1 : length - Ninc;
-  const int aRow2  = length - Ninc;
-  double    taf1 = 0.0, taf2 = 0.0, taf3 = 0.0, tab1 = 0.0, tab2 = 0.0;
-
-  // Construction de TA*A et TA*B:
-
-  for (int k = FirstP; k <= LastP; k++)
-  {
-    const double Ai2 = A(k, 2);
-    const double Aid = A(k, nbpoles - 1);
-    double       xx = 0.0, yy = 0.0;
-    if (FirstConstraint >= AppParCurves_PassPoint)
-      xx = A(k, 1);
-    if (isFirstTangent)
-      xx += Ai2;
-    if (LastConstraint >= AppParCurves_PassPoint)
-      yy = A(k, nbpoles);
-    if (isLastTangent)
-      yy += Aid;
-
-    const int indexdeb = myindex(k) + 1;
-    const int indexfin = indexdeb + deg;
-    const int jinit    = std::max(resinit, indexdeb);
-    const int jfin     = std::min(resfin, indexfin);
-    for (int i = 1; i <= NA; i++)
-    {
-      const double v1  = isFirstTangent ? Ai2 * Vec1t(i) : 0.0;
-      const double v2  = isLastTangent ? -Aid * Vec2t(i) : 0.0;
-      const double b   = mypoints(k, i) - xx * mypoints(myfirstp, i) - yy * mypoints(mylastp, i);
-      const int    inc = (i - 1) * Nincx - resinit + 1;
-      for (int j = jinit; j <= jfin; j++)
-      {
-        const double Akj = A(k, j);
-        const int    u   = j + inc;
-        if (isFirstTangent)
-          TheA(aRow1 + u) += Akj * v1;
-        if (isLastTangent)
-          TheA(aRow2 + u) += Akj * v2;
-        myTAB(u) += Akj * b;
-      }
-      if (isFirstTangent)
-      {
-        taf1 += v1 * v1;
-        tab1 += v1 * b;
-      }
-      if (isLastTangent)
-      {
-        taf2 += v2 * v2;
-        tab2 += v2 * b;
-      }
-      if (isFirstTangent && isLastTangent)
-      {
-        taf3 += v1 * v2;
-      }
-    }
-  }
-
-  if (isFirstTangent)
-  {
-    TheA(aRow1 + Ninc1) = taf1;
-    myTAB(Ninc1)        = tab1;
-  }
-  if (isLastTangent)
-  {
-    TheA(aRow2 + Ninc) = taf2;
-    myTAB(Ninc)        = tab2;
-  }
-  if (isFirstTangent && isLastTangent)
-  {
-    TheA(aRow2 + Ninc1) = taf3;
-  }
-
-  if (resinit <= resfin)
-  {
-    MathUtils_IntegerVector Index(1, Nincx);
-    SearchIndex(Index);
-    MathUtils_Vector AA(1, Index(Nincx));
-    MakeTAA(AA);
-
-    int kk = 1;
-    for (int k = 1; k <= NA; k++)
-    {
-      for (int i = 1; i <= AA.Length(); i++)
-      {
-        TheA(kk) = AA(i);
-        kk++;
-      }
-    }
-  }
-}
-
-void AppParCurves_LeastSquare::MakeTAA(MathUtils_Vector& AA, MathUtils_Matrix& myTAB)
-{
-  int              i, j, k;
-  int              indexdeb, indexfin, jinit, jfin;
-  int              iinit, ifin;
-  double           Akj;
-  MathUtils_Matrix TheA(resinit, resfin, resinit, resfin);
-  TheA.Init(0.0);
-
-  for (k = FirstP; k <= LastP; k++)
-  {
-    indexdeb = myindex(k) + 1;
-    indexfin = indexdeb + deg;
-    jinit    = std::max(resinit, indexdeb);
-    jfin     = std::min(resfin, indexfin);
-    for (i = jinit; i <= jfin; i++)
-    {
-      Akj = A(k, i);
-      for (j = jinit; j <= i; j++)
-      {
-        TheA(i, j) += A(k, j) * Akj;
-      }
-      for (j = 1; j <= B2.ColNumber(); j++)
-      {
-        myTAB(i, j) += Akj * B2(k, j);
-      }
-    }
-  }
-
-  int len;
-  if (!myknots.IsNull())
-    len = myknots->Length();
-  else
-    len = 2;
-  int d, i2 = 1;
-  iinit = resinit;
-  jinit = resinit;
-  ifin  = std::min(resfin, deg + 1);
-  for (k = 2; k <= len; k++)
-  {
-    for (i = iinit; i <= ifin; i++)
-    {
-      for (j = jinit; j <= i; j++)
-      {
-        AA(i2) = TheA(i, j);
-        i2++;
-      }
-    }
-    if (!mymults.IsNull())
-    {
-      iinit = ifin + 1;
-      d     = ifin + mymults->Value(k);
-      ifin  = std::min(d, resfin);
-      jinit = std::max(resinit, d - deg);
-    }
-  }
-}
-
-void AppParCurves_LeastSquare::MakeTAA(MathUtils_Vector& AA)
-{
-  int              i, j, k;
-  int              indexdeb, indexfin, jinit, jfin;
-  int              iinit, ifin;
-  double           Akj;
-  MathUtils_Matrix TheA(resinit, resfin, resinit, resfin, 0.0);
-
-  for (k = FirstP; k <= LastP; k++)
-  {
-    indexdeb = myindex(k) + 1;
-    indexfin = indexdeb + deg;
-    jinit    = std::max(resinit, indexdeb);
-    jfin     = std::min(resfin, indexfin);
-    for (i = jinit; i <= jfin; i++)
-    {
-      Akj = A(k, i);
-      for (j = jinit; j <= i; j++)
-      {
-        TheA(i, j) += A(k, j) * Akj;
-      }
-    }
-  }
-
-  int i2 = 1;
-  iinit  = resinit;
-  jinit  = resinit;
-  ifin   = std::min(resfin, deg + 1);
-  int len, d;
-  if (!myknots.IsNull())
-    len = myknots->Length();
-  else
-    len = 2;
-  for (k = 2; k <= len; k++)
-  {
-    for (i = iinit; i <= ifin; i++)
-    {
-      for (j = jinit; j <= i; j++)
-      {
-        AA(i2) = TheA(i, j);
-        i2++;
-      }
-    }
-    if (!mymults.IsNull())
-    {
-      iinit = ifin + 1;
-      d     = ifin + mymults->Value(k);
-      ifin  = std::min(d, resfin);
-      jinit = std::max(resinit, d - deg);
-    }
-  }
-}
-
-void AppParCurves_LeastSquare::SearchIndex(MathUtils_IntegerVector& Index)
-{
-  int iinit, jinit, ifin;
-  int i, j, k, d, i2 = 1;
-  int len;
-  int Nincx = resfin - resinit + 1;
-  Index(1)  = 1;
-
-  if (myknots.IsNull())
-  {
-    if (resinit <= resfin)
-    {
-      int l = 1;
-      for (i = 2; i <= Nincx; i++)
-      {
-        l++;
-        Index(l) = Index(l - 1) + i;
-      }
-    }
-  }
-  else
-  {
-    iinit = resinit;
-    jinit = resinit;
-    ifin  = std::min(resfin, deg + 1);
-    len   = myknots->Length();
-
-    for (k = 2; k <= len; k++)
-    {
-      for (i = iinit; i <= ifin; i++)
-      {
-        for (j = jinit; j <= i; j++)
-        {
-          if (i2 != 1)
-            Index(i2) = Index(i2 - 1) + i - jinit + 1;
-        }
-        i2++;
-      }
-      iinit = ifin + 1;
-      d     = ifin + mymults->Value(k);
-      ifin  = std::min(d, resfin);
-      jinit = std::max(resinit, d - deg);
-    }
-  }
 }

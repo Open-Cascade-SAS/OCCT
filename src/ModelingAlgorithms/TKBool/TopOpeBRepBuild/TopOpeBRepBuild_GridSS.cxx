@@ -296,17 +296,6 @@ void TopOpeBRepBuild_Builder::GMergeSolids(const NCollection_List<TopoDS_Shape>&
   G1.StatesON(TB1, TB2);
 
   const TopoDS_Shape& SO1 = LSO1.First();
-#ifdef OCCT_DEBUG
-  int  iSO;
-  bool tSPS = GtraceSPS(SO1, iSO);
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    std::cout << "--- GMergeSolids " << std::endl;
-    GdumpSAMDOM(LSO1, (char*)"1 : ");
-    GdumpSAMDOM(LSO2, (char*)"2 : ");
-  }
-#endif
 
   mySolidReference = TopoDS::Solid(SO1);
   TopOpeBRepBuild_ShellFaceSet SFS(SO1, this);
@@ -382,16 +371,6 @@ void TopOpeBRepBuild_Builder::GFillSolidsSFS(const NCollection_List<TopoDS_Shape
   {
     const TopoDS_Shape& S       = it.Value();
     bool                tomerge = !IsMerged(S, TB);
-#ifdef OCCT_DEBUG
-    int  iS;
-    bool tSPS = GtraceSPS(S, iS);
-    if (tSPS)
-    {
-      std::cout << std::endl;
-      GdumpSHASTA(S, TB, "--- GFillSolidsSFS ");
-      std::cout << " tomerge : " << tomerge << std::endl;
-    }
-#endif
     if (tomerge)
     {
       GFillSolidSFS(S, LS2, G, SFS);
@@ -405,16 +384,6 @@ void TopOpeBRepBuild_Builder::GFillSolidsSFS(const NCollection_List<TopoDS_Shape
   {
     const TopoDS_Shape& S       = it.Value();
     bool                tomerge = !IsMerged(S, TB);
-#ifdef OCCT_DEBUG
-    int  iS;
-    bool tSPS = GtraceSPS(S, iS);
-    if (tSPS)
-    {
-      std::cout << std::endl;
-      GdumpSHASTA(S, TB, "--- GFillSolidsSFS ");
-      std::cout << " tomerge : " << tomerge << std::endl;
-    }
-#endif
     if (tomerge)
     {
       GFillSolidSFS(S, LS1, G, SFS);
@@ -435,17 +404,6 @@ void TopOpeBRepBuild_Builder::GFillSolidSFS(const TopoDS_Shape&                 
   TopAbs_State TB1, TB2;
   G1.StatesON(TB1, TB2);
   bool RevOri1 = G1.IsToReverse1();
-
-#ifdef OCCT_DEBUG
-  int  iSO;
-  bool tSPS = GtraceSPS(SO1, iSO);
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    GdumpSHASTA(SO1, TB1, "--- GFillSolidSFS ");
-    std::cout << std::endl;
-  }
-#endif
 
   // work on a FORWARD solid SOF
   TopoDS_Shape SOF = SO1;
@@ -468,18 +426,6 @@ void TopOpeBRepBuild_Builder::GFillSolidSFS(const TopoDS_Shape&                 
         TopAbs_Orientation neworiSH = Orient(oriSH, RevOri1);
         SH.Orientation(neworiSH);
 
-#ifdef OCCT_DEBUG
-        if (tSPS)
-        {
-          DEBSHASET(ss, "--- GFillSolidSFS ", SFS, " AddShape SFS+ shell ");
-          GdumpSHA(SH, (void*)ss.ToCString());
-          std::cout << " ";
-          TopAbs::Print(TB1, std::cout) << " : 1 shell ";
-          TopAbs::Print(neworiSH, std::cout);
-          std::cout << std::endl;
-        }
-#endif
-
         SFS.AddShape(SH);
       }
     }
@@ -501,17 +447,6 @@ void TopOpeBRepBuild_Builder::GFillShellSFS(const TopoDS_Shape&                 
   TopAbs_State TB1, TB2;
   G1.StatesON(TB1, TB2);
 
-#ifdef OCCT_DEBUG
-  int  ish;
-  bool tSPS = GtraceSPS(SH, ish);
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    GdumpSHA(SH, (char*)"--- GFillShellSFS ");
-    std::cout << std::endl;
-  }
-#endif
-
   TopOpeBRepTool_ShapeExplorer exFace;
 
   // 1/ : toutes les faces HasSameDomain
@@ -524,13 +459,6 @@ void TopOpeBRepBuild_Builder::GFillShellSFS(const TopoDS_Shape&                 
       GFillFaceSFS(FOR, LSO2, G1, SFS);
     } // hsd
   } // exFace.More()
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    SFS.DumpSS();
-  }
-#endif
 
   // 2/ : toutes les faces non HasSameDomain
   for (exFace.Init(SH, TopAbs_FACE); exFace.More(); exFace.Next())
@@ -724,18 +652,6 @@ void TopOpeBRepBuild_Builder::GSplitFaceSFS(const TopoDS_Shape&                 
 #endif
     BDS.Shape(FOR);
 
-#ifdef OCCT_DEBUG
-  int  iiFOR;
-  bool tSPS = GtraceSPS(FOR, iiFOR);
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    GdumpSHASTA(FOR, TB1, "--- GSplitFaceSFS ");
-    std::cout << " RevOri1 : " << RevOri1 << std::endl;
-    debsplitf(iFOR);
-  }
-#endif
-
   bool issplit = IsSplit(FOR, TB1);
   if (issplit)
   {
@@ -766,12 +682,6 @@ void TopOpeBRepBuild_Builder::GSplitFaceSFS(const TopoDS_Shape&                 
 
         int                rkAnc = BDS.AncestorRank(iAnc);
         TopAbs_Orientation oAnc  = BDS.Shape(iAnc).Orientation();
-#ifdef OCCT_DEBUG
-        int  iFanc;
-        bool tSPSa = GtraceSPS(BDS.Shape(iAnc), iFanc);
-        if (tSPSa)
-          debspanc(iAnc);
-#endif
         if (opeCom)
         {
           // xpu260598 : orifspIN = orifanc
@@ -842,17 +752,6 @@ void TopOpeBRepBuild_Builder::GSplitFaceSFS(const TopoDS_Shape&                 
       }
       else
       {
-#ifdef OCCT_DEBUG
-        if (tSPS)
-        {
-          DEBSHASET(ss, "--- GSplitFaceSFS ", SFS, " AddStartElement SFS+ face ");
-          GdumpSHA(newF, (void*)ss.ToCString());
-          std::cout << " ";
-          TopAbs::Print(TB1, std::cout) << " : 1 face ";
-          TopAbs::Print(neworiF, std::cout);
-          std::cout << std::endl;
-        }
-#endif
 
         SFS.AddStartElement(newF);
       }
@@ -878,18 +777,6 @@ void TopOpeBRepBuild_Builder::GSplitFaceSFS(const TopoDS_Shape&                 
     {
       TopoDS_Shape F = FOR;
       F.Orientation(neworiF);
-
-#ifdef OCCT_DEBUG
-      if (tSPS)
-      {
-        DEBSHASET(ss, "--- GSplitFaceSFS ", SFS, " AddElement SFS+ face ");
-        GdumpSHA(F, (void*)ss.ToCString());
-        std::cout << " ";
-        TopAbs::Print(TB1, std::cout) << " : 1 face ";
-        TopAbs::Print(neworiF, std::cout);
-        std::cout << std::endl;
-      }
-#endif
 
       SFS.AddElement(F);
     }
@@ -1078,44 +965,19 @@ void TopOpeBRepBuild_Builder::GSplitFace(const TopoDS_Shape&                   F
   TopoDS_Shape FF = FOR;
   FF.Orientation(TopAbs_FORWARD);
 
-#ifdef OCCT_DEBUG
-  int  iF;
-  bool tSPS = GtraceSPS(FOR, iF);
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    GdumpSHASTA(FOR, TB1, "--- GSplitFace ");
-    std::cout << std::endl;
-    debsplitf(iF);
-  }
-#endif
-
   // make a WireEdgeSet WES on face FF
   TopOpeBRepBuild_WireEdgeSet WES(FF, this);
 
   // Add ON parts (edges ON solid)
   GFillONPartsWES(FOR, G1, LSclass, WES);
-#ifdef OCCT_DEBUG
-  int n0 = WES.StartElements().Extent();
-  if (tSPS)
-    std::cout << "--> GSplitFace , after GFillONPartsWES nstartelWES = " << n0 << std::endl;
-#endif
 
   // split the edges of FF : add split edges to WES
   GFillFaceWES(FF, LSclass, G1, WES);
   int n1 = WES.StartElements().Extent();
-#ifdef OCCT_DEBUG
-  if (tSPS)
-    std::cout << "--> GSplitFace , after GFillFaceWES nstartelWES = " << n1 << std::endl;
-#endif
 
   // add edges built on curves supported by FF
   GFillCurveTopologyWES(FF, G1, WES);
   int n2 = WES.StartElements().Extent();
-#ifdef OCCT_DEBUG
-  if (tSPS)
-    std::cout << "--> GSplitFace , after GFillCurveTopologyWES nstartelWES = " << n2 << std::endl;
-#endif
 
   // myEdgeAvoid = StartElement edges of WES due to GFillCurveTopologyWES
   myEdgeAvoid.Clear();

@@ -71,7 +71,7 @@ Bnd_Box2d GeomBndLib_BSplineCurve2d::Box(double theU1, double theU2, double theT
   {
     const occ::handle<Geom2d_Geometry> aCopy = aCurve->Copy();
     aCurve                                   = occ::down_cast<Geom2d_BSplineCurve>(aCopy);
-    aCurve->Segment(aTrim1, aTrim2);
+    aCurve->Segment(aTrim1, aTrim2, 0.0);
   }
 
   Bnd_Box2d aBox;

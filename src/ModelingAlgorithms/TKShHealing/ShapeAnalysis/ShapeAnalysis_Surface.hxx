@@ -17,7 +17,7 @@
 #ifndef _ShapeAnalysis_Surface_HeaderFile
 #define _ShapeAnalysis_Surface_HeaderFile
 
-#include <Extrema_ExtPS.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
@@ -304,7 +304,7 @@ public:
 protected:
   occ::handle<Geom_Surface>        mySurf;
   occ::handle<GeomAdaptor_Surface> myAdSur;
-  Extrema_ExtPS                    myExtPS;
+  ExtremaPS_Solver                 myExtPS;
   bool                             myExtOK;
   int                              myNbDeg;
   double                           myPreci[4];

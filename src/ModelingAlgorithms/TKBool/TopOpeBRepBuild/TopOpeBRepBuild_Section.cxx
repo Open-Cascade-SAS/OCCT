@@ -344,13 +344,6 @@ void TopOpeBRepBuild_Builder::SplitSectionEdges()
     int iE = myDataStructure->Shape(E);
     int rE = BDS.AncestorRank(E);
 
-#ifdef OCCT_DEBUG
-    bool tSPS = GtraceSPS(E, iE);
-    if (tSPS)
-      debsplitsemess(iE);
-    int DEBiESD = 1;
-#endif
-
     bool isspliton = IsSplit(E, TopAbs_ON);
     if (!isspliton)
     {
@@ -377,21 +370,6 @@ void TopOpeBRepBuild_Builder::SplitSectionEdges()
       const TopoDS_Edge&                    ESD      = TopoDS::Edge(itLESD.Value());
       int                                   iESD     = myDataStructure->Shape(ESD);
       const NCollection_List<TopoDS_Shape>& LESDspon = Splits(ESD, TopAbs_ON);
-
-#ifdef OCCT_DEBUG
-      if (tSPS)
-      {
-        TCollection_AsciiString str("# edge ");
-        str = str + iE + " sd3d edge " + iESD;
-        TCollection_AsciiString stru(str.Length(), '-');
-        std::cout << std::endl;
-        if (DEBiESD == 1)
-          std::cout << stru << std::endl;
-        DEBiESD++;
-        std::cout << str << std::endl;
-        debsplitsemess(iE);
-      }
-#endif
 
       // reduction of LEoutLESD = edges OUT all ESD
       NCollection_List<TopoDS_Shape> dummylos;
@@ -527,13 +505,6 @@ void TopOpeBRepBuild_Builder::SplitSectionEdges()
     {
       continue;
     }
-#ifdef OCCT_DEBUG
-    int iE = myDataStructure->Shape(E);
-    //    int rE = GShapeRank(E);
-    bool tSPS = GtraceSPS(E, iE);
-    if (tSPS)
-      debsplitsemess(iE);
-#endif
 
     bool isspliton = IsSplit(E, TopAbs_ON);
     if (!isspliton)
@@ -812,12 +783,6 @@ void TopOpeBRepBuild_Builder::SplitSectionEdges()
 
 void TopOpeBRepBuild_Builder::SplitSectionEdge(const TopoDS_Shape& EA)
 {
-#ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPS = GtraceSPS(EA, iE);
-  if (tSPS)
-    debsplitsemess(iE);
-#endif
 
   TopOpeBRepDS_DataStructure& BDS = myDataStructure->ChangeDS();
   const TopoDS_Edge&          EOR = TopoDS::Edge(EA);
@@ -839,25 +804,8 @@ void TopOpeBRepBuild_Builder::SplitSectionEdge(const TopoDS_Shape& EA)
 
   if (mySplitSectionEdgesDone)
   {
-#ifdef OCCT_DEBUG
-    if (tSPS)
-    {
-      GdumpSHA(EF, (char*)"SplitSectionEdges done : ");
-      if (issplit)
-        std::cout << " " << Splits(EOR, TopAbs_ON).Extent() << " edges splitON" << std::endl;
-      else
-        std::cout << " !IsSplit" << std::endl;
-    }
-#endif
     return;
   }
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-    GdumpSHASTA(EF, TopAbs_ON, "--- SplitSectionEdges ");
-  if (tSPS)
-    std::cout << " (hg=" << hg << "||hsd3d=" << hsd3d << ")=" << cond << std::endl;
-#endif
 
   // xpu161198 BUC60382(e3on) SE EOR has all its interferences "on bounds"
   bool          allGb1 = false;
@@ -956,24 +904,7 @@ void TopOpeBRepBuild_Builder::SplitSectionEdge(const TopoDS_Shape& EA)
   NCollection_List<TopoDS_Shape> LESD1, LESD2;
   GFindSamDom(EOR, LESD1, LESD2);
 
-#ifdef OCCT_DEBUG
-  if (tSPS)
-    GdumpSHASTA(EF, TopAbs_ON, "--- SplitSectionEdges ");
-  if (tSPS)
   {
-    std::cout << " (hg=" << hg << "||hsd3d=" << hsd3d << ")=" << cond << std::endl;
-    GdumpSHA(EOR, (char*)"SplitSectionEdge");
-    std::cout << std::endl;
-    GdumpSAMDOM(LESD1, (char*)"LESD1 : ");
-    GdumpSAMDOM(LESD2, (char*)"LESD2 : ");
-  }
-#endif
-
-  {
-#ifdef OCCT_DEBUG
-    if (tSPS)
-      debspseon(iE);
-#endif
     TopOpeBRepBuild_GTopo G = TopOpeBRepBuild_GTool::GComUnsh(TopAbs_FACE, TopAbs_FACE);
     myEdgeReference         = EF;
     TopOpeBRepBuild_PaveSet PVS(EF);
@@ -1030,10 +961,6 @@ void TopOpeBRepBuild_Builder::SplitSectionEdge(const TopoDS_Shape& EA)
   // (rankEF == 2) losOO.Append(GLOBALDS_shape1);
 
   {
-#ifdef OCCT_DEBUG
-    if (tSPS)
-      debspsein(iE);
-#endif
     TopOpeBRepBuild_GTopo G = TopOpeBRepBuild_GTool::GCutUnsh(TopAbs_FACE, TopAbs_FACE);
     G                       = G.CopyPermuted(); // parts (IN,OUT) 3d are constructed
     myEdgeReference         = EF;
@@ -1067,10 +994,6 @@ void TopOpeBRepBuild_Builder::SplitSectionEdge(const TopoDS_Shape& EA)
   }
 
   {
-#ifdef OCCT_DEBUG
-    if (tSPS)
-      debspseou(iE);
-#endif
     TopOpeBRepBuild_GTopo G = TopOpeBRepBuild_GTool::GCutUnsh(TopAbs_FACE, TopAbs_FACE);
     // parts (OUT,IN) 3d are constructed
     myEdgeReference = EF;
@@ -1174,17 +1097,6 @@ void TopOpeBRepBuild_Builder::SectionEdges(NCollection_List<TopoDS_Shape>& LSE)
     bool         issplitIN = IsSplit(es, TopAbs_IN);
     bool         issplitON = IsSplit(es, TopAbs_ON);
     TopAbs_State staspl    = (issplitON) ? TopAbs_ON : (issplitIN) ? TopAbs_IN : TopAbs_UNKNOWN;
-
-#ifdef OCCT_DEBUG
-    int  iii;
-    bool tSPS = GtraceSPS(es, iii);
-    if (tSPS)
-    {
-      GdumpSHA(es, (char*)"--- Section ");
-      std::cout << " splitIN " << issplitIN << " " << Splits(es, TopAbs_IN).Extent() << std::endl;
-      std::cout << " splitON " << issplitON << " " << Splits(es, TopAbs_ON).Extent() << std::endl;
-    }
-#endif
 
     if (staspl != TopAbs_UNKNOWN)
     {

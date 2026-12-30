@@ -1075,10 +1075,10 @@ occ::handle<STEPCAFControl_ExternFile> STEPCAFControl_Reader::readExternFile(
   EF->SetWS(newWS);
   EF->SetName(new TCollection_HAsciiString(theFile));
 
+  // Cache before transfer to detect cyclic external references.
+  myFiles.Bind(aKey, EF);
   if (theStream != nullptr)
   {
-    // Cache before transfer to detect cyclic external references.
-    myFiles.Bind(aKey, EF);
     theStream->clear();
     theStream->seekg(0, std::ios::beg);
     EF->SetLoadStatus(
@@ -1106,12 +1106,6 @@ occ::handle<STEPCAFControl_ExternFile> STEPCAFControl_Reader::readExternFile(
     {
       EF->SetLabel(labels.Value(1));
     }
-  }
-
-  // add read file to dictionary
-  if (theStream == nullptr)
-  {
-    myFiles.Bind(aKey, EF);
   }
 
   return EF;
@@ -2579,7 +2573,8 @@ occ::handle<Poly_Triangulation> createMesh(
     for (int j = 3; j <= aTriangleStrip->Length(); j += 2)
     {
       if (aTriangleStrip->Value(j) != aTriangleStrip->Value(j - 2)
-          && aTriangleStrip->Value(j) != aTriangleStrip->Value(j - 1))
+          && aTriangleStrip->Value(j) != aTriangleStrip->Value(j - 1)
+          && aTriangleStrip->Value(j - 2) != aTriangleStrip->Value(j - 1))
       {
         aMesh->SetTriangle(k++,
                            Poly_Triangle(aTriangleStrip->Value(j - 2),
@@ -2590,7 +2585,8 @@ occ::handle<Poly_Triangulation> createMesh(
     for (int j = 4; j <= aTriangleStrip->Length(); j += 2)
     {
       if (aTriangleStrip->Value(j) != aTriangleStrip->Value(j - 2)
-          && aTriangleStrip->Value(j) != aTriangleStrip->Value(j - 1))
+          && aTriangleStrip->Value(j) != aTriangleStrip->Value(j - 1)
+          && aTriangleStrip->Value(j - 2) != aTriangleStrip->Value(j - 1))
       {
         aMesh->SetTriangle(k++,
                            Poly_Triangle(aTriangleStrip->Value(j - 2),
@@ -2612,6 +2608,9 @@ occ::handle<Poly_Triangulation> createMesh(
         Poly_Triangle(aTriangleFan->Value(1), aTriangleFan->Value(j - 1), aTriangleFan->Value(j)));
     }
   }
+
+  // Strip triangles with repeated indices are skipped.
+  aMesh->ResizeTriangles(k - 1, true);
 
   if (aHasNormals)
   {
@@ -3087,7 +3086,7 @@ void readAnnotation(const occ::handle<XSControl_TransferReader>& theTR,
 //=======================================================================
 static bool retrieveConnectionPointFromGISU(
   const occ::handle<StepAP242_GeometricItemSpecificUsage>& theGISU,
-  const double                                             theFact,
+  const StepData_Factors&                                  theLocalFactors,
   gp_Ax2&                                                  theConnectionCS,
   bool&                                                    theIsPoint,
   occ::handle<TCollection_HAsciiString>&                   theConnName)
@@ -3103,9 +3102,9 @@ static bool retrieveConnectionPointFromGISU(
   {
     theIsPoint  = true;
     theConnName = aPoint->Name();
-    gp_Pnt aLoc(aPoint->CoordinatesValue(1) * theFact,
-                aPoint->CoordinatesValue(2) * theFact,
-                aPoint->CoordinatesValue(3) * theFact);
+    gp_Pnt aLoc(aPoint->CoordinatesValue(1) * theLocalFactors.LengthFactor(),
+                aPoint->CoordinatesValue(2) * theLocalFactors.LengthFactor(),
+                aPoint->CoordinatesValue(3) * theLocalFactors.LengthFactor());
     theConnectionCS.SetLocation(aLoc);
     return true;
   }
@@ -3121,7 +3120,11 @@ static bool retrieveConnectionPointFromGISU(
     theIsPoint  = false;
     theConnName = anA2P3D->Name();
     occ::handle<Geom_Axis2Placement> anAxis =
-      StepToGeom::MakeAxis2Placement(anA2P3D, StepData_Factors());
+      StepToGeom::MakeAxis2Placement(anA2P3D, theLocalFactors);
+    if (anAxis.IsNull())
+    {
+      return false;
+    }
     theConnectionCS = anAxis->Ax2();
     return true;
   }
@@ -3144,7 +3147,7 @@ void readConnectionPoints(const occ::handle<XSControl_TransferReader>&          
   occ::handle<Transfer_TransientProcess> aTP    = theTR->TransientProcess();
   const Interface_Graph&                 aGraph = aTP->Graph();
 
-  double aFact = 1.;
+  StepData_Factors aLocalFactors = theLocalFactors;
 
   occ::handle<StepShape_ShapeDimensionRepresentation> aSDR = nullptr;
   for (Interface_EntityIterator anIt = aGraph.Sharings(theGDT); aSDR.IsNull() && anIt.More();
@@ -3163,9 +3166,7 @@ void readConnectionPoints(const occ::handle<XSControl_TransferReader>&          
   {
     XSAlgo_ShapeProcessor::PrepareForTransfer();
     STEPControl_ActorRead anActor(theTR->Model());
-    StepData_Factors      aLocalFactors = theLocalFactors;
     anActor.PrepareUnits(aSDR, aTP, aLocalFactors);
-    aFact = aLocalFactors.LengthFactor();
   }
 
   if (theGDT->IsKind(STANDARD_TYPE(StepShape_DimensionalSize)))
@@ -3187,7 +3188,7 @@ void readConnectionPoints(const occ::handle<XSControl_TransferReader>&          
     gp_Ax2                                aCS;
     bool                                  aIsPoint = false;
     occ::handle<TCollection_HAsciiString> aConnName;
-    if (retrieveConnectionPointFromGISU(aGISU, aFact, aCS, aIsPoint, aConnName))
+    if (retrieveConnectionPointFromGISU(aGISU, aLocalFactors, aCS, aIsPoint, aConnName))
     {
       if (aIsPoint)
       {
@@ -3235,7 +3236,7 @@ void readConnectionPoints(const occ::handle<XSControl_TransferReader>&          
     gp_Ax2                                aCS;
     bool                                  aIsPoint = false;
     occ::handle<TCollection_HAsciiString> aConnName;
-    if (retrieveConnectionPointFromGISU(aGISU1, aFact, aCS, aIsPoint, aConnName))
+    if (retrieveConnectionPointFromGISU(aGISU1, aLocalFactors, aCS, aIsPoint, aConnName))
     {
       if (aIsPoint)
       {
@@ -3248,7 +3249,7 @@ void readConnectionPoints(const occ::handle<XSControl_TransferReader>&          
       theDimObject->SetConnectionName(aConnName);
     }
     // second point
-    if (retrieveConnectionPointFromGISU(aGISU2, aFact, aCS, aIsPoint, aConnName))
+    if (retrieveConnectionPointFromGISU(aGISU2, aLocalFactors, aCS, aIsPoint, aConnName))
     {
       if (aIsPoint)
       {
@@ -3587,17 +3588,22 @@ bool STEPCAFControl_Reader::setDatumToXCAF(
   bool isExistDatumTarget = false;
   for (int i = 1; i <= aSAs.Length(); i++)
   {
-    occ::handle<StepDimTol_PlacedDatumTargetFeature> aDT =
-      occ::down_cast<StepDimTol_PlacedDatumTargetFeature>(aSAs.Value(i));
+    occ::handle<StepDimTol_DatumTarget> aDT = occ::down_cast<StepDimTol_DatumTarget>(aSAs.Value(i));
     if (aDT.IsNull())
     {
       continue;
     }
+    const bool isPlaced = aDT->IsKind(STANDARD_TYPE(StepDimTol_PlacedDatumTargetFeature));
     occ::handle<XCAFDimTolObjects_DatumObject> aDatTargetObj = new XCAFDimTolObjects_DatumObject();
     XCAFDimTolObjects_DatumTargetType          aType;
     if (!STEPCAFControl_GDTProperty::GetDatumTargetType(aDT->Description(), aType))
     {
       aTP->AddWarning(aDT, "Unknown datum target type");
+      continue;
+    }
+    // Only an area target is defined without placement parameters.
+    if (!isPlaced && aType != XCAFDimTolObjects_DatumTargetType_Area)
+    {
       continue;
     }
     aDatTargetObj->SetDatumTargetType(aType);
@@ -3660,17 +3666,21 @@ bool STEPCAFControl_Reader::setDatumToXCAF(
 
     if (aType == XCAFDimTolObjects_DatumTargetType_Area)
     {
-      // Area datum target
-      if (aRelationship.IsNull())
+      // Area is on target itself. Placed target can have it on its feature.
+      const auto findUsage = [&aGraph](const occ::handle<StepRepr_ShapeAspect>& theAspect) {
+        occ::handle<StepAP242_GeometricItemSpecificUsage> aUsage;
+        for (Interface_EntityIterator anIter = aGraph.Sharings(theAspect);
+             anIter.More() && aUsage.IsNull();
+             anIter.Next())
+        {
+          aUsage = occ::down_cast<StepAP242_GeometricItemSpecificUsage>(anIter.Value());
+        }
+        return aUsage;
+      };
+      occ::handle<StepAP242_GeometricItemSpecificUsage> aGISU = findUsage(aDT);
+      if (aGISU.IsNull() && isPlaced && !aRelationship.IsNull())
       {
-        continue;
-      }
-      occ::handle<StepRepr_ShapeAspect>                 aSA = aRelationship->RelatingShapeAspect();
-      Interface_EntityIterator                          aSAIter = aGraph.Sharings(aSA);
-      occ::handle<StepAP242_GeometricItemSpecificUsage> aGISU;
-      for (; aSAIter.More() && aGISU.IsNull(); aSAIter.Next())
-      {
-        aGISU = occ::down_cast<StepAP242_GeometricItemSpecificUsage>(aSAIter.Value());
+        aGISU = findUsage(aRelationship->RelatingShapeAspect());
       }
       occ::handle<StepRepr_RepresentationItem> anItem;
       if (!aGISU.IsNull() && aGISU->NbIdentifiedItem() > 0)
@@ -3789,7 +3799,10 @@ bool STEPCAFControl_Reader::setDatumToXCAF(
       }
       aDGTTool->SetDatumToGeomTol(aDatL, theGDTL);
       aDatTargetObj->IsDatumTarget(true);
-      aDatTargetObj->SetDatumTargetNumber(aDT->TargetId()->IntegerValue());
+      if (aDT->TargetId()->IsIntegerValue())
+      {
+        aDatTargetObj->SetDatumTargetNumber(aDT->TargetId()->IntegerValue());
+      }
       readAnnotation(aTR, aDT, aDatTargetObj, theLocalFactors);
       aDat->SetObject(aDatTargetObj);
       isExistDatumTarget = true;
@@ -3874,9 +3887,13 @@ bool STEPCAFControl_Reader::readDatumsAP242(const occ::handle<Standard_Transient
             occ::handle<XCAFDoc_GeomTolerance> aTol;
             if (theGDTL.FindAttribute(XCAFDoc_GeomTolerance::GetID(), aTol))
             {
-              occ::handle<XCAFDimTolObjects_GeomToleranceObject> anObj = aTol->GetObject();
-              const occ::handle<Geom_Axis2Placement>             aGeomAx2 =
-                StepToGeom::MakeAxis2Placement(anAx, theLocalFactors);
+              occ::handle<XCAFDimTolObjects_GeomToleranceObject> anObj         = aTol->GetObject();
+              StepData_Factors                                   aFrameFactors = theLocalFactors;
+              XSAlgo_ShapeProcessor::PrepareForTransfer();
+              STEPControl_ActorRead anActor(aTP->Model());
+              anActor.PrepareUnits(aAxGISUI->UsedRepresentation(), aTP, aFrameFactors);
+              const occ::handle<Geom_Axis2Placement> aGeomAx2 =
+                StepToGeom::MakeAxis2Placement(anAx, aFrameFactors);
               if (!aGeomAx2.IsNull())
               {
                 anObj->SetAxis(aGeomAx2->Ax2());
@@ -4883,9 +4900,12 @@ static void setDimObjectToXCAF(const occ::handle<Standard_Transient>&    theEnt,
         {
           aCRI = occ::down_cast<StepRepr_CompoundRepresentationItem>(aDRI);
         }
-        else if (aDRI->IsKind(STANDARD_TYPE(StepGeom_Axis2Placement3d)))
+        else if (const occ::handle<StepGeom_Axis2Placement3d> aPlacement =
+                   occ::down_cast<StepGeom_Axis2Placement3d>(aDRI);
+                 !aPlacement.IsNull() && !aPlacement->Name().IsNull()
+                 && aPlacement->Name()->String().IsEqual("orientation"))
         {
-          anAP = occ::down_cast<StepGeom_Axis2Placement3d>(aDRI);
+          anAP = aPlacement;
         }
       }
     }
@@ -5129,21 +5149,16 @@ static void setDimObjectToXCAF(const occ::handle<Standard_Transient>&    theEnt,
         }
         aDimObj->SetPath(aSh);
       }
-      else if (!anAP.IsNull() && !anAP->RefDirection().IsNull() && !anAP->Name().IsNull()
-               && !anAP->Axis().IsNull() && anAP->Name()->String().IsEqual("orientation"))
-      {
-        // for Oriented Dimensional Location
-        const occ::handle<StepGeom_Direction>& aRefDirection = anAP->RefDirection();
-        const std::array<double, 3>&           aDirArr       = aRefDirection->DirectionRatios();
-        if (aRefDirection->NbDirectionRatios() >= 3)
-        {
-          aDimObj->SetDirection({aDirArr[0], aDirArr[1], aDirArr[2]});
-        }
-        else if (aRefDirection->NbDirectionRatios() == 2)
-        {
-          aDimObj->SetDirection({aDirArr[0], aDirArr[1], 0.});
-        }
-      }
+    }
+  }
+  // X axis of orientation placement is measuring direction.
+  if (!aDimLocation.IsNull() && !anAP.IsNull())
+  {
+    const occ::handle<Geom_Axis2Placement> anOrientation =
+      StepToGeom::MakeAxis2Placement(anAP, theLocalFactors);
+    if (!anOrientation.IsNull())
+    {
+      aDimObj->SetDirection(anOrientation->Ax2().XDirection());
     }
   }
   aDimObj->SetType(aType);
@@ -5304,6 +5319,10 @@ static void setGeomTolObjectToXCAF(const occ::handle<Standard_Transient>&    the
   getTolType(theEnt, aType);
   aTolObj->SetType(aType);
   aTolObj->SetDescription(aTolEnt->Description());
+  if (!aTolEnt->Name().IsNull() && !aTolEnt->Name()->IsEmpty())
+  {
+    aTolObj->SetSemanticName(aTolEnt->Name());
+  }
   occ::handle<StepDimTol_UnequallyDisposedGeometricTolerance> anUnequal =
     occ::down_cast<StepDimTol_UnequallyDisposedGeometricTolerance>(aTolEnt);
   const occ::handle<StepDimTol_GeoTolAndGeoTolWthDatRefAndUneqDisGeoTol> anUnequalComplex =

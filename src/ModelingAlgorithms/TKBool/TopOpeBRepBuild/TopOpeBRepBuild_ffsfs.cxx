@@ -267,12 +267,6 @@ void TopOpeBRepBuild_Builder::GFillFaceSFS(const TopoDS_Shape&                  
   TopAbs_State TB1, TB2;
   Gin.StatesON(TB1, TB2);
 
-#ifdef OCCT_DEBUG
-  int  iF;
-  bool tSPS = GtraceSPS(FOR, iF);
-  if (tSPS)
-    std::cout << std::endl;
-#endif
   const TopOpeBRepDS_DataStructure& BDS     = myDataStructure->DS();
   bool                              tosplit = GToSplit(FOR, TB1);
   bool                              tomerge = GToMerge(FOR);
@@ -280,15 +274,6 @@ void TopOpeBRepBuild_Builder::GFillFaceSFS(const TopoDS_Shape&                  
 //  int iFOR = BDS.Shape(FOR);
 #endif
   int rkFOR = BDS.AncestorRank(FOR);
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    GdumpSHASTA(FOR, TB1, "--- GFillFaceSFS START ");
-    std::cout << " tosplit " << tosplit << " tomerge " << tomerge << std::endl;
-    debffsfs(iF);
-  }
-#endif
 
   TopoDS_Shape FF = FOR;
   FF.Orientation(TopAbs_FORWARD);
@@ -312,14 +297,6 @@ void TopOpeBRepBuild_Builder::GFillFaceSFS(const TopoDS_Shape&                  
 
     if (makemerge)
     {
-
-#ifdef OCCT_DEBUG
-      if (tSPS)
-      {
-        GdumpSHASTA(FOR, TB1, "[[[[[[[[[[[[[[[[[[[[[[[[[[ GFillFaceSFS makemerge START ");
-        std::cout << std::endl;
-      }
-#endif
 
       bool performfufa = true;
       if (performfufa)
@@ -359,13 +336,6 @@ void TopOpeBRepBuild_Builder::GFillFaceSFS(const TopoDS_Shape&                  
       GM.ChangeConfig(TopOpeBRepDS_SAMEORIENTED, TopOpeBRepDS_SAMEORIENTED);
       if (dodo)
       {
-#ifdef OCCT_DEBUG
-        if (tSPS)
-        {
-          GdumpSAMDOM(LF1, (char*)"LF1 (LFSO1) : ");
-          GdumpSAMDOM(LF2, (char*)"LF2 (LFSO2) : ");
-        }
-#endif
         myClassifySplitEdge = true;
         GFillFacesWESMakeFaces(LF1, LF2, LSO2, GM);
         myClassifySplitEdge = false;
@@ -415,24 +385,6 @@ void TopOpeBRepBuild_Builder::GFillFaceSFS(const TopoDS_Shape&                  
       GM.ChangeConfig(TopOpeBRepDS_SAMEORIENTED, TopOpeBRepDS_DIFFORIENTED);
       if (dodo)
       {
-#ifdef OCCT_DEBUG
-        if (tSPS)
-        {
-          TopAbs_State TB11, TB21;
-          GM.StatesON(TB11, TB21);
-          std::cout << std::endl;
-          std::cout << "@@@@" << std::endl;
-          std::cout << "@@@@@@@@ partie 1 : ";
-          TopAbs::Print(TB11, std::cout);
-          std::cout << " ";
-          TopAbs::Print(TB21, std::cout);
-          std::cout << std::endl;
-          std::cout << "@@@@" << std::endl;
-          GdumpSAMDOM(LF1, (char*)"LF1 (LFSO1) : ");
-          GdumpSAMDOM(LF2, (char*)"LF2 (LFDO2) : ");
-          std::cout << std::endl;
-        }
-#endif
         myClassifySplitEdge = true;
         GFillFacesWESMakeFaces(LF1, LF2, LSO2, GM);
         myClassifySplitEdge = false;
@@ -502,24 +454,6 @@ void TopOpeBRepBuild_Builder::GFillFaceSFS(const TopoDS_Shape&                  
         GM.ChangeConfig(TopOpeBRepDS_SAMEORIENTED, TopOpeBRepDS_DIFFORIENTED);
         if (dodo)
         {
-#ifdef OCCT_DEBUG
-          if (tSPS)
-          {
-            TopAbs_State TB12, TB22;
-            GM.StatesON(TB12, TB22);
-            std::cout << std::endl;
-            std::cout << "@@@@" << std::endl;
-            std::cout << "@@@@@@@@ partie 2 : ";
-            TopAbs::Print(TB12, std::cout);
-            std::cout << " ";
-            TopAbs::Print(TB22, std::cout);
-            std::cout << std::endl;
-            std::cout << "@@@@" << std::endl;
-            GdumpSAMDOM(LF1, (char*)"LF1 (LFSO1) : ");
-            GdumpSAMDOM(LF2, (char*)"LF2 (LFDO2) : ");
-            std::cout << std::endl;
-          }
-#endif
           myClassifySplitEdge = true;
           GFillFacesWESMakeFaces(LF1, LF2, LSO2, GM);
           myClassifySplitEdge = false;
@@ -544,24 +478,12 @@ void TopOpeBRepBuild_Builder::GFillFaceSFS(const TopoDS_Shape&                  
         }
       } // !Opecom
 
-#ifdef OCCT_DEBUG
-      if (tSPS)
-      {
-        GdumpSHASTA(FOR, TB1, "]]]]]]]]]]]]]]]]]]]]]]]]]] GFillFaceSFS makemerge END ");
-        std::cout << std::endl;
-      }
-#endif
-
       mySplitFaceAncestors.Clear(); // xpu280598
 
       // FuseFace
       SFS.ChangeStartShapes().Extent();
       if (performfufa)
       {
-#ifdef OCCT_DEBUG
-        if (tSPS)
-          debffflo(iF);
-#endif
 //	const NCollection_List<TopoDS_Shape>& lou = Splits(FF,TopAbs_OUT); int nou = lou.Extent();
 //	const NCollection_List<TopoDS_Shape>& lin = Splits(FF,TopAbs_IN);  int nin = lin.Extent();
 //	GCopyList(lou,myFacesToProcess);
@@ -592,17 +514,6 @@ void TopOpeBRepBuild_Builder::GFillFaceSFS(const TopoDS_Shape&                  
         {
           const TopoDS_Shape& flfr2 = itlfr2.Value();
 
-#ifdef OCCT_DEBUG
-          if (tSPS)
-          {
-            DEBSHASET(ss, "--- FillFaceSFS apres fufa", SFS, " AddStartElement SFS+ face ");
-            GdumpSHA(flfr2, (void*)ss.ToCString());
-            std::cout << " ";
-            TopAbs::Print(TB1, std::cout) << " : 1 face ";
-            TopAbs::Print(flfr2.Orientation(), std::cout);
-            std::cout << std::endl;
-          }
-#endif
           SFS.AddStartElement(flfr2);
         }
       } // performfufa (context)
@@ -621,13 +532,5 @@ void TopOpeBRepBuild_Builder::GFillFaceSFS(const TopoDS_Shape&                  
   }
 
   myEdgeAvoid.Clear();
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    GdumpSHASTA(FOR, TB1, "--- GFillFaceSFS END ");
-    std::cout << std::endl;
-  }
-#endif
 
 } // GFillFaceSFS

@@ -13,25 +13,41 @@
 
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepGProp.hxx>
 #include <BRepLib_FindSurface.hxx>
+#include <BRepLib_MakeFace.hxx>
 #include <BRepLib_MakeEdge.hxx>
 #include <BRepLib_MakeEdge2d.hxx>
 #include <BRepLib_MakeVertex.hxx>
 #include <Geom2d_Curve.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <Geom_ConicalSurface.hxx>
+#include <Geom_OffsetSurface.hxx>
 #include <Geom_Plane.hxx>
+#include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <Geom_Surface.hxx>
 #include <gp.hxx>
 #include <gp_Ax3.hxx>
+#include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
+#include <GProp_GProps.hxx>
+#include <NCollection_Array1.hxx>
 #include <Precision.hxx>
+#include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Vertex.hxx>
 
 #include <gtest/gtest.h>
+
+#include <cmath>
 
 namespace
 {
@@ -124,4 +140,58 @@ TEST(BRepLibTest, FindSurface_EdgesFromMakeEdge2d_FindsSharedPlane)
   ASSERT_TRUE(aFinder.Found());
   EXPECT_TRUE(aFinder.Existed());
   EXPECT_EQ(aFinder.Surface(), surfaceOfEdge(aMakeEdge1.Edge()));
+}
+
+//==================================================================================================
+
+TEST(BRepLibTest, MakeFace_OffsetOfInfiniteCone_FiniteRange_BuildsValidFace)
+{
+  // Offset of cone with both nappes has no equivalent surface and is infinite along V.
+  const occ::handle<Geom_Surface> aCone    = new Geom_ConicalSurface(gp_Ax3(), M_PI / 6.0, 5.0);
+  const occ::handle<Geom_Surface> anOffset = new Geom_OffsetSurface(aCone, 1.0);
+  const double                    aVMin = 1.0, aVMax = 4.0;
+
+  BRepLib_MakeFace aMaker(anOffset, 0.0, 2.0 * M_PI, aVMin, aVMax, Precision::Confusion());
+  ASSERT_TRUE(aMaker.IsDone());
+  const TopoDS_Face aFace = aMaker.Face();
+  EXPECT_TRUE(BRepCheck_Analyzer(aFace).IsValid());
+
+  // Lateral area of cone frustum: 2 * pi * (middle radius) * (slant length).
+  const gp_Pnt aMiddle       = anOffset->EvalD0(0.0, 0.5 * (aVMin + aVMax));
+  const double aMiddleRadius = std::hypot(aMiddle.X(), aMiddle.Y());
+  GProp_GProps aProps;
+  BRepGProp::SurfaceProperties(aFace, aProps);
+  EXPECT_NEAR(aProps.Mass(), 2.0 * M_PI * aMiddleRadius * (aVMax - aVMin), 1.0e-4);
+}
+
+//==================================================================================================
+
+TEST(BRepLibTest, MakeFace_NestedOffsetOfExtrusion_FiniteRange_BuildsValidFace)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 4);
+  aPoles(1)                                = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles(2)                                = gp_Pnt(1.0, 2.0, 0.0);
+  aPoles(3)                                = gp_Pnt(3.0, 2.0, 0.0);
+  aPoles(4)                                = gp_Pnt(4.0, 0.0, 0.0);
+  const occ::handle<Geom_Curve>   aProfile = new Geom_BezierCurve(aPoles);
+  const occ::handle<Geom_Surface> anExtrusion =
+    new Geom_SurfaceOfLinearExtrusion(aProfile, gp_Dir(0.0, 0.0, 1.0));
+  const occ::handle<Geom_Surface> anInner = new Geom_OffsetSurface(anExtrusion, 0.1);
+  const occ::handle<Geom_Surface> anOuter = new Geom_OffsetSurface(anInner, 0.2);
+
+  BRepLib_MakeFace aMaker(anOuter, 0.0, 1.0, 0.0, 3.0, Precision::Confusion());
+  ASSERT_TRUE(aMaker.IsDone());
+  const TopoDS_Face aFace = aMaker.Face();
+  EXPECT_TRUE(BRepCheck_Analyzer(aFace).IsValid());
+
+  // Each corner vertex lies on nested offset surface at its parameters.
+  const gp_Pnt aCorner = anOuter->EvalD0(0.0, 0.0);
+  bool         isFound = false;
+  for (TopExp_Explorer anExp(aFace, TopAbs_VERTEX); anExp.More(); anExp.Next())
+  {
+    isFound =
+      isFound
+      || BRep_Tool::Pnt(TopoDS::Vertex(anExp.Current())).Distance(aCorner) < Precision::Confusion();
+  }
+  EXPECT_TRUE(isFound);
 }

@@ -562,7 +562,7 @@ static int extrema(Draw_Interpretor& di, int n, const char** a)
     GeomAPI_ExtremaCurveCurve Ex(GC1, GC2, U1f, U1l, U2f, U2l);
 
     // Since GeomAPI cannot provide access to flag directly.
-    isInfinitySolutions = Ex.Extrema().IsParallel();
+    isInfinitySolutions = Ex.Extrema().IsInfinite();
     if (isInfinitySolutions)
     {
       aMinDist = Ex.LowerDistance();
@@ -587,7 +587,7 @@ static int extrema(Draw_Interpretor& di, int n, const char** a)
   {
     GeomAPI_ExtremaCurveSurface Ex(GC1, GS2, U1f, U1l, U2f, U2l, V2f, V2l);
 
-    isInfinitySolutions = Ex.Extrema().IsParallel();
+    isInfinitySolutions = Ex.Extrema().IsInfinite();
     if (isInfinitySolutions)
     {
       aMinDist = Ex.LowerDistance();
@@ -613,7 +613,7 @@ static int extrema(Draw_Interpretor& di, int n, const char** a)
   {
     GeomAPI_ExtremaCurveSurface Ex(GC2, GS1, U2f, U2l, U1f, U1l, V1f, V1l);
 
-    isInfinitySolutions = Ex.Extrema().IsParallel();
+    isInfinitySolutions = Ex.Extrema().IsInfinite();
     if (isInfinitySolutions)
     {
       aMinDist = Ex.LowerDistance();
@@ -639,7 +639,7 @@ static int extrema(Draw_Interpretor& di, int n, const char** a)
   {
     GeomAPI_ExtremaSurfaceSurface Ex(GS1, GS2, U1f, U1l, V1f, V1l, U2f, U2l, V2f, V2l);
     // Since GeomAPI cannot provide access to flag directly.
-    isInfinitySolutions = Ex.Extrema().IsParallel();
+    isInfinitySolutions = Ex.Extrema().IsInfinite();
     if (isInfinitySolutions)
     {
       aMinDist = Ex.LowerDistance();

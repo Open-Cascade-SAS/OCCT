@@ -503,23 +503,22 @@ void BRepLib_MakeFace::Init(const occ::handle<Geom_Surface>& SS,
 
   if (OffsetSurface)
   {
-    occ::handle<Geom_OffsetSurface> OS   = occ::down_cast<Geom_OffsetSurface>(BS);
-    occ::handle<Geom_Surface>       Base = OS->BasisSurface();
-
-    if (Base->DynamicType() == STANDARD_TYPE(Geom_SurfaceOfLinearExtrusion))
+    // Iso curves of offset surface without equivalent surface are approximated
+    // over its bounds. Infinite direction is trimmed to face range.
+    const occ::handle<Geom_OffsetSurface> OS = occ::down_cast<Geom_OffsetSurface>(BS);
+    if (OS->Surface().IsNull())
     {
-      if (Precision::IsInfinite(umin) || Precision::IsInfinite(umax))
+      const bool isUInfinite = Precision::IsInfinite(umin) || Precision::IsInfinite(umax);
+      const bool isVInfinite = Precision::IsInfinite(vmin) || Precision::IsInfinite(vmax);
+      if (isUInfinite && isVInfinite)
       {
         S = new Geom_RectangularTrimmedSurface(OS, UMin, UMax, VMin, VMax);
       }
-      else
+      else if (isUInfinite)
       {
-        S = new Geom_RectangularTrimmedSurface(OS, VMin, VMax, false);
+        S = new Geom_RectangularTrimmedSurface(OS, UMin, UMax, true);
       }
-    }
-    else if (Base->DynamicType() == STANDARD_TYPE(Geom_SurfaceOfRevolution))
-    {
-      if (Precision::IsInfinite(vmin) || Precision::IsInfinite(vmax))
+      else if (isVInfinite)
       {
         S = new Geom_RectangularTrimmedSurface(OS, VMin, VMax, false);
       }

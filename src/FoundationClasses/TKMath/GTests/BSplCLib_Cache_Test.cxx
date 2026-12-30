@@ -22,6 +22,7 @@
 
 #include <NCollection_Array1.hxx>
 #include <Standard_Integer.hxx>
+#include <Standard_Real.hxx>
 
 #include <gtest/gtest.h>
 
@@ -686,6 +687,54 @@ TEST(BSplCLib_CacheLocalTest, BezierSpanMatchesGeneralEvaluationOutsideSpan)
       EXPECT_EQ((aLocalD1 - aGeneralD1).SquareMagnitude(), 0.0);
       EXPECT_EQ((aLocalD2 - aGeneralD2).SquareMagnitude(), 0.0);
       EXPECT_EQ((aLocalD3 - aGeneralD3).SquareMagnitude(), 0.0);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(BSplCLib_CacheLocalTest, HighDegreeRationalSpanFarFromOrigin_KeepsCoordinateRounding)
+{
+  // Degree 14 amplifies rounding of far weighted poles about 1e9 times.
+  constexpr int              aDegree = 14;
+  NCollection_Array1<double> aKnots(1, 2 * (aDegree + 1));
+  NCollection_Array1<gp_Pnt> aPoles(1, aDegree + 1), aFarPoles(1, aDegree + 1);
+  NCollection_Array1<double> aWeights(1, aDegree + 1);
+  const double               aTranslation = std::ldexp(1.0, 20);
+  for (int i = 0; i <= aDegree; ++i)
+  {
+    aKnots(i + 1)           = 0.0;
+    aKnots(i + aDegree + 2) = 1.0;
+    const double aFraction  = static_cast<double>(i) / aDegree;
+    aPoles(i + 1) =
+      gp_Pnt(10.0 * aFraction, 4.0 * std::sin(6.0 * aFraction), std::cos(9.0 * aFraction));
+    aFarPoles(i + 1) = aPoles(i + 1).Translated(gp_Vec(aTranslation, aTranslation, aTranslation));
+    aWeights(i + 1)  = 1.0 + i % 3;
+  }
+  // Bound from rounding of far pole and result.
+  const double aPointTolerance = 4.0 * Epsilon(aTranslation);
+  // First derivative sums up to aDegree coefficient errors.
+  const double aTangentTolerance = aDegree * aPointTolerance;
+  for (const bool isRational : {false, true})
+  {
+    const NCollection_Array1<double>* aWeightsPtr = isRational ? &aWeights : nullptr;
+    BSplCLib_Cache                    aCache(aDegree, false, aKnots, aPoles, aWeightsPtr);
+    BSplCLib_Cache                    aFarCache(aDegree, false, aKnots, aFarPoles, aWeightsPtr);
+    aCache.BuildCache(0.5, aKnots, aPoles, aWeightsPtr);
+    aFarCache.BuildCache(0.5, aKnots, aFarPoles, aWeightsPtr);
+    for (const double aU : {0.0, 0.125, 0.5, 0.875, 1.0})
+    {
+      SCOPED_TRACE(::testing::Message() << "rational=" << isRational << " U=" << aU);
+      gp_Pnt aPoint, aFarPoint, aFarValue;
+      gp_Vec aTangent, aFarTangent;
+      aCache.D1(aU, aPoint, aTangent);
+      aFarCache.D1(aU, aFarPoint, aFarTangent);
+      aFarCache.D0(aU, aFarValue);
+      EXPECT_NEAR(aFarPoint.X() - aTranslation, aPoint.X(), aPointTolerance);
+      EXPECT_NEAR(aFarPoint.Y() - aTranslation, aPoint.Y(), aPointTolerance);
+      EXPECT_NEAR(aFarPoint.Z() - aTranslation, aPoint.Z(), aPointTolerance);
+      EXPECT_LE((aFarTangent - aTangent).Magnitude(), aTangentTolerance);
+      EXPECT_LE(aFarValue.Distance(aFarPoint), aPointTolerance);
     }
   }
 }

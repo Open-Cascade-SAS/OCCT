@@ -305,6 +305,48 @@ struct DerivativeCallbackFailure : ScalarResidual
 {
   bool Derivatives(const MathUtils_Vector&, MathUtils_Matrix&) { return false; }
 };
+
+//! Linear residual with one small but independent Jacobian column.
+struct ScaledLinearResidual
+{
+  int  NbVariables() const;
+  int  NbEquations() const;
+  bool Value(const MathUtils_Vector& thePosition, MathUtils_Vector& theResidual);
+  bool Derivatives(const MathUtils_Vector& thePosition, MathUtils_Matrix& theJacobian);
+};
+
+//==================================================================================================
+
+int ScaledLinearResidual::NbVariables() const
+{
+  return 2;
+}
+
+//==================================================================================================
+
+int ScaledLinearResidual::NbEquations() const
+{
+  return 2;
+}
+
+//==================================================================================================
+
+bool ScaledLinearResidual::Value(const MathUtils_Vector& thePosition, MathUtils_Vector& theResidual)
+{
+  theResidual.ChangeAt(0) = 1.0e-6 * (thePosition.At(0) - 1.0);
+  theResidual.ChangeAt(1) = thePosition.At(1) - 2.0;
+  return true;
+}
+
+//==================================================================================================
+
+bool ScaledLinearResidual::Derivatives(const MathUtils_Vector&, MathUtils_Matrix& theJacobian)
+{
+  theJacobian.Init(0.0);
+  theJacobian.ChangeAt(0, 0) = 1.0e-6;
+  theJacobian.ChangeAt(1, 1) = 1.0;
+  return true;
+}
 } // namespace
 
 // ============================================================================
@@ -1157,4 +1199,89 @@ TEST(MathSys_LM_Test, SlowDampingIncrease_ReachesLambdaMax)
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_NEAR(aResult.Solution->At(0), 1.0e-3, 1.0e-10);
+}
+
+//==================================================================================================
+
+TEST(MathSys_LM_Test, BoundedContinuationPreservesTrajectoryAcrossIterationYields)
+{
+  RosenbrockResidual function;
+  MathUtils_Vector   start(size_t(2));
+  start.ChangeAt(0) = -1.2;
+  start.ChangeAt(1) = 1.0;
+  const MathUtils_Vector lower(size_t(2), -10.0), upper(size_t(2), 10.0);
+  MathSys::LMConfig      fullConfig;
+  fullConfig.MaxIterations     = 200;
+  fullConfig.Tolerance         = 1e-12;
+  fullConfig.FTolerance        = 1e-10;
+  fullConfig.RelativeTolerance = 0.0;
+  const MathSys::SystemResult full =
+    MathSys::LevenbergMarquardtBounded(function, start, lower, upper, fullConfig);
+  ASSERT_TRUE(full.IsRoot);
+  MathSys::LMContinuation continuation;
+  MathSys::LMConfig       sliceConfig = fullConfig;
+  sliceConfig.MaxIterations           = 1;
+  MathUtils_Vector      position      = start;
+  MathSys::SystemResult sliced;
+  size_t                slicedIterations = 0;
+  for (uint32_t i = 0; i < fullConfig.MaxIterations; ++i)
+  {
+    sliced = MathSys::LevenbergMarquardtAdvance(function,
+                                                position,
+                                                lower,
+                                                upper,
+                                                continuation,
+                                                sliceConfig);
+    ASSERT_TRUE(sliced.Solution.has_value());
+    position = *sliced.Solution;
+    slicedIterations += sliced.NbIterations;
+    if (sliced.Status != MathUtils::Status::MaxIterations)
+    {
+      break;
+    }
+  }
+  ASSERT_TRUE(sliced.IsRoot);
+  EXPECT_EQ(slicedIterations, full.NbIterations);
+  EXPECT_NEAR(position.At(0), full.Solution->At(0), 1e-12);
+  EXPECT_NEAR(position.At(1), full.Solution->At(1), 1e-12);
+}
+
+//==================================================================================================
+
+TEST(MathSys_LM_Test, RelativeGradientDoesNotStopAtSmallIndependentColumn)
+{
+  ScaledLinearResidual aFunction;
+  MathUtils_Vector     aStart(static_cast<size_t>(2), 0.0);
+  aStart.ChangeAt(1) = 2.0;
+  MathSys::LMConfig aConfig;
+  aConfig.IsRankRequired                 = true;
+  aConfig.Tolerance                      = 1.0e-8;
+  aConfig.FTolerance                     = 1.0e-12;
+  aConfig.XTolerance                     = 1.0e-12;
+  const MathSys::SystemResult anAbsolute = MathSys::LevenbergMarquardt(aFunction, aStart, aConfig);
+  EXPECT_TRUE(anAbsolute.IsStationary);
+  EXPECT_FALSE(anAbsolute.IsRoot);
+  aConfig.UseRelativeGradient           = true;
+  const MathSys::SystemResult aRelative = MathSys::LevenbergMarquardt(aFunction, aStart, aConfig);
+  ASSERT_TRUE(aRelative.IsRoot);
+  ASSERT_TRUE(aRelative.Solution.has_value());
+  EXPECT_EQ(aRelative.Rank, 2u);
+  EXPECT_NEAR(aRelative.Solution->At(0), 1.0, 1.0e-6);
+  EXPECT_DOUBLE_EQ(aRelative.Solution->At(1), 2.0);
+  EXPECT_LE(aRelative.ResidualNorm, aConfig.FTolerance);
+}
+
+//==================================================================================================
+
+TEST(MathSys_LM_Test, RelativeGradientRetainsStationaryNonRootDiagnosis)
+{
+  StationaryNonRoot aFunction;
+  MathUtils_Vector  aStart(static_cast<size_t>(2), 0.0);
+  MathSys::LMConfig aConfig;
+  aConfig.UseRelativeGradient         = true;
+  aConfig.IsRankRequired              = true;
+  const MathSys::SystemResult aResult = MathSys::LevenbergMarquardt(aFunction, aStart, aConfig);
+  EXPECT_TRUE(aResult.IsStationary);
+  EXPECT_FALSE(aResult.IsRoot);
+  EXPECT_EQ(aResult.Rank, 0u);
 }

@@ -31,6 +31,8 @@
 #include <gp.hxx>
 #include <gp_Vec2d.hxx>
 
+#include <algorithm>
+
 //======================================================================
 #define EPSDIST Tol
 #define EPSNUL TolConf
@@ -536,13 +538,14 @@ void IntImpParGen_Intersector::Perform(const ImpTool&         TheImpTool,
 
     for (int k = 1; k <= NbResultats; k += 2)
     {
-      int  ip1          = k + 1;
-      bool OnlyOnePoint = false;
+      int ip1 = k + 1;
 
       Param1_on1 = Resultat1.Value(k);
       Param1_on2 = Resultat2.Value(k);
       Param2_on1 = Resultat1.Value(ip1);
       Param2_on2 = Resultat2.Value(ip1);
+      // Equal parameters give point, full turn of closed curve stays segment.
+      bool OnlyOnePoint = Param1_on2 == Param2_on2;
 
       Pt1_on1 = TheImpTool.Value(Param1_on1);
       Pt2_on1 = TheImpTool.Value(Param2_on1);
@@ -804,8 +807,19 @@ double IntImpParGen_Intersector::FindV(const double           parameter,
   point = TheImpTool.Value(parameter);
   if (TheParCurveDomain.IsClosed())
   {
-    double V = ProjectOnPCurveTool::FindParameter(TheParCurve, point, Tolerance);
-    return (IntImpParGen::NormalizeOnDomain(V, TheParCurveDomain));
+    const double aFirst     = std::min(V0, V1);
+    const double aLast      = std::max(V0, V1);
+    const double aProjected = ProjectOnPCurveTool::FindParameter(TheParCurve, point, Tolerance);
+    double       aPeriodFirst, aPeriodLast;
+    TheParCurveDomain.EquivalentParameters(aPeriodFirst, aPeriodLast);
+    const double aPeriod = aPeriodLast - aPeriodFirst;
+    const double aMargin = .5 * std::max(0., aPeriod - (aLast - aFirst));
+    // Take period shift nearest to candidate interval [V0, V1].
+    const double aParameter = IntImpParGen::NormalizeOnDomain(aProjected,
+                                                              TheParCurveDomain,
+                                                              aFirst - aMargin,
+                                                              aLast + aMargin);
+    return std::clamp(aParameter, aFirst, aLast);
   }
   else
   {

@@ -1,0 +1,313 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _ExtremaPC_ImplTools_HeaderFile
+#define _ExtremaPC_ImplTools_HeaderFile
+
+#include <Adaptor2d_Curve2d.hxx>
+#include <Adaptor3d_Curve.hxx>
+#include <Adaptor3d_Surface.hxx>
+#include <ExtremaPC.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_Vec.hxx>
+#include <Precision.hxx>
+#include <MathUtils_Domain.hxx>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <optional>
+#include <type_traits>
+
+// Helpers of default implementations of all Extrema interfaces.
+namespace ExtremaPC_ImplTools
+{
+
+//! Sampled length of a range without finite end.
+constexpr double THE_UNBOUNDED_LENGTH = 2.0;
+
+//! Returns first, middle and last finite parameters of a range.
+inline std::array<double, 3> Samples(const MathUtils::Domain1D& theDomain)
+{
+  const bool   hasMin = !Precision::IsInfinite(theDomain.Min);
+  const bool   hasMax = !Precision::IsInfinite(theDomain.Max);
+  const double aMin   = hasMin   ? theDomain.Min
+                        : hasMax ? theDomain.Max - THE_UNBOUNDED_LENGTH
+                                 : -0.5 * THE_UNBOUNDED_LENGTH;
+  const double aMax   = hasMax ? theDomain.Max : aMin + THE_UNBOUNDED_LENGTH;
+  return {aMin, 0.5 * (aMin + aMax), aMax};
+}
+
+//! Returns true if a found squared distance is equal to a constant one.
+inline bool IsSameDistance(const double theSquare1, const double theSquare2)
+{
+  return std::abs(std::sqrt(theSquare1) - std::sqrt(theSquare2)) <= Precision::Confusion();
+}
+
+//! Derivatives of one side of a distance by its parameters.
+struct Derivatives
+{
+  size_t                               NbParams = 0; //!< Number of parameters, 2 at most
+  gp_Pnt                               Point;        //!< Point at parameters
+  std::array<gp_Vec, 2>                D1;           //!< First derivatives
+  std::array<std::array<gp_Vec, 2>, 2> D2;           //!< Second derivatives
+};
+
+//! Returns a point without parameters.
+inline gp_Pnt Value(const gp_Pnt& thePoint, const double*)
+{
+  return thePoint;
+}
+
+//! Returns point of a 3D curve.
+inline gp_Pnt Value(const Adaptor3d_Curve& theCurve, const double* theParams)
+{
+  return theCurve.EvalD0(theParams[0]);
+}
+
+//! Returns point of a 2D curve in plane Z = 0.
+inline gp_Pnt Value(const Adaptor2d_Curve2d& theCurve, const double* theParams)
+{
+  const gp_Pnt2d aPoint = theCurve.EvalD0(theParams[0]);
+  return gp_Pnt(aPoint.X(), aPoint.Y(), 0.0);
+}
+
+//! Returns point of a surface.
+inline gp_Pnt Value(const Adaptor3d_Surface& theSurface, const double* theParams)
+{
+  return theSurface.EvalD0(theParams[0], theParams[1]);
+}
+
+//! Returns empty derivatives of a point.
+inline Derivatives Evaluate(const gp_Pnt& thePoint, const double*)
+{
+  Derivatives aResult;
+  aResult.Point = thePoint;
+  return aResult;
+}
+
+//! Returns derivatives of a 3D curve.
+inline Derivatives Evaluate(const Adaptor3d_Curve& theCurve, const double* theParams)
+{
+  const auto [aPoint, aD1, aD2] = theCurve.EvalD2(theParams[0]);
+  Derivatives aResult;
+  aResult.NbParams = 1;
+  aResult.Point    = aPoint;
+  aResult.D1[0]    = aD1;
+  aResult.D2[0][0] = aD2;
+  return aResult;
+}
+
+//! Returns derivatives of a 2D curve in plane Z = 0.
+inline Derivatives Evaluate(const Adaptor2d_Curve2d& theCurve, const double* theParams)
+{
+  const auto [aPoint, aD1, aD2] = theCurve.EvalD2(theParams[0]);
+  Derivatives aResult;
+  aResult.NbParams = 1;
+  aResult.Point.SetCoord(aPoint.X(), aPoint.Y(), 0.0);
+  aResult.D1[0].SetCoord(aD1.X(), aD1.Y(), 0.0);
+  aResult.D2[0][0].SetCoord(aD2.X(), aD2.Y(), 0.0);
+  return aResult;
+}
+
+//! Returns derivatives of a surface.
+inline Derivatives Evaluate(const Adaptor3d_Surface& theSurface, const double* theParams)
+{
+  const auto [aPoint, aD1U, aD1V, aD2U, aD2V, aD2UV] =
+    theSurface.EvalD2(theParams[0], theParams[1]);
+  Derivatives aResult;
+  aResult.NbParams = 2;
+  aResult.Point    = aPoint;
+  aResult.D1       = {aD1U, aD1V};
+  aResult.D2[0]    = {aD2U, aD2UV};
+  aResult.D2[1]    = {aD2UV, aD2V};
+  return aResult;
+}
+
+//! Sets IsMinimum and IsMaximum of a stationary solution by second derivatives of distance.
+//! A saddle point gets no flag.
+//! @param[in] theGeometry1 first side of distance
+//! @param[in] theGeometry2 second side of distance
+//! @param[in] theParams parameters of first side followed by those of second side
+//! @param[in] theDomains ranges of these parameters, in same order
+//! @param[in,out] theSolution solution to classify
+template <class Geometry1, class Geometry2, class SolutionType>
+void Classify(const Geometry1&                          theGeometry1,
+              const Geometry2&                          theGeometry2,
+              const std::array<double, 4>&              theParams,
+              const std::array<MathUtils::Domain1D, 4>& theDomains,
+              SolutionType&                             theSolution)
+{
+  // Hessian pivot below this part of largest diagonal term is singular.
+  constexpr double THE_PIVOT_RATIO = 1.0e-10;
+  // Relative rounding error of compared squared distances: differences, squares and their sum.
+  constexpr double THE_NOISE_RATIO = 64.0 * std::numeric_limits<double>::epsilon();
+  // Step to neighbours of a singular solution, part of range length.
+  constexpr double THE_STEP_RATIO = 1.0e-3;
+
+  const Derivatives aFirst  = Evaluate(theGeometry1, theParams.data());
+  const Derivatives aSecond = Evaluate(theGeometry2, theParams.data() + aFirst.NbParams);
+  const size_t      aNb     = aFirst.NbParams + aSecond.NbParams;
+  const gp_Vec      aDiff(aSecond.Point, aFirst.Point);
+  const double      aSquare = aDiff.SquareMagnitude();
+
+  // Zero distance is a minimum.
+  if (aSquare <= Precision::SquareConfusion())
+  {
+    theSolution.IsMinimum = true;
+    theSolution.IsMaximum = false;
+    return;
+  }
+
+  std::array<std::array<double, 4>, 4> aHessian{};
+  double                               aScale = 0.0;
+  for (size_t aRow = 0; aRow < aNb; ++aRow)
+  {
+    const bool   isFirstRow = aRow < aFirst.NbParams;
+    const size_t aRowIndex  = isFirstRow ? aRow : aRow - aFirst.NbParams;
+    const gp_Vec aRowD1     = isFirstRow ? aFirst.D1[aRowIndex] : -aSecond.D1[aRowIndex];
+    for (size_t aCol = 0; aCol < aNb; ++aCol)
+    {
+      const bool   isFirstCol = aCol < aFirst.NbParams;
+      const size_t aColIndex  = isFirstCol ? aCol : aCol - aFirst.NbParams;
+      const gp_Vec aColD1     = isFirstCol ? aFirst.D1[aColIndex] : -aSecond.D1[aColIndex];
+      aHessian[aRow][aCol]    = aRowD1.Dot(aColD1);
+      if (isFirstRow == isFirstCol)
+      {
+        aHessian[aRow][aCol] += isFirstRow ? aDiff.Dot(aFirst.D2[aRowIndex][aColIndex])
+                                           : -aDiff.Dot(aSecond.D2[aRowIndex][aColIndex]);
+      }
+    }
+    aScale = std::max(aScale, std::abs(aHessian[aRow][aRow]));
+  }
+
+  // All pivots positive: minimum. All pivots negative: maximum.
+  bool isMin     = true;
+  bool isMax     = true;
+  bool isRegular = true;
+  for (size_t aPivot = 0; aPivot < aNb; ++aPivot)
+  {
+    const double aValue = aHessian[aPivot][aPivot];
+    isRegular           = std::abs(aValue) > THE_PIVOT_RATIO * aScale;
+    if (!isRegular)
+    {
+      break;
+    }
+    isMin = isMin && aValue > 0.0;
+    isMax = isMax && aValue < 0.0;
+    for (size_t aRow = aPivot + 1; aRow < aNb; ++aRow)
+    {
+      const double aFactor = aHessian[aRow][aPivot] / aValue;
+      for (size_t aCol = aPivot + 1; aCol < aNb; ++aCol)
+      {
+        aHessian[aRow][aCol] -= aFactor * aHessian[aPivot][aCol];
+      }
+    }
+  }
+
+  if (!isRegular)
+  {
+    const double aNoise        = THE_NOISE_RATIO * std::max(aSquare, 1.0);
+    size_t       aNbNeighbours = 1;
+    for (size_t anIndex = 0; anIndex < aNb; ++anIndex)
+    {
+      aNbNeighbours *= 3;
+    }
+    isMin = true;
+    isMax = true;
+    for (size_t aCode = 0; aCode < aNbNeighbours; ++aCode)
+    {
+      std::array<double, 4> aParams = theParams;
+      size_t                aDigits = aCode;
+      for (size_t anIndex = 0; anIndex < aNb; ++anIndex, aDigits /= 3)
+      {
+        // Neighbours stay inside of range, an infinite range has length of its sampled window.
+        const MathUtils::Domain1D& aRange = theDomains[anIndex];
+        const double               aLength =
+          Precision::IsInfinite(aRange.Min) || Precision::IsInfinite(aRange.Max)
+                          ? THE_UNBOUNDED_LENGTH
+                          : aRange.Length();
+        aParams[anIndex] = aRange.Clamp(
+          aParams[anIndex] + (static_cast<double>(aDigits % 3) - 1.0) * THE_STEP_RATIO * aLength);
+      }
+      const double aValue =
+        Value(theGeometry1, aParams.data())
+          .SquareDistance(Value(theGeometry2, aParams.data() + aFirst.NbParams));
+      isMin = isMin && aValue >= aSquare - aNoise;
+      isMax = isMax && aValue <= aSquare + aNoise;
+    }
+  }
+  theSolution.IsMinimum = isMin;
+  theSolution.IsMaximum = isMax;
+}
+
+//! Keeps extrema needed by a mode and sets status of a successful search.
+//! Entries with constant distance are kept in every mode.
+//! @param[in,out] theResult result with all found and classified extrema
+//! @param[in] theMode needed extrema
+template <class ResultType, class ModeType>
+void Finish(ResultType& theResult, const ModeType theMode)
+{
+  using Status       = decltype(theResult.Status);
+  using SolutionType = std::decay_t<decltype(theResult.Extrema[0])>;
+  if (theMode == ModeType::Nearest)
+  {
+    std::optional<size_t> aNearest;
+    for (size_t anIndex = 0; anIndex < theResult.Extrema.Size(); ++anIndex)
+    {
+      const SolutionType& aSolution = theResult.Extrema[anIndex];
+      if ((aSolution.IsMinimum || aSolution.IsConstant)
+          && (!aNearest || aSolution.SquareDistance < theResult.Extrema[*aNearest].SquareDistance))
+      {
+        aNearest = anIndex;
+      }
+    }
+    if (aNearest)
+    {
+      const SolutionType aSolution = theResult.Extrema[*aNearest];
+      theResult.Extrema.Clear();
+      theResult.Extrema.Append(aSolution);
+    }
+    else
+    {
+      theResult.Extrema.Clear();
+    }
+  }
+  else if (theMode != ModeType::MinMax)
+  {
+    for (size_t anIndex = theResult.Extrema.Size(); anIndex > 0; --anIndex)
+    {
+      const SolutionType& aSolution = theResult.Extrema[anIndex - 1];
+      if (!aSolution.IsConstant
+          && !(theMode == ModeType::Min ? aSolution.IsMinimum : aSolution.IsMaximum))
+      {
+        theResult.Extrema.Erase(anIndex - 1);
+      }
+    }
+  }
+  bool isConstant = false;
+  for (const SolutionType& aSolution : theResult.Extrema)
+  {
+    isConstant = isConstant || aSolution.IsConstant;
+  }
+  theResult.Status = isConstant                    ? Status::InfiniteSolutions
+                     : theResult.Extrema.IsEmpty() ? Status::NoSolution
+                                                   : Status::OK;
+}
+
+} // namespace ExtremaPC_ImplTools
+
+#endif // _ExtremaPC_ImplTools_HeaderFile

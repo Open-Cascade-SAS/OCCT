@@ -12,6 +12,11 @@
 // commercial license or contractual agreement.
 
 #include <GCPnts_AbscissaPoint.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <Geom2d_BezierCurve.hxx>
+#include <NCollection_Array1.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_Line.hxx>
 #include <GeomAdaptor_Curve.hxx>
@@ -147,5 +152,131 @@ TEST(GCPnts_AbscissaPointTest, Line2d_NativeUnitSpeedIsPreserved)
   for (int i = 1; i <= aUniform.NbPoints(); ++i)
   {
     EXPECT_NEAR(aUniform.Parameter(i), 2 + i, 1.0e-10);
+  }
+}
+
+TEST(GCPnts_AbscissaPointTest, RationalArcAbscissaAndUniformSpacing)
+{
+  NCollection_Array1<gp_Pnt>   aPoles(3);
+  NCollection_Array1<gp_Pnt2d> aPoles2d(3);
+  NCollection_Array1<double>   aWeights(3);
+  aPoles.ChangeAt(0) = gp_Pnt(1, 0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt(1, 1, 0);
+  aPoles.ChangeAt(2) = gp_Pnt(0, 1, 0);
+  for (size_t i = 0; i < 3; ++i)
+  {
+    aPoles2d.ChangeAt(i) = gp_Pnt2d(aPoles.At(i).X(), aPoles.At(i).Y());
+  }
+  aWeights.Init(1);
+  aWeights.ChangeAt(1) = std::sqrt(.5);
+  GeomAdaptor_Curve    aCurve(new Geom_BezierCurve(aPoles, aWeights));
+  Geom2dAdaptor_Curve  aCurve2d(new Geom2d_BezierCurve(aPoles2d, aWeights));
+  const double         aHalfLength = M_PI / 4;
+  GCPnts_AbscissaPoint aMiddle(1e-10, aCurve, aHalfLength, 0);
+  GCPnts_AbscissaPoint aMiddle2d(1e-10, aCurve2d, aHalfLength, 0);
+  ASSERT_TRUE(aMiddle.IsDone());
+  ASSERT_TRUE(aMiddle2d.IsDone());
+  EXPECT_NEAR(aMiddle.Parameter(), .5, 1e-9);
+  EXPECT_NEAR(aMiddle2d.Parameter(), .5, 1e-9);
+  GCPnts_UniformAbscissa aSpacing(aCurve, 7, 1e-10);
+  GCPnts_UniformAbscissa aSpacing2d(aCurve2d, 7, 1e-10);
+  ASSERT_TRUE(aSpacing.IsDone());
+  ASSERT_TRUE(aSpacing2d.IsDone());
+  ASSERT_EQ(aSpacing.NbPoints(), 7);
+  ASSERT_EQ(aSpacing2d.NbPoints(), 7);
+  for (int i = 1; i <= 7; ++i)
+  {
+    const double anAngle = double(i - 1) * aHalfLength / 3;
+    EXPECT_NEAR(aCurve.EvalD0(aSpacing.Parameter(i))
+                  .Distance(gp_Pnt(std::cos(anAngle), std::sin(anAngle), 0)),
+                0,
+                1e-8);
+    EXPECT_NEAR(aCurve2d.EvalD0(aSpacing2d.Parameter(i))
+                  .Distance(gp_Pnt2d(std::cos(anAngle), std::sin(anAngle))),
+                0,
+                1e-8);
+  }
+}
+
+TEST(GCPnts_AbscissaPointTest, DirectedSplineSetbacksKeepPhysicalToleranceAcrossNativeWidths)
+{
+  NCollection_Array1<gp_Pnt>   aPoles(3);
+  NCollection_Array1<gp_Pnt2d> aPoles2d(3);
+  aPoles.ChangeAt(0) = gp_Pnt(0, 0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt(.5, 1, 0);
+  aPoles.ChangeAt(2) = gp_Pnt(1, 0, 0);
+  for (size_t i = 0; i < 3; ++i)
+  {
+    aPoles2d.ChangeAt(i) = gp_Pnt2d(aPoles.At(i).X(), aPoles.At(i).Y());
+  }
+  NCollection_Array1<double> aKnots(2);
+  NCollection_Array1<int>    aMults(2);
+  aKnots.ChangeAt(0) = 0;
+  aMults.Init(3);
+  const double aLength = .5 * std::sqrt(5.) + .25 * std::asinh(2.);
+  const auto   arc     = [aLength](const double t) {
+    const double x = 2 - 4 * t;
+    return aLength / 2 - (x * std::sqrt(1 + x * x) + std::asinh(x)) / 8;
+  };
+  for (const double aWidth : {1., 1e-8, 1e8})
+  {
+    SCOPED_TRACE(aWidth);
+    aKnots.ChangeAt(1) = aWidth;
+    for (const bool isComposite : {false, true})
+    {
+      SCOPED_TRACE(isComposite);
+      const occ::handle<Geom_BSplineCurve> aSpline =
+        new Geom_BSplineCurve(aPoles, aKnots, aMults, 2);
+      const occ::handle<Geom2d_BSplineCurve> aSpline2d =
+        new Geom2d_BSplineCurve(aPoles2d, aKnots, aMults, 2);
+      if (isComposite)
+      {
+        aSpline->InsertKnot(aWidth / 2, 1, 0, false);
+        aSpline2d->InsertKnot(aWidth / 2, 1, 0);
+      }
+      GeomAdaptor_Curve   aCurve(aSpline);
+      Geom2dAdaptor_Curve aCurve2d(aSpline2d);
+      const auto          checkSpacing = [&](const auto& theCurve) {
+        const std::array<GCPnts_UniformAbscissa, 2> aDistributions = {
+          GCPnts_UniformAbscissa(theCurve, 7, 1e-7),
+          GCPnts_UniformAbscissa(theCurve, aLength / 6, 1e-7)};
+        for (const auto& aDistribution : aDistributions)
+        {
+          ASSERT_TRUE(aDistribution.IsDone());
+          ASSERT_EQ(aDistribution.NbPoints(), 7);
+          for (int i = 1; i <= 7; ++i)
+          {
+            // Each of six consecutive solves adds length tolerance.
+            EXPECT_NEAR(arc(aDistribution.Parameter(i) / aWidth),
+                        aLength * double(i - 1) / 6,
+                        7e-7);
+          }
+        }
+      };
+      checkSpacing(aCurve);
+      checkSpacing(aCurve2d);
+      for (const bool isBackward : {false, true})
+      {
+        SCOPED_TRACE(isBackward);
+        for (const double t : {.25, .75})
+        {
+          const double aDistance = isBackward ? arc(t) - aLength : arc(t);
+          const double aStart    = isBackward ? aWidth : 0;
+          const auto   check     = [&](const auto& theCurve) {
+            const std::array<GCPnts_AbscissaPoint, 2> aPoints = {
+              GCPnts_AbscissaPoint(1e-7, theCurve, aDistance, aStart),
+              GCPnts_AbscissaPoint(theCurve, aDistance, aStart, .6 * aWidth, 1e-7)};
+            for (const auto& aPoint : aPoints)
+            {
+              ASSERT_TRUE(aPoint.IsDone());
+              const double aParameter = aPoint.Parameter() / aWidth;
+              EXPECT_NEAR(arc(aParameter), arc(t), 1e-7);
+            }
+          };
+          check(aCurve);
+          check(aCurve2d);
+        }
+      }
+    }
   }
 }

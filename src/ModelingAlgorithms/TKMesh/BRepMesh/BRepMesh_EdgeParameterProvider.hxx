@@ -16,13 +16,13 @@
 #ifndef _BRepMesh_EdgeParameterProvider_HeaderFile
 #define _BRepMesh_EdgeParameterProvider_HeaderFile
 
+#include <ExtremaPC_Solver.hxx>
 #include <IMeshData_Types.hxx>
 #include <IMeshData_Edge.hxx>
 #include <IMeshData_Face.hxx>
 #include <TopoDS.hxx>
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
-#include <Extrema_LocateExtPC.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 
@@ -98,19 +98,32 @@ public:
 
     myProjector.Initialize(myCurveAdaptor,
                            myCurveAdaptor.FirstParameter(),
-                           myCurveAdaptor.LastParameter(),
-                           Precision::PConfusion());
+                           myCurveAdaptor.LastParameter());
+    myProjector.SetConfig(ExtremaPC::Config::FromTolerance(Precision::PConfusion()));
   }
 
   //! Returns parameter according to SameParameter flag of the edge.
   //! If SameParameter is TRUE returns value from parameters w/o changes,
-  //! elsewhere scales initial parameter and tries to determine resulting
-  //! value using projection of the corresponded 3D point on PCurve.
+  //! elsewhere returns pcurve bound for first and last index,
+  //! and for other indices scales initial parameter and tries to determine
+  //! resulting value using projection of corresponded 3D point on PCurve.
+  //! @param[in] theIndex index of parameter
+  //! @param[in] thePoint3d 3D point of parameter
+  //! @return parameter on pcurve
   double Parameter(const int theIndex, const gp_Pnt& thePoint3d) const
   {
     if (myIsSameParam)
     {
       return myParameters->Value(theIndex);
+    }
+
+    // End point is within vertex tolerance of pcurve end, not on it.
+    if (theIndex == myParameters->Lower() || theIndex == myParameters->Upper())
+    {
+      myCurParam   = theIndex == myParameters->Lower() ? myCurveAdaptor.FirstParameter()
+                                                       : myCurveAdaptor.LastParameter();
+      myFoundParam = myCurParam;
+      return myFoundParam;
     }
 
     // Use scaled
@@ -122,10 +135,11 @@ public:
     const double aPrevFoundParam = myFoundParam;
     myFoundParam += (myCurParam - aPrevParam);
 
-    myProjector.Perform(thePoint3d, myFoundParam);
-    if (myProjector.IsDone())
+    const std::optional<ExtremaPC::ExtremumResult> aLocal =
+      myProjector.PerformLocal(thePoint3d, myFoundParam, Precision::Confusion());
+    if (aLocal)
     {
-      const double aFoundParam = myProjector.Point().Parameter();
+      const double aFoundParam = aLocal->Parameter;
       if ((aPrevFoundParam < myFoundParam && aPrevFoundParam < aFoundParam)
           || (aPrevFoundParam > myFoundParam && aPrevFoundParam > aFoundParam))
       {
@@ -159,7 +173,7 @@ private:
 
   BRepAdaptor_Curve myCurveAdaptor;
 
-  mutable Extrema_LocateExtPC myProjector;
+  mutable ExtremaPC_Solver myProjector;
 };
 
 #endif

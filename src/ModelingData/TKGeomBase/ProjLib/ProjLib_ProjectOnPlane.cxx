@@ -48,12 +48,9 @@
 #include <Geom_Hyperbola.hxx>
 #include <Geom_Ellipse.hxx>
 #include <GeomLib_Tool.hxx>
-#include <MathLin_Jacobi.hxx>
-#include <MathOpt_Brent.hxx>
-#include <MathUtils_Matrix.hxx>
-#include <gce_MakeParab.hxx>
-#include <gce_MakeDir.hxx>
-#include <LProp_CLProps3d.hxx>
+
+#include <cmath>
+#include <utility>
 
 const double aParabolaLimit  = 20000.;
 const double aHyperbolaLimit = 10.;
@@ -273,41 +270,6 @@ public:
 };
 
 //=================================================================================================
-
-class ProjLib_MaxCurvature
-{
-
-public:
-  ProjLib_MaxCurvature(LProp_CLProps3d& theProps)
-      : myProps(&theProps)
-  {
-  }
-
-  bool Value(const double X, double& F)
-  {
-    myProps->SetParameter(X);
-    F = -myProps->Curvature();
-    return true;
-  }
-
-private:
-  LProp_CLProps3d* myProps;
-};
-
-//=================================================================================================
-
-//! Searches for minimum of theFunc in [theLower, theUpper], starting at theStart.
-static MathUtils::ScalarResult findMinimum(ProjLib_MaxCurvature& theFunc,
-                                           const double          theLower,
-                                           const double          theStart,
-                                           const double          theUpper)
-{
-  MathOpt::BrentConfig aConfig;
-  aConfig.XTolerance        = Precision::PConfusion();
-  aConfig.AbsoluteTolerance = 1.0e-12;
-  aConfig.InitialPoint      = theStart;
-  return MathOpt::Brent(theFunc, theLower, theUpper, aConfig);
-}
 
 //=====================================================================//
 //                                                                     //
@@ -582,7 +544,26 @@ static gp_Vec ProjectVec(const gp_Ax3& ThePlane, const gp_Dir& TheDir, const gp_
 void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
                                   const double                        Tolerance,
                                   const bool                          KeepParametrization)
+{
+  load(C, Tolerance, KeepParametrization, true);
+}
 
+//==================================================================================================
+
+bool ProjLib_ProjectOnPlane::LoadExact(const occ::handle<Adaptor3d_Curve>& theCurve,
+                                       const double                        theTolerance,
+                                       const bool                          theKeepParametrization)
+{
+  load(theCurve, theTolerance, theKeepParametrization, false);
+  return !myIsApprox;
+}
+
+//==================================================================================================
+
+void ProjLib_ProjectOnPlane::load(const occ::handle<Adaptor3d_Curve>& C,
+                                  const double                        Tolerance,
+                                  const bool                          KeepParametrization,
+                                  const bool                          theAllowApproximation)
 {
   myCurve = C;
   myResult.Nullify();
@@ -730,6 +711,7 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
       gp_Vec VDx = ProjectVec(myPlane, myDirection, X);
       gp_Vec VDy = ProjectVec(myPlane, myDirection, Y);
       gp_Dir Dx, Dy;
+      double aPhase = 0.;
 
       double Tol2 = myTolerance * myTolerance;
       if (VDx.SquareMagnitude() < Tol2 || VDy.SquareMagnitude() < Tol2
@@ -744,10 +726,8 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
         Dy           = gp_Dir(VDy);
         gp_Pnt O     = Axis.Location();
         gp_Pnt P     = ProjectPnt(myPlane, myDirection, O);
-        gp_Pnt Px    = ProjectPnt(myPlane, myDirection, O.Translated(R1 * gp_Vec(X)));
-        gp_Pnt Py    = ProjectPnt(myPlane, myDirection, O.Translated(R2 * gp_Vec(Y)));
-        double Major = P.Distance(Px);
-        double Minor = P.Distance(Py);
+        double Major = R1 * VDx.Magnitude();
+        double Minor = R2 * VDy.Magnitude();
 
         if (myKeepParam)
         {
@@ -755,57 +735,44 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
         }
         else
         {
-          // Since it is not necessary to keep the same parameter for the point on the original and
-          // on the projected curves, we will use the following approach to find axes of the
-          // projected ellipse and provide the canonical curve:
-          // https://www.geometrictools.com/Documentation/ParallelProjectionEllipse.pdf
-          MathUtils_Matrix aMatrA(1, 2, 1, 2);
-          // A = Jp^T * Pr(Je), where
-          //   Pr(Je) - projection of axes of original ellipse to the target plane
-          //   Jp - X and Y axes of the target plane
-          aMatrA(1, 1) = myPlane.XDirection().XYZ().Dot(VDx.XYZ());
-          aMatrA(1, 2) = myPlane.XDirection().XYZ().Dot(VDy.XYZ());
-          aMatrA(2, 1) = myPlane.YDirection().XYZ().Dot(VDx.XYZ());
-          aMatrA(2, 2) = myPlane.YDirection().XYZ().Dot(VDy.XYZ());
-
-          MathUtils_Matrix aMatrDelta2(1, 2, 1, 2, 0.0);
-          //           | 1/MajorRad^2       0       |
-          // Delta^2 = |                            |
-          //           |      0        1/MajorRad^2 |
-          aMatrDelta2(1, 1) = 1.0 / (R1 * R1);
-          aMatrDelta2(2, 2) = 1.0 / (R2 * R2);
-
-          MathUtils_Matrix aMatrAInv = aMatrA.Inverse();
-          MathUtils_Matrix aMatrM    = aMatrAInv.Transposed() * aMatrDelta2 * aMatrAInv;
-
-          // Matrix is symmetric up to rounding; upper triangle is used.
-          aMatrM.ChangeAt(1, 0)                    = aMatrM.At(0, 1);
-          const MathUtils::EigenResult anEigenCalc = MathLin::Jacobi(aMatrM);
-          if (anEigenCalc.IsDone())
+          // Major axis is principal direction of [A B] matrix, determinant is radius product.
+          const double aScale   = std::max(Major, Minor);
+          const double aWeightX = Major / aScale;
+          const double aWeightY = Minor / aScale;
+          const double aXU      = Dx.Dot(myPlane.XDirection());
+          const double aXV      = Dx.Dot(myPlane.YDirection());
+          const double aYU      = Dy.Dot(myPlane.XDirection());
+          const double aYV      = Dy.Dot(myPlane.YDirection());
+          const double aB11     = aWeightX * aXU;
+          const double aB12     = aWeightY * aYU;
+          const double aB21     = aWeightX * aXV;
+          const double aB22     = aWeightY * aYV;
+          const double anAngle =
+            0.5
+            * std::atan2(2. * (aB11 * aB21 + aB12 * aB22),
+                         (aB11 * aB11 + aB12 * aB12) - (aB21 * aB21 + aB22 * aB22));
+          const double aCos      = std::cos(anAngle);
+          const double aSin      = std::sin(anAngle);
+          const double aSigma    = std::hypot(aB11 * aCos + aB21 * aSin, aB12 * aCos + aB22 * aSin);
+          const double aDet      = std::abs(aXU * aYV - aXV * aYU);
+          const gp_Dir aSourceDx = Dx;
+          const gp_Dir aSourceDy = Dy;
+          Dx    = gp_Dir(aCos * myPlane.XDirection().XYZ() + aSin * myPlane.YDirection().XYZ());
+          Dy    = gp_Dir(-aSin * myPlane.XDirection().XYZ() + aCos * myPlane.YDirection().XYZ());
+          Minor = std::min(Major, Minor) * (aDet / aSigma);
+          Major = aScale * aSigma;
+          if (Minor > Major)
           {
-            // radii of the projected ellipse
-            Minor = 1.0 / std::sqrt(anEigenCalc.EigenValues->At(0));
-            Major = 1.0 / std::sqrt(anEigenCalc.EigenValues->At(1));
-
-            // calculate the rotation angle for the plane axes to meet the correct axes of the
-            // projected ellipse (swap eigenvectors in respect to major and minor axes)
-            const MathUtils_Matrix& anEigenVec = *anEigenCalc.EigenVectors;
-            gp_Trsf2d               aTrsfInPlane;
-            aTrsfInPlane.SetValues(anEigenVec.At(0, 1),
-                                   anEigenVec.At(0, 0),
-                                   0.0,
-                                   anEigenVec.At(1, 1),
-                                   anEigenVec.At(1, 0),
-                                   0.0);
-            gp_Trsf aRot;
-            aRot.SetRotation(gp_Ax1(P, myPlane.Direction()), aTrsfInPlane.RotationPart());
-
-            Dx = myPlane.XDirection().Transformed(aRot);
-            Dy = myPlane.YDirection().Transformed(aRot);
+            std::swap(Major, Minor);
+            const gp_Dir aDx = Dx;
+            Dx               = Dy;
+            Dy               = aDx.Reversed();
           }
-          else
+          // Parameter shift between source curve and canonical result.
+          aPhase = std::atan2(-aWeightY * aSourceDy.Dot(Dx), aWeightX * aSourceDx.Dot(Dx));
+          if (aPhase < 0.)
           {
-            myIsApprox = true;
+            aPhase += 2. * M_PI;
           }
         }
 
@@ -813,7 +780,8 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
         {
           gp_Ax2 Axe(P, Dx ^ Dy, Dx);
 
-          if (std::abs(Major - Minor) < Precision::Confusion())
+          if (Major == Minor
+              || (theAllowApproximation && std::abs(Major - Minor) < Precision::Confusion()))
           {
             myType = GeomAbs_Circle;
             gp_Circ Circ(Axe, Major);
@@ -844,7 +812,8 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
       // No way to build the canonical curve, approximate as B-spline
       if (myIsApprox)
       {
-        if (!PerformApprox(myCurve, myPlane, myDirection, myTolerance, ApproxCurve))
+        if (!theAllowApproximation
+            || !PerformApprox(myCurve, myPlane, myDirection, myTolerance, ApproxCurve))
         {
           return;
         }
@@ -854,29 +823,21 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
         myResult = new GeomAdaptor_Curve(aGACurve);
         //  Modified by Sergey KHROMOV - Tue Jan 29 16:57:30 2002 End
       }
-      else if (GeomCirclePtr || GeomEllipsePtr)
+      else if (!myKeepParam)
       {
         occ::handle<Geom_Curve> aResultCurve = GeomCirclePtr;
         if (aResultCurve.IsNull())
         {
           aResultCurve = GeomEllipsePtr;
         }
-        // start and end parameters of the projected curve
-        double aParFirst = myCurve->FirstParameter();
-        double aParLast  = myCurve->LastParameter();
-        gp_Pnt aPntFirst = ProjectPnt(myPlane, myDirection, myCurve->Value(aParFirst));
-        gp_Pnt aPntLast  = ProjectPnt(myPlane, myDirection, myCurve->Value(aParLast));
-        GeomLib_Tool::Parameter(aResultCurve, aPntFirst, Precision::Confusion(), myFirstPar);
-        GeomLib_Tool::Parameter(aResultCurve, aPntLast, Precision::Confusion(), myLastPar);
-        // Projected ends of a closed arc differ only by rounding, so set full turn here.
-        if (aParLast - aParFirst >= 2.0 * M_PI - Precision::PConfusion())
+        // Result keeps traversal direction and number of turns of source.
+        if (VDx.Crossed(VDy).Dot(gp_Vec(Dx ^ Dy)) < 0.0)
         {
-          myLastPar = myFirstPar + myResult->Period();
+          aResultCurve->Reverse();
         }
-        while (myLastPar <= myFirstPar)
-        {
-          myLastPar += myResult->Period();
-        }
+        myFirstPar = myCurve->FirstParameter() + aPhase;
+        myLastPar  = myCurve->LastParameter() + aPhase;
+        myResult   = new GeomAdaptor_Curve(aResultCurve, myFirstPar, myLastPar);
       }
     }
     break;
@@ -928,9 +889,16 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
 
       if (!myIsApprox)
       {
-        GetTrimmedResult(GeomParabolaPtr);
+        if (myType == GeomAbs_Line)
+        {
+          GetTrimmedResult(GeomLinePtr);
+        }
+        else
+        {
+          GetTrimmedResult(GeomParabolaPtr);
+        }
       }
-      else
+      else if (theAllowApproximation)
       {
         BuildByApprox(aParabolaLimit);
       }
@@ -988,7 +956,7 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
       {
         GetTrimmedResult(GeomHyperbolaPtr);
       }
-      else
+      else if (theAllowApproximation)
       {
         BuildByApprox(aHyperbolaLimit);
       }
@@ -1040,7 +1008,8 @@ void ProjLib_ProjectOnPlane::Load(const occ::handle<Adaptor3d_Curve>& C,
     default: {
       myKeepParam = true;
       myIsApprox  = true;
-      if (!PerformApprox(myCurve, myPlane, myDirection, myTolerance, ApproxCurve))
+      if (!theAllowApproximation
+          || !PerformApprox(myCurve, myPlane, myDirection, myTolerance, ApproxCurve))
       {
         return;
       }
@@ -1518,56 +1487,24 @@ void ProjLib_ProjectOnPlane::GetTrimmedResult(const occ::handle<Geom_Curve>& the
 
 bool ProjLib_ProjectOnPlane::BuildParabolaByApex(occ::handle<Geom_Curve>& theGeomParabolaPtr)
 {
-  //
-  // Searching parabola apex as point with maximal curvature
-  double            aF       = myCurve->Parabola().Focal();
-  GeomAbs_CurveType aCurType = myType;
-  myType = GeomAbs_OtherCurve; // To provide correct calculation of derivativesb by projection for
-                               // copy of instance;
-  occ::handle<Adaptor3d_Curve> aProjCrv = ShallowCopy();
-  myType                                = aCurType;
-  LProp_CLProps3d               aProps(aProjCrv, 2, Precision::Confusion());
-  ProjLib_MaxCurvature          aMaxCur(aProps);
-  const MathUtils::ScalarResult aResult = findMinimum(aMaxCur, -10. * aF, 0., 10. * aF);
-
-  if (!aResult.IsDone())
+  const gp_Parab aSource = myCurve->Parabola();
+  const double   aFocal  = aSource.Focal();
+  if (aFocal <= 0.)
   {
     return false;
   }
-
-  const double aT = *aResult.Root;
-  aProps.SetParameter(aT);
-  gp_Pnt aP0 = aProps.Value();
-  gp_Vec aDY = aProps.D1();
-  gp_Dir anYDir(aDY);
-  gp_Dir anXDir;
-  double aCurv = aProps.Curvature();
-  if (Precision::IsInfinite(aCurv) || aCurv < Precision::Confusion())
-  {
-    return false;
-  }
-  aProps.Normal(anXDir);
-  //
-  gp_Lin anXLine(aP0, anXDir);
-  gp_Pnt aP1 = Value(aT + 10. * aF);
-  //
-  double        anX   = ElCLib::LineParameter(anXLine.Position(), aP1);
-  double        anY   = anXLine.Distance(aP1);
-  double        aNewF = anY * anY / 4. / anX;
-  gp_Dir        anN   = anXDir ^ anYDir;
-  gp_Ax2        anA2(aP0, anN, anXDir);
-  gce_MakeParab aMkParab(anA2, aNewF);
-  if (!aMkParab.IsDone())
-  {
-    return false;
-  }
-
-  gp_Parab aProjParab = aMkParab.Value();
-
-  myType             = GeomAbs_Parabola;
-  theGeomParabolaPtr = new Geom_Parabola(aProjParab);
-  // GetTrimmedResult(theGeomParabolaPtr);
-
+  const gp_Ax2& anAxes = aSource.Position();
+  const gp_Vec  aVX    = ProjectVec(myPlane, myDirection, gp_Vec(anAxes.XDirection()));
+  const gp_Vec  aVY    = ProjectVec(myPlane, myDirection, gp_Vec(anAxes.YDirection()));
+  // Apex is point where Q'(u) is normal to axis aVX.
+  const double aT       = -2. * aFocal * aVX.Dot(aVY) / aVX.SquareMagnitude();
+  const gp_Vec aTangent = aVY + aVX * (aT / (2. * aFocal));
+  const gp_Pnt anApex   = ProjectPnt(myPlane, myDirection, anAxes.Location())
+                          .Translated(aVX * (aT * aT / (4. * aFocal)) + aVY * aT);
+  const gp_Ax2 aProjAxes(anApex, gp_Dir(aVX.Crossed(aTangent)), gp_Dir(aVX));
+  theGeomParabolaPtr =
+    new Geom_Parabola(aProjAxes, aFocal * aTangent.SquareMagnitude() / aVX.Magnitude());
+  myType = GeomAbs_Parabola;
   return true;
 }
 
@@ -1575,52 +1512,23 @@ bool ProjLib_ProjectOnPlane::BuildParabolaByApex(occ::handle<Geom_Curve>& theGeo
 
 bool ProjLib_ProjectOnPlane::BuildHyperbolaByApex(occ::handle<Geom_Curve>& theGeomHyperbolaPtr)
 {
-  // Try to build hyperbola with help of apex position
-  GeomAbs_CurveType aCurType = myType;
-  myType = GeomAbs_OtherCurve; // To provide correct calculation of derivativesb by projection for
-                               // copy of instance;
-  occ::handle<Adaptor3d_Curve> aProjCrv = ShallowCopy();
-  myType                                = aCurType;
-  // Searching hyperbola apex as point with maximal curvature
-  LProp_CLProps3d               aProps(aProjCrv, 2, Precision::Confusion());
-  ProjLib_MaxCurvature          aMaxCur(aProps);
-  const MathUtils::ScalarResult aResult = findMinimum(aMaxCur, -5., 0., 5.);
-
-  if (aResult.IsDone())
-  {
-    const double aT = *aResult.Root;
-    aProps.SetParameter(aT);
-    double aCurv = aProps.Curvature();
-    if (Precision::IsInfinite(aCurv) || aCurv < Precision::Confusion())
-    {
-      return false;
-    }
-    else
-    {
-      gp_Hypr Hypr   = myCurve->Hyperbola();
-      gp_Ax2  AxeRef = Hypr.Position();
-      gp_Pnt  P      = ProjectPnt(myPlane, myDirection, AxeRef.Location());
-      gp_Dir  Z      = myPlane.Direction();
-      gp_Pnt  aP0    = aProps.Value();
-      gp_Dir  anXDir = gce_MakeDir(P, aP0);
-      gp_Dir  anYDir = gce_MakeDir(aProps.D1());
-      //
-      double  aMajRad = P.Distance(aP0);
-      gp_Pnt  aP1     = Value(aT + 1.);
-      gp_Vec  aV(P, aP1);
-      double  anX     = aV * anXDir;
-      double  anY     = aV * anYDir;
-      double  aMinRad = anY / std::sqrt(anX * anX / aMajRad / aMajRad - 1.);
-      gp_Ax2  anA2(P, Z, anXDir);
-      gp_Hypr anHypr(anA2, aMajRad, aMinRad);
-      theGeomHyperbolaPtr = new Geom_Hyperbola(anHypr);
-      myType              = GeomAbs_Hyperbola;
-    }
-  }
-  else
-  {
-    return false;
-  }
+  const gp_Hypr aSource = myCurve->Hyperbola();
+  const gp_Ax2& anAxes  = aSource.Position();
+  const gp_Vec  aVX =
+    aSource.MajorRadius() * ProjectVec(myPlane, myDirection, gp_Vec(anAxes.XDirection()));
+  const gp_Vec aVY =
+    aSource.MinorRadius() * ProjectVec(myPlane, myDirection, gp_Vec(anAxes.YDirection()));
+  // Shift u = t + s: tanh(2 * s) = -2 * (aVX . aVY) / (aVX . aVX + aVY . aVY).
+  const double aShift =
+    0.25 * std::log((aVX - aVY).SquareMagnitude() / (aVX + aVY).SquareMagnitude());
+  const gp_Vec aMajorAxis = aVX * std::cosh(aShift) + aVY * std::sinh(aShift);
+  const gp_Vec aMinorAxis = aVX * std::sinh(aShift) + aVY * std::cosh(aShift);
+  const gp_Ax2 aProjAxes(ProjectPnt(myPlane, myDirection, anAxes.Location()),
+                         gp_Dir(aMajorAxis.Crossed(aMinorAxis)),
+                         gp_Dir(aMajorAxis));
+  theGeomHyperbolaPtr =
+    new Geom_Hyperbola(aProjAxes, aMajorAxis.Magnitude(), aMinorAxis.Magnitude());
+  myType = GeomAbs_Hyperbola;
   return true;
 }
 

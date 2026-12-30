@@ -100,6 +100,10 @@ TEST(Convert_EllipseToBSplineCurveTest, Arc_TgtThetaOver2)
   {
     EXPECT_GT(aKnots(i), aKnots(i - 1)) << "Knots not monotonically increasing at index " << i;
   }
+  const Convert_EllipseToBSplineCurve aFullArc(anElips, 0, 2 * M_PI, Convert_TgtThetaOver2);
+  EXPECT_EQ(aFullArc.Poles().First().X(), aFullArc.Poles().Last().X());
+  EXPECT_EQ(aFullArc.Poles().First().Y(), aFullArc.Poles().Last().Y());
+  EXPECT_EQ(aFullArc.Knots().Last(), 2 * M_PI);
 }
 
 TEST(Convert_EllipseToBSplineCurveTest, FullEllipse_RationalC1)

@@ -541,65 +541,6 @@ public:
   Standard_EXPORT static void GCopyList(const NCollection_List<TopoDS_Shape>& Lin,
                                         NCollection_List<TopoDS_Shape>&       Lou);
 
-  Standard_EXPORT void GdumpLS(const NCollection_List<TopoDS_Shape>& L) const;
-
-  Standard_EXPORT static void GdumpPNT(const gp_Pnt& P);
-
-  Standard_EXPORT static void GdumpORIPARPNT(const TopAbs_Orientation o,
-                                             const double             p,
-                                             const gp_Pnt&            Pnt);
-
-  Standard_EXPORT void GdumpSHA(const TopoDS_Shape& S, void* const str = nullptr) const;
-
-  Standard_EXPORT void GdumpSHAORI(const TopoDS_Shape& S, void* const str = nullptr) const;
-
-  Standard_EXPORT void GdumpSHAORIGEO(const TopoDS_Shape& S, void* const str = nullptr) const;
-
-  Standard_EXPORT void GdumpSHASTA(const TopoDS_Shape&            S,
-                                   const TopAbs_State             T,
-                                   const TCollection_AsciiString& a = "",
-                                   const TCollection_AsciiString& b = "") const;
-
-  Standard_EXPORT void GdumpSHASTA(const int                       iS,
-                                   const TopAbs_State              T,
-                                   const TopOpeBRepBuild_ShapeSet& SS,
-                                   const TCollection_AsciiString&  a = "",
-                                   const TCollection_AsciiString&  b = "",
-                                   const TCollection_AsciiString&  c = "\n") const;
-
-  Standard_EXPORT void GdumpEDG(const TopoDS_Shape& S, void* const str = nullptr) const;
-
-  Standard_EXPORT void GdumpSAMDOM(const NCollection_List<TopoDS_Shape>& L,
-                                   void* const                           str = nullptr) const;
-
-  Standard_EXPORT void GdumpSOBU(TopOpeBRepBuild_SolidBuilder& SB) const;
-
-  Standard_EXPORT void GdumpFABU(TopOpeBRepBuild_FaceBuilder& FB) const;
-
-  Standard_EXPORT void GdumpEDBU(TopOpeBRepBuild_EdgeBuilder& EB) const;
-
-  Standard_EXPORT bool GtraceSPS(const int iS) const;
-
-  Standard_EXPORT bool GtraceSPS(const int iS, const int jS) const;
-
-  Standard_EXPORT bool GtraceSPS(const TopoDS_Shape& S, int& IS) const;
-
-  Standard_EXPORT void GdumpSHASETreset();
-
-  Standard_EXPORT int GdumpSHASETindex();
-
-  Standard_EXPORT static void PrintGeo(const TopoDS_Shape& S);
-
-  Standard_EXPORT static void PrintSur(const TopoDS_Face& F);
-
-  Standard_EXPORT static void PrintCur(const TopoDS_Edge& E);
-
-  Standard_EXPORT static void PrintPnt(const TopoDS_Vertex& V);
-
-  Standard_EXPORT static void PrintOri(const TopoDS_Shape& S);
-
-  Standard_EXPORT static TCollection_AsciiString StringState(const TopAbs_State S);
-
   friend class TopOpeBRepBuild_HBuilder;
   friend void FUNBUILD_ANCESTORRANKPREPARE(TopOpeBRepBuild_Builder&,
                                            const NCollection_List<TopoDS_Shape>&,

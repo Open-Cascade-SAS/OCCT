@@ -30,7 +30,7 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <Approx_CurveOnSurface.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_ExtPS.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom2dAdaptor.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2dInt_GInter.hxx>
@@ -207,28 +207,19 @@ static void Parameters(const occ::handle<GeomAdaptor_Surface>& HS1,
 
 //=================================================================================================
 
-static bool ParametersOfNearestPointOnSurface(const Extrema_ExtPS& theExtr,
-                                              double&              theU,
-                                              double&              theV)
+static bool ParametersOfNearestPointOnSurface(const ExtremaPS::Result& theExtr,
+                                              double&                  theU,
+                                              double&                  theV)
 {
-  if (!theExtr.IsDone() || !theExtr.NbExt())
+  const std::optional<size_t> aNearest =
+    theExtr.IsDone() || theExtr.IsInfinite() ? theExtr.MinIndex() : std::nullopt;
+  if (!aNearest)
   {
     return false;
   }
 
-  int    anIndex    = 1;
-  double aMinSQDist = theExtr.SquareDistance(anIndex);
-  for (int i = 2; i <= theExtr.NbExt(); i++)
-  {
-    double aSQD = theExtr.SquareDistance(i);
-    if (aSQD < aMinSQDist)
-    {
-      aMinSQDist = aSQD;
-      anIndex    = i;
-    }
-  }
-
-  theExtr.Point(anIndex).Parameter(theU, theV);
+  theU = theExtr[*aNearest].U;
+  theV = theExtr[*aNearest].V;
 
   return true;
 }
@@ -331,31 +322,31 @@ static bool isDegenerated(const occ::handle<GeomAdaptor_Surface>& theGAHS,
 
 //=================================================================================================
 
-void GeomInt_IntSS::MakeCurve(const int                               Index,
+void GeomInt_IntSS::MakeCurve(const occ::handle<IntPatch_Line>&       theLine,
                               const occ::handle<Adaptor3d_TopolTool>& dom1,
                               const occ::handle<Adaptor3d_TopolTool>& dom2,
                               const double                            Tol,
+                              const double                            theTolApprox,
                               const bool                              Approx,
                               const bool                              ApproxS1,
                               const bool                              ApproxS2)
 
 {
   bool                             myApprox1, myApprox2, myApprox;
-  double                           Tolpc, myTolApprox;
+  double                           Tolpc;
   IntPatch_IType                   typl;
   occ::handle<Geom2d_BSplineCurve> H1;
   occ::handle<Geom_Surface>        aS1, aS2;
   //
-  Tolpc       = Tol;
-  myApprox    = Approx;
-  myApprox1   = ApproxS1;
-  myApprox2   = ApproxS2;
-  myTolApprox = 0.0000001;
+  Tolpc     = Tol;
+  myApprox  = Approx;
+  myApprox1 = ApproxS1;
+  myApprox2 = ApproxS2;
   //
   aS1 = myHS1->Surface();
   aS2 = myHS2->Surface();
   //
-  occ::handle<IntPatch_Line> L = myIntersector.Line(Index);
+  occ::handle<IntPatch_Line> L = theLine;
   typl                         = L->ArcType();
   //
   if (typl == IntPatch_Walking)
@@ -721,7 +712,7 @@ void GeomInt_IntSS::MakeCurve(const int                               Index,
         NCollection_Sequence<occ::handle<IntPatch_Line>> aSeqOfL;
         double                                           tol2d, aTolSS;
         //
-        tol2d  = myTolApprox;
+        tol2d  = theTolApprox;
         aTolSS = 2.e-7;
         //
         bIsDecomposited =
@@ -756,9 +747,9 @@ void GeomInt_IntSS::MakeCurve(const int                               Index,
           aCurveSurface = typs1 == GeomAbs_Cylinder ? myHS1 : myHS2;
           anApprox1     = aCurveSurface == myHS1;
           anApprox2     = aCurveSurface == myHS2;
-          tol2d         = std::min(myTolApprox,
-                           std::min(aCurveSurface->UResolution(myTolApprox),
-                                    aCurveSurface->VResolution(myTolApprox)));
+          tol2d         = std::min(theTolApprox,
+                           std::min(aCurveSurface->UResolution(theTolApprox),
+                                    aCurveSurface->VResolution(theTolApprox)));
         }
 
         for (i = 1; i <= nbiter; i++)
@@ -779,7 +770,7 @@ void GeomInt_IntSS::MakeCurve(const int                               Index,
           Approx_ParametrizationType aParType =
             ApproxInt_KnotTools::DefineParType(WL, ifprm, ilprm, anApprox, anApprox1, anApprox2);
 
-          theapp3d.SetParameters(myTolApprox, tol2d, 4, 8, 0, 30, myHS1 != myHS2, aParType);
+          theapp3d.SetParameters(theTolApprox, tol2d, 4, 8, 0, 30, myHS1 != myHS2, aParType);
 
           theapp3d.Perform(myHS1, myHS2, WL, anApprox, anApprox1, anApprox2, ifprm, ilprm);
 
@@ -801,11 +792,11 @@ void GeomInt_IntSS::MakeCurve(const int                               Index,
                                               aCurveSurface,
                                               aPCurve->FirstParameter(),
                                               aPCurve->LastParameter(),
-                                              myTolApprox,
+                                              theTolApprox,
                                               aSurfaceError);
             aIsDone       = !aSurfaceCurve.IsNull();
             // Convert the UV fitting error to the 3D scale used to set tol2d.
-            aSurfaceError += theapp3d.TolReached2d() * (myTolApprox / tol2d);
+            aSurfaceError += theapp3d.TolReached2d() * (theTolApprox / tol2d);
           }
 
           if (!aIsDone)
@@ -814,6 +805,10 @@ void GeomInt_IntSS::MakeCurve(const int                               Index,
             occ::handle<Geom2d_BSplineCurve> aH1, aH2;
             //
             occ::handle<Geom_Curve> aBSp = MakeBSpline(WL, ifprm, ilprm);
+            if (!closeCurve(occ::down_cast<Geom_BSplineCurve>(aBSp)))
+            {
+              continue;
+            }
             if (myApprox1)
             {
               aH1 = MakeBSpline2d(WL, ifprm, ilprm, true);
@@ -1261,6 +1256,10 @@ void GeomInt_IntSS::BuildPCurves(const double                     theFirst,
       theTol += Precision::Confusion();
       theCurve2d = GeomProjLib::Curve2d(theCurve, theFirst, theLast, theSurface, theTol);
     }
+    if (theCurve2d.IsNull())
+    {
+      return;
+    }
     const occ::handle<Standard_Type>& aType = theCurve2d->DynamicType();
     if (aType == STANDARD_TYPE(Geom2d_BSplineCurve))
     {
@@ -1289,27 +1288,19 @@ void GeomInt_IntSS::BuildPCurves(const double                     theFirst,
       double              aU = 0., aV = 0.;
       GeomAdaptor_Surface anAS;
       anAS.Load(theSurface);
-      Extrema_ExtPS anExtr;
-      const gp_Pnt  aP3d1 = theCurve->Value(theFirst);
-      const gp_Pnt  aP3d2 = theCurve->Value(theLast);
+      const gp_Pnt aP3d1 = theCurve->Value(theFirst);
+      const gp_Pnt aP3d2 = theCurve->Value(theLast);
 
-      anExtr.SetAlgo(Extrema_ExtAlgo_Grad);
-      anExtr.Initialize(anAS,
-                        theUmin,
-                        theUmax,
-                        theVmin,
-                        theVmax,
-                        Precision::Confusion(),
-                        Precision::Confusion());
-      anExtr.Perform(aP3d1);
+      ExtremaPS_Solver aSolver(anAS, ExtremaPS::Domain2D{theUmin, theUmax, theVmin, theVmax});
+      aSolver.SetConfig(
+        ExtremaPS::Config::FromTolerances(Precision::Confusion(), Precision::Confusion()));
+      const ExtremaPS::Result& anExtr = aSolver.Perform(aP3d1);
 
       if (ParametersOfNearestPointOnSurface(anExtr, aU, aV))
       {
         const gp_Pnt2d aP2d1(aU, aV);
 
-        anExtr.Perform(aP3d2);
-
-        if (ParametersOfNearestPointOnSurface(anExtr, aU, aV))
+        if (ParametersOfNearestPointOnSurface(aSolver.Perform(aP3d2), aU, aV))
         {
           const gp_Pnt2d aP2d2(aU, aV);
 

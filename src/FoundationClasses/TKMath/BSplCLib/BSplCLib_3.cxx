@@ -421,8 +421,11 @@ void BSplCLib::BuildCache(const double                      theParameter,
                           const NCollection_Array1<double>& theFlatKnots,
                           const NCollection_Array1<gp_Pnt>& thePoles,
                           const NCollection_Array1<double>* theWeights,
-                          NCollection_Array2<double>&       theCacheArray)
+                          NCollection_Array2<double>&       theCacheArray,
+                          gp_XYZ*                           theOrigin)
 {
+  double  anOrigin[3]  = {};
+  double* anOriginData = theOrigin != nullptr ? anOrigin : nullptr;
   BSplCLib_BuildCache<gp_Pnt, gp_Vec, NCollection_Array1<gp_Pnt>, 3>(theParameter,
                                                                      theSpanDomain,
                                                                      thePeriodicFlag,
@@ -431,7 +434,12 @@ void BSplCLib::BuildCache(const double                      theParameter,
                                                                      theFlatKnots,
                                                                      thePoles,
                                                                      theWeights,
-                                                                     theCacheArray);
+                                                                     theCacheArray,
+                                                                     anOriginData);
+  if (theOrigin != nullptr)
+  {
+    theOrigin->SetCoord(anOrigin[0], anOrigin[1], anOrigin[2]);
+  }
 }
 
 //=================================================================================================

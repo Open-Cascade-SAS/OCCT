@@ -415,11 +415,10 @@ void ApproxInt_Approx::SetParameters(const double                     Tol3d,
   myComputeLineBezier
     .Init(myDegMin, myDegMax, myTol3d, myTol2d, myNbIterMax, true, Parametrization);
 
-  if (!ApproxWithTangency)
-  {
-    myComputeLine.SetConstraints(AppParCurves_PassPoint, AppParCurves_PassPoint);
-    myComputeLineBezier.SetConstraints(AppParCurves_PassPoint, AppParCurves_PassPoint);
-  }
+  const AppParCurves_Constraint aConstraint =
+    ApproxWithTangency ? AppParCurves_TangencyPoint : AppParCurves_PassPoint;
+  myComputeLine.SetConstraints(aConstraint, aConstraint);
+  myComputeLineBezier.SetConstraints(aConstraint, aConstraint);
 
   myData.myBezierApprox = true;
 }
@@ -660,6 +659,10 @@ void ApproxInt_Approx::buildCurve(const occ::handle<TheWLine>& theline, void* co
     else
     {
       myComputeLine.Perform(myMultiLine);
+      if (!myComputeLine.IsAllApproximated())
+      {
+        return;
+      }
     }
 
     UpdateTolReached();

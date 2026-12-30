@@ -51,6 +51,7 @@ void configureReader(RWObj_CafReader& theReader, const DEOBJ_ConfigurationNode& 
   theReader.SetFileLengthUnit(theNode.InternalParameters.FileLengthUnit);
   theReader.SetFileCoordinateSystem(theNode.InternalParameters.FileCS);
   theReader.SetRootPrefix(theNode.InternalParameters.ReadRootPrefix);
+  theReader.SetFillIncompleteDocument(theNode.InternalParameters.ReadFillIncomplete);
   theReader.SetMemoryLimitMiB(theNode.InternalParameters.ReadMemoryLimitMiB);
 }
 

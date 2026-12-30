@@ -27,7 +27,6 @@
 #include <Geom_Curve.hxx>
 #include <Precision.hxx>
 #include <TopOpeBRepDS_Curve.hxx>
-#include <TopOpeBRepDS_Dumper.hxx>
 #include <TopOpeBRepDS_Interference.hxx>
 #include <TopOpeBRepDS_SurfaceCurveInterference.hxx>
 

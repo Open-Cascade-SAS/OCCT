@@ -45,7 +45,10 @@ else()
     set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-elaborated-enum-base")
     set (CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   -Wno-elaborated-enum-base")
   endif()
-  add_definitions(-DOCC_CONVERT_SIGNALS)
+  # WebAssembly traps are not delivered as POSIX signals.
+  if (NOT EMSCRIPTEN)
+    add_definitions(-DOCC_CONVERT_SIGNALS)
+  endif()
 endif()
 
 # enable structured exceptions for MSVC

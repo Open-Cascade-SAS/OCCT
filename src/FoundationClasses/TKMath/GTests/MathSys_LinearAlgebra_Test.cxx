@@ -13,7 +13,12 @@
 
 #include <MathSys_LinearAlgebra.hxx>
 
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
+
 #include <gtest/gtest.h>
+
+#include <cmath>
 
 TEST(MathSys_LinearAlgebraTest, FailedUnscalingHasNoDirection)
 {
@@ -53,4 +58,43 @@ TEST(MathSys_LinearAlgebraTest, SolveLinearized_SmallColumnOfFullRankMatrix_IsKe
   EXPECT_EQ(aResult.Rank, 2u);
   EXPECT_NEAR(aResult.Solution->At(0), 3.0, 1.0e-14);
   EXPECT_NEAR(aResult.Solution->At(1), 2.0, 1.0e-14);
+}
+
+//==================================================================================================
+
+TEST(MathSys_LinearAlgebraTest, ReduceToTriangle_SubnormalColumn_StaysFinite)
+{
+  // Squared norm of third column underflows to zero.
+  const double     aTiny = 1.0e-310;
+  MathUtils_Matrix aMatrix(3, 4);
+  const double     aValues[3][4] = {{0.35, 0.0, 1.5e-308, 0.65},
+                                    {0.0, 0.35, 0.0, 0.25},
+                                    {0.004, -0.27, aTiny, 0.5}};
+  for (size_t aRow = 0; aRow < 3; ++aRow)
+  {
+    for (size_t aCol = 0; aCol < 4; ++aCol)
+    {
+      aMatrix.ChangeAt(aRow, aCol) = aValues[aRow][aCol];
+    }
+  }
+  MathUtils_Vector aRhs(3);
+  aRhs.ChangeAt(0)      = 0.2;
+  aRhs.ChangeAt(1)      = -0.3;
+  aRhs.ChangeAt(2)      = 0.01;
+  const double aRhsNorm = std::sqrt(0.2 * 0.2 + 0.3 * 0.3 + 0.01 * 0.01);
+
+  MathSys::Utils::ReduceToTriangle(aMatrix, aRhs);
+
+  double aReducedNormSq = 0.0;
+  for (size_t aRow = 0; aRow < 3; ++aRow)
+  {
+    EXPECT_TRUE(std::isfinite(aRhs.At(aRow)));
+    aReducedNormSq += aRhs.At(aRow) * aRhs.At(aRow);
+    for (size_t aCol = aRow; aCol < 4; ++aCol)
+    {
+      EXPECT_TRUE(std::isfinite(aMatrix.At(aRow, aCol)));
+    }
+  }
+  // Reflections keep norm of right hand side.
+  EXPECT_NEAR(std::sqrt(aReducedNormSq), aRhsNorm, 1.0e-15);
 }

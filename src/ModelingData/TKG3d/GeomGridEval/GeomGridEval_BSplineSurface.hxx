@@ -26,8 +26,8 @@
 //! Stateless evaluator - constructor takes geometry, parameters passed to methods.
 //!
 //! Optimizes evaluation by:
-//! - Pre-computing span indices for U and V parameters separately (O(aNbU + aNbV))
-//! - Calculating polynomial coefficients once for all points of a (USpan, VSpan) pair
+//! - Calculating basis functions of each U and V parameter once
+//! - Summing poles across a row of grid once for all its points, also of different spans
 //!
 //! Parameters can be given in any order; consecutive ones in same span are faster.
 //!

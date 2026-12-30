@@ -65,6 +65,8 @@
 
 #include "../Geom/Geom_OffsetCurveUtils.pxx"
 
+#include <algorithm>
+
 // #include <GeomConvert_BSplineCurveKnotSplitting.hxx>
 static const double PosTol = Precision::PConfusion() / 2;
 
@@ -425,8 +427,7 @@ int GeomAdaptor_Curve::NbIntervals(const GeomAbs_Shape S) const
 
   else if (myTypeCurve == GeomAbs_OffsetCurve)
   {
-    int           myNbIntervals = 1;
-    GeomAbs_Shape BaseS         = GeomAbs_C0;
+    GeomAbs_Shape BaseS = GeomAbs_C0;
     switch (S)
     {
       case GeomAbs_G1:
@@ -445,25 +446,10 @@ int GeomAdaptor_Curve::NbIntervals(const GeomAbs_Shape S) const
       default:
         BaseS = GeomAbs_CN;
     }
-    GeomAdaptor_Curve C(occ::down_cast<Geom_OffsetCurve>(myCurve)->BasisCurve(), myFirst, myLast);
-    // akm 05/04/02 (OCC278)  If our curve is trimmed we must recalculate
-    //                    the number of intervals obtained from the basis to
-    //              vvv   reflect parameter bounds
-    int iNbBasisInt = C.NbIntervals(BaseS), iInt;
-    if (iNbBasisInt > 1)
-    {
-      NCollection_Array1<double> rdfInter(1, 1 + iNbBasisInt);
-      C.Intervals(rdfInter, BaseS);
-      for (iInt = 1; iInt <= iNbBasisInt; iInt++)
-      {
-        if (rdfInter(iInt) > myFirst && rdfInter(iInt) < myLast)
-        {
-          myNbIntervals++;
-        }
-      }
-    }
-    // akm 05/04/02 ^^^
-    return myNbIntervals;
+    const GeomAdaptor_Curve aBasis(occ::down_cast<Geom_OffsetCurve>(myCurve)->BasisCurve(),
+                                   myFirst,
+                                   myLast);
+    return aBasis.NbIntervals(BaseS);
   }
 
   else
@@ -520,8 +506,7 @@ void GeomAdaptor_Curve::Intervals(NCollection_Array1<double>& T, const GeomAbs_S
 
   else if (myTypeCurve == GeomAbs_OffsetCurve)
   {
-    int           myNbIntervals = 1;
-    GeomAbs_Shape BaseS         = GeomAbs_C0;
+    GeomAbs_Shape BaseS = GeomAbs_C0;
     switch (S)
     {
       case GeomAbs_G1:
@@ -540,28 +525,10 @@ void GeomAdaptor_Curve::Intervals(NCollection_Array1<double>& T, const GeomAbs_S
       default:
         BaseS = GeomAbs_CN;
     }
-    GeomAdaptor_Curve C(occ::down_cast<Geom_OffsetCurve>(myCurve)->BasisCurve(), myFirst, myLast);
-    // akm 05/04/02 (OCC278)  If our curve is trimmed we must recalculate
-    //                    the array of intervals obtained from the basis to
-    //              vvv   reflect parameter bounds
-    int iNbBasisInt = C.NbIntervals(BaseS), iInt;
-    if (iNbBasisInt > 1)
-    {
-      NCollection_Array1<double> rdfInter(1, 1 + iNbBasisInt);
-      C.Intervals(rdfInter, BaseS);
-      for (iInt = 1; iInt <= iNbBasisInt; iInt++)
-      {
-        if (rdfInter(iInt) > myFirst && rdfInter(iInt) < myLast)
-        {
-          T(++myNbIntervals) = rdfInter(iInt);
-        }
-      }
-    }
-    // old - myNbIntervals = C.NbIntervals(BaseS);
-    // old - C.Intervals(T, BaseS);
-    // akm 05/04/02 ^^^
-    T(T.Lower())                 = myFirst;
-    T(T.Lower() + myNbIntervals) = myLast;
+    const GeomAdaptor_Curve aBasis(occ::down_cast<Geom_OffsetCurve>(myCurve)->BasisCurve(),
+                                   myFirst,
+                                   myLast);
+    aBasis.Intervals(T, BaseS);
   }
 
   else
@@ -648,39 +615,57 @@ void GeomAdaptor_Curve::RebuildCache(const double theParameter) const
 
 //=================================================================================================
 
-bool GeomAdaptor_Curve::IsBoundary(const double theU, int& theSpanStart, int& theSpanFinish) const
+bool GeomAdaptor_Curve::IsBoundary(const double theU,
+                                   double&      theParam,
+                                   int&         theSpanStart,
+                                   int&         theSpanFinish) const
 {
-  const auto* aBSplData = std::get_if<BSplineData>(&myCurveData);
-  if (aBSplData != nullptr && (theU == myFirst || theU == myLast))
+  if (theU != myFirst && theU != myLast)
   {
-    const auto& aBSpl = aBSplData->Curve;
-    if (theU == myFirst)
-    {
-      aBSpl->LocateU(myFirst, PosTol, theSpanStart, theSpanFinish);
-      if (theSpanStart < 1)
-      {
-        theSpanStart = 1;
-      }
-      if (theSpanStart >= theSpanFinish)
-      {
-        theSpanFinish = theSpanStart + 1;
-      }
-    }
-    else if (theU == myLast)
-    {
-      aBSpl->LocateU(myLast, PosTol, theSpanStart, theSpanFinish);
-      if (theSpanFinish > aBSpl->NbKnots())
-      {
-        theSpanFinish = aBSpl->NbKnots();
-      }
-      if (theSpanStart >= theSpanFinish)
-      {
-        theSpanStart = theSpanFinish - 1;
-      }
-    }
-    return true;
+    return false;
   }
-  return false;
+  const auto&  aBSpl    = std::get<BSplineData>(myCurveData).Curve;
+  const int    aNbKnots = aBSpl->NbKnots();
+  const double aPeriod  = aBSpl->Knot(aNbKnots) - aBSpl->Knot(1);
+  const bool   isFirst  = theU == myFirst;
+  // Periodic bound is located in base period, span is one inside trim interval.
+  theParam =
+    aBSpl->IsPeriodic() ? ElCLib::InPeriod(theU, aBSpl->Knot(1), aBSpl->Knot(aNbKnots)) : theU;
+  aBSpl->LocateU(theParam, PosTol, theSpanStart, theSpanFinish);
+  if (isFirst)
+  {
+    if (aBSpl->IsPeriodic() && theSpanStart >= aNbKnots)
+    {
+      // End of period is its start for first bound.
+      theParam -= aPeriod;
+      theSpanStart = theSpanFinish = 1;
+    }
+    theSpanStart = std::max(theSpanStart, 1);
+    if (theSpanStart >= theSpanFinish)
+    {
+      theSpanFinish = theSpanStart + 1;
+    }
+  }
+  else
+  {
+    if (aBSpl->IsPeriodic() && theSpanFinish <= 1)
+    {
+      // Start of period is its end for last bound.
+      theParam += aPeriod;
+      theSpanStart = theSpanFinish = aNbKnots;
+    }
+    theSpanFinish = std::min(theSpanFinish, aNbKnots);
+    if (theSpanStart >= theSpanFinish)
+    {
+      theSpanStart = theSpanFinish - 1;
+    }
+  }
+  if (aBSpl->IsPeriodic())
+  {
+    // Bound within tolerance of knot is evaluated at that knot.
+    theParam = std::clamp(theParam, aBSpl->Knot(theSpanStart), aBSpl->Knot(theSpanFinish));
+  }
+  return true;
 }
 
 //=================================================================================================
@@ -730,11 +715,12 @@ gp_Pnt GeomAdaptor_Curve::EvalD0(const double theU) const
       {
         return myCurve->EvalD0(U);
       }
-      int   aStart = 0, aFinish = 0;
-      auto& aBSplData = std::get<BSplineData>(myCurveData);
-      if (IsBoundary(U, aStart, aFinish))
+      int    aStart = 0, aFinish = 0;
+      double aParam    = U;
+      auto&  aBSplData = std::get<BSplineData>(myCurveData);
+      if (IsBoundary(U, aParam, aStart, aFinish))
       {
-        aBSplData.Curve->LocalD0(U, aStart, aFinish, P);
+        aBSplData.Curve->LocalD0(aParam, aStart, aFinish, P);
       }
       else
       {
@@ -816,11 +802,12 @@ Geom_Curve::ResD1 GeomAdaptor_Curve::EvalD1(const double theU) const
       {
         return myCurve->EvalD1(U);
       }
-      int   aStart = 0, aFinish = 0;
-      auto& aBSplData = std::get<BSplineData>(myCurveData);
-      if (IsBoundary(U, aStart, aFinish))
+      int    aStart = 0, aFinish = 0;
+      double aParam    = U;
+      auto&  aBSplData = std::get<BSplineData>(myCurveData);
+      if (IsBoundary(U, aParam, aStart, aFinish))
       {
-        aBSplData.Curve->LocalD1(U, aStart, aFinish, aResult.Point, aResult.D1);
+        aBSplData.Curve->LocalD1(aParam, aStart, aFinish, aResult.Point, aResult.D1);
       }
       else
       {
@@ -904,11 +891,12 @@ Geom_Curve::ResD2 GeomAdaptor_Curve::EvalD2(const double theU) const
       {
         return myCurve->EvalD2(U);
       }
-      int   aStart = 0, aFinish = 0;
-      auto& aBSplData = std::get<BSplineData>(myCurveData);
-      if (IsBoundary(U, aStart, aFinish))
+      int    aStart = 0, aFinish = 0;
+      double aParam    = U;
+      auto&  aBSplData = std::get<BSplineData>(myCurveData);
+      if (IsBoundary(U, aParam, aStart, aFinish))
       {
-        aBSplData.Curve->LocalD2(U, aStart, aFinish, aResult.Point, aResult.D1, aResult.D2);
+        aBSplData.Curve->LocalD2(aParam, aStart, aFinish, aResult.Point, aResult.D1, aResult.D2);
       }
       else
       {
@@ -1010,12 +998,13 @@ Geom_Curve::ResD3 GeomAdaptor_Curve::EvalD3(const double theU) const
       {
         return myCurve->EvalD3(U);
       }
-      int   aStart = 0, aFinish = 0;
-      auto& aBSplData = std::get<BSplineData>(myCurveData);
-      if (IsBoundary(U, aStart, aFinish))
+      int    aStart = 0, aFinish = 0;
+      double aParam    = U;
+      auto&  aBSplData = std::get<BSplineData>(myCurveData);
+      if (IsBoundary(U, aParam, aStart, aFinish))
       {
         aBSplData.Curve
-          ->LocalD3(U, aStart, aFinish, aResult.Point, aResult.D1, aResult.D2, aResult.D3);
+          ->LocalD3(aParam, aStart, aFinish, aResult.Point, aResult.D1, aResult.D2, aResult.D3);
       }
       else
       {
@@ -1084,10 +1073,11 @@ gp_Vec GeomAdaptor_Curve::EvalDN(const double theU, const int theN) const
       {
         return myCurve->EvalDN(U, N);
       }
-      int aStart = 0, aFinish = 0;
-      if (IsBoundary(U, aStart, aFinish))
+      int    aStart = 0, aFinish = 0;
+      double aParam = U;
+      if (IsBoundary(U, aParam, aStart, aFinish))
       {
-        return std::get<BSplineData>(myCurveData).Curve->LocalDN(U, aStart, aFinish, N);
+        return std::get<BSplineData>(myCurveData).Curve->LocalDN(aParam, aStart, aFinish, N);
       }
       else
       {
@@ -1301,4 +1291,57 @@ occ::handle<Geom_OffsetCurve> GeomAdaptor_Curve::OffsetCurve() const
     throw Standard_NoSuchObject("GeomAdaptor_Curve::OffsetCurve");
   }
   return occ::down_cast<Geom_OffsetCurve>(myCurve);
+}
+
+//=================================================================================================
+
+Bnd_Box GeomAdaptor_Curve::Bounds(const double theFirst, const double theLast) const
+{
+  Bnd_Box                 aBox;
+  const GeomAbs_CurveType aType = GetType();
+  if (aType == GeomAbs_BSplineCurve)
+  {
+    const occ::handle<Geom_BSplineCurve> aCurve = BSpline();
+    if (aCurve->IsPeriodic() || aCurve->HasEvalRepresentation()
+        || theFirst < aCurve->FirstParameter() || theLast > aCurve->LastParameter())
+    {
+      aBox.SetWhole();
+      return aBox;
+    }
+    const NCollection_Array1<double>& aKnots     = aCurve->KnotSequence();
+    const NCollection_Array1<gp_Pnt>& aPoles     = aCurve->Poles();
+    const int                         aDegree    = aCurve->Degree();
+    const int                         aFirstSpan = std::clamp(
+      static_cast<int>(std::upper_bound(aKnots.cbegin(), aKnots.cend(), theFirst) - aKnots.cbegin())
+        - 1,
+      aDegree,
+      aCurve->NbPoles() - 1);
+    const int aLastSpan = std::clamp(
+      static_cast<int>(std::lower_bound(aKnots.cbegin(), aKnots.cend(), theLast) - aKnots.cbegin())
+        - 1,
+      aDegree,
+      aCurve->NbPoles() - 1);
+    for (int aPole = aFirstSpan - aDegree; aPole <= aLastSpan; ++aPole)
+    {
+      aBox.Add(aPoles.At(static_cast<size_t>(aPole)));
+    }
+    return aBox;
+  }
+  if (aType == GeomAbs_BezierCurve)
+  {
+    const occ::handle<Geom_BezierCurve> aCurve = Bezier();
+    if (aCurve->HasEvalRepresentation() || theFirst < aCurve->FirstParameter()
+        || theLast > aCurve->LastParameter())
+    {
+      aBox.SetWhole();
+      return aBox;
+    }
+    for (const gp_Pnt& aPole : aCurve->Poles())
+    {
+      aBox.Add(aPole);
+    }
+    return aBox;
+  }
+  aBox.SetWhole();
+  return aBox;
 }

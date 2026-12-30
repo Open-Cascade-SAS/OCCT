@@ -21,7 +21,6 @@
 
 #include <Standard_Macro.hxx>
 #include <Extrema_POnSurf.hxx>
-#include <Extrema_Array2OfPOnSurf.hxx>
 #include <NCollection_HArray2.hxx>
 
 Standard_HEADER_DEPRECATED("Extrema_HArray2OfPOnSurf.hxx is deprecated since OCCT 8.0.0. Use "

@@ -344,17 +344,6 @@ void TopOpeBRepBuild_Builder::GMergeFaces(const NCollection_List<TopoDS_Shape>& 
   G1.StatesON(TB1, TB2);
 
   const TopoDS_Shape& F1 = LF1.First();
-#ifdef OCCT_DEBUG
-  int  iF;
-  bool tSPS = GtraceSPS(F1, iF);
-  if (tSPS)
-  {
-    std::cout << std::endl << "--- GMergeFaces " << std::endl;
-    GdumpSAMDOM(LF1, (char*)"1 : ");
-    GdumpSAMDOM(LF2, (char*)"2 : ");
-    debmergef(iF);
-  }
-#endif
 
   // xpu070598 : filling up DS2
   NCollection_List<TopoDS_Shape>::Iterator itF1(LF1);
@@ -524,17 +513,6 @@ void TopOpeBRepBuild_Builder::GFillFacesWESMakeFaces(const NCollection_List<Topo
 
   TopOpeBRepBuild_WireEdgeSet WES(FF, this);
 
-#ifdef OCCT_DEBUG
-  int  iF;
-  bool tSPS = GtraceSPS(FF, iF);
-  if (tSPS)
-    GdumpSHASTA(iF, TB1, WES, "\n--- GFillFacesWESMakeFaces");
-  if (tSPS)
-    debfillf(iF);
-  if (tSPS)
-    debffwesmf(iF);
-#endif
-
   int n1    = 0;
   myFaces2d = true;
   int K1    = 1;
@@ -588,10 +566,6 @@ void TopOpeBRepBuild_Builder::GFillFacesWESMakeFaces(const NCollection_List<Topo
   for (it1.Initialize(LF1); it1.More(); it1.Next())
   {
     const TopoDS_Shape& S = it1.Value();
-#ifdef OCCT_DEBUG
-    int iS;
-    GtraceSPS(S, iS);
-#endif
     MarkSplit(S, TB1);
     NCollection_List<TopoDS_Shape>& LS1 = ChangeSplit(S, TB1);
     GCopyList(LOFS, LS1);
@@ -601,10 +575,6 @@ void TopOpeBRepBuild_Builder::GFillFacesWESMakeFaces(const NCollection_List<Topo
   for (it2.Initialize(LF2); it2.More(); it2.Next())
   {
     const TopoDS_Shape& S = it2.Value();
-#ifdef OCCT_DEBUG
-    int iS;
-    GtraceSPS(S, iS);
-#endif
     MarkSplit(S, TB2);
     NCollection_List<TopoDS_Shape>& LS2 = ChangeSplit(S, TB2);
     GCopyList(LOFS, LS2);
@@ -621,15 +591,6 @@ void TopOpeBRepBuild_Builder::GFillFaceWES(const TopoDS_Shape&                  
   TopAbs_State TB1, TB2;
   G1.StatesON(TB1, TB2);
   bool RevOri1 = G1.IsToReverse1();
-
-#ifdef OCCT_DEBUG
-  int  iF;
-  bool tSPS = GtraceSPS(FOR1, iF);
-  if (tSPS)
-    GdumpSHASTA(iF, TB1, WES, "--- GFillFaceWES", "START");
-  if (tSPS)
-    debfillf(iF);
-#endif
 
   // xpu200598 bcl1;bcl2; tsp(f9)
   bool opeCut   = Opec12() || Opec21();                         // xpu200598
@@ -670,11 +631,6 @@ void TopOpeBRepBuild_Builder::GFillFaceWES(const TopoDS_Shape&                  
     }
   }
 
-#ifdef OCCT_DEBUG
-  if (tSPS)
-    GdumpSHASTA(iF, TB1, WES, "--- GFillFaceWES", "END");
-#endif
-
 } // GFillFaceWES
 
 //=================================================================================================
@@ -686,24 +642,6 @@ void TopOpeBRepBuild_Builder::GFillWireWES(const TopoDS_Shape&                  
 {
   TopAbs_State TB1, TB2;
   G1.StatesON(TB1, TB2);
-
-#ifdef OCCT_DEBUG
-  int  iW;
-  bool tSPS = GtraceSPS(W, iW);
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    DEBSHASET(s, "--- GFillWireWES ", WES, " ");
-    GdumpSHA(W, (void*)s.ToCString());
-    std::cout << std::endl;
-    int                          nbe = 0;
-    TopOpeBRepTool_ShapeExplorer exE(W, TopAbs_EDGE);
-    for (; exE.More(); exE.Next())
-      nbe++;
-    std::cout << "--- GFillWireWES on W " << iW << " with " << nbe << " edges " << std::endl;
-    debfillw(iW);
-  }
-#endif
 
   TopOpeBRepTool_ShapeExplorer exEdge(W, TopAbs_EDGE);
   for (; exEdge.More(); exEdge.Next())
@@ -725,13 +663,6 @@ void TopOpeBRepBuild_Builder::GFillEdgeWES(const TopoDS_Shape&                  
   G1.StatesON(TB1, TB2);
 
 #ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPS = GtraceSPS(EOR, iE);
-  if (tSPS)
-    std::cout << std::endl;
-#endif
-
-#ifdef OCCT_DEBUG
   bool tosplit =
 #endif
     GToSplit(EOR, TB1);
@@ -739,15 +670,6 @@ void TopOpeBRepBuild_Builder::GFillEdgeWES(const TopoDS_Shape&                  
   bool tomerge =
 #endif
     GToMerge(EOR);
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-    GdumpSHASTA(iE, TB1, WES, "--- GFillEdgeWES ");
-  if (tSPS)
-    std::cout << " tosplit " << tosplit << " tomerge " << tomerge << std::endl;
-  if (tSPS)
-    debfille(iE);
-#endif
 
   const TopOpeBRepBuild_GTopo& GME = G1;
   GMergeEdgeWES(EOR, GME, WES);
@@ -850,19 +772,6 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
   // if (cut && TBToFill==OUT)  : myFaceToFill is the reference face,
   //                              we keep original edge's orientation
 
-#ifdef OCCT_DEBUG
-  int  iEOR;
-  bool tSPS = GtraceSPS(EOR, iEOR);
-  int  iWESF; /*bool tSPSW = */
-  GtraceSPS(WES.Face(), iWESF);
-  if (tSPS)
-    GdumpSHASTA(iEOR, TB1, WES, "\n--- GSplitEdgeWES", "START");
-  if (tSPS)
-    std::cout << " RevOri1 : " << RevOri1 << std::endl;
-  if (tSPS)
-    debsplite(iEOR);
-#endif
-
   bool tosplit = GToSplit(EOR, TB1);
   if (tosplit)
   {
@@ -917,17 +826,6 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
   {
     const NCollection_List<TopoDS_Shape>& LSE = Splits(EOR, TB1);
 
-#ifdef OCCT_DEBUG
-    if (tSPS)
-    {
-      GdumpSHASTA(iEOR, TB1, WES, "--- GSplitEdgeWES", "WES+ Split");
-      std::cout << " ";
-      TopAbs::Print(TB1, std::cout) << " : " << LSE.Extent() << " edge(s) ";
-      TopAbs::Print(neworiE, std::cout);
-      std::cout << std::endl;
-    }
-#endif
-
     for (NCollection_List<TopoDS_Shape>::Iterator it(LSE); it.More(); it.Next())
     {
       TopoDS_Edge newE = TopoDS::Edge(it.Value());
@@ -963,18 +861,6 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
         newE.Orientation(neworiE);
       }
 
-#ifdef OCCT_DEBUG
-      if (tSPS)
-        debaddpwes(iWESF,
-                   TB1,
-                   iEOR,
-                   neworiE,
-                   (TopOpeBRepBuild_Builder* const)this,
-                   &WES,
-                   "GSplitEdgeWES ",
-                   "WES+ Eisspl ");
-#endif
-
       WES.AddStartElement(newE);
     }
   } // issplit
@@ -1004,23 +890,6 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
           add = true;
         }
       }
-
-#ifdef OCCT_DEBUG
-      std::cout << "o-o GridFF ffil F" << ifil << " se E" << iEOR << " / " << iWESF << " ";
-      TopAbs::Print(TB1, std::cout);
-      std::cout.flush();
-      if (!ftg)
-      {
-        std::cout << " : !ftg --> ";
-        GKeepShape(EOR, LSclass, TB1);
-        std::cout.flush();
-      }
-      else
-      {
-        std::cout << " : ftg --> non gardee" << std::endl;
-        std::cout.flush();
-      }
-#endif
     }
     else
     {
@@ -1029,12 +898,6 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
       testkeep      = hs && (!hg);
       if (testkeep)
       {
-#ifdef OCCT_DEBUG
-        if (tSPS)
-        {
-          std::cout << "--- GSplitEdgeWES ";
-        }
-#endif
         TopAbs_State pos;
         bool         keep = GKeepShape1(EOR, LSclass, TB1, pos);
         if (!keep)
@@ -1069,31 +932,9 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
       {
         newE.Orientation(neworiE);
       }
-#ifdef OCCT_DEBUG
-      if (tSPS)
-      {
-        DEBSHASET(ss, "--- GSplitEdgeWES ", WES, " WES+ edge ");
-        GdumpSHA(newE, (void*)ss.ToCString());
-        std::cout << " ";
-        TopAbs::Print(TB1, std::cout) << " : 1 edge ";
-        TopAbs::Print(neworiE, std::cout);
-        std::cout << std::endl;
-      }
-#endif
 
       if (isstart)
       {
-#ifdef OCCT_DEBUG
-        if (tSPS)
-          debaddpwes(iWESF,
-                     TB1,
-                     iEOR,
-                     neworiE,
-                     (TopOpeBRepBuild_Builder* const)this,
-                     &WES,
-                     "GSplitEdgeWES ",
-                     "WES+ Enospl ");
-#endif
         WES.AddStartElement(newE);
       }
       else
@@ -1103,11 +944,6 @@ void TopOpeBRepBuild_Builder::GSplitEdgeWES(const TopoDS_Shape&                 
     } // add
 
   } // !issplit
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-    GdumpSHASTA(iEOR, TB1, WES, "--- GSplitEdgeWES", "END");
-#endif
 
 } // GSplitEdgeWES
 
@@ -1121,19 +957,6 @@ void TopOpeBRepBuild_Builder::GMergeEdgeWES(const TopoDS_Shape&          EOR,
                                             const TopOpeBRepBuild_GTopo& G1,
                                             TopOpeBRepBuild_WireEdgeSet& WES)
 {
-#ifdef OCCT_DEBUG
-  int iWESF; /*bool tSPSW = */
-  GtraceSPS(WES.Face(), iWESF);
-  int  iEOR;
-  bool tSPS = GtraceSPS(EOR, iEOR);
-  if (tSPS)
-  {
-    debmergee(iEOR);
-    DEBSHASET(s, "\n--- GMergeEdgeWES ", WES, " START ");
-    GdumpSHAORIGEO(EOR, (void*)s.ToCString());
-    std::cout << std::endl;
-  }
-#endif
 
   bool closing = BRep_Tool::IsClosed(TopoDS::Edge(EOR), myFaceToFill); // xpu050598
   if (closing)
@@ -1188,18 +1011,6 @@ void TopOpeBRepBuild_Builder::GMergeEdgeWES(const TopoDS_Shape&          EOR,
       TopoDS_Shape newE = it.Value();
       newE.Orientation(neworiE);
 
-#ifdef OCCT_DEBUG
-      if (tSPS)
-        debaddpwes(iWESF,
-                   TB1,
-                   iEOR,
-                   neworiE,
-                   (TopOpeBRepBuild_Builder* const)this,
-                   &WES,
-                   "GMergeEdgeWES ",
-                   "WES+ Emerge ");
-#endif
-
       WES.AddStartElement(newE);
     }
     return;
@@ -1220,31 +1031,12 @@ void TopOpeBRepBuild_Builder::GMergeEdgeWES(const TopoDS_Shape&          EOR,
   ChangeMerged(EOR, TBEOR) = Splits(EOR, stspEOR);
 
   const NCollection_List<TopoDS_Shape>& ME = Merged(EOR, TBEOR);
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    DEBSHASET(s, "GMergeEdgeWES(1) ", WES, " WES+ Merged ");
-    GdumpSHA(EOR, (void*)s.ToCString());
-    std::cout << " ";
-    TopAbs::Print(TBEOR, std::cout);
-    std::cout << " : " << ME.Extent() << " edge" << std::endl;
-  }
-#endif
   for (NCollection_List<TopoDS_Shape>::Iterator it(ME); it.More(); it.Next())
   {
     TopoDS_Shape newE = it.Value();
     newE.Orientation(neworiE);
     WES.AddStartElement(newE);
   }
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    DEBSHASET(sss, "GMergeEdgeWES ", WES, " END ");
-    GdumpSHA(EOR, (void*)sss.ToCString());
-    std::cout << std::endl;
-  }
-#endif
 
 } // GMergeEdgeWES
 
@@ -1262,34 +1054,14 @@ void TopOpeBRepBuild_Builder::GSplitEdge(const TopoDS_Shape&                   E
   TopoDS_Shape EF = EOR;
   EF.Orientation(TopAbs_FORWARD);
 
-#ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPS = GtraceSPS(EOR, iE);
-  if (tSPS)
-    GdumpSHASTA(EOR, TB1, "--- GSplitEdge ", "\n");
-  if (tSPS)
-    GdumpEDG(EF);
-  if (tSPS)
-    debsplite(iE);
-#endif
-
   const TopoDS_Edge& EEF       = TopoDS::Edge(EF);
   bool               isse      = myDataStructure->DS().IsSectionEdge(EEF);
   bool               issplitON = IsSplit(EEF, TopAbs_ON);
   bool               takeON    = (TB1 == TopAbs_IN) && (isse) && (issplitON);
   takeON                       = false;
-#ifdef OCCT_DEBUG
-  if (tSPS)
-    std::cout << "---- takeON mis a 0" << std::endl;
-#endif
 
   if (takeON)
   {
-
-#ifdef OCCT_DEBUG
-    if (tSPS)
-      GdumpSHASTA(EOR, TB1, "--- GSplitEdge takeON ", "\n");
-#endif
 
     MarkSplit(EF, TB1);
     NCollection_List<TopoDS_Shape>& SSEL = ChangeSplit(EF, TB1);

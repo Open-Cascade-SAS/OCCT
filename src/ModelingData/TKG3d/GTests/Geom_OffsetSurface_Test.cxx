@@ -11,7 +11,16 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <Geom_BezierSurface.hxx>
 #include <Geom_ConicalSurface.hxx>
+#include <Geom_Circle.hxx>
+#include <Geom_SurfaceOfLinearExtrusion.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <Geom_Curve.hxx>
+#include <NCollection_Array1.hxx>
+
+#include <array>
+#include <utility>
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_Plane.hxx>
@@ -23,12 +32,37 @@
 #include <gp_Dir.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_GTrsf2d.hxx>
 #include <gp_Vec.hxx>
+#include <NCollection_Array2.hxx>
 #include <Precision.hxx>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+
+namespace
+{
+//! Compares vectors with tolerance.
+bool VectorsEqual(const gp_Vec& theV1, const gp_Vec& theV2, double theTol)
+{
+  return (theV1 - theV2).Magnitude() < theTol;
+}
+
+//==================================================================================================
+
+gp_Pnt offsetDefinition(const Geom_Surface& theBasis,
+                        const double        theU,
+                        const double        theV,
+                        const double        theDistance)
+{
+  gp_Pnt aPoint;
+  gp_Vec aDU, aDV;
+  theBasis.D1(theU, theV, aPoint, aDU, aDV);
+  return aPoint.Translated(aDU.Crossed(aDV).Normalized() * theDistance);
+}
+} // namespace
 
 class Geom_OffsetSurface_Test : public ::testing::Test
 {
@@ -251,13 +285,16 @@ TEST(Geom_OffsetSurface_EquivalentSurface, Cone_PositiveOffset_ReturnsOffsetCone
   const double                     aRefRadius = 10.0;
   occ::handle<Geom_ConicalSurface> aCone = new Geom_ConicalSurface(anAxis, aSemiAngle, aRefRadius);
 
-  const double                    anOffset     = 2.0;
-  occ::handle<Geom_OffsetSurface> anOffsetSurf = new Geom_OffsetSurface(aCone, anOffset);
+  const double                    anOffset = 2.0;
+  occ::handle<Geom_OffsetSurface> anOffsetSurf =
+    new Geom_OffsetSurface(new Geom_RectangularTrimmedSurface(aCone, 0., 2 * M_PI, 0., 11.),
+                           anOffset);
 
   occ::handle<Geom_Surface> anEquiv = anOffsetSurf->Surface();
   ASSERT_FALSE(anEquiv.IsNull());
 
-  occ::handle<Geom_ConicalSurface> anEquivCone = occ::down_cast<Geom_ConicalSurface>(anEquiv);
+  occ::handle<Geom_ConicalSurface> anEquivCone = occ::down_cast<Geom_ConicalSurface>(
+    occ::down_cast<Geom_RectangularTrimmedSurface>(anEquiv)->BasisSurface());
   ASSERT_FALSE(anEquivCone.IsNull());
 
   // Semi-angle should remain the same.
@@ -312,7 +349,7 @@ TEST(Geom_OffsetSurface_EquivalentSurface, Torus_NegativeOffset_ReturnsSmallerTo
   EXPECT_NEAR(anEquivTorus->MinorRadius(), aMinorRadius - 2.0, Precision::Confusion());
 }
 
-TEST(Geom_OffsetSurface_EquivalentSurface, Torus_NegativeMinorRadiusFlip_ReturnsFlippedTorus)
+TEST(Geom_OffsetSurface_EquivalentSurface, Torus_NegativeMinorRadius_ReturnsNull)
 {
   gp_Ax3                            anAxis(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1));
   const double                      aMajorRadius = 20.0;
@@ -323,14 +360,8 @@ TEST(Geom_OffsetSurface_EquivalentSurface, Torus_NegativeMinorRadiusFlip_Returns
   const double                    anOffset     = -5.0; // Results in minor radius = -2
   occ::handle<Geom_OffsetSurface> anOffsetSurf = new Geom_OffsetSurface(aTorus, anOffset);
 
-  occ::handle<Geom_Surface> anEquiv = anOffsetSurf->Surface();
-  ASSERT_FALSE(anEquiv.IsNull());
-
-  occ::handle<Geom_ToroidalSurface> anEquivTorus = occ::down_cast<Geom_ToroidalSurface>(anEquiv);
-  ASSERT_FALSE(anEquivTorus.IsNull());
-
-  EXPECT_NEAR(anEquivTorus->MajorRadius(), aMajorRadius, Precision::Confusion());
-  EXPECT_NEAR(anEquivTorus->MinorRadius(), 2.0, Precision::Confusion());
+  // Torus with opposite minor radius has V shifted by PI.
+  EXPECT_TRUE(anOffsetSurf->Surface().IsNull());
 }
 
 TEST(Geom_OffsetSurface_EquivalentSurface, ZeroOffset_ReturnsBasisSurface)
@@ -423,15 +454,6 @@ TEST(Geom_OffsetSurface_EquivalentSurface, EquivalentSurface_EvaluationConsisten
 }
 
 // Tests for D0, D1, D2, D3 consistency between offset surface and equivalent surface via adaptor.
-
-namespace
-{
-//! Helper to compare vectors with tolerance.
-bool VectorsEqual(const gp_Vec& theV1, const gp_Vec& theV2, double theTol)
-{
-  return (theV1 - theV2).Magnitude() < theTol;
-}
-} // namespace
 
 TEST(Geom_OffsetSurface_Derivatives, Plane_D0D1D2D3_Consistency)
 {
@@ -623,8 +645,10 @@ TEST(Geom_OffsetSurface_Derivatives, Cone_D0D1D2_Consistency)
   const double                     aRefRadius = 10.0;
   occ::handle<Geom_ConicalSurface> aCone = new Geom_ConicalSurface(anAxis, aSemiAngle, aRefRadius);
 
-  const double                    anOffset     = 2.0;
-  occ::handle<Geom_OffsetSurface> anOffsetSurf = new Geom_OffsetSurface(aCone, anOffset);
+  const double                    anOffset = 2.0;
+  occ::handle<Geom_OffsetSurface> anOffsetSurf =
+    new Geom_OffsetSurface(new Geom_RectangularTrimmedSurface(aCone, 0., 2 * M_PI, 0., 11.),
+                           anOffset);
 
   GeomAdaptor_Surface       anOffsetAdaptor(anOffsetSurf);
   occ::handle<Geom_Surface> anEquiv = anOffsetSurf->Surface();
@@ -1211,8 +1235,10 @@ TEST(Geom_OffsetSurface_ThreeWay, Cone_D0D1_ThreeWayConsistency)
   const double                     aRefRadius = 10.0;
   occ::handle<Geom_ConicalSurface> aCone = new Geom_ConicalSurface(anAxis, aSemiAngle, aRefRadius);
 
-  const double                    anOffset     = 2.0;
-  occ::handle<Geom_OffsetSurface> anOffsetSurf = new Geom_OffsetSurface(aCone, anOffset);
+  const double                    anOffset = 2.0;
+  occ::handle<Geom_OffsetSurface> anOffsetSurf =
+    new Geom_OffsetSurface(new Geom_RectangularTrimmedSurface(aCone, 0., 2 * M_PI, 0., 11.),
+                           anOffset);
 
   GeomAdaptor_Surface       anOffsetAdaptor(anOffsetSurf);
   occ::handle<Geom_Surface> anEquiv = anOffsetSurf->Surface();
@@ -1287,6 +1313,373 @@ TEST_F(Geom_OffsetSurface_Test, PlaneOffsetUsesOriginalDirectedUVNormal)
         EXPECT_LE(anEquivalent->EvalD0(.375, -.625).Distance(anExpected), 1e-12);
         EXPECT_LE(anOffset.EvalD0(.375, -.625).Distance(anExpected), 1e-12);
       }
+    }
+  }
+}
+
+TEST(Geom_OffsetSurface_Parameters, NegativeCylinderPreservesBasisParametersAndDerivatives)
+{
+  for (const bool isIndirect : {false, true})
+  {
+    gp_Ax3 anAxis;
+    if (isIndirect)
+    {
+      anAxis.XReverse();
+    }
+    const occ::handle<Geom_Surface> aBase     = new Geom_CylindricalSurface(anAxis, 2.);
+    const double                    aDistance = isIndirect ? 3. : -3.;
+    const Geom_OffsetSurface        anOffset(aBase, aDistance);
+    const GeomAdaptor_Surface       anAdaptor(
+      occ::handle<Geom_Surface>(new Geom_OffsetSurface(aBase, aDistance)));
+    for (const double aU : {0., .7, 2.1})
+    {
+      gp_Pnt aPoint;
+      gp_Vec aDU, aDV, aDUU, aDVV, aDUV;
+      anOffset.D2(aU, .4, aPoint, aDU, aDV, aDUU, aDVV, aDUV);
+      const gp_Vec aRadial(anAxis.XDirection().XYZ() * std::cos(aU)
+                           + anAxis.YDirection().XYZ() * std::sin(aU));
+      const gp_Vec aTangent(anAxis.XDirection().XYZ() * -std::sin(aU)
+                            + anAxis.YDirection().XYZ() * std::cos(aU));
+      EXPECT_NEAR(aPoint.Distance(offsetDefinition(*aBase, aU, .4, aDistance)), 0., 1.e-12);
+      EXPECT_NEAR(anAdaptor.Value(aU, .4).Distance(aPoint), 0., 1.e-12);
+      EXPECT_NEAR((aDU + aTangent).Magnitude(), 0., 1.e-12);
+      EXPECT_NEAR((aDV - gp_Vec(anAxis.Direction())).Magnitude(), 0., 1.e-12);
+      EXPECT_NEAR((aDUU - aRadial).Magnitude(), 0., 1.e-12);
+      EXPECT_NEAR(aDVV.Magnitude(), 0., 1.e-12);
+      EXPECT_NEAR(aDUV.Magnitude(), 0., 1.e-12);
+      EXPECT_NEAR((anOffset.DN(aU, .4, 3, 0) - aTangent).Magnitude(), 0., 1.e-12);
+    }
+  }
+}
+
+TEST(Geom_OffsetSurface_Parameters, NegativeSpherePreservesBasisParameters)
+{
+  for (const bool isIndirect : {false, true})
+  {
+    gp_Ax3 anAxis;
+    if (isIndirect)
+    {
+      anAxis.YReverse();
+    }
+    const occ::handle<Geom_Surface> aBase     = new Geom_SphericalSurface(anAxis, 2.);
+    const double                    aDistance = isIndirect ? 3. : -3.;
+    const Geom_OffsetSurface        anOffset(aBase, aDistance);
+    for (const double aU : {.3, .7, 2.1})
+    {
+      for (const double aV : {-.4, .2, .6})
+      {
+        gp_Pnt aPoint;
+        gp_Vec aDU, aDV;
+        anOffset.D1(aU, aV, aPoint, aDU, aDV);
+        EXPECT_NEAR(aPoint.Distance(offsetDefinition(*aBase, aU, aV, aDistance)), 0., 1.e-12);
+        const gp_Vec aRadial(anAxis.XDirection().XYZ() * std::cos(aU)
+                             + anAxis.YDirection().XYZ() * std::sin(aU));
+        const gp_Vec aTangent(anAxis.XDirection().XYZ() * -std::sin(aU)
+                              + anAxis.YDirection().XYZ() * std::cos(aU));
+        EXPECT_NEAR((aDU + aTangent * std::cos(aV)).Magnitude(), 0., 1.e-12);
+        EXPECT_NEAR(
+          (aDV - (aRadial * std::sin(aV) - gp_Vec(anAxis.Direction()) * std::cos(aV))).Magnitude(),
+          0.,
+          1.e-12);
+      }
+    }
+  }
+}
+
+TEST(Geom_OffsetSurface_Parameters, NegativeTorusMinorRadiusPreservesBothParameters)
+{
+  for (const bool isIndirect : {false, true})
+  {
+    gp_Ax3 anAxis;
+    if (isIndirect)
+    {
+      anAxis.XReverse();
+    }
+    const occ::handle<Geom_Surface> aBase     = new Geom_ToroidalSurface(anAxis, 5., 1.);
+    const double                    aDistance = isIndirect ? 2. : -2.;
+    const Geom_OffsetSurface        anOffset(aBase, aDistance);
+    for (const double aU : {.3, 1.1})
+    {
+      for (const double aV : {-.4, .7, 2.1})
+      {
+        gp_Pnt aPoint;
+        gp_Vec aDU, aDV;
+        anOffset.D1(aU, aV, aPoint, aDU, aDV);
+        const gp_Vec aRadial(anAxis.XDirection().XYZ() * std::cos(aU)
+                             + anAxis.YDirection().XYZ() * std::sin(aU));
+        const gp_Vec aTangent(anAxis.XDirection().XYZ() * -std::sin(aU)
+                              + anAxis.YDirection().XYZ() * std::cos(aU));
+        EXPECT_NEAR(aPoint.Distance(offsetDefinition(*aBase, aU, aV, aDistance)), 0., 1.e-12);
+        EXPECT_NEAR((aDU - aTangent * (5. - std::cos(aV))).Magnitude(), 0., 1.e-12);
+        EXPECT_NEAR(
+          (aDV - (aRadial * std::sin(aV) - gp_Vec(anAxis.Direction()) * std::cos(aV))).Magnitude(),
+          0.,
+          1.e-12);
+      }
+    }
+  }
+}
+
+TEST(Geom_OffsetSurface_Parameters, SpindleTorusUsesTheLocalBasisNormal)
+{
+  const occ::handle<Geom_Surface> aBase = new Geom_ToroidalSurface(gp_Ax3(), 2., 3.);
+  const Geom_OffsetSurface        anOffset(aBase, -2.5);
+  EXPECT_TRUE(anOffset.Surface().IsNull());
+  for (const double aV : {.2, 2.7})
+  {
+    EXPECT_NEAR(anOffset.Value(.7, aV).Distance(offsetDefinition(*aBase, .7, aV, -2.5)),
+                0.,
+                1.e-12);
+  }
+}
+
+TEST(Geom_OffsetSurface_Parameters, FullConeUsesTheNormalOfEachNappe)
+{
+  const occ::handle<Geom_Surface> aBase = new Geom_ConicalSurface(gp_Ax3(), .4, 2.);
+  const Geom_OffsetSurface        anOffset(aBase, .7);
+  EXPECT_TRUE(anOffset.Surface().IsNull());
+  for (const double aV : {-8., 8.})
+  {
+    EXPECT_NEAR(anOffset.Value(.7, aV).Distance(offsetDefinition(*aBase, .7, aV, .7)), 0., 1.e-12);
+  }
+}
+
+TEST(Geom_OffsetSurface_Parameters, TrimmedNegativeConeNappeKeepsCanonicalParameters)
+{
+  const occ::handle<Geom_Surface> aCone = new Geom_ConicalSurface(gp_Ax3(), .4, 2.);
+  const occ::handle<Geom_Surface> aBase =
+    new Geom_RectangularTrimmedSurface(aCone, 0., 6., -10., -6.);
+  const Geom_OffsetSurface        anOffset(aBase, -1.);
+  const occ::handle<Geom_Surface> anEquivalent = anOffset.Surface();
+  ASSERT_FALSE(anEquivalent.IsNull());
+  for (const double aV : {-9., -7.})
+  {
+    const gp_Pnt anExpected = offsetDefinition(*aBase, .7, aV, -1.);
+    EXPECT_NEAR(anOffset.Value(.7, aV).Distance(anExpected), 0., 1.e-12);
+    EXPECT_NEAR(anEquivalent->Value(.7, aV).Distance(anExpected), 0., 1.e-12);
+  }
+}
+
+TEST(Geom_OffsetSurface_Parameters, NestedOffsetsRespectChangedNormalOrientation)
+{
+  for (const bool useExtrusion : {false, true})
+  {
+    const occ::handle<Geom_Surface> aBase =
+      useExtrusion
+        ? occ::handle<Geom_Surface>(
+            new Geom_SurfaceOfLinearExtrusion(new Geom_Circle(gp_Ax2(), 2.), gp_Dir(0., 0., 1.)))
+        : occ::handle<Geom_Surface>(new Geom_CylindricalSurface(gp_Ax3(), 2.));
+    const occ::handle<Geom_OffsetSurface> anInner = new Geom_OffsetSurface(aBase, -3.);
+    const Geom_OffsetSurface              anOuter(anInner, 1.);
+    for (const double aU : {.3, .7, 2.1})
+    {
+      EXPECT_NEAR(anOuter.Value(aU, .4).Distance(gp_Pnt(-2 * std::cos(aU), -2 * std::sin(aU), .4)),
+                  0.,
+                  1.e-12);
+    }
+  }
+  const occ::handle<Geom_Surface>       aTorus  = new Geom_ToroidalSurface(gp_Ax3(), 5., 1.);
+  const occ::handle<Geom_OffsetSurface> anInner = new Geom_OffsetSurface(aTorus, -2.);
+  const Geom_OffsetSurface              anOuter(anInner, .25);
+  const double                          aU = .7, aV = .4;
+  EXPECT_NEAR(anOuter.Value(aU, aV).Distance(gp_Pnt((5. - 1.25 * std::cos(aV)) * std::cos(aU),
+                                                    (5. - 1.25 * std::cos(aV)) * std::sin(aU),
+                                                    -1.25 * std::sin(aV))),
+              0.,
+              1.e-12);
+}
+
+TEST(Geom_OffsetSurface_Parameters, NestedCone_NormalReversedOnOneNappe_AddsDistances)
+{
+  // Inner offset has reversed normal on one side of its apex only.
+  const occ::handle<Geom_Surface>       aBase   = new Geom_ConicalSurface(gp_Ax3(), .4, 2.);
+  const occ::handle<Geom_OffsetSurface> anInner = new Geom_OffsetSurface(aBase, -4.);
+  const Geom_OffsetSurface              anOuter(anInner, .5);
+  EXPECT_TRUE(occ::down_cast<Geom_OffsetSurface>(anOuter.BasisSurface()).IsNull());
+  EXPECT_NEAR(anOuter.Offset(), -3.5, Precision::Confusion());
+  EXPECT_NEAR(anOuter.Value(.7, 0.).Distance(offsetDefinition(*aBase, .7, 0., -3.5)), 0., 1.e-12);
+  EXPECT_NEAR(anOuter.Value(.7, 20.).Distance(offsetDefinition(*aBase, .7, 20., -3.5)), 0., 1.e-12);
+}
+
+TEST(Geom_OffsetSurface_TransformTest, ParameterMethodsAgreeAndKeepPhysicalPoints)
+{
+  const gp_Ax3                                   anAxes;
+  const std::array<occ::handle<Geom_Surface>, 5> aBases = {
+    new Geom_Plane(anAxes),
+    new Geom_CylindricalSurface(anAxes, 2.),
+    new Geom_ConicalSurface(anAxes, .4, 2.),
+    new Geom_SphericalSurface(anAxes, 2.),
+    new Geom_ToroidalSurface(anAxes, 3., 1.)};
+  for (size_t anIndex = 0; anIndex < aBases.size(); ++anIndex)
+  {
+    SCOPED_TRACE(anIndex);
+    for (const bool isReflected : {false, true})
+    {
+      gp_Trsf aTransform;
+      aTransform.SetScale(gp_Pnt(), isReflected ? -2. : 2.);
+      aTransform.SetTranslationPart(gp_Vec(1., 2., 3.));
+      const Geom_OffsetSurface        anOffset(aBases[anIndex], anIndex == 1 ? -3. : .25);
+      const occ::handle<Geom_Surface> aCopy =
+        occ::down_cast<Geom_Surface>(anOffset.Transformed(aTransform));
+      double aU = .3, aV = .7;
+      anOffset.TransformParameters(aU, aV, aTransform);
+      gp_Pnt2d aMapped(.3, .7);
+      anOffset.ParametricTransformation(aTransform).Transforms(aMapped.ChangeCoord());
+      EXPECT_NEAR(aU, aMapped.X(), 1.e-12);
+      EXPECT_NEAR(aV, aMapped.Y(), 1.e-12);
+      const gp_Pnt anExpected = anOffset.Value(.3, .7).Transformed(aTransform);
+      EXPECT_NEAR(aCopy->Value(aU, aV).Distance(anExpected), 0., 1.e-12);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_OffsetSurface_Derivatives, BezierBasis_D2D3_MatchFiniteDifferences)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 4, 1, 4);
+  for (int aRow = 1; aRow <= 4; ++aRow)
+  {
+    for (int aColumn = 1; aColumn <= 4; ++aColumn)
+    {
+      const double aHeight = 0.7 * aRow * aColumn - 0.4 * aRow * aRow + 0.2 * aColumn;
+      aPoles.SetValue(aRow, aColumn, gp_Pnt(3. * aRow, 3. * aColumn + 0.5 * aRow, aHeight));
+    }
+  }
+  const occ::handle<Geom_BezierSurface> aBasis = new Geom_BezierSurface(aPoles);
+  const Geom_OffsetSurface              anOffset(aBasis, 0.35);
+  const GeomAdaptor_Surface             anAdaptor(new Geom_OffsetSurface(aBasis, 0.35));
+
+  // Central difference error is about 1e3 * aStep^2, below aTolerance.
+  const double aStep      = 1.e-5;
+  const double aTolerance = 1.e-6;
+  for (const double aU : {0.15, 0.5, 0.85})
+  {
+    for (const double aV : {0.2, 0.6, 0.9})
+    {
+      const Geom_Surface::ResD3 aD3      = anOffset.EvalD3(aU, aV);
+      const Geom_Surface::ResD2 aD2      = anOffset.EvalD2(aU, aV);
+      const Geom_Surface::ResD2 aD2Adapt = anAdaptor.EvalD2(aU, aV);
+      const Geom_Surface::ResD1 aUp      = anOffset.EvalD1(aU + aStep, aV);
+      const Geom_Surface::ResD1 aUm      = anOffset.EvalD1(aU - aStep, aV);
+      const Geom_Surface::ResD1 aVp      = anOffset.EvalD1(aU, aV + aStep);
+      const Geom_Surface::ResD1 aVm      = anOffset.EvalD1(aU, aV - aStep);
+      EXPECT_LT((aD2.D2U - (aUp.D1U - aUm.D1U) / (2. * aStep)).Magnitude(), aTolerance);
+      EXPECT_LT((aD2.D2V - (aVp.D1V - aVm.D1V) / (2. * aStep)).Magnitude(), aTolerance);
+      EXPECT_LT((aD2.D2UV - (aVp.D1U - aVm.D1U) / (2. * aStep)).Magnitude(), aTolerance);
+      EXPECT_LT((aD2.D2U - aD3.D2U).Magnitude(), Precision::Confusion());
+      EXPECT_LT((aD2.D2UV - aD3.D2UV).Magnitude(), Precision::Confusion());
+      EXPECT_LT((aD2.D2U - aD2Adapt.D2U).Magnitude(), Precision::Confusion());
+      EXPECT_LT((aD2.D2V - aD2Adapt.D2V).Magnitude(), Precision::Confusion());
+      EXPECT_LT((aD2.D2UV - aD2Adapt.D2UV).Magnitude(), Precision::Confusion());
+
+      const Geom_Surface::ResD2 aUp2 = anOffset.EvalD2(aU + aStep, aV);
+      const Geom_Surface::ResD2 aUm2 = anOffset.EvalD2(aU - aStep, aV);
+      const Geom_Surface::ResD2 aVp2 = anOffset.EvalD2(aU, aV + aStep);
+      const Geom_Surface::ResD2 aVm2 = anOffset.EvalD2(aU, aV - aStep);
+      EXPECT_LT((aD3.D3U - (aUp2.D2U - aUm2.D2U) / (2. * aStep)).Magnitude(), aTolerance);
+      EXPECT_LT((aD3.D3V - (aVp2.D2V - aVm2.D2V) / (2. * aStep)).Magnitude(), aTolerance);
+      EXPECT_LT((aD3.D3UUV - (aVp2.D2U - aVm2.D2U) / (2. * aStep)).Magnitude(), aTolerance);
+      EXPECT_LT((aD3.D3UVV - (aUp2.D2V - aUm2.D2V) / (2. * aStep)).Magnitude(), aTolerance);
+
+      // General order evaluation agrees with fixed order one.
+      EXPECT_LT((aBasis->EvalDN(aU, aV, 2, 0) - aBasis->EvalD2(aU, aV).D2U).Magnitude(),
+                Precision::Confusion());
+      EXPECT_LT((aBasis->EvalDN(aU, aV, 3, 0) - aBasis->EvalD3(aU, aV).D3U).Magnitude(),
+                Precision::Confusion());
+      EXPECT_LT((aBasis->EvalDN(aU, aV, 2, 1) - aBasis->EvalD3(aU, aV).D3UUV).Magnitude(),
+                Precision::Confusion());
+      EXPECT_LT((anOffset.EvalDN(aU, aV, 0, 2) - aD2.D2V).Magnitude(), Precision::Confusion());
+      EXPECT_LT((anOffset.EvalDN(aU, aV, 1, 0) - aD2.D1U).Magnitude(), Precision::Confusion());
+      EXPECT_LT((anOffset.EvalDN(aU, aV, 2, 1) - aD3.D3UUV).Magnitude(), Precision::Confusion());
+      EXPECT_LT((anOffset.EvalDN(aU, aV, 2, 0) - aD2.D2U).Magnitude(), Precision::Confusion());
+      EXPECT_LT((anOffset.EvalDN(aU, aV, 1, 1) - aD2.D2UV).Magnitude(), Precision::Confusion());
+      EXPECT_LT((anOffset.EvalDN(aU, aV, 1, 2) - aD3.D3UVV).Magnitude(), Precision::Confusion());
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_OffsetSurface_Parameters, NestedOffsetOfCylinder_SameNormalSide_MergesDistances)
+{
+  const occ::handle<Geom_Surface> aCylinder = new Geom_CylindricalSurface(gp_Ax3(), 5.0);
+  const occ::handle<Geom_Surface> anInner   = new Geom_OffsetSurface(aCylinder, 1.0);
+  const Geom_OffsetSurface        anOuter(anInner, 2.0);
+
+  ASSERT_FALSE(anOuter.BasisSurface().IsNull());
+  EXPECT_TRUE(anOuter.BasisSurface()->IsKind(STANDARD_TYPE(Geom_CylindricalSurface)));
+  EXPECT_NEAR(anOuter.Offset(), 3.0, Precision::Confusion());
+  const gp_Pnt aPoint = anOuter.EvalD0(0.3, 1.2);
+  EXPECT_NEAR(std::hypot(aPoint.X(), aPoint.Y()), 8.0, Precision::Confusion());
+  EXPECT_NEAR(aPoint.Z(), 1.2, Precision::Confusion());
+}
+
+//==================================================================================================
+
+TEST(Geom_OffsetSurface_Parameters, NestedOffsetOfBezier_SameNormalSide_MergesDistances)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 3);
+  for (int i = 1; i <= 3; ++i)
+  {
+    for (int j = 1; j <= 3; ++j)
+    {
+      aPoles(i, j) = gp_Pnt(i - 2.0, j - 2.0, i == 2 && j == 2 ? 1.0 : 0.0);
+    }
+  }
+  const occ::handle<Geom_Surface> aBezier = new Geom_BezierSurface(aPoles);
+  const occ::handle<Geom_Surface> anInner = new Geom_OffsetSurface(aBezier, 0.1);
+  const Geom_OffsetSurface        anOuter(anInner, 0.2);
+
+  ASSERT_FALSE(anOuter.BasisSurface().IsNull());
+  EXPECT_TRUE(anOuter.BasisSurface()->IsKind(STANDARD_TYPE(Geom_BezierSurface)));
+  EXPECT_NEAR(anOuter.Offset(), 0.3, Precision::Confusion());
+  // Outer point lies at outer distance from inner point, along inner surface normal.
+  const double aU = 0.4, aV = 0.6;
+  const auto [anInnerPoint, anInnerD1U, anInnerD1V] = anInner->EvalD1(aU, aV);
+  const gp_Pnt anOuterPoint                         = anOuter.EvalD0(aU, aV);
+  EXPECT_NEAR(anOuterPoint.Distance(anInnerPoint), 0.2, 1.0e-9);
+  const gp_Vec aStep(anInnerPoint, anOuterPoint);
+  EXPECT_NEAR(aStep.Dot(anInnerD1U), 0.0, 1.0e-9);
+  EXPECT_NEAR(aStep.Dot(anInnerD1V), 0.0, 1.0e-9);
+  EXPECT_GT(aStep.Dot(anInnerD1U.Crossed(anInnerD1V)), 0.0);
+}
+
+//==================================================================================================
+
+TEST(Geom_OffsetSurface_Parameters, NestedOffsetOfExtrusion_BehindCurvatureCenter_MergesBySide)
+{
+  // Curvature radius of parabola arc is 1 at its middle and 2.83 at its ends.
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles(1)                             = gp_Pnt(-1.0, 0.0, 0.0);
+  aPoles(2)                             = gp_Pnt(0.0, 1.0, 0.0);
+  aPoles(3)                             = gp_Pnt(1.0, 0.0, 0.0);
+  const occ::handle<Geom_Curve>   anArc = new Geom_BezierCurve(aPoles);
+  const occ::handle<Geom_Surface> anExtrusion =
+    new Geom_SurfaceOfLinearExtrusion(anArc, gp_Dir(0.0, 0.0, 1.0));
+  // Sign of distance which moves middle of arc to its concave side.
+  const auto [aMiddle, aMiddleD1U, aMiddleD1V] = anExtrusion->EvalD1(0.5, 0.0);
+  const double aConcave = aMiddleD1U.Crossed(aMiddleD1V).Y() < 0.0 ? 1.0 : -1.0;
+
+  // Inner offset 1.5: normal is reversed near middle only, distances add.
+  // Inner offset 5: normal is reversed on whole arc, distances subtract.
+  const std::array<std::pair<double, double>, 2> aCases = {{{1.5, 2.5}, {5.0, 4.0}}};
+  for (const auto& [anInnerDistance, aTotalDistance] : aCases)
+  {
+    SCOPED_TRACE(anInnerDistance);
+    const occ::handle<Geom_Surface> anInner =
+      new Geom_OffsetSurface(anExtrusion, anInnerDistance * aConcave);
+    const Geom_OffsetSurface anOuter(anInner, aConcave);
+    const double             aTotal = aTotalDistance * aConcave;
+
+    ASSERT_FALSE(anOuter.BasisSurface().IsNull());
+    EXPECT_TRUE(anOuter.BasisSurface()->IsKind(STANDARD_TYPE(Geom_SurfaceOfLinearExtrusion)));
+    EXPECT_NEAR(anOuter.Offset(), aTotal, Precision::Confusion());
+    for (const double aU : {0.05, 0.5, 0.95})
+    {
+      const auto [aPoint, aD1U, aD1V] = anExtrusion->EvalD1(aU, 0.3);
+      const gp_Pnt anExpected         = aPoint.Translated(aD1U.Crossed(aD1V).Normalized() * aTotal);
+      EXPECT_NEAR(anOuter.EvalD0(aU, 0.3).Distance(anExpected), 0.0, 1.0e-9);
     }
   }
 }

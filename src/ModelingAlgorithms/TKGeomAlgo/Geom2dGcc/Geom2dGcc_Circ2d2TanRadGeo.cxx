@@ -25,8 +25,7 @@
 #include <Bnd_Box2d.hxx>
 #include <BndLib_Add2dCurve.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtPC2d.hxx>
-#include <Extrema_POnCurv2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <GccEnt_BadQualifier.hxx>
 #include <GccEnt_QualifiedCirc.hxx>
 #include <GccEnt_QualifiedLin.hxx>
@@ -399,10 +398,10 @@ Geom2dGcc_Circ2d2TanRadGeo::Geom2dGcc_Circ2d2TanRadGeo(const GccEnt_QualifiedCir
                        Tol);
     D1.SetEquivalentParameters(0.0, 2.0 * M_PI);
     // If circle of centres is only a point, find points of curve at distance Radius from it.
-    std::optional<Extrema_ExtPC2d> anExtrema;
+    std::optional<ExtremaPC2d_Solver> anExtrema;
     if (std::abs(aLocusRadius) <= Tol)
     {
-      anExtrema.emplace(center1, Cu2);
+      anExtrema.emplace(Cu2);
     }
     for (const bool isCurveLeft : {true, false})
     {
@@ -414,11 +413,13 @@ Geom2dGcc_Circ2d2TanRadGeo::Geom2dGcc_Circ2d2TanRadGeo(const GccEnt_QualifiedCir
       aCandidates.Clear();
       if (anExtrema)
       {
-        for (int i = 1; anExtrema->IsDone() && i <= anExtrema->NbExt(); i++)
+        const ExtremaPC2d::Result& aResult = anExtrema->Perform(center1);
+        const bool                 isFound = aResult.IsDone() || aResult.IsInfinite();
+        for (size_t i = 0; isFound && i < aResult.NbExt(); ++i)
         {
           gp_Pnt2d     aPoint;
           gp_Vec2d     aD1;
-          const double aParameter = anExtrema->Point(i).Parameter();
+          const double aParameter = aResult[i].Parameter;
           Cu2.D1(aParameter, aPoint, aD1);
           if (std::abs(aPoint.Distance(center1) - Radius) <= Tol
               && (aD1.Crossed(gp_Vec2d(aPoint, center1)) > 0.0) == isCurveLeft)
@@ -426,7 +427,7 @@ Geom2dGcc_Circ2d2TanRadGeo::Geom2dGcc_Circ2d2TanRadGeo(const GccEnt_QualifiedCir
             aCandidates.Append({center1, aParameter});
           }
         }
-        WellDone = WellDone || anExtrema->IsDone();
+        WellDone = WellDone || isFound;
       }
       else
       {

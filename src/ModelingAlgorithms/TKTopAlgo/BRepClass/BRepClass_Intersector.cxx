@@ -31,7 +31,7 @@
 #include <BRepClass_Edge.hxx>
 #include <BRepClass_Intersector.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtPC2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <GC_MakeSegment2d.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
@@ -154,32 +154,15 @@ bool CheckOn(IntRes2d_IntersectionPoint& thePntInter,
              const double                theFin,
              const double                theDeb)
 {
-  Extrema_ExtPC2d anExtPC2d(theL.Location(), theCur);
-  double          aMinDist = RealLast();
-  int             aMinInd  = 0;
-  if (anExtPC2d.IsDone())
+  const ExtremaPC2d_Solver    anExtrema(theCur);
+  const ExtremaPC2d::Result&  aResult = anExtrema.Perform(theL.Location());
+  const std::optional<size_t> aNearest =
+    (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+  const double aMinDist = aNearest ? std::sqrt(aResult[*aNearest].SquareDistance) : RealLast();
+  if (aNearest && aMinDist <= theTolZ)
   {
-    const int aNbPnts = anExtPC2d.NbExt();
-    for (int i = 1; i <= aNbPnts; ++i)
-    {
-      double aDist = anExtPC2d.SquareDistance(i);
-
-      if (aDist < aMinDist)
-      {
-        aMinDist = aDist;
-        aMinInd  = i;
-      }
-    }
-  }
-
-  if (aMinInd != 0)
-  {
-    aMinDist = std::sqrt(aMinDist);
-  }
-  if (aMinDist <= theTolZ)
-  {
-    gp_Pnt2d aPntExact = (anExtPC2d.Point(aMinInd)).Value();
-    double   aPar      = (anExtPC2d.Point(aMinInd)).Parameter();
+    const gp_Pnt2d aPntExact = aResult[*aNearest].Point;
+    double         aPar      = aResult[*aNearest].Parameter;
     //
     RefineTolerance(theF, theCur, aPar, theTolZ);
     //

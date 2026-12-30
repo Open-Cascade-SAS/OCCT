@@ -13,14 +13,15 @@
 // commercial license or contractual agreement.
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <TopoDS_Edge.hxx>
 #include <Geom_Curve.hxx>
-#include <BRepAdaptor_Curve.hxx>
 #include <Adaptor3d_Surface.hxx>
+#include <BRepAdaptor_Curve2d.hxx>
+#include <BRep_Tool.hxx>
 #include <Adaptor3d_CurveOnSurface.hxx>
 #include <GeomAbs_SurfaceType.hxx>
-#include <BRep_Tool.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_CylindricalSurface.hxx>
@@ -30,6 +31,7 @@
 #include <gp_Lin.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Dir.hxx>
+#include <gp_XYZ.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Ax1.hxx>
 
@@ -91,13 +93,11 @@ static void PointProcess(const gp_Pnt&,
                          const double,
                          int&);
 
-static int TreatLC(const TheArc&                    A,
-                   const occ::handle<TheTopolTool>& aDomain,
-                   const IntSurf_Quadric&           aQuadric,
-                   const double                     TolBoundary,
-                   IntStart_SequenceOfPathPoint&    pnt);
-
-static bool IsRegularity(const TheArc& A, const occ::handle<TheTopolTool>& aDomain);
+static int TreatLC(const TheArc&                         A,
+                   const occ::handle<Adaptor3d_Surface>& theSurface,
+                   const IntSurf_Quadric&                aQuadric,
+                   const double                          TolBoundary,
+                   IntStart_SequenceOfPathPoint&         pnt);
 
 namespace
 {
@@ -444,7 +444,7 @@ static void BoundedArc(const TheArc&                    A,
     }
     //
     // jgv: build solution on the whole boundary
-    if (RecheckOnRegularity && Nbp > 0 && IsRegularity(A, Domain))
+    if (RecheckOnRegularity && Nbp > 0 && Domain->HasBoundaryContinuity(A))
     {
       // Residual and tangency tolerance of search over whole boundary.
       constexpr double               THE_REGULARITY_TOL = 5.e-4;
@@ -517,7 +517,7 @@ static void BoundedArc(const TheArc&                    A,
           return;
         }
       }
-    } // if (RecheckOnRegularity && Nbp > 0 && IsRegularity(A, Domain))
+    } // if (RecheckOnRegularity && Nbp > 0 && Domain->HasBoundaryContinuity(A))
     ////////////////////////////////////////////
 
     //-- detection du cas ou la fonction est quasi tangente et que les
@@ -548,7 +548,7 @@ static void BoundedArc(const TheArc&                    A,
       // The TreatLC(...) function is dedicated to solve the pb.
       //                           PKV Fri Mar 23 12:17:29 2001
 
-      int ip = TreatLC(A, Domain, aQuadric, TolBoundary, pnt);
+      const int ip = TreatLC(A, Func.Surface(), aQuadric, TolBoundary, pnt);
       if (ip)
       {
         //////////////////////////////////////////////////////////
@@ -960,85 +960,41 @@ void PointProcess(const gp_Pnt&                    Pt,
 
 //=================================================================================================
 
-bool IsRegularity(const TheArc& /*A*/, const occ::handle<TheTopolTool>& aDomain)
+int TreatLC(const TheArc&                         A,
+            const occ::handle<Adaptor3d_Surface>& theSurface,
+            const IntSurf_Quadric&                aQuadric,
+            const double                          TolBoundary,
+            IntStart_SequenceOfPathPoint&         pnt)
 {
-  void* anEAddress = aDomain->Edge();
-  if (anEAddress == nullptr)
+  const int anExitCode = 1;
+  // Only boundary that is a non-degenerated edge is treated.
+  const occ::handle<BRepAdaptor_Curve2d> anEdgeArc = occ::down_cast<BRepAdaptor_Curve2d>(A);
+  if (anEdgeArc.IsNull() || BRep_Tool::Degenerated(anEdgeArc->Edge()))
   {
-    return false;
+    return anExitCode;
   }
-
-  TopoDS_Edge* anE = (TopoDS_Edge*)anEAddress;
-
-  return (BRep_Tool::HasContinuity(*anE));
-}
-
-//=================================================================================================
-
-int TreatLC(const TheArc&                    A,
-            const occ::handle<TheTopolTool>& aDomain,
-            const IntSurf_Quadric&           aQuadric,
-            const double                     TolBoundary,
-            IntStart_SequenceOfPathPoint&    pnt)
-{
-  int anExitCode = 1, aNbExt;
-
-  void* anEAddress = aDomain->Edge();
-  if (anEAddress == nullptr)
+  if (aQuadric.TypeQuadric() != GeomAbs_Cylinder)
   {
     return anExitCode;
   }
 
-  TopoDS_Edge* anE = (TopoDS_Edge*)anEAddress;
-
-  if (BRep_Tool::Degenerated(*anE))
+  // Path point parameter must be that of arc A on its surface.
+  const Adaptor3d_CurveOnSurface aBoundary(A, theSurface);
+  if (aBoundary.GetType() != GeomAbs_Line)
   {
     return anExitCode;
   }
 
-  GeomAbs_CurveType aTypeE;
-  BRepAdaptor_Curve aBAC(*anE);
-  aTypeE = aBAC.GetType();
-
-  if (aTypeE != GeomAbs_Line)
-  {
-    return anExitCode;
-  }
-
-  GeomAbs_SurfaceType aTypeS;
-  aTypeS = aQuadric.TypeQuadric();
-
-  if (aTypeS != GeomAbs_Cylinder)
-  {
-    return anExitCode;
-  }
-
-  double                  f, l, U1f, U1l, U2f, U2l, UEgde, TOL, aDist, aR, aRRel, Tol;
-  occ::handle<Geom_Curve> aCEdge = BRep_Tool::Curve(*anE, f, l);
-
-  gp_Cylinder            aCyl  = aQuadric.Cylinder();
-  const gp_Ax1&          anAx1 = aCyl.Axis();
-  gp_Lin                 aLin(anAx1);
-  occ::handle<Geom_Line> aCAxis = new Geom_Line(aLin);
-  aR                            = aCyl.Radius();
-
-  U1f = aCAxis->FirstParameter();
-  U1l = aCAxis->LastParameter();
-
-  U2f = aCEdge->FirstParameter();
-  U2l = aCEdge->LastParameter();
-
-  GeomAdaptor_Curve C1, C2;
-
-  C1.Load(aCAxis);
-  C2.Load(aCEdge);
-
-  Tol = Precision::PConfusion();
-
-  Extrema_ExtCC anExtCC(C1, C2, U1f, U1l, U2f, U2l, Tol, Tol);
-
-  aNbExt = anExtCC.NbExt();
-  if (aNbExt != 1)
+  const gp_Cylinder       aCyl = aQuadric.Cylinder();
+  const double            aR   = aCyl.Radius();
+  const double            f    = aBoundary.FirstParameter();
+  const double            l    = aBoundary.LastParameter();
+  const double            Tol  = Precision::PConfusion();
+  const GeomAdaptor_Curve anAxis(new Geom_Line(gp_Lin(aCyl.Axis())));
+  Extrema_ExtCC
+    anExtCC(anAxis, aBoundary, anAxis.FirstParameter(), anAxis.LastParameter(), f, l, Tol, Tol);
+  // Parallel lines have no isolated extremum.
+  if (!anExtCC.IsDone() || anExtCC.IsParallel() || anExtCC.NbExt() != 1)
   {
     return anExitCode;
   }
@@ -1051,10 +1007,10 @@ int TreatLC(const TheArc&                    A,
   P1    = PC1.Value();
   PEdge = PC2.Value();
 
-  UEgde = PC2.Parameter();
+  const double UEgde = PC2.Parameter();
 
-  aDist = PEdge.Distance(P1);
-  aRRel = fabs(aDist - aR) / aR;
+  const double aDist = PEdge.Distance(P1);
+  const double aRRel = fabs(aDist - aR) / aR;
   if (aRRel > TolBoundary)
   {
     return anExitCode;
@@ -1064,20 +1020,33 @@ int TreatLC(const TheArc&                    A,
   {
     return anExitCode;
   }
-  //
-  // Do not wonder !
-  // It was done as into PointProcess(...) function
-  // printf("TreatLC()=> tangent line is found\n");
-  TOL = 1000. * TolBoundary;
+  // Same tolerance as in PointProcess().
+  double TOL = 1000. * TolBoundary;
   if (TOL > 0.001)
+  {
     TOL = 0.001;
+  }
+
+  //        crossing    PEdge    crossing
+  //  ---------x----------o----------x-------> boundary line
+  //            <- half chord ->
+  // One point replaces both crossings only when they lie within its tolerance.
+  if (aDist < aR)
+  {
+    const double aSinus =
+      aCyl.Axis().Direction().XYZ().CrossMagnitude(aBoundary.Line().Direction().XYZ());
+    const double aHalfChord = std::sqrt((aR - aDist) * (aR + aDist)) / aSinus;
+    if (aHalfChord > TOL)
+    {
+      return anExitCode;
+    }
+  }
 
   IntStart_ThePathPoint ptsol;
   ptsol.SetValue(PEdge, TOL, A, UEgde);
   pnt.Append(ptsol);
 
-  anExitCode = 0;
-  return anExitCode;
+  return 0;
 }
 
 //=================================================================================================

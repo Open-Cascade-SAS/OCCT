@@ -23,14 +23,12 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <Extrema_ExtCS.hxx>
-#include <Extrema_POnCurv.hxx>
-#include <Extrema_POnSurf.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <GeomAPI_ExtremaCurveSurface.hxx>
 #include <gp_Pnt.hxx>
 #include <Precision.hxx>
+#include <StdFail_InfiniteSolutions.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
 
@@ -72,29 +70,8 @@ void GeomAPI_ExtremaCurveSurface::Init(const occ::handle<Geom_Curve>&   Curve,
   GeomAdaptor_Curve   TheCurve(Curve);
   GeomAdaptor_Surface TheSurface(Surface);
 
-  constexpr double Tol = Precision::PConfusion();
-  myExtCS.Initialize(TheSurface, Tol, Tol);
-  myExtCS.Perform(TheCurve, TheCurve.FirstParameter(), TheCurve.LastParameter());
-  myIsDone = myExtCS.IsDone() && (myExtCS.IsParallel() || myExtCS.NbExt() > 0);
-
-  if (myIsDone)
-  {
-
-    // evaluate the lower distance and its index;
-
-    double Dist2, Dist2Min = myExtCS.SquareDistance(1);
-    myIndex = 1;
-
-    for (int i = 2; i <= myExtCS.NbExt(); i++)
-    {
-      Dist2 = myExtCS.SquareDistance(i);
-      if (Dist2 < Dist2Min)
-      {
-        Dist2Min = Dist2;
-        myIndex  = i;
-      }
-    }
-  }
+  mySolver.Initialize(TheCurve, TheSurface);
+  setSolutions(mySolver.Perform(Precision::Confusion(), ExtremaCS::SearchMode::MinMax));
 }
 
 //=================================================================================================
@@ -111,43 +88,17 @@ void GeomAPI_ExtremaCurveSurface::Init(const occ::handle<Geom_Curve>&   Curve,
   GeomAdaptor_Curve   TheCurve(Curve, Wmin, Wmax);
   GeomAdaptor_Surface TheSurface(Surface, Umin, Umax, Vmin, Vmax);
 
-  constexpr double Tol = Precision::PConfusion();
-  myExtCS.Initialize(TheSurface, Umin, Umax, Vmin, Vmax, Tol, Tol);
-  myExtCS.Perform(TheCurve, Wmin, Wmax);
-  myIsDone = myExtCS.IsDone() && (myExtCS.IsParallel() || myExtCS.NbExt() > 0);
-
-  if (myIsDone)
-  {
-
-    // evaluate the lower distance and its index;
-
-    double Dist2, Dist2Min = myExtCS.SquareDistance(1);
-    myIndex = 1;
-
-    for (int i = 2; i <= myExtCS.NbExt(); i++)
-    {
-      Dist2 = myExtCS.SquareDistance(i);
-      if (Dist2 < Dist2Min)
-      {
-        Dist2Min = Dist2;
-        myIndex  = i;
-      }
-    }
-  }
+  mySolver.Initialize(TheCurve,
+                      TheSurface,
+                      ExtremaCS::Domain3D{{Wmin, Wmax}, {Umin, Umax}, {Vmin, Vmax}});
+  setSolutions(mySolver.Perform(Precision::Confusion(), ExtremaCS::SearchMode::MinMax));
 }
 
 //=================================================================================================
 
 int GeomAPI_ExtremaCurveSurface::NbExtrema() const
 {
-  if (myIsDone)
-  {
-    return myExtCS.NbExt();
-  }
-  else
-  {
-    return 0;
-  }
+  return myNbExt;
 }
 
 //=================================================================================================
@@ -155,14 +106,10 @@ int GeomAPI_ExtremaCurveSurface::NbExtrema() const
 void GeomAPI_ExtremaCurveSurface::Points(const int Index, gp_Pnt& P1, gp_Pnt& P2) const
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbExtrema(),
-                               "GeomAPI_ExtremaCurveCurve::Points");
+                               "GeomAPI_ExtremaCurveSurface::Points");
 
-  Extrema_POnCurv PC;
-  Extrema_POnSurf PS;
-  myExtCS.Points(Index, PC, PS);
-
-  P1 = PC.Value();
-  P2 = PS.Value();
+  P1 = solution(Index).PointOnCurve;
+  P2 = solution(Index).PointOnSurface;
 }
 
 //=================================================================================================
@@ -170,14 +117,11 @@ void GeomAPI_ExtremaCurveSurface::Points(const int Index, gp_Pnt& P1, gp_Pnt& P2
 void GeomAPI_ExtremaCurveSurface::Parameters(const int Index, double& W, double& U, double& V) const
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbExtrema(),
-                               "GeomAPI_ExtremaCurveCurve::Parameters");
+                               "GeomAPI_ExtremaCurveSurface::Parameters");
 
-  Extrema_POnCurv PC;
-  Extrema_POnSurf PS;
-  myExtCS.Points(Index, PC, PS);
-
-  W = PC.Parameter();
-  PS.Parameter(U, V);
+  W = solution(Index).ParameterOnCurve;
+  U = solution(Index).ParameterOnSurfaceU;
+  V = solution(Index).ParameterOnSurfaceV;
 }
 
 //=================================================================================================
@@ -187,7 +131,7 @@ double GeomAPI_ExtremaCurveSurface::Distance(const int Index) const
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbExtrema(),
                                "GeomAPI_ExtremaCurveCurve::Distance");
 
-  return sqrt(myExtCS.SquareDistance(Index));
+  return sqrt(squareDistance(Index));
 }
 
 //=================================================================================================
@@ -214,7 +158,7 @@ double GeomAPI_ExtremaCurveSurface::LowerDistance() const
 {
   StdFail_NotDone_Raise_if(!myIsDone, "GeomAPI_ExtremaCurveSurface::LowerDistance");
 
-  return sqrt(myExtCS.SquareDistance(myIndex));
+  return sqrt(squareDistance(myIndex));
 }
 
 //=================================================================================================
@@ -229,4 +173,50 @@ GeomAPI_ExtremaCurveSurface::operator int() const
 GeomAPI_ExtremaCurveSurface::operator double() const
 {
   return LowerDistance();
+}
+
+//==================================================================================================
+
+double GeomAPI_ExtremaCurveSurface::squareDistance(const int theIndex) const
+{
+  if (theIndex < 1 || theIndex > myNbExt)
+  {
+    throw Standard_OutOfRange("GeomAPI_ExtremaCurveSurface: no solution with this index");
+  }
+  return myResult->NbExt() == 0 ? *myResult->ConstantSquareDistance
+                                : (*myResult)[theIndex - 1].SquareDistance;
+}
+
+//==================================================================================================
+
+void GeomAPI_ExtremaCurveSurface::setSolutions(const ExtremaCS::Result& theResult)
+{
+  myResult = &theResult;
+  myNbExt  = 0;
+  if (theResult.IsDone() || theResult.IsInfinite())
+  {
+    myNbExt = static_cast<int>(theResult.NbExt());
+    if (myNbExt == 0 && theResult.ConstantSquareDistance)
+    {
+      myNbExt = 1;
+    }
+  }
+  myIsDone                             = myNbExt > 0;
+  const std::optional<size_t> aNearest = theResult.MinIndex();
+  myIndex                              = aNearest ? static_cast<int>(*aNearest) + 1 : 1;
+}
+
+//==================================================================================================
+
+const ExtremaCS::ExtremumResult& GeomAPI_ExtremaCurveSurface::solution(const int theIndex) const
+{
+  if (theIndex < 1 || theIndex > myNbExt)
+  {
+    throw Standard_OutOfRange("GeomAPI_ExtremaCurveSurface: no solution with this index");
+  }
+  if (myResult->NbExt() == 0)
+  {
+    throw StdFail_InfiniteSolutions("GeomAPI_ExtremaCurveSurface: no points");
+  }
+  return (*myResult)[theIndex - 1];
 }

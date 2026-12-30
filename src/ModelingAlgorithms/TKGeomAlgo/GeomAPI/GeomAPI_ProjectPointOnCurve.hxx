@@ -22,7 +22,7 @@
 #include <Standard_Handle.hxx>
 
 #include <Standard_Integer.hxx>
-#include <Extrema_ExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <GeomAdaptor_Curve.hxx>
 class gp_Pnt;
 class Geom_Curve;
@@ -124,13 +124,21 @@ public:
   Standard_EXPORT        operator double() const;
 
   //! return the algorithmic object from Extrema
-  const Extrema_ExtPC& Extrema() const;
+  //! @return result of last search, empty when there is none
+  const ExtremaPC::Result& Extrema() const;
 
 private:
-  bool              myIsDone;
-  int               myIndex;
-  Extrema_ExtPC     myExtPC;
-  GeomAdaptor_Curve myC;
+  //! Returns a solution with points.
+  const ExtremaPC::ExtremumResult& solution(const int theIndex) const;
+
+  //! Selects nearest of found solutions.
+  void setNearest();
+
+  bool                     myIsDone;
+  int                      myIndex;
+  ExtremaPC_Solver         mySolver;           //!< Search, owns its result
+  const ExtremaPC::Result* myResult = nullptr; //!< Result of last search
+  GeomAdaptor_Curve        myC;
 };
 
 #include <GeomAPI_ProjectPointOnCurve.lxx>

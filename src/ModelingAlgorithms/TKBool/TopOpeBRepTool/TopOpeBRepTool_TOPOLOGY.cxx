@@ -23,6 +23,7 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <ExtremaPC_Solver.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -171,13 +172,13 @@ Standard_EXPORT TopAbs_State FUN_tool_staPinE(const gp_Pnt&      P,
   // else,returns OUT.
   TopAbs_State      sta = TopAbs_UNKNOWN;
   BRepAdaptor_Curve BAC(E);
-  Extrema_ExtPC     ProjonBAC(P, BAC);
-  if (ProjonBAC.IsDone() && ProjonBAC.NbExt() > 0)
+  ExtremaPC_Solver  aSolver(BAC);
+  aSolver.SetConfig(ExtremaPC::Config::FromTolerance(ExtremaPC::THE_EXTREMA_TOLERANCE));
+  const ExtremaPC::Result& aResult = aSolver.Perform(P);
+  if ((aResult.IsDone() || aResult.IsInfinite()) && aResult.NbExt() > 0)
   {
-    int    i     = FUN_tool_getindex(ProjonBAC);
-    gp_Pnt Pnear = ProjonBAC.Point(i).Value();
-    double d     = Pnear.Distance(P);
-    sta          = (d < tol) ? TopAbs_IN : TopAbs_OUT;
+    double d = sqrt(aResult[FUN_tool_getindex(aResult)].SquareDistance);
+    sta      = (d < tol) ? TopAbs_IN : TopAbs_OUT;
   }
   return sta;
 }

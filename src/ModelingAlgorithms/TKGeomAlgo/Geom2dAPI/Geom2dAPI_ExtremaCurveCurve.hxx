@@ -22,7 +22,7 @@
 #include <Standard_Handle.hxx>
 
 #include <Standard_Integer.hxx>
-#include <Extrema_ExtCC2d.hxx>
+#include <ExtremaCC_Solver.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 class Geom2d_Curve;
 class gp_Pnt2d;
@@ -120,14 +120,27 @@ public:
   Standard_EXPORT double LowerDistance() const;
   Standard_EXPORT        operator double() const;
 
-  const Extrema_ExtCC2d& Extrema() const;
+  //! Returns result of last extrema search.
+  //! @return search result, empty when there is none
+  const ExtremaCC::Result& Extrema() const;
 
 private:
-  bool                myIsDone;
-  int                 myIndex;
-  Extrema_ExtCC2d     myExtCC;
-  Geom2dAdaptor_Curve myC1;
-  Geom2dAdaptor_Curve myC2;
+  //! Returns a solution with points.
+  const ExtremaCC::ExtremumResult& solution(const int theIndex) const;
+
+  //! Returns square distance of a solution.
+  double squareDistance(const int theIndex) const;
+
+  //! Selects nearest of found solutions.
+  void setSolutions(const ExtremaCC::Result& theResult);
+
+  bool                     myIsDone;
+  int                      myIndex;
+  ExtremaCC_Solver         mySolver;           //!< Search, owns its result
+  const ExtremaCC::Result* myResult = nullptr; //!< Result of last search
+  int                      myNbExt  = 0; //!< Number of solutions, 1 for a distance without points
+  Geom2dAdaptor_Curve      myC1;
+  Geom2dAdaptor_Curve      myC2;
 };
 
 #include <Geom2dAPI_ExtremaCurveCurve.lxx>

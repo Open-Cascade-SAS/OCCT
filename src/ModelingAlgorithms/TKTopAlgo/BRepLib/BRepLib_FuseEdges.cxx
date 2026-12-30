@@ -35,7 +35,7 @@
 #include <BRepLib_MakeEdge.hxx>
 #include <BRepTools_Substitution.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_LocateExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
@@ -190,11 +190,16 @@ static void MakeClosedCurve(occ::handle<Geom_Curve>& C, const gp_Pnt& PF, double
   if (porig > l)
   {
     // try to project
-    GeomAdaptor_Curve   aGAC(aBC);
-    Extrema_LocateExtPC aPrj(PF, aGAC, pmin, Precision::PConfusion());
-    if (aPrj.IsDone())
+    GeomAdaptor_Curve aGAC(aBC);
+    ExtremaPC_Solver  aProjector(aGAC);
+    ExtremaPC::Config aConfig;
+    aConfig.ParameterTolerance = Precision::PConfusion();
+    aProjector.SetConfig(aConfig);
+    const std::optional<ExtremaPC::ExtremumResult> aProjection =
+      aProjector.PerformLocal(PF, pmin, Precision::Confusion());
+    if (aProjection)
     {
-      porig = aPrj.Point().Parameter();
+      porig = aProjection->Parameter;
     }
     else
     {

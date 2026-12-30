@@ -37,6 +37,7 @@
 #include <ChFiDS_ErrorStatus.hxx>
 #include <ChFiDS_FilSpine.hxx>
 #include <ChFiDS_SurfData.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <NCollection_Sequence.hxx>
 #include <NCollection_HSequence.hxx>
 #include <ChFiDS_Stripe.hxx>
@@ -48,7 +49,6 @@
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <GeomInt_IntSS.hxx>
-#include <Extrema_ExtPC.hxx>
 #include <GeomConvert_CompCurveToBSplineCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <gp_Pnt.hxx>
@@ -228,15 +228,16 @@ static TopoDS_Edge MakeOffsetEdge(const TopoDS_Edge&         theEdge,
     int    imin    = 1;
     for (int i = 1; i <= NewCurves.Length(); i++)
     {
-      GeomAdaptor_Curve GAcurve(NewCurves(i));
-      Extrema_ExtPC     Projector(Ends[0], GAcurve);
-      if (!Projector.IsDone() || Projector.NbExt() == 0)
+      GeomAdaptor_Curve        GAcurve(NewCurves(i));
+      const ExtremaPC_Solver   aSolver(GAcurve);
+      const ExtremaPC::Result& aResult = aSolver.Perform(Ends[0]);
+      if ((!aResult.IsDone() && !aResult.IsInfinite()) || aResult.Extrema.IsEmpty())
       {
         continue;
       }
-      for (int iext = 1; iext <= Projector.NbExt(); iext++)
+      for (const ExtremaPC::ExtremumResult& anExtremum : aResult.Extrema)
       {
-        double aDist = Projector.SquareDistance(iext);
+        const double aDist = anExtremum.SquareDistance;
         if (aDist < MinDist)
         {
           MinDist = aDist;
@@ -251,34 +252,31 @@ static TopoDS_Edge MakeOffsetEdge(const TopoDS_Edge&         theEdge,
     return OffsetEdge;
   }
   // Projection of extremities onto <IntCurve>
-  GeomAdaptor_Curve GAcurve(IntCurve);
-  double            Params[2];
+  GeomAdaptor_Curve      GAcurve(IntCurve);
+  double                 Params[2];
+  const ExtremaPC_Solver aSolver(GAcurve);
   for (int ind_end = 0; ind_end < 2; ind_end++)
   {
     if (ind_end == 1 && aBAcurve.IsClosed() /*HGuide->IsPeriodic()*/ /*HGuide->IsClosed()*/)
     {
       break;
     }
-    Extrema_ExtPC Projector(Ends[ind_end], GAcurve);
-    double        param[4], dist[4];
-    gp_Pnt        Pnt[4];
-    param[1] = GAcurve.FirstParameter();
-    param[2] = GAcurve.LastParameter();
-    Projector.TrimmedSquareDistances(dist[1], dist[2], Pnt[1], Pnt[2]);
-    dist[3] = RealLast();
-    if (Projector.IsDone() && Projector.NbExt() > 0)
+    double param[4], dist[4];
+    param[1]                   = GAcurve.FirstParameter();
+    param[2]                   = GAcurve.LastParameter();
+    const auto [aFirst, aLast] = aSolver.EndPoints(Ends[ind_end]);
+    dist[1]                    = aFirst ? aFirst->SquareDistance : RealLast();
+    dist[2]                    = aLast ? aLast->SquareDistance : RealLast();
+    dist[3]                    = RealLast();
+
+    const ExtremaPC::Result& aResult = aSolver.Perform(Ends[ind_end]);
+    if (aResult.IsDone() || aResult.IsInfinite())
     {
-      int imin = 1;
-      for (int i = 2; i <= Projector.NbExt(); i++)
+      if (const std::optional<size_t> aNearest = aResult.MinIndex())
       {
-        if (Projector.SquareDistance(i) < Projector.SquareDistance(imin))
-        {
-          imin = i;
-        }
+        param[3] = aResult[*aNearest].Parameter;
+        dist[3]  = aResult[*aNearest].SquareDistance;
       }
-      param[3] = Projector.Point(imin).Parameter();
-      dist[3]  = Projector.SquareDistance(imin);
-      Pnt[3]   = Projector.Point(imin).Value();
     }
 
     int imin = 1;

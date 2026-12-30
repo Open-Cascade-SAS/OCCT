@@ -23,8 +23,8 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <Extrema_ExtPC.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
+#include <Precision.hxx>
 #include <gp_Pnt.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
@@ -60,29 +60,9 @@ GeomAPI_ProjectPointOnCurve::GeomAPI_ProjectPointOnCurve(const gp_Pnt&          
 void GeomAPI_ProjectPointOnCurve::Init(const gp_Pnt& P, const occ::handle<Geom_Curve>& Curve)
 {
   myC.Load(Curve);
-  myExtPC.Initialize(myC, myC.FirstParameter(), myC.LastParameter());
-  myExtPC.Perform(P);
-
-  myIsDone = myExtPC.IsDone() && (myExtPC.NbExt() > 0);
-
-  if (myIsDone)
-  {
-
-    // evaluate the lower distance and its index;
-
-    double Dist2, Dist2Min = myExtPC.SquareDistance(1);
-    myIndex = 1;
-
-    for (int i = 2; i <= myExtPC.NbExt(); i++)
-    {
-      Dist2 = myExtPC.SquareDistance(i);
-      if (Dist2 < Dist2Min)
-      {
-        Dist2Min = Dist2;
-        myIndex  = i;
-      }
-    }
-  }
+  mySolver.Initialize(myC, myC.FirstParameter(), myC.LastParameter());
+  myResult = &mySolver.Perform(P, Precision::Confusion(), ExtremaPC::SearchMode::MinMax);
+  setNearest();
 }
 
 //=================================================================================================
@@ -93,29 +73,9 @@ void GeomAPI_ProjectPointOnCurve::Init(const gp_Pnt&                  P,
                                        const double                   Usup)
 {
   myC.Load(Curve, Umin, Usup);
-  myExtPC.Initialize(myC, myC.FirstParameter(), myC.LastParameter());
-  myExtPC.Perform(P);
-
-  myIsDone = myExtPC.IsDone() && (myExtPC.NbExt() > 0);
-
-  if (myIsDone)
-  {
-
-    // evaluate the lower distance and its index;
-
-    double Dist2, Dist2Min = myExtPC.SquareDistance(1);
-    myIndex = 1;
-
-    for (int i = 2; i <= myExtPC.NbExt(); i++)
-    {
-      Dist2 = myExtPC.SquareDistance(i);
-      if (Dist2 < Dist2Min)
-      {
-        Dist2Min = Dist2;
-        myIndex  = i;
-      }
-    }
-  }
+  mySolver.Initialize(myC, myC.FirstParameter(), myC.LastParameter());
+  myResult = &mySolver.Perform(P, Precision::Confusion(), ExtremaPC::SearchMode::MinMax);
+  setNearest();
 }
 
 // modified by NIZNHY-PKV Wed Apr  3 17:48:51 2002f
@@ -126,8 +86,8 @@ void GeomAPI_ProjectPointOnCurve::Init(const occ::handle<Geom_Curve>& Curve,
                                        const double                   Usup)
 {
   myC.Load(Curve, Umin, Usup);
-  // myExtPC = Extrema_ExtPC(P, myC);
-  myExtPC.Initialize(myC, Umin, Usup);
+  mySolver.Initialize(myC, Umin, Usup);
+  myResult = nullptr;
   myIsDone = false;
 }
 
@@ -135,25 +95,8 @@ void GeomAPI_ProjectPointOnCurve::Init(const occ::handle<Geom_Curve>& Curve,
 
 void GeomAPI_ProjectPointOnCurve::Perform(const gp_Pnt& aP3D)
 {
-  myExtPC.Perform(aP3D);
-
-  myIsDone = myExtPC.IsDone() && (myExtPC.NbExt() > 0);
-  if (myIsDone)
-  {
-    // evaluate the lower distance and its index;
-    double Dist2, Dist2Min = myExtPC.SquareDistance(1);
-    myIndex = 1;
-
-    for (int i = 2; i <= myExtPC.NbExt(); i++)
-    {
-      Dist2 = myExtPC.SquareDistance(i);
-      if (Dist2 < Dist2Min)
-      {
-        Dist2Min = Dist2;
-        myIndex  = i;
-      }
-    }
-  }
+  myResult = &mySolver.Perform(aP3D, Precision::Confusion(), ExtremaPC::SearchMode::MinMax);
+  setNearest();
 }
 
 // modified by NIZNHY-PKV Wed Apr  3 17:48:53 2002t
@@ -163,7 +106,7 @@ int GeomAPI_ProjectPointOnCurve::NbPoints() const
 {
   if (myIsDone)
   {
-    return myExtPC.NbExt();
+    return static_cast<int>(myResult->NbExt());
   }
   else
   {
@@ -177,7 +120,7 @@ gp_Pnt GeomAPI_ProjectPointOnCurve::Point(const int Index) const
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbPoints(),
                                "GeomAPI_ProjectPointOnCurve::Point");
-  return (myExtPC.Point(Index)).Value();
+  return solution(Index).Point;
 }
 
 //=================================================================================================
@@ -186,7 +129,7 @@ double GeomAPI_ProjectPointOnCurve::Parameter(const int Index) const
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbPoints(),
                                "GeomAPI_ProjectPointOnCurve::Parameter");
-  return (myExtPC.Point(Index)).Parameter();
+  return solution(Index).Parameter;
 }
 
 //=================================================================================================
@@ -195,7 +138,7 @@ void GeomAPI_ProjectPointOnCurve::Parameter(const int Index, double& U) const
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbPoints(),
                                "GeomAPI_ProjectPointOnCurve::Parameter");
-  U = (myExtPC.Point(Index)).Parameter();
+  U = solution(Index).Parameter;
 }
 
 //=================================================================================================
@@ -204,7 +147,7 @@ double GeomAPI_ProjectPointOnCurve::Distance(const int Index) const
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbPoints(),
                                "GeomAPI_ProjectPointOnCurve::Distance");
-  return sqrt(myExtPC.SquareDistance(Index));
+  return sqrt(solution(Index).SquareDistance);
 }
 
 //=================================================================================================
@@ -213,7 +156,7 @@ gp_Pnt GeomAPI_ProjectPointOnCurve::NearestPoint() const
 {
   StdFail_NotDone_Raise_if(!myIsDone, "GeomAPI_ProjectPointOnCurve::NearestPoint");
 
-  return (myExtPC.Point(myIndex)).Value();
+  return solution(myIndex).Point;
 }
 
 //=================================================================================================
@@ -236,7 +179,7 @@ double GeomAPI_ProjectPointOnCurve::LowerDistanceParameter() const
 {
   StdFail_NotDone_Raise_if(!myIsDone, "GeomAPI_ProjectPointOnCurve::LowerDistanceParameter");
 
-  return (myExtPC.Point(myIndex)).Parameter();
+  return solution(myIndex).Parameter;
 }
 
 //=================================================================================================
@@ -245,7 +188,7 @@ double GeomAPI_ProjectPointOnCurve::LowerDistance() const
 {
   StdFail_NotDone_Raise_if(!myIsDone, "GeomAPI_ProjectPointOnCurve::LowerDistance");
 
-  return sqrt(myExtPC.SquareDistance(myIndex));
+  return sqrt(solution(myIndex).SquareDistance);
 }
 
 //=================================================================================================
@@ -253,4 +196,28 @@ double GeomAPI_ProjectPointOnCurve::LowerDistance() const
 GeomAPI_ProjectPointOnCurve::operator double() const
 {
   return LowerDistance();
+}
+
+//==================================================================================================
+
+void GeomAPI_ProjectPointOnCurve::setNearest()
+{
+  const std::optional<size_t> aNearest =
+    myResult->IsDone() || myResult->IsInfinite() ? myResult->MinIndex() : std::nullopt;
+  myIsDone = aNearest.has_value();
+  if (aNearest)
+  {
+    myIndex = static_cast<int>(*aNearest) + 1;
+  }
+}
+
+//==================================================================================================
+
+const ExtremaPC::ExtremumResult& GeomAPI_ProjectPointOnCurve::solution(const int theIndex) const
+{
+  if (theIndex < 1 || theIndex > NbPoints())
+  {
+    throw Standard_OutOfRange("GeomAPI_ProjectPointOnCurve: no solution with this index");
+  }
+  return (*myResult)[theIndex - 1];
 }

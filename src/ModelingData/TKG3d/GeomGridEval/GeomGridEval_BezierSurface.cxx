@@ -22,6 +22,7 @@
 
 #include <GeomGridEval_BezierSurface.hxx>
 
+#include <BSplSLib.hxx>
 #include <GeomGridEval_SplineRows.pxx>
 
 namespace
@@ -36,9 +37,7 @@ GeomGridEval_SplineRows::SurfaceData surfaceData(const Geom_BezierSurface& theSu
           theSurface.UDegree(),
           theSurface.VDegree(),
           false,
-          false,
-          theSurface.IsURational(),
-          theSurface.IsVRational()};
+          false};
 }
 
 } // namespace
@@ -98,58 +97,9 @@ NCollection_Array2<GeomGridEval::SurfD3> GeomGridEval_BezierSurface::EvaluateGri
   {
     return NCollection_Array2<GeomGridEval::SurfD3>();
   }
-
-  const size_t                             aNbU = theUParams.Size();
-  const size_t                             aNbV = theVParams.Size();
-  NCollection_Array2<GeomGridEval::SurfD3> aResult(1,
-                                                   static_cast<int>(aNbU),
-                                                   1,
-                                                   static_cast<int>(aNbV));
-
-  const int                         aUDegree       = myGeom->UDegree();
-  const int                         aVDegree       = myGeom->VDegree();
-  const NCollection_Array1<double>& aUKnotSequence = myGeom->UKnotSequence();
-  const NCollection_Array1<double>& aVKnotSequence = myGeom->VKnotSequence();
-  const NCollection_Array2<gp_Pnt>& aPoles         = myGeom->Poles();
-  const NCollection_Array2<double>* aWeights       = myGeom->Weights();
-  const bool                        isRational     = (aWeights != nullptr);
-
-  for (size_t aUIndex = 0; aUIndex < aNbU; ++aUIndex)
-  {
-    const double aU = theUParams.At(aUIndex);
-    for (size_t aVIndex = 0; aVIndex < aNbV; ++aVIndex)
-    {
-      GeomGridEval::SurfD3& aValue = aResult.ChangeAt(aUIndex * aNbV + aVIndex);
-      BSplSLib::D3(aU,
-                   theVParams.At(aVIndex),
-                   0, // U span index (single span for Bezier with flat knots)
-                   0, // V span index (single span for Bezier with flat knots)
-                   aPoles,
-                   aWeights,
-                   aUKnotSequence,
-                   aVKnotSequence,
-                   BSplCLib::NoMults(),
-                   BSplCLib::NoMults(),
-                   aUDegree,
-                   aVDegree,
-                   isRational,
-                   isRational,
-                   false, // not U-periodic
-                   false, // not V-periodic
-                   aValue.Point,
-                   aValue.D1U,
-                   aValue.D1V,
-                   aValue.D2U,
-                   aValue.D2V,
-                   aValue.D2UV,
-                   aValue.D3U,
-                   aValue.D3V,
-                   aValue.D3UUV,
-                   aValue.D3UVV);
-    }
-  }
-
-  return aResult;
+  return GeomGridEval_SplineRows::evaluateSurfaceGrid<3, GeomGridEval::SurfD3>(surfaceData(*myGeom),
+                                                                               theUParams,
+                                                                               theVParams);
 }
 
 //=================================================================================================

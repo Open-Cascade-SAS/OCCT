@@ -59,33 +59,44 @@ DE_Wrapper::DE_Wrapper()
 {
 }
 
-//=================================================================================================
+//==================================================================================================
+
+DE_Wrapper::DE_Wrapper(const DE_Wrapper& theWrapper)
+    : DE_Wrapper()
+{
+  *this = theWrapper;
+}
+
+//==================================================================================================
 
 DE_Wrapper::DE_Wrapper(const occ::handle<DE_Wrapper>& theWrapper)
     : DE_Wrapper()
 {
-  if (theWrapper.IsNull())
+  if (!theWrapper.IsNull())
   {
-    return;
+    *this = *theWrapper;
   }
-  GlobalParameters = theWrapper->GlobalParameters;
-  for (NCollection_DataMap<TCollection_AsciiString,
-                           NCollection_IndexedDataMap<TCollection_AsciiString,
-                                                      occ::handle<DE_ConfigurationNode>>>::Iterator
-         aFormatIter(theWrapper->Nodes());
-       aFormatIter.More();
-       aFormatIter.Next())
+}
+
+//==================================================================================================
+
+DE_Wrapper& DE_Wrapper::operator=(const DE_Wrapper& theWrapper)
+{
+  if (this == &theWrapper)
   {
-    for (NCollection_IndexedDataMap<TCollection_AsciiString,
-                                    occ::handle<DE_ConfigurationNode>>::Iterator
-           aVendorIter(aFormatIter.Value());
-         aVendorIter.More();
-         aVendorIter.Next())
+    return *this;
+  }
+  GlobalParameters = theWrapper.GlobalParameters;
+  myKeepUpdates    = theWrapper.myKeepUpdates;
+  myConfiguration  = theWrapper.myConfiguration;
+  for (auto& aVendorMap : myConfiguration)
+  {
+    for (auto& aNode : aVendorMap)
     {
-      Bind(aVendorIter.Value());
+      aNode = aNode->Copy();
     }
   }
-  myKeepUpdates = theWrapper->myKeepUpdates;
+  return *this;
 }
 
 //=================================================================================================

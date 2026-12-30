@@ -28,8 +28,7 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <Adaptor3d_Surface.hxx>
 #include <BRep_Tool.hxx>
-#include <Extrema_EPCOfExtPC2d.hxx>
-#include <Extrema_POnCurv2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2dInt_GInter.hxx>
@@ -62,23 +61,21 @@ bool BRepBlend_BlendTool::Project(const gp_Pnt2d& P,
     Dist      = P2d.Distance(P);
   }
 
-  const double         epsX = 1.e-8;
-  const int            Nbu  = 20;
-  const double         Tol  = 1.e-5;
-  Extrema_EPCOfExtPC2d extrema(P, *C, Nbu, epsX, Tol);
-  if (!extrema.IsDone())
+  ExtremaPC2d_Solver aSolver(*C);
+  aSolver.SetConfig(ExtremaPC2d::Config::FromTolerance(1.e-8));
+  const ExtremaPC2d::Result& aResult = aSolver.Perform(P);
+  if (!aResult.IsDone() && !aResult.IsInfinite())
   {
     return true;
   }
 
-  const int Nbext  = extrema.NbExt();
-  double    aDist2 = Dist * Dist;
-  for (int i = 1; i <= Nbext; i++)
+  double aDist2 = Dist * Dist;
+  for (size_t anIndex = 0; anIndex < aResult.NbExt(); ++anIndex)
   {
-    if (extrema.SquareDistance(i) < aDist2)
+    if (aResult[anIndex].SquareDistance < aDist2)
     {
-      aDist2    = extrema.SquareDistance(i);
-      Paramproj = extrema.Point(i).Parameter();
+      aDist2    = aResult[anIndex].SquareDistance;
+      Paramproj = aResult[anIndex].Parameter;
     }
   }
   Dist = sqrt(aDist2);

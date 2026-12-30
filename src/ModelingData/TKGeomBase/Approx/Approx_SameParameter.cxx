@@ -29,8 +29,7 @@
 #include <Adaptor3d_Curve.hxx>
 #include <Adaptor3d_CurveOnSurface.hxx>
 #include <Adaptor3d_Surface.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_LocateExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <Geom2dAdaptor.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
@@ -686,8 +685,9 @@ bool Approx_SameParameter::CheckSameParameter(Approx_SameParameter_Data& theData
   dist2 = Pcons.SquareDistance(Pc3d);
   dmax2 = std::max(dmax2, dist2);
 
-  Extrema_LocateExtPC Projector;
-  Projector.Initialize(*myC3d, theData.myC3dPF, theData.myC3dPL, theData.myTol);
+  ExtremaPC_Solver Projector(*myC3d);
+  Projector.SetDomain(theData.myC3dPF, theData.myC3dPL);
+  Projector.SetConfig(ExtremaPC::Config::FromTolerance(theData.myTol));
 
   int    count     = 1;
   double previousp = theData.myC3dPF, initp = 0, curp;
@@ -721,11 +721,11 @@ bool Approx_SameParameter::CheckSameParameter(Approx_SameParameter_Data& theData
       initp = theData.myPC3d[ii];
     }
     isProjOk = isSameParam = false;
-    Projector.Perform(Pcons, initp);
-    if (Projector.IsDone())
+    if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+          Projector.PerformLocal(Pcons, initp, Precision::Confusion()))
     {
       // Local extrema is found.
-      curp     = Projector.Point().Parameter();
+      curp     = aLocal->Parameter;
       isProjOk = true;
     }
     else
@@ -744,28 +744,11 @@ bool Approx_SameParameter::CheckSameParameter(Approx_SameParameter_Data& theData
     }
 
     // Whole parameter space search using general extrema.
-    Extrema_ExtPC PR(Pcons, *myC3d, theData.myC3dPF, theData.myC3dPL, theData.myTol);
-    if (!PR.IsDone() || PR.NbExt() == 0)
-    { // Lazy evaluation is used.
-      continue;
-    }
-
-    const int aNbExt      = PR.NbExt();
-    int       anIndMin    = 0;
-    double    aCurDistMin = RealLast();
-    for (int i = 1; i <= aNbExt; i++)
+    const ExtremaPC::Result& aResult = Projector.Perform(Pcons);
+    if (const std::optional<size_t> aNearest =
+          (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt)
     {
-      const gp_Pnt& aP     = PR.Point(i).Value();
-      double        aDist2 = aP.SquareDistance(Pcons);
-      if (aDist2 < aCurDistMin)
-      {
-        aCurDistMin = aDist2;
-        anIndMin    = i;
-      }
-    }
-    if (anIndMin)
-    {
-      curp = PR.Point(anIndMin).Parameter();
+      curp = aResult[*aNearest].Parameter;
       if (curp > previousp + myDeltaMin && curp < bornesup)
       {
         initp = previousp = theData.myPC3d[count] = curp;
@@ -877,8 +860,8 @@ bool Approx_SameParameter::IncreaseNbPoles(const NCollection_Array1<double>& the
                                            Approx_SameParameter_Data&        theData,
                                            double&                           theBestSqTol) const
 {
-  Extrema_LocateExtPC Projector;
-  Projector.Initialize(*myC3d, myC3d->FirstParameter(), myC3d->LastParameter(), theData.myTol);
+  ExtremaPC_Solver Projector(*myC3d);
+  Projector.SetConfig(ExtremaPC::Config::FromTolerance(theData.myTol));
   double curp   = 0.0;
   bool   projok = false;
 
@@ -917,11 +900,11 @@ bool Approx_SameParameter::IncreaseNbPoles(const NCollection_Array1<double>& the
 
       gp_Pnt Pcons;
       theData.myCOnS.D0(ucons, Pcons);
-      Projector.Perform(Pcons, uc3d);
-      if (Projector.IsDone())
+      if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+            Projector.PerformLocal(Pcons, uc3d, Precision::Confusion()))
       {
-        curp          = Projector.Point().Parameter();
-        double dist_2 = Projector.SquareDistance();
+        curp          = aLocal->Parameter;
+        double dist_2 = aLocal->SquareDistance;
         if (dist_2 > theBestSqTol)
         {
           theBestSqTol = dist_2;
@@ -971,11 +954,11 @@ bool Approx_SameParameter::IncreaseNbPoles(const NCollection_Array1<double>& the
 
     gp_Pnt Pcons;
     theData.myCOnS.D0(ucons, Pcons);
-    Projector.Perform(Pcons, uc3d);
-    if (Projector.IsDone())
+    if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+          Projector.PerformLocal(Pcons, uc3d, Precision::Confusion()))
     {
-      curp          = Projector.Point().Parameter();
-      double dist_2 = Projector.SquareDistance();
+      curp          = aLocal->Parameter;
+      double dist_2 = aLocal->SquareDistance;
       if (dist_2 > theBestSqTol)
       {
         theBestSqTol = dist_2;

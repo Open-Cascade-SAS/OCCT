@@ -847,3 +847,49 @@ TEST(DEGLTF_Bug_Test, NamedStreamRejectsUriWithEmbeddedNull)
     new DEGLTF_Provider(new DEGLTF_ConfigurationNode());
   EXPECT_FALSE(aProvider->Read(aStreams, NewDocument()));
 }
+
+//==================================================================================================
+
+TEST(DEGLTF_Bug_Test, StreamFailureCannotFillLargePartialDocument)
+{
+  const occ::handle<NCollection_Buffer> aBytes = MakeEmbeddedTextureBuffer();
+  TCollection_AsciiString               aJson  = MakeEmbeddedTextureJson(*aBytes, false);
+  aJson.InsertBefore(aJson.Length() - 2, R"(,"uri":"mesh.bin")");
+  const TCollection_AsciiString aPrimitive =
+    R"({"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0})";
+  const int aPrimitivePos = aJson.Search(aPrimitive);
+  ASSERT_GT(aPrimitivePos, 0);
+  TCollection_AsciiString aPrimitives;
+  for (int anIndex = 0; anIndex < 10; ++anIndex)
+  {
+    if (anIndex != 0)
+    {
+      aPrimitives += ',';
+    }
+    aPrimitives += aPrimitive;
+  }
+  aPrimitives +=
+    R"(,{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":4,"material":0})";
+  aJson.Remove(aPrimitivePos, aPrimitive.Length());
+  aJson.InsertBefore(aPrimitivePos, aPrimitives);
+  const int anAccessorEnd = aJson.Search(R"(],"bufferViews":)");
+  ASSERT_GT(anAccessorEnd, 0);
+  aJson.InsertBefore(anAccessorEnd,
+                     R"(,{"bufferView":3,"componentType":5123,"count":200,"type":"SCALAR"})");
+  Standard_ArrayStreamBuffer  aJsonBuffer(aJson.ToCString(), aJson.Length());
+  Standard_ArrayStreamBuffer  aMeshBuffer(reinterpret_cast<const char*>(aBytes->Data()),
+                                         aBytes->Size());
+  std::istream                aJsonStream(&aJsonBuffer);
+  std::istream                aMeshStream(&aMeshBuffer);
+  DE_Provider::ReadStreamList aStreams;
+  aStreams.Append(DE_Provider::ReadStreamNode("partial.gltf", aJsonStream));
+  aStreams.Append(DE_Provider::ReadStreamNode("mesh.bin", aMeshStream));
+  const occ::handle<DEGLTF_ConfigurationNode> aNode = new DEGLTF_ConfigurationNode();
+  aNode->InternalParameters.ReadFillIncomplete      = true;
+  const occ::handle<DEGLTF_Provider>  aProvider     = new DEGLTF_Provider(aNode);
+  const occ::handle<TDocStd_Document> aDocument     = NewDocument();
+  EXPECT_FALSE(aProvider->Read(aStreams, aDocument));
+  NCollection_Sequence<TDF_Label> aRoots;
+  XCAFDoc_DocumentTool::ShapeTool(aDocument->Main())->GetFreeShapes(aRoots);
+  EXPECT_TRUE(aRoots.IsEmpty());
+}

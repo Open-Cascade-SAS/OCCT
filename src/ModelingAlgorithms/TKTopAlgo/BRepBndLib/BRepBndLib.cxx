@@ -28,6 +28,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
+#include <ExtremaSS_Solver.hxx>
 #include <Geom_Surface.hxx>
 #include <Poly_Polygon3D.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
@@ -51,7 +52,6 @@
 #include <ElSLib.hxx>
 #include <ElCLib.hxx>
 #include <Geom_Plane.hxx>
-#include <Extrema_ExtSS.hxx>
 #include <GeomAdaptor_Surface.hxx>
 //
 static bool CanUseEdges(const Adaptor3d_Surface& BS);
@@ -686,33 +686,18 @@ bool IsModifySize(const BRepAdaptor_Surface&     theBS,
   Reorder(pv1, pv2);
   occ::handle<Geom_Plane> aPlane = new Geom_Plane(thePln);
   GeomAdaptor_Surface     aGAPln(aPlane, pu1, pu2, pv1, pv2);
-  Extrema_ExtSS anExtr(aGAPln, theBS, pu1, pu2, pv1, pv2, umin, umax, vmin, vmax, theTolU, theTolV);
-  if (anExtr.IsDone())
+  ExtremaSS_Solver        aSolver(aGAPln, theBS, {{pu1, pu2, pv1, pv2}, {umin, umax, vmin, vmax}});
+  ExtremaSS::Config       aConfig;
+  aConfig.ParameterTolerance = std::min(theTolU, theTolV);
+  aSolver.SetConfig(aConfig);
+  const ExtremaSS::Result& aResult = aSolver.Perform();
+  if (aResult.IsDone())
   {
-    if (anExtr.NbExt() > 0)
+    const std::optional<size_t> aNearest = aResult.MinIndex();
+    if (aNearest)
     {
-      int             i, imin = 0;
-      double          dmin  = RealLast();
-      double          uextr = 0., vextr = 0.;
-      Extrema_POnSurf P1, P2;
-      for (i = 1; i <= anExtr.NbExt(); ++i)
-      {
-        double d = anExtr.SquareDistance(i);
-        if (d < dmin)
-        {
-          imin = i;
-          dmin = d;
-        }
-      }
-      if (imin > 0)
-      {
-        anExtr.Points(imin, P1, P2);
-        P2.Parameter(uextr, vextr);
-      }
-      else
-      {
-        return false;
-      }
+      const double uextr = aResult[*aNearest].U2;
+      const double vextr = aResult[*aNearest].V2;
       //
       gp_Pnt2d     aP2d(uextr, vextr);
       TopAbs_State aSt = theFClass.Perform(aP2d);

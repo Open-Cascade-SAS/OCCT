@@ -111,6 +111,24 @@ int    MaxSegments = defMaxSegments;
 //  commande plate : resultat face sur surface plate
 ////////////////////////////////////////////////////////////////////////////////
 
+//==================================================================================================
+
+// Converts order of contact of command line: 0 position, 1 tangent plane, 2 curvature.
+static GeomAbs_Shape continuityOf(const int theOrder)
+{
+  switch (theOrder)
+  {
+    case 0:
+      return GeomAbs_C0;
+    case 1:
+      return GeomAbs_G1;
+    case 2:
+      return GeomAbs_G2;
+    default:
+      throw Standard_Failure("filling: order of contact is not 0, 1 or 2");
+  }
+}
+
 static int plate(Draw_Interpretor& di, int n, const char** a)
 {
   if (n < 8)
@@ -558,7 +576,7 @@ static int filling(Draw_Interpretor& di, int n, const char** a)
 
     if (!E.IsNull() && !F.IsNull())
     {
-      MakeFilling.Add(E, F, (GeomAbs_Shape)Order);
+      MakeFilling.Add(E, F, continuityOf(Order));
     }
     else if (E.IsNull())
     {
@@ -569,12 +587,12 @@ static int filling(Draw_Interpretor& di, int n, const char** a)
       }
       else
       {
-        MakeFilling.Add(F, (GeomAbs_Shape)Order);
+        MakeFilling.Add(F, continuityOf(Order));
       }
     }
     else
     {
-      MakeFilling.Add(E, (GeomAbs_Shape)Order);
+      MakeFilling.Add(E, continuityOf(Order));
     }
 
     // History
@@ -603,11 +621,11 @@ static int filling(Draw_Interpretor& di, int n, const char** a)
 
     if (F.IsNull())
     {
-      MakeFilling.Add(E, (GeomAbs_Shape)Order, false);
+      MakeFilling.Add(E, continuityOf(Order), false);
     }
     else
     {
-      MakeFilling.Add(E, F, (GeomAbs_Shape)Order, false);
+      MakeFilling.Add(E, F, continuityOf(Order), false);
     }
   }
   for (k = 1; k <= NbPoints; k++)
@@ -628,7 +646,7 @@ static int filling(Draw_Interpretor& di, int n, const char** a)
       }
       Order = Draw::Atoi(a[i++]);
 
-      MakeFilling.Add(U, V, F, (GeomAbs_Shape)Order);
+      MakeFilling.Add(U, V, F, continuityOf(Order));
     }
   }
 

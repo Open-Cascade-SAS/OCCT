@@ -1733,9 +1733,14 @@ The point-cloud property classes `GProp_PGProps`, `GProp_PEquation`, `GProp_CelG
 
 A new `GeomBndLib` package provides geometry-aware bounding boxes for all standard `Geom` curve and surface types via `std::variant`-based per-type dispatch, with analytical solutions for conics and quadrics and PSO+Powell-based tight `BoxOptimal` results. `BndLib_Add3dCurve`, `BndLib_AddSurface`, and `BndLib_Add2dCurve` now delegate to `GeomBndLib`. The public `BndLib` API is preserved unchanged.
 
-@subsection upgrade_800_extremapc Point-to-curve extrema: ExtremaPC
+@subsection upgrade_800_extremapc Replaceable extrema algorithms
 
-The new `ExtremaPC` package provides point-to-curve extrema computation with per-geometry specialized evaluators (`ExtremaPC_Line`, `ExtremaPC_Circle`, `ExtremaPC_Ellipse`, `ExtremaPC_Hyperbola`, `ExtremaPC_BezierCurve`, `ExtremaPC_BSplineCurve`, `ExtremaPC_OffsetCurve`) and an `ExtremaPC_Curve` aggregator dispatcher.
+The `ExtremaPC`, `ExtremaPC2d`, `ExtremaPS`, `ExtremaCC`, `ExtremaCS` and `ExtremaSS` packages provide extrema between points, curves and surfaces with replaceable algorithms. Each package has:
+
+- `ExtremaXX_Solver`: the class which callers use;
+- `ExtremaXX_Impl`: the interface of an algorithm;
+- `ExtremaXX_DefaultImpl`: the implementation on the algorithms of the `Extrema` package;
+- `ExtremaXX_Factory`: the registry which replaces the default implementation by `RegisterFactory()` and restores it by `ResetFactory()`.
 
 @subsection upgrade_800_topods TopoDS_TShape redesign
 

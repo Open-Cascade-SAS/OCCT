@@ -23,6 +23,23 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <initializer_list>
+
+namespace
+{
+//==================================================================================================
+
+void expectUnitWeights(const Geom_BezierCurve& theCurve)
+{
+  EXPECT_FALSE(theCurve.IsRational());
+  EXPECT_EQ(theCurve.Weights(), nullptr);
+  ASSERT_EQ(theCurve.WeightsArray().Length(), theCurve.NbPoles());
+  for (const double aWeight : theCurve.WeightsArray())
+  {
+    EXPECT_EQ(aWeight, 1.0);
+  }
+}
+} // namespace
 
 class Geom_BezierCurve_Test : public ::testing::Test
 {
@@ -607,4 +624,91 @@ TEST_F(Geom_BezierCurve_Test, WeightArrayBounds)
   Geom_BezierCurve aPolynomial(aPoles, aWeights);
   EXPECT_FALSE(aPolynomial.IsRational());
   EXPECT_TRUE(aPolynomial.EvalD0(0.5).IsEqual(gp_Pnt(1.0, 0.5, 0.0), 1.0e-14));
+}
+
+//==================================================================================================
+
+TEST(Geom_BezierCurveTest, EqualWeights_AreNotStored)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 4);
+  aPoles(1) = gp_Pnt(0, 0, 0);
+  aPoles(2) = gp_Pnt(1, 2, 1);
+  aPoles(3) = gp_Pnt(3, 2, -1);
+  aPoles(4) = gp_Pnt(4, 0, 0);
+  NCollection_Array1<double> aWeights(1, 4);
+  aWeights.Init(2.5);
+
+  const Geom_BezierCurve aCurve(aPoles, aWeights);
+  const Geom_BezierCurve anImplicit(aPoles);
+
+  expectUnitWeights(aCurve);
+  EXPECT_EQ(aCurve.Weight(3), 1.0);
+  EXPECT_FALSE(anImplicit.IsRational());
+  EXPECT_EQ(anImplicit.Weight(3), 1.0);
+
+  const Geom_BezierCurve aCopy(aCurve);
+  expectUnitWeights(aCopy);
+
+  // Equal weights give same points as unit weights.
+  for (const double aParam : {0.0, 0.3, 0.5, 0.8, 1.0})
+  {
+    EXPECT_NEAR(aCurve.EvalD0(aParam).Distance(anImplicit.EvalD0(aParam)), 0.0, 1.0e-14);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom_BezierCurveTest, EqualWeights_Mutators_StayPolynomial)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 4);
+  aPoles(1) = gp_Pnt(0, 0, 0);
+  aPoles(2) = gp_Pnt(1, 2, 1);
+  aPoles(3) = gp_Pnt(3, 2, -1);
+  aPoles(4) = gp_Pnt(4, 0, 0);
+  NCollection_Array1<double> aWeights(1, 4);
+  aWeights.Init(2.5);
+  Geom_BezierCurve aCurve(aPoles, aWeights);
+
+  aCurve.Increase(5);
+  expectUnitWeights(aCurve);
+  aCurve.InsertPoleAfter(2, gp_Pnt(2, 3, 0));
+  expectUnitWeights(aCurve);
+  aCurve.InsertPoleBefore(1, gp_Pnt(-1, 0, 0));
+  expectUnitWeights(aCurve);
+  aCurve.RemovePole(3);
+  expectUnitWeights(aCurve);
+  aCurve.Segment(0.2, 0.8);
+  expectUnitWeights(aCurve);
+  aCurve.Reverse();
+  expectUnitWeights(aCurve);
+
+  Geom_BezierCurve anImplicit(aPoles);
+  anImplicit.InsertPoleAfter(2, gp_Pnt(2, 3, 0));
+  EXPECT_FALSE(anImplicit.IsRational());
+}
+
+//==================================================================================================
+
+TEST(Geom_BezierCurveTest, SetWeight_StoresOnlyDifferingWeights)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles(1) = gp_Pnt(0, 0, 0);
+  aPoles(2) = gp_Pnt(1, 2, 0);
+  aPoles(3) = gp_Pnt(2, 0, 0);
+  Geom_BezierCurve aCurve(aPoles);
+  const gp_Pnt     aMidPolynomial = aCurve.EvalD0(0.5);
+  ASSERT_FALSE(aCurve.IsRational());
+
+  aCurve.SetWeight(1, 1.0);
+  expectUnitWeights(aCurve);
+
+  aCurve.SetWeight(2, 4.0);
+  EXPECT_TRUE(aCurve.IsRational());
+  ASSERT_NE(aCurve.Weights(), nullptr);
+  EXPECT_EQ(aCurve.Weight(2), 4.0);
+  EXPECT_GT(aCurve.EvalD0(0.5).Distance(aMidPolynomial), 0.1);
+
+  aCurve.SetWeight(2, 1.0);
+  expectUnitWeights(aCurve);
+  EXPECT_NEAR(aCurve.EvalD0(0.5).Distance(aMidPolynomial), 0.0, 1.0e-14);
 }

@@ -26,6 +26,9 @@
 #include <GeomGridEval_OtherCurve.hxx>
 #include <GeomGridEval_SplineRows.pxx>
 
+#include <array>
+#include <optional>
+
 namespace
 {
 
@@ -40,6 +43,24 @@ GeomGridEval_SplineRows::CurveData curveData(const Geom_BSplineCurve& theCurve)
           isPeriodic,
           !isPeriodic && theCurve.Multiplicities().First() == aClampedMultiplicity,
           !isPeriodic && theCurve.Multiplicities().Last() == aClampedMultiplicity};
+}
+
+//==================================================================================================
+
+// Returns spans of trim bounds, or nothing for curve without trim.
+std::optional<GeomGridEval_SplineRows::TrimBounds> trimBounds(
+  const Geom_BSplineCurve&                    theCurve,
+  const std::optional<std::array<double, 2>>& theTrim)
+{
+  if (!theTrim)
+  {
+    return std::nullopt;
+  }
+  return GeomGridEval_SplineRows::locateTrimBounds(theCurve.KnotSequence(),
+                                                   theCurve.Degree(),
+                                                   theCurve.IsPeriodic(),
+                                                   (*theTrim)[0],
+                                                   (*theTrim)[1]);
 }
 
 } // namespace
@@ -77,8 +98,10 @@ NCollection_Array1<GeomGridEval::CurveD1> GeomGridEval_BSplineCurve::EvaluateGri
     const GeomAdaptor_Curve anAdaptor(myGeom);
     return GeomGridEval_OtherCurve(anAdaptor).EvaluateGridD1(theParams);
   }
-  return GeomGridEval_SplineRows::evaluateCurveGrid<1, GeomGridEval::CurveD1>(curveData(*myGeom),
-                                                                              theParams);
+  return GeomGridEval_SplineRows::evaluateCurveGrid<1, GeomGridEval::CurveD1>(
+    curveData(*myGeom),
+    theParams,
+    trimBounds(*myGeom, myTrim));
 }
 
 //=================================================================================================
@@ -96,8 +119,10 @@ NCollection_Array1<GeomGridEval::CurveD2> GeomGridEval_BSplineCurve::EvaluateGri
     const GeomAdaptor_Curve anAdaptor(myGeom);
     return GeomGridEval_OtherCurve(anAdaptor).EvaluateGridD2(theParams);
   }
-  return GeomGridEval_SplineRows::evaluateCurveGrid<2, GeomGridEval::CurveD2>(curveData(*myGeom),
-                                                                              theParams);
+  return GeomGridEval_SplineRows::evaluateCurveGrid<2, GeomGridEval::CurveD2>(
+    curveData(*myGeom),
+    theParams,
+    trimBounds(*myGeom, myTrim));
 }
 
 //=================================================================================================
@@ -115,8 +140,10 @@ NCollection_Array1<GeomGridEval::CurveD3> GeomGridEval_BSplineCurve::EvaluateGri
     const GeomAdaptor_Curve anAdaptor(myGeom);
     return GeomGridEval_OtherCurve(anAdaptor).EvaluateGridD3(theParams);
   }
-  return GeomGridEval_SplineRows::evaluateCurveGrid<3, GeomGridEval::CurveD3>(curveData(*myGeom),
-                                                                              theParams);
+  return GeomGridEval_SplineRows::evaluateCurveGrid<3, GeomGridEval::CurveD3>(
+    curveData(*myGeom),
+    theParams,
+    trimBounds(*myGeom, myTrim));
 }
 
 //=================================================================================================
@@ -150,12 +177,17 @@ NCollection_Array1<gp_Vec> GeomGridEval_BSplineCurve::EvaluateGridDN(
     return aResult;
   }
 
-  NCollection_Array1<gp_Vec> aResult(1, aNbParams);
+  const std::optional<GeomGridEval_SplineRows::TrimBounds> aTrim = trimBounds(*myGeom, myTrim);
+  NCollection_Array1<gp_Vec>                               aResult(1, aNbParams);
   for (size_t anIndex = 0; anIndex < theParams.Size(); ++anIndex)
   {
-    BSplCLib::DN(theParams.At(anIndex),
+    // Zero span index starts full search.
+    const double                              aParam = theParams.At(anIndex);
+    const GeomGridEval_SplineRows::TrimBound* aBound =
+      GeomGridEval_SplineRows::trimBound(aTrim, aParam);
+    BSplCLib::DN(aBound != nullptr ? aBound->Param : aParam,
                  theN,
-                 0,
+                 aBound != nullptr ? aBound->Span : 0,
                  myGeom->Degree(),
                  myGeom->IsPeriodic(),
                  myGeom->Poles(),

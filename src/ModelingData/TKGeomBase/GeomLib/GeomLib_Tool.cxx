@@ -25,9 +25,9 @@
 #include <GeomLib_Tool.hxx>
 
 #include <ElCLib.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_ExtPC2d.hxx>
-#include <Extrema_ExtPS.hxx>
+#include <ExtremaPC2d_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomAdaptor_Surface.hxx>
@@ -56,38 +56,16 @@ bool GeomLib_Tool::Parameter(const occ::handle<Geom_Curve>& Curve,
   U           = 0.;
   double aTol = MaxDist * MaxDist;
   //
-  GeomAdaptor_Curve aGAC(Curve);
-  Extrema_ExtPC     extrema(Point, aGAC);
-  //
-  if (!extrema.IsDone())
+  GeomAdaptor_Curve           aGAC(Curve);
+  const ExtremaPC_Solver      anExtrema(aGAC);
+  const ExtremaPC::Result&    aResult = anExtrema.Perform(Point);
+  const std::optional<size_t> aNearest =
+    (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+  if (!aNearest || aResult[*aNearest].SquareDistance > aTol)
   {
     return false;
   }
-  //
-  int n = extrema.NbExt();
-  if (n <= 0)
-  {
-    return false;
-  }
-  //
-  int    i = 0, iMin = 0;
-  double Dist2Min = RealLast();
-  for (i = 1; i <= n; i++)
-  {
-    if (extrema.SquareDistance(i) < Dist2Min)
-    {
-      iMin     = i;
-      Dist2Min = extrema.SquareDistance(i);
-    }
-  }
-  if (iMin != 0 && Dist2Min <= aTol)
-  {
-    U = (extrema.Point(iMin)).Parameter();
-  }
-  else
-  {
-    return false;
-  }
+  U = aResult[*aNearest].Parameter;
 
   return true;
 }
@@ -112,37 +90,18 @@ bool GeomLib_Tool::Parameters(const occ::handle<Geom_Surface>& Surface,
   GeomAdaptor_Surface aGAS(Surface);
   double              aTolU = PARTOLERANCE, aTolV = PARTOLERANCE;
   //
-  Extrema_ExtPS extrema(Point, aGAS, aTolU, aTolV, Extrema_ExtFlag_MIN);
-  //
-  if (!extrema.IsDone())
+  ExtremaPS_Solver anExtrema(aGAS);
+  anExtrema.SetConfig(ExtremaPS::Config::FromTolerances(aTolU, aTolV));
+  const ExtremaPS::Result& aResult =
+    anExtrema.Perform(Point, Precision::Confusion(), ExtremaPS::MinimumSearchMode(aGAS));
+  const std::optional<size_t> aNearest =
+    (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+  if (!aNearest || aResult[*aNearest].SquareDistance > aTol)
   {
     return false;
   }
-  //
-  int n = extrema.NbExt();
-  if (n <= 0)
-  {
-    return false;
-  }
-  //
-  double Dist2Min = RealLast();
-  int    i = 0, iMin = 0;
-  for (i = 1; i <= n; i++)
-  {
-    if (extrema.SquareDistance(i) < Dist2Min)
-    {
-      Dist2Min = extrema.SquareDistance(i);
-      iMin     = i;
-    }
-  }
-  if (iMin != 0 && Dist2Min <= aTol)
-  {
-    extrema.Point(iMin).Parameter(U, V);
-  }
-  else
-  {
-    return false;
-  }
+  U = aResult[*aNearest].U;
+  V = aResult[*aNearest].V;
 
   return true;
 }
@@ -162,35 +121,16 @@ bool GeomLib_Tool::Parameter(const occ::handle<Geom2d_Curve>& Curve,
   U           = 0.;
   double aTol = MaxDist * MaxDist;
   //
-  Geom2dAdaptor_Curve aGAC(Curve);
-  Extrema_ExtPC2d     extrema(Point, aGAC);
-  if (!extrema.IsDone())
+  Geom2dAdaptor_Curve         aGAC(Curve);
+  const ExtremaPC2d_Solver    anExtrema(aGAC);
+  const ExtremaPC2d::Result&  aResult = anExtrema.Perform(Point);
+  const std::optional<size_t> aNearest =
+    (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+  if (!aNearest || aResult[*aNearest].SquareDistance > aTol)
   {
     return false;
   }
-  int n = extrema.NbExt();
-  if (n <= 0)
-  {
-    return false;
-  }
-  int    i = 0, iMin = 0;
-  double Dist2Min = RealLast();
-  for (i = 1; i <= n; i++)
-  {
-    if (extrema.SquareDistance(i) < Dist2Min)
-    {
-      Dist2Min = extrema.SquareDistance(i);
-      iMin     = i;
-    }
-  }
-  if (iMin != 0 && Dist2Min <= aTol)
-  {
-    U = (extrema.Point(iMin)).Parameter();
-  }
-  else
-  {
-    return false;
-  }
+  U = aResult[*aNearest].Parameter;
 
   return true;
 }

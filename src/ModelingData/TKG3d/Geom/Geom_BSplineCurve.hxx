@@ -120,6 +120,10 @@ class Base;
 //! . Modelisation des surfaces en CAO, Henri GIAUME Peugeot SA
 //! . Curves and Surfaces for Computer Aided Geometric Design,
 //! a practical guide Gerald Farin
+//!
+//! Weights:
+//! - Weights are stored only when they differ (BSplCLib::IsRational), else curve is polynomial.
+//! - Without storage Weights() returns null, WeightsArray() and Weight() return unit weights.
 class Geom_BSplineCurve : public Geom_BoundedCurve
 {
 
@@ -423,11 +427,12 @@ public:
   Standard_EXPORT void SetPole(const int Index, const gp_Pnt& P, const double Weight);
 
   //! Changes the weight for the pole of range Index.
-  //! If the curve was non rational it can become rational.
-  //! If the curve was rational it can become non rational.
+  //! Weights are stored only while they differ. IsRational() is updated.
   //!
   //! Raised if Index < 1 || Index > NbPoles
   //! Raised if Weight <= 0.0
+  //! @param[in] Index pole index
+  //! @param[in] Weight new weight, positive
   Standard_EXPORT void SetWeight(const int Index, const double Weight);
 
   //! Moves the point of parameter U of this BSpline curve
@@ -495,8 +500,7 @@ public:
   //! Returns True if the curve is periodic.
   Standard_EXPORT bool IsPeriodic() const final;
 
-  //! Returns True if the weights are not identical.
-  //! The tolerance criterion is Epsilon of the class Real.
+  //! Returns true if weights differ (BSplCLib::IsRational).
   Standard_EXPORT bool IsRational() const;
 
   //! Returns the global continuity of the curve :
@@ -791,19 +795,17 @@ public:
   //! Raised if Index < 1 or Index > NbPoles.
   Standard_EXPORT double Weight(const int Index) const;
 
-  //! Returns the weights of the B-spline curve;
+  //! Copies stored weights, or unit weights without storage, to W.
   //!
   //! Raised if the length of W is not equal to NbPoles.
+  //! @param[out] W array of weights
   Standard_DEPRECATED("use Weights() returning const pointer instead")
   Standard_EXPORT void Weights(NCollection_Array1<double>& W) const;
 
-  //! Returns the weights of the B-spline curve;
+  //! Returns stored weights of rational object, null otherwise.
   Standard_EXPORT const NCollection_Array1<double>* Weights() const;
 
-  //! Returns a const reference to the weights array.
-  //! For rational curves: the internal owning weights array.
-  //! For non-rational curves: a non-owning view of unit weights from BSplCLib.
-  //! The array is always sized to match NbPoles().
+  //! Returns stored or BSplCLib unit weights, bounds [1, NbPoles()].
   //! @warning Do NOT modify elements through the returned reference.
   const NCollection_Array1<double>& WeightsArray() const { return myWeights; }
 

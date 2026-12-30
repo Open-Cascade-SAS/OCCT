@@ -1391,6 +1391,7 @@ void BSplCLib_BuildCache(const double                      U,
 // @param[in] thePoles - poles array
 // @param[in] theWeights - optional weights for rational curves
 // @param[out] theCacheArray - 2D cache array
+// @param[out] theOrigin - origin subtracted from poles of rational span, or zero
 template <typename Point, typename Vector, typename Array1OfPoints, int Dimension>
 void BSplCLib_BuildCache(const double                      theParameter,
                          const double                      theSpanDomain,
@@ -1400,7 +1401,8 @@ void BSplCLib_BuildCache(const double                      theParameter,
                          const NCollection_Array1<double>& theFlatKnots,
                          const Array1OfPoints&             thePoles,
                          const NCollection_Array1<double>* theWeights,
-                         NCollection_Array2<double>&       theCacheArray)
+                         NCollection_Array2<double>&       theCacheArray,
+                         double*                           theOrigin)
 {
   double aParam  = theParameter;
   int    anIndex = theSpanIndex;
@@ -1419,7 +1421,8 @@ void BSplCLib_BuildCache(const double                      theParameter,
                                                           theWeights,
                                                           theFlatKnots,
                                                           (BSplCLib::NoMults()),
-                                                          dc);
+                                                          dc,
+                                                          theOrigin);
 
   int aCacheShift = (theWeights != nullptr && !isRational) ? aDimension + 1 : aDimension;
 

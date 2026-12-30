@@ -77,16 +77,17 @@ protected:
   //! copy the <Inter> fields to <me>
   Standard_EXPORT void SetValues(const IntCurveSurface_Intersection& Inter);
 
-  //! Internal method
-  //! Append the IntersectionPoints and
-  //! IntersectionSegments of <Inter> to <me>.
-  Standard_EXPORT void Append(const IntCurveSurface_Intersection& Inter,
-                              const double                        FirstParamOnCurve,
-                              const double                        LastParamOnCurve);
+  //! Appends points and segments of theInter, merging equal points.
+  //! @param[in] theInter source result
+  //! @param[in] theParamResolution parametric resolution of solver that found points
+  Standard_EXPORT void Append(const IntCurveSurface_Intersection& theInter,
+                              const double                        theParamResolution);
 
-  //! Internal method
-  //! Append the IntersectionPoints of <Inter> to <me>
-  Standard_EXPORT void Append(const IntCurveSurface_IntersectionPoint& Pt);
+  //! Appends thePoint unless stored point has same transition and U, V, W within resolution.
+  //! @param[in] thePoint point to store
+  //! @param[in] theParamResolution solver resolution, zero merges only equal points
+  Standard_EXPORT void Append(const IntCurveSurface_IntersectionPoint& thePoint,
+                              const double                             theParamResolution);
 
   //! Internal method
   //! Append the IntersectionPoints of <Inter> to <me>

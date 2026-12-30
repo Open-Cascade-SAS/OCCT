@@ -33,7 +33,7 @@
 #include <BRepLib.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
-#include <Extrema_ExtPS.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <Precision.hxx>
@@ -281,6 +281,9 @@ static void BuildDomains(TopoDS_Face&                           myFace,
 
     BRepTopAdaptor_FClass2d CL(F, Precision::Confusion());
 
+    ExtremaPS_Solver ExtPSSolver(S);
+    ExtPSSolver.SetConfig(ExtremaPS::Config::FromTolerances(Tol, Tol));
+
     NCollection_List<TopoDS_Shape>::Iterator itW(LOW);
     while (itW.More())
     {
@@ -288,21 +291,25 @@ static void BuildDomains(TopoDS_Face&                           myFace,
       //=======================================================
       // Choice of a point on the wire. + projection on the face.
       //=======================================================
-      TopExp_Explorer exp(W, TopAbs_VERTEX);
-      TopoDS_Vertex   V = TopoDS::Vertex(exp.Current());
-      gp_Pnt2d        PV;
-      gp_Pnt          P3d = BRep_Tool::Pnt(V);
-      Extrema_ExtPS   ExtPS(P3d, S, Tol, Tol, Extrema_ExtFlag_MIN);
-      double          Dist2Min = Precision::Infinite();
-      double          Found    = false;
-      for (int ie = 1; ie <= ExtPS.NbExt(); ie++)
+      TopExp_Explorer          exp(W, TopAbs_VERTEX);
+      TopoDS_Vertex            V = TopoDS::Vertex(exp.Current());
+      gp_Pnt2d                 PV;
+      gp_Pnt                   P3d = BRep_Tool::Pnt(V);
+      const ExtremaPS::Result& ExtPS =
+        ExtPSSolver.Perform(P3d, Precision::Confusion(), ExtremaPS::MinimumSearchMode(S));
+      double Dist2Min = Precision::Infinite();
+      double Found    = false;
+      StdFail_NotDone_Raise_if(!ExtPS.IsDone() && !ExtPS.IsInfinite(),
+                               "BRepOffsetAPI_MakeOffset: projection failed");
+      for (int ie = 1; ie <= static_cast<int>(ExtPS.NbExt()); ie++)
       {
         double X, Y;
-        if (ExtPS.SquareDistance(ie) < Dist2Min)
+        if (ExtPS[ie - 1].SquareDistance < Dist2Min)
         {
-          Dist2Min = ExtPS.SquareDistance(ie);
+          Dist2Min = ExtPS[ie - 1].SquareDistance;
           Found    = true;
-          ExtPS.Point(ie).Parameter(X, Y);
+          X        = ExtPS[ie - 1].U;
+          Y        = ExtPS[ie - 1].V;
           PV.SetCoord(X, Y);
         }
       }

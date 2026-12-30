@@ -17,6 +17,7 @@
 #include <MathUtils_Gauss.hxx>
 #include <MathUtils_Types.hxx>
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
@@ -82,14 +83,24 @@ struct Interval
   double Error; //!< estimated absolute error of Value
 };
 
-//! True if theError is within relative tolerance; it refers to theAbsIntegral if value is near
-//! zero.
+//! Checks integration error against tolerance.
+//! @param[in] theError estimated absolute error
+//! @param[in] theValue integral value
+//! @param[in] theAbsIntegral integral of |f|, used if value is near zero
+//! @param[in] theTolerance relative tolerance
+//! @param[in] theAbsoluteTolerance absolute error target, replaces near zero fallback if positive
+//! @return true if error is within tolerance
 inline bool IsConverged(const double theError,
                         const double theValue,
                         const double theAbsIntegral,
-                        const double theTolerance)
+                        const double theTolerance,
+                        const double theAbsoluteTolerance = 0.0)
 {
   const double anAbsValue = std::abs(theValue);
+  if (theAbsoluteTolerance > 0.0)
+  {
+    return theError <= std::max(theAbsoluteTolerance, theTolerance * anAbsValue);
+  }
   const double aScale = anAbsValue > theTolerance * theAbsIntegral ? anAbsValue : theAbsIntegral;
   return theError <= theTolerance * aScale;
 }

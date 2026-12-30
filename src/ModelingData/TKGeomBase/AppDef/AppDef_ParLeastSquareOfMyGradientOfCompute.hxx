@@ -39,27 +39,24 @@ class AppDef_MyLineTool;
 class AppParCurves_MultiCurve;
 class AppParCurves_MultiBSpCurve;
 
+//! Fits Bezier or B-spline curves to a multiline by least squares,
+//! with optional position, tangency or curvature constraints at either endpoint.
+//! All curves of multiline share parameters and basis.
+//! Constructors taking Parameters fit immediately. Others need Perform().
+//! Check IsDone() before using BezierValue() or BSplineValue().
 class AppDef_ParLeastSquareOfMyGradientOfCompute
 {
 public:
   DEFINE_STANDARD_ALLOC
 
-  //! given a MultiLine, this algorithm computes the least
-  //! square resolution using the Householder-QR method.
-  //! If the first and/or the last point is a constraint
-  //! point, the value of the tangency or curvature is
-  //! computed in the resolution.
-  //! NbPol is the number of control points wanted
-  //! for the approximating curves.
-  //! The system to solve is the following:
-  //! A X = B.
-  //! Where A is the Bernstein matrix computed with the
-  //! parameters, B the points coordinates and X the poles
-  //! solutions.
-  //! The matrix A is the same for each coordinate x, y and z
-  //! and is also the same for each MultiLine point because
-  //! they are approximated in parallel(so with the same
-  //! parameter, only the vector B changes).
+  //! Fits Bezier curves with NbPol control points at supplied Parameters.
+  //! @param[in] SSP multiline to fit
+  //! @param[in] FirstPoint first point index
+  //! @param[in] LastPoint last point index
+  //! @param[in] FirstCons constraint at FirstPoint
+  //! @param[in] LastCons constraint at LastPoint
+  //! @param[in] Parameters parameters of points
+  //! @param[in] NbPol number of control points
   Standard_EXPORT AppDef_ParLeastSquareOfMyGradientOfCompute(
     const AppDef_MultiLine&       SSP,
     const int                     FirstPoint,
@@ -78,21 +75,16 @@ public:
     const AppParCurves_Constraint LastCons,
     const int                     NbPol);
 
-  //! given a MultiLine, this algorithm computes the least
-  //! square resolution using the Householder-QR method.
-  //! If the first and/or the last point is a constraint
-  //! point, the value of the tangency or curvature is
-  //! computed in the resolution.
-  //! Deg is the degree wanted for the approximating curves.
-  //! The system to solve is the following:
-  //! A X = B.
-  //! Where A is the BSpline functions matrix computed with
-  //! <parameters>, B the points coordinates and X the poles
-  //! solutions.
-  //! The matrix A is the same for each coordinate x, y and z
-  //! and is also the same for each MultiLine point because
-  //! they are approximated in parallel(so with the same
-  //! parameter, only the vector B changes).
+  //! Fits B-spline curves with NbPol control points at supplied Parameters.
+  //! @param[in] SSP multiline to fit
+  //! @param[in] Knots knots of curves
+  //! @param[in] Mults multiplicities of knots
+  //! @param[in] FirstPoint first point index
+  //! @param[in] LastPoint last point index
+  //! @param[in] FirstCons constraint at FirstPoint
+  //! @param[in] LastCons constraint at LastPoint
+  //! @param[in] Parameters parameters of points
+  //! @param[in] NbPol number of control points
   Standard_EXPORT AppDef_ParLeastSquareOfMyGradientOfCompute(
     const AppDef_MultiLine&           SSP,
     const NCollection_Array1<double>& Knots,
@@ -116,7 +108,8 @@ public:
     const int                         NbPol);
 
   //! Is used after having initialized the fields.
-  //! The case "CurvaturePoint" is not treated in this method.
+  //! With curvature at either end, D1 and D2 are preserved. Otherwise tangent scales are fitted.
+  //! @param[in] Parameters parameters of points
   Standard_EXPORT void Perform(const MathUtils_Vector& Parameters);
 
   //! Is used after having initialized the fields.
@@ -136,8 +129,15 @@ public:
   //! Is used after having initialized the fields.
   //! <V1t> is the tangent vector at the first point.
   //! <V2t> is the tangent vector at the last point.
-  //! <V1c> is the tangent vector at the first point.
-  //! <V2c> is the tangent vector at the last point.
+  //! <V1c> is second derivative at first point.
+  //! <V2c> is second derivative at last point.
+  //! @param[in] Parameters parameters of points
+  //! @param[in] V1t tangent at first point
+  //! @param[in] V2t tangent at last point
+  //! @param[in] V1c second derivative at first point
+  //! @param[in] V2c second derivative at last point
+  //! @param[in] l1 tangent scale at first point
+  //! @param[in] l2 tangent scale at last point
   Standard_EXPORT void Perform(const MathUtils_Vector& Parameters,
                                const MathUtils_Vector& V1t,
                                const MathUtils_Vector& V2t,
@@ -228,18 +228,14 @@ protected:
                               MathUtils_Vector&        Vt,
                               MathUtils_Vector&        Vc);
 
-  Standard_EXPORT void ComputeFunction(const MathUtils_Vector& Parameters);
+  //! Evaluates basis and derivatives.
+  //! @param[in] Parameters parameters of points
+  //! @return false when Parameters are not indexed by sample range
+  Standard_EXPORT bool ComputeFunction(const MathUtils_Vector& Parameters);
 
-  Standard_EXPORT void SearchIndex(MathUtils_IntegerVector& Index);
-
-  //! computes internal matrixes for the resolution
-  Standard_EXPORT void MakeTAA(MathUtils_Vector& TheA, MathUtils_Vector& TheB);
-
-  //! computes internal matrixes for the resolution
-  Standard_EXPORT void MakeTAA(MathUtils_Vector& TheA);
-
-  //! computes internal matrixes for the resolution
-  Standard_EXPORT void MakeTAA(MathUtils_Vector& TheA, MathUtils_Matrix& TheB);
+  //! Solves free poles, optionally fits common endpoint tangent scales.
+  //! @param[in] theOptimizeTangents true to fit common endpoint tangent scales
+  Standard_EXPORT void Solve(const bool theOptimizeTangents);
 
 private:
   AppParCurves_Constraint                  FirstConstraint;
@@ -250,7 +246,6 @@ private:
   MathUtils_Matrix                         mypoles;
   MathUtils_Matrix                         A;
   MathUtils_Matrix                         DA;
-  MathUtils_Matrix                         B2;
   MathUtils_Matrix                         mypoints;
   MathUtils_Vector                         Vflatknots;
   MathUtils_Vector                         Vec1t;
@@ -263,9 +258,6 @@ private:
   double                                   lambda2;
   int                                      FirstP;
   int                                      LastP;
-  int                                      Nlignes;
-  int                                      Ninc;
-  int                                      NA;
   int                                      myfirstp;
   int                                      mylastp;
   int                                      resinit;
@@ -276,7 +268,6 @@ private:
   int                                      deg;
   bool                                     done;
   bool                                     iscalculated;
-  bool                                     isready;
 };
 
 #endif // _AppDef_ParLeastSquareOfMyGradientOfCompute_HeaderFile

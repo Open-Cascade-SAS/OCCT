@@ -54,6 +54,7 @@
 #include <BndLib_Add3dCurve.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_PointRepresentation.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <NCollection_List.hxx>
 #include <BRep_PointOnCurve.hxx>
 #include <BRep_Tool.hxx>
@@ -66,7 +67,6 @@
 #include <BRepTools.hxx>
 #include <BRepTools_Quilt.hxx>
 #include <BRepTools_ReShape.hxx>
-#include <Extrema_ExtPC.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GCPnts_UniformAbscissa.hxx>
 #include <Geom2d_Curve.hxx>
@@ -544,8 +544,8 @@ static bool findNMVertices(const TopoDS_Edge&                  theEdge,
   double                  first, last;
   occ::handle<Geom_Curve> c3d = BRep_Tool::Curve(theEdge, first, last);
   GeomAdaptor_Curve       GAC(c3d);
-  Extrema_ExtPC           locProj;
-  locProj.Initialize(GAC, first, last);
+  ExtremaPC_Solver        locProj(GAC);
+  locProj.SetDomain(first, last);
   gp_Pnt pfirst = GAC.Value(first), plast = GAC.Value(last);
 
   for (int i = 1; i <= nbV; i++)
@@ -557,14 +557,15 @@ static bool findNMVertices(const TopoDS_Edge&                  theEdge,
     double distL2 = plast.SquareDistance(pt);
     double apar   = (distF2 > distL2 ? last : first);
     // Project current point on curve
-    locProj.Perform(pt);
-    if (locProj.IsDone() && locProj.NbExt() > 0)
+    const ExtremaPC::Result& aResult = locProj.Perform(pt);
+    const int                aNbExt  = static_cast<int>(aResult.NbExt());
+    if ((aResult.IsDone() || aResult.IsInfinite()) && aNbExt > 0)
     {
       double dist2Min = std::min(distF2, distL2);
       int    ind, indMin = 0;
-      for (ind = 1; ind <= locProj.NbExt(); ind++)
+      for (ind = 1; ind <= aNbExt; ind++)
       {
-        double dProj2 = locProj.SquareDistance(ind);
+        double dProj2 = aResult[ind - 1].SquareDistance;
         if (dProj2 < dist2Min)
         {
           indMin   = ind;
@@ -573,7 +574,7 @@ static bool findNMVertices(const TopoDS_Edge&                  theEdge,
       }
       if (indMin)
       {
-        apar = locProj.Point(indMin).Parameter();
+        apar = aResult[indMin - 1].Parameter;
       }
 
       theSeqPars.Append(apar);
@@ -5385,8 +5386,8 @@ void BRepBuilderAPI_Sewing::ProjectPointsOnCurve(const NCollection_Array1<gp_Pnt
   arrDist.Init(-1.0);
 
   GeomAdaptor_Curve GAC(c3d);
-  Extrema_ExtPC     locProj;
-  locProj.Initialize(GAC, first, last);
+  ExtremaPC_Solver  locProj(GAC);
+  locProj.SetDomain(first, last);
   gp_Pnt pfirst = GAC.Value(first), plast = GAC.Value(last);
   int    find = 1;         //(isConsiderEnds ? 1 : 2);
                            // clang-format off
@@ -5404,15 +5405,16 @@ void BRepBuilderAPI_Sewing::ProjectPointsOnCurve(const NCollection_Array1<gp_Pnt
     {
 
       // Project current point on curve
-      locProj.Perform(pt);
-      if (locProj.IsDone() && locProj.NbExt() > 0)
+      const ExtremaPC::Result& aResult = locProj.Perform(pt);
+      const int                aNbExt  = static_cast<int>(aResult.NbExt());
+      if ((aResult.IsDone() || aResult.IsInfinite()) && aNbExt > 0)
       {
         double dist2Min = (isConsiderEnds || i1 == find || i1 == lind ? std::min(distF2, distL2)
                                                                       : Precision::Infinite());
         int    ind, indMin = 0;
-        for (ind = 1; ind <= locProj.NbExt(); ind++)
+        for (ind = 1; ind <= aNbExt; ind++)
         {
-          double dProj2 = locProj.SquareDistance(ind);
+          double dProj2 = aResult[ind - 1].SquareDistance;
           if (dProj2 < dist2Min)
           {
             indMin   = ind;
@@ -5421,12 +5423,11 @@ void BRepBuilderAPI_Sewing::ProjectPointsOnCurve(const NCollection_Array1<gp_Pnt
         }
         if (indMin)
         {
-          isProjected               = true;
-          Extrema_POnCurv pOnC      = locProj.Point(indMin);
-          double          paramProj = pOnC.Parameter();
-          gp_Pnt          ptProj    = GAC.Value(paramProj);
-          double          distProj2 = ptProj.SquareDistance(pt);
-          if (!locProj.IsMin(indMin))
+          isProjected      = true;
+          double paramProj = aResult[indMin - 1].Parameter;
+          gp_Pnt ptProj    = GAC.Value(paramProj);
+          double distProj2 = ptProj.SquareDistance(pt);
+          if (!aResult[indMin - 1].IsMinimum)
           {
             if (std::min(distF2, distL2) < dist2Min)
             {

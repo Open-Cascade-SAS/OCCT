@@ -14,9 +14,33 @@
 #ifndef _MathUtils_Poly_HeaderFile
 #define _MathUtils_Poly_HeaderFile
 
-//! Substitutions which remove second highest term of a polynomial.
+#include <cmath>
+
+//! Polynomial substitutions and evaluation.
 namespace MathUtils
 {
+
+//! Evaluates a polynomial by Horner's method with compensation of rounding errors.
+//! @param[in] theCoeffs theDegree + 1 coefficients, constant term first
+//! @param[in] theDegree polynomial degree
+//! @param[in] theX      evaluation point
+//! @return P(theX)
+inline double EvalPolyCompensated(const double* theCoeffs, const int theDegree, const double theX)
+{
+  double aValue      = theCoeffs[theDegree];
+  double aCorrection = 0.0;
+  for (int i = theDegree - 1; i >= 0; --i)
+  {
+    const double aProduct      = aValue * theX;
+    const double aProductError = std::fma(aValue, theX, -aProduct);
+    const double aSum          = aProduct + theCoeffs[i];
+    const double aPart         = aSum - aProduct;
+    const double aSumError     = (aProduct - (aSum - aPart)) + (theCoeffs[i] - aPart);
+    aCorrection                = std::fma(aCorrection, theX, aProductError + aSumError);
+    aValue                     = aSum;
+  }
+  return aValue + aCorrection;
+}
 
 //! Cubic t^3 + P*t + Q with x = t - Shift.
 struct DepressedCubic

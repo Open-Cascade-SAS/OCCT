@@ -363,11 +363,8 @@ TEST(VrmlAPI_CafReaderTest, ReaderMayBeReusedWithIndependentResourceSets)
     ASSERT_TRUE(aReader.Perform(anInput, Message_ProgressRange(), "main.wrl"));
     NCollection_Sequence<TDF_Label> aRoots;
     XCAFDoc_DocumentTool::ShapeTool(aDocument->Main())->GetFreeShapes(aRoots);
-    ASSERT_EQ(aRoots.Length(), anIteration + 1);
-    for (const TDF_Label& aRoot : aRoots)
-    {
-      EXPECT_EQ(triangleCount(XCAFDoc_ShapeTool::GetShape(aRoot)), 1);
-    }
+    ASSERT_EQ(aRoots.Length(), 1);
+    EXPECT_EQ(triangleCount(XCAFDoc_ShapeTool::GetShape(aRoots.First())), 1);
     aReader.SetResourceStreams(nullptr);
   }
 }

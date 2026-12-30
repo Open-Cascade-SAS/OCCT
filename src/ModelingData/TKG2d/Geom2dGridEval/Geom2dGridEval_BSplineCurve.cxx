@@ -28,7 +28,11 @@
 #include <Geom2dGridEval_OtherCurve.hxx>
 #include <gp_Pnt2d.hxx>
 #include <NCollection_Array1.hxx>
+#include <Precision.hxx>
 
+#include <algorithm>
+#include <array>
+#include <optional>
 #include <type_traits>
 
 namespace
@@ -36,6 +40,9 @@ namespace
 
 //! Threshold for using cache vs direct evaluation.
 constexpr size_t THE_CACHE_THRESHOLD = 4;
+
+//! Trim bound closer than this to knot is taken at knot, as in curve adaptor.
+constexpr double THE_KNOT_TOLERANCE = Precision::PConfusion() / 2;
 
 //! Helper structure holding extracted 2D B-spline curve data.
 struct CurveData
@@ -46,6 +53,21 @@ struct CurveData
   const NCollection_Array1<int>*      Mults;
   int                                 Degree;
   bool                                IsPeriodic;
+};
+
+//! Trim bound with span and parameter evaluating it from inside trim interval.
+struct TrimBound
+{
+  double Bound; //!< bound as given in grid parameters
+  double Param; //!< bound in base period, not outside its span
+  int    Span;  //!< index in flat knots of span inside trim interval
+};
+
+//! Both bounds of trim interval.
+struct TrimBounds
+{
+  TrimBound First; //!< first bound, evaluated in span which starts at or before it
+  TrimBound Last;  //!< last bound, evaluated in span which ends at or after it
 };
 
 //! Extract curve data from geometry. Returns false if data is invalid.
@@ -85,13 +107,119 @@ inline void locateSpan(double                            theParam,
                             theAdjustedParam);
 }
 
+//==================================================================================================
+
+//! Finds spans inside trim interval for its bounds.
+TrimBounds locateTrimBounds(const NCollection_Array1<double>& theFlatKnots,
+                            const int                         theDegree,
+                            const bool                        theIsPeriodic,
+                            const double                      theFirst,
+                            const double                      theLast)
+{
+  const int    aMinSpan   = theFlatKnots.Lower() + theDegree;
+  const int    aMaxSpan   = theFlatKnots.Upper() - theDegree - 1;
+  const double aFirstKnot = theFlatKnots.Value(aMinSpan);
+  const double aLastKnot  = theFlatKnots.Value(aMaxSpan + 1);
+  TrimBounds   aBounds{{theFirst, theFirst, 0}, {theLast, theLast, 0}};
+
+  // First bound at knot takes span after knot. End of period is its start.
+  TrimBound& aFirst = aBounds.First;
+  BSplCLib::LocateParameter(theDegree,
+                            theFlatKnots,
+                            BSplCLib::NoMults(),
+                            theFirst,
+                            theIsPeriodic,
+                            aFirst.Span,
+                            aFirst.Param);
+  if (theIsPeriodic && aLastKnot - aFirst.Param <= THE_KNOT_TOLERANCE)
+  {
+    aFirst.Span  = aMinSpan;
+    aFirst.Param = aFirstKnot;
+  }
+  else
+  {
+    aFirst.Span = std::clamp(aFirst.Span, aMinSpan, aMaxSpan);
+    while (aFirst.Span < aMaxSpan
+           && theFlatKnots.Value(aFirst.Span + 1) - aFirst.Param <= THE_KNOT_TOLERANCE)
+    {
+      ++aFirst.Span;
+    }
+    aFirst.Param = std::max(aFirst.Param, theFlatKnots.Value(aFirst.Span));
+  }
+
+  // Last bound at knot takes span before knot. Start of period is its end.
+  TrimBound& aLast = aBounds.Last;
+  BSplCLib::LocateParameter(theDegree,
+                            theFlatKnots,
+                            BSplCLib::NoMults(),
+                            theLast,
+                            theIsPeriodic,
+                            aLast.Span,
+                            aLast.Param);
+  if (theIsPeriodic && aLast.Param - aFirstKnot <= THE_KNOT_TOLERANCE)
+  {
+    aLast.Span  = aMaxSpan;
+    aLast.Param = aLastKnot;
+  }
+  else
+  {
+    aLast.Span = std::clamp(aLast.Span, aMinSpan, aMaxSpan);
+    while (aLast.Span > aMinSpan
+           && aLast.Param - theFlatKnots.Value(aLast.Span) <= THE_KNOT_TOLERANCE)
+    {
+      --aLast.Span;
+    }
+    aLast.Param = std::min(aLast.Param, theFlatKnots.Value(aLast.Span + 1));
+  }
+  return aBounds;
+}
+
+//==================================================================================================
+
+//! Returns trim bound equal to theParam, or null.
+const TrimBound* trimBound(const std::optional<TrimBounds>& theTrim, const double theParam)
+{
+  if (!theTrim)
+  {
+    return nullptr;
+  }
+  if (theParam == theTrim->First.Bound)
+  {
+    return &theTrim->First;
+  }
+  if (theParam == theTrim->Last.Bound)
+  {
+    return &theTrim->Last;
+  }
+  return nullptr;
+}
+
+//==================================================================================================
+
+// Returns spans of trim bounds, or nothing for curve without trim.
+std::optional<TrimBounds> trimBounds(const CurveData&                            theData,
+                                     const std::optional<std::array<double, 2>>& theTrim)
+{
+  if (!theTrim)
+  {
+    return std::nullopt;
+  }
+  return locateTrimBounds(*theData.FlatKnots,
+                          theData.Degree,
+                          theData.IsPeriodic,
+                          (*theTrim)[0],
+                          (*theTrim)[1]);
+}
+
 //! Template helper for cached grid evaluation.
+//! Parameter equal to bound of theTrim is evaluated in span inside trim interval.
 //! @tparam ResultT result type (gp_Pnt2d, CurveD1, CurveD2, CurveD3)
 //! @tparam CacheEvalF functor: (cache, localParam, result) -> void
 //! @tparam DirectEvalF functor: (data, param, spanIdx, result) -> void
 template <typename ResultT, typename CacheEvalF, typename DirectEvalF>
 NCollection_Array1<ResultT> evaluateGridCached(const CurveData&                  theData,
                                                const NCollection_Array1<double>& theParams,
+                                               const std::optional<TrimBounds>&  theTrim,
                                                CacheEvalF                        theCacheEval,
                                                DirectEvalF                       theDirectEval)
 {
@@ -123,7 +251,13 @@ NCollection_Array1<ResultT> evaluateGridCached(const CurveData&                 
 
   for (size_t anIndex = 0; anIndex < aNbParams; ++anIndex)
   {
-    const double    aParam         = theParams.At(anIndex);
+    const double aParam = theParams.At(anIndex);
+    if (const TrimBound* aBound = trimBound(theTrim, aParam))
+    {
+      // Trim bound does not change located span and cache.
+      theDirectEval(theData, aBound->Param, aBound->Span, aResults.ChangeAt(anIndex));
+      continue;
+    }
     double          aAdjusted      = aParam;
     int             aSpan          = aPrevSpan;
     bool            isBoundary     = false;
@@ -229,6 +363,7 @@ NCollection_Array1<gp_Pnt2d> Geom2dGridEval_BSplineCurve::EvaluateGrid(
   return evaluateGridCached<gp_Pnt2d>(
     aData,
     theParams,
+    std::nullopt,
     [](const BSplCLib_Cache& theCache, double theLocalParam, gp_Pnt2d& theResult) {
       theCache.D0Local(theLocalParam, theResult);
     },
@@ -265,6 +400,7 @@ NCollection_Array1<Geom2dGridEval::CurveD1> Geom2dGridEval_BSplineCurve::Evaluat
   return evaluateGridCached<Geom2dGridEval::CurveD1>(
     aData,
     theParams,
+    trimBounds(aData, myTrim),
     [](const BSplCLib_Cache& theCache, double theLocalParam, Geom2dGridEval::CurveD1& theResult) {
       theCache.D1Local(theLocalParam, theResult.Point, theResult.D1);
     },
@@ -305,6 +441,7 @@ NCollection_Array1<Geom2dGridEval::CurveD2> Geom2dGridEval_BSplineCurve::Evaluat
   return evaluateGridCached<Geom2dGridEval::CurveD2>(
     aData,
     theParams,
+    trimBounds(aData, myTrim),
     [](const BSplCLib_Cache& theCache, double theLocalParam, Geom2dGridEval::CurveD2& theResult) {
       theCache.D2Local(theLocalParam, theResult.Point, theResult.D1, theResult.D2);
     },
@@ -346,6 +483,7 @@ NCollection_Array1<Geom2dGridEval::CurveD3> Geom2dGridEval_BSplineCurve::Evaluat
   return evaluateGridCached<Geom2dGridEval::CurveD3>(
     aData,
     theParams,
+    trimBounds(aData, myTrim),
     [](const BSplCLib_Cache& theCache, double theLocalParam, Geom2dGridEval::CurveD3& theResult) {
       theCache.D3Local(theLocalParam, theResult.Point, theResult.D1, theResult.D2, theResult.D3);
     },
@@ -402,11 +540,15 @@ NCollection_Array1<gp_Vec2d> Geom2dGridEval_BSplineCurve::EvaluateGridDN(
 
   NCollection_Array1<gp_Vec2d> aResult(1, aNbParams);
 
+  const std::optional<TrimBounds> aTrim = trimBounds(aData, myTrim);
   for (size_t anIndex = 0; anIndex < theParams.Size(); ++anIndex)
   {
-    BSplCLib::DN(theParams.At(anIndex),
+    // Zero span index starts full search.
+    const double     aParam = theParams.At(anIndex);
+    const TrimBound* aBound = trimBound(aTrim, aParam);
+    BSplCLib::DN(aBound != nullptr ? aBound->Param : aParam,
                  theN,
-                 0,
+                 aBound != nullptr ? aBound->Span : 0,
                  aData.Degree,
                  aData.IsPeriodic,
                  *aData.Poles,

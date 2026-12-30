@@ -103,15 +103,16 @@ static void CheckCurveData(const NCollection_Array1<gp_Pnt>& CPoles,
   }
 }
 
-//! Check rationality of an array of weights
-static bool Rational(const NCollection_Array1<double>& theWeights)
+// Returns true if weights differ. Equal weights are replaced by shared unit weights.
+static bool Rational(NCollection_Array1<double>& theWeights)
 {
-  for (int i = theWeights.Lower(); i < theWeights.Upper(); i++)
+  if (BSplCLib::IsRational(theWeights, theWeights.Lower(), theWeights.Upper()))
   {
-    if (std::abs(theWeights[i] - theWeights[i + 1]) > gp::Resolution())
-    {
-      return true;
-    }
+    return true;
+  }
+  if (theWeights.IsDeletable())
+  {
+    theWeights = BSplCLib::UnitWeights(theWeights.Length());
   }
   return false;
 }
@@ -211,24 +212,15 @@ Geom_BSplineCurve::Geom_BSplineCurve(const NCollection_Array1<gp_Pnt>& Poles,
     }
   }
 
-  // check really rational
-  if (CheckRational)
-  {
-    myRational = Rational(Weights);
-  }
-
   // copy arrays
 
   myPoles.Resize(1, Poles.Length(), false);
   myPoles.CopyValues(Poles);
-  if (myRational)
+  myWeights.Resize(1, Weights.Length(), false);
+  myWeights.CopyValues(Weights);
+  if (CheckRational)
   {
-    myWeights.Resize(1, Weights.Length(), false);
-    myWeights.CopyValues(Weights);
-  }
-  else
-  {
-    myWeights = BSplCLib::UnitWeights(Poles.Length());
+    myRational = Rational(myWeights);
   }
 
   myKnots.Resize(1, Knots.Length(), false);
@@ -1070,31 +1062,14 @@ void Geom_BSplineCurve::SetWeight(const int Index, const double W)
     throw Standard_ConstructionError("BSpline curve: SetWeight: Weight too small");
   }
 
+  if (!myWeights.IsDeletable())
+  {
+    myWeights = NCollection_Array1<double>(myWeights);
+  }
+  myWeights.SetValue(Index, W);
+  myRational = Rational(myWeights);
   ClearEvalRepresentation();
 
-  bool rat = IsRational() || (std::abs(W - 1.) > gp::Resolution());
-
-  if (rat)
-  {
-    // Becoming rational from non-rational: copy non-owning view to owned array.
-    if (!IsRational())
-    {
-      myWeights = NCollection_Array1<double>(myWeights);
-    }
-
-    myWeights.SetValue(Index, W);
-
-    if (IsRational())
-    {
-      rat = Rational(myWeights);
-      if (!rat)
-      {
-        myWeights = BSplCLib::UnitWeights(myPoles.Length());
-      }
-    }
-
-    myRational = rat;
-  }
   myMaxDerivInvOk = false;
 }
 
@@ -1292,7 +1267,9 @@ void Geom_BSplineCurve::DumpJson(Standard_OStream& theOStream, int theDepth) con
     OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myPoles.Size())
 
   if (myRational)
+  {
     OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myWeights.Size())
+  }
   if (myFlatKnots.Size() > 0)
     OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myFlatKnots.Size())
   if (myKnots.Size() > 0)
