@@ -814,7 +814,7 @@ void ChFi3d_Builder::PerformOneCorner(const int Index, const bool thePrepareOnSa
   {
     stat = spine->LastStatus();
   }
-  bool        onsame = (stat == ChFiDS_OnSame);
+  bool onsame = (stat == ChFiDS_OnSame);
   // -1: ordinary corner, 0: first of a pair, positive: peer point in the DS.
   int aPeerPoint = -1;
   if (!thePrepareOnSame && myListStripe.Extent() == 2 && myVDataMap.Extent() == 4
