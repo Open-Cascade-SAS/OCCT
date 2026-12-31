@@ -64,6 +64,14 @@ public:
   //! Sets the surface to the geometry of <F>.
   Standard_EXPORT void Initialize(const TopoDS_Face& F, const bool Restriction = true);
 
+  //! Sets the surface to the geometry of <F>, restricted to the given
+  //! parameter range instead of the one computed from the face boundary.
+  Standard_EXPORT void Initialize(const TopoDS_Face& F,
+                                  const double       theUMin,
+                                  const double       theUMax,
+                                  const double       theVMin,
+                                  const double       theVMax);
+
   //! Returns the face.
   Standard_EXPORT const TopoDS_Face& Face() const;
 
