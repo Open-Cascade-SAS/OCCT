@@ -240,8 +240,8 @@ public:
                                    const bool                                          RecOnS1,
                                    const bool                                          RecOnS2,
                                    const NCollection_Array1<double>&                   Soldep,
-                                   int&                                                Intf,
-                                   int& Intl) override;
+                                   ChFi3d_ExtremityKind& theFirstEndKind,
+                                   ChFi3d_ExtremityKind& theLastEndKind) override;
 
   //! Method, implemented in the inheritants, calculates
   //! the elements of construction of the surface (fillet
@@ -356,8 +356,8 @@ protected:
                                  const bool                              RecOnS1,
                                  const bool                              RecOnS2,
                                  const NCollection_Array1<double>&       Soldep,
-                                 int&                                    Intf,
-                                 int&                                    Intl) override;
+                                 ChFi3d_ExtremityKind&                   theFirstEndKind,
+                                 ChFi3d_ExtremityKind&                   theLastEndKind) override;
 
   Standard_EXPORT bool PerformFirstSection(const occ::handle<ChFiDS_Spine>&        S,
                                            const occ::handle<ChFiDS_ElSpine>&      HGuide,
