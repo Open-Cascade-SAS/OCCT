@@ -44,7 +44,8 @@ public:
   //! theSize - bytes to  allocate
   Standard_EXPORT static void* Allocate(const size_t theSize);
 
-  //! Allocates memory blocks
+  //! Allocates memory blocks without clearing them.
+  //! Throws Standard_OutOfMemory on failure, like Allocate().
   //! theSize - bytes to  allocate
   Standard_EXPORT static void* AllocateOptimal(const size_t theSize);
 

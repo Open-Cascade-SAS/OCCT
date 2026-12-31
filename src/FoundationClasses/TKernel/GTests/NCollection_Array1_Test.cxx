@@ -13,6 +13,7 @@
 
 #include <NCollection_Array1.hxx>
 #include <Standard_Integer.hxx>
+#include <Standard_OutOfMemory.hxx>
 
 #include <gtest/gtest.h>
 
@@ -851,6 +852,21 @@ TEST(NCollection_Array1Test, SizeConstructor_MoveSemantics)
   EXPECT_EQ(3, anDst.At(2));
   EXPECT_EQ(0u, anSrc.Size());
   EXPECT_TRUE(anSrc.IsEmpty());
+}
+
+//==================================================================================================
+
+TEST(NCollection_Array1Test, Resize_AllocationFailure_ThrowsAndKeepsArray)
+{
+  // Half of the address space can never be allocated
+  const size_t aTooManyItems = std::numeric_limits<size_t>::max() / (2 * sizeof(int));
+
+  NCollection_Array1<int> anArray(1, 3);
+  anArray.Init(7);
+
+  ASSERT_THROW(anArray.Resize(aTooManyItems, false), Standard_OutOfMemory);
+  EXPECT_EQ(anArray.Size(), size_t(3));
+  EXPECT_EQ(anArray.Value(3), 7);
 }
 
 //==================================================================================================

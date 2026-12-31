@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 
 namespace
@@ -44,8 +45,10 @@ Standard_Failure::StringRef* Standard_Failure::StringRef::Allocate(const char* t
     return nullptr;
   }
 
+  // Use malloc() directly: Standard methods throw Standard_OutOfMemory on failure, and throwing
+  // here would replace the exception being created or recurse while capturing its stack trace.
   const size_t aLen    = std::strlen(theString);
-  StringRef*   aStrPtr = (StringRef*)Standard::AllocateOptimal(aLen + sizeof(int) + 1);
+  StringRef*   aStrPtr = (StringRef*)std::malloc(aLen + sizeof(int) + 1);
   if (aStrPtr != nullptr)
   {
     std::strcpy(&aStrPtr->Message[0], theString);
@@ -75,7 +78,7 @@ void Standard_Failure::StringRef::Free(StringRef* theString)
   {
     if (--theString->Counter == 0)
     {
-      Standard::Free(theString);
+      std::free(theString);
     }
   }
 }
