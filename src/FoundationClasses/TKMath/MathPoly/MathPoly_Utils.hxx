@@ -60,36 +60,6 @@ bool AreFinite(const CoefficientArray& theCoefficients, const size_t theDegree)
   return true;
 }
 
-//! True if quartic term is within rounding at every root of remaining polynomial. Constant term is
-//! first.
-inline bool IsNegligibleQuarticLeading(
-  const std::array<double, LowDegree::THE_MAX_DEGREE + 1>& theCoefficients)
-{
-  size_t aDegree = 3;
-  while (aDegree > 0 && theCoefficients[aDegree] == 0.0)
-  {
-    --aDegree;
-  }
-  const auto isNegligible = [&](const double theRootScale) {
-    return std::abs(theCoefficients[4]) * std::pow(theRootScale, 4 - aDegree)
-           <= 4.0 * MathUtils::THE_EPSILON * std::abs(theCoefficients[aDegree]);
-  };
-  // Ratio of two highest remaining terms is a lower limit of root scale. It is tested first,
-  // because most quartic terms are not negligible already there.
-  double aRootScale =
-    aDegree > 0 ? std::abs(theCoefficients[aDegree - 1] / theCoefficients[aDegree]) : 0.0;
-  if (aRootScale > 0.0 && !isNegligible(aRootScale))
-  {
-    return false;
-  }
-  for (size_t anIndex = 0; anIndex + 1 < aDegree; ++anIndex)
-  {
-    const double aRatio = std::abs(theCoefficients[anIndex] / theCoefficients[aDegree]);
-    aRootScale          = std::max(aRootScale, std::pow(aRatio, 1.0 / (aDegree - anIndex)));
-  }
-  return aRootScale > 0.0 && isNegligible(aRootScale);
-}
-
 //! Shared solver of degree 1 to 4, constant term first.
 inline PolyResult SolveDirect(
   const std::array<double, LowDegree::THE_MAX_DEGREE + 1>& theCoefficients,

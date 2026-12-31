@@ -687,13 +687,37 @@ TEST(MathPoly_QuarticTest, RootsOfWidelyDifferentSizesStayDistinct)
 
 TEST(MathPoly_ReductionTest, RoundingNoiseLeadingCoefficient_ReducesDegree)
 {
-  // 1.0e-17 * x^4 is within rounding of x^3 - 6x^2 + 11x - 6 at its roots.
-  const MathPoly::PolyResult aResult = MathPoly::General({1.0e-17, 1.0, -6.0, 11.0, -6.0});
+  // 1.0e-17 * x^4 is within error of its coefficient.
+  const MathPoly::PolyResult aResult =
+    MathPoly::General({1.0e-17, 1.0, -6.0, 11.0, -6.0}, {1.0e-16, 0.0, 0.0, 0.0, 0.0});
 
   ASSERT_TRUE(aResult.IsDone());
   ASSERT_EQ(aResult.NbRoots, 3u);
   EXPECT_NEAR(aResult.Roots[0], 1.0, THE_TOLERANCE);
   EXPECT_NEAR(aResult.Roots[2], 3.0, THE_TOLERANCE);
+
+  // Without errors coefficients are exact, so far root stays.
+  const MathPoly::PolyResult anExact = MathPoly::General({1.0e-17, 1.0, -6.0, 11.0, -6.0});
+  ASSERT_TRUE(anExact.IsDone());
+  ASSERT_EQ(anExact.NbRoots, 4u);
+  EXPECT_NEAR(anExact.Roots[0], -1.0e17, 1.0e3);
+}
+
+TEST(MathPoly_ReductionTest, QuarticRootsFarApart_AreAllFound)
+{
+  // x^4 - 1.0e9 * x + 1.0e3: lower terms are linear.
+  const MathPoly::PolyResult aLinear = MathPoly::General({1.0, 0.0, 0.0, -1.0e9, 1.0e3});
+  ASSERT_EQ(aLinear.NbRoots, 2u);
+  EXPECT_NEAR(aLinear.Roots[0], 1.0e-6, 1.0e-15);
+  EXPECT_NEAR(aLinear.Roots[1], 1.0e3, 1.0e-6);
+
+  // (x - 1) * (x - 2) * (x - 3) * (x - 1.0e17): lower terms are cubic.
+  const double               aFar   = 1.0e17;
+  const MathPoly::PolyResult aCubic = MathPoly::General(
+    {1.0, -(aFar + 6.0), 6.0 * aFar + 11.0, -(11.0 * aFar + 6.0), 6.0 * aFar});
+  ASSERT_EQ(aCubic.NbRoots, 4u);
+  EXPECT_NEAR(aCubic.Roots[2], 3.0, THE_TOLERANCE);
+  EXPECT_NEAR(aCubic.Roots[3], aFar, 1.0e3);
 }
 
 TEST(MathPoly_ReductionTest, QuadrupleRoot_IsKeptAtAnyScale)
@@ -727,20 +751,21 @@ TEST(MathPoly_ReductionTest, QuadrupleRoot_IsKeptAtAnyScale)
   }
 }
 
-TEST(MathPoly_ReductionTest, LeadingCoefficientAtRoundingLimit)
+TEST(MathPoly_ReductionTest, LeadingCoefficientAtErrorBound)
 {
-  // Cubic has root scale 6, so limit of a4 is 4 * DBL_EPSILON / 6.
-  const double aLimit = 4.0 * std::numeric_limits<double>::epsilon() / 6.0;
+  const double aBound = 1.0e-15;
 
-  const MathPoly::PolyResult aBelow = MathPoly::General({0.5 * aLimit, 1.0, -6.0, 11.0, -6.0});
+  const MathPoly::PolyResult aBelow =
+    MathPoly::General({0.5 * aBound, 1.0, -6.0, 11.0, -6.0}, {aBound, 0.0, 0.0, 0.0, 0.0});
   ASSERT_TRUE(aBelow.IsDone());
   ASSERT_EQ(aBelow.NbRoots, 3u);
   EXPECT_NEAR(aBelow.Roots[2], 3.0, THE_TOLERANCE);
 
-  const MathPoly::PolyResult anAbove = MathPoly::General({2.0 * aLimit, 1.0, -6.0, 11.0, -6.0});
+  const MathPoly::PolyResult anAbove =
+    MathPoly::General({2.0 * aBound, 1.0, -6.0, 11.0, -6.0}, {aBound, 0.0, 0.0, 0.0, 0.0});
   ASSERT_TRUE(anAbove.IsDone());
   ASSERT_EQ(anAbove.NbRoots, 4u);
-  EXPECT_NEAR(anAbove.Roots[0], -0.5 / aLimit, 1.0e-6 / aLimit);
+  EXPECT_NEAR(anAbove.Roots[0], -0.5 / aBound, 1.0e-6 / aBound);
   EXPECT_NEAR(anAbove.Roots[3], 3.0, THE_TOLERANCE);
 }
 

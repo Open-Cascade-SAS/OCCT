@@ -33,6 +33,7 @@
 #include <gp_Pnt.hxx>
 #include <gp_Dir.hxx>
 #include <gtest/gtest.h>
+#include <utility>
 #include <OSD_Timer.hxx>
 #include <algorithm>
 #include <array>
@@ -622,4 +623,39 @@ TEST(Extrema_ExtPExtSTest, NonPlanarSection_UsesGenericSearch)
   aGeneric.Perform(aP);
   ASSERT_TRUE(anExtS.IsDone());
   EXPECT_EQ(anExtS.NbExt(), aGeneric.NbExt());
+}
+
+//==================================================================================================
+
+TEST(Extrema_ExtPExtSTest, HyperbolaExtrudedAlongAsymptote_NoFarExtremum)
+{
+  // Tilted frame: direction leaves hyperbola plane by rounding only.
+  const gp_Ax2 anAxes(gp_Pnt(1, 2, 3), gp_Dir(1, 1, 2), gp_Dir(1, -1, 0));
+  const gp_Vec aX(anAxes.XDirection()), aY(anAxes.YDirection()), aZ(anAxes.Direction());
+  const occ::handle<GeomAdaptor_Curve> aCurve =
+    new GeomAdaptor_Curve(new Geom_Hyperbola(anAxes, 3.0, 4.0));
+  const occ::handle<GeomAdaptor_SurfaceOfLinearExtrusion> aSurface =
+    new GeomAdaptor_SurfaceOfLinearExtrusion(aCurve, gp_Dir(aX * 3.0 + aY * 4.0));
+
+  // Planar surface covers one side of asymptote through origin.
+  for (const auto& [anOffset, aNbExpected] : {std::pair{aX * 4.0 - aY * 3.0, 1},
+                                             std::pair{aY * 3.0 - aX * 4.0, 0},
+                                             std::pair{aX * 3.0 + aY * 4.0, 0}})
+  {
+    const gp_Pnt           aQuery = anAxes.Location().Translated(anOffset + aZ * 2.0);
+    const Extrema_ExtPExtS anExtrema(aQuery,
+                                     aSurface,
+                                     -Precision::Infinite(),
+                                     Precision::Infinite(),
+                                     -Precision::Infinite(),
+                                     Precision::Infinite(),
+                                     Precision::PConfusion(),
+                                     Precision::PConfusion());
+    ASSERT_TRUE(anExtrema.IsDone());
+    ASSERT_EQ(anExtrema.NbExt(), aNbExpected) << anOffset.X() << " " << anOffset.Y();
+    if (aNbExpected == 1)
+    {
+      EXPECT_NEAR(anExtrema.SquareDistance(1), 4.0, Precision::Confusion());
+    }
+  }
 }

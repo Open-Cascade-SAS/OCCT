@@ -24,9 +24,8 @@
 namespace MathPoly
 {
 
-//! Solves an equation of degree 1 to 4 with computed coefficients, highest degree first. A quartic
-//! term within rounding of others is dropped. Any other small leading coefficient gives a far root,
-//! which caller has to reject.
+//! Solves an equation of degree 1 to 4, highest degree first. Coefficients are taken as exact, so
+//! a small leading coefficient gives a far root. Use the overload with errors for rounded ones.
 //!
 //! @code
 //!   const MathPoly::PolyResult aRoots = MathPoly::General({theA, theB, theC});
@@ -44,16 +43,7 @@ PolyResult General(const double (&theCoefficients)[theSize])
     aCoefficients[anIndex] = theCoefficients[theSize - 1 - anIndex];
   }
 
-  size_t aDegree = theSize - 1;
-  if constexpr (theSize == 5)
-  {
-    if (Utils::AreFinite(aCoefficients, aDegree)
-        && Utils::IsNegligibleQuarticLeading(aCoefficients))
-    {
-      aDegree = 3;
-    }
-  }
-  return Utils::SolveDirect(aCoefficients, aDegree);
+  return Utils::SolveDirect(aCoefficients, theSize - 1);
 }
 
 //! Solves an equation of degree 2 to 4 whose coefficients have known errors. A leading coefficient

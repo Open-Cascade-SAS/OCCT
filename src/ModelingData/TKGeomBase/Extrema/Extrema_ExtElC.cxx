@@ -814,14 +814,36 @@ Extrema_ExtElC::Extrema_ExtElC(const gp_Lin& C1, const gp_Hypr& C2)
   double Vy   = Vxyz.Y();
 
   // Calculate coefficients of the equation by v
+  // A1 and A5 are squared cross products of D with asymptote directions (R, +-r, 0),
+  // A2 and A4 are dot products of V with them.
   double R  = C2.MajorRadius();
   double r  = C2.MinorRadius();
-  double a  = -2 * R * r * Dx * Dy;
-  double b  = -R * R * Dx * Dx - r * r * Dy * Dy + R * R + r * r;
-  double A1 = a + b;
+  double A1 = D.XYZ().Crossed(gp_XYZ(R, r, 0.0)).SquareModulus();
   double A2 = 2 * R * Vx + 2 * r * Vy;
   double A4 = -2 * R * Vx + 2 * r * Vy;
-  double A5 = a - b;
+  double A5 = -D.XYZ().Crossed(gp_XYZ(R, -r, 0.0)).SquareModulus();
+
+  // For a line parallel to an asymptote, V is normal to it, so both its terms are zero.
+  // The other V term is zero too if the line lies on that asymptote or over it.
+  const double aSquareNorm    = R * R + r * r;
+  const double aParallelLimit = Precision::Angular() * Precision::Angular() * aSquareNorm;
+  const double anOffsetLimit  = 2.0 * Precision::Confusion() * std::sqrt(aSquareNorm);
+  if (A1 <= aParallelLimit)
+  {
+    A1 = A2 = 0.0;
+    if (std::abs(A4) <= anOffsetLimit)
+    {
+      A4 = 0.0;
+    }
+  }
+  if (-A5 <= aParallelLimit)
+  {
+    A4 = A5 = 0.0;
+    if (std::abs(A2) <= anOffsetLimit)
+    {
+      A2 = 0.0;
+    }
+  }
 
   const MathPoly::PolyResult Sol = MathPoly::General({A1, A2, 0.0, A4, A5});
   if (!Sol.IsSolved())

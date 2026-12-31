@@ -20,6 +20,7 @@
 #include <gp_Hypr.hxx>
 #include <gp_Parab.hxx>
 #include <gp_Pnt.hxx>
+#include <Precision.hxx>
 #include <gp_Vec.hxx>
 
 #include <gtest/gtest.h>
@@ -171,4 +172,25 @@ TEST(Extrema_ExtPElCTest, PointFarFromPlane_IsMinDoesNotDependOnHeight)
     aNbMinima += anExtrema.IsMin(anIndex) ? 1 : 0;
   }
   EXPECT_EQ(aNbMinima, 2);
+}
+
+//==================================================================================================
+
+TEST(Extrema_ExtPElCTest, PointFarFromHyperbola_FindsMinimum)
+{
+  const gp_Hypr aHypr(gp_Ax2(), 1.0, 1.0);
+  for (const double aDistance : {1.0e4, 1.0e6})
+  {
+    const gp_Pnt          aPoint(-aDistance, aDistance, 0.0);
+    const Extrema_ExtPElC anExtrema(aPoint, aHypr, Precision::Confusion(), -100.0, 100.0);
+    ASSERT_TRUE(anExtrema.IsDone());
+    ASSERT_EQ(anExtrema.NbExt(), 1);
+    EXPECT_TRUE(anExtrema.IsMin(1));
+
+    // Segment to the nearest point is normal to the curve.
+    gp_Pnt aValue;
+    gp_Vec aTangent;
+    ElCLib::D1(anExtrema.Point(1).Parameter(), aHypr, aValue, aTangent);
+    EXPECT_NEAR(gp_Vec(aValue, aPoint).Normalized().Dot(aTangent.Normalized()), 0.0, 1.0e-9);
+  }
 }
