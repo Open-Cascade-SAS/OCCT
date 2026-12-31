@@ -20,8 +20,8 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 
-#include <math_FunctionSetRoot.hxx>
-#include <math_Vector.hxx>
+#include <GeomLib_SystemSolver.hxx>
+#include <MathUtils_Vector.hxx>
 #include <StdFail_NotDone.hxx>
 
 //! Template class for locating local extremum of distance between two curves.
@@ -75,15 +75,15 @@ public:
       Vsup = Uu;
     }
 
-    TheCCLocF   F(theC1, theC2);
-    math_Vector Tol(1, 2);
+    TheCCLocF        F(theC1, theC2);
+    MathUtils_Vector Tol(1, 2);
     Tol(1)      = theTolU;
     Tol(2)      = theTolV;
     double Tolf = 1.e-10;
 
-    math_Vector Start(1, 2);
-    math_Vector Uuinf(1, 2);
-    math_Vector Uusup(1, 2);
+    MathUtils_Vector Start(1, 2);
+    MathUtils_Vector Uuinf(1, 2);
+    MathUtils_Vector Uusup(1, 2);
 
     Start(1) = theU0;
     Start(2) = theV0;
@@ -93,16 +93,16 @@ public:
     Uusup(1) = Usup;
     Uusup(2) = Vsup;
 
-    math_FunctionSetRoot S(F, Tol);
-    S.Perform(F, Start, Uuinf, Uusup);
+    const MathSys::SystemResult aResult =
+      GeomLib_SystemSolver::SolveStep(F, Start, Tol, Uuinf, Uusup);
 
-    if (S.IsDone() && F.NbExt() > 0)
+    if (aResult.IsDone() && F.IsPerpendicular())
     {
-      mySqDist = F.SquareDistance(1);
-      F.Points(1, myPoint1, myPoint2);
+      mySqDist = F.SquareDistance();
+      F.Points(myPoint1, myPoint2);
       Start(1) = myPoint1.Parameter();
       Start(2) = myPoint2.Parameter();
-      math_Vector Ff(1, 2);
+      MathUtils_Vector Ff(1, 2);
       F.Value(Start, Ff);
       if ((Ff(1) < Tolf) && (Ff(2) < Tolf))
         myDone = true;

@@ -30,6 +30,8 @@
 #include <IntAna2d_Conic.hxx>
 #include <IntAna2d_IntPoint.hxx>
 #include <IntAna2d_Outils.hxx>
+#include <MathPoly_Quadratic.hxx>
+#include <Standard_Real.hxx>
 #include <StdFail_NotDone.hxx>
 
 void IntAna2d_AnaIntersection::Perform(const gp_Lin2d& L, const IntAna2d_Conic& Conic)
@@ -57,30 +59,29 @@ void IntAna2d_AnaIntersection::Perform(const gp_Lin2d& L, const IntAna2d_Conic& 
   px1 = 2.0 * (E * DR_A - D * DR_B + X0 * (C * DR_A - A * DR_B) + Y0 * (B * DR_A - C * DR_B));
   px2 = DR_A * (B * DR_A - 2.0 * C * DR_B) + A * (DR_B * DR_B);
 
-  MyDirectPolynomialRoots Sol(px2, px1, px0);
-
-  if (!Sol.IsDone())
+  // A null polynomial: line is a part of conic.
+  if (std::abs(px2) + std::abs(px1) + std::abs(px0) < Epsilon(10000.0))
   {
-    done = false;
+    iden = true;
+    done = true;
     return;
   }
-  else
+
+  const MathPoly::PolyResult aRoots =
+    MathPoly::Quadratic(px2, px1, px0, MathPoly::RootCriterion::WithinCoefficientRounding);
+  if (!aRoots.IsSolved())
   {
-    if (Sol.InfiniteRoots())
-    {
-      iden = true;
-      done = true;
-      return;
-    }
-    nbp = Sol.NbSolutions();
-    for (i = 1; i <= nbp; i++)
-    {
-      S  = Sol.Value(i);
-      tx = X0 - S * DR_B;
-      ty = Y0 + S * DR_A;
-      lpnt[i - 1].SetValue(tx, ty, S);
-    }
-    Traitement_Points_Confondus(nbp, lpnt);
+    return;
   }
+
+  nbp = static_cast<int>(aRoots.NbRoots);
+  for (i = 0; i < nbp; i++)
+  {
+    S  = aRoots.Roots[i];
+    tx = X0 - S * DR_B;
+    ty = Y0 + S * DR_A;
+    lpnt[i].SetValue(tx, ty, S);
+  }
+  Traitement_Points_Confondus(nbp, lpnt);
   done = true;
 }

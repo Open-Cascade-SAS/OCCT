@@ -907,14 +907,6 @@ static double GetVertexTolerance(const IntPatch_Point& vtx/*,
 					const occ::handle<Adaptor3d_TopolTool>& aDomain2*/)
 {
   double tol = vtx.Tolerance();
-  //    if (aDomain1->Has3d() && vtx.IsVertexOnS1()) {
-  //      double tolv = aDomain1->Tol3d(vtx.VertexOnS1());
-  //      if (tolv > tol) tol = tolv;
-  //    }
-  //    if (aDomain2->Has3d() && vtx.IsVertexOnS2()) {
-  //      double tolv = aDomain2->Tol3d(vtx.VertexOnS2());
-  //      if (tolv > tol) tol = tolv;
-  //    }
   return tol;
 }
 
@@ -1850,10 +1842,6 @@ void IntPatch_LineConstructor::Perform(
       // on garde a priori. Il faudrait un point 2d sur chaque
       // surface pour prendre la decision. Sera fait dans
       // l`appelant
-      // if(nbvtx) {
-      //	TabIndex[nbvtx]=TabIndex[1]=++numline;
-      //	AddLine(L,1,nbvtx,typs1,typs2,TabIndex,slin);
-      //}
     }
     //-- -------------------------------------------------------------------
     //-- On recherche les vertex interference Edge Edge Externe

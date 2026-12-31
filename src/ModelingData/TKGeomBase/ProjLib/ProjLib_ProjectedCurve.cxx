@@ -28,6 +28,7 @@
 #include <Standard_NoSuchObject.hxx>
 #include <Standard_NotImplemented.hxx>
 #include <ProjLib_ProjectedCurve.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <ProjLib_HCompProjectedCurve.hxx>
 #include <ProjLib_ComputeApproxOnPolarSurface.hxx>
 #include <ProjLib_ComputeApprox.hxx>
@@ -51,7 +52,6 @@
 #include <Geom2d_Line.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <GeomLib.hxx>
-#include <Extrema_ExtPC.hxx>
 #include <NCollection_DataMap.hxx>
 #include <ElSLib.hxx>
 #include <ElCLib.hxx>
@@ -572,17 +572,17 @@ void ProjLib_ProjectedCurve::Perform(const occ::handle<Adaptor3d_Curve>& C)
           f            = f + dt;
           myCurve      = myCurve->Trim(f, l, Precision::Confusion());
           // Searching the parameter on the basis curve for surface of revolution
-          Extrema_ExtPC anExtr(P, *mySurface->BasisCurve(), myTolerance);
-          if (anExtr.IsDone())
+          ExtremaPC_Solver anExtrema(*mySurface->BasisCurve());
+          anExtrema.SetConfig(ExtremaPC::Config::FromTolerance(myTolerance));
+          const ExtremaPC::Result& aResult =
+            anExtrema.Perform(P, Precision::Confusion(), ExtremaPC::SearchMode::Min);
+          // Point outside of a line has no solution.
+          if ((aResult.IsDone() || aResult.IsInfinite())
+              && (!aResult.Extrema.IsEmpty() || mySurface->BasisCurve()->GetType() != GeomAbs_Line))
           {
-            double aMinDist = RealLast();
-            for (int anIdx = 1; anIdx <= anExtr.NbExt(); anIdx++)
+            if (const std::optional<size_t> aNearest = aResult.MinIndex())
             {
-              if (anExtr.IsMin(anIdx) && anExtr.SquareDistance(anIdx) < aMinDist)
-              {
-                aMinDist     = anExtr.SquareDistance(anIdx);
-                Vsingular[0] = anExtr.Point(anIdx).Parameter();
-              }
+              Vsingular[0] = aResult[*aNearest].Parameter;
             }
           }
           else
@@ -599,17 +599,17 @@ void ProjLib_ProjectedCurve::Perform(const occ::handle<Adaptor3d_Curve>& C)
           l            = l - dt;
           myCurve      = myCurve->Trim(f, l, Precision::Confusion());
           // Searching the parameter on the basis curve for surface of revolution
-          Extrema_ExtPC anExtr(P, *mySurface->BasisCurve(), myTolerance);
-          if (anExtr.IsDone())
+          ExtremaPC_Solver anExtrema(*mySurface->BasisCurve());
+          anExtrema.SetConfig(ExtremaPC::Config::FromTolerance(myTolerance));
+          const ExtremaPC::Result& aResult =
+            anExtrema.Perform(P, Precision::Confusion(), ExtremaPC::SearchMode::Min);
+          // Point outside of a line has no solution.
+          if ((aResult.IsDone() || aResult.IsInfinite())
+              && (!aResult.Extrema.IsEmpty() || mySurface->BasisCurve()->GetType() != GeomAbs_Line))
           {
-            double aMinDist = RealLast();
-            for (int anIdx = 1; anIdx <= anExtr.NbExt(); anIdx++)
+            if (const std::optional<size_t> aNearest = aResult.MinIndex())
             {
-              if (anExtr.IsMin(anIdx) && anExtr.SquareDistance(anIdx) < aMinDist)
-              {
-                aMinDist     = anExtr.SquareDistance(anIdx);
-                Vsingular[1] = anExtr.Point(anIdx).Parameter();
-              }
+              Vsingular[1] = aResult[*aNearest].Parameter;
             }
           }
           else

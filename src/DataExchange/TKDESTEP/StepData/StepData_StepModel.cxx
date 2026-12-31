@@ -327,3 +327,13 @@ double StepData_StepModel::WriteLengthUnit() const
   }
   return myWriteUnit;
 }
+
+//==================================================================================================
+
+void StepData_StepModel::InitWriteFactors(StepData_Factors& theFactors) const
+{
+  // AngleUnit above 1 writes degrees.
+  theFactors.InitializeFactors(WriteLengthUnit() / LocalLengthUnit(),
+                               InternalParameters.AngleUnit <= 1 ? 1.0 : M_PI / 180.0,
+                               1.0);
+}

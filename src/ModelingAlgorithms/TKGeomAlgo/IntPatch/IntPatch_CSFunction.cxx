@@ -21,14 +21,14 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <Adaptor2d_Curve2d.hxx>
 #include <Adaptor3d_HSurfaceTool.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 #include <IntPatch_CSFunction.hxx>
-#include <IntPatch_HCurve2dTool.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 
 #ifndef OCCT_DEBUG
   #define No_Standard_RangeError
@@ -59,47 +59,24 @@ int IntPatch_CSFunction::NbEquations() const
   return 3;
 }
 
-bool IntPatch_CSFunction::Value(const math_Vector& X, math_Vector& F)
+bool IntPatch_CSFunction::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
 
-  gp_Pnt   Psurf(Adaptor3d_HSurfaceTool::Value(SURFACE1, X(1), X(2)));
-  gp_Pnt2d p2d(IntPatch_HCurve2dTool::Value(CURVE, X(3)));
+  gp_Pnt   Psurf(Adaptor3d_HSurfaceTool::Value(SURFACE1, X.At(0), X.At(1)));
+  gp_Pnt2d p2d(CURVE->Value(X.At(2)));
   gp_Pnt   Pcurv(Adaptor3d_HSurfaceTool::Value(SURFACE2, p2d.X(), p2d.Y()));
 
-  F(1) = Psurf.X() - Pcurv.X();
-  F(2) = Psurf.Y() - Pcurv.Y();
-  F(3) = Psurf.Z() - Pcurv.Z();
-  f    = F(1) * F(1) + F(2) * F(2) + F(3) * F(3);
-  p    = gp_Pnt((Psurf.XYZ() + Pcurv.XYZ()) / 2.);
+  F.ChangeAt(0) = Psurf.X() - Pcurv.X();
+  F.ChangeAt(1) = Psurf.Y() - Pcurv.Y();
+  F.ChangeAt(2) = Psurf.Z() - Pcurv.Z();
+  f             = F.At(0) * F.At(0) + F.At(1) * F.At(1) + F.At(2) * F.At(2);
+  p             = gp_Pnt((Psurf.XYZ() + Pcurv.XYZ()) / 2.);
   return true;
 }
 
-bool IntPatch_CSFunction::Derivatives(const math_Vector& X, math_Matrix& D)
-{
-  gp_Pnt   Psurf, Pcurv;
-  gp_Vec   D1u, D1v, D1w;
-  gp_Pnt2d p2d;
-  gp_Vec2d d2d;
-  gp_Vec   d1u, d1v;
-
-  Adaptor3d_HSurfaceTool::D1(SURFACE1, X(1), X(2), Psurf, D1u, D1v);
-  IntPatch_HCurve2dTool::D1(CURVE, X(3), p2d, d2d);
-  Adaptor3d_HSurfaceTool::D1(SURFACE2, p2d.X(), p2d.Y(), Pcurv, d1u, d1v);
-  D1w.SetLinearForm(d2d.X(), d1u, d2d.Y(), d1v);
-
-  D(1, 1) = D1u.X();
-  D(1, 2) = D1v.X();
-  D(1, 3) = -D1w.X();
-  D(2, 1) = D1u.Y();
-  D(2, 2) = D1v.Y();
-  D(2, 3) = -D1w.Y();
-  D(3, 1) = D1u.Z();
-  D(3, 2) = D1v.Z();
-  D(3, 3) = -D1w.Z();
-  return true;
-}
-
-bool IntPatch_CSFunction::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool IntPatch_CSFunction::Values(const MathUtils_Vector& X,
+                                 MathUtils_Vector&       F,
+                                 MathUtils_Matrix&       D)
 {
   gp_Pnt Psurf, Pcurv;
   gp_Vec D1u, D1v, D1w;
@@ -108,25 +85,25 @@ bool IntPatch_CSFunction::Values(const math_Vector& X, math_Vector& F, math_Matr
   gp_Vec2d d2d;
   gp_Vec   d1u, d1v;
 
-  Adaptor3d_HSurfaceTool::D1(SURFACE1, X(1), X(2), Psurf, D1u, D1v);
-  IntPatch_HCurve2dTool::D1(CURVE, X(3), p2d, d2d);
+  Adaptor3d_HSurfaceTool::D1(SURFACE1, X.At(0), X.At(1), Psurf, D1u, D1v);
+  CURVE->D1(X.At(2), p2d, d2d);
   Adaptor3d_HSurfaceTool::D1(SURFACE2, p2d.X(), p2d.Y(), Pcurv, d1u, d1v);
   D1w.SetLinearForm(d2d.X(), d1u, d2d.Y(), d1v);
 
-  D(1, 1) = D1u.X();
-  D(1, 2) = D1v.X();
-  D(1, 3) = -D1w.X();
-  D(2, 1) = D1u.Y();
-  D(2, 2) = D1v.Y();
-  D(2, 3) = -D1w.Y();
-  D(3, 1) = D1u.Z();
-  D(3, 2) = D1v.Z();
-  D(3, 3) = -D1w.Z();
-  F(1)    = Psurf.X() - Pcurv.X();
-  F(2)    = Psurf.Y() - Pcurv.Y();
-  F(3)    = Psurf.Z() - Pcurv.Z();
-  f       = F(1) * F(1) + F(2) * F(2) + F(3) * F(3);
-  p       = gp_Pnt((Psurf.XYZ() + Pcurv.XYZ()) / 2.);
+  D.ChangeAt(0, 0) = D1u.X();
+  D.ChangeAt(0, 1) = D1v.X();
+  D.ChangeAt(0, 2) = -D1w.X();
+  D.ChangeAt(1, 0) = D1u.Y();
+  D.ChangeAt(1, 1) = D1v.Y();
+  D.ChangeAt(1, 2) = -D1w.Y();
+  D.ChangeAt(2, 0) = D1u.Z();
+  D.ChangeAt(2, 1) = D1v.Z();
+  D.ChangeAt(2, 2) = -D1w.Z();
+  F.ChangeAt(0)    = Psurf.X() - Pcurv.X();
+  F.ChangeAt(1)    = Psurf.Y() - Pcurv.Y();
+  F.ChangeAt(2)    = Psurf.Z() - Pcurv.Z();
+  f                = F.At(0) * F.At(0) + F.At(1) * F.At(1) + F.At(2) * F.At(2);
+  p                = gp_Pnt((Psurf.XYZ() + Pcurv.XYZ()) / 2.);
   return true;
 }
 

@@ -52,6 +52,15 @@ HelixGeom_HelixCurve::HelixGeom_HelixCurve()
 
 //=================================================================================================
 
+occ::handle<Adaptor3d_Curve> HelixGeom_HelixCurve::ShallowCopy() const
+{
+  occ::handle<HelixGeom_HelixCurve> aCopy = new HelixGeom_HelixCurve();
+  aCopy->Load(myFirst, myLast, myPitch, myRStart, myTaperAngle, myIsClockWise);
+  return aCopy;
+}
+
+//=================================================================================================
+
 void HelixGeom_HelixCurve::Load()
 {
   Load(myFirst, myLast, myPitch, myRStart, myTaperAngle, myIsClockWise);

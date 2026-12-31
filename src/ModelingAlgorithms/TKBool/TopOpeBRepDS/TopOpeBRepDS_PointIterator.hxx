@@ -52,15 +52,7 @@ public:
 
   Standard_EXPORT double Parameter() const;
 
-  Standard_EXPORT bool IsVertex() const;
-
   Standard_EXPORT bool IsPoint() const;
-
-  Standard_EXPORT bool DiffOriented() const;
-
-  Standard_EXPORT bool SameOriented() const;
-
-  Standard_EXPORT int Support() const;
 };
 
 #endif // _TopOpeBRepDS_PointIterator_HeaderFile

@@ -45,13 +45,6 @@ public:
    */
   inline int Node(const int ind) const { return myNodes[ind]; }
 
-  //   /**
-  //    * Set the Node at the given position 'ind'.
-  //    */
-  //   inline void              SetNode         (const int ind,
-  //                                             const int iNode)
-  //   { myNodes[ind] = iNode; }
-
   /**
    * Query if this is a valid triangle.
    */

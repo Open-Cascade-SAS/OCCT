@@ -28,7 +28,7 @@
 #include <GeomLib_DenominatorMultiplier.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <NCollection_Array2.hxx>
 #include <Standard_Integer.hxx>
 #include <NCollection_Array1.hxx>
@@ -112,19 +112,24 @@ double GeomLib_DenominatorMultiplier::Value(const double UParameter, const doubl
                           dDduuminv,
                           Dv);
 
-  math_Matrix BSplineBasisDeriv(1, 2, 1, 4, 0.0);
-  double      B1prim0, Bprelastprim1,
+  MathUtils_Matrix BSplineBasisDeriv(1, 2, 1, 4, 0.0);
+  double           B1prim0, Bprelastprim1,
     lambda = (mySurface->Weight(1, 1) / mySurface->Weight(mySurface->NbUPoles(), 1));
   int index, i;
 
-  BSplCLib::EvalBsplineBasis(1, 4, myKnotFlatVector, 0.0, index, BSplineBasisDeriv);
+  BSplCLib::EvalBsplineBasis(1, 4, myKnotFlatVector, 0.0, index, BSplineBasisDeriv.ChangeArray2());
   B1prim0 = BSplineBasisDeriv(2, 2);
 
-  BSplCLib::EvalBsplineBasis(1, 4, myKnotFlatVector, 1.0, index, BSplineBasisDeriv);
+  BSplCLib::EvalBsplineBasis(1, 4, myKnotFlatVector, 1.0, index, BSplineBasisDeriv.ChangeArray2());
   Bprelastprim1 = BSplineBasisDeriv(2, 3);
 
-  math_Matrix BSplineBasisValue(1, 1, 1, 4, 0.0);
-  BSplCLib::EvalBsplineBasis(0, 4, myKnotFlatVector, UParameter, index, BSplineBasisValue);
+  MathUtils_Matrix BSplineBasisValue(1, 1, 1, 4, 0.0);
+  BSplCLib::EvalBsplineBasis(0,
+                             4,
+                             myKnotFlatVector,
+                             UParameter,
+                             index,
+                             BSplineBasisValue.ChangeArray2());
 
   NCollection_Array1<double> value(0, 5);
   NCollection_Array1<double> Polesenv(0, 5); // poles of a(u,v)

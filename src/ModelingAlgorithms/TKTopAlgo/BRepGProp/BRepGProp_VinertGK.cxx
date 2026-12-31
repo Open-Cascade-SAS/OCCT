@@ -23,11 +23,12 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <BRepGProp_Domain.hxx>
+#include <BRepGProp_Kronrod.pxx>
 #include <BRepGProp_TFunction.hxx>
 #include <BRepGProp_VinertGK.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
-#include <math_KronrodSingleIntegration.hxx>
+#include <MathUtils_Vector.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 
@@ -309,13 +310,13 @@ double BRepGProp_VinertGK::PrivatePerform(BRepGProp_Face& theSurface,
   double                   aTMin;
   double                   aTMax;
   int                      aNbPnts;
-  int                      aNbMaxIter = 1000;
+  const uint32_t           aNbMaxIter = 1000;
   int                      aNbVal     = 10;
   int                      k;
-  math_Vector              aLocalValue(1, aNbVal);
-  math_Vector              aLocalTolReached(1, aNbVal);
-  math_Vector              aValue(1, aNbVal);
-  math_Vector              aTolReached(1, aNbVal);
+  MathUtils_Vector         aLocalValue(1, aNbVal);
+  MathUtils_Vector         aLocalTolReached(1, aNbVal);
+  MathUtils_Vector         aValue(1, aNbVal);
+  MathUtils_Vector         aTolReached(1, aNbVal);
   NCollection_Array1<bool> CFlags(1, aNbVal);
   CFlags.Init(false);
   bool isMore;
@@ -382,9 +383,8 @@ double BRepGProp_VinertGK::PrivatePerform(BRepGProp_Face& theSurface,
     int iU            = aTKnots->Upper();
     int aNbTIntervals = aTKnots->Length() - 1;
     // double                 aTolSpan       = aCrvTol/aNbTIntervals;
-    double                        aTolSpan = 0.9 * theTolerance; // Relative error
-    math_KronrodSingleIntegration anIntegral;
-    GProp_ValueType               aValueType;
+    double          aTolSpan = 0.9 * theTolerance; // Relative error
+    GProp_ValueType aValueType;
 
     // Empirical criterion.
     aNbPnts = std::min(15, theSurface.IntegrationOrder() / aNbTIntervals + 1);
@@ -459,22 +459,22 @@ double BRepGProp_VinertGK::PrivatePerform(BRepGProp_Face& theSurface,
         aTFunc.SetNbKronrodPoints(aNbPnts);
         aTFunc.Init();
         aTFunc.SetTolerance(aCrvTol / (aT2 - aT1));
-        anIntegral.Perform(aTFunc, aT1, aT2, aNbPnts, aTolSpan, aNbMaxIter);
-
-        if (!anIntegral.IsDone())
+        if (!BRepGProp_AddKronrodIntegral(aTFunc,
+                                          aT1,
+                                          aT2,
+                                          aNbPnts,
+                                          aTolSpan,
+                                          aNbMaxIter,
+                                          aLocalValue(k),
+                                          aLocalTolReached(k)))
         {
           myErrorReached = -1.;
 
           return myErrorReached;
         }
 
-        aLocalValue(k) += anIntegral.Value();
         err1 = aTFunc.AbsolutError() * (aT2 - aT1);
-        // std::cout << "Errors: " << anIntegral.NbIterReached() << " " << anIntegral.AbsolutError()
-        // << " " << err1 << std::endl;
-        aLocalTolReached(k) += anIntegral.AbsolutError() + err1;
-        // std::cout << "--- Errors: " << anIntegral.NbIterReached() << " " <<
-        // anIntegral.AbsolutError() << " " << err1 << std::endl;
+        aLocalTolReached(k) += err1;
       }
 
       aValue(k) += aLocalValue(k);

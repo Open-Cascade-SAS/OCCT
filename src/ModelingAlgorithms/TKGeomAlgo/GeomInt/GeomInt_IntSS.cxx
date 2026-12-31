@@ -27,6 +27,15 @@
 
 #include <Adaptor3d_TopolTool.hxx>
 #include <GeomAdaptor_Surface.hxx>
+#include <IntPatch_ALine.hxx>
+#include <IntPatch_ALineToWLine.hxx>
+#include <IntPatch_Line.hxx>
+
+namespace
+{
+//! 3D tolerance of walking line approximation used by surface intersection.
+constexpr double THE_WALKING_APPROX_TOL = 1.e-7;
+} // namespace
 
 //=================================================================================================
 
@@ -88,9 +97,7 @@ void GeomInt_IntSS::InternalPerform(const double Tol,
                                     const double U2,
                                     const double V2)
 {
-  myTolReached2d = myTolReached3d = 0.0;
-  myNbrestr                       = 0;
-  sline.Clear();
+  clearResult();
 
   double TolArc     = Tol;
   double TolTang    = Tol;
@@ -162,18 +169,83 @@ void GeomInt_IntSS::InternalPerform(const double Tol,
         const int nblin = myIntersector.NbLines();
         for (int i = 1; i <= nblin; i++)
         {
-          MakeCurve(i, aDom1, aDom2, Tol, Approx, ApproxS1, ApproxS2);
+          MakeCurve(myIntersector.Line(i),
+                    aDom1,
+                    aDom2,
+                    Tol,
+                    THE_WALKING_APPROX_TOL,
+                    Approx,
+                    ApproxS1,
+                    ApproxS2);
         }
       }
     }
   }
 }
 
+//==================================================================================================
+
+void GeomInt_IntSS::clearResult()
+{
+  myTolReached2d = myTolReached3d = 0.0;
+  myNbrestr                       = 0;
+  sline.Clear();
+  slineS1.Clear();
+  slineS2.Clear();
+}
+
+//==================================================================================================
+
+bool GeomInt_IntSS::PerformLine(const occ::handle<IntPatch_Line>&       theLine,
+                                const occ::handle<GeomAdaptor_Surface>& theHS1,
+                                const occ::handle<Adaptor3d_TopolTool>& theDomain1,
+                                const occ::handle<GeomAdaptor_Surface>& theHS2,
+                                const occ::handle<Adaptor3d_TopolTool>& theDomain2,
+                                const double                            theTol,
+                                const double                            theTolApprox,
+                                const bool                              theApprox,
+                                const bool                              theApproxS1,
+                                const bool                              theApproxS2)
+{
+  clearResult();
+  myHS1 = theHS1;
+  myHS2 = theHS2;
+  myLConstruct.Load(theDomain1, theDomain2, myHS1, myHS2);
+
+  NCollection_Sequence<occ::handle<IntPatch_Line>> aLines;
+  if (theLine->ArcType() == IntPatch_Analytic)
+  {
+    // MakeCurve has no analytic branch.
+    IntPatch_ALineToWLine aConverter(myHS1, myHS2);
+    aConverter.SetTol3D(theTol);
+    aConverter.MakeWLine(occ::down_cast<IntPatch_ALine>(theLine), aLines);
+  }
+  else
+  {
+    aLines.Append(theLine);
+  }
+  for (const occ::handle<IntPatch_Line>& aLine : aLines)
+  {
+    MakeCurve(aLine,
+              theDomain1,
+              theDomain2,
+              theTol,
+              theTolApprox,
+              theApprox,
+              theApproxS1,
+              theApproxS2);
+    if (!myLConstruct.IsDone())
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
 //=================================================================================================
 
 const occ::handle<Geom_Curve>& GeomInt_IntSS::Line(const int Index) const
 {
-  StdFail_NotDone_Raise_if(!myIntersector.IsDone(), "GeomInt_IntSS::Line");
   return sline(Index + myNbrestr);
 }
 
@@ -207,7 +279,6 @@ gp_Pnt2d GeomInt_IntSS::Pnt2d(const int Index, const bool OnFirst) const
 
 bool GeomInt_IntSS::HasLineOnS1(const int index) const
 {
-  StdFail_NotDone_Raise_if(!myIntersector.IsDone(), "GeomInt_IntSS::HasLineOnS1");
   return (!slineS1(index).IsNull());
 }
 
@@ -215,7 +286,6 @@ bool GeomInt_IntSS::HasLineOnS1(const int index) const
 
 bool GeomInt_IntSS::HasLineOnS2(const int index) const
 {
-  StdFail_NotDone_Raise_if(!myIntersector.IsDone(), "GeomInt_IntSS::HasLineOnS2");
   return (!slineS2(index).IsNull());
 }
 
@@ -223,7 +293,6 @@ bool GeomInt_IntSS::HasLineOnS2(const int index) const
 
 const occ::handle<Geom2d_Curve>& GeomInt_IntSS::LineOnS1(const int Index) const
 {
-  StdFail_NotDone_Raise_if(!myIntersector.IsDone(), "GeomInt_IntSS::LineOnS1");
   return slineS1(Index);
 }
 
@@ -231,6 +300,5 @@ const occ::handle<Geom2d_Curve>& GeomInt_IntSS::LineOnS1(const int Index) const
 
 const occ::handle<Geom2d_Curve>& GeomInt_IntSS::LineOnS2(const int Index) const
 {
-  StdFail_NotDone_Raise_if(!myIntersector.IsDone(), "GeomInt_IntSS::LineOnS2");
   return slineS2(Index);
 }

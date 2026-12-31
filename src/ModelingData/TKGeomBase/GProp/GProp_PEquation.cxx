@@ -41,7 +41,7 @@ GProp_PEquation::GProp_PEquation(const NCollection_Array1<gp_Pnt>& thePnts, doub
 
   const gp_Mat anInertia = aProps.MatrixOfInertia();
 
-  math_Matrix aMat(1, 3, 1, 3);
+  MathUtils_Matrix aMat(1, 3, 1, 3);
   for (int i = 1; i <= 3; ++i)
   {
     for (int j = 1; j <= 3; ++j)
@@ -63,10 +63,10 @@ GProp_PEquation::GProp_PEquation(const NCollection_Array1<gp_Pnt>& thePnts, doub
     return;
   }
 
-  const math_Matrix& aVecs = *anEigen.EigenVectors;
-  myAxes[0]                = gp_Vec(aVecs.At(0, 0), aVecs.At(1, 0), aVecs.At(2, 0));
-  myAxes[1]                = gp_Vec(aVecs.At(0, 1), aVecs.At(1, 1), aVecs.At(2, 1));
-  myAxes[2]                = gp_Vec(aVecs.At(0, 2), aVecs.At(1, 2), aVecs.At(2, 2));
+  const MathUtils_Matrix& aVecs = *anEigen.EigenVectors;
+  myAxes[0]                     = gp_Vec(aVecs.At(0, 0), aVecs.At(1, 0), aVecs.At(2, 0));
+  myAxes[1]                     = gp_Vec(aVecs.At(0, 1), aVecs.At(1, 1), aVecs.At(2, 1));
+  myAxes[2]                     = gp_Vec(aVecs.At(0, 2), aVecs.At(1, 2), aVecs.At(2, 2));
 
   const double aXg = myG.X();
   const double aYg = myG.Y();

@@ -17,7 +17,6 @@
 #define TOLTANGENCY 0.0000000001
 
 #include <NCollection_Array1.hxx>
-#include <math_FunctionSetRoot.hxx>
 #include <Precision.hxx>
 
 #include <utility>
@@ -110,8 +109,7 @@ bool ApproxInt_PrmPrmSvSurfaces::Compute(double&   u1,
   Param(2) = v1;
   Param(3) = u2;
   Param(4) = v2;
-  math_FunctionSetRoot Rsnld(MyIntersectionOn2S.Function());
-  MyIntersectionOn2S.Perform(Param, Rsnld);
+  MyIntersectionOn2S.Perform(Param);
   if (!MyIntersectionOn2S.IsDone())
   {
     MyHasBeenComputed = MyHasBeenComputedbis = false;
@@ -348,42 +346,3 @@ bool ApproxInt_PrmPrmSvSurfaces::TangencyOnSurf2(const double u1,
 }
 
 //--------------------------------------------------------------------------------
-
-#if 0 
-  //------------------------------------------------------------
-  //-- Calcul de Tguv1
-  //--
-  ThePSurfaceTool::D1(MySurf1,u1,v1,P,TU,TV);
-  
-  TUTV = TU.Dot(TV);
-  TgTU = Tg.Dot(TU);
-  TgTV = Tg.Dot(TV);
-  UmTUTV2 = 1.0 - TUTV * TUTV;
-  
-  DeltaU = (TgTU - TgTV * TUTV ) / UmTUTV2 ; 
-  DeltaV = (TgTV - TgTU * TUTV ) / UmTUTV2 ;
-
-  Delta = 1.0 / std::sqrt(DeltaU * DeltaU + DeltaV * DeltaV);
-  
-  Tguv1.Multiplied(Delta);  MyTguv1 = Tguv1;
-
-  //------------------------------------------------------------
-  //-- Calcul de Tguv2
-  //--  
-  ThePSurfaceTool::D1(MySurf2,u2,v2,P,TU,TV);
-
-  TUTV = TU.Dot(TV);
-  TgTU = Tg.Dot(TU);
-  TgTV = Tg.Dot(TV);
-  UmTUTV2 = 1.0 - TUTV * TUTV;
-  
-  DeltaU = (TgTU - TgTV * TUTV ) / UmTUTV2 ; 
-  DeltaV = (TgTV - TgTU * TUTV ) / UmTUTV2 ;
-  
-  Delta = 1.0 / std::sqrt(DeltaU * DeltaU + DeltaV * DeltaV);
-  
-  Tguv2.Multiplied(Delta);  MyTguv2 = Tguv2;
-
-  return(true);
-}
-#endif

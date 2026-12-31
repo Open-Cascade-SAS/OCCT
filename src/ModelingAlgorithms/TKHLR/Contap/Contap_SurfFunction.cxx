@@ -32,7 +32,7 @@
 #include <gp_Dir.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Vec.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <StdFail_UndefinedDerivative.hxx>
 
 Contap_SurfFunction::Contap_SurfFunction()
@@ -87,10 +87,10 @@ int Contap_SurfFunction::NbEquations() const
   return 1;
 }
 
-bool Contap_SurfFunction::Value(const math_Vector& X, math_Vector& F)
+bool Contap_SurfFunction::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
-  Usol = X(1);
-  Vsol = X(2);
+  Usol = X.At(0);
+  Vsol = X.At(1);
   //  Adaptor3d_HSurfaceTool::D1(mySurf,Usol,Vsol,solpt,d1u,d1v);
   //  gp_Vec norm(d1u.Crossed(d1v));
   gp_Vec norm;
@@ -98,15 +98,15 @@ bool Contap_SurfFunction::Value(const math_Vector& X, math_Vector& F)
   switch (myType)
   {
     case Contap_ContourStd: {
-      F(1) = valf = (norm.Dot(myDir)) / myMean;
+      F.ChangeAt(0) = valf = (norm.Dot(myDir)) / myMean;
     }
     break;
     case Contap_ContourPrs: {
-      F(1) = valf = (norm.Dot(gp_Vec(myEye, solpt))) / myMean;
+      F.ChangeAt(0) = valf = (norm.Dot(gp_Vec(myEye, solpt))) / myMean;
     }
     break;
     case Contap_DraftStd: {
-      F(1) = valf = (norm.Dot(myDir) - myCosAng * norm.Magnitude()) / myMean;
+      F.ChangeAt(0) = valf = (norm.Dot(myDir) - myCosAng * norm.Magnitude()) / myMean;
     }
     break;
     default: {
@@ -117,11 +117,11 @@ bool Contap_SurfFunction::Value(const math_Vector& X, math_Vector& F)
   return true;
 }
 
-bool Contap_SurfFunction::Derivatives(const math_Vector& X, math_Matrix& Grad)
+bool Contap_SurfFunction::Derivatives(const MathUtils_Vector& X, MathUtils_Matrix& Grad)
 {
   //  gp_Vec d2u,d2v,d2uv;
-  Usol = X(1);
-  Vsol = X(2);
+  Usol = X.At(0);
+  Vsol = X.At(1);
   //  Adaptor3d_HSurfaceTool::D2(mySurf,Usol,Vsol,solpt,d1u,d1v,d2u,d2v,d2uv);
 
   gp_Vec norm, dnu, dnv;
@@ -132,44 +132,41 @@ bool Contap_SurfFunction::Derivatives(const math_Vector& X, math_Matrix& Grad)
     case Contap_ContourStd: {
       //      Grad(1,1) = ((d2u.Crossed(d1v) + d1u.Crossed(d2uv)).Dot(myDir))/myMean;
       //      Grad(1,2) = ((d2uv.Crossed(d1v) + d1u.Crossed(d2v)).Dot(myDir))/myMean;
-      Grad(1, 1) = (dnu.Dot(myDir)) / myMean;
-      Grad(1, 2) = (dnv.Dot(myDir)) / myMean;
+      Grad.ChangeAt(0, 0) = (dnu.Dot(myDir)) / myMean;
+      Grad.ChangeAt(0, 1) = (dnv.Dot(myDir)) / myMean;
     }
     break;
     case Contap_ContourPrs: {
       gp_Vec Ep(myEye, solpt);
-      Grad(1, 1) = (dnu.Dot(Ep)) / myMean;
-      Grad(1, 2) = (dnv.Dot(Ep)) / myMean;
+      Grad.ChangeAt(0, 0) = (dnu.Dot(Ep)) / myMean;
+      Grad.ChangeAt(0, 1) = (dnv.Dot(Ep)) / myMean;
     }
     break;
     case Contap_DraftStd: {
-      //      gp_Vec norm(d1u.Crossed(d1v).Normalized());
-      //      gp_Vec dnorm(d2u.Crossed(d1v) + d1u.Crossed(d2uv));
-      //      Grad(1,1) = (dnorm.Dot(myDir)-myCosAng*dnorm.Dot(norm))/myMean;
-      //      dnorm = d2uv.Crossed(d1v) + d1u.Crossed(d2v);
-      //      Grad(1,2) = (dnorm.Dot(myDir)-myCosAng*dnorm.Dot(norm))/myMean;
       norm.Normalize();
-      Grad(1, 1) = (dnu.Dot(myDir) - myCosAng * dnu.Dot(norm)) / myMean;
-      Grad(1, 2) = (dnv.Dot(myDir) - myCosAng * dnv.Dot(norm)) / myMean;
+      Grad.ChangeAt(0, 0) = (dnu.Dot(myDir) - myCosAng * dnu.Dot(norm)) / myMean;
+      Grad.ChangeAt(0, 1) = (dnv.Dot(myDir) - myCosAng * dnv.Dot(norm)) / myMean;
     }
     break;
     case Contap_DraftPrs:
     default: {
     }
   }
-  Fpu      = Grad(1, 1);
-  Fpv      = Grad(1, 2);
+  Fpu      = Grad.At(0, 0);
+  Fpv      = Grad.At(0, 1);
   computed = false;
   derived  = true;
   return true;
 }
 
-bool Contap_SurfFunction::Values(const math_Vector& X, math_Vector& F, math_Matrix& Grad)
+bool Contap_SurfFunction::Values(const MathUtils_Vector& X,
+                                 MathUtils_Vector&       F,
+                                 MathUtils_Matrix&       Grad)
 {
   //  gp_Vec d2u,d2v,d2uv;
 
-  Usol = X(1);
-  Vsol = X(2);
+  Usol = X.At(0);
+  Vsol = X.At(1);
   //  Adaptor3d_HSurfaceTool::D2(mySurf,Usol,Vsol,solpt,d1u,d1v,d2u,d2v,d2uv);
   //  gp_Vec norm(d1u.Crossed(d1v));
   gp_Vec norm, dnu, dnv;
@@ -179,42 +176,36 @@ bool Contap_SurfFunction::Values(const math_Vector& X, math_Vector& F, math_Matr
   {
 
     case Contap_ContourStd: {
-      F(1) = (norm.Dot(myDir)) / myMean;
+      F.ChangeAt(0) = (norm.Dot(myDir)) / myMean;
       //      Grad(1,1) = ((d2u.Crossed(d1v) + d1u.Crossed(d2uv)).Dot(myDir))/myMean;
       //      Grad(1,2) = ((d2uv.Crossed(d1v) + d1u.Crossed(d2v)).Dot(myDir))/myMean;
-      Grad(1, 1) = (dnu.Dot(myDir)) / myMean;
-      Grad(1, 2) = (dnv.Dot(myDir)) / myMean;
+      Grad.ChangeAt(0, 0) = (dnu.Dot(myDir)) / myMean;
+      Grad.ChangeAt(0, 1) = (dnv.Dot(myDir)) / myMean;
     }
     break;
     case Contap_ContourPrs: {
       gp_Vec Ep(myEye, solpt);
-      F(1) = (norm.Dot(Ep)) / myMean;
+      F.ChangeAt(0) = (norm.Dot(Ep)) / myMean;
       //      Grad(1,1) = ((d2u.Crossed(d1v) + d1u.Crossed(d2uv)).Dot(Ep))/myMean;
       //      Grad(1,2) = ((d2uv.Crossed(d1v) + d1u.Crossed(d2v)).Dot(Ep))/myMean;
-      Grad(1, 1) = (dnu.Dot(Ep)) / myMean;
-      Grad(1, 2) = (dnv.Dot(Ep)) / myMean;
+      Grad.ChangeAt(0, 0) = (dnu.Dot(Ep)) / myMean;
+      Grad.ChangeAt(0, 1) = (dnv.Dot(Ep)) / myMean;
     }
     break;
     case Contap_DraftStd: {
-      F(1) = (norm.Dot(myDir) - myCosAng * norm.Magnitude()) / myMean;
+      F.ChangeAt(0) = (norm.Dot(myDir) - myCosAng * norm.Magnitude()) / myMean;
       norm.Normalize();
-      /*
-      gp_Vec dnorm(d2u.Crossed(d1v) + d1u.Crossed(d2uv));
-      Grad(1,1) = (dnorm.Dot(myDir)-myCosAng*dnorm.Dot(norm))/myMean;
-      dnorm = d2uv.Crossed(d1v) + d1u.Crossed(d2v);
-      Grad(1,2) = (dnorm.Dot(myDir)-myCosAng*dnorm.Dot(norm))/myMean;
-      */
-      Grad(1, 1) = (dnu.Dot(myDir) - myCosAng * dnu.Dot(norm)) / myMean;
-      Grad(1, 2) = (dnv.Dot(myDir) - myCosAng * dnv.Dot(norm)) / myMean;
+      Grad.ChangeAt(0, 0) = (dnu.Dot(myDir) - myCosAng * dnu.Dot(norm)) / myMean;
+      Grad.ChangeAt(0, 1) = (dnv.Dot(myDir) - myCosAng * dnv.Dot(norm)) / myMean;
     }
     break;
     case Contap_DraftPrs:
     default: {
     }
   }
-  valf     = F(1);
-  Fpu      = Grad(1, 1);
-  Fpv      = Grad(1, 2);
+  valf     = F.At(0);
+  Fpu      = Grad.At(0, 0);
+  Fpv      = Grad.At(0, 1);
   computed = false;
   derived  = true;
   return true;
@@ -250,13 +241,6 @@ bool Contap_SurfFunction::IsTangent()
         }
         break;
         case Contap_DraftStd: {
-          /*
-          gp_Vec norm(d1u.Crossed(d1v).Normalized());
-          gp_Vec dnorm(d2u.Crossed(d1v) + d1u.Crossed(d2uv));
-          Fpu = (dnorm.Dot(myDir)-myCosAng*dnorm.Dot(norm))/myMean;
-          dnorm = d2uv.Crossed(d1v) + d1u.Crossed(d2v);
-          Fpv = (dnorm.Dot(myDir)-myCosAng*dnorm.Dot(norm))/myMean;
-          */
           norm.Normalize();
           Fpu = (dnu.Dot(myDir) - myCosAng * dnu.Dot(norm)) / myMean;
           Fpv = (dnv.Dot(myDir) - myCosAng * dnv.Dot(norm)) / myMean;

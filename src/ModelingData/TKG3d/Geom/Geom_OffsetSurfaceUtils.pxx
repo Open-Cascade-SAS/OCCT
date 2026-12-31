@@ -263,6 +263,8 @@ inline bool CalculateD1(gp_Pnt&       theValue,
 //! @param[in] theOscSurf osculating surface (may be null)
 //! @param[out] theDerNUV array of normal derivatives
 //! @param[in,out] theDerSurf array of surface derivatives
+//! @param[in] theTotalOrder largest sum of U and V orders of a requested normal derivative.
+//!            Entries of both arrays above orders it needs are left unset.
 template <class BasisSurfType, class OscSurfType>
 bool ComputeDerivatives(int                         theMaxOrder,
                         int                         theMinOrder,
@@ -275,11 +277,18 @@ bool ComputeDerivatives(int                         theMaxOrder,
                         bool                        theAlongV,
                         const OscSurfType&          theOscSurf,
                         NCollection_Array2<gp_Vec>& theDerNUV,
-                        NCollection_Array2<gp_Vec>& theDerSurf)
+                        NCollection_Array2<gp_Vec>& theDerSurf,
+                        const int                   theTotalOrder)
 {
   if (theAlongU || theAlongV)
   {
     theMaxOrder = 0;
+  }
+  // Cross products are needed up to total order theMaxOrder + theTotalOrder,
+  // surface derivatives one order higher.
+  const int aNormalTotal = theMaxOrder + theTotalOrder;
+  if (theAlongU || theAlongV)
+  {
     // Stack buffer for DerSurfL: max size is (theNU + 2) x (theNV + 2)
     // DN can have theNU/theNV up to 6, so max is 8x8=64
     const int aDerSurfLSize = (theMaxOrder + theNU + 2) * (theMaxOrder + theNV + 2);
@@ -323,49 +332,14 @@ bool ComputeDerivatives(int                         theMaxOrder,
         break;
     }
 
-    if (theNU <= theNV)
+    for (int i = 0; i <= theMaxOrder + theNU + 1; i++)
     {
-      for (int i = 0; i <= theMaxOrder + 1 + theNU; i++)
+      for (int j = 0; j <= theMaxOrder + theNV + 1; j++)
       {
-        for (int j = i; j <= theMaxOrder + theNV + 1; j++)
+        if (i + j > theMinOrder && i + j <= aNormalTotal + 1)
         {
-          if (i + j > theMinOrder)
-          {
-            gp_Vec aOscDN   = theOscSurf->EvalDN(theU, theV, i, j);
-            gp_Vec aBasisDN = theBasisSurf->EvalDN(theU, theV, i, j);
-            DerSurfL.SetValue(i, j, aOscDN);
-            theDerSurf.SetValue(i, j, aBasisDN);
-            if (i != j && j <= theNU + 1)
-            {
-              gp_Vec aBasisDNji = theBasisSurf->EvalDN(theU, theV, j, i);
-              gp_Vec aOscDNji   = theOscSurf->EvalDN(theU, theV, j, i);
-              theDerSurf.SetValue(j, i, aBasisDNji);
-              DerSurfL.SetValue(j, i, aOscDNji);
-            }
-          }
-        }
-      }
-    }
-    else
-    {
-      for (int j = 0; j <= theMaxOrder + 1 + theNV; j++)
-      {
-        for (int i = j; i <= theMaxOrder + theNU + 1; i++)
-        {
-          if (i + j > theMinOrder)
-          {
-            gp_Vec aOscDN   = theOscSurf->EvalDN(theU, theV, i, j);
-            gp_Vec aBasisDN = theBasisSurf->EvalDN(theU, theV, i, j);
-            DerSurfL.SetValue(i, j, aOscDN);
-            theDerSurf.SetValue(i, j, aBasisDN);
-            if (i != j && i <= theNV + 1)
-            {
-              gp_Vec aBasisDNji = theBasisSurf->EvalDN(theU, theV, j, i);
-              gp_Vec aOscDNji   = theOscSurf->EvalDN(theU, theV, j, i);
-              theDerSurf.SetValue(j, i, aBasisDNji);
-              DerSurfL.SetValue(j, i, aOscDNji);
-            }
-          }
+          DerSurfL.SetValue(i, j, theOscSurf->EvalDN(theU, theV, i, j));
+          theDerSurf.SetValue(i, j, theBasisSurf->EvalDN(theU, theV, i, j));
         }
       }
     }
@@ -373,6 +347,10 @@ bool ComputeDerivatives(int                         theMaxOrder,
     {
       for (int j = 0; j <= theMaxOrder + theNV; j++)
       {
+        if (i + j > aNormalTotal)
+        {
+          continue;
+        }
         if (theAlongU)
         {
           theDerNUV.SetValue(i, j, CSLib::DNNUV(i, j, DerSurfL, theDerSurf));
@@ -388,17 +366,11 @@ bool ComputeDerivatives(int                         theMaxOrder,
   {
     for (int i = 0; i <= theMaxOrder + theNU + 1; i++)
     {
-      for (int j = i; j <= theMaxOrder + theNV + 1; j++)
+      for (int j = 0; j <= theMaxOrder + theNV + 1; j++)
       {
-        if (i + j > theMinOrder)
+        if (i + j > theMinOrder && i + j <= aNormalTotal + 1)
         {
-          gp_Vec aDN = theBasisSurf->EvalDN(theU, theV, i, j);
-          theDerSurf.SetValue(i, j, aDN);
-          if (i != j && j <= theDerSurf.UpperRow() && i <= theDerSurf.UpperCol())
-          {
-            gp_Vec aDNji = theBasisSurf->EvalDN(theU, theV, j, i);
-            theDerSurf.SetValue(j, i, aDNji);
-          }
+          theDerSurf.SetValue(i, j, theBasisSurf->EvalDN(theU, theV, i, j));
         }
       }
     }
@@ -406,7 +378,10 @@ bool ComputeDerivatives(int                         theMaxOrder,
     {
       for (int j = 0; j <= theMaxOrder + theNV; j++)
       {
-        theDerNUV.SetValue(i, j, CSLib::DNNUV(i, j, theDerSurf));
+        if (i + j <= aNormalTotal)
+        {
+          theDerNUV.SetValue(i, j, CSLib::DNNUV(i, j, theDerSurf));
+        }
       }
     }
   }
@@ -662,7 +637,8 @@ bool EvaluateD0(double                  theU,
                               aOscInfo.AlongV,
                               aOscSurf,
                               aDerNUV,
-                              aDerSurf))
+                              aDerSurf,
+                              0))
       {
         return false;
       }
@@ -681,7 +657,8 @@ bool EvaluateD0(double                  theU,
                               false,
                               aDummy,
                               aDerNUV,
-                              aDerSurf))
+                              aDerSurf,
+                              0))
       {
         return false;
       }
@@ -946,7 +923,8 @@ bool EvaluateD1(double                  theU,
                               aOscInfo.AlongV,
                               aOscSurf,
                               aDerNUV,
-                              aDerSurf))
+                              aDerSurf,
+                              1))
       {
         return false;
       }
@@ -965,7 +943,8 @@ bool EvaluateD1(double                  theU,
                               false,
                               aDummy,
                               aDerNUV,
-                              aDerSurf))
+                              aDerSurf,
+                              1))
       {
         return false;
       }
@@ -1020,7 +999,8 @@ bool EvaluateD1(double                  theU,
                                   aOscInfo.AlongV,
                                   aOscSurf,
                                   aDerNUV,
-                                  aDerSurf))
+                                  aDerSurf,
+                                  1))
           {
             return false;
           }
@@ -1039,7 +1019,8 @@ bool EvaluateD1(double                  theU,
                                   false,
                                   aDummy,
                                   aDerNUV,
-                                  aDerSurf))
+                                  aDerSurf,
+                                  1))
           {
             return false;
           }
@@ -1261,7 +1242,8 @@ bool EvaluateD2(double                  theU,
                               aOscInfo.AlongV,
                               aOscSurf,
                               aDerNUV,
-                              aDerSurf))
+                              aDerSurf,
+                              2))
       {
         return false;
       }
@@ -1280,7 +1262,8 @@ bool EvaluateD2(double                  theU,
                               false,
                               aDummy,
                               aDerNUV,
-                              aDerSurf))
+                              aDerSurf,
+                              2))
       {
         return false;
       }
@@ -1316,12 +1299,9 @@ bool EvaluateD2(double                  theU,
         aDerSurf(0, 1).Added(CSLib::DNNormal(0, 1, aDerNUV, aOrderU, aOrderV).Multiplied(aSign));
 
       // For D2, re-fetch from basis surface
-      gp_Vec aDN20 = theBasisSurf->EvalDN(theU, theV, 2, 0);
-      gp_Vec aDN02 = theBasisSurf->EvalDN(theU, theV, 0, 2);
-      gp_Vec aDN11 = theBasisSurf->EvalDN(theU, theV, 1, 1);
-      theD2U       = aDN20;
-      theD2V       = aDN02;
-      theD2UV      = aDN11;
+      theD2U  = aDerSurf(2, 0);
+      theD2V  = aDerSurf(0, 2);
+      theD2UV = aDerSurf(1, 1);
 
       // Add offset corrections using CSLib::DNNormal
       theD2U.Add(CSLib::DNNormal(2, 0, aDerNUV, aOrderU, aOrderV).Multiplied(aSign));
@@ -1516,7 +1496,8 @@ bool EvaluateD3(double                  theU,
                               aOscInfo.AlongV,
                               aOscSurf,
                               aDerNUV,
-                              aDerSurf))
+                              aDerSurf,
+                              3))
       {
         return false;
       }
@@ -1535,7 +1516,8 @@ bool EvaluateD3(double                  theU,
                               false,
                               aDummy,
                               aDerNUV,
-                              aDerSurf))
+                              aDerSurf,
+                              3))
       {
         return false;
       }
@@ -1571,20 +1553,13 @@ bool EvaluateD3(double                  theU,
         aDerSurf(0, 1).Added(CSLib::DNNormal(0, 1, aDerNUV, aOrderU, aOrderV).Multiplied(aSign));
 
       // For D2 and D3, re-fetch from basis surface
-      gp_Vec aDN20 = theBasisSurf->EvalDN(theU, theV, 2, 0);
-      gp_Vec aDN02 = theBasisSurf->EvalDN(theU, theV, 0, 2);
-      gp_Vec aDN11 = theBasisSurf->EvalDN(theU, theV, 1, 1);
-      gp_Vec aDN30 = theBasisSurf->EvalDN(theU, theV, 3, 0);
-      gp_Vec aDN03 = theBasisSurf->EvalDN(theU, theV, 0, 3);
-      gp_Vec aDN21 = theBasisSurf->EvalDN(theU, theV, 2, 1);
-      gp_Vec aDN12 = theBasisSurf->EvalDN(theU, theV, 1, 2);
-      theD2U       = aDN20;
-      theD2V       = aDN02;
-      theD2UV      = aDN11;
-      theD3U       = aDN30;
-      theD3V       = aDN03;
-      theD3UUV     = aDN21;
-      theD3UVV     = aDN12;
+      theD2U   = aDerSurf(2, 0);
+      theD2V   = aDerSurf(0, 2);
+      theD2UV  = aDerSurf(1, 1);
+      theD3U   = aDerSurf(3, 0);
+      theD3V   = aDerSurf(0, 3);
+      theD3UUV = aDerSurf(2, 1);
+      theD3UVV = aDerSurf(1, 2);
 
       // Add offset corrections using CSLib::DNNormal
       theD2U.Add(CSLib::DNNormal(2, 0, aDerNUV, aOrderU, aOrderV).Multiplied(aSign));
@@ -1723,7 +1698,8 @@ bool EvaluateDN(double                  theU,
                               aOscInfo.AlongV,
                               aOscSurf,
                               aDerNUV,
-                              aDerSurf))
+                              aDerSurf,
+                              theNu + theNv))
       {
         return false;
       }
@@ -1742,7 +1718,8 @@ bool EvaluateDN(double                  theU,
                               false,
                               aDummy,
                               aDerNUV,
-                              aDerSurf))
+                              aDerSurf,
+                              theNu + theNv))
       {
         return false;
       }

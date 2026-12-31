@@ -19,17 +19,8 @@
 namespace MathUtils
 {
 
-//! High-quality pseudo-random number generator based on xoshiro256**.
-//!
-//! xoshiro256** is a general-purpose PRNG designed by David Blackman
-//! and Sebastiano Vigna. It has:
-//! - 256-bit state (period 2^256 - 1)
-//! - Passes all BigCrush statistical tests
-//! - Very fast on 64-bit hardware
-//! - Equidistributed to 4 dimensions
-//!
-//! Suitable for Monte Carlo methods, stochastic optimization,
-//! and any application requiring high-quality randomness.
+//! xoshiro256** generator (Blackman, Vigna), period 2^256 - 1. Same seed gives same sequence on all
+//! platforms. Not for cryptography.
 class RandomGenerator
 {
 public:
@@ -43,8 +34,6 @@ public:
   //! @param theSeed seed value
   void SetSeed(const uint64_t theSeed)
   {
-    // Use SplitMix64 to initialize the state from a single seed.
-    // This ensures good state initialization even from sequential seeds.
     uint64_t aSeedState = theSeed;
     myState[0]          = splitmix64(aSeedState);
     myState[1]          = splitmix64(aSeedState);

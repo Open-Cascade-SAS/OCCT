@@ -30,8 +30,6 @@
 #include <TDF_Tool.hxx>
 #include <FSD_BinaryFile.hxx>
 
-#include <limits>
-
 #define BP_INTSIZE ((int)sizeof(int))
 #define BP_EXTCHARSIZE ((int)sizeof(char16_t))
 #define BP_REALSIZE ((int)sizeof(double))
@@ -778,14 +776,18 @@ const BinObjMgt_Persistent& BinObjMgt_Persistent::GetExtendedString(
 
 //=================================================================================================
 
+bool BinObjMgt_Persistent::HasItems(const int theNbItems, const int theItemSize) const
+{
+  const int aNbBytesLeft = mySize - Position();
+  return aNbBytesLeft >= 0 && theNbItems >= 0 && theNbItems <= aNbBytesLeft / theItemSize;
+}
+
+//==================================================================================================
+
 bool BinObjMgt_Persistent::noMoreItems(const int theNbItems, const int theItemSize) const
 {
-  if (theNbItems < 0 || theNbItems > std::numeric_limits<int>::max() / theItemSize)
-  {
-    ((BinObjMgt_Persistent*)this)->myIsError = true;
-    return true;
-  }
-  return noMoreData(theNbItems * theItemSize);
+  ((BinObjMgt_Persistent*)this)->myIsError = !HasItems(theNbItems, theItemSize);
+  return myIsError;
 }
 
 //=================================================================================================

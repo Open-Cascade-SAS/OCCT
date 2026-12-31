@@ -24,6 +24,7 @@
 #include <ElCLib.hxx>
 #include <GccAna_Circ2dTanOnRad.hxx>
 #include <GccEnt_BadQualifier.hxx>
+#include <gp.hxx>
 #include <gp_Circ2d.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Lin2d.hxx>
@@ -87,12 +88,12 @@ GccAna_Circ2dTanOnRad::GccAna_Circ2dTanOnRad(const gp_Pnt2d&  Point1,
     }
     if (signe != 0)
     {
-      gp_Ax2d axe(gp_Pnt2d(OnCirc.Location().XY()
-                           - Roncirc
-                               * gp_Dir2d(OnCirc.Location().X() - signe * Point1.X(),
-                                          OnCirc.Location().Y() - signe * Point1.Y())
-                                   .XY()),
-                  dirx);
+      // Centre is point of OnCirc nearest to Point1 or farthest from it. If Point1 is centre of
+      // OnCirc, any point of OnCirc is valid.
+      gp_XY        aFromPoint = OnCirc.Location().XY() - Point1.XY();
+      const double aDistance  = aFromPoint.Modulus();
+      aFromPoint              = aDistance > gp::Resolution() ? aFromPoint / aDistance : dirx.XY();
+      gp_Ax2d axe(gp_Pnt2d(OnCirc.Location().XY() - signe * Roncirc * aFromPoint), dirx);
       cirsol(1) = gp_Circ2d(axe, Radius);
       //      ================================
       qualifier1(1) = GccEnt_noqualifier;
@@ -118,13 +119,13 @@ GccAna_Circ2dTanOnRad::GccAna_Circ2dTanOnRad(const gp_Pnt2d&  Point1,
             gp_Pnt2d Center(Intp.Point(i).Value());
             cirsol(NbrSol) = gp_Circ2d(gp_Ax2d(Center, dirx), Radius);
             //           =======================================================
-            qualifier1(1) = GccEnt_noqualifier;
-            TheSame1(1)   = 0;
-            pnttg1sol(1)  = Point1;
-            pntcen3(1)    = cirsol(1).Location();
-            par1sol(1)    = ElCLib::Parameter(cirsol(1), pnttg1sol(1));
-            parcen3(1)    = ElCLib::Parameter(OnCirc, pntcen3(1));
-            pararg1(1)    = 0.0;
+            qualifier1(NbrSol) = GccEnt_noqualifier;
+            TheSame1(NbrSol)   = 0;
+            pnttg1sol(NbrSol)  = Point1;
+            pntcen3(NbrSol)    = cirsol(NbrSol).Location();
+            par1sol(NbrSol)    = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
+            parcen3(NbrSol)    = ElCLib::Parameter(OnCirc, pntcen3(NbrSol));
+            pararg1(NbrSol)    = 0.0;
           }
         }
         WellDone = true;

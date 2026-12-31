@@ -31,8 +31,6 @@ class TopOpeBRepDS_SurfaceCurveInterference : public TopOpeBRepDS_Interference
 {
 
 public:
-  Standard_EXPORT TopOpeBRepDS_SurfaceCurveInterference();
-
   Standard_EXPORT TopOpeBRepDS_SurfaceCurveInterference(const TopOpeBRepDS_Transition& Transition,
                                                         const TopOpeBRepDS_Kind        SupportType,
                                                         const int                      Support,

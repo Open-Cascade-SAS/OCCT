@@ -29,7 +29,6 @@
 #include <ChFiDS_SurfData.hxx>
 #include <NCollection_Sequence.hxx>
 #include <ChFiDS_ElSpine.hxx>
-#include <math_Vector.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopAbs_State.hxx>
 
@@ -161,7 +160,7 @@ public:
                                  const bool                              RecP,
                                  const bool                              RecS,
                                  const bool                              RecRst,
-                                 const math_Vector&                      Soldep) override;
+                                 const NCollection_Array1<double>&       Soldep) override;
 
   Standard_EXPORT void SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                  const occ::handle<ChFiDS_ElSpine>&      Guide,
@@ -186,7 +185,7 @@ public:
                                  const bool                              RecP,
                                  const bool                              RecS,
                                  const bool                              RecRst,
-                                 const math_Vector&                      Soldep) override;
+                                 const NCollection_Array1<double>&       Soldep) override;
 
   Standard_EXPORT void SimulSurf(occ::handle<ChFiDS_SurfData>&           Data,
                                  const occ::handle<ChFiDS_ElSpine>&      Guide,
@@ -217,7 +216,7 @@ public:
                                  const bool                              RecRst1,
                                  const bool                              RecP2,
                                  const bool                              RecRst2,
-                                 const math_Vector&                      Soldep) override;
+                                 const NCollection_Array1<double>&       Soldep) override;
 
   //! Methode, implemented in inheritants, calculates
   //! the elements of construction of the surface (fillet
@@ -240,7 +239,7 @@ public:
                                    const bool                                          Forward,
                                    const bool                                          RecOnS1,
                                    const bool                                          RecOnS2,
-                                   const math_Vector&                                  Soldep,
+                                   const NCollection_Array1<double>&                   Soldep,
                                    int&                                                Intf,
                                    int& Intl) override;
 
@@ -271,7 +270,7 @@ public:
                                    const bool                                          RecP,
                                    const bool                                          RecS,
                                    const bool                                          RecRst,
-                                   const math_Vector& Soldep) override;
+                                   const NCollection_Array1<double>& Soldep) override;
 
   //! Method, implemented in inheritants, calculates
   //! the elements of construction of the surface (fillet
@@ -300,7 +299,7 @@ public:
                                    const bool                                          RecP,
                                    const bool                                          RecS,
                                    const bool                                          RecRst,
-                                   const math_Vector& Soldep) override;
+                                   const NCollection_Array1<double>& Soldep) override;
 
   //! Method, implemented in inheritants, calculates
   //! the elements of construction of the surface (fillet
@@ -335,7 +334,7 @@ public:
                                    const bool                                          RecRst1,
                                    const bool                                          RecP2,
                                    const bool                                          RecRst2,
-                                   const math_Vector& Soldep) override;
+                                   const NCollection_Array1<double>& Soldep) override;
 
 protected:
   Standard_EXPORT void SimulKPart(const occ::handle<ChFiDS_SurfData>& SD) const override;
@@ -356,7 +355,7 @@ protected:
                                  const bool                              Forward,
                                  const bool                              RecOnS1,
                                  const bool                              RecOnS2,
-                                 const math_Vector&                      Soldep,
+                                 const NCollection_Array1<double>&       Soldep,
                                  int&                                    Intf,
                                  int&                                    Intl) override;
 
@@ -368,7 +367,7 @@ protected:
                                            const occ::handle<Adaptor3d_TopolTool>& I1,
                                            const occ::handle<Adaptor3d_TopolTool>& I2,
                                            const double                            Par,
-                                           math_Vector&                            SolDep,
+                                           NCollection_Array1<double>&             SolDep,
                                            TopAbs_State&                           Pos1,
                                            TopAbs_State& Pos2) const override;
 

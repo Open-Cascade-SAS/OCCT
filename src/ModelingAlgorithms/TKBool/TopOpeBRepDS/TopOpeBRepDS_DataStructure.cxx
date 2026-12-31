@@ -31,9 +31,7 @@
 #include <TopOpeBRepDS_define.hxx>
 #include <TopOpeBRepDS_Interference.hxx>
 #include <TopOpeBRepDS_Point.hxx>
-#include <TopOpeBRepDS_PointData.hxx>
 #include <TopOpeBRepDS_ShapeData.hxx>
-#include <TopOpeBRepDS_ShapeWithState.hxx>
 #include <TopOpeBRepDS_Surface.hxx>
 #include <TopOpeBRepDS_SurfaceData.hxx>
 #include <TopOpeBRepTool_ShapeTool.hxx>
@@ -78,12 +76,6 @@ const occ::handle<Geom_Surface>& EmptyGSurface()
   return anEmptyGSurface;
 }
 
-const TopOpeBRepDS_ShapeWithState& EmptyShapeWithState()
-{
-  static const TopOpeBRepDS_ShapeWithState anEmptyShapeWithState;
-  return anEmptyShapeWithState;
-}
-
 const TopOpeBRepDS_Curve& EmptyCurve()
 {
   static const TopOpeBRepDS_Curve anEmptyCurve;
@@ -98,7 +90,6 @@ TopOpeBRepDS_DataStructure::TopOpeBRepDS_DataStructure()
       myNbCurves(0),
       myNbPoints(0),
       myIsfafa(false),
-      myI(0),
       myConnexPrepared(false)
 {
 }
@@ -116,10 +107,6 @@ void TopOpeBRepDS_DataStructure::Init()
   myPoints.Clear();
   myShapes.Clear();
   // Begin modified by NIZHNY-MZV  Tue Apr 18 16:33:26 2000
-  myMapOfShapeWithStateObj.Clear();
-  myMapOfShapeWithStateTool.Clear();
-  myMapOfRejectedShapesObj.Clear();
-  myMapOfRejectedShapesTool.Clear();
   myConnexEdges1.Clear();
   myConnexEdges2.Clear();
   myConnexFaceEdges.Clear();
@@ -139,45 +126,6 @@ int TopOpeBRepDS_DataStructure::AddSurface(const TopOpeBRepDS_Surface& S)
   // mySurfaces.Bind(myNbSurfaces,S);
   // modified by NIZNHY-PKV Tue Oct 30 09:22:20 2001 t
   return myNbSurfaces;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::RemoveSurface(const int I)
-{
-  mySurfaces.UnBind(I);
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_DataStructure::KeepSurface(const int I) const
-{
-  const TopOpeBRepDS_Surface& S = Surface(I);
-  bool                        b = S.Keep();
-  return b;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_DataStructure::KeepSurface(TopOpeBRepDS_Surface& S) const
-{
-  bool b = S.Keep();
-  return b;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::ChangeKeepSurface(const int I, const bool FindKeep)
-{
-  TopOpeBRepDS_Surface& S = ChangeSurface(I);
-  S.ChangeKeep(FindKeep);
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::ChangeKeepSurface(TopOpeBRepDS_Surface& S, const bool FindKeep)
-{
-  S.ChangeKeep(FindKeep);
 }
 
 //=================================================================================================
@@ -217,38 +165,6 @@ void TopOpeBRepDS_DataStructure::RemoveCurve(const int I)
   C.ChangeKeep(false);
 
   // NYI : nullify interferences I1,I2
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_DataStructure::KeepCurve(const int I) const
-{
-  const TopOpeBRepDS_Curve& C = Curve(I);
-  bool                      b = C.Keep();
-  return b;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_DataStructure::KeepCurve(const TopOpeBRepDS_Curve& C) const
-{
-  bool b = C.Keep();
-  return b;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::ChangeKeepCurve(const int I, const bool FindKeep)
-{
-  TopOpeBRepDS_Curve& C = ChangeCurve(I);
-  C.ChangeKeep(FindKeep);
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::ChangeKeepCurve(TopOpeBRepDS_Curve& C, const bool FindKeep)
-{
-  C.ChangeKeep(FindKeep);
 }
 
 //=================================================================================================
@@ -317,52 +233,10 @@ int TopOpeBRepDS_DataStructure::AddPoint(const TopOpeBRepDS_Point& PDS)
 
 //=================================================================================================
 
-int TopOpeBRepDS_DataStructure::AddPointSS(const TopOpeBRepDS_Point& PDS,
-                                           const TopoDS_Shape& /*S1*/,
-                                           const TopoDS_Shape& /*S2*/)
-{
-  int i = AddPoint(PDS);
-  return i;
-}
-
-//=================================================================================================
-
 void TopOpeBRepDS_DataStructure::RemovePoint(const int I)
 {
   TopOpeBRepDS_Point& P = ChangePoint(I);
   P.ChangeKeep(false);
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_DataStructure::KeepPoint(const int I) const
-{
-  const TopOpeBRepDS_Point& P = Point(I);
-  bool                      b = P.Keep();
-  return b;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_DataStructure::KeepPoint(const TopOpeBRepDS_Point& P) const
-{
-  bool b = P.Keep();
-  return b;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::ChangeKeepPoint(const int I, const bool FindKeep)
-{
-  TopOpeBRepDS_Point& P = ChangePoint(I);
-  P.ChangeKeep(FindKeep);
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::ChangeKeepPoint(TopOpeBRepDS_Point& P, const bool FindKeep)
-{
-  P.ChangeKeep(FindKeep);
 }
 
 //=================================================================================================
@@ -440,28 +314,6 @@ bool TopOpeBRepDS_DataStructure::KeepShape(const TopoDS_Shape& S, const bool Fin
 
 //=================================================================================================
 
-void TopOpeBRepDS_DataStructure::ChangeKeepShape(const int I, const bool FindKeep)
-{
-  if (I >= 1 && I <= myShapes.Extent())
-  {
-    const TopoDS_Shape& S = myShapes.FindKey(I);
-    ChangeKeepShape(S, FindKeep);
-  }
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::ChangeKeepShape(const TopoDS_Shape& S, const bool FindKeep)
-{
-  if (!S.IsNull() && myShapes.Contains(S))
-  {
-    TopOpeBRepDS_ShapeData& SD = myShapes.ChangeFromKey(S);
-    SD.ChangeKeep(FindKeep);
-  }
-}
-
-//=================================================================================================
-
 void TopOpeBRepDS_DataStructure::InitSectionEdges()
 {
   mySectionEdges.Clear();
@@ -477,14 +329,6 @@ int TopOpeBRepDS_DataStructure::AddSectionEdge(const TopoDS_Edge& E)
     iE = mySectionEdges.Add(E);
   }
   return iE;
-}
-
-//=================================================================================================
-
-NCollection_IndexedDataMap<TopoDS_Shape, TopOpeBRepDS_ShapeData, TopTools_ShapeMapHasher>&
-  TopOpeBRepDS_DataStructure::ChangeShapes()
-{
-  return myShapes;
 }
 
 //=================================================================================================
@@ -544,36 +388,6 @@ NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& TopOpeBRepDS_DataStruc
   }
   TopOpeBRepDS_CurveData&                                   CD = myCurves.ChangeFind(I);
   NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI = CD.ChangeInterferences();
-  return LI;
-}
-
-//=================================================================================================
-
-const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& TopOpeBRepDS_DataStructure::
-  PointInterferences(const int I) const
-{
-
-  if (!myPoints.IsBound(I))
-  {
-    return EmptyListOfInterference();
-  }
-  const TopOpeBRepDS_PointData&                                   PD = myPoints.Find(I);
-  const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI = PD.Interferences();
-  return LI;
-}
-
-//=================================================================================================
-
-NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& TopOpeBRepDS_DataStructure::
-  ChangePointInterferences(const int I)
-{
-
-  if (!myPoints.IsBound(I))
-  {
-    throw Standard_NoSuchObject("TopOpeBRepDS_DataStructure::ChangePointInterferences");
-  }
-  TopOpeBRepDS_PointData&                                   PD = myPoints.ChangeFind(I);
-  NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI = PD.ChangeInterferences();
   return LI;
 }
 
@@ -667,14 +481,6 @@ const NCollection_List<TopoDS_Shape>& TopOpeBRepDS_DataStructure::ShapeSameDomai
 
 //=================================================================================================
 
-NCollection_List<TopoDS_Shape>& TopOpeBRepDS_DataStructure::ChangeShapeSameDomain(const int I)
-{
-  TopOpeBRepDS_ShapeData& SD = myShapes.ChangeFromIndex(I);
-  return SD.mySameDomain;
-}
-
-//=================================================================================================
-
 void TopOpeBRepDS_DataStructure::AddShapeSameDomain(const TopoDS_Shape& S, const TopoDS_Shape& SSD)
 {
   bool append = true;
@@ -693,28 +499,6 @@ void TopOpeBRepDS_DataStructure::AddShapeSameDomain(const TopoDS_Shape& S, const
   if (append)
   {
     ChangeShapeSameDomain(S).Append(SSD);
-  }
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::RemoveShapeSameDomain(const TopoDS_Shape& S,
-                                                       const TopoDS_Shape& SSD)
-{
-  NCollection_List<TopoDS_Shape>&          L = ChangeShapeSameDomain(S);
-  NCollection_List<TopoDS_Shape>::Iterator it(L);
-  while (it.More())
-  {
-    const TopoDS_Shape& itS    = it.Value();
-    bool                remove = itS.IsSame(SSD);
-    if (remove)
-    {
-      L.Remove(it);
-    }
-    else
-    {
-      it.Next();
-    }
   }
 }
 
@@ -757,21 +541,6 @@ void TopOpeBRepDS_DataStructure::SameDomainRef(const int I, const int Ref)
 
 //=================================================================================================
 
-void TopOpeBRepDS_DataStructure::SameDomainRef(const TopoDS_Shape& S, const int Ref)
-{
-  if (S.IsNull())
-  {
-    return;
-  }
-  if (myShapes.Contains(S))
-  {
-    TopOpeBRepDS_ShapeData& SD = myShapes.ChangeFromKey(S);
-    SD.mySameDomainRef         = Ref;
-  }
-}
-
-//=================================================================================================
-
 TopOpeBRepDS_Config TopOpeBRepDS_DataStructure::SameDomainOri(const int I) const
 {
   if (I >= 1 && I <= myShapes.Extent())
@@ -803,56 +572,6 @@ void TopOpeBRepDS_DataStructure::SameDomainOri(const int I, const TopOpeBRepDS_C
   {
     TopOpeBRepDS_ShapeData& SD = myShapes.ChangeFromIndex(I);
     SD.mySameDomainOri         = Ori;
-  }
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::SameDomainOri(const TopoDS_Shape& S, const TopOpeBRepDS_Config Ori)
-{
-  if (!S.IsNull())
-  {
-    if (myShapes.Contains(S))
-    {
-      TopOpeBRepDS_ShapeData& SD = myShapes.ChangeFromKey(S);
-      SD.mySameDomainOri         = Ori;
-    }
-  }
-}
-
-//=================================================================================================
-
-int TopOpeBRepDS_DataStructure::SameDomainInd(const int I) const
-{
-  if (I >= 1 && I <= myShapes.Extent())
-  {
-    return myShapes.FindFromIndex(I).mySameDomainInd;
-  }
-  return 0;
-}
-
-//=================================================================================================
-
-int TopOpeBRepDS_DataStructure::SameDomainInd(const TopoDS_Shape& S) const
-{
-  if (!S.IsNull())
-  {
-    if (myShapes.Contains(S))
-    {
-      return myShapes.FindFromKey(S).mySameDomainInd;
-    }
-  }
-  return 0;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::SameDomainInd(const int I, const int Ind)
-{
-  if (I >= 1 && I <= myShapes.Extent())
-  {
-    TopOpeBRepDS_ShapeData& SD = myShapes.ChangeFromIndex(I);
-    SD.mySameDomainInd         = Ind;
   }
 }
 
@@ -904,21 +623,6 @@ void TopOpeBRepDS_DataStructure::AncestorRank(const int I, const int Ianc)
   if (I >= 1 && I <= myShapes.Extent())
   {
     TopOpeBRepDS_ShapeData& SD = myShapes.ChangeFromIndex(I);
-    SD.myAncestorRank          = Ianc;
-  }
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::AncestorRank(const TopoDS_Shape& S, const int Ianc)
-{
-  if (S.IsNull())
-  {
-    return;
-  }
-  if (myShapes.Contains(S))
-  {
-    TopOpeBRepDS_ShapeData& SD = myShapes.ChangeFromKey(S);
     SD.myAncestorRank          = Ianc;
   }
 }
@@ -1072,56 +776,6 @@ void TopOpeBRepDS_DataStructure::FillShapesSameDomain(const TopoDS_Shape& S1,
   // index
   SameDomainInd(S1, 1);
   SameDomainInd(S2, 2);
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::FillShapesSameDomain(const TopoDS_Shape&       S1,
-                                                      const TopoDS_Shape&       S2,
-                                                      const TopOpeBRepDS_Config c1,
-                                                      const TopOpeBRepDS_Config c2,
-                                                      const bool                refFirst)
-{
-  int                     iS1    = AddShape(S1, 1);
-  TopOpeBRepDS_ShapeData& SD1    = myShapes.ChangeFromIndex(iS1);
-  bool                    isdef1 = SD1.myOrientationDef;
-  bool                    todef1 = true;
-  if (c1 == TopOpeBRepDS_UNSHGEOMETRY && isdef1)
-  {
-    todef1 = false;
-  }
-
-  int                     iS2    = AddShape(S2, 2);
-  TopOpeBRepDS_ShapeData& SD2    = myShapes.ChangeFromIndex(iS2);
-  bool                    isdef2 = SD2.myOrientationDef;
-  bool                    todef2 = true;
-  if (c2 == TopOpeBRepDS_UNSHGEOMETRY && isdef2)
-  {
-    todef2 = false;
-  }
-
-  if (todef1 || todef2)
-  {
-    FillShapesSameDomain(S1, S2, refFirst);
-  }
-
-  if (todef1 && c1 == TopOpeBRepDS_UNSHGEOMETRY)
-  {
-    SameDomainOri(S1, TopOpeBRepDS_UNSHGEOMETRY);
-  }
-  if (todef2 && c2 == TopOpeBRepDS_UNSHGEOMETRY)
-  {
-    SameDomainOri(S2, TopOpeBRepDS_UNSHGEOMETRY);
-  }
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_DataStructure::UnfillShapesSameDomain(const TopoDS_Shape& S1,
-                                                        const TopoDS_Shape& S2)
-{
-  RemoveShapeSameDomain(S1, S2);
-  RemoveShapeSameDomain(S2, S1);
 }
 
 //=================================================================================================
@@ -1341,18 +995,6 @@ const TopoDS_Edge& TopOpeBRepDS_DataStructure::SectionEdge(const int I, const bo
 
 //=================================================================================================
 
-int TopOpeBRepDS_DataStructure::SectionEdge(const TopoDS_Edge& S, const bool FindKeep) const
-{
-  int i = 0;
-  if (KeepShape(S, FindKeep))
-  {
-    i = mySectionEdges.FindIndex(S);
-  }
-  return i;
-}
-
-//=================================================================================================
-
 bool TopOpeBRepDS_DataStructure::IsSectionEdge(const TopoDS_Edge& S, const bool FindKeep) const
 {
   bool b = KeepShape(S, FindKeep);
@@ -1428,82 +1070,9 @@ bool TopOpeBRepDS_DataStructure::FindInterference(
 
 //=================================================================================================
 
-void TopOpeBRepDS_DataStructure::Isfafa(const bool isfafa)
-{
-  myIsfafa = isfafa;
-}
-
-//=================================================================================================
-
 bool TopOpeBRepDS_DataStructure::Isfafa() const
 {
   return myIsfafa;
 }
 
 //
-//=================================================================================================
-
-NCollection_IndexedDataMap<TopoDS_Shape, TopOpeBRepDS_ShapeWithState, TopTools_ShapeMapHasher>&
-  TopOpeBRepDS_DataStructure::ChangeMapOfShapeWithStateObj()
-{
-  return myMapOfShapeWithStateObj;
-}
-
-//=================================================================================================
-
-NCollection_IndexedDataMap<TopoDS_Shape, TopOpeBRepDS_ShapeWithState, TopTools_ShapeMapHasher>&
-  TopOpeBRepDS_DataStructure::ChangeMapOfShapeWithStateTool()
-{
-  return myMapOfShapeWithStateTool;
-}
-
-//=================================================================================================
-
-NCollection_IndexedDataMap<TopoDS_Shape, TopOpeBRepDS_ShapeWithState, TopTools_ShapeMapHasher>*
-  TopOpeBRepDS_DataStructure::ChangeMapOfShapeWithState(const TopoDS_Shape& theShape)
-{
-  if (myMapOfShapeWithStateObj.Contains(theShape))
-  {
-    return &myMapOfShapeWithStateObj;
-  }
-
-  if (myMapOfShapeWithStateTool.Contains(theShape))
-  {
-    return &myMapOfShapeWithStateTool;
-  }
-
-  return nullptr;
-}
-
-//=================================================================================================
-
-const TopOpeBRepDS_ShapeWithState& TopOpeBRepDS_DataStructure::GetShapeWithState(
-  const TopoDS_Shape& aShape) const
-{
-  if (myMapOfShapeWithStateObj.Contains(aShape))
-  {
-    return myMapOfShapeWithStateObj.FindFromKey(aShape);
-  }
-  else if (myMapOfShapeWithStateTool.Contains(aShape))
-  {
-    return myMapOfShapeWithStateTool.FindFromKey(aShape);
-  }
-
-  return EmptyShapeWithState();
-}
-
-//=================================================================================================
-
-NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& TopOpeBRepDS_DataStructure::
-  ChangeMapOfRejectedShapesObj()
-{
-  return myMapOfRejectedShapesObj;
-}
-
-//=================================================================================================
-
-NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& TopOpeBRepDS_DataStructure::
-  ChangeMapOfRejectedShapesTool()
-{
-  return myMapOfRejectedShapesTool;
-}

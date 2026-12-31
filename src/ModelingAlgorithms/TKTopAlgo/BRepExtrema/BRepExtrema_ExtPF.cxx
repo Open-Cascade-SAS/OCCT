@@ -67,16 +67,19 @@ void BRepExtrema_ExtPF::Initialize(const TopoDS_Face&    TheFace,
   aTolV = std::max(mySurf.VResolution(Tol), Precision::PConfusion());
   double U1, U2, V1, V2;
   BRepTools::UVBounds(TheFace, U1, U2, V1, V2);
-  myExtPS.SetFlag(TheFlag);
-  myExtPS.SetAlgo(TheAlgo);
-  myExtPS.Initialize(mySurf, U1, U2, V1, V2, aTolU, aTolV);
+  SetFlag(TheFlag);
+  myConfig.ToleranceU   = aTolU;
+  myConfig.ToleranceV   = aTolV;
+  myConfig.IsTreeSearch = TheAlgo == Extrema_ExtAlgo_Tree;
+  mySolver.SetConfig(myConfig);
+  mySolver.Initialize(mySurf, ExtremaPS::Domain2D(U1, U2, V1, V2));
+  myIsDone = false;
 }
 
 //=================================================================================================
 
 void BRepExtrema_ExtPF::Perform(const TopoDS_Vertex& TheVertex, const TopoDS_Face& TheFace)
 {
-  mySqDist.Clear();
   myPoints.Clear();
 
   const gp_Pnt P = BRep_Tool::Pnt(TheVertex);
@@ -85,24 +88,30 @@ void BRepExtrema_ExtPF::Perform(const TopoDS_Vertex& TheVertex, const TopoDS_Fac
     return; // protect against non-geometric type (e.g. triangulation)
   }
 
-  myExtPS.Perform(P);
+  // Elementary surfaces give all solutions for any flag
+  const bool               isElementary = mySurf.GetType() <= GeomAbs_Torus;
+  const ExtremaPS::Result& aResult =
+    mySolver.Perform(P,
+                     Precision::Confusion(),
+                     isElementary ? ExtremaPS::SearchMode::MinMax : myMode);
+  myIsDone = aResult.IsDone() || aResult.IsInfinite();
 
   // Exploration of points and classification
-  if (myExtPS.IsDone())
+  if (myIsDone)
   {
     BRepClass_FaceClassifier classifier;
     double                   U1, U2;
     const double             Tol = BRep_Tool::Tolerance(TheFace);
-    for (int i = 1; i <= myExtPS.NbExt(); i++)
+    for (const ExtremaPS::ExtremumResult& anExtremum : aResult.Extrema)
     {
-      myExtPS.Point(i).Parameter(U1, U2);
+      U1 = anExtremum.U;
+      U2 = anExtremum.V;
       const gp_Pnt2d Puv(U1, U2);
       classifier.Perform(TheFace, Puv, Tol);
       const TopAbs_State state = classifier.State();
       if (state == TopAbs_ON || state == TopAbs_IN)
       {
-        mySqDist.Append(myExtPS.SquareDistance(i));
-        myPoints.Append(myExtPS.Point(i));
+        myPoints.Append(anExtremum);
       }
     }
   }

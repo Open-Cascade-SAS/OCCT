@@ -14,9 +14,9 @@ set(OCCT_GProp_FILES
   GProp_PGProps.hxx
   GProp_PrincipalProps.cxx
   GProp_PrincipalProps.hxx
+  GProp_Revolution.pxx
   GProp_SelGProps.cxx
   GProp_SelGProps.hxx
-  GProp_UndefinedAxis.hxx
   GProp_ValueType.hxx
   GProp_VelGProps.cxx
   GProp_VelGProps.hxx

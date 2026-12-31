@@ -9,9 +9,7 @@ set(OCCT_IntPolyh_FILES
   IntPolyh_ArrayOfSectionLines.hxx
   IntPolyh_ArrayOfTangentZones.hxx
   IntPolyh_ArrayOfTriangles.hxx
-  IntPolyh_Couple.cxx
   IntPolyh_Couple.hxx
-  IntPolyh_Edge.cxx
   IntPolyh_Edge.hxx
   IntPolyh_Intersection.cxx
   IntPolyh_Intersection.hxx

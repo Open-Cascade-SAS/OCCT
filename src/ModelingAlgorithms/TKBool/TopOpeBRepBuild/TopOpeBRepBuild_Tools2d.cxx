@@ -217,36 +217,3 @@ void TopOpeBRepBuild_Tools2d::MakeMapOfShapeVertexInfo(
     }
   }
 }
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Tools2d::DumpMapOfShapeVertexInfo(
-  const NCollection_IndexedDataMap<TopoDS_Shape,
-                                   TopOpeBRepBuild_VertexInfo,
-                                   TopTools_ShapeMapHasher>& M)
-{
-  int i, aNb;
-  aNb = M.Extent();
-  for (i = 1; i <= aNb; i++)
-  {
-    const TopOpeBRepBuild_VertexInfo& aVInfo = M(i);
-
-    printf(" Vert.#%d, ", i);
-    const NCollection_List<TopoDS_Shape>& aList = aVInfo.ListPassed();
-
-    if (aList.Extent())
-    {
-      NCollection_List<TopoDS_Shape>::Iterator anIt(aList);
-      for (; anIt.More(); anIt.Next())
-      {
-        printf("pass,");
-      }
-    }
-
-    else
-    {
-      printf("none");
-    }
-    printf("\n");
-  }
-}

@@ -22,14 +22,12 @@
 #include <Standard_Handle.hxx>
 
 #include <IntCurve_IConicTool.hxx>
-#include <math_FunctionWithDerivative.hxx>
 #include <Standard_Boolean.hxx>
 class IntCurve_IConicTool;
 class Adaptor2d_Curve2d;
 class Geom2dInt_Geom2dCurveTool;
 
 class Geom2dInt_MyImpParToolOfTheIntersectorOfTheIntConicCurveOfGInter
-    : public math_FunctionWithDerivative
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -42,14 +40,14 @@ public:
   //! Computes the value of the signed distance between
   //! the implicit curve and the point at parameter Param
   //! on the parametrised curve.
-  Standard_EXPORT bool Value(const double Param, double& F) override;
+  Standard_EXPORT bool Value(const double Param, double& F);
 
   //! Computes the derivative of the previous function at
   //! parameter Param.
-  Standard_EXPORT bool Derivative(const double Param, double& D) override;
+  Standard_EXPORT bool Derivative(const double Param, double& D);
 
   //! Computes the value and the derivative of the function.
-  Standard_EXPORT bool Values(const double Param, double& F, double& D) override;
+  Standard_EXPORT bool Values(const double Param, double& F, double& D);
 
 private:
   void*               TheParCurve;

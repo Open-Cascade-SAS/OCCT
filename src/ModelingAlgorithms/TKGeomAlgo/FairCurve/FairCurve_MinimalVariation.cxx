@@ -33,11 +33,11 @@
 #include <BSplCLib.hxx>
 #include <FairCurve_EnergyOfMVC.hxx>
 #include <FairCurve_MinimalVariation.hxx>
-#include <FairCurve_Newton.hxx>
+#include <FairCurve_Minimization.pxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <PLib.hxx>
 #include <Standard_NullValue.hxx>
 #include <NCollection_Array1.hxx>
@@ -214,8 +214,12 @@ bool FairCurve_MinimalVariation::Compute(const gp_Vec2d&         DeltaP1,
     new NCollection_HArray1<gp_Pnt2d>(1, Poles->Length());
 
   // Polynomes of Hermite
-  math_Matrix HermiteCoef(1, L, 1, L);
-  Ok = PLib::HermiteCoefficients(0, 1, NewConstraintOrder1, NewConstraintOrder2, HermiteCoef);
+  MathUtils_Matrix HermiteCoef(1, L, 1, L);
+  Ok = PLib::HermiteCoefficients(0,
+                                 1,
+                                 NewConstraintOrder1,
+                                 NewConstraintOrder2,
+                                 HermiteCoef.ChangeArray2());
   if (!Ok)
   {
     return false;
@@ -371,7 +375,7 @@ bool FairCurve_MinimalVariation::Compute(const gp_Vec2d&         DeltaP1,
                              Angle2,
                              Rho1,
                              Rho2);
-  math_Vector           VInit(1, EMVC.NbVariables());
+  MathUtils_Vector      VInit(1, EMVC.NbVariables());
 
   // The value below gives an idea about the smallest value of the criterion of flexion.
   double VConvex = 0.01 * pow(NewHeight / SlidingLength, 3);
@@ -383,23 +387,23 @@ bool FairCurve_MinimalVariation::Compute(const gp_Vec2d&         DeltaP1,
   Ok = EMVC.Variable(VInit);
 
   // Minimisation
-  FairCurve_Newton Newton(EMVC,
+  bool isConverged = false;
+  Ok               = FairCurve_Minimize(EMVC,
+                          VInit,
                           Tolerance * (P1P2.Magnitude() / 10),
                           Tolerance,
                           NbIterations,
-                          VConvex);
-  Newton.Perform(EMVC, VInit);
-  Ok = Newton.IsDone();
+                          VConvex,
+                          isConverged);
 
   if (Ok)
   {
     gp_Vec2d Tangente, PseudoNormale;
     Poles = NPoles;
-    Newton.Location(VInit);
 
     if (NewFreeSliding)
     {
-      OldSlidingFactor = VInit(VInit.Upper()) / LReference;
+      OldSlidingFactor = VInit.At(VInit.Size() - 1) / LReference;
     }
     else
     {
@@ -481,13 +485,13 @@ bool FairCurve_MinimalVariation::Compute(const gp_Vec2d&         DeltaP1,
   Ok = EMVC.Variable(VInit);
 
   // Processing of non convergence
-  if (!Newton.IsConverged())
+  if (!isConverged)
   {
     ACode = FairCurve_NotConverged;
   }
 
   // Prevention of infinite sliding
-  if (NewFreeSliding && VInit(VInit.Upper()) > 2 * LReference)
+  if (NewFreeSliding && VInit.At(VInit.Size() - 1) > 2 * LReference)
   {
     ACode = FairCurve_InfiniteSliding;
   }
@@ -530,8 +534,6 @@ bool FairCurve_MinimalVariation::Compute(const gp_Vec2d&         DeltaP1,
     Knots     = NKnots;
     Flatknots = FKnots;
   }
-
-  // For eventual debug Newton.Dump(std::cout);
 
   return OkCompute;
 }

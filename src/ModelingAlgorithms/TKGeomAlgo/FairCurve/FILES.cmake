@@ -30,6 +30,5 @@ set(OCCT_FairCurve_FILES
   FairCurve_MinimalVariation.cxx
   FairCurve_MinimalVariation.hxx
   FairCurve_MinimalVariation.lxx
-  FairCurve_Newton.cxx
-  FairCurve_Newton.hxx
+  FairCurve_Minimization.pxx
 )

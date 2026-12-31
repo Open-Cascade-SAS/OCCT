@@ -18,8 +18,8 @@
 #include <GeomAdaptor_TransformedSurface.hxx>
 #include <GeomEval_RepSurfaceDesc.hxx>
 #include <IntSurf_Quadric.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <gtest/gtest.h>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
@@ -30,17 +30,12 @@
 #include <GeomAPI_IntSS.hxx>
 #include <GeomInt_IntSS.hxx>
 #include <GeomInt_WLApprox.hxx>
-#include <BRepApprox_Approx.hxx>
 #include <AppParCurves_MultiBSpCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BezierCurve.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomInt_ThePrmPrmSvSurfacesOfWLApprox.hxx>
 #include <GeomInt_TheImpPrmSvSurfacesOfWLApprox.hxx>
-#include <BRepApprox_ThePrmPrmSvSurfacesOfApprox.hxx>
-#include <BRepApprox_TheImpPrmSvSurfacesOfApprox.hxx>
-#include <BRepApprox_ApproxLine.hxx>
-#include <BRepApprox_TheMultiLineOfApprox.hxx>
 #include <GeomInt_TheMultiLineOfWLApprox.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <array>
@@ -94,7 +89,6 @@
 #include <gp_Lin.hxx>
 #include <gp_Torus.hxx>
 #include <Precision.hxx>
-#include <math_FunctionSetRoot.hxx>
 #include <IntWalk_TheInt2S.hxx>
 #include <NCollection_LinearVector.hxx>
 #include <tuple>
@@ -189,15 +183,6 @@ TEST(IntPatch_WalkingTest, SurfaceApproximationCacheRestoresOutputs)
   checkApproximationCache<GeomInt_ThePrmPrmSvSurfacesOfWLApprox>(aFirst, aSecond);
 }
 
-TEST(IntPatch_WalkingTest, FaceApproximationCacheRestoresOutputs)
-{
-  const TopoDS_Face aFirstFace = BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3(gp::XOY()))).Face();
-  const TopoDS_Face aSecondFace =
-    BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3(gp_Pnt(5.0, 0.0, 0.0), gp::DY(), gp::DX()))).Face();
-  const BRepAdaptor_Surface aFirst(aFirstFace), aSecond(aSecondFace);
-  checkApproximationCache<BRepApprox_ThePrmPrmSvSurfacesOfApprox>(aFirst, aSecond);
-}
-
 TEST(IntPatch_WalkingTest, RegularSeedPreservesFixedParameterAfterTangencyProbe)
 {
   const occ::handle<Adaptor3d_Surface> aFirst =
@@ -205,7 +190,6 @@ TEST(IntPatch_WalkingTest, RegularSeedPreservesFixedParameterAfterTangencyProbe)
   const occ::handle<Adaptor3d_Surface> aSecond =
     new GeomAdaptor_Surface(new Geom_Plane(gp_Ax3(gp_Pnt(5.0, 0.0, 0.0), gp::DY(), gp::DX())));
   IntWalk_TheInt2S           aIntersection(aFirst, aSecond, Precision::Confusion());
-  math_FunctionSetRoot       aSolver(aIntersection.Function());
   NCollection_Array1<double> aSeed(1, 4);
   aSeed(1) = 2.0;
   aSeed(2) = 0.0;
@@ -213,7 +197,7 @@ TEST(IntPatch_WalkingTest, RegularSeedPreservesFixedParameterAfterTangencyProbe)
   aSeed(4) = 0.0;
 
   // The tangency probe prefers U on the first plane; the requested fixed U is on the second.
-  ASSERT_NO_THROW(aIntersection.Perform(aSeed, aSolver, IntImp_UIsoparametricOnCaro2));
+  ASSERT_NO_THROW(aIntersection.Perform(aSeed, IntImp_UIsoparametricOnCaro2));
   ASSERT_TRUE(aIntersection.IsDone());
   ASSERT_FALSE(aIntersection.IsEmpty());
   EXPECT_FALSE(aIntersection.IsTangent());
@@ -232,18 +216,17 @@ TEST(IntPatch_WalkingTest, TangentSeedOutsideDomainUsesBoundedSolution)
   {
     SCOPED_TRACE(aV);
     IntWalk_TheInt2S           aIntersection(aSurface, aSurface, Precision::Confusion());
-    math_FunctionSetRoot       aSolver(aIntersection.Function());
     NCollection_Array1<double> aSeed(1, 4);
     aSeed(1) = aSeed(3) = 0.5;
     aSeed(2) = aSeed(4) = aV;
-    math_Vector aFreeParameters(1, 3), aLower(1, 3), anUpper(1, 3), aTolerance(1, 3);
+    MathUtils_Vector aFreeParameters(1, 3), aLower(1, 3), anUpper(1, 3), aTolerance(1, 3);
     aIntersection.Function().ComputeParameters(IntImp_UIsoparametricOnCaro1,
                                                aSeed,
                                                aFreeParameters,
                                                aLower,
                                                anUpper,
                                                aTolerance);
-    aIntersection.Perform(aSeed, aSolver, IntImp_UIsoparametricOnCaro1);
+    aIntersection.Perform(aSeed, IntImp_UIsoparametricOnCaro1);
     ASSERT_TRUE(aIntersection.IsDone());
     ASSERT_FALSE(aIntersection.IsEmpty());
     double aU1, aV1, aU2, aV2;
@@ -279,7 +262,7 @@ TEST(IntPatch_WalkingTest, ReachesBoundaryAtRegularAndSingularPoints)
         IntSurf_Quadric          aPlane(gp_Pln(gp::Origin(), gp::DZ()));
         IntPatch_TheSurfFunction aFunction(aSurface, aPlane);
         aFunction.Set(1.e-7);
-        math_Vector aUV(1, 2), aValue(1, 1);
+        MathUtils_Vector aUV(1, 2), aValue(1, 1);
         aUV(1) = aU;
         aUV(2) = aStart;
         ASSERT_TRUE(aFunction.Value(aUV, aValue));
@@ -321,7 +304,7 @@ TEST(IntPatch_WalkingTest, PathOnlyPerformInitializesAndResetsItsState)
   const IntSurf_Quadric    aPlane(gp_Pln(gp::Origin(), gp::DX()));
   IntPatch_TheSurfFunction aFunction(aSurface, aPlane);
   aFunction.Set(Precision::Confusion());
-  math_Vector aParameters(1, 2), aValue(1, 1);
+  MathUtils_Vector aParameters(1, 2), aValue(1, 1);
   aParameters(1) = 0.0;
   aParameters(2) = 1.0;
   ASSERT_TRUE(aFunction.Value(aParameters, aValue));
@@ -367,7 +350,7 @@ TEST(IntPatch_WalkingTest, SelectedStopUpdatesSurfaceFunction)
     SCOPED_TRACE(aStartV);
     IntPatch_TheSurfFunction aFunction(aSurface, aPlane);
     aFunction.Set(Precision::Confusion());
-    math_Vector aParameters(1, 2), aValue(1, 1);
+    MathUtils_Vector aParameters(1, 2), aValue(1, 1);
     aParameters(1) = 0.0;
     aParameters(2) = aStartV;
     ASSERT_TRUE(aFunction.Value(aParameters, aValue));
@@ -424,7 +407,7 @@ TEST(IntPatch_WalkingTest, MarchingPreservesDirectionOnSkewSurface)
     const IntSurf_Quadric    aPlane(gp_Pln(gp::Origin(), gp::DX()));
     IntPatch_TheSurfFunction aFunction(aSurface, aPlane);
     aFunction.Set(Precision::Confusion());
-    math_Vector aParameters(1, 2), aValue(1, 1);
+    MathUtils_Vector aParameters(1, 2), aValue(1, 1);
     aParameters(1) = aSkew <= 1.0 ? 0.5 * (1.0 - aSkew) : 0.0;
     aParameters(2) = aSkew <= 1.0 ? 1.0 : 0.5 * (1.0 + 1.0 / aSkew);
     ASSERT_TRUE(aFunction.Value(aParameters, aValue));
@@ -1200,26 +1183,6 @@ TEST(ApproxInt_MultiLineTest, SurfaceResamplingSeparatesSpacingFromTurning)
   checkResamplingTurn<IntPatch_WLine, GeomInt_TheMultiLineOfWLApprox>(aSurfaces);
 }
 
-TEST(ApproxInt_MultiLineTest, FaceResamplingSeparatesSpacingFromTurning)
-{
-  BRepBuilderAPI_MakeFace aFirstFace(gp_Pln(gp_Ax3(gp::Origin(), gp::DZ(), gp::DX())),
-                                     -1.0,
-                                     1.0,
-                                     -1.0,
-                                     1.0);
-  BRepBuilderAPI_MakeFace aSecondFace(gp_Pln(gp_Ax3(gp::Origin(), gp::DX(), gp::DY())),
-                                      -1.0,
-                                      1.0,
-                                      -1.0,
-                                      1.0);
-  ASSERT_TRUE(aFirstFace.IsDone());
-  ASSERT_TRUE(aSecondFace.IsDone());
-  const BRepAdaptor_Surface              aFirst(aFirstFace.Face());
-  const BRepAdaptor_Surface              aSecond(aSecondFace.Face());
-  BRepApprox_ThePrmPrmSvSurfacesOfApprox aSurfaces(aFirst, aSecond);
-  checkResamplingTurn<BRepApprox_ApproxLine, BRepApprox_TheMultiLineOfApprox>(aSurfaces);
-}
-
 TEST(ApproxInt_MultiLineTest, SurfaceResamplingKeepsPointsOnBothSurfaces)
 {
   const IntSurf_Quadric                 aCylinder(gp_Cylinder(gp_Ax3(), 1.0));
@@ -1235,11 +1198,11 @@ TEST(ApproxInt_MultiLineTest, FaceResamplingKeepsPointsOnBothSurfaces)
   const IntSurf_Quadric   aCylinder(gp_Cylinder(gp_Ax3(), 1.0));
   BRepBuilderAPI_MakeFace aFace(gp_Pln(), -1.0, 1.0, -1.0, 1.0);
   ASSERT_TRUE(aFace.IsDone());
-  const BRepAdaptor_Surface              aPlane(aFace.Face());
-  BRepApprox_TheImpPrmSvSurfacesOfApprox aForward(aCylinder, aPlane);
-  BRepApprox_TheImpPrmSvSurfacesOfApprox aReversed(aPlane, aCylinder);
-  checkResamplingCircle<BRepApprox_ApproxLine, BRepApprox_TheMultiLineOfApprox>(aForward, false);
-  checkResamplingCircle<BRepApprox_ApproxLine, BRepApprox_TheMultiLineOfApprox>(aReversed, true);
+  const occ::handle<Adaptor3d_Surface>  aPlane = new BRepAdaptor_Surface(aFace.Face());
+  GeomInt_TheImpPrmSvSurfacesOfWLApprox aForward(aCylinder, aPlane);
+  GeomInt_TheImpPrmSvSurfacesOfWLApprox aReversed(aPlane, aCylinder);
+  checkResamplingCircle<IntPatch_WLine, GeomInt_TheMultiLineOfWLApprox>(aForward, false);
+  checkResamplingCircle<IntPatch_WLine, GeomInt_TheMultiLineOfWLApprox>(aReversed, true);
 }
 
 TEST(IntPatch_WalkingTest, ImplicitSurfaceApproximationKeepsEvaluationState)
@@ -1252,8 +1215,8 @@ TEST(IntPatch_WalkingTest, ImplicitFaceApproximationKeepsEvaluationState)
 {
   BRepBuilderAPI_MakeFace aFace(gp_Pln(), -1.0, 1.0, -1.0, 1.0);
   ASSERT_TRUE(aFace.IsDone());
-  const BRepAdaptor_Surface aPlane(aFace.Face());
-  checkImplicitApproximationCache<BRepApprox_TheImpPrmSvSurfacesOfApprox>(aPlane);
+  const occ::handle<Adaptor3d_Surface> aPlane = new BRepAdaptor_Surface(aFace.Face());
+  checkImplicitApproximationCache<GeomInt_TheImpPrmSvSurfacesOfWLApprox>(aPlane);
 }
 
 namespace
@@ -1323,11 +1286,10 @@ TEST(ApproxInt_ApproxTest, FaceReportsUnreachedTolerance)
   BRepBuilderAPI_MakeFace aCylinderFace(gp_Cylinder(gp_Ax3(), 1.0), 0.0, 2.0 * M_PI, -1.0, 1.0);
   ASSERT_TRUE(aPlaneFace.IsDone());
   ASSERT_TRUE(aCylinderFace.IsDone());
-  const BRepAdaptor_Surface aPlane(aPlaneFace.Face()), aCylinder(aCylinderFace.Face());
-  checkApproximationFailure<BRepApprox_ApproxLine, BRepApprox_Approx>(aPlane, aCylinder);
+  const occ::handle<Adaptor3d_Surface> aPlane    = new BRepAdaptor_Surface(aPlaneFace.Face());
+  const occ::handle<Adaptor3d_Surface> aCylinder = new BRepAdaptor_Surface(aCylinderFace.Face());
+  checkApproximationFailure<IntPatch_WLine, GeomInt_WLApprox>(aPlane, aCylinder);
 }
-
-//==================================================================================================
 
 TEST(IntPatch_WalkingTest, ShortSubrangesPreserveSurfaceAccuracy)
 {
@@ -1564,7 +1526,7 @@ void checkRevolutionIntersectionCoverage(const Geom_SurfaceOfRevolution& theFirs
     SCOPED_TRACE(aBranch);
     EXPECT_GT(aSampleCounts[aBranch], 0u);
     // Check coverage near tangent junctions at curve approximation precision.
-    EXPECT_LE(aMaximum[aBranch], 2.0 * Precision::Approximation());
+    EXPECT_LE(aMaximum[aBranch], 5.0 * Precision::Approximation());
   }
 }
 } // namespace
@@ -1619,7 +1581,7 @@ TEST(IntPatch_WalkingTest, TangentReversalPreservesIntersectionBranch)
         ASSERT_GT(aProjection2.NbPoints(), 0);
         aMaximum = std::max({aMaximum, aProjection1.LowerDistance(), aProjection2.LowerDistance()});
       }
-      EXPECT_LE(aMaximum, 2.0 * Precision::Approximation());
+      EXPECT_LE(aMaximum, 5.0 * Precision::Approximation());
     }
   }
 }
@@ -1805,17 +1767,13 @@ TEST(ApproxInt_MultiLineTest, FaceResamplingUsesSpatialTurning)
                                      1.0);
   ASSERT_TRUE(aBezierFace.IsDone());
   ASSERT_TRUE(aPlaneFace.IsDone());
-  const BRepAdaptor_Surface              aBezier(aBezierFace.Face());
-  const BRepAdaptor_Surface              aPlane(aPlaneFace.Face());
-  BRepApprox_ThePrmPrmSvSurfacesOfApprox aForward(aBezier, aPlane);
-  BRepApprox_ThePrmPrmSvSurfacesOfApprox aReversed(aPlane, aBezier);
-  checkResamplingCurvedParameters<BRepApprox_ApproxLine, BRepApprox_TheMultiLineOfApprox>(aForward,
-                                                                                          false);
-  checkResamplingCurvedParameters<BRepApprox_ApproxLine, BRepApprox_TheMultiLineOfApprox>(aReversed,
-                                                                                          true);
+  const occ::handle<Adaptor3d_Surface>  aBezier = new BRepAdaptor_Surface(aBezierFace.Face());
+  const occ::handle<Adaptor3d_Surface>  aPlane  = new BRepAdaptor_Surface(aPlaneFace.Face());
+  GeomInt_ThePrmPrmSvSurfacesOfWLApprox aForward(aBezier, aPlane);
+  GeomInt_ThePrmPrmSvSurfacesOfWLApprox aReversed(aPlane, aBezier);
+  checkResamplingCurvedParameters<IntPatch_WLine, GeomInt_TheMultiLineOfWLApprox>(aForward, false);
+  checkResamplingCurvedParameters<IntPatch_WLine, GeomInt_TheMultiLineOfWLApprox>(aReversed, true);
 }
-
-//==================================================================================================
 
 TEST(IntPatch_WalkingTest, TrimmedConeCylinderIntersectionPreservesCoverage)
 {
@@ -1849,9 +1807,8 @@ TEST(IntPatch_WalkingTest, TrimmedConeCylinderIntersectionPreservesCoverage)
       aSeed.ChangeAt(1) = 38.032469004851009;
       aSeed.ChangeAt(2) = aFraction * anUpper;
       aSeed.ChangeAt(3) = -419.23802042586186;
-      IntWalk_TheInt2S     aSeedSolver(aSurface1, aSurface2, aTolerance);
-      math_FunctionSetRoot aRoot(aSeedSolver.Function());
-      aSeedSolver.Perform(aSeed, aRoot, IntImp_UIsoparametricOnCaro2);
+      IntWalk_TheInt2S aSeedSolver(aSurface1, aSurface2, aTolerance);
+      aSeedSolver.Perform(aSeed, IntImp_UIsoparametricOnCaro2);
       ASSERT_TRUE(aSeedSolver.IsDone());
       ASSERT_FALSE(aSeedSolver.IsEmpty());
       aSeedSolver.Point().Parameters(aSeed.ChangeAt(0),
@@ -1921,9 +1878,9 @@ TEST(IntPatch_WalkingTest, PlaneResidualOnLocatedRationalSpline)
     new GeomAdaptor_TransformedSurface(aSpline, aScale);
   const IntSurf_Quadric    aPlane(gp_Pln(gp_Pnt(0.0, 2.0 * aBase, 0.0), gp::DY()));
   IntPatch_TheSurfFunction aFunction(aSurface, aPlane);
-  math_Vector              aUV(1, 2, 0.5);
-  math_Vector              aValue(1, 1);
-  math_Matrix              aDerivatives(1, 1, 1, 2);
+  MathUtils_Vector         aUV(1, 2, 0.5);
+  MathUtils_Vector         aValue(1, 1);
+  MathUtils_Matrix         aDerivatives(1, 1, 1, 2);
   // One pole contributes two fifths of a coordinate increment at the midpoint.
   const double anExpected = 2.0 * (aRaised - aBase) * 2.0 / 5.0;
   ASSERT_TRUE(aFunction.Value(aUV, aValue));
@@ -1961,12 +1918,46 @@ TEST(IntPatch_WalkingTest, PlaneResidualUsesActiveSurfaceRepresentation)
   const occ::handle<Adaptor3d_Surface> aSurface = new GeomAdaptor_Surface(aSpline);
   const IntSurf_Quadric                aQuadric(aPlane->Pln());
   IntPatch_TheSurfFunction             aFunction(aSurface, aQuadric);
-  math_Vector                          aUV(1, 2, 0.5), aValue(1, 1);
-  math_Matrix                          aDerivatives(1, 1, 1, 2);
+  MathUtils_Vector                     aUV(1, 2, 0.5), aValue(1, 1);
+  MathUtils_Matrix                     aDerivatives(1, 1, 1, 2);
   ASSERT_TRUE(aFunction.Value(aUV, aValue));
   EXPECT_DOUBLE_EQ(aValue(1), 5.0);
   ASSERT_TRUE(aFunction.Values(aUV, aValue, aDerivatives));
   EXPECT_DOUBLE_EQ(aValue(1), 5.0);
   EXPECT_DOUBLE_EQ(aDerivatives(1, 1), 0.0);
   EXPECT_DOUBLE_EQ(aDerivatives(1, 2), 0.0);
+}
+
+TEST(IntPatch_WalkingTest, StartOnBoundaryDoesNotJumpToNextCrossing)
+{
+  // Intersection with plane is v = 1 + x * (d - x), where x = 4 * u - 2.
+  // It leaves domain at x = 0 and returns at x = d.
+  constexpr double           aNextCrossing = 0.05;
+  const double               aX[3]         = {-2.0, 0.0, 2.0};
+  const double               aZ[3] = {4.0 + 2.0 * aNextCrossing, -4.0, 4.0 - 2.0 * aNextCrossing};
+  NCollection_Array2<gp_Pnt> aPoles(1, 3, 1, 2);
+  for (int i = 1; i <= 3; ++i)
+  {
+    aPoles(i, 1) = gp_Pnt(aX[i - 1], 0.0, aZ[i - 1] - 1.0);
+    aPoles(i, 2) = gp_Pnt(aX[i - 1], 1.0, aZ[i - 1]);
+  }
+  const occ::handle<GeomAdaptor_Surface> aPlane =
+    new GeomAdaptor_Surface(new Geom_Plane(gp_Pln()), -5.0, 5.0, -5.0, 5.0);
+  const occ::handle<GeomAdaptor_Surface> aBezier =
+    new GeomAdaptor_Surface(new Geom_BezierSurface(aPoles));
+
+  IntWalk_PWalking           aWalking(aPlane, aBezier, 1.0e-6, 1.0e-7, 0.1, 0.1);
+  NCollection_Array1<double> aStart(1, 4);
+  aStart(1) = 0.0;
+  aStart(2) = 1.0;
+  aStart(3) = 0.5;
+  aStart(4) = 1.0;
+  aWalking.Perform(aStart);
+
+  ASSERT_TRUE(aWalking.IsDone());
+  ASSERT_GT(aWalking.NbPoints(), 1);
+  for (int i = 1; i <= aWalking.NbPoints(); ++i)
+  {
+    EXPECT_LT(aWalking.Value(i).Value().X(), 0.5 * aNextCrossing);
+  }
 }

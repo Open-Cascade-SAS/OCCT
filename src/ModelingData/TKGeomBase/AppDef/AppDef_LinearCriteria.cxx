@@ -33,8 +33,7 @@
 #include <GeomAbs_Shape.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_Gauss.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <PLib_HermitJacobi.hxx>
 #include <Standard_DomainError.hxx>
 #include <Standard_Type.hxx>
@@ -520,10 +519,10 @@ void AppDef_LinearCriteria::ErrorValues(double& MaxError,
 
 //=================================================================================================
 
-void AppDef_LinearCriteria::Hessian(const int    Element,
-                                    const int    Dimension1,
-                                    const int    Dimension2,
-                                    math_Matrix& H)
+void AppDef_LinearCriteria::Hessian(const int                   Element,
+                                    const int                   Dimension1,
+                                    const int                   Dimension2,
+                                    NCollection_Array2<double>& H)
 {
   if (myCurve.IsNull())
   {
@@ -540,7 +539,12 @@ void AppDef_LinearCriteria::Hessian(const int    Element,
     //                   Deg   = myCurve->Degree(Element),
     Order = order(myCurve->Base());
 
-  math_Matrix AuxH(0, H.RowNumber() - 1, 0, H.ColNumber() - 1, 0.);
+  MathUtils_Matrix AuxH(0, H.NbRows() - 1, 0, H.NbColumns() - 1, 0.);
+  MathUtils_Matrix aHessian(NCollection_Array2<double>(H.ChangeFirst(),
+                                                       H.LowerRow(),
+                                                       H.UpperRow(),
+                                                       H.LowerCol(),
+                                                       H.UpperCol()));
 
   NCollection_Array1<double>& Knots = myCurve->Knots();
   double                      UFirst, ULast;
@@ -557,8 +561,8 @@ void AppDef_LinearCriteria::Hessian(const int    Element,
   for (icrit = 0; icrit <= 2; icrit++)
   {
     myCriteria[icrit]->Set(UFirst, ULast);
-    myCriteria[icrit]->Hessian(Dimension1, Dimension2, AuxH);
-    H += (myQualityWeight * myPercent[icrit] / myEstimation[icrit]) * AuxH;
+    myCriteria[icrit]->Hessian(Dimension1, Dimension2, AuxH.ChangeArray2());
+    aHessian += (myQualityWeight * myPercent[icrit] / myEstimation[icrit]) * AuxH;
   }
 
   // Least square part of Hessian
@@ -629,7 +633,9 @@ void AppDef_LinearCriteria::Hessian(const int    Element,
 
 //=================================================================================================
 
-void AppDef_LinearCriteria::Gradient(const int Element, const int Dimension, math_Vector& G)
+void AppDef_LinearCriteria::Gradient(const int                   Element,
+                                     const int                   Dimension,
+                                     NCollection_Array1<double>& G)
 {
   if (myCurve.IsNull())
   {
@@ -731,7 +737,11 @@ void AppDef_LinearCriteria::Gradient(const int Element, const int Dimension, mat
     }
   }
 
-  G *= 2. * myQuadraticWeight;
+  const double aWeight = 2. * myQuadraticWeight;
+  for (double& aValue : G)
+  {
+    aValue *= aWeight;
+  }
 
   for (i = 0; i <= degH; i++)
   {
@@ -744,7 +754,7 @@ void AppDef_LinearCriteria::Gradient(const int Element, const int Dimension, mat
 //=================================================================================================
 
 void AppDef_LinearCriteria::InputVector(
-  const math_Vector&                                                             X,
+  const NCollection_Array1<double>&                                              X,
   const occ::handle<NCollection_HArray2<occ::handle<NCollection_HArray1<int>>>>& AssTable)
 {
   int NbDim = myCurve->Dimension(), NbElm = myCurve->NbElements();

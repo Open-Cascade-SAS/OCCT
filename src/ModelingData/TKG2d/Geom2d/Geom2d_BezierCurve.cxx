@@ -64,19 +64,18 @@ void Geom2d_BezierCurve::SetEvalRepresentation(
 
 //=================================================================================================
 
-static bool Rational(const NCollection_Array1<double>& W)
+// Returns true if weights differ. Equal weights are replaced by shared unit weights.
+static bool Rational(NCollection_Array1<double>& theWeights)
 {
-  int  i, n = W.Length();
-  bool rat = false;
-  for (i = 1; i < n; i++)
+  if (BSplCLib::IsRational(theWeights, theWeights.Lower(), theWeights.Upper()))
   {
-    rat = std::abs(W(i) - W(i + 1)) > gp::Resolution();
-    if (rat)
-    {
-      break;
-    }
+    return true;
   }
-  return rat;
+  if (theWeights.IsDeletable())
+  {
+    theWeights = BSplCLib::UnitWeights(theWeights.Length());
+  }
+  return false;
 }
 
 //=================================================================================================
@@ -109,23 +108,15 @@ Geom2d_BezierCurve::Geom2d_BezierCurve(const NCollection_Array1<gp_Pnt2d>& Poles
     throw Standard_ConstructionError();
   }
 
-  for (int i = 1; i <= nbpoles; i++)
+  for (size_t anIndex = 0; anIndex < Weights.Size(); ++anIndex)
   {
-    if (Weights(i) <= gp::Resolution())
+    if (Weights.At(anIndex) <= gp::Resolution())
     {
       throw Standard_ConstructionError();
     }
   }
 
-  // check really rational
-  if (Rational(Weights))
-  {
-    init(Poles, &Weights);
-  }
-  else
-  {
-    init(Poles, nullptr);
-  }
+  init(Poles, &Weights);
 }
 
 //=================================================================================================
@@ -230,36 +221,22 @@ void Geom2d_BezierCurve::InsertPoleAfter(const int Index, const gp_Pnt2d& P, con
   }
 
   // Insert the weight
-  bool rat = IsRational() || std::abs(Weight - 1.) > gp::Resolution();
+  const bool aRational = myRational || Weight != 1.0;
 
-  if (rat)
+  if (aRational)
   {
     NCollection_Array1<double> nweights(1, nbpoles + 1);
 
     for (i = 1; i <= Index; i++)
     {
-      if (IsRational())
-      {
-        nweights(i) = myWeights(i);
-      }
-      else
-      {
-        nweights(i) = 1.;
-      }
+      nweights(i) = myWeights(i);
     }
 
     nweights(Index + 1) = Weight;
 
     for (i = Index + 1; i <= nbpoles; i++)
     {
-      if (IsRational())
-      {
-        nweights(i + 1) = myWeights(i);
-      }
-      else
-      {
-        nweights(i + 1) = 1.;
-      }
+      nweights(i + 1) = myWeights(i);
     }
 
     init(npoles, &nweights);
@@ -303,7 +280,7 @@ void Geom2d_BezierCurve::RemovePole(const int Index)
   }
 
   // Remove the weight
-  if (IsRational())
+  if (myRational)
   {
     NCollection_Array1<double> nweights(1, nbpoles - 1);
 
@@ -365,6 +342,11 @@ double Geom2d_BezierCurve::ReversedParameter(const double U) const
 
 void Geom2d_BezierCurve::Segment(const double U1, const double U2)
 {
+  // Identity parameter map: poles and weights stay unchanged.
+  if (U1 == 0 && U2 == 1)
+  {
+    return;
+  }
   myClosed = (std::abs(Value(U1).Distance(Value(U2))) <= gp::Resolution());
 
   NCollection_Array1<gp_Pnt2d> coeffs(1, myPoles.Length());
@@ -427,38 +409,17 @@ void Geom2d_BezierCurve::SetPole(const int Index, const gp_Pnt2d& P, const doubl
 
 void Geom2d_BezierCurve::SetWeight(const int Index, const double Weight)
 {
-  int nbpoles = NbPoles();
-
-  Standard_OutOfRange_Raise_if(Index < 1 || Index > nbpoles, "Geom2d_BezierCurve::SetWeight");
+  Standard_OutOfRange_Raise_if(Index < 1 || Index > NbPoles(), "Geom2d_BezierCurve::SetWeight");
   Standard_ConstructionError_Raise_if(Weight <= gp::Resolution(), "Geom2d_BezierCurve::SetWeight");
 
-  // compute new rationality
-  bool wasrat = IsRational();
-  if (!wasrat)
+  if (!myWeights.IsDeletable())
   {
-    // a weight of 1. does not turn to rational
-    if (std::abs(Weight - 1.) <= gp::Resolution())
-    {
-      return;
-    }
-
-    // Becoming rational: copy non-owning view to owned array.
     myWeights = NCollection_Array1<double>(myWeights);
   }
-
   myWeights(Index) = Weight;
-
-  // is it turning into non rational
-  if (wasrat && !Rational(myWeights))
-  {
-    myRational = false;
-    myWeights  = BSplCLib::UnitWeights(nbpoles);
-  }
-  else
-  {
-    myRational = true;
-  }
-  myMaxDerivInvOk = false;
+  myRational       = Rational(myWeights);
+  myMaxDerivInvOk  = false;
+  ClearEvalRepresentation();
 }
 
 //=================================================================================================
@@ -640,34 +601,15 @@ gp_Pnt2d Geom2d_BezierCurve::StartPoint() const
 double Geom2d_BezierCurve::Weight(const int Index) const
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > myPoles.Length(), "Geom2d_BezierCurve::Weight");
-  if (IsRational())
-  {
-    return myWeights(Index);
-  }
-  else
-  {
-    return 1.;
-  }
+  return myWeights(Index);
 }
 
 //=================================================================================================
 
 void Geom2d_BezierCurve::Weights(NCollection_Array1<double>& W) const
 {
-
-  int nbpoles = NbPoles();
-  Standard_DimensionError_Raise_if(W.Length() != nbpoles, "Geom2d_BezierCurve::Weights");
-  if (IsRational())
-  {
-    W = myWeights;
-  }
-  else
-  {
-    for (int i = 1; i <= nbpoles; i++)
-    {
-      W(i) = 1.;
-    }
-  }
+  Standard_DimensionError_Raise_if(W.Length() != NbPoles(), "Geom2d_BezierCurve::Weights");
+  W.CopyValues(myWeights);
 }
 
 //=================================================================================================
@@ -724,13 +666,9 @@ void Geom2d_BezierCurve::init(const NCollection_Array1<gp_Pnt2d>& thePoles,
 
   if (theWeights != nullptr)
   {
-    myWeights.Resize(1, nbpoles, false);
+    myWeights = NCollection_Array1<double>(1, nbpoles);
     myWeights.CopyValues(*theWeights);
     myRational = Rational(myWeights);
-    if (!myRational)
-    {
-      myWeights = BSplCLib::UnitWeights(nbpoles);
-    }
   }
   else
   {
@@ -756,7 +694,9 @@ void Geom2d_BezierCurve::DumpJson(Standard_OStream& theOStream, int theDepth) co
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myPoles.Length())
 
   if (myRational)
+  {
     OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myWeights.Length())
+  }
 
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myMaxDerivInv)
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myMaxDerivInvOk)

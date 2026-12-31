@@ -477,6 +477,11 @@ void Convert_ConicToBSplineCurve::BuildCosAndSin(
       param += 2 * alpha;
     }
     Mults(num_spans + 1) = Degree + 1;
+    // Full turn ends at its start.
+    const bool isClosed     = delta == 2 * M_PI;
+    Knots(num_spans + 1)    = ULast;
+    CosNumerator(num_poles) = isClosed ? CosNumerator(1) : std::cos(ULast);
+    SinNumerator(num_poles) = isClosed ? SinNumerator(1) : std::sin(ULast);
   }
   else if (Parameterisation != Convert_Polynomial)
   {

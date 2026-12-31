@@ -17,7 +17,7 @@
   #define No_Standard_OutOfRange
 #endif
 
-#include <math_FunctionSetRoot.hxx>
+#include <GeomLib_SystemSolver.hxx>
 #include <Precision.hxx>
 #include <gp_Pnt2d.hxx>
 
@@ -47,13 +47,12 @@ void IntStart_SearchInside::Perform(TheFunction&                     Func,
 
   done = false;
   list.Clear();
-  double       aBinf[2], aBsup[2], aUVap[2], atoler[2];
-  math_Vector  Binf(aBinf, 1, 2), Bsup(aBsup, 1, 2), UVap(aUVap, 1, 2), toler(atoler, 1, 2);
-  gp_Pnt       psol;
-  bool         testpnt;
-  int          i, j, nbpt;
-  TopAbs_State situ;
-  double       umin, umax, vmin, vmax;
+  MathUtils_Vector Binf(1, 2), Bsup(1, 2), UVap(1, 2), toler(1, 2);
+  gp_Pnt           psol;
+  bool             testpnt;
+  int              i, j, nbpt;
+  TopAbs_State     situ;
+  double           umin, umax, vmin, vmax;
   Binf(1) = umin = ThePSurfaceTool::FirstUParameter(PS);
   Binf(2) = vmin = ThePSurfaceTool::FirstVParameter(PS);
   Bsup(1) = umax = ThePSurfaceTool::LastUParameter(PS);
@@ -85,8 +84,6 @@ void IntStart_SearchInside::Perform(TheFunction&                     Func,
   Func.Set(PS);
   double Tol = Func.Tolerance();
 
-  math_FunctionSetRoot Rsnld(Func, toler);
-
   //-- lbr le 15 mai 97
   umin += du * 0.01;
   vmin += dv * 0.01;
@@ -114,7 +111,7 @@ void IntStart_SearchInside::Perform(TheFunction&                     Func,
   //--                 P  I I I I I I I I
   //--
 
-  for (i = 1; i <= Nbsample + 12; i++)
+  for (i = 1; i <= Nbsample + 8; i++)
   {
     gp_Pnt2d s2d;
     gp_Pnt   s3d;
@@ -132,10 +129,9 @@ void IntStart_SearchInside::Perform(TheFunction&                     Func,
       v2 = Bsup(2) = std::min(vmax, UVap(2) + dv);
 
       //-- gp_Pnt Pmilieu = ThePSurfaceTool::Value(PS,0.5*(u1+u2),0.5*(v1+v2));
-      gp_Pnt      Pextrm1 = ThePSurfaceTool::Value(PS, u1, v1);
-      gp_Pnt      Pextrm2 = ThePSurfaceTool::Value(PS, u2, v2);
-      double      aValf[1];
-      math_Vector Valf(aValf, 1, 1);
+      gp_Pnt           Pextrm1 = ThePSurfaceTool::Value(PS, u1, v1);
+      gp_Pnt           Pextrm2 = ThePSurfaceTool::Value(PS, u2, v2);
+      MathUtils_Vector Valf(1, 1);
       Func.Value(UVap, Valf);
       double rvalf  = Valf(1);
       double DistPP = Pextrm1.SquareDistance(Pextrm2);
@@ -165,30 +161,13 @@ void IntStart_SearchInside::Perform(TheFunction&                     Func,
 
       else if (i == Nbsample + 5)
       {
-        s2d.SetCoord(umin + du * 0.02, vmin + dv * 0.02);
+        s2d.SetCoord(umin + du * 0.005, vmin + dv * 0.005);
       }
       else if (i == Nbsample + 6)
       {
-        s2d.SetCoord(umax - du * 0.02, vmin + dv * 0.02);
-      }
-      else if (i == Nbsample + 7)
-      {
-        s2d.SetCoord(umin + du * 0.02, vmax - dv * 0.02);
-      }
-      else if (i == Nbsample + 8)
-      {
-        s2d.SetCoord(umax - du * 0.02, vmax - dv * 0.02);
-      }
-
-      else if (i == Nbsample + 9)
-      {
-        s2d.SetCoord(umin + du * 0.005, vmin + dv * 0.005);
-      }
-      else if (i == Nbsample + 10)
-      {
         s2d.SetCoord(umax - du * 0.005, vmin + dv * 0.005);
       }
-      else if (i == Nbsample + 11)
+      else if (i == Nbsample + 7)
       {
         s2d.SetCoord(umin + du * 0.005, vmax - dv * 0.005);
       }
@@ -208,15 +187,16 @@ void IntStart_SearchInside::Perform(TheFunction&                     Func,
 
     if (nepastester == false)
     {
-      Rsnld.Perform(Func, UVap, Binf, Bsup);
-      if (Rsnld.IsDone())
+      const MathSys::SystemResult aResult =
+        GeomLib_SystemSolver::SolveStep(Func, UVap, toler, Binf, Bsup);
+      if (aResult.IsDone())
       {
         if (std::abs(Func.Root()) <= Tol)
         {
           if (!Func.IsTangent())
           {
             psol = Func.Point();
-            Rsnld.Root(UVap);
+            UVap = *aResult.Solution;
             // On regarde si le point trouve est bien un nouveau point.
             j       = 1;
             nbpt    = list.Length();
@@ -274,7 +254,7 @@ void IntStart_SearchInside::Perform(TheFunction&       Func,
 {
   done = false;
   list.Clear();
-  math_Vector Binf(1, 2), Bsup(1, 2), toler(1, 2);
+  MathUtils_Vector Binf(1, 2), Bsup(1, 2), toler(1, 2);
 
   Binf(1) = ThePSurfaceTool::FirstUParameter(PS);
   Binf(2) = ThePSurfaceTool::FirstVParameter(PS);
@@ -289,20 +269,20 @@ void IntStart_SearchInside::Perform(TheFunction&       Func,
   {
 
     Func.Set(PS);
-    math_Vector UVap(1, 2);
+    MathUtils_Vector UVap(1, 2);
     UVap(1) = UStart;
     UVap(2) = VStart;
 
-    math_FunctionSetRoot Rsnld(Func, toler);
-    Rsnld.Perform(Func, UVap, Binf, Bsup);
-    if (Rsnld.IsDone())
+    const MathSys::SystemResult aResult =
+      GeomLib_SystemSolver::SolveStep(Func, UVap, toler, Binf, Bsup);
+    if (aResult.IsDone())
     {
       double tol  = Func.Tolerance();
       double valf = Func.Root();
       if (std::abs(valf) <= tol && !Func.IsTangent())
       {
         const gp_Pnt& psol = Func.Point();
-        Rsnld.Root(UVap);
+        UVap               = *aResult.Solution;
         IntSurf_InteriorPoint intp(psol, UVap(1), UVap(2), Func.Direction3d(), Func.Direction2d());
         list.Append(intp);
       }

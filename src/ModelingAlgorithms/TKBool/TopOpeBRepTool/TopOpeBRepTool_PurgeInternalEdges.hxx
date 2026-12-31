@@ -63,10 +63,6 @@ public:
   //! returns the number of edges candidate to be removed
   Standard_EXPORT int NbEdges() const;
 
-  //! returns False if the list of internal edges has
-  //! not been extracted
-  bool IsDone() const { return myIsDone; }
-
   //! Using the list of internal edges from each face,
   //! rebuild myShape by removing those edges.
   Standard_EXPORT void Perform();

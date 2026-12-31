@@ -14,6 +14,8 @@
 #include <gtest/gtest.h>
 
 #include <ElSLib.hxx>
+#include <ElCLib.hxx>
+#include <gp_Circ.hxx>
 #include <gp.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Dir.hxx>
@@ -21,6 +23,8 @@
 #include <gp_Vec.hxx>
 
 #include <cmath>
+#include <cfenv>
+#include <climits>
 
 namespace
 {
@@ -331,4 +335,149 @@ TEST(ElSLibTest, TorusNearHornKeepsNonzeroSectionRadius)
   EXPECT_DOUBLE_EQ(aPoint.X(), aMajor - aMinor);
   EXPECT_DOUBLE_EQ(aDU.Y(), aMajor - aMinor);
   EXPECT_GT(aDU.Y(), 0.0);
+}
+
+//==================================================================================================
+
+TEST(ElSLibTest, VIsocirclesPreserveSurfaceParametersAndTangents)
+{
+  const int aSaved = std::fegetround();
+  for (int aMode : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO})
+  {
+    EXPECT_EQ(std::fesetround(aMode), 0);
+    for (bool isIndirect : {false, true})
+    {
+      gp_Ax3 aPosition(gp_Pnt(10., -20., 30.), gp_Dir(1., 2., 3.), gp_Dir(4., 7., -2.));
+      if (isIndirect)
+      {
+        aPosition.YReverse();
+      }
+      for (int aKind = 0; aKind < 4; ++aKind)
+      {
+        for (double aV : {-20., -1.2, 0., .7, 2.7, 3.5, 20.})
+        {
+          const gp_Circ aCircle = aKind == 0   ? ElSLib::CylinderVIso(aPosition, 3., aV)
+                                  : aKind == 1 ? ElSLib::ConeVIso(aPosition, 3., .3, aV)
+                                  : aKind == 2 ? ElSLib::SphereVIso(aPosition, 2., aV)
+                                               : ElSLib::TorusVIso(aPosition, 1., 2., aV);
+          for (double aU : {-3., -.4, 0., 1.7, 3.14, 7.2})
+          {
+            SCOPED_TRACE(testing::Message()
+                         << aMode << ":" << isIndirect << ":" << aKind << ":" << aU << ":" << aV);
+            gp_Pnt aPoint, aSurfacePoint;
+            gp_Vec aTangent, aDu, aDv;
+            ElCLib::D1(aU, aCircle, aPoint, aTangent);
+            switch (aKind)
+            {
+              case 0:
+                ElSLib::CylinderD1(aU, aV, aPosition, 3., aSurfacePoint, aDu, aDv);
+                break;
+              case 1:
+                ElSLib::ConeD1(aU, aV, aPosition, 3., .3, aSurfacePoint, aDu, aDv);
+                break;
+              case 2:
+                ElSLib::SphereD1(aU, aV, aPosition, 2., aSurfacePoint, aDu, aDv);
+                break;
+              default:
+                ElSLib::TorusD1(aU, aV, aPosition, 1., 2., aSurfacePoint, aDu, aDv);
+                break;
+            }
+            EXPECT_LT(aPoint.Distance(aSurfacePoint), 1.e-11);
+            expectVectorNear(aTangent, aDu, 1.e-11);
+          }
+        }
+      }
+    }
+  }
+  EXPECT_EQ(std::fesetround(aSaved), 0);
+}
+
+//==================================================================================================
+
+TEST(ElSLibTest, ConeDNRetainsQuarterTurnForHighDerivativeOrders)
+{
+  const int aSavedMode = std::fegetround();
+  for (const int aMode : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO})
+  {
+    ASSERT_EQ(std::fesetround(aMode), 0);
+    for (const bool isIndirect : {false, true})
+    {
+      gp_Ax3 aFrame(gp_Pnt(3, -4, 5), gp_Dir(1, 2, 3), gp_Dir(0, 3, -2));
+      if (isIndirect)
+      {
+        aFrame.YReverse();
+      }
+      for (const int aUOrder : {1, 2, 3, 4, 5, 1000000000, 1000000001, INT_MAX})
+      {
+        for (const int aVOrder : {0, 1, 2})
+        {
+          const double      aU = .205, aV = .305, aRadius = 2, anAngle = .3;
+          long double       aCosine         = std::cos(static_cast<long double>(aU));
+          long double       aSine           = std::sin(static_cast<long double>(aU));
+          const long double aOriginalCosine = aCosine;
+          const long double aOriginalSine   = aSine;
+          if (aUOrder % 4 == 1)
+          {
+            aCosine = -aOriginalSine;
+            aSine   = aOriginalCosine;
+          }
+          else if (aUOrder % 4 == 2)
+          {
+            aCosine = -aOriginalCosine;
+            aSine   = -aOriginalSine;
+          }
+          else if (aUOrder % 4 == 3)
+          {
+            aCosine = aOriginalSine;
+            aSine   = -aOriginalCosine;
+          }
+          const long double aFactor = aVOrder == 0
+                                        ? aRadius + aV * std::sin(static_cast<long double>(anAngle))
+                                      : aVOrder == 1 ? std::sin(static_cast<long double>(anAngle))
+                                                     : 0;
+          const gp_Vec aValue = ElSLib::ConeDN(aU, aV, aFrame, aRadius, anAngle, aUOrder, aVOrder);
+          SCOPED_TRACE(testing::Message()
+                       << aMode << ":" << isIndirect << ":" << aUOrder << ":" << aVOrder);
+          for (int anAxis = 1; anAxis <= 3; ++anAxis)
+          {
+            const long double anExpected = aFactor
+                                           * (aCosine * aFrame.XDirection().Coord(anAxis)
+                                              + aSine * aFrame.YDirection().Coord(anAxis));
+            EXPECT_NEAR(aValue.Coord(anAxis), static_cast<double>(anExpected), THE_TOLERANCE);
+          }
+        }
+      }
+    }
+  }
+  EXPECT_EQ(std::fesetround(aSavedMode), 0);
+}
+
+//==================================================================================================
+
+TEST(ElSLibTest, PlaneParametersRetainLocalCoordinatesNearTranslatedAxis)
+{
+  const gp_Pnt anOrigin(-95., 180.69632805569702, -22.238753080262612);
+  const gp_Pnt aQuery(-95., 180.69632799830001, -22.238752938200001);
+  const gp_Dir aNormal(0., .3746065933906973, -.92718385457697494);
+  const gp_Pnt aLocalQuery(aQuery.XYZ() - anOrigin.XYZ());
+  for (const bool isIndirect : {false, true})
+  {
+    gp_Ax3 aTranslatedFrame(anOrigin, aNormal, gp::DX());
+    if (isIndirect)
+    {
+      aTranslatedFrame.YReverse();
+    }
+    gp_Ax3 aLocalFrame = aTranslatedFrame;
+    aLocalFrame.SetLocation(gp::Origin());
+    double aLocalU = 0., aLocalV = 0.;
+    ElSLib::PlaneParameters(aLocalFrame, aLocalQuery, aLocalU, aLocalV);
+    ASSERT_NE(aLocalV, 0.);
+    double aTranslatedU = 0., aTranslatedV = 0.;
+    ElSLib::PlaneParameters(aTranslatedFrame, aQuery, aTranslatedU, aTranslatedV);
+    EXPECT_EQ(aTranslatedU, aLocalU);
+    EXPECT_EQ(aTranslatedV, aLocalV);
+    ElSLib::PlaneParameters(aTranslatedFrame, anOrigin, aTranslatedU, aTranslatedV);
+    EXPECT_EQ(aTranslatedU, 0.);
+    EXPECT_EQ(aTranslatedV, 0.);
+  }
 }

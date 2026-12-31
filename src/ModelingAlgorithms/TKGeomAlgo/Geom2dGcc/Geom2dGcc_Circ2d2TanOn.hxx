@@ -186,6 +186,9 @@ public:
   Standard_EXPORT bool IsTheSame2(const int Index) const;
 
 private:
+  //! Sets number of solutions and size of arrays of their data.
+  void setNbSolutions(const int theNbSolutions);
+
   bool                                WellDone;
   NCollection_Array1<gp_Circ2d>       cirsol;
   int                                 NbrSol;

@@ -25,7 +25,6 @@
 
 #include <IntPolyh_Triangle.hxx>
 
-#include <cstdio>
 #define MyTolerance 10.0e-7
 #define MyConfusionPrecision 10.0e-12
 #define SquareMyConfusionPrecision 10.0e-24
@@ -646,22 +645,4 @@ const Bnd_Box& IntPolyh_Triangle::BoundingBox(const IntPolyh_ArrayOfPoints& theP
     myBox.SetGap(myDeflection + Precision::Confusion());
   }
   return myBox;
-}
-
-//=================================================================================================
-
-void IntPolyh_Triangle::Dump(const int i) const
-{
-  printf("\nTriangle(%3d) : Points %5d %5d %5d Edges %5d %5d %5d deflection: %8f "
-         "intersection possible %8d  intersection: %5d\n",
-         i,
-         myPoints[0],
-         myPoints[1],
-         myPoints[2],
-         myEdges[0],
-         myEdges[1],
-         myEdges[2],
-         myDeflection,
-         (myIsIntersectionPossible ? 1 : 0),
-         (myHasIntersection ? 1 : 0));
 }

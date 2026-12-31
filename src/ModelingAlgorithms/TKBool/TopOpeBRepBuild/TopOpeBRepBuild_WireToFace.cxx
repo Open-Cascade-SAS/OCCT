@@ -35,13 +35,6 @@ TopOpeBRepBuild_WireToFace::TopOpeBRepBuild_WireToFace() = default;
 
 //=================================================================================================
 
-void TopOpeBRepBuild_WireToFace::Init()
-{
-  myLW.Clear();
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_WireToFace::AddWire(const TopoDS_Wire& W)
 {
   myLW.Append(W);

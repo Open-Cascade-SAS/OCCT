@@ -26,7 +26,7 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <BlendFunc.hxx>
 #include <BlendFunc_ChamfInv.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 
 //=================================================================================================
 
@@ -82,20 +82,20 @@ void BlendFunc_ChamfInv::Set(const double Dist1, const double Dist2, const int C
 
 //=================================================================================================
 
-bool BlendFunc_ChamfInv::IsSolution(const math_Vector& Sol, const double Tol)
+bool BlendFunc_ChamfInv::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
   gp_Pnt2d p2d;
   gp_Vec2d v2d;
-  csurf->D1(Sol(1), p2d, v2d);
+  csurf->D1(Sol.At(0), p2d, v2d);
 
-  math_Vector Sol1(1, 2), Sol2(1, 2);
-  bool        issol;
+  MathUtils_Vector Sol1(1, 2), Sol2(1, 2);
+  bool             issol;
 
   Sol1(1) = p2d.X();
   Sol1(2) = p2d.Y();
 
-  Sol2(1) = Sol(3);
-  Sol2(2) = Sol(4);
+  Sol2(1) = Sol.At(2);
+  Sol2(2) = Sol.At(3);
 
   if (first)
   {
@@ -113,19 +113,18 @@ bool BlendFunc_ChamfInv::IsSolution(const math_Vector& Sol, const double Tol)
 
 //=================================================================================================
 
-bool BlendFunc_ChamfInv::Value(const math_Vector& X, math_Vector& F)
+bool BlendFunc_ChamfInv::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   gp_Pnt2d p2d;
-  gp_Vec2d v2d;
-  csurf->D1(X(1), p2d, v2d);
-  corde1.SetParam(X(2));
-  corde2.SetParam(X(2));
+  csurf->D0(X.At(0), p2d);
+  corde1.SetParam(X.At(1));
+  corde2.SetParam(X.At(1));
 
-  math_Vector x1(1, 2), f1(1, 2), x2(1, 2), f2(1, 2);
+  MathUtils_Vector x1(1, 2), f1(1, 2), x2(1, 2), f2(1, 2);
   x1(1) = p2d.X();
   x1(2) = p2d.Y();
-  x2(1) = X(3);
-  x2(2) = X(4);
+  x2(1) = X.At(2);
+  x2(2) = X.At(3);
 
   if (first)
   {
@@ -138,102 +137,69 @@ bool BlendFunc_ChamfInv::Value(const math_Vector& X, math_Vector& F)
     corde1.Value(x2, f1);
     corde2.Value(x1, f2);
   }
-  F(1) = f1(1);
-  F(2) = f1(2);
-  F(3) = f2(1);
-  F(4) = f2(2);
+  F.ChangeAt(0) = f1(1);
+  F.ChangeAt(1) = f1(2);
+  F.ChangeAt(2) = f2(1);
+  F.ChangeAt(3) = f2(2);
 
   return true;
 }
 
 //=================================================================================================
 
-bool BlendFunc_ChamfInv::Derivatives(const math_Vector& X, math_Matrix& D)
+bool BlendFunc_ChamfInv::Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D)
 {
-  int         i, j;
-  gp_Pnt2d    p2d;
-  gp_Vec2d    v2d, df1, df2;
-  gp_Pnt      pts, ptgui;
-  gp_Vec      temp, d1u, d1v, nplan;
-  math_Vector x1(1, 2), x2(1, 2);
-  math_Matrix d1(1, 2, 1, 2), d2(1, 2, 1, 2);
+  gp_Pnt2d p2d;
+  gp_Vec2d v2d;
+  csurf->D1(X.At(0), p2d, v2d);
+  corde1.SetParam(X.At(1));
+  corde2.SetParam(X.At(1));
 
-  csurf->D1(X(1), p2d, v2d);
-  corde1.SetParam(X(2));
-  corde2.SetParam(X(2));
-
+  MathUtils_Vector x1(1, 2), f1(1, 2), x2(1, 2), f2(1, 2);
+  MathUtils_Matrix d1(1, 2, 1, 2), d2(1, 2, 1, 2);
   x1(1) = p2d.X();
   x1(2) = p2d.Y();
-  x2(1) = X(3);
-  x2(2) = X(4);
+  x2(1) = X.At(2);
+  x2(2) = X.At(3);
 
+  // Point of csurf is on first surface if <first>, else on second one.
   if (first)
   {
-    // p2d = pts est sur surf1
-    ptgui = corde1.PointOnGuide();
-    nplan = corde1.NPlan();
-    corde2.Derivatives(x2, d2);
-    corde1.DerFguide(x1, df1);
-    corde2.DerFguide(x2, df2);
-    surf1->D1(x1(1), x1(2), pts, d1u, d1v);
+    corde1.Values(x1, f1, d1);
+    corde2.Values(x2, f2, d2);
   }
   else
   {
-    //  p2d = pts est sur surf2
-    ptgui = corde2.PointOnGuide();
-    nplan = corde2.NPlan();
-    corde1.Derivatives(x2, d1);
-    corde1.DerFguide(x2, df1);
-    corde2.DerFguide(x1, df2);
-    surf2->D1(x1(1), x1(2), pts, d1u, d1v);
+    corde1.Values(x2, f1, d1);
+    corde2.Values(x1, f2, d2);
   }
 
-  // derivees par rapport a T
-  temp.SetLinearForm(v2d.X(), d1u, v2d.Y(), d1v);
-  if (first)
-  {
-    D(1, 1) = nplan.Dot(temp);
-    D(2, 1) = 2 * (gp_Vec(ptgui, pts).Dot(temp));
-    D(3, 1) = 0.;
-    D(4, 1) = 0.;
-  }
-  else
-  {
-    D(1, 1) = 0.;
-    D(2, 1) = 0.;
-    D(3, 1) = nplan.Dot(temp);
-    D(4, 1) = 2 * (gp_Vec(ptgui, pts).Dot(temp));
-  }
+  gp_Vec2d df1, df2;
+  corde1.DerFguide(df1);
+  corde2.DerFguide(df2);
 
-  // derivees par rapport a W
-  D(1, 2) = df1.X();
-  D(2, 2) = df1.Y();
-  D(3, 2) = df2.X();
-  D(4, 2) = df2.Y();
-
-  // derivees par rapport a U et V
-  if (first)
+  const size_t            aCurveRow   = first ? 0 : 2;
+  const size_t            aSurfaceRow = 2 - aCurveRow;
+  const MathUtils_Matrix& aCurveD     = first ? d1 : d2;
+  const MathUtils_Matrix& aSurfaceD   = first ? d2 : d1;
+  for (size_t i = 0; i < 2; ++i)
   {
-    for (i = 1; i < 3; i++)
+    F.ChangeAt(i)     = f1.At(i);
+    F.ChangeAt(i + 2) = f2.At(i);
+
+    D.ChangeAt(aCurveRow + i, 0)   = aCurveD.At(i, 0) * v2d.X() + aCurveD.At(i, 1) * v2d.Y();
+    D.ChangeAt(aSurfaceRow + i, 0) = 0.;
+    for (size_t j = 0; j < 2; ++j)
     {
-      for (j = 3; j < 5; j++)
-      {
-        D(i, j)     = 0.;
-        D(i + 2, j) = d2(i, j - 2);
-      }
+      D.ChangeAt(aCurveRow + i, j + 2)   = 0.;
+      D.ChangeAt(aSurfaceRow + i, j + 2) = aSurfaceD.At(i, j);
     }
   }
-  else
-  {
-    for (i = 1; i < 3; i++)
-    {
-      for (j = 3; j < 5; j++)
-      {
-        D(i, j)     = d1(i, j - 2);
-        D(i + 2, j) = 0.;
-      }
-    }
-  }
+
+  D.ChangeAt(0, 1) = df1.X();
+  D.ChangeAt(1, 1) = df1.Y();
+  D.ChangeAt(2, 1) = df2.X();
+  D.ChangeAt(3, 1) = df2.Y();
 
   return true;
 }

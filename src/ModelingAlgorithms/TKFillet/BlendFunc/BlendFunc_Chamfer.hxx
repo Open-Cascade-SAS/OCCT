@@ -20,10 +20,10 @@
 #include <Adaptor3d_Surface.hxx>
 #include <BlendFunc_Corde.hxx>
 #include <BlendFunc_GenChamfer.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <NCollection_Array1.hxx>
 
-class math_Matrix;
+class MathUtils_Matrix;
 class gp_Pnt;
 class gp_Vec;
 class gp_Vec2d;
@@ -43,17 +43,19 @@ public:
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F) override;
 
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
+  //! returns the values <F> of the functions and the derivatives
+  //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X,
+                              MathUtils_Vector&       F,
+                              MathUtils_Matrix&       D) override;
 
   Standard_EXPORT void Set(const double Param) override;
 
-  Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
+  Standard_EXPORT bool IsSolution(const MathUtils_Vector& Sol, const double Tol) override;
 
   Standard_EXPORT const gp_Pnt& PointOnS1() const override;
 

@@ -475,13 +475,6 @@ void OBBTool::ComputeExtremePoints()
   // Six initial axes show great quality on the Optimal OBB, plus
   // the performance is better (due to the less number of operations).
   // But they show worse quality for the not optimal approach.
-  // const double a = (sqrt(5) - 1) / 2.;
-  // const gp_XYZ anInitialAxes6[myNbInitAxes] = { gp_XYZ (0, 1, a),
-  //                                              gp_XYZ (0, 1, -a),
-  //                                              gp_XYZ (1, a, 0),
-  //                                              gp_XYZ (1, -a, 0),
-  //                                              gp_XYZ (a, 0, 1),
-  //                                              gp_XYZ (a, 0, -1) };
   const gp_XYZ anInitialAxes7[myNbInitAxes] = {gp_XYZ(1.0, 0.0, 0.0),
                                                gp_XYZ(0.0, 1.0, 0.0),
                                                gp_XYZ(0.0, 0.0, 1.0),

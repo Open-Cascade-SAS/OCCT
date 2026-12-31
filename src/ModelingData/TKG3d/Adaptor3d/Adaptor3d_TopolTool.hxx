@@ -124,7 +124,12 @@ public:
 
   Standard_EXPORT virtual bool DomainIsInfinite();
 
-  Standard_EXPORT virtual void* Edge() const;
+  //! Returns true if continuity between surfaces is stored for boundary curve.
+  //! Default implementation returns false.
+  //! @param[in] theCurve boundary curve
+  //! @return true if continuity is stored
+  Standard_EXPORT virtual bool HasBoundaryContinuity(
+    const occ::handle<Adaptor2d_Curve2d>& theCurve) const;
 
   //! Compute the sample-points for the intersections algorithms by adaptive algorithm for BSpline
   //! surfaces. For other surfaces algorithm is the same as in method ComputeSamplePoints(), but

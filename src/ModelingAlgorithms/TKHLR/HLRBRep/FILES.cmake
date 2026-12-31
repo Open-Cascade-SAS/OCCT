@@ -56,8 +56,6 @@ set(OCCT_HLRBRep_FILES
   HLRBRep_HLRToShape.cxx
   HLRBRep_HLRToShape.hxx
   HLRBRep_HLRToShape.lxx
-  HLRBRep_IntConicCurveOfCInter.hxx
-  HLRBRep_IntConicCurveOfCInter_0.cxx
   HLRBRep_InterCSurf.hxx
   HLRBRep_InterCSurf.cxx
   HLRBRep_InternalAlgo.cxx

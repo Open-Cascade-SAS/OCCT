@@ -37,8 +37,6 @@
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XCAFPrs_Style.hxx>
 
-static bool viewnameMode = false;
-
 //! Fill colors of XCAFPrs_Style structure.
 static void fillStyleColors(XCAFPrs_Style&                        theStyle,
                             const occ::handle<XCAFDoc_ColorTool>& theTool,
@@ -337,18 +335,4 @@ void XCAFPrs::CollectStyleSettings(
       *aMapStyle = aStyle;
     }
   }
-}
-
-//=================================================================================================
-
-void XCAFPrs::SetViewNameMode(const bool aNameMode)
-{
-  viewnameMode = aNameMode;
-}
-
-//=================================================================================================
-
-bool XCAFPrs::GetViewNameMode()
-{
-  return viewnameMode;
 }

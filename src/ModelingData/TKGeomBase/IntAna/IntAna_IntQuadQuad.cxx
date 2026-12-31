@@ -51,10 +51,16 @@
 #include <gp_Pnt.hxx>
 #include <IntAna_IntQuadQuad.hxx>
 #include <IntAna_Quadric.hxx>
-#include <math_TrigonometricFunctionRoots.hxx>
+#include <IntAna_RoundingErrors.pxx>
+#include <Precision.hxx>
+#include <MathRoot_Trig.hxx>
 #include <Standard_DomainError.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
 
 //=======================================================================
 // function : AddSpecialPoints
@@ -126,6 +132,12 @@ static void AddSpecialPoints(const IntAna_Quadric& theQuad,
   }
 }
 
+namespace
+{
+//! Accuracy (radians) of arc ends near a root of A(t), about sqrt(1000 * epsilon).
+constexpr double THE_ARC_RESOLUTION = 5.0e-7;
+} // namespace
+
 //=================================================================================================
 // class : TrigonometricRoots
 // purpose: Internal class (provides sorted roots of a trigonometric polynomial)
@@ -140,13 +152,15 @@ private:
   bool   infinite_roots;
 
 public:
+  //! @param[in] theZeroTolerance polynomial is zero if no coefficient exceeds this value
   TrigonometricRoots(const double CC,
                      const double SC,
                      const double C,
                      const double S,
                      const double Cte,
                      const double Binf,
-                     const double Bsup);
+                     const double Bsup,
+                     const double theZeroTolerance);
 
   // IsDone
   bool IsDone() { return done; }
@@ -155,7 +169,7 @@ public:
   bool IsARoot(double u)
   {
     int              i;
-    constexpr double aEps  = RealEpsilon();
+    constexpr double aEps  = THE_ARC_RESOLUTION;
     double           PIpPI = M_PI + M_PI;
     //
     for (i = 0; i < NbRoots; ++i)
@@ -211,85 +225,41 @@ TrigonometricRoots::TrigonometricRoots(const double CC,
                                        const double S,
                                        const double Cte,
                                        const double Binf,
-                                       const double Bsup)
-    : infinite_roots(false)
+                                       const double Bsup,
+                                       const double theZeroTolerance)
+    : done(false),
+      NbRoots(0),
+      infinite_roots(false)
 {
-  int    i, j, SvNbRoots;
-  bool   Triee;
-  double PIpPI = M_PI + M_PI;
-  //
-  done = false;
-  //
   //-- F= AA*CN*CN+2*BB*CN*SN+CC*CN+DD*SN+EE;
-  math_TrigonometricFunctionRoots MTFR(CC, SC, C, S, Cte, Binf, Bsup);
+  const MathRoot::TrigResult MTFR =
+    MathRoot::Trigonometric(CC,
+                            SC,
+                            C,
+                            S,
+                            Cte,
+                            Binf,
+                            Bsup,
+                            MathRoot::THE_TRIG_COEFFICIENT_TOLERANCE,
+                            theZeroTolerance);
+  if (MTFR.Status == MathUtils::Status::InfiniteSolutions)
+  {
+    done           = true;
+    infinite_roots = true;
+    return;
+  }
   if (!MTFR.IsDone())
   {
     return;
   }
   //
   done = true;
-  if (MTFR.InfiniteRoots())
+  //
+  // Roots are in ascending order, each repeated by its multiplicity.
+  NbRoots = static_cast<int>(MTFR.NbRootsWithMultiplicity());
+  for (int i = 0; i < NbRoots; ++i)
   {
-    infinite_roots = true;
-    return;
-  }
-  //
-  NbRoots = MTFR.NbSolutions();
-  //
-  for (i = 0; i < NbRoots; ++i)
-  {
-    Roots[i] = MTFR.Value(i + 1);
-    if (Roots[i] < 0.)
-    {
-      Roots[i] += PIpPI;
-    }
-    if (Roots[i] > PIpPI)
-    {
-      Roots[i] -= PIpPI;
-    }
-  }
-  //
-  //-- The direct search gives unreliable results.
-  SvNbRoots = NbRoots;
-  for (i = 0; i < SvNbRoots; ++i)
-  {
-    double y;
-    double co = cos(Roots[i]);
-    double si = sin(Roots[i]);
-    y         = co * (CC * co + (SC + SC) * si + C) + S * si + Cte;
-    if (std::abs(y) > 1e-8)
-    {
-      done = false;
-      return; //-- le 1er avril 98
-    }
-  }
-  //
-  do
-  {
-    Triee = true;
-    for (i = 1, j = 0; i < SvNbRoots; ++i, ++j)
-    {
-      if (Roots[i] < Roots[j])
-      {
-        Triee    = false;
-        double t = Roots[i];
-        Roots[i] = Roots[j];
-        Roots[j] = t;
-      }
-    }
-  } while (!Triee);
-  //
-  infinite_roots = false;
-  //
-  if (!NbRoots)
-  { //--!!!!! Detection du cas Pol = Cte ( 1e-50 ) !!!!
-    if ((std::abs(CC) + std::abs(SC) + std::abs(C) + std::abs(S)) < 1e-10)
-    {
-      if (std::abs(Cte) < 1e-10)
-      {
-        infinite_roots = true;
-      }
-    }
+    Roots[i] = MTFR.RootWithMultiplicity(i);
   }
 }
 
@@ -347,6 +317,70 @@ public:
   }
 };
 
+namespace
+{
+//! Collects points where surfaces touch without crossing (isolated double roots).
+//! @param[in] theRoots        sorted roots of discriminant in [0, 2 PI]
+//! @param[in] theQuad         second quadric, in global frame
+//! @param[in] theTolerance    largest distance from a point to second quadric
+//! @param[in] thePointAt      returns point of first surface for an angle where discriminant
+//!                            vanishes, or no value if angle does not define a point
+template <class ThePointAt>
+void AddIsolatedPoints(TrigonometricRoots&      theRoots,
+                       MyTrigonometricFunction& theDiscriminant,
+                       const IntAna_Quadric&    theQuad,
+                       const double             theTolerance,
+                       const ThePointAt&        thePointAt,
+                       gp_Pnt (&thePoints)[2],
+                       int& theNbPoints)
+{
+  constexpr double aPeriod = M_PI + M_PI;
+
+  double Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, Q1;
+  theQuad.Coefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, Q1);
+
+  // A root is listed once per multiplicity, so there are two such points at most.
+  const int aNbRoots   = theRoots.NbSolutions();
+  int       aNextIndex = 0;
+  for (int i = 1; i <= aNbRoots; i = aNextIndex)
+  {
+    const double aRoot = theRoots.Value(i);
+    aNextIndex         = i + 1;
+    while (aNextIndex <= aNbRoots && theRoots.Value(aNextIndex) == aRoot)
+    {
+      ++aNextIndex;
+    }
+    if ((aNextIndex - i) % 2 != 0)
+    {
+      continue;
+    }
+    const double aPrevious = i > 1 ? theRoots.Value(i - 1) : theRoots.Value(aNbRoots) - aPeriod;
+    const double aNext =
+      aNextIndex <= aNbRoots ? theRoots.Value(aNextIndex) : theRoots.Value(1) + aPeriod;
+    if (theDiscriminant.Value(0.5 * (aPrevious + aRoot)) >= 0.0
+        || theDiscriminant.Value(0.5 * (aRoot + aNext)) >= 0.0)
+    {
+      continue;
+    }
+    const std::optional<gp_Pnt> aPoint = thePointAt(aRoot);
+    if (!aPoint.has_value())
+    {
+      continue;
+    }
+    // Discriminant can have a maximum near zero away from second surface, so estimate distance.
+    const gp_XYZ aXYZ = aPoint->XYZ();
+    const gp_XYZ aHalfGradient(Qxx * aXYZ.X() + Qxy * aXYZ.Y() + Qxz * aXYZ.Z() + Qx,
+                               Qxy * aXYZ.X() + Qyy * aXYZ.Y() + Qyz * aXYZ.Z() + Qy,
+                               Qxz * aXYZ.X() + Qyz * aXYZ.Y() + Qzz * aXYZ.Z() + Qz);
+    const double aValue = aXYZ.Dot(aHalfGradient + gp_XYZ(Qx, Qy, Qz)) + Q1;
+    if (std::abs(aValue) <= 2.0 * theTolerance * aHalfGradient.Modulus())
+    {
+      thePoints[theNbPoints++] = *aPoint;
+    }
+  }
+}
+} // namespace
+
 //////////
 //=================================================================================================
 
@@ -381,7 +415,9 @@ IntAna_IntQuadQuad::IntAna_IntQuadQuad(const gp_Cylinder&    Cyl,
 // function : Perform
 // purpose  : Intersection Cylinder - Quadric
 //=================================================================================================
-void IntAna_IntQuadQuad::Perform(const gp_Cylinder& Cyl, const IntAna_Quadric& Quad, const double)
+void IntAna_IntQuadQuad::Perform(const gp_Cylinder&    Cyl,
+                                 const IntAna_Quadric& Quad,
+                                 const double          Tol)
 {
   done      = true;
   identical = false;
@@ -419,6 +455,10 @@ void IntAna_IntQuadQuad::Perform(const gp_Cylinder& Cyl, const IntAna_Quadric& Q
   //-- associated with the Cylinder
   //--                 Cyl.Position() -> Ax2
   //----------------------------------------------------------------------
+  const IntAna_RoundingErrors anErrors({Qxx, Qyy, Qzz, Qxy, Qxz, Qyz},
+                                       {Qx, Qy, Qz},
+                                       Q1,
+                                       Cyl.Location().XYZ());
   Quad.NewCoefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, Q1, Cyl.Position());
 
   //----------------------------------------------------------------------
@@ -466,7 +506,20 @@ void IntAna_IntQuadQuad::Perform(const gp_Cylinder& Cyl, const IntAna_Quadric& Q
     double C_SC = R2 * (Qxz * Qyz - Qxy * Qzz);
     //
     MyTrigonometricFunction MTF(C_CC, C_SS, C_SC, C_C, C_S, C_1);
-    TrigonometricRoots      PolDIS(C_CC - C_SS, C_SC, C_C + C_C, C_S + C_S, C_1 + C_SS, 0., PIpPI);
+    // Discriminant is B(t)^2 - Qzz * C(t) with B(t) = CoeffZ1 / 2 and C(t) = CoeffZ0.
+    const double aB = std::abs(Qz) + RCyl * (std::abs(Qxz) + std::abs(Qyz));
+    const double aC = std::abs(Q1) + 2.0 * RCyl * (std::abs(Qx) + std::abs(Qy))
+                      + R2 * (std::abs(Qxx) + std::abs(Qyy) + 2.0 * std::abs(Qxy));
+    const double anError = 2.0 * aB * (anErrors.Linear + 2.0 * RCyl * anErrors.Second)
+                           + std::abs(Qzz) * anErrors.OnCircle(RCyl) + aC * anErrors.Second;
+    TrigonometricRoots PolDIS(C_CC - C_SS,
+                              C_SC,
+                              C_C + C_C,
+                              C_S + C_S,
+                              C_1 + C_SS,
+                              0.,
+                              PIpPI,
+                              IntAna_RoundingErrors::ResidueLimit(anError));
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     if (!PolDIS.IsDone())
     {
@@ -517,6 +570,20 @@ void IntAna_IntQuadQuad::Perform(const gp_Cylinder& Cyl, const IntAna_Quadric& Q
       //-- The search for zeros of DIS has succeeded
       //---------------------------------------------------------------
       int nbsolDIS = PolDIS.NbSolutions();
+
+      const auto aPointAt = [&](const double theAngle) -> std::optional<gp_Pnt> {
+        const double aHeight =
+          -(Qz + RCyl * (Qxz * std::cos(theAngle) + Qyz * std::sin(theAngle))) / Qzz;
+        return ElSLib::CylinderValue(theAngle, aHeight, Cyl.Position(), RCyl);
+      };
+      AddIsolatedPoints(PolDIS,
+                        MTF,
+                        Quad,
+                        std::max(Tol, Precision::Confusion()),
+                        aPointAt,
+                        Thepoints,
+                        Nbpoints);
+
       if (nbsolDIS == 0)
       {
         //--------------------------------------------------------------
@@ -632,11 +699,6 @@ void IntAna_IntQuadQuad::Perform(const gp_Cylinder& Cyl, const IntAna_Quadric& Q
             //------------------------------------------------------------
             //-- We simply have a tangent point
             //------------------------------------------------------------
-            //--double Theta = PolDIS(1);
-            //--double SecPar= -0.5 * MTFZ1.Value(Theta) / MTFZ2.Value(Theta);
-            //--Thepoints[Nbpoints] =
-            // ElSLib::CylinderValue(Theta,SecPar,Cyl.Position(),Cyl.Radius());
-            //--Nbpoints++;
             NbCurves = 0;
           }
         }
@@ -845,9 +907,94 @@ IntAna_IntQuadQuad::IntAna_IntQuadQuad(const gp_Cone&        Cone,
   Perform(Cone, Quad, Tol);
 }
 
+namespace
+{
+//! Rounding errors of coefficients A(t), B(t), C(t) and of discriminant of a cone and a quadric.
+//! Error of each coefficient of quadric is tracked separately, because for a cone close to a plane
+//! they differ by many orders of magnitude.
+struct ConeRoundingErrors
+{
+  double Second       = 0.0; //!< Error of coefficients of A(t).
+  double Linear       = 0.0; //!< Error of coefficients of B(t).
+  double Constant     = 0.0; //!< Error of constant term of quadric.
+  double Discriminant = 0.0; //!< Error of coefficients of discriminant.
+
+  //! @param[in] theQuad    quadric in global frame
+  //! @param[in] theFrame   frame of cone, located at its apex
+  //! @param[in] theTgAngle cotangent of semi-angle of cone
+  ConeRoundingErrors(const IntAna_Quadric& theQuad,
+                     const gp_Ax3&         theFrame,
+                     const double          theTgAngle);
+};
+
+//==================================================================================================
+
+ConeRoundingErrors::ConeRoundingErrors(const IntAna_Quadric& theQuad,
+                                       const gp_Ax3&         theFrame,
+                                       const double          theTgAngle)
+{
+  double Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, Q1;
+  theQuad.Coefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, Q1);
+  const double aGlobal[4][4] = {{Qxx, Qxy, Qxz, Qx},
+                                {Qxy, Qyy, Qyz, Qy},
+                                {Qxz, Qyz, Qzz, Qz},
+                                {Qx, Qy, Qz, Q1}};
+  const gp_XYZ aColumns[4]   = {theFrame.XDirection().XYZ(),
+                                theFrame.YDirection().XYZ(),
+                                theFrame.Direction().XYZ(),
+                                theFrame.Location().XYZ()};
+  double       aFrame[4][4]  = {};
+  for (int aCol = 0; aCol < 4; ++aCol)
+  {
+    for (int aRow = 0; aRow < 3; ++aRow)
+    {
+      aFrame[aRow][aCol] = aColumns[aCol].Coord(aRow + 1);
+    }
+  }
+  aFrame[3][3] = 1.0;
+
+  // Values in frame of cone and sums of absolute values of their terms.
+  double aLocal[4][4] = {};
+  double aError[4][4] = {};
+  for (int i = 0; i < 4; ++i)
+  {
+    for (int j = 0; j < 4; ++j)
+    {
+      for (int k = 0; k < 4; ++k)
+      {
+        for (int l = 0; l < 4; ++l)
+        {
+          const double aTerm = aFrame[k][i] * aGlobal[k][l] * aFrame[l][j];
+          aLocal[i][j] += aTerm;
+          aError[i][j] += std::abs(aTerm);
+        }
+      }
+      aError[i][j] *= IntAna_RoundingErrors::THE_ROUNDING;
+    }
+  }
+
+  const double aWeight[3] = {1.0, 1.0, std::abs(theTgAngle)};
+  for (int i = 0; i < 3; ++i)
+  {
+    Linear = std::max(Linear, aWeight[i] * aError[i][3]);
+    for (int j = i; j < 3; ++j)
+    {
+      const double aPairWeight = aWeight[i] * aWeight[j];
+      Second                   = std::max(Second, aPairWeight * aError[i][j]);
+      Discriminant             = std::max(
+        Discriminant,
+        aPairWeight
+          * (std::abs(aLocal[i][3]) * aError[j][3] + std::abs(aLocal[j][3]) * aError[i][3]
+             + std::abs(aLocal[i][j]) * aError[3][3] + std::abs(aLocal[3][3]) * aError[i][j]));
+    }
+  }
+  Constant = aError[3][3];
+}
+} // namespace
+
 //=================================================================================================
 
-void IntAna_IntQuadQuad::Perform(const gp_Cone& Cone, const IntAna_Quadric& Quad, const double)
+void IntAna_IntQuadQuad::Perform(const gp_Cone& Cone, const IntAna_Quadric& Quad, const double Tol)
 {
   //
   bool UN_SEUL_Z_PAR_THETA, Z_POSITIF, Z_NEGATIF;
@@ -879,6 +1026,7 @@ void IntAna_IntQuadQuad::Perform(const gp_Cone& Cone, const IntAna_Quadric& Quad
   Quad.NewCoefficients(Qxx, Qyy, Qzz, Qxy, Qxz, Qyz, Qx, Qy, Qz, Q1, tAx3);
   //
   TgAngle = 1. / (std::tan(Cone.SemiAngle()));
+  const ConeRoundingErrors anErrors(Quad, tAx3, TgAngle);
   //
   // The parametrization of the Cone
   //
@@ -906,10 +1054,17 @@ void IntAna_IntQuadQuad::Perform(const gp_Cone& Cone, const IntAna_Quadric& Quad
   Z2C   = (TgAngle)*Qxz;
   Z2S   = (TgAngle)*Qyz;
   //
-  TrigonometricRoots PolZ2(Z2CC - Z2SS, Z2SC, Z2C + Z2C, Z2S + Z2S, Z2Cte + Z2SS, 0., PIpPI);
+  TrigonometricRoots PolZ2(Z2CC - Z2SS,
+                           Z2SC,
+                           Z2C + Z2C,
+                           Z2S + Z2S,
+                           Z2Cte + Z2SS,
+                           0.,
+                           PIpPI,
+                           IntAna_RoundingErrors::ResidueLimit(2.0 * anErrors.Second));
   if (!PolZ2.IsDone())
   {
-    done = !done;
+    done = false;
     return;
   }
   //
@@ -925,10 +1080,17 @@ void IntAna_IntQuadQuad::Perform(const gp_Cone& Cone, const IntAna_Quadric& Quad
   Z1C   = Qx;
   Z1SC  = 0.;
   //
-  TrigonometricRoots PolZ1(Z1CC - Z1SS, Z1SC, Z1C + Z1C, Z1S + Z1S, Z1Cte + Z1SS, 0., PIpPI);
+  TrigonometricRoots PolZ1(Z1CC - Z1SS,
+                           Z1SC,
+                           Z1C + Z1C,
+                           Z1S + Z1S,
+                           Z1Cte + Z1SS,
+                           0.,
+                           PIpPI,
+                           IntAna_RoundingErrors::ResidueLimit(2.0 * anErrors.Linear));
   if (!PolZ1.IsDone())
   {
-    done = !done;
+    done = false;
     return;
   }
   MyTrigonometricFunction MTFZ1(Z1CC, Z1SS, Z1SC, Z1C, Z1S, Z1Cte);
@@ -962,9 +1124,9 @@ void IntAna_IntQuadQuad::Perform(const gp_Cone& Cone, const IntAna_Quadric& Quad
     }
     else
     {
-      if (std::abs(Q1) <= myEpsilon)
+      if (std::abs(Q1) <= std::max(myEpsilon, anErrors.Constant))
       {
-        done = !done;
+        done = false;
         return;
       }
       else
@@ -999,10 +1161,17 @@ void IntAna_IntQuadQuad::Perform(const gp_Cone& Cone, const IntAna_Quadric& Quad
   C_C  = TgAngle * (Qx * Qz - Qxz * Q1);
   C_SC = Qx * Qy - Qxy * Q1;
   //
-  TrigonometricRoots Pol(C_CC - C_SS, C_SC, C_C + C_C, C_S + C_S, C_1 + C_SS, 0., PIpPI);
+  TrigonometricRoots Pol(C_CC - C_SS,
+                         C_SC,
+                         C_C + C_C,
+                         C_S + C_S,
+                         C_1 + C_SS,
+                         0.,
+                         PIpPI,
+                         IntAna_RoundingErrors::ResidueLimit(2.0 * anErrors.Discriminant));
   if (!Pol.IsDone())
   {
-    done = !done;
+    done = false;
     return;
   }
   //
@@ -1058,6 +1227,29 @@ void IntAna_IntQuadQuad::Perform(const gp_Cone& Cone, const IntAna_Quadric& Quad
     //-- Discriminant has constant negative sign
     return;
   }
+
+  MyTrigonometricFunction aSquareCoeff(Z2CC, Z2SS, Z2SC, Z2C, Z2S, Z2Cte);
+  const auto              aPointAt = [&](const double theAngle) -> std::optional<gp_Pnt> {
+    const double aSquare = aSquareCoeff.Value(theAngle);
+    if (std::abs(aSquare) <= myEpsilon)
+    {
+      return std::nullopt;
+    }
+    // Both coefficients are scaled by powers of TgAngle, see their definition.
+    const double aHeight = -0.5 * TgAngle * MTFZ1.Value(theAngle) / aSquare;
+    const gp_XY  aRadial(std::cos(theAngle) / TgAngle, std::sin(theAngle) / TgAngle);
+    return gp_Pnt(Cone.Apex().XYZ()
+                  + (tAx3.XDirection().XYZ() * aRadial.X() + tAx3.YDirection().XYZ() * aRadial.Y()
+                     + tAx3.Direction().XYZ())
+                      * aHeight);
+  };
+  AddIsolatedPoints(Pol,
+                    MTF,
+                    Quad,
+                    std::max(Tol, Precision::Confusion()),
+                    aPointAt,
+                    Thepoints,
+                    Nbpoints);
   // else {//# 3
   //
   //-- We handle the case: Discriminant(t) > 0 for all t by simulating
@@ -1084,13 +1276,13 @@ void IntAna_IntQuadQuad::Perform(const gp_Cone& Cone, const IntAna_Quadric& Quad
       Theta1 = Pol.Value(i);
       Theta2 = (i < nbsol) ? Pol.Value(i + 1) : (Pol.Value(1) + PIpPI);
     }
-    //
-    if (std::abs(Theta2 - Theta1) <= myEpsilon)
+    // A double root is listed twice; there is no curve between two entries.
+    const double aLength = std::abs(Theta2 - Theta1);
+    if (aLength <= myEpsilon
+        || (aLength <= THE_ARC_RESOLUTION && (PolZ2.IsARoot(Theta1) || PolZ2.IsARoot(Theta2))))
     {
-      done = false;
-      return; // !!! pkv
+      continue;
     }
-    // else {// #2
     double qwet = MTF.Value(0.5 * (Theta1 + Theta2)) + MTF.Value(0.4 * Theta1 + 0.6 * Theta2)
                   + MTF.Value(0.6 * Theta1 + 0.4 * Theta2);
     if (qwet < 0.)
@@ -1197,7 +1389,8 @@ void IntAna_IntQuadQuad::Perform(const gp_Cone& Cone, const IntAna_Quadric& Quad
         // z=-C(to)/B(to) is one and only
         // solution in spite of the fact that D(t)>0 for any value of t.
         //
-        if (to < NewMax && to > NewMin)
+        // No arc is cut off at a multiple root of A(t) or at an end of interval.
+        if (to < NewMax - THE_ARC_RESOLUTION && to > NewMin + THE_ARC_RESOLUTION)
         {
           //-----------------------------------------------------------------
           //-- We split at least once the domain Theta1 Theta2
@@ -1677,47 +1870,4 @@ Out[17]= Q1 + r (2 d Qz + 2 Qx Cos[t] + 2 Qy Sin[t]) +
 //   -   std::cos(t)*(2*d*Qx*Qz - 2*d*Qxz*Q1 + (2*Qx*Qy - 2*Qxy*Q1)*Sin(t))
 //**********************************************************************
 // modified by NIZNHY-PKV Fri Dec  2 10:56:03 2005f
-/*
-static
-  void DumpCurve(const int aIndex,
-         IntAna_Curve& aC);
-//=================================================================================================
-
-void DumpCurve(const int aIndex,
-           IntAna_Curve& aC)
-{
-  bool bIsOpen, bIsConstant, bIsFirstOpen, bIsLastOpen;
-  int i, aNb;
-  double aT1, aT2, aT, dT;
-  gp_Pnt aP;
-  //
-  aC.Domain(aT1, aT2);
-  bIsOpen=aC.IsOpen();
-  bIsConstant=aC.IsConstant();
-  bIsFirstOpen=aC.IsFirstOpen();
-  bIsLastOpen=aC.IsLastOpen();
-  //
-  printf("\n");
-  printf(" * IntAna_Curve #%d*\n", aIndex);
-  printf(" Domain: [ %lf, %lf ]\n", aT1, aT2);
-  printf(" IsOpen=%d\n", bIsOpen);
-  printf(" IsConstant=%d\n", bIsConstant);
-  printf(" IsFirstOpen =%d\n", bIsFirstOpen);
-  printf(" IsLastOpen =%d\n", bIsLastOpen);
-  //
-  aNb=11;
-  dT=(aT2-aT1)/(aNb-1);
-  for (i=0; i<aNb; ++i) {
-    aT=aT1+i*dT;
-    if (i==(aNb-1)){
-      aT=aT2;
-    }
-    //
-    aP=aC.Value(aT);
-    printf("point p%d_%d %lf %lf %lf\n",
-       aIndex, i, aP.X(), aP.Y(), aP.Z());
-  }
-  printf(" ---- end of curve ----\n");
-}
-*/
 // modified by NIZNHY-PKV Fri Dec  2 10:42:16 2005t

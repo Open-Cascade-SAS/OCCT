@@ -29,7 +29,7 @@
 #include <IntCurveSurface_TransitionOnCurve.hxx>
 #include <StdFail_NotDone.hxx>
 
-#define PARAMEQUAL(a, b) (std::abs((a) - (b)) < (1e-8))
+#include <cmath>
 
 //================================================================================
 IntCurveSurface_Intersection::IntCurveSurface_Intersection()
@@ -119,55 +119,38 @@ void IntCurveSurface_Intersection::SetValues(const IntCurveSurface_Intersection&
 }
 
 //================================================================================
-void IntCurveSurface_Intersection::Append(const IntCurveSurface_Intersection& Other,
-                                          //					  const double a,
-                                          const double,
-                                          //					  const double b)
-                                          const double)
+void IntCurveSurface_Intersection::Append(const IntCurveSurface_Intersection& theInter,
+                                          const double                        theParamResolution)
 {
-  int i, ni;
-  if (Other.done)
+  if (!theInter.done)
   {
-    ni = Other.lpnt.Length();
-    for (i = 1; i <= ni; i++)
-    {
-      Append(Other.Point(i));
-    }
-    ni = Other.lseg.Length();
-    for (i = 1; i <= ni; i++)
-    {
-      Append(Other.Segment(i));
-    }
+    return;
+  }
+  for (const IntCurveSurface_IntersectionPoint& aPoint : theInter.lpnt)
+  {
+    Append(aPoint, theParamResolution);
+  }
+  for (const IntCurveSurface_IntersectionSegment& aSegment : theInter.lseg)
+  {
+    Append(aSegment);
   }
 }
 
 //================================================================================
-void IntCurveSurface_Intersection::Append(const IntCurveSurface_IntersectionPoint& OtherPoint)
+void IntCurveSurface_Intersection::Append(const IntCurveSurface_IntersectionPoint& thePoint,
+                                          const double theParamResolution)
 {
-  int                               i, ni;
-  double                            anu, anv, anw, u, v, w;
-  IntCurveSurface_TransitionOnCurve TrOnCurve, anTrOnCurve;
-  gp_Pnt                            P, anP;
-  ni = lpnt.Length();
-  for (i = 1; i <= ni; i++)
+  for (const IntCurveSurface_IntersectionPoint& aStored : lpnt)
   {
-    OtherPoint.Values(P, u, v, w, TrOnCurve);
-    lpnt(i).Values(anP, anu, anv, anw, anTrOnCurve);
-    if (PARAMEQUAL(u, anu))
+    if (aStored.Transition() == thePoint.Transition()
+        && std::abs(aStored.U() - thePoint.U()) <= theParamResolution
+        && std::abs(aStored.V() - thePoint.V()) <= theParamResolution
+        && std::abs(aStored.W() - thePoint.W()) <= theParamResolution)
     {
-      if (PARAMEQUAL(v, anv))
-      {
-        if (PARAMEQUAL(w, anw))
-        {
-          if (anTrOnCurve == TrOnCurve)
-          {
-            return;
-          }
-        }
-      }
+      return;
     }
   }
-  lpnt.Append(OtherPoint);
+  lpnt.Append(thePoint);
 }
 
 //================================================================================
@@ -179,13 +162,10 @@ void IntCurveSurface_Intersection::Append(const IntCurveSurface_IntersectionSegm
 //================================================================================
 void IntCurveSurface_Intersection::ResetFields()
 {
-  if (done)
-  {
-    lseg.Clear();
-    lpnt.Clear();
-    done         = false;
-    myIsParallel = false;
-  }
+  lseg.Clear();
+  lpnt.Clear();
+  done         = false;
+  myIsParallel = false;
 }
 
 //================================================================================

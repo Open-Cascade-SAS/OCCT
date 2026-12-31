@@ -15,10 +15,13 @@
 #include <AppDef_MultiPointConstraint.hxx>
 #include <AppDef_Variational.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
+#include <NCollection_Array2.hxx>
 #include <NCollection_HArray1.hxx>
 #include <gp_Pnt.hxx>
 
 #include <gtest/gtest.h>
+
+#include <algorithm>
 
 //==================================================================================================
 
@@ -58,4 +61,19 @@ TEST(AppDef_VariationalTest, SetMaxDegree_BelowElementBase_ReturnsFalse)
   aVariation.Approximate();
   ASSERT_TRUE(aVariation.IsDone());
   EXPECT_LE(aVariation.Value().Degree(), 4);
+
+  // Columns can start at any index.
+  NCollection_Array2<double> aDistances(1, 1, -3, aNbPoints - 4);
+  aVariation.Distance(aDistances);
+  double aMaximum = 0.0;
+  for (int anIndex = 1; anIndex <= aNbPoints; ++anIndex)
+  {
+    gp_Pnt aPoint;
+    aVariation.Value().Value(1, aVariation.Parameters()->Value(anIndex), aPoint);
+    EXPECT_NEAR(aDistances(1, anIndex - 4),
+                aPoint.Distance(aLine.Value(anIndex).Point(1)),
+                1.0e-15);
+    aMaximum = std::max(aMaximum, aDistances(1, anIndex - 4));
+  }
+  EXPECT_NEAR(aMaximum, aVariation.MaxError(), 1.0e-12);
 }

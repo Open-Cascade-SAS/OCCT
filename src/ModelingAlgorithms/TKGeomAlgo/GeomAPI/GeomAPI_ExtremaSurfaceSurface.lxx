@@ -16,7 +16,8 @@
 
 //=================================================================================================
 
-inline const Extrema_ExtSS& GeomAPI_ExtremaSurfaceSurface::Extrema() const
+inline const ExtremaSS::Result& GeomAPI_ExtremaSurfaceSurface::Extrema() const
 {
-  return myExtSS;
+  static const ExtremaSS::Result THE_EMPTY;
+  return myResult != nullptr ? *myResult : THE_EMPTY;
 }

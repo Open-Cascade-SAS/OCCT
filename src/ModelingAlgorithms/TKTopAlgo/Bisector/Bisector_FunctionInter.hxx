@@ -21,13 +21,12 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
-#include <math_FunctionWithDerivative.hxx>
 class Geom2d_Curve;
 class Bisector_Curve;
 
 //! 2                      2
 //! F(u) = (PC(u) - PBis1(u)) + (PC(u) - PBis2(u))
-class Bisector_FunctionInter : public math_FunctionWithDerivative
+class Bisector_FunctionInter
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -43,13 +42,11 @@ public:
                                const occ::handle<Bisector_Curve>& Bis2);
 
   //! Computes the values of the Functions for the variable <X>.
-  Standard_EXPORT bool Value(const double X, double& F) override;
-
-  Standard_EXPORT bool Derivative(const double X, double& D) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
   //! Returns the values of the functions and the derivatives
   //! for the variable <X>.
-  Standard_EXPORT bool Values(const double X, double& F, double& D) override;
+  Standard_EXPORT bool Values(const double X, double& F, double& D);
 
 private:
   occ::handle<Geom2d_Curve>   curve;

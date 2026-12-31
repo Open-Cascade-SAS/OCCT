@@ -143,10 +143,6 @@ inline bool Poly_MergeNodesTool::MergedNodesMap::vec3AreEqual(
   }
 
   /// tolerance should be smaller than triangle size to avoid artifacts
-  // const CellVec3i anIndex1 = vec3ToCell (theKey1);
-  // const CellVec3i anIndex2 = vec3ToCell (theKey2);
-  // return anIndex1.IsEqual (anIndex2);
-
   if (std::abs(theKey1.x() - theKey2.x()) > myTolerance)
   {
     return false;
@@ -177,7 +173,6 @@ inline bool Poly_MergeNodesTool::MergedNodesMap::isEqual(const Vec3AndNormal&   
   const float aCosinus = theKey1.Norm.Dot(theNorm2);
   if (aCosinus >= myAngleCos)
   {
-    // theIsOpposite = false;
     return true;
   }
   else if (myToMergeOpposite && aCosinus <= -myAngleCos)
@@ -237,7 +232,6 @@ inline bool Poly_MergeNodesTool::MergedNodesMap::Bind(int&                      
       }
     }
   }
-  // theIsOpposite = false;
   aData[aHash] = new (this->myAllocator) DataMapNode(thePos, theNorm, theIndex, aData[aHash]);
   increment();
   return true;

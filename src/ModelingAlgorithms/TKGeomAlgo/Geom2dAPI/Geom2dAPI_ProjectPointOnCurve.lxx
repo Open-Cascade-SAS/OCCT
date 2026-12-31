@@ -16,7 +16,8 @@
 
 //=================================================================================================
 
-inline const Extrema_ExtPC2d& Geom2dAPI_ProjectPointOnCurve::Extrema() const
+inline const ExtremaPC2d::Result& Geom2dAPI_ProjectPointOnCurve::Extrema() const
 {
-  return myExtPC;
+  static const ExtremaPC2d::Result THE_EMPTY;
+  return myResult != nullptr ? *myResult : THE_EMPTY;
 }

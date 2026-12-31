@@ -87,6 +87,9 @@
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_Sequence.hxx>
 
+#include <algorithm>
+#include <cmath>
+
 static void MakeWire(const NCollection_Array1<TopoDS_Shape>& Edges,
                      const int                               rangdeb,
                      const bool                              forward,
@@ -847,24 +850,25 @@ void BRepFill::Axe(const TopoDS_Shape& Spine,
     {
       const TopoDS_Edge& E = TopoDS::Edge(SE.Current());
       BE.Initialize(E);
+      BRep_Tool::Range(E, f, l);
       for (PE.Init(Profile, TopAbs_VERTEX); PE.More(); PE.Next())
       {
-        Dist                   = Precision::Infinite();
-        const TopoDS_Vertex& V = TopoDS::Vertex(PE.Current());
-        BE.Perform(V);
-        if (BE.IsDone())
+        BE.Perform(TopoDS::Vertex(PE.Current()));
+        // Nearest point of edge is an extremum or an end.
+        double aSqDistFirst, aSqDistLast;
+        BE.TrimmedSquareDistances(aSqDistFirst, aSqDistLast, P1, P2);
+        double aSqDist   = std::min(aSqDistFirst, aSqDistLast);
+        Par              = aSqDistFirst <= aSqDistLast ? f : l;
+        const int aNbExt = BE.IsDone() ? BE.NbExt() : 0;
+        for (int i = 1; i <= aNbExt; i++)
         {
-          // extrema.
-          for (int i = 1; i <= BE.NbExt(); i++)
+          if (BE.SquareDistance(i) <= aSqDist)
           {
-            if (BE.IsMin(i))
-            {
-              Dist = sqrt(BE.SquareDistance(i));
-              Par  = BE.Parameter(i);
-              break;
-            }
+            aSqDist = BE.SquareDistance(i);
+            Par     = BE.Parameter(i);
           }
         }
+        Dist = std::sqrt(aSqDist);
         // save minimum.
         if (Dist < DistMin)
         {

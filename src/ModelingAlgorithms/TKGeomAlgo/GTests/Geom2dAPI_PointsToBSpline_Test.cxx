@@ -11,6 +11,9 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <Geom2dAPI_ProjectPointOnCurve.hxx>
+#include <algorithm>
+#include <cmath>
 #include <Geom2dAPI_PointsToBSpline.hxx>
 
 #include <Geom2d_BSplineCurve.hxx>
@@ -53,4 +56,56 @@ TEST(Geom2dAPI_PointsToBSpline_Test, DegenerateExplicitParametersResetDoneState)
 
   EXPECT_NO_THROW(anApprox.Init(aPoints, aParameters, 3, 5, GeomAbs_C2, Precision::Confusion()));
   EXPECT_FALSE(anApprox.IsDone());
+}
+
+namespace
+{
+//==================================================================================================
+
+void checkOptimizedFit2d(const Approx_ParametrizationType theParType,
+                         const int                        theDegMax,
+                         const double                     theTolerance,
+                         const int                        theMaxNbPoles)
+{
+  NCollection_Array1<gp_Pnt2d> aPoints(1, 41);
+  for (int anIndex = 1; anIndex <= aPoints.Length(); ++anIndex)
+  {
+    const double aRatio  = double(anIndex - 1) / (aPoints.Length() - 1);
+    const double anAngle = 7.0 * aRatio * (0.5 + 0.5 * aRatio);
+    const double aRadius = 10.0 - anAngle;
+    aPoints(anIndex)     = gp_Pnt2d(aRadius * std::cos(anAngle), aRadius * std::sin(anAngle));
+  }
+
+  Geom2dAPI_PointsToBSpline aBuilder(aPoints, theParType, 3, theDegMax, GeomAbs_C2, theTolerance);
+  ASSERT_TRUE(aBuilder.IsDone());
+  const occ::handle<Geom2d_BSplineCurve>& aCurve = aBuilder.Curve();
+
+  double aMaxDistance = 0.0;
+  for (int anIndex = 2; anIndex < aPoints.Length(); ++anIndex)
+  {
+    Geom2dAPI_ProjectPointOnCurve aProjector(aPoints(anIndex), aCurve);
+    ASSERT_GT(aProjector.NbPoints(), 0);
+    aMaxDistance = std::max(aMaxDistance, aProjector.LowerDistance());
+  }
+  EXPECT_LE(aMaxDistance, theTolerance);
+  EXPECT_LE(aCurve->Value(aCurve->FirstParameter()).Distance(aPoints.First()), 1.e-9);
+  EXPECT_LE(aCurve->Value(aCurve->LastParameter()).Distance(aPoints.Last()), 1.e-9);
+
+  // Pole count checks that parameter optimization converges.
+  EXPECT_LE(aCurve->NbPoles(), theMaxNbPoles);
+}
+} // namespace
+
+//==================================================================================================
+
+TEST(Geom2dAPI_PointsToBSpline_Test, ParameterOptimization_ChordLength_MeetsTolerance)
+{
+  checkOptimizedFit2d(Approx_ChordLength, 8, 2.e-3, 13);
+}
+
+//==================================================================================================
+
+TEST(Geom2dAPI_PointsToBSpline_Test, ParameterOptimization_Centripetal_MeetsTolerance)
+{
+  checkOptimizedFit2d(Approx_Centripetal, 6, 5.e-3, 15);
 }

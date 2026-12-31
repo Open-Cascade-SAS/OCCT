@@ -54,7 +54,8 @@ bool Geom2dGcc_FunctionTanObl::Derivative(const double X, double& Deriv)
   Geom2dGcc_CurveTool::D2(TheCurv, X, Point, Vec1, Vec2);
   double NormeD1 = Vec1.Magnitude();
   Deriv          = TheDirection.XY().Crossed(Vec2.XY()) / NormeD1
-          - Vec1.XY().Dot(Vec2.XY()) * TheDirection.XY().Crossed(Vec1.XY()) / NormeD1;
+          - Vec1.XY().Dot(Vec2.XY()) * TheDirection.XY().Crossed(Vec1.XY())
+              / (NormeD1 * NormeD1 * NormeD1);
   return true;
 }
 
@@ -67,6 +68,7 @@ bool Geom2dGcc_FunctionTanObl::Values(const double X, double& Fval, double& Deri
   double NormeD1 = Vec1.Magnitude();
   Fval           = TheDirection.XY().Crossed(Vec1.XY()) / NormeD1;
   Deriv          = TheDirection.XY().Crossed(Vec2.XY()) / NormeD1
-          - Vec1.XY().Dot(Vec2.XY()) * TheDirection.XY().Crossed(Vec1.XY()) / NormeD1;
+          - Vec1.XY().Dot(Vec2.XY()) * TheDirection.XY().Crossed(Vec1.XY())
+              / (NormeD1 * NormeD1 * NormeD1);
   return true;
 }

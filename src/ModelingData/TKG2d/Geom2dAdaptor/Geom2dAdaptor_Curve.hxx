@@ -197,6 +197,13 @@ public:
 
   Standard_EXPORT occ::handle<Geom2d_BSplineCurve> BSpline() const override;
 
+  //! Returns hull of poles active on parameter range.
+  //! @param[in] theFirst first parameter of range
+  //! @param[in] theLast last parameter of range
+  //! @return box of curve on range, or whole box when no such bound exists
+  [[nodiscard]] Standard_EXPORT Bnd_Box2d Bounds(const double theFirst,
+                                                 const double theLast) const override;
+
   //! Point evaluation. Raises an exception on failure.
   [[nodiscard]] Standard_EXPORT gp_Pnt2d EvalD0(const double theU) const final;
 
@@ -219,9 +226,8 @@ private:
                             const double                     UFirst,
                             const double                     ULast);
 
-  //! Check theU relates to start or finish point of B-spline curve and return indices of span the
-  //! point is located
-  bool IsBoundary(const double theU, int& theSpanStart, int& theSpanFinish) const;
+  //! Checks that theU is trim bound and returns knot span inside trim interval.
+  bool IsBoundary(const double theU, double& theParam, int& theSpanStart, int& theSpanFinish) const;
 
   //! Rebuilds B-spline cache
   //! \param theParameter the value on the knot axis which identifies the caching span

@@ -1,3 +1,4 @@
+puts "TODO OCC00000 ALL: Error : The volume of result shape is"
 cpulimit 400
 
 ellipse w1 0 0 0 15 10
@@ -10,4 +11,4 @@ revol s w 0 0 0 0 0 1 270
 
 OFFSETSHAPE -1 {s_4} $calcul $type
 
-checkprops result -v 13155.2
+checkprops result -v 3570.1

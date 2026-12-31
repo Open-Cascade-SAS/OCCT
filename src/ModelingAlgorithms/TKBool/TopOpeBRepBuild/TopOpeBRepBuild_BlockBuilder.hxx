@@ -38,8 +38,6 @@ public:
 
   Standard_EXPORT TopOpeBRepBuild_BlockBuilder();
 
-  Standard_EXPORT TopOpeBRepBuild_BlockBuilder(TopOpeBRepBuild_ShapeSet& SS);
-
   Standard_EXPORT void MakeBlock(TopOpeBRepBuild_ShapeSet& SS);
 
   Standard_EXPORT void InitBlock();
@@ -57,17 +55,11 @@ public:
 
   Standard_EXPORT int Element(const TopoDS_Shape& S) const;
 
-  Standard_EXPORT bool ElementIsValid(const TopOpeBRepBuild_BlockIterator& BI) const;
-
   Standard_EXPORT bool ElementIsValid(const int I) const;
 
   Standard_EXPORT int AddElement(const TopoDS_Shape& S);
 
-  Standard_EXPORT void SetValid(const TopOpeBRepBuild_BlockIterator& BI, const bool isvalid);
-
   Standard_EXPORT void SetValid(const int I, const bool isvalid);
-
-  Standard_EXPORT bool CurrentBlockIsRegular();
 
 private:
   NCollection_DataMap<int, int>        myOrientedShapeMapIsValid;

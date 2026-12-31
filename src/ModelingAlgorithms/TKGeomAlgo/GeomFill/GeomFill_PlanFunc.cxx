@@ -77,24 +77,3 @@ void GeomFill_PlanFunc::DEDT(const double X, const gp_Vec& DPnt, const gp_Vec& D
   V.SetLinearForm(-1, myPnt, G.XYZ());
   DFDT = DVec.Dot(V) - myVec.Dot(DPnt.XYZ());
 }
-
-void GeomFill_PlanFunc::D2E(const double  X,
-                            const gp_Vec& DP,
-                            //			     const gp_Vec& D2P,
-                            const gp_Vec&,
-                            const gp_Vec& DV,
-                            //			     const gp_Vec& D2V,
-                            const gp_Vec&,
-                            double& DFDT,
-                            //			     double& ,
-                            double& /*D2FDT2*/,
-                            //			     double& D2FDTDX)
-                            double&)
-{
-  gp_Vec dg;
-  myCurve->D1(X, G, dg);
-  gp_XYZ DVDT;
-  V.SetLinearForm(-1, myPnt, G.XYZ());
-  DVDT.SetLinearForm(-1, DP.XYZ(), G.XYZ());
-  DFDT = DV.Dot(V) + myVec.Dot(DVDT);
-}

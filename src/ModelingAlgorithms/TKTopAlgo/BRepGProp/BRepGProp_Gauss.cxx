@@ -22,13 +22,13 @@
 
 #include <BRepGProp_Gauss.hxx>
 
-#include <math.hxx>
 #include <Standard_Assert.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRepGProp_Domain.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_LocalArray.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <algorithm>
 
@@ -42,7 +42,7 @@ static const double ERROR_ALGEBR_RATIO = 2.0 / 3.0;
 static const double ERROR_U_RATIO = 10.0;
 
 // Maximum of GaussPoints on a subinterval and maximum of subintervals
-static const int    GPM        = math::GaussPointsMax();
+static const int    GPM        = MathUtils::THE_GAUSS_TABLE_MAX_ORDER;
 static const int    SUBS_POWER = 32;
 static const size_t SM         = static_cast<size_t>(SUBS_POWER * GPM + 1);
 
@@ -72,22 +72,14 @@ static NCollection_Array1<double> prepareArray(
   return NCollection_Array1<double>(theStorage.begin(), theSize);
 }
 
-static void initGaussPoints(const int                                              theNbPoints,
-                            NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE>& theStorage)
+// Fills points and weights of rule in order of MathUtils::GetSymmetricGaussPointsAndWeights().
+static void initGaussRule(const int                                              theNbPoints,
+                          NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE>& thePointStorage,
+                          NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE>& theWeightStorage)
 {
-  NCollection_Array1<double> aPointArray =
-    prepareArray(theStorage, static_cast<size_t>(theNbPoints));
-  math_Vector aPoints(aPointArray.Data(), 1, aPointArray.Length());
-  math::GaussPoints(theNbPoints, aPoints);
-}
-
-static void initGaussWeights(const int                                              theNbPoints,
-                             NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE>& theStorage)
-{
-  NCollection_Array1<double> aWeightArray =
-    prepareArray(theStorage, static_cast<size_t>(theNbPoints));
-  math_Vector aWeights(aWeightArray.Data(), 1, aWeightArray.Length());
-  math::GaussWeights(theNbPoints, aWeights);
+  MathUtils_Vector aPoints(prepareArray(thePointStorage, static_cast<size_t>(theNbPoints)));
+  MathUtils_Vector aWeights(prepareArray(theWeightStorage, static_cast<size_t>(theNbPoints)));
+  MathUtils::GetSymmetricGaussPointsAndWeights(theNbPoints, aPoints, aWeights);
 }
 
 // Auxiliary inner functions to perform arithmetic operations.
@@ -585,10 +577,8 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
   NbUGaussP[0] = theSurface.SIntOrder(anEpsilon);
   NbUGaussP[1] = checkOrder(NbUGaussP[0]);
 
-  initGaussPoints(NbUGaussP[0], UGaussP[0]);
-  initGaussWeights(NbUGaussP[0], UGaussW[0]);
-  initGaussPoints(NbUGaussP[1], UGaussP[1]);
-  initGaussWeights(NbUGaussP[1], UGaussW[1]);
+  initGaussRule(NbUGaussP[0], UGaussP[0], UGaussW[0]);
+  initGaussRule(NbUGaussP[1], UGaussP[1], UGaussW[1]);
 
   const int                                            aNbUSubs = theSurface.SUIntSubs();
   NCollection_LocalArray<double, THE_KNOT_INLINE_SIZE> aUKnotStorage(
@@ -602,7 +592,7 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
   {
     if (isNaturalRestriction)
     {
-      NbLGaussP[0] = std::min(2 * NbUGaussP[0], math::GaussPointsMax());
+      NbLGaussP[0] = std::min(2 * NbUGaussP[0], MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
     }
     else
     {
@@ -615,10 +605,8 @@ double BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
 
     NbLGaussP[1] = checkOrder(NbLGaussP[0]);
 
-    initGaussPoints(NbLGaussP[0], LGaussP[0]);
-    initGaussWeights(NbLGaussP[0], LGaussW[0]);
-    initGaussPoints(NbLGaussP[1], LGaussP[1]);
-    initGaussWeights(NbLGaussP[1], LGaussW[1]);
+    initGaussRule(NbLGaussP[0], LGaussP[0], LGaussW[0]);
+    initGaussRule(NbLGaussP[1], LGaussP[1], LGaussW[1]);
 
     const int aNbLSubs = isNaturalRestriction ? theSurface.SVIntSubs() : theSurface.LIntSubs();
     NCollection_Array1<double> LKnots =
@@ -1073,9 +1061,11 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
   theSurface.Bounds(u1, u2, v1, v2);
   checkBounds(u1, u2, v1, v2);
 
-  const int NbUGaussgp_Pnts = std::min(theSurface.UIntegrationOrder(), math::GaussPointsMax());
+  const int NbUGaussgp_Pnts =
+    std::min(theSurface.UIntegrationOrder(), MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
 
-  const int NbVGaussgp_Pnts = std::min(theSurface.VIntegrationOrder(), math::GaussPointsMax());
+  const int NbVGaussgp_Pnts =
+    std::min(theSurface.VIntegrationOrder(), MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
 
   const int NbGaussgp_Pnts = std::max(NbUGaussgp_Pnts, NbVGaussgp_Pnts);
 
@@ -1086,8 +1076,7 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
     static_cast<size_t>(NbGaussgp_Pnts));
   NCollection_Array1<double> GaussSPV = aGaussSPVStorage.ToArray1();
   NCollection_Array1<double> GaussSWV = aGaussSWVStorage.ToArray1();
-  initGaussPoints(NbGaussgp_Pnts, aGaussSPVStorage);
-  initGaussWeights(NbGaussgp_Pnts, aGaussSWVStorage);
+  initGaussRule(NbGaussgp_Pnts, aGaussSPVStorage, aGaussSWVStorage);
 
   BRepGProp_Gauss::Inertia                              anInertia;
   NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE> aGaussCPStorage;
@@ -1099,12 +1088,12 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
       return;
     }
 
-    int NbCGaussgp_Pnts = std::min(theSurface.IntegrationOrder(), math::GaussPointsMax());
+    int NbCGaussgp_Pnts =
+      std::min(theSurface.IntegrationOrder(), MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
 
     NbCGaussgp_Pnts = std::max(NbCGaussgp_Pnts, NbGaussgp_Pnts);
 
-    initGaussPoints(NbCGaussgp_Pnts, aGaussCPStorage);
-    initGaussWeights(NbCGaussgp_Pnts, aGaussCWStorage);
+    initGaussRule(NbCGaussgp_Pnts, aGaussCPStorage, aGaussCWStorage);
     NCollection_Array1<double> GaussCP =
       prepareArray(aGaussCPStorage, static_cast<size_t>(NbCGaussgp_Pnts));
     NCollection_Array1<double> GaussCW =
@@ -1186,11 +1175,10 @@ void BRepGProp_Gauss::Compute(BRepGProp_Face&   theSurface,
 
     const int aVNbCGaussgp_Pnts = theSurface.VIntegrationOrder();
 
-    const int aNbGaussgp_Pnts =
-      std::min(std::max(theSurface.IntegrationOrder(), aVNbCGaussgp_Pnts), math::GaussPointsMax());
+    const int aNbGaussgp_Pnts = std::min(std::max(theSurface.IntegrationOrder(), aVNbCGaussgp_Pnts),
+                                         MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
 
-    initGaussPoints(aNbGaussgp_Pnts, aGaussPStorage);
-    initGaussWeights(aNbGaussgp_Pnts, aGaussWStorage);
+    initGaussRule(aNbGaussgp_Pnts, aGaussPStorage, aGaussWStorage);
     NCollection_Array1<double> GaussP =
       prepareArray(aGaussPStorage, static_cast<size_t>(aNbGaussgp_Pnts));
     NCollection_Array1<double> GaussW =
@@ -1264,8 +1252,8 @@ void BRepGProp_Gauss::Compute(const BRepGProp_Face& theSurface,
   theSurface.Bounds(LowerU, UpperU, LowerV, UpperV);
   checkBounds(LowerU, UpperU, LowerV, UpperV);
 
-  const int UOrder = std::min(theSurface.UIntegrationOrder(), math::GaussPointsMax());
-  const int VOrder = std::min(theSurface.VIntegrationOrder(), math::GaussPointsMax());
+  const int UOrder = std::min(theSurface.UIntegrationOrder(), MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
+  const int VOrder = std::min(theSurface.VIntegrationOrder(), MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
 
   // Gauss points and weights
   NCollection_LocalArray<double, THE_GAUSS_INLINE_SIZE> aGaussPUStorage(
@@ -1281,10 +1269,8 @@ void BRepGProp_Gauss::Compute(const BRepGProp_Face& theSurface,
   NCollection_Array1<double> GaussPV = aGaussPVStorage.ToArray1();
   NCollection_Array1<double> GaussWV = aGaussWVStorage.ToArray1();
 
-  initGaussPoints(UOrder, aGaussPUStorage);
-  initGaussWeights(UOrder, aGaussWUStorage);
-  initGaussPoints(VOrder, aGaussPVStorage);
-  initGaussWeights(VOrder, aGaussWVStorage);
+  initGaussRule(UOrder, aGaussPUStorage, aGaussWUStorage);
+  initGaussRule(VOrder, aGaussPVStorage, aGaussWVStorage);
 
   const double um = 0.5 * add(UpperU, LowerU);
   const double vm = 0.5 * add(UpperV, LowerV);

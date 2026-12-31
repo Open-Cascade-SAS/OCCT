@@ -9,25 +9,43 @@ These solvers are used by geometric algorithms for extrema, projection, and inte
 
 ### Newton-Raphson Method (`MathSys_Newton.hxx`)
 
-The generic Newton-Raphson method solves systems `F(X) = 0` by repeatedly solving
-`J(X) * dX = -F(X)`.
+`MathSys::Newton()` and `MathSys::NewtonBounded()` solve `F(x) = 0`, or reduce `|F(x)|`, for any
+number of equations and unknowns. Each iteration follows the dogleg path between the steepest
+descent step and the Newton step (minimum norm or least squares if the Jacobian is not square or
+singular) inside a trust radius. A trial point at which the function fails shortens the step.
 
-**Features:**
-- Newton updates from a supplied Jacobian
-- Generic vector/matrix interface for arbitrary dimension
-- Supports bounded variants with box constraints
+`MathSys::NewtonConfig` selects the acceptance condition:
+
+- `Acceptance::Residual`: the residual is within `FTolerance` and the last step is within
+  the step tolerance.
+- `Acceptance::ResidualAndStep`: as `Residual`, but the Newton step must be within the step
+  tolerance also at the start.
+- `Acceptance::Step`: every component of the Newton step is within its tolerance, or the residual
+  cannot be decreased inside the bounds. Check `IsRoot` if a root is required.
+
+`MaxStepFraction` limits each step to a fraction of the width of the bounds. The result reports
+`IsRoot`, `IsStationary`, the norms of the residual and of the last step, and the rank of the
+Jacobian if it is requested.
+
+```cpp
+#include <MathSys_Newton.hxx>
+
+MathSys::NewtonConfig aConfig(MathSys::Acceptance::Step, 0.0);
+aConfig.MaxStepFraction = 0.25;
+const MathSys::SystemResult aResult =
+  MathSys::NewtonBounded(aFunc, aStart, aLower, anUpper, aTolX, aConfig);
+```
 
 ### Optimized 2D Newton Solvers (`MathSys_Newton2D.hxx`)
 
 Specialized 2D solvers target compact, allocation-free execution for common CAD kernels.
 
 **Features:**
-- Zero allocation overhead (no `math_Vector`/`math_Matrix` in iteration loop)
+- Zero allocation overhead (no `MathUtils_Vector`/`MathUtils_Matrix` in iteration loop)
 - Direct 2x2 solve path
-- SVD fallback for ill-conditioned symmetric Jacobians
 - Overflow-safe residual norm convergence checks
 - Step limiting to prevent wild oscillations
-- Gradient-descent fallback on singular Jacobians
+- Least norm step for a singular Jacobian
 - Armijo backtracking line search for symmetric mode
 
 **Functions:**
@@ -64,10 +82,10 @@ if (aResult.IsDone())
 
 **Features:**
 - Zero allocation overhead in core iteration path
-- Cramer's rule/cofactor-based 3x3 solve
+- Elimination with row scaling and partial pivoting
 - Overflow-safe residual norm convergence checks
 - Step limiting for stability
-- Gradient-descent fallback for singular cases
+- Least norm step for a singular Jacobian
 - Specialized curve-surface extrema formulation
 
 **Functions:**
@@ -126,7 +144,7 @@ const MathSys::NewtonResultN<3> aResult =
 - Gaussian elimination with partial pivoting for 4x4 systems
 - Overflow-safe residual norm convergence checks
 - Step limiting
-- Gradient-descent fallback for singular Jacobians
+- Least norm step for a singular Jacobian
 - Specialized surface-surface extrema system with structured Jacobian blocks
 
 **Functions:**
@@ -186,7 +204,7 @@ MathSys exposes two interface styles:
 
 - Generic vector API:
   - Headers: `MathSys_Newton.hxx`, `MathSys_LevenbergMarquardt.hxx`
-  - Uses `math_Vector`/`math_Matrix`-based interfaces
+  - Uses `MathUtils_Vector`/`MathUtils_Matrix`-based interfaces
   - Returns `MathSys::SystemResult`
 
 - Specialized small-dimension API:
@@ -197,7 +215,7 @@ MathSys exposes two interface styles:
 Shared specialized API types are defined in `MathSys_NewtonTypes.hxx`:
 - `MathUtils::Status`
 - `MathSys::NewtonResultN<N>`
-- `MathSys::NewtonBoundsN<N>`
+- `MathSys::NewtonBoundsN<N>`, passed as `std::optional`; `std::nullopt` means no bounds
 - `MathSys::NewtonOptions`
 
 ## Convergence Notes
@@ -208,6 +226,7 @@ Shared specialized API types are defined in `MathSys_NewtonTypes.hxx`:
 - Levenberg-Marquardt combines absolute and relative residual tolerances and treats `StepMin` as
   the minimum step threshold for stagnation checks.
 - Bounded Levenberg-Marquardt reports stationarity using the projected gradient at active bounds.
+- `SystemResult::Rank` is set only if `IsRankRequired` is set in `LMConfig` or `NewtonConfig`.
 
 ## Dependencies
 

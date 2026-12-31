@@ -37,7 +37,6 @@
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
-#include <Extrema_LocateExtPC.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
@@ -174,10 +173,6 @@ bool ShapeAnalysis_Edge::HasPCurve(const TopoDS_Edge&               edge,
   double                    cf, cl;
   occ::handle<Geom2d_Curve> c2d = BRep_Tool::CurveOnSurface(edge, surface, location, cf, cl);
   return !c2d.IsNull();
-  /* }
-  catch (Standard_Failure) {
-  }
-  return false; */
 }
 
 //=================================================================================================

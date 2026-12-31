@@ -25,7 +25,8 @@
 #include <BRepGProp_Cinert.hxx>
 #include <BRepGProp_EdgeTool.hxx>
 #include <gp_Pnt.hxx>
-#include <math.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_Vector.hxx>
 #include <NCollection_Array1.hxx>
 
 BRepGProp_Cinert::BRepGProp_Cinert() = default;
@@ -43,7 +44,8 @@ void BRepGProp_Cinert::Perform(const BRepAdaptor_Curve& C)
 
   double Lower = BRepGProp_EdgeTool::FirstParameter(C);
   double Upper = BRepGProp_EdgeTool::LastParameter(C);
-  int    Order = std::min(BRepGProp_EdgeTool::IntegrationOrder(C), math::GaussPointsMax());
+  int    Order =
+    std::min(BRepGProp_EdgeTool::IntegrationOrder(C), MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
 
   gp_Pnt P;  // value on the curve
   gp_Vec V1; // first derivative on the curve
@@ -52,12 +54,11 @@ void BRepGProp_Cinert::Perform(const BRepAdaptor_Curve& C)
   double x, y, z;
   double xloc, yloc, zloc;
 
-  math_Vector GaussP(1, Order);
-  math_Vector GaussW(1, Order);
+  MathUtils_Vector GaussP(1, Order);
+  MathUtils_Vector GaussW(1, Order);
 
   // Recuperation des points de Gauss dans le fichier GaussPoints.
-  math::GaussPoints(Order, GaussP);
-  math::GaussWeights(Order, GaussW);
+  MathUtils::GetSymmetricGaussPointsAndWeights(Order, GaussP, GaussW);
 
   // modified by NIZHNY-MKK  Thu Jun  9 12:13:21 2005.BEGIN
   int                        nbIntervals   = BRepGProp_EdgeTool::NbIntervals(C, GeomAbs_CN);

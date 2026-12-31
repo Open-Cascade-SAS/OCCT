@@ -43,7 +43,6 @@ class Plate_GtoCConstraint;
 class Plate_FreeGtoCConstraint;
 class gp_XYZ;
 class gp_XY;
-class math_Matrix;
 
 //! This class implement a variational spline algorithm able
 //! to define a two variable function satisfying some constraints
@@ -136,11 +135,11 @@ private:
   Standard_EXPORT void SolveTI3(const int                    IterationNumber,
                                 const Message_ProgressRange& theProgress = Message_ProgressRange());
 
-  Standard_EXPORT void fillXYZmatrix(math_Matrix& mat,
-                                     const int    i0,
-                                     const int    j0,
-                                     const int    ncc1,
-                                     const int    ncc2) const;
+  Standard_EXPORT void fillXYZmatrix(NCollection_Array2<double>& mat,
+                                     const int                   i0,
+                                     const int                   j0,
+                                     const int                   ncc1,
+                                     const int                   ncc2) const;
 
   int                                                order;
   int                                                n_el;

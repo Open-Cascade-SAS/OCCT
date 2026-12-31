@@ -22,7 +22,7 @@
 #include <gp_Pnt2d.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_HArray2.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_Integer.hxx>
 #include <GeomFill_TrihedronWithGuide.hxx>
 #include <Standard_Real.hxx>
@@ -117,13 +117,12 @@ private:
 
   Standard_EXPORT void InitX(const double Param);
 
-  occ::handle<Adaptor3d_Curve>               myTrimmed;
   occ::handle<Adaptor3d_Curve>               myCurve;
   occ::handle<NCollection_HArray2<gp_Pnt2d>> Pole;
-  math_Vector                                X;
-  math_Vector                                XTol;
-  math_Vector                                Inf;
-  math_Vector                                Sup;
+  MathUtils_Vector                           X;
+  MathUtils_Vector                           XTol;
+  MathUtils_Vector                           Inf;
+  MathUtils_Vector                           Sup;
   occ::handle<GeomFill_Frenet>               frenet;
   int                                        myNbPts;
   GeomFill_PipeError                         myStatus;

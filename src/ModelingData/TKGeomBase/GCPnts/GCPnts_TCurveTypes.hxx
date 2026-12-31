@@ -37,11 +37,10 @@ struct GCPnts_TCurveTypes
 template <>
 struct GCPnts_TCurveTypes<Adaptor3d_Curve>
 {
-  typedef gp_Pnt                Point;
-  typedef Geom_BezierCurve      BezierCurve;
-  typedef Geom_BSplineCurve     BSplineCurve;
-  typedef GCPnts_DistFunction   DistFunction;
-  typedef GCPnts_DistFunctionMV DistFunctionMV;
+  typedef gp_Pnt              Point;
+  typedef Geom_BezierCurve    BezierCurve;
+  typedef Geom_BSplineCurve   BSplineCurve;
+  typedef GCPnts_DistFunction DistFunction;
 
   //! Return the curve speed in its native parameter units.
   //! @param[in] theCurve curve to evaluate
@@ -58,11 +57,10 @@ struct GCPnts_TCurveTypes<Adaptor3d_Curve>
 template <>
 struct GCPnts_TCurveTypes<Adaptor2d_Curve2d>
 {
-  typedef gp_Pnt2d                Point;
-  typedef Geom2d_BezierCurve      BezierCurve;
-  typedef Geom2d_BSplineCurve     BSplineCurve;
-  typedef GCPnts_DistFunction2d   DistFunction;
-  typedef GCPnts_DistFunction2dMV DistFunctionMV;
+  typedef gp_Pnt2d              Point;
+  typedef Geom2d_BezierCurve    BezierCurve;
+  typedef Geom2d_BSplineCurve   BSplineCurve;
+  typedef GCPnts_DistFunction2d DistFunction;
 
   //! Return the curve speed in its native parameter units.
   //! @param[in] theCurve curve to evaluate

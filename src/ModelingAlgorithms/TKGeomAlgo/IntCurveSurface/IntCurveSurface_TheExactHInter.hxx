@@ -23,7 +23,6 @@
 class Adaptor3d_HSurfaceTool;
 class IntCurveSurface_TheHCurveTool;
 class IntCurveSurface_TheCSFunctionOfHInter;
-class math_FunctionSetRoot;
 
 class IntCurveSurface_TheExactHInter
 {
@@ -45,37 +44,20 @@ public:
                                                  const double TolTangency);
 
   //! compute the solution
-  //! it's possible to write to optimize:
-  //! IntImp_IntCS inter(S1,C1,Toltangency)
-  //! math_FunctionSetRoot rsnld(Inter.function())
-  //! while ...{
-  //! u=...
-  //! v=...
-  //! w=...
-  //! inter.Perform(u,v,w,rsnld)
-  //! }
-  //! or
-  //! IntImp_IntCS inter(Toltangency)
-  //! inter.SetSurface(S);
-  //! math_FunctionSetRoot rsnld(Inter.function())
-  //! while ...{
-  //! C=...
-  //! inter.SetCurve(C);
-  //! u=...
-  //! v=...
-  //! w=...
-  //! inter.Perform(u,v,w,rsnld)
-  //! }
-  Standard_EXPORT void Perform(const double          U,
-                               const double          V,
-                               const double          W,
-                               math_FunctionSetRoot& Rsnld,
-                               const double          u0,
-                               const double          v0,
-                               const double          u1,
-                               const double          v1,
-                               const double          w0,
-                               const double          w1);
+  //! Same object can be used for several starting points:
+  //! @code
+  //!   IntCurveSurface_TheExactHInter anInter(aFunction, aTolTangency);
+  //!   anInter.Perform(u, v, w, u0, u1, v0, v1, w0, w1);
+  //! @endcode
+  Standard_EXPORT void Perform(const double U,
+                               const double V,
+                               const double W,
+                               const double u0,
+                               const double u1,
+                               const double v0,
+                               const double v1,
+                               const double w0,
+                               const double w1);
 
   //! Returns TRUE if the creation completed without failure.
   Standard_EXPORT bool IsDone() const;

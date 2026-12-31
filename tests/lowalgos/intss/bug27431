@@ -8,7 +8,7 @@ puts ""
 
 pload ALL
 
-set GoodNbCurv 4
+set GoodNbCurv 3
 
 restore [locate_data_file OCC13116_sh1.brep] b1
 restore [locate_data_file OCC13116_sh2.brep] b2

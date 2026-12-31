@@ -16,76 +16,37 @@
 #ifndef _Extrema_GlobOptFuncCC_HeaderFile
 #define _Extrema_GlobOptFuncCC_HeaderFile
 
+#include <Standard_DefineAlloc.hxx>
 #include <Adaptor2d_Curve2d.hxx>
 #include <Adaptor3d_Curve.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
-#include <math_MultipleVarFunctionWithHessian.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
-//! Squared distance between points on two C0 curves.
-class Extrema_GlobOptFuncCCC0 : public math_MultipleVarFunction
+//! Squared distance between points on two curves. Value() needs C0 curves, Gradient() C1 curves and
+//! Hessian() C2 curves. If continuity is lower, limit order of derivatives used by solver, see
+//! MathOpt::LipschitzConfig::MaxDerivativeOrder.
+class Extrema_GlobOptFuncCCC2
 {
 public:
-  Standard_EXPORT Extrema_GlobOptFuncCCC0(const Adaptor3d_Curve& C1, const Adaptor3d_Curve& C2);
+  DEFINE_STANDARD_ALLOC
 
-  Standard_EXPORT Extrema_GlobOptFuncCCC0(const Adaptor2d_Curve2d& C1, const Adaptor2d_Curve2d& C2);
-
-  Standard_EXPORT int NbVariables() const override;
-
-  Standard_EXPORT bool Value(const math_Vector& X, double& F) override;
-
-private:
-  Extrema_GlobOptFuncCCC0& operator=(const Extrema_GlobOptFuncCCC0& theOther) = delete;
-
-  const Adaptor3d_Curve *  myC1_3d, *myC2_3d;
-  const Adaptor2d_Curve2d *myC1_2d, *myC2_2d;
-  int                      myType;
-};
-
-//! Squared distance between points on two C1 curves.
-class Extrema_GlobOptFuncCCC1 : public math_MultipleVarFunctionWithGradient
-{
-public:
-  Standard_EXPORT Extrema_GlobOptFuncCCC1(const Adaptor3d_Curve& C1, const Adaptor3d_Curve& C2);
-
-  Standard_EXPORT Extrema_GlobOptFuncCCC1(const Adaptor2d_Curve2d& C1, const Adaptor2d_Curve2d& C2);
-
-  Standard_EXPORT int NbVariables() const override;
-
-  Standard_EXPORT bool Value(const math_Vector& X, double& F) override;
-
-  Standard_EXPORT bool Gradient(const math_Vector& X, math_Vector& G) override;
-
-  Standard_EXPORT bool Values(const math_Vector& X, double& F, math_Vector& G) override;
-
-private:
-  Extrema_GlobOptFuncCCC1& operator=(const Extrema_GlobOptFuncCCC1& theOther) = delete;
-
-  const Adaptor3d_Curve *  myC1_3d, *myC2_3d;
-  const Adaptor2d_Curve2d *myC1_2d, *myC2_2d;
-  int                      myType;
-};
-
-//! Squared distance between points on two C2 curves.
-class Extrema_GlobOptFuncCCC2 : public math_MultipleVarFunctionWithHessian
-{
-public:
   Standard_EXPORT Extrema_GlobOptFuncCCC2(const Adaptor3d_Curve& C1, const Adaptor3d_Curve& C2);
 
   Standard_EXPORT Extrema_GlobOptFuncCCC2(const Adaptor2d_Curve2d& C1, const Adaptor2d_Curve2d& C2);
 
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, double& F);
 
-  Standard_EXPORT bool Value(const math_Vector& X, double& F) override;
+  Standard_EXPORT bool Gradient(const MathUtils_Vector& X, MathUtils_Vector& G);
 
-  Standard_EXPORT bool Gradient(const math_Vector& X, math_Vector& G) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, double& F, MathUtils_Vector& G);
 
-  Standard_EXPORT bool Values(const math_Vector& X, double& F, math_Vector& G) override;
+  //! Computes matrix of second derivatives, used by MathOpt::LipschitzSolver.
+  Standard_EXPORT bool Hessian(const MathUtils_Vector& X, MathUtils_Matrix& H);
 
-  Standard_EXPORT bool Values(const math_Vector& X,
-                              double&            F,
-                              math_Vector&       G,
-                              math_Matrix&       H) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X,
+                              double&                 F,
+                              MathUtils_Vector&       G,
+                              MathUtils_Matrix&       H);
 
 private:
   Extrema_GlobOptFuncCCC2& operator=(const Extrema_GlobOptFuncCCC2& theOther) = delete;

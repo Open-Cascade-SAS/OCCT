@@ -23,7 +23,7 @@
 
 #include <gp_Ax1.hxx>
 #include <GeomAdaptor_Curve.hxx>
-#include <Extrema_ExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <gp_Pnt.hxx>
 class GeomFill_LocationLaw;
 class Geom_Curve;
@@ -77,8 +77,6 @@ public:
   Standard_EXPORT occ::handle<Geom_Curve> ModifiedSection(const bool WithTranslation) const;
 
 private:
-  Standard_EXPORT void SectionAxis(const gp_Mat& M, gp_Vec& T, gp_Vec& N, gp_Vec& BN) const;
-
   Standard_EXPORT bool Choix(const double Dist, const double Angle) const;
 
   bool                              done;
@@ -92,7 +90,7 @@ private:
   double                            PathParam;
   double                            Dist;
   double                            AngleMax;
-  Extrema_ExtPC                     myExt;
+  ExtremaPC_Solver                  myExt;
   bool                              myIsPoint;
   gp_Pnt                            myPoint;
 };

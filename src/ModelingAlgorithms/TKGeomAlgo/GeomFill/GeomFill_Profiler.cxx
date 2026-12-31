@@ -192,14 +192,6 @@ void GeomFill_Profiler::AddCurve(const occ::handle<Geom_Curve>& Curve)
   {
     C = GeomConvert::CurveToBSplineCurve(Curve);
   }
-  /*
-  if ( Curve->IsKind(STANDARD_TYPE(Geom_BSplineCurve))) {
-    C = occ::down_cast<Geom_Curve>(Curve->Copy());
-  }
-  else {
-    C = GeomConvert::CurveToBSplineCurve(Curve,Convert_QuasiAngular);
-  }
-  */
   ///////////////////////////////////////////////
 
   myCurves.Append(C);

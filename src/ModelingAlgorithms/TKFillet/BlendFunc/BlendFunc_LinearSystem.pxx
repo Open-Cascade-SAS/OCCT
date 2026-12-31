@@ -1,0 +1,68 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _BlendFunc_LinearSystem_HeaderFile
+#define _BlendFunc_LinearSystem_HeaderFile
+
+#include <MathLin_Gauss.hxx>
+#include <MathLin_SVD.hxx>
+
+#include <optional>
+
+//! Square linear system of a blend function for one or several right-hand sides. LU decomposition
+//! is used if matrix is regular, singular value decomposition otherwise.
+class BlendFunc_LinearSystem
+{
+public:
+  //! Smallest absolute pivot of a regular system for contact points.
+  static constexpr double THE_MIN_PIVOT = 1.0e-9;
+
+  //! Decomposes theMatrix.
+  //! @param[in] theMinPivot smallest absolute pivot of a regular matrix; no value if theMatrix is
+  //!                        known to be singular
+  BlendFunc_LinearSystem(const MathUtils_Matrix& theMatrix, const std::optional<double> theMinPivot)
+  {
+    if (theMinPivot.has_value())
+    {
+      myLU = MathLin::LU(theMatrix, *theMinPivot, MathLin::PivotCriterion::Absolute);
+    }
+    if (!myLU.IsDone())
+    {
+      mySVD = MathLin::SVD(theMatrix);
+    }
+  }
+
+  //! Solves system for one right-hand side.
+  //! @param[in,out] theX right-hand side, replaced by solution
+  //! @return false if there is no finite solution; theX must not be used then
+  [[nodiscard]] bool Solve(MathUtils_Vector& theX) const
+  {
+    if (myLU.IsDone())
+    {
+      return MathLin::SolveInPlace(myLU, theX) == MathUtils::Status::OK;
+    }
+    const MathUtils::LinearResult aResult = MathLin::SolveSVD(mySVD, theX);
+    if (!aResult.IsDone())
+    {
+      return false;
+    }
+    theX = *aResult.Solution;
+    return true;
+  }
+
+private:
+  MathLin::LUResult  myLU;  //!< Not done if matrix is singular.
+  MathLin::SVDResult mySVD; //!< Computed only if myLU is not done.
+};
+
+#endif // _BlendFunc_LinearSystem_HeaderFile

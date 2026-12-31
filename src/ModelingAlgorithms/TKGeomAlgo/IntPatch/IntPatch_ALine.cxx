@@ -680,9 +680,4 @@ void IntPatch_ALine::ComputeVertexParameters(const double Tol)
       }
     }
   } while (!SortIsOK);
-
-  /*nbvtx     = NbVertex();
-  for(int opopo = 1; opopo<=nbvtx; opopo++) {
-    svtx.Value(opopo).Dump();
-  }*/
 }

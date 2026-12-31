@@ -32,7 +32,7 @@
 #include <NCollection_Array1.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 static const double aSinCoeff2   = 0.09549150281252627; // aSinCoeff^2 = (3. - std::sqrt(5.)) / 8.
 static const int    aMaxPntCoeff = 15;
@@ -96,7 +96,7 @@ static double EvalCurv(const double dim, const double* V1, const double* V2)
 
 void ApproxInt_KnotTools::BuildCurvature(const NCollection_LocalArray<double>& theCoords,
                                          const int                             theDim,
-                                         const math_Vector&                    thePars,
+                                         const NCollection_Array1<double>&     thePars,
                                          NCollection_Array1<double>&           theCurv,
                                          double&                               theMaxCurv)
 {
@@ -179,7 +179,7 @@ void ApproxInt_KnotTools::BuildCurvature(const NCollection_LocalArray<double>& t
 
 void ApproxInt_KnotTools::ComputeKnotInds(const NCollection_LocalArray<double>& theCoords,
                                           const int                             theDim,
-                                          const math_Vector&                    thePars,
+                                          const NCollection_Array1<double>&     thePars,
                                           NCollection_Sequence<int>&            theInds)
 {
   // I: Create discrete curvature.
@@ -189,13 +189,6 @@ void ApproxInt_KnotTools::ComputeKnotInds(const NCollection_LocalArray<double>& 
   BuildCurvature(theCoords, theDim, thePars, aCurv, aMaxCurv);
   //
   int i, j, dim = theDim;
-#ifdef APPROXINT_KNOTTOOLS_DEBUG
-  std::cout << "Discrete curvature array is" << std::endl;
-  for (i = aCurv.Lower(); i <= aCurv.Upper(); ++i)
-  {
-    std::cout << i << " " << aCurv(i) << std::endl;
-  }
-#endif
 
   theInds.Append(aCurv.Lower());
   if (aMaxCurv <= Precision::Confusion())
@@ -234,17 +227,6 @@ void ApproxInt_KnotTools::ComputeKnotInds(const NCollection_LocalArray<double>& 
   {
     theInds.Append(aCurv.Upper());
   }
-
-#if defined(APPROXINT_KNOTTOOLS_DEBUG)
-  {
-    std::cout << "Feature indices new: " << std::endl;
-    i;
-    for (i = theInds.Lower(); i <= theInds.Upper(); ++i)
-    {
-      std::cout << i << " : " << theInds(i) << std::endl;
-    }
-  }
-#endif
 
   // III: Put knots in monotone intervals of curvature.
   bool Ok;
@@ -565,7 +547,7 @@ bool ApproxInt_KnotTools::InsKnotBefI(const int                             theI
 void ApproxInt_KnotTools::BuildKnots(const NCollection_Array1<gp_Pnt>&   thePntsXYZ,
                                      const NCollection_Array1<gp_Pnt2d>& thePntsU1V1,
                                      const NCollection_Array1<gp_Pnt2d>& thePntsU2V2,
-                                     const math_Vector&                  thePars,
+                                     const NCollection_Array1<double>&   thePars,
                                      const bool                          theApproxXYZ,
                                      const bool                          theApproxU1V1,
                                      const bool                          theApproxU2V2,
@@ -628,29 +610,13 @@ void ApproxInt_KnotTools::BuildKnots(const NCollection_Array1<gp_Pnt>&   thePnts
   // II: Build draft knot sequence.
   ComputeKnotInds(aCoords, aDim, thePars, aKnots);
 
-#if defined(APPROXINT_KNOTTOOLS_DEBUG)
-  std::cout << "Draft knot sequence: " << std::endl;
-  for (i = aKnots.Lower(); i <= aKnots.Upper(); ++i)
-  {
-    std::cout << i << " : " << aKnots(i) << std::endl;
-  }
-#endif
-
   // III: Build output knot sequence.
   FilterKnots(aKnots, theMinNbPnts, theKnots);
-
-#if defined(APPROXINT_KNOTTOOLS_DEBUG)
-  std::cout << "Result knot sequence: " << std::endl;
-  for (i = theKnots.Lower(); i <= theKnots.Upper(); ++i)
-  {
-    std::cout << i << " : " << theKnots(i) << std::endl;
-  }
-#endif
 }
 
 //=================================================================================================
 
-static double MaxParamRatio(const math_Vector& thePars)
+static double MaxParamRatio(const NCollection_Array1<double>& thePars)
 {
   int    i;
   double aMaxRatio = 0.;
@@ -799,7 +765,7 @@ Approx_ParametrizationType ApproxInt_KnotTools::DefineParType(
   // Analysis of curvature
   const double               aCritRat    = 500.;
   const double               aCritParRat = 100.;
-  math_Vector                aPars(theFpar, theLpar);
+  NCollection_Array1<double> aPars(theFpar, theLpar);
   Approx_ParametrizationType aParType = Approx_ChordLength;
   GeomInt_WLApprox::Parameters(aTestLine, theFpar, theLpar, aParType, aPars);
   NCollection_Array1<double> aCurv(aPars.Lower(), aPars.Upper());

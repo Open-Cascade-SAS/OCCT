@@ -80,11 +80,6 @@ const Bisector_PointOnBis& Bisector_PolyBis::Last() const
 
 //=================================================================================================
 
-// const PointOnBis& Bisector_PolyBis::Points()
-//{
-//  return thePoints;
-//}
-
 //=================================================================================================
 
 int Bisector_PolyBis::Interval(const double U) const

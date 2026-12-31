@@ -54,9 +54,6 @@ void IntAna2d_AnaIntersection::Perform(const gp_Lin2d& L, const gp_Circ2d& C)
     empt = false;
     //
     // modified by NIZNHY-PKV Fri Jun 15 09:55:00 2007f
-    // double ang;
-    // ang = C.XAxis().Direction().Angle(L.Direction());
-    // ang = ang + M_PI / 2.0;
     // modified by NIZNHY-PKV Fri Jun 15 09:55:29 2007t
     if (std::abs(std::abs(d) - C.Radius()) <= Epsilon(C.Radius()))
     { // Tangency case
@@ -71,17 +68,6 @@ void IntAna2d_AnaIntersection::Perform(const gp_Lin2d& L, const gp_Circ2d& C)
       aP2D.SetCoord(XS, YS);
       u   = ElCLib::Parameter(L, aP2D);
       ang = ElCLib::Parameter(C, aP2D);
-      /*
-      u=B*(L.Location().X()-C.Location().X()) -
-    A*(L.Location().Y()-C.Location().Y());
-      if (d<0.0) {ang=ang+M_PI;}
-      if (ang>=2.0*M_PI) {
-    ang=ang-2.0*M_PI;
-      }
-      else if (ang<0.0) {
-    ang=ang+2.0*M_PI;
-      }
-      */
       // modified by NIZNHY-PKV Fri Jun 15 09:55:41 2007t
       lpnt[0].SetValue(XS, YS, u, ang);
     }
@@ -93,8 +79,6 @@ void IntAna2d_AnaIntersection::Perform(const gp_Lin2d& L, const gp_Circ2d& C)
       nbp = 2;
       h   = std::sqrt(C.Radius() * C.Radius() - d * d);
       // modified by NIZNHY-PKV Fri Jun 15 09:55:47 2007f
-      // cost=d/C.Radius();
-      // sint=h/C.Radius();
       // modified by NIZNHY-PKV Fri Jun 15 09:55:52 2007t
       XS1 = C.Location().X() - d * A - h * B;
       YS1 = C.Location().Y() - d * B + h * A;

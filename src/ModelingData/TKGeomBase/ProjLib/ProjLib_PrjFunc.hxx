@@ -20,13 +20,13 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
-class math_Matrix;
-class gp_Pnt2d;
+class Adaptor3d_Curve;
+class Adaptor3d_Surface;
+class MathUtils_Matrix;
 
-class ProjLib_PrjFunc : public math_FunctionSetWithDerivatives
+class ProjLib_PrjFunc
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -37,39 +37,31 @@ public:
                                   const int                Fix);
 
   //! returns the number of variables of the function.
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
   //! returns the number of equations of the function.
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
   //! computes the values <F> of the Functions for the
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
   //! returns the values <F> of the functions and the derivatives
   //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
-
-  //! returns point on surface
-  Standard_EXPORT gp_Pnt2d Solution() const;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D);
 
 private:
+  //! Splits variables and fixed value into curve and surface parameters.
+  void parameters(const MathUtils_Vector& X, double& t, double& u, double& v) const;
+
   const Adaptor3d_Curve*   myCurve;
   const Adaptor3d_Surface* mySurface;
-  double                   myt;
-  double                   myU;
-  double                   myV;
-  int                      myFix;
+  double                   myFixVal; //!< value of fixed parameter
+  int                      myFix;    //!< fixed parameter: 1 - curve, 2 - U, 3 - V
   double                   myNorm;
 };
 

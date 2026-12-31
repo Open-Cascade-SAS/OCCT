@@ -19,6 +19,7 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <IntSurf_PntOn2S.hxx>
+#include <MathUtils_Config.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Dir2d.hxx>
 #include <IntWalk_TheFunctionOfTheInt2S.hxx>
@@ -26,15 +27,16 @@
 #include <NCollection_Array1.hxx>
 #include <IntImp_ConstIsoparametric.hxx>
 
+#include <cstdint>
+
 class Adaptor3d_HSurfaceTool;
-class math_FunctionSetRoot;
 
 class IntWalk_TheInt2S
 {
 public:
   DEFINE_STANDARD_ALLOC
 
-  //! compute the solution point with the close point
+  //! compute solution point with close point, at most 15 solver steps for each isoparametric
   Standard_EXPORT IntWalk_TheInt2S(const NCollection_Array1<double>&     Param,
                                    const occ::handle<Adaptor3d_Surface>& S1,
                                    const occ::handle<Adaptor3d_Surface>& S2,
@@ -43,12 +45,11 @@ public:
   //! initialize the parameters to compute the solution point
   //! it 's possible to write to optimize:
   //! IntImp_Int2S inter(S1,S2,Func,TolTangency);
-  //! math_FunctionSetRoot rsnld(inter.Function());
   //! while ...{
   //! Param(1)=...
   //! Param(2)=...
   //! param(3)=...
-  //! inter.Perform(Param,rsnld);
+  //! inter.Perform(Param);
   //! }
   Standard_EXPORT IntWalk_TheInt2S(const occ::handle<Adaptor3d_Surface>& S1,
                                    const occ::handle<Adaptor3d_Surface>& S2,
@@ -59,17 +60,21 @@ public:
   //! point (the solution point is found with the close point
   //! to intersect the isoparametric with the other patch;
   //! the choice of the isoparametic is calculated)
-  Standard_EXPORT IntImp_ConstIsoparametric Perform(const NCollection_Array1<double>& Param,
-                                                    math_FunctionSetRoot&             Rsnld);
+  //! @param[in] theMaxIterations limit of number of solver steps for each isoparametric
+  Standard_EXPORT IntImp_ConstIsoparametric
+    Perform(const NCollection_Array1<double>& Param,
+            const uint32_t                    theMaxIterations = MathUtils::Config().MaxIterations);
 
   //! returns the best constant isoparametric to find
   //! the next intersection's point +stores the solution
   //! point (the solution point is found with the close point
   //! to intersect the isoparametric with the other patch;
   //! the choice of the isoparametic is given by ChoixIso)
-  Standard_EXPORT IntImp_ConstIsoparametric Perform(const NCollection_Array1<double>& Param,
-                                                    math_FunctionSetRoot&             Rsnld,
-                                                    const IntImp_ConstIsoparametric   ChoixIso);
+  //! @param[in] theMaxIterations limit of number of solver steps
+  Standard_EXPORT IntImp_ConstIsoparametric
+    Perform(const NCollection_Array1<double>& Param,
+            const IntImp_ConstIsoparametric   ChoixIso,
+            const uint32_t                    theMaxIterations = MathUtils::Config().MaxIterations);
 
   //! Returns TRUE if the creation completed without failure.
   bool IsDone() const;

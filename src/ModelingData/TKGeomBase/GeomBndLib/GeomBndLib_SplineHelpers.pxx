@@ -492,13 +492,13 @@ TBox CurveBoxOptimal(TAdaptor&    theAdaptor,
       {
         const double anUMin  = theU1 + std::max(0, anI - 2) * aDU;
         const double anUMax  = theU1 + std::min(aNbSamples - 1, anI) * aDU;
-        const double aLocMin = GeomBndLib_OptimizationHelpers::AdjustExtrT(theAdaptor,
-                                                                           anUMin,
-                                                                           anUMax,
-                                                                           aCMin,
-                                                                           aK + 1,
-                                                                           anEps,
-                                                                           true);
+        const double aLocMin = GeomBndLib_OptimizationHelpers::AdjustExtrCurve(theAdaptor,
+                                                                               anUMin,
+                                                                               anUMax,
+                                                                               aCMin,
+                                                                               aK + 1,
+                                                                               anEps,
+                                                                               true);
         if (aLocMin < aCMin)
         {
           aCMin = aLocMin;
@@ -508,13 +508,13 @@ TBox CurveBoxOptimal(TAdaptor&    theAdaptor,
       {
         const double anUMin  = theU1 + std::max(0, anI - 2) * aDU;
         const double anUMax  = theU1 + std::min(aNbSamples - 1, anI) * aDU;
-        const double aLocMax = GeomBndLib_OptimizationHelpers::AdjustExtrT(theAdaptor,
-                                                                           anUMin,
-                                                                           anUMax,
-                                                                           aCMax,
-                                                                           aK + 1,
-                                                                           anEps,
-                                                                           false);
+        const double aLocMax = GeomBndLib_OptimizationHelpers::AdjustExtrCurve(theAdaptor,
+                                                                               anUMin,
+                                                                               anUMax,
+                                                                               aCMax,
+                                                                               aK + 1,
+                                                                               anEps,
+                                                                               false);
         if (aLocMax > aCMax)
         {
           aCMax = aLocMax;

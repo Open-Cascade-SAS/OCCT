@@ -798,7 +798,6 @@ bool HLRBRep_Data::MoreEdge()
       myLEOutLine  = myFaceItr2.OutLine(); // one.
       myLEInternal = myFaceItr2.Internal();
       myLEDouble   = myFaceItr2.Double();
-      myLEIsoLine  = myFaceItr2.IsoLine();
       myLEData     = &myEData(myLE);
       myLEGeom     = &myLEData->ChangeGeometry();
       myLEMinMax   = &myLEData->MinMax();
@@ -848,7 +847,6 @@ void HLRBRep_Data::NextEdge(const bool skip)
     myLEOutLine  = myFaceItr2.OutLine();
     myLEInternal = myFaceItr2.Internal();
     myLEDouble   = myFaceItr2.Double();
-    myLEIsoLine  = myFaceItr2.IsoLine();
     myLEData     = &myEData(myLE);
     myLEGeom     = &myLEData->ChangeGeometry();
     myLEMinMax   = &myLEData->MinMax();
@@ -868,7 +866,6 @@ void HLRBRep_Data::NextEdge(const bool skip)
     myLEOutLine  = false;
     myLEInternal = false;
     myLEDouble   = false;
-    myLEIsoLine  = false;
     myLEData     = &myEData(myLE);
     myLEGeom     = &myLEData->ChangeGeometry();
     myLEMinMax   = &myLEData->MinMax();
@@ -986,7 +983,6 @@ void HLRBRep_Data::NextInterference()
     myFEDouble   = myFaceItr1.Double();
     myFEData     = &myEData(myFE);
     myFEGeom     = &(((HLRBRep_EdgeData*)myFEData)->ChangeGeometry());
-    myFETol      = ((HLRBRep_EdgeData*)myFEData)->Tolerance();
     myFEType     = ((HLRBRep_Curve*)myFEGeom)->GetType();
 
     if (myFEOri == TopAbs_FORWARD || myFEOri == TopAbs_REVERSED)
@@ -1844,60 +1840,6 @@ TopAbs_State HLRBRep_Data::Classify(const int               E,
           }
         }
       }
-    }
-  }
-  return state;
-}
-
-//=================================================================================================
-
-TopAbs_State HLRBRep_Data::SimplClassify(const int /*E*/,
-                                         const HLRBRep_EdgeData& ED,
-                                         const int               Nbp,
-                                         const double            p1,
-                                         const double            p2)
-{
-  HLRAlgo_EdgesBlock::MinMaxIndices VertMin, VertMax, MinMaxVert;
-  double                            TotMin[16], TotMax[16];
-
-  int          i;
-  TopAbs_State state = TopAbs_IN;
-  //  bool rej = false;
-  const HLRBRep_Curve& EC = ED.Geometry();
-  double               sta, xsta, ysta, zsta, dp;
-  double               tol = (double)(ED.Tolerance());
-
-  dp = (p2 - p1) / (Nbp + 1);
-
-  for (sta = p1 + dp, i = 1; i <= Nbp; ++i, sta += dp)
-  {
-    myProj.Project(EC.Value3D(sta), xsta, ysta, zsta);
-
-    //-- les rejections sont faites dans l intersecteur a moindre frais
-    //-- puisque la surface sera chargee
-    HLRAlgo::InitMinMax(Precision::Infinite(), TotMin, TotMax);
-    HLRAlgo::UpdateMinMax(xsta, ysta, zsta, TotMin, TotMax);
-    HLRAlgo::EnlargeMinMax(tol, TotMin, TotMax);
-    REJECT1(myDeca, TotMin, TotMax, mySurD, VertMin, VertMax);
-
-    HLRAlgo::EncodeMinMax(VertMin, VertMax, MinMaxVert);
-    if (((iFaceMinMax->Max[0] - MinMaxVert.Min[0]) & 0x80008000) != 0
-        || ((MinMaxVert.Max[0] - iFaceMinMax->Min[0]) & 0x80008000) != 0
-        || ((iFaceMinMax->Max[1] - MinMaxVert.Min[1]) & 0x80008000) != 0
-        || ((MinMaxVert.Max[1] - iFaceMinMax->Min[1]) & 0x80008000) != 0
-        || ((iFaceMinMax->Max[2] - MinMaxVert.Min[2]) & 0x80008000) != 0
-        || ((MinMaxVert.Max[2] - iFaceMinMax->Min[2]) & 0x80008000) != 0
-        || ((iFaceMinMax->Max[3] - MinMaxVert.Min[3]) & 0x80008000) != 0
-        || ((MinMaxVert.Max[3] - iFaceMinMax->Min[3]) & 0x80008000) != 0
-        || ((iFaceMinMax->Max[4] - MinMaxVert.Min[4]) & 0x80008000) != 0
-        || ((MinMaxVert.Max[4] - iFaceMinMax->Min[4]) & 0x80008000) != 0
-        || ((iFaceMinMax->Max[5] - MinMaxVert.Min[5]) & 0x80008000) != 0
-        || ((MinMaxVert.Max[5] - iFaceMinMax->Min[5]) & 0x80008000) != 0
-        || ((iFaceMinMax->Max[6] - MinMaxVert.Min[6]) & 0x80008000) != 0
-        || ((MinMaxVert.Max[6] - iFaceMinMax->Min[6]) & 0x80008000) != 0
-        || ((iFaceMinMax->Max[7] - MinMaxVert.Min[7]) & 0x80008000) != 0)
-    { //-- Rejection en Z
-      return TopAbs_OUT;
     }
   }
   return state;

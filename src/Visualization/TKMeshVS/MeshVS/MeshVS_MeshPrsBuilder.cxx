@@ -1160,7 +1160,7 @@ void MeshVS_MeshPrsBuilder::DrawArrays(
     // else
     //   aFillAsp->SetEdgeOn ();
 
-    if (anIntColor != aBackColor)
+    if (anIntColor.IsDifferent(aBackColor))
     {
       aFillAsp->SetDistinguishOn();
     }
@@ -1220,7 +1220,7 @@ void MeshVS_MeshPrsBuilder::DrawArrays(
     // else
     //   aFillAsp->SetEdgeOn ();
 
-    if (anIntColor != aBackColor)
+    if (anIntColor.IsDifferent(aBackColor))
     {
       aFillAsp->SetDistinguishOn();
     }

@@ -25,8 +25,8 @@
 
 #include <FEmTool_LinearTension.hxx>
 #include "FEmTool_LinearCriterion.pxx"
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <PLib.hxx>
 #include <Standard_DomainError.hxx>
 #include <Standard_NotImplemented.hxx>
@@ -118,7 +118,9 @@ double FEmTool_LinearTension::Value()
   return cteh3 * J;
 }
 
-void FEmTool_LinearTension::Hessian(const int Dimension1, const int Dimension2, math_Matrix& H)
+void FEmTool_LinearTension::Hessian(const int                   Dimension1,
+                                    const int                   Dimension2,
+                                    NCollection_Array2<double>& H)
 {
 
   occ::handle<NCollection_HArray2<int>> DepTab = DependenceTable();
@@ -134,8 +136,7 @@ void FEmTool_LinearTension::Hessian(const int Dimension1, const int Dimension2, 
     throw Standard_DomainError("FEmTool_LinearTension::Hessian");
   }
 
-  int deg  = std::min(RefMatrix.UpperRow(), H.RowNumber() - 1),
-      degH = std::min(2 * myOrder + 1, deg);
+  int deg = std::min(RefMatrix.UpperRow(), H.NbRows() - 1), degH = std::min(2 * myOrder + 1, deg);
 
   double coeff = (myLast - myFirst) / 2., cteh3 = 2. / coeff, mfact;
   int    k1, k2, i, j, i0 = H.LowerRow(), j0 = H.LowerCol(), i1, j1;
@@ -188,7 +189,7 @@ void FEmTool_LinearTension::Hessian(const int Dimension1, const int Dimension2, 
   }
 }
 
-void FEmTool_LinearTension::Gradient(const int Dimension, math_Vector& G)
+void FEmTool_LinearTension::Gradient(const int Dimension, NCollection_Array1<double>& G)
 {
   if (Dimension < myCoeff->LowerCol() || Dimension > myCoeff->UpperCol())
   {
@@ -197,15 +198,16 @@ void FEmTool_LinearTension::Gradient(const int Dimension, math_Vector& G)
 
   int deg = std::min(G.Length() - 1, myCoeff->ColLength() - 1);
 
-  math_Vector X(0, deg);
-  int         i, i1 = myCoeff->LowerRow();
+  MathUtils_Vector X(0, deg);
+  int              i, i1 = myCoeff->LowerRow();
   for (i = 0; i <= deg; i++)
   {
     X(i) = myCoeff->Value(i1 + i, Dimension);
   }
 
-  math_Matrix H(0, deg, 0, deg);
-  Hessian(Dimension, Dimension, H);
+  MathUtils_Matrix H(0, deg, 0, deg);
+  Hessian(Dimension, Dimension, H.ChangeArray2());
 
-  G.Multiply(H, X);
+  MathUtils_Vector aGradient(NCollection_Array1<double>(G.ChangeFirst(), G.Lower(), G.Upper()));
+  aGradient.Multiply(H, X);
 }

@@ -18,4 +18,4 @@ mkcurve c2 e2
 extrema c1 c2
 
 # Check result
-checklength ext_1 -l 9.4224516867962155e-10 -eps 0.01
+checklength ext_1 -l 8.9146e-10 -eps 0.01

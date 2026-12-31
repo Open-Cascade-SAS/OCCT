@@ -24,14 +24,13 @@
 #include <BRepGProp_UFunction.hxx>
 #include <GProp_ValueType.hxx>
 #include <Standard_Boolean.hxx>
-#include <math_Function.hxx>
 class gp_Pnt;
 
 //! This class represents the integrand function for the outer
 //! integral computation. The returned value represents the
 //! integral of UFunction. It depends on the value type and the
 //! flag IsByPoint.
-class BRepGProp_TFunction : public math_Function
+class BRepGProp_TFunction
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -61,15 +60,7 @@ public:
   Standard_EXPORT void Init();
 
   //! Setting the expected number of Kronrod points for the outer
-  //! integral computation. This number is required for
-  //! computation of a value of tolerance for inner integral
-  //! computation. After GetStateNumber method call, this number
-  //! is recomputed by the same law as in
-  //! math_KronrodSingleIntegration, i.e. next number of points
-  //! is equal to the current number plus a square root of the
-  //! current number. If the law in math_KronrodSingleIntegration
-  //! is changed, the modification algo should be modified
-  //! accordingly.
+  //! integral computation. An even number is increased by one.
   void SetNbKronrodPoints(const int theNbPoints);
 
   //! Setting the type of the value to be returned. This
@@ -80,25 +71,17 @@ public:
   void SetTolerance(const double aTol);
 
   //! Returns the relative reached error of all values computation since
-  //! the last call of GetStateNumber method.
+  //! last call of Init().
   double ErrorReached() const;
 
   //! Returns the absolut reached error of all values computation since
-  //! the last call of GetStateNumber method.
+  //! last call of Init().
   double AbsolutError() const;
 
   //! Returns a value of the function. The value represents an
   //! integral of UFunction. It is computed with the predefined
   //! tolerance using the adaptive Gauss-Kronrod method.
-  Standard_EXPORT bool Value(const double X, double& F) override;
-
-  //! Redefined method. Remembers the error reached during
-  //! computation of integral values since the object creation
-  //! or the last call of GetStateNumber. It is invoked in each
-  //! algorithm from the package math. Particularly in the
-  //! algorithm math_KronrodSingleIntegration that is used to
-  //! compute the integral of TFunction.
-  Standard_EXPORT int GetStateNumber() override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
 private:
   BRepGProp_Face      mySurface;

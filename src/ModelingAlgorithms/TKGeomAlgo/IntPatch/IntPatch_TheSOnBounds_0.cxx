@@ -30,7 +30,6 @@
 #include <Standard_ConstructionError.hxx>
 #include <Adaptor3d_HVertex.hxx>
 #include <Adaptor2d_Curve2d.hxx>
-#include <IntPatch_HCurve2dTool.hxx>
 #include <IntPatch_HInterTool.hxx>
 #include <Adaptor3d_TopolTool.hxx>
 #include <IntPatch_ArcFunction.hxx>
@@ -42,8 +41,6 @@
 #define TheVertex_hxx <Adaptor3d_HVertex.hxx>
 #define TheArc occ::handle<Adaptor2d_Curve2d>
 #define TheArc_hxx <Adaptor2d_Curve2d.hxx>
-#define TheArcTool IntPatch_HCurve2dTool
-#define TheArcTool_hxx <IntPatch_HCurve2dTool.hxx>
 #define TheSOBTool IntPatch_HInterTool
 #define TheSOBTool_hxx <IntPatch_HInterTool.hxx>
 #define Handle_TheTopolTool occ::handle<Adaptor3d_TopolTool>

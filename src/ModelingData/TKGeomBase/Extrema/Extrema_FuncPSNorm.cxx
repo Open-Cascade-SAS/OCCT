@@ -25,11 +25,8 @@
 
 #include <Extrema_FuncPSNorm.hxx>
 #include <Adaptor3d_Surface.hxx>
-#include <Extrema_POnSurf.hxx>
-#include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
-#include <math_Matrix.hxx>
-#include <Precision.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Standard_TypeMismatch.hxx>
 
 Extrema_FuncPSNorm::Extrema_FuncPSNorm()
@@ -57,8 +54,6 @@ void Extrema_FuncPSNorm::Initialize(const Adaptor3d_Surface& S)
 {
   myS     = &S;
   mySinit = true;
-  myPoint.Clear();
-  mySqDist.Clear();
 }
 
 //=============================================================================
@@ -67,8 +62,6 @@ void Extrema_FuncPSNorm::SetPoint(const gp_Pnt& P)
 {
   myP     = P;
   myPinit = true;
-  myPoint.Clear();
-  mySqDist.Clear();
 }
 
 //=============================================================================
@@ -89,115 +82,50 @@ int Extrema_FuncPSNorm::NbEquations() const
 
 //=============================================================================
 
-bool Extrema_FuncPSNorm::Value(const math_Vector& UV, math_Vector& F)
+bool Extrema_FuncPSNorm::Value(const MathUtils_Vector& UV, MathUtils_Vector& F)
 {
   if (!myPinit || !mySinit)
   {
     throw Standard_TypeMismatch();
   }
-  myU = UV(1);
-  myV = UV(2);
+  myU = UV.At(0);
+  myV = UV.At(1);
   gp_Vec Dus, Dvs;
   myS->D1(myU, myV, myPs, Dus, Dvs);
 
   gp_Vec PPs(myP, myPs);
 
-  F(1) = PPs.Dot(Dus);
-  F(2) = PPs.Dot(Dvs);
+  F.ChangeAt(0) = PPs.Dot(Dus);
+  F.ChangeAt(1) = PPs.Dot(Dvs);
 
   return true;
 }
 
 //=============================================================================
 
-bool Extrema_FuncPSNorm::Derivatives(const math_Vector& UV, math_Matrix& Df)
-{
-  math_Vector F(1, 2);
-  return Values(UV, F, Df);
-}
-
-//=============================================================================
-
-bool Extrema_FuncPSNorm::Values(const math_Vector& UV, math_Vector& F, math_Matrix& Df)
+bool Extrema_FuncPSNorm::Values(const MathUtils_Vector& UV,
+                                MathUtils_Vector&       F,
+                                MathUtils_Matrix&       Df)
 {
   if (!myPinit || !mySinit)
   {
     throw Standard_TypeMismatch();
   }
-  myU = UV(1);
-  myV = UV(2);
+  myU = UV.At(0);
+  myV = UV.At(1);
   gp_Vec Dus, Dvs, Duus, Dvvs, Duvs;
   myS->D2(myU, myV, myPs, Dus, Dvs, Duus, Dvvs, Duvs);
 
   gp_Vec PPs(myP, myPs);
 
-  Df(1, 1) = Dus.SquareMagnitude() + PPs.Dot(Duus);
-  Df(1, 2) = Dvs.Dot(Dus) + PPs.Dot(Duvs);
-  Df(2, 1) = Df(1, 2);
-  Df(2, 2) = Dvs.SquareMagnitude() + PPs.Dot(Dvvs);
+  Df.ChangeAt(0, 0) = Dus.SquareMagnitude() + PPs.Dot(Duus);
+  Df.ChangeAt(0, 1) = Dvs.Dot(Dus) + PPs.Dot(Duvs);
+  Df.ChangeAt(1, 0) = Df.At(0, 1);
+  Df.ChangeAt(1, 1) = Dvs.SquareMagnitude() + PPs.Dot(Dvvs);
 
   // 3. Value
-  F(1) = PPs.Dot(Dus);
-  F(2) = PPs.Dot(Dvs);
+  F.ChangeAt(0) = PPs.Dot(Dus);
+  F.ChangeAt(1) = PPs.Dot(Dvs);
 
   return true;
-}
-
-//=============================================================================
-
-int Extrema_FuncPSNorm::GetStateNumber()
-{
-  if (!myPinit || !mySinit)
-  {
-    throw Standard_TypeMismatch();
-  }
-  // comparison of solution with previous solutions
-  int              i = 1, nbSol = mySqDist.Length();
-  constexpr double tol2d = Precision::PConfusion() * Precision::PConfusion();
-
-  for (; i <= nbSol; i++)
-  {
-    double aU, aV;
-    myPoint(i).Parameter(aU, aV);
-    if (((myU - aU) * (myU - aU) + (myV - aV) * (myV - aV)) <= tol2d)
-    {
-      break;
-    }
-  }
-  if (i <= nbSol)
-  {
-    return 0;
-  }
-  mySqDist.Append(myPs.SquareDistance(myP));
-  myPoint.Append(Extrema_POnSurf(myU, myV, myPs));
-  return 0;
-}
-
-//=============================================================================
-
-int Extrema_FuncPSNorm::NbExt() const
-{
-  return mySqDist.Length();
-}
-
-//=============================================================================
-
-double Extrema_FuncPSNorm::SquareDistance(const int N) const
-{
-  if (!myPinit || !mySinit)
-  {
-    throw Standard_TypeMismatch();
-  }
-  return mySqDist.Value(N);
-}
-
-//=============================================================================
-
-const Extrema_POnSurf& Extrema_FuncPSNorm::Point(const int N) const
-{
-  if (!myPinit || !mySinit)
-  {
-    throw Standard_TypeMismatch();
-  }
-  return myPoint.Value(N);
 }

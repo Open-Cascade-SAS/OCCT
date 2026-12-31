@@ -20,12 +20,10 @@
 #include <Extrema_FuncExtCS.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array2.hxx>
-#include <NCollection_HArray2.hxx>
+#include <NCollection_LinearVector.hxx>
 
 class Adaptor3d_Curve;
 class Adaptor3d_Surface;
-class Extrema_POnCurv;
-class Extrema_POnSurf;
 
 //! It calculates all the extremum distances
 //! between acurve and a surface.
@@ -121,23 +119,31 @@ public:
   Standard_EXPORT const Extrema_POnSurf& PointOnSurface(const int N) const;
 
 private:
-  Standard_EXPORT void GlobMinGenCS(const Adaptor3d_Curve& theC,
-                                    const int              theNbParticles,
-                                    const math_Vector&     theTUVinf,
-                                    const math_Vector&     theTUVsup,
-                                    math_Vector&           theTUV);
+  //! Found extremum.
+  struct Extremum
+  {
+    Extrema_POnCurv PointOnCurve;   //!< point on curve with its parameter
+    Extrema_POnSurf PointOnSurface; //!< point on surface with its U and V
+    double          SquareDistance; //!< square distance between both points
+  };
 
-  Standard_EXPORT void GlobMinConicS(const Adaptor3d_Curve& theC,
-                                     const int              theNbParticles,
-                                     const math_Vector&     theTUVinf,
-                                     const math_Vector&     theTUVsup,
-                                     math_Vector&           theTUV);
+  //! Stores last evaluated point of function, unless its curve parameter is stored already.
+  void addExtremum();
 
-  Standard_EXPORT void GlobMinCQuadric(const Adaptor3d_Curve& theC,
-                                       const int              theNbParticles,
-                                       const math_Vector&     theTUVinf,
-                                       const math_Vector&     theTUVsup,
-                                       math_Vector&           theTUV);
+  Standard_EXPORT void GlobMinGenCS(const Adaptor3d_Curve&  theC,
+                                    const MathUtils_Vector& theTUVinf,
+                                    const MathUtils_Vector& theTUVsup,
+                                    MathUtils_Vector&       theTUV);
+
+  Standard_EXPORT void GlobMinConicS(const Adaptor3d_Curve&  theC,
+                                     const MathUtils_Vector& theTUVinf,
+                                     const MathUtils_Vector& theTUVsup,
+                                     MathUtils_Vector&       theTUV);
+
+  Standard_EXPORT void GlobMinCQuadric(const Adaptor3d_Curve&  theC,
+                                       const MathUtils_Vector& theTUVinf,
+                                       const MathUtils_Vector& theTUVsup,
+                                       MathUtils_Vector&       theTUV);
 
 private:
   // disallow copies
@@ -145,21 +151,22 @@ private:
   Extrema_GenExtCS& operator=(const Extrema_GenExtCS&) = delete;
 
 private:
-  bool                                     myDone;
-  double                                   mytmin;
-  double                                   mytsup;
-  double                                   myumin;
-  double                                   myusup;
-  double                                   myvmin;
-  double                                   myvsup;
-  int                                      mytsample;
-  int                                      myusample;
-  int                                      myvsample;
-  double                                   mytol1;
-  double                                   mytol2;
-  Extrema_FuncExtCS                        myF;
-  const Adaptor3d_Surface*                 myS;
-  occ::handle<NCollection_HArray2<gp_Pnt>> mySurfPnts;
+  bool                               myDone;
+  double                             mytmin;
+  double                             mytsup;
+  double                             myumin;
+  double                             myusup;
+  double                             myvmin;
+  double                             myvsup;
+  int                                mytsample;
+  int                                myusample;
+  int                                myvsample;
+  double                             mytol1;
+  double                             mytol2;
+  Extrema_FuncExtCS                  myF;
+  NCollection_LinearVector<Extremum> myExtrema; //!< Found extrema, public indices start from 1.
+  const Adaptor3d_Surface*           myS;
+  NCollection_Array2<gp_Pnt>         mySurfPnts; //!< Points of sampling grid of surface.
 };
 
 #endif // _Extrema_GenExtCS_HeaderFile

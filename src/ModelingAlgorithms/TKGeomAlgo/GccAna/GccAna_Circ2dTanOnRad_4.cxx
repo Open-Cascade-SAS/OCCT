@@ -154,26 +154,19 @@ GccAna_Circ2dTanOnRad::GccAna_Circ2dTanOnRad(const GccEnt_QualifiedLin& Qualifie
               gp_Ax2d  axe(Center, dirx);
               cirsol(NbrSol) = gp_Circ2d(axe, Radius);
               //             ======================================
-              gp_Dir2d dc1(origin1.XY() - Center.XY());
-              sign = (int)dc1.Dot(normL1);
               if (!Qualified1.IsUnqualified())
               {
                 qualifier1(NbrSol) = Qualified1.Qualifier();
               }
-              else if (dc1.Dot(normL1) > 0.0)
-              {
-                qualifier1(NbrSol) = GccEnt_outside;
-              }
               else
               {
-                qualifier1(NbrSol) = GccEnt_enclosed;
+                qualifier1(NbrSol) = sign > 0 ? GccEnt_enclosed : GccEnt_outside;
               }
-              pntcen3(NbrSol)   = cirsol(NbrSol).Location();
-              pnttg1sol(NbrSol) = gp_Pnt2d(
-                pntcen3(NbrSol).XY() + gp_XY(sign * Radius * dir1.Y(), -sign * Radius * dir1.X()));
-              pararg1(NbrSol) = ElCLib::Parameter(L1, pnttg1sol(NbrSol));
-              par1sol(NbrSol) = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
-              parcen3(NbrSol) = ElCLib::Parameter(OnCirc, pntcen3(NbrSol));
+              pntcen3(NbrSol)   = Center;
+              pnttg1sol(NbrSol) = gp_Pnt2d(Center.XY() - sign * Radius * normL1.XY());
+              pararg1(NbrSol)   = ElCLib::Parameter(L1, pnttg1sol(NbrSol));
+              par1sol(NbrSol)   = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
+              parcen3(NbrSol)   = ElCLib::Parameter(OnCirc, pntcen3(NbrSol));
             }
           }
           WellDone = true;

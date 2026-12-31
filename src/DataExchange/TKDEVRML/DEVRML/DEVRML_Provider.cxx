@@ -25,16 +25,12 @@
 #include <DE_ValidationUtils.hxx>
 #include <DEVRML_ConfigurationNode.hxx>
 #include <Message.hxx>
-#include <OSD_Path.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
 #include <TDocStd_Document.hxx>
 #include <VrmlAPI_CafReader.hxx>
 #include <VrmlAPI_Writer.hxx>
-#include <VrmlData_Scene.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
-
-#include <stdexcept>
 
 IMPLEMENT_STANDARD_RTTIEXT(DEVRML_Provider, DE_Provider)
 
@@ -52,79 +48,6 @@ static occ::handle<DEVRML_ConfigurationNode> ValidateConfigurationNode(
     return occ::handle<DEVRML_ConfigurationNode>();
   }
   return occ::down_cast<DEVRML_ConfigurationNode>(theNode);
-}
-
-// Static function to handle VrmlData_Scene status errors
-static bool HandleVrmlSceneStatus(const VrmlData_Scene&          theScene,
-                                  const TCollection_AsciiString& theContext)
-{
-  const char* aStr = nullptr;
-  switch (theScene.Status())
-  {
-    case VrmlData_StatusOK:
-      return true;
-    case VrmlData_EmptyData:
-      aStr = "EmptyData";
-      break;
-    case VrmlData_UnrecoverableError:
-      aStr = "UnrecoverableError";
-      break;
-    case VrmlData_GeneralError:
-      aStr = "GeneralError";
-      break;
-    case VrmlData_EndOfFile:
-      aStr = "EndOfFile";
-      break;
-    case VrmlData_NotVrmlFile:
-      aStr = "NotVrmlFile";
-      break;
-    case VrmlData_CannotOpenFile:
-      aStr = "CannotOpenFile";
-      break;
-    case VrmlData_VrmlFormatError:
-      aStr = "VrmlFormatError";
-      break;
-    case VrmlData_NumericInputError:
-      aStr = "NumericInputError";
-      break;
-    case VrmlData_IrrelevantNumber:
-      aStr = "IrrelevantNumber";
-      break;
-    case VrmlData_BooleanInputError:
-      aStr = "BooleanInputError";
-      break;
-    case VrmlData_StringInputError:
-      aStr = "StringInputError";
-      break;
-    case VrmlData_NodeNameUnknown:
-      aStr = "NodeNameUnknown";
-      break;
-    case VrmlData_NonPositiveSize:
-      aStr = "NonPositiveSize";
-      break;
-    case VrmlData_ReadUnknownNode:
-      aStr = "ReadUnknownNode";
-      break;
-    case VrmlData_NonSupportedFeature:
-      aStr = "NonSupportedFeature";
-      break;
-    case VrmlData_OutputStreamUndefined:
-      aStr = "OutputStreamUndefined";
-      break;
-    case VrmlData_NotImplemented:
-      aStr = "NotImplemented";
-      break;
-    default:
-      break;
-  }
-
-  if (aStr)
-  {
-    Message::SendFail() << "Error in the DEVRML_Provider during " << theContext
-                        << ": ++ VRML Error: " << aStr << " in line " << theScene.GetLineError();
-    return false;
-  }
-  return true;
 }
 
 // Static function to calculate scaling factor
@@ -150,87 +73,33 @@ static double CalculateScalingFactor(const occ::handle<TDocStd_Document>&       
   return aScaling;
 }
 
-// Static function to extract VRML directory path from file path
-static TCollection_AsciiString ExtractVrmlDirectory(const TCollection_AsciiString& thePath)
+//==================================================================================================
+
+void configureReader(VrmlAPI_CafReader&                           theReader,
+                     const occ::handle<DEVRML_ConfigurationNode>& theNode)
 {
-  OSD_Path                aPath(thePath.ToCString());
-  TCollection_AsciiString aVrmlDir(".");
-  TCollection_AsciiString aDisk = aPath.Disk();
-  TCollection_AsciiString aTrek = aPath.Trek();
-  if (!aTrek.IsEmpty())
-  {
-    if (!aDisk.IsEmpty())
-    {
-      aVrmlDir = aDisk;
-    }
-    else
-    {
-      aVrmlDir.Clear();
-    }
-    aTrek.ChangeAll('|', '/');
-    aVrmlDir += aTrek;
-  }
-  return aVrmlDir;
-}
-
-// Static function to process VRML scene from stream and extract shape
-static bool ProcessVrmlScene(Standard_IStream&                            theStream,
-                             const occ::handle<DEVRML_ConfigurationNode>& theNode,
-                             const TCollection_AsciiString&               theVrmlDir,
-                             TopoDS_Shape&                                theShape,
-                             const TCollection_AsciiString&               theContext)
-{
-  VrmlData_Scene aScene;
-  aScene.SetLinearScale(theNode->GlobalParameters.LengthUnit);
-  aScene.SetVrmlDir(theVrmlDir);
-
-  aScene << theStream;
-
-  if (!HandleVrmlSceneStatus(aScene, theContext))
-  {
-    return false;
-  }
-
-  if (aScene.Status() == VrmlData_StatusOK)
-  {
-    NCollection_DataMap<occ::handle<TopoDS_TShape>, occ::handle<VrmlData_Appearance>> aShapeAppMap;
-    TopoDS_Shape aShape = aScene.GetShape(aShapeAppMap);
-    theShape            = aShape;
-
-    // Verify that a valid shape was extracted
-    if (theShape.IsNull())
-    {
-      Message::SendFail() << "Error in the DEVRML_Provider during " << theContext
-                          << ": VRML scene processed successfully but no geometry was extracted";
-      return false;
-    }
-  }
-  else
-  {
-    // Scene status was not OK but HandleVrmlSceneStatus didn't catch it
-    Message::SendFail() << "Error in the DEVRML_Provider during " << theContext
-                        << ": VRML scene status is not OK but no specific error was reported";
-    return false;
-  }
-
-  return true;
+  theReader.SetFileLengthUnit(theNode->InternalParameters.ReadFileUnit);
+  theReader.SetSystemLengthUnit(theNode->GlobalParameters.LengthUnit * 0.001);
+  theReader.SetFileCoordinateSystem(theNode->InternalParameters.ReadFileCoordinateSys);
+  theReader.SetSystemCoordinateSystem(theNode->InternalParameters.ReadSystemCoordinateSys);
 }
 
 //==================================================================================================
 
-bool readNamedStreams(DE_Provider::ReadStreamList&                 theStreams,
-                      const occ::handle<DEVRML_ConfigurationNode>& theNode,
-                      const occ::handle<TDocStd_Document>&         theDocument,
-                      TopoDS_Shape&                                theShape,
-                      const Message_ProgressRange&                 theProgress)
+bool readStreams(DE_Provider::ReadStreamList&                 theStreams,
+                 const occ::handle<DEVRML_ConfigurationNode>& theNode,
+                 const occ::handle<TDocStd_Document>&         theDocument,
+                 TopoDS_Shape&                                theShape,
+                 const Message_ProgressRange&                 theProgress)
 {
   VrmlAPI_CafReader aReader;
   aReader.SetDocument(theDocument);
-  aReader.SetResourceStreams(&theStreams);
-  aReader.SetFileLengthUnit(theNode->InternalParameters.ReadFileUnit);
-  aReader.SetSystemLengthUnit(theNode->GlobalParameters.LengthUnit * 0.001);
-  aReader.SetFileCoordinateSystem(theNode->InternalParameters.ReadFileCoordinateSys);
-  aReader.SetSystemCoordinateSystem(theNode->InternalParameters.ReadSystemCoordinateSys);
+  // Single stream keeps Inline and image file lookup.
+  if (theStreams.Size() > 1)
+  {
+    aReader.SetResourceStreams(&theStreams);
+  }
+  configureReader(aReader, theNode);
   aReader.SetFillIncompleteDocument(false);
   if (!aReader.Perform(theStreams.First().Stream, theProgress, theStreams.First().Path))
   {
@@ -299,13 +168,12 @@ bool DEVRML_Provider::Read(const TCollection_AsciiString&       thePath,
 
   VrmlAPI_CafReader aVrmlReader;
   aVrmlReader.SetDocument(theDocument);
-  aVrmlReader.SetFileLengthUnit(aNode->InternalParameters.ReadFileUnit);
-  aVrmlReader.SetSystemLengthUnit(aNode->GlobalParameters.LengthUnit);
-  aVrmlReader.SetFileCoordinateSystem(aNode->InternalParameters.ReadFileCoordinateSys);
-  aVrmlReader.SetSystemCoordinateSystem(aNode->InternalParameters.ReadSystemCoordinateSys);
+  configureReader(aVrmlReader, aNode);
   aVrmlReader.SetFillIncompleteDocument(aNode->InternalParameters.ReadFillIncomplete);
 
-  XCAFDoc_DocumentTool::SetLengthUnit(theDocument, aNode->InternalParameters.ReadFileUnit);
+  XCAFDoc_DocumentTool::SetLengthUnit(theDocument,
+                                      aNode->GlobalParameters.LengthUnit,
+                                      UnitsMethods_LengthUnit_Millimeter);
 
   if (!aVrmlReader.Perform(thePath, theProgress))
   {
@@ -385,7 +253,6 @@ bool DEVRML_Provider::Read(const TCollection_AsciiString& thePath,
                            TopoDS_Shape&                  theShape,
                            const Message_ProgressRange&   theProgress)
 {
-  (void)theProgress;
   TCollection_AsciiString aContext = "reading the file ";
   aContext += thePath;
   occ::handle<DEVRML_ConfigurationNode> aNode = ValidateConfigurationNode(GetNode(), aContext);
@@ -394,18 +261,15 @@ bool DEVRML_Provider::Read(const TCollection_AsciiString& thePath,
     return false;
   }
 
-  std::filebuf aFic;
-  std::istream aStream(&aFic);
-
-  if (!aFic.open(thePath.ToCString(), std::ios::in))
+  VrmlAPI_CafReader aReader;
+  configureReader(aReader, aNode);
+  if (!aReader.Perform(thePath, theProgress))
   {
-    Message::SendFail() << "Error in the DEVRML_Provider during reading the file " << thePath
-                        << "\t: cannot open file";
+    Message::SendFail() << "Error in the DEVRML_Provider during " << aContext;
     return false;
   }
-
-  TCollection_AsciiString aVrmlDir = ExtractVrmlDirectory(thePath);
-  return ProcessVrmlScene(aStream, aNode, aVrmlDir, theShape, aContext);
+  theShape = aReader.SingleShape();
+  return !theShape.IsNull();
 }
 
 //=================================================================================================
@@ -486,27 +350,14 @@ bool DEVRML_Provider::Read(ReadStreamList&                      theStreams,
     return false;
   }
 
-  if (theStreams.Size() > 1)
-  {
-    const occ::handle<DEVRML_ConfigurationNode> aNode =
-      ValidateConfigurationNode(GetNode(), aFullContext);
-    if (aNode.IsNull())
-    {
-      return false;
-    }
-    TopoDS_Shape aShape;
-    return readNamedStreams(theStreams, aNode, theDocument, aShape, theProgress);
-  }
-
-  TopoDS_Shape aShape;
-  if (!Read(theStreams, aShape, theProgress))
+  const occ::handle<DEVRML_ConfigurationNode> aNode =
+    ValidateConfigurationNode(GetNode(), aFullContext);
+  if (aNode.IsNull())
   {
     return false;
   }
-
-  occ::handle<XCAFDoc_ShapeTool> aShapeTool = XCAFDoc_DocumentTool::ShapeTool(theDocument->Main());
-  aShapeTool->AddShape(aShape);
-  return true;
+  TopoDS_Shape aShape;
+  return readStreams(theStreams, aNode, theDocument, aShape, theProgress);
 }
 
 //=================================================================================================
@@ -560,7 +411,6 @@ bool DEVRML_Provider::Read(ReadStreamList&              theStreams,
                            TopoDS_Shape&                theShape,
                            const Message_ProgressRange& theProgress)
 {
-  (void)theProgress;
   TCollection_AsciiString aContext = "reading stream";
   if (!DE_ValidationUtils::ValidateReadStreamList(theStreams,
                                                   aContext,
@@ -570,9 +420,7 @@ bool DEVRML_Provider::Read(ReadStreamList&              theStreams,
     return false;
   }
 
-  const TCollection_AsciiString& aFirstKey = theStreams.First().Path;
-  Standard_IStream&              aStream   = theStreams.First().Stream;
-
+  const TCollection_AsciiString&        aFirstKey    = theStreams.First().Path;
   TCollection_AsciiString               aFullContext = aContext + " " + aFirstKey;
   occ::handle<DEVRML_ConfigurationNode> aNode = ValidateConfigurationNode(GetNode(), aFullContext);
   if (aNode.IsNull())
@@ -580,11 +428,7 @@ bool DEVRML_Provider::Read(ReadStreamList&              theStreams,
     return false;
   }
 
-  if (theStreams.Size() > 1)
-  {
-    return readNamedStreams(theStreams, aNode, nullptr, theShape, theProgress);
-  }
-  return ProcessVrmlScene(aStream, aNode, ".", theShape, aContext);
+  return readStreams(theStreams, aNode, nullptr, theShape, theProgress);
 }
 
 //=================================================================================================

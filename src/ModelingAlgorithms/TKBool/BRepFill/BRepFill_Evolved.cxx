@@ -194,8 +194,7 @@ static void EdgeVertices(const TopoDS_Edge& E, TopoDS_Vertex& V1, TopoDS_Vertex&
 //=================================================================================================
 
 BRepFill_Evolved::BRepFill_Evolved()
-    : myIsDone(false),
-      mySpineType(true)
+    : myIsDone(false)
 {
 }
 
@@ -322,7 +321,6 @@ void BRepFill_Evolved::Perform(const TopoDS_Wire&     Spine,
                                const GeomAbs_JoinType Join,
                                const bool             Solid)
 {
-  mySpineType       = false;
   TopoDS_Face aFace = BRepLib_MakeFace(Spine, true);
   PrivatePerform(aFace, Profile, AxeProf, Join, Solid);
 }
@@ -335,7 +333,6 @@ void BRepFill_Evolved::Perform(const TopoDS_Face&     Spine,
                                const GeomAbs_JoinType Join,
                                const bool             Solid)
 {
-  mySpineType = true;
   PrivatePerform(Spine, Profile, AxeProf, Join, Solid);
 }
 

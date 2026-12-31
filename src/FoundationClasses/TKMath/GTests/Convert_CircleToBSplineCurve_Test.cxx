@@ -20,6 +20,37 @@
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt2d.hxx>
 
+#include <cmath>
+#include <initializer_list>
+
+//==================================================================================================
+
+TEST(Convert_CircleToBSplineCurveTest, FullPeriodArcHasExactEndpointIdentity)
+{
+  const gp_Circ2d aCircle(gp_Ax2d(gp_Pnt2d(3, -2), gp_Dir2d(1, 0)), 5);
+  for (const Convert_ParameterisationType aType :
+       {Convert_TgtThetaOver2, Convert_TgtThetaOver2_3, Convert_TgtThetaOver2_4})
+  {
+    for (const double aFirst : {0., .5})
+    {
+      const Convert_CircleToBSplineCurve aConvert(aCircle, aFirst, aFirst + 2 * M_PI, aType);
+      ASSERT_FALSE(aConvert.IsPeriodic());
+      const NCollection_Array1<gp_Pnt2d>& aPoles = aConvert.Poles();
+      EXPECT_EQ(aPoles.First().X(), aPoles.Last().X());
+      EXPECT_EQ(aPoles.First().Y(), aPoles.Last().Y());
+      EXPECT_EQ(aConvert.Weights().First(), aConvert.Weights().Last());
+      EXPECT_EQ(aConvert.Knots().First(), aFirst);
+      EXPECT_EQ(aConvert.Knots().Last(), aFirst + 2 * M_PI);
+    }
+  }
+  const gp_Circ2d                    aUnitCircle(gp_Ax2d(gp_Pnt2d(), gp_Dir2d(1, 0)), 1);
+  const double                       aLast = std::nextafter(2 * M_PI, 0.);
+  const Convert_CircleToBSplineCurve anArc(aUnitCircle, 0, aLast, Convert_TgtThetaOver2);
+  EXPECT_NE(anArc.Poles().First().Y(), anArc.Poles().Last().Y());
+  EXPECT_EQ(anArc.Poles().Last().Y(), std::sin(aLast));
+  EXPECT_EQ(anArc.Knots().Last(), aLast);
+}
+
 TEST(Convert_CircleToBSplineCurveTest, FullCircle_TgtThetaOver2)
 {
   const gp_Circ2d                    aCirc(gp_Ax2d(gp_Pnt2d(0.0, 0.0), gp_Dir2d(1.0, 0.0)), 5.0);

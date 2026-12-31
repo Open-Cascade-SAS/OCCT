@@ -198,19 +198,6 @@ public:
    */
   Type& operator[](const int aIndex) { return ChangeValue(aIndex); }
 
-  /**
-   * dump the contents
-   */
-  void Dump() const
-  {
-    printf("\n ArrayOfSectionLines 0-> %d", myNbItems - 1);
-    for (int i = 0; i < myNbItems; i++)
-    {
-      (*this)[i].Dump();
-    }
-    printf("\n");
-  }
-
 protected:
   int                   myNbAllocated;
   int                   myNbItems;

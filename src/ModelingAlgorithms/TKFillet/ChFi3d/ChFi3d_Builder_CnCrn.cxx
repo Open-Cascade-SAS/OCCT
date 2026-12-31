@@ -59,6 +59,8 @@
 #include <ChFiDS_CommonPoint.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_SurfData.hxx>
+#include <ExtremaCC_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <NCollection_Sequence.hxx>
 #include <NCollection_HSequence.hxx>
 #include <ChFiDS_Stripe.hxx>
@@ -66,9 +68,6 @@
 #include <ChFiDS_Regul.hxx>
 #include <ChFiDS_Spine.hxx>
 #include <NCollection_Array1.hxx>
-#include <Extrema_ExtCC.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_POnCurv.hxx>
 #include <FairCurve_Batten.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
@@ -92,7 +91,7 @@
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <PLib.hxx>
 #include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
@@ -358,9 +357,9 @@ static void CurveHermite(const TopOpeBRepDS_DataStructure&                DStr,
   c1->D1(picmoins, p01, d11);
   c2->D1(picplus, p02, d12);
   int                        size = 4;
-  math_Matrix                MatCoefs(1, size, 1, size);
+  MathUtils_Matrix           MatCoefs(1, size, 1, size);
   NCollection_Array1<gp_XYZ> Cont(1, size);
-  PLib::HermiteCoefficients(0, 1, 1, 1, MatCoefs);
+  PLib::HermiteCoefficients(0, 1, 1, 1, MatCoefs.ChangeArray2());
   double L1     = p01.Distance(p02);
   double lambda = ((double)1) / std::max(d11.Magnitude() / L1, 1.e-6);
   Cont(1)       = p01.XYZ();
@@ -475,36 +474,37 @@ static void CurveHermite(const TopOpeBRepDS_DataStructure&                DStr,
       }
     }
   }
+  ExtremaCC_Solver aSolver;
+  ExtremaPC_Solver aProjector;
+  aProjector.SetConfig(ExtremaPC::Config::FromTolerance(ExtremaPC::THE_EXTREMA_TOLERANCE));
   for (nb = 1; nb <= nbface - 1; nb++)
   {
     BRepAdaptor_Curve C(TopoDS::Edge(Ecom.Value(nb)));
     C.D0(param.Value(nb), p02);
     GeomAdaptor_Curve L(Bezier);
-    Extrema_ExtCC     ext(C, L);
-    if (ext.IsDone())
+    aSolver.Initialize(C, L);
+    const ExtremaCC::Result& aResult = aSolver.Perform(Precision::Confusion());
+    const bool isFound = (aResult.IsDone() || aResult.IsInfinite()) && aResult.NbExt() != 0;
+    if (isFound && !aResult.IsInfinite())
     {
-      if (!ext.IsParallel() && ext.NbExt() != 0)
+      const ExtremaCC::ExtremumResult& anExt = aResult[*aResult.MinIndex()];
+      if (std::sqrt(anExt.SquareDistance) < Precision::Confusion())
       {
-        Extrema_POnCurv POnC, POnL;
-        ext.Points(1, POnC, POnL);
-        if (POnC.Value().Distance(POnL.Value()) < Precision::Confusion())
+        param.ChangeValue(nb) = anExt.Parameter1;
+      }
+      else
+      {
+        if (!cproj.Value(nb).IsNull())
         {
-          param.ChangeValue(nb) = POnC.Parameter();
+          cproj.Value(nb)->D0(cproj.Value(nb)->LastParameter(), p01);
         }
-        else
+        else if (!cproj.Value(nb + 1).IsNull())
         {
-          if (!cproj.Value(nb).IsNull())
-          {
-            cproj.Value(nb)->D0(cproj.Value(nb)->LastParameter(), p01);
-          }
-          else if (!cproj.Value(nb + 1).IsNull())
-          {
-            cproj.Value(nb + 1)->D0(cproj.Value(nb + 1)->FirstParameter(), p01);
-          }
+          cproj.Value(nb + 1)->D0(cproj.Value(nb + 1)->FirstParameter(), p01);
         }
       }
     }
-    if (!ext.IsDone() || ext.NbExt() == 0)
+    if (!isFound)
     {
       if (!cproj.Value(nb).IsNull())
       {
@@ -516,14 +516,11 @@ static void CurveHermite(const TopOpeBRepDS_DataStructure&                DStr,
       }
       if (p01.Distance(p02) > 1.e-4)
       {
-        Extrema_ExtPC ext1(p01, C);
-        if (ext1.IsDone())
+        aProjector.Initialize(C);
+        const ExtremaPC::Result& aProjection = aProjector.Perform(p01);
+        if ((aProjection.IsDone() || aProjection.IsInfinite()) && aProjection.NbExt() != 0)
         {
-          if (ext1.NbExt() != 0)
-          {
-            Extrema_POnCurv POnC(ext1.Point(1));
-            param.ChangeValue(nb) = POnC.Parameter();
-          }
+          param.ChangeValue(nb) = ChFi3d_NearestParameter(aProjection);
         }
       }
     }
@@ -3454,11 +3451,6 @@ void ChFi3d_Builder::PerformMoreThreeCorner(const int Jndex, const int nconges)
 #ifdef OCCT_DEBUG
 //    double ang1=PSurf.G1Error();
 #endif
-    //     gp_Vec n1,n2,du,dv,du1,dv1;
-    //     gp_Pnt pp,pp1;
-    //     double tpar;
-    //     gp_Pnt2d uv;
-    //     double scal;
 
     TopOpeBRepDS_Surface Tsurf(Surf, Mapp.ApproxError());
     int                  Isurf = DStr.AddSurface(Tsurf);

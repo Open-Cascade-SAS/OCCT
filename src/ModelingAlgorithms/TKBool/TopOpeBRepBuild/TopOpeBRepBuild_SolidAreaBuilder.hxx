@@ -39,12 +39,6 @@ public:
 
   Standard_EXPORT TopOpeBRepBuild_SolidAreaBuilder();
 
-  //! Creates a SolidAreaBuilder to build Solids on
-  //! the (shells,blocks of face) of <LS>, using the classifier <LC>.
-  Standard_EXPORT TopOpeBRepBuild_SolidAreaBuilder(TopOpeBRepBuild_LoopSet&        LS,
-                                                   TopOpeBRepBuild_LoopClassifier& LC,
-                                                   const bool ForceClass = false);
-
   Standard_EXPORT void InitSolidAreaBuilder(TopOpeBRepBuild_LoopSet&        LS,
                                             TopOpeBRepBuild_LoopClassifier& LC,
                                             const bool                      ForceClass = false);

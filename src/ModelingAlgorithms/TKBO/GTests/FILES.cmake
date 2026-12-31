@@ -17,5 +17,6 @@ set(OCCT_TKBO_GTests_FILES
   BRepAlgoAPI_Splitter_Test.cxx
   BRepAlgoAPI_Simplify_Test.cxx
   IntTools_FaceFace_Test.cxx
+  IntTools_Tools_Test.cxx
   IntTools_EdgeEdge_Test.cxx
 )

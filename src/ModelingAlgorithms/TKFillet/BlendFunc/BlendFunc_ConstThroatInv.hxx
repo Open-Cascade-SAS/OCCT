@@ -17,9 +17,9 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <BlendFunc_GenChamfInv.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
-class math_Matrix;
+class MathUtils_Matrix;
 
 //! Class for a function used to compute a ConstThroat chamfer on a surface's boundary
 class BlendFunc_ConstThroatInv : public BlendFunc_GenChamfInv
@@ -31,25 +31,37 @@ public:
                                            const occ::handle<Adaptor3d_Surface>& S2,
                                            const occ::handle<Adaptor3d_Curve>&   C);
 
-  Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
+  Standard_EXPORT bool IsSolution(const MathUtils_Vector& Sol, const double Tol) override;
 
   //! computes the values <F> of the Functions for the
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F) override;
 
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
+  //! returns the values <F> of the functions and the derivatives
+  //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X,
+                              MathUtils_Vector&       F,
+                              MathUtils_Matrix&       D) override;
 
   using Blend_FuncInv::Set;
 
   Standard_EXPORT void Set(const double theThroat, const double, const int Choix) override;
 
 protected:
+  //! Fills values from current points on surfaces.
+  Standard_EXPORT virtual void fillValues(MathUtils_Vector& F) const;
+
+  //! Fills derivatives from current points on surfaces and their tangents.
+  //! @param[in] theTangent2d tangent of curve on surface
+  //! @param[in] theDNPlan    derivative of normal of guide plane
+  Standard_EXPORT virtual void fillDerivatives(const gp_Vec2d&   theTangent2d,
+                                               const gp_Vec&     theDNPlan,
+                                               MathUtils_Matrix& D) const;
+
   double Throat;
 
   double param;

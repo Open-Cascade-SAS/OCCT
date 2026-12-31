@@ -195,11 +195,12 @@ static void AdvCompute(CPnts_AbscissaPoint& theComputer,
     case GCPnts_Parametrized: {
       // theComputer.Init (theC);
       theComputer.Init(theC, theEPSILON); // rbv's modification
-      theComputer.AdvPerform(theAbscis, theU0, theUi, theEPSILON);
+      theComputer.AdvPerform(theAbscis, theU0, theUi, theC.Resolution(theEPSILON), theEPSILON);
       return;
     }
     case GCPnts_AbsComposite: {
-      const int                  aNbIntervals = theC.NbIntervals(GeomAbs_CN);
+      const double               aParameterTolerance = theC.Resolution(theEPSILON);
+      const int                  aNbIntervals        = theC.NbIntervals(GeomAbs_CN);
       NCollection_Array1<double> aTI(1, aNbIntervals + 1);
       theC.Intervals(aTI, GeomAbs_CN);
       double aL = 0.0, aSign = 1.0;
@@ -231,7 +232,7 @@ static void AdvCompute(CPnts_AbscissaPoint& theComputer,
             theUi = theU0 + theUi;
           }
           theComputer.Init(theC, theU0, aTI(anIndex + 1), theEPSILON);
-          theComputer.AdvPerform(aSign * theAbscis, theU0, theUi, theEPSILON);
+          theComputer.AdvPerform(aSign * theAbscis, theU0, theUi, aParameterTolerance, theEPSILON);
           return;
         }
         else
@@ -266,7 +267,7 @@ static void AdvCompute(CPnts_AbscissaPoint& theComputer,
             }
           }
           theComputer.Init(theC, aTI(anIndex), aTI(anIndex + 1), theEPSILON);
-          theComputer.AdvPerform(aSign * theAbscis, theU0, theUi, theEPSILON);
+          theComputer.AdvPerform(aSign * theAbscis, theU0, theUi, aParameterTolerance, theEPSILON);
           return;
         }
         else
@@ -303,7 +304,7 @@ static void AdvCompute(CPnts_AbscissaPoint& theComputer,
       }
 
       theComputer.Init(theC, theU0, aU1, theEPSILON);
-      theComputer.AdvPerform(aSign * theAbscis, theU0, theUi, theEPSILON);
+      theComputer.AdvPerform(aSign * theAbscis, theU0, theUi, aParameterTolerance, theEPSILON);
       return;
     }
     break;
@@ -481,14 +482,10 @@ void GCPnts_AbscissaPoint::advCompute(const double    theTol,
                                       const double    theAbscissa,
                                       const double    theU0)
 {
-  const double aL = GCPnts_AbscissaPoint::Length(theC, theTol);
-  /*if (aL < Precision::Confusion())
-  {
-    throw Standard_ConstructionError ("GCPnts_AbscissaPoint::GCPnts_AbscissaPoint");
-  }*/
-  double anAbscis = theAbscissa;
-  double aUU0     = theU0;
-  double aUUi     = 0.0;
+  const double aL       = GCPnts_AbscissaPoint::Length(theC, theTol);
+  double       anAbscis = theAbscissa;
+  double       aUU0     = theU0;
+  double       aUUi     = 0.0;
   if (aL >= Precision::Confusion())
   {
     aUUi = theU0 + (anAbscis / aL) * (theC.LastParameter() - theC.FirstParameter());

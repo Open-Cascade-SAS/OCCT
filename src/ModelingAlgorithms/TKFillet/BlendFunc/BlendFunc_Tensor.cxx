@@ -24,8 +24,8 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <BlendFunc_Tensor.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
 BlendFunc_Tensor::BlendFunc_Tensor(const int NbRow, const int NbCol, const int NbMat)
     : Tab(1, NbRow * NbMat * NbCol),
@@ -43,7 +43,7 @@ void BlendFunc_Tensor::Init(const double InitialValue)
   Tab.Init(InitialValue);
 }
 
-void BlendFunc_Tensor::Multiply(const math_Vector& Right, math_Matrix& M) const
+void BlendFunc_Tensor::Multiply(const MathUtils_Vector& Right, MathUtils_Matrix& M) const
 {
   int    i, j, k;
   double Somme;

@@ -22,6 +22,7 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <ElCLib.hxx>
+#include <Extrema_ConicMinimum.pxx>
 #include <Extrema_ExtPElC.hxx>
 #include <Extrema_POnCurv.hxx>
 #include <gp_Circ.hxx>
@@ -30,8 +31,9 @@
 #include <gp_Lin.hxx>
 #include <gp_Parab.hxx>
 #include <gp_Pnt.hxx>
-#include <math_DirectPolynomialRoots.hxx>
-#include <math_TrigonometricFunctionRoots.hxx>
+#include <MathPoly_Cubic.hxx>
+#include <MathPoly_General.hxx>
+#include <MathRoot_Trig.hxx>
 #include <Precision.hxx>
 #include <Standard_NotImplemented.hxx>
 #include <Standard_OutOfRange.hxx>
@@ -230,7 +232,7 @@ Method:
           C(u) = (A*Cos,B*Sin) and Pp = (X,Y);
      Then, (1) <=> (A*Cos-X,B*Sin-Y).(-A*Sin,B*Cos) = 0.
                     (B**2-A**2)*Cos*Sin - B*Y*Cos + A*X*Sin = 0.
-     Use algorithm math_TrigonometricFunctionRoots to solve this equation.
+     Use algorithm MathRoot::Trigonometric to solve this equation.
 -----------------------------------------------------------------------------*/
 {
   myDone  = false;
@@ -245,7 +247,6 @@ Method:
 
   // 2- Calculation of solutions ...
 
-  int    NoSol, NbSol;
   double A = C.MajorRadius();
   double B = C.MinorRadius();
   gp_Vec OPp(O, Pp);
@@ -266,24 +267,31 @@ Method:
     ko3 = 0.0;
   }
 
-  //  math_TrigonometricFunctionRoots Sol(0.,(B*B-A*A)/2.,-B*Y,A*X,0.,Uinf,Usup);
-  math_TrigonometricFunctionRoots Sol(0., ko2, ko3, ko4, 0., Uinf, Usup);
+  const MathRoot::TrigResult Sol = MathRoot::Trigonometric(0.,
+                                                           ko2,
+                                                           ko3,
+                                                           ko4,
+                                                           0.,
+                                                           Uinf,
+                                                           Usup,
+                                                           MathRoot::THE_TRIG_COEFFICIENT_TOLERANCE,
+                                                           MathRoot::THE_TRIG_RESIDUE_TOLERANCE);
 
-  if (!Sol.IsDone())
+  // If every angle is a solution, all points have same distance and no extremum is listed.
+  if (!Sol.IsDone() && Sol.Status != MathUtils::Status::InfiniteSolutions)
   {
     return;
   }
-  gp_Pnt Cu;
-  double Us;
-  NbSol = Sol.NbSolutions();
-  for (NoSol = 1; NoSol <= NbSol; NoSol++)
+  gp_Pnt       Cu;
+  double       Us;
+  const size_t aNbSolutions = Sol.NbRootsWithMultiplicity();
+  for (size_t aSolution = 0; aSolution < aNbSolutions; ++aSolution)
   {
-    Us                = Sol.Value(NoSol);
+    Us                = Sol.RootWithMultiplicity(aSolution);
     Cu                = ElCLib::Value(Us, C);
     mySqDist[myNbExt] = Cu.SquareDistance(P);
     myPoint[myNbExt]  = Extrema_POnCurv(Us, Cu);
-    Cu                = ElCLib::Value(Us + 0.1, C);
-    myIsMin[myNbExt]  = mySqDist[myNbExt] < Cu.SquareDistance(P);
+    myIsMin[myNbExt]  = Extrema_ConicMinimum::IsMinimum(Pp, C, Us);
     myNbExt++;
   }
   myDone = true;
@@ -331,7 +339,7 @@ Method:
                      ((X*R+Y*r)/2.)  * v**3 +
              ((X*R-Y*r)/2.)  * v    -
             ((R**2+r**2)/4.)        = 0.
-  Use algorithm math_DirectPolynomialRoots to solve this equation by v.
+  Use algorithm MathPoly::General to solve this equation by v.
 -----------------------------------------------------------------------------*/
 {
   myDone  = false;
@@ -354,20 +362,20 @@ Method:
   double Y = OPp.Dot(gp_Vec(C.YAxis().Direction()));
 
   double                     C1 = (R * R + r * r) / 4.;
-  math_DirectPolynomialRoots Sol(C1, -(X * R + Y * r) / 2., 0., (X * R - Y * r) / 2., -C1);
-  if (!Sol.IsDone())
+  const MathPoly::PolyResult Sol =
+    MathPoly::General({C1, -(X * R + Y * r) / 2., 0., (X * R - Y * r) / 2., -C1});
+  if (!Sol.IsSolved())
   {
     return;
   }
   gp_Pnt Cu;
   double Us, Vs;
-  int    NbSol = Sol.NbSolutions();
   bool   DejaEnr;
   int    NoExt;
   gp_Pnt TbExt[4];
-  for (int NoSol = 1; NoSol <= NbSol; NoSol++)
+  for (size_t aSolution = 0; aSolution < Sol.NbRoots; ++aSolution)
   {
-    Vs = Sol.Value(NoSol);
+    Vs = Sol.Roots[aSolution];
     if (Vs > 0.)
     {
       Us = std::log(Vs);
@@ -387,13 +395,13 @@ Method:
         {
           TbExt[myNbExt]    = Cu;
           mySqDist[myNbExt] = Cu.SquareDistance(P);
-          myIsMin[myNbExt]  = mySqDist[myNbExt] < P.SquareDistance(ElCLib::Value(Us + 1, C));
+          myIsMin[myNbExt]  = Extrema_ConicMinimum::IsMinimum(Pp, C, Us);
           myPoint[myNbExt]  = Extrema_POnCurv(Us, Cu);
           myNbExt++;
         }
       } // if ((Us >= Uinf) && (Us <= Usup))
     } // if (Vs > 0.)
-  } // for (int NoSol = 1; ...
+  }
   myDone = true;
 }
 
@@ -430,7 +438,7 @@ Method:
           C(u) = ((u*u)/(4.*F),u) and Pp = (X,Y);
      Alors, (1) <=> ((u*u)/(4.*F)-X,u-Y).(u/(2.*F),1) = 0.
                     (1./(4.*F)) * U**3 + (2.*F-X) * U - 2*F*Y = 0.
-    Use algorithm math_DirectPolynomialRoots to solve this equation by U.
+    Use algorithm MathPoly::Cubic to solve this equation by U.
 -----------------------------------------------------------------------------*/
 {
   myDone  = false;
@@ -447,22 +455,21 @@ Method:
 
   double                     F = C.Focal();
   gp_Vec                     OPp(O, Pp);
-  double                     X = OPp.Dot(gp_Vec(C.XAxis().Direction()));
-  double                     Y = OPp.Dot(gp_Vec(C.YAxis().Direction()));
-  math_DirectPolynomialRoots Sol(1. / (4. * F), 0., 2. * F - X, -2. * F * Y);
-  if (!Sol.IsDone())
+  double                     X   = OPp.Dot(gp_Vec(C.XAxis().Direction()));
+  double                     Y   = OPp.Dot(gp_Vec(C.YAxis().Direction()));
+  const MathPoly::PolyResult Sol = MathPoly::Cubic(1. / (4. * F), 0., 2. * F - X, -2. * F * Y);
+  if (!Sol.IsSolved())
   {
     return;
   }
   gp_Pnt Cu;
   double Us;
-  int    NbSol = Sol.NbSolutions();
   bool   DejaEnr;
   int    NoExt;
   gp_Pnt TbExt[3];
-  for (int NoSol = 1; NoSol <= NbSol; NoSol++)
+  for (size_t aSolution = 0; aSolution < Sol.NbRoots; ++aSolution)
   {
-    Us = Sol.Value(NoSol);
+    Us = Sol.Roots[aSolution];
     if ((Us >= Uinf) && (Us <= Usup))
     {
       Cu      = ElCLib::Value(Us, C);
@@ -479,12 +486,12 @@ Method:
       {
         TbExt[myNbExt]    = Cu;
         mySqDist[myNbExt] = Cu.SquareDistance(P);
-        myIsMin[myNbExt]  = mySqDist[myNbExt] < P.SquareDistance(ElCLib::Value(Us + 1, C));
+        myIsMin[myNbExt]  = Extrema_ConicMinimum::IsMinimum(Pp, C, Us);
         myPoint[myNbExt]  = Extrema_POnCurv(Us, Cu);
         myNbExt++;
       }
     } // if ((Us >= Uinf) && (Us <= Usup))
-  } // for (int NoSol = 1; ...
+  }
   myDone = true;
 }
 

@@ -30,37 +30,22 @@
 #include <BRepClass3d_SClassifier.hxx>
 #include <BRepClass3d_SolidExplorer.hxx>
 #include <ElCLib.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom_Surface.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <IntCurvesFace_Intersector.hxx>
-#include <math_BullardGenerator.hxx>
+#include <MathUtils_BullardGenerator.hxx>
 #include <TopoDS.hxx>
 #include <TopExp.hxx>
 #include <BRepAdaptor_Surface.hxx>
-#include <Extrema_ExtPS.hxx>
 #include <NCollection_LinearVector.hxx>
-#include <NCollection_FlatMap.hxx>
 
 // modified by NIZHNY-MKK  Mon Jun 21 15:13:40 2004
 static bool FaceNormal(const TopoDS_Face& aF, const double U, const double V, gp_Dir& aDN);
 
 static double GetAddToParam(const gp_Lin& L, const double P, const Bnd_Box& B);
-
-// gets transition of line <L> passing through/near the edge <e> of faces <f1>, <f2>. <param> is
-//  a parameter on the edge where the minimum distance between <l> and <e> was found
-static int GetTransi(const TopoDS_Face&                 f1,
-                     const TopoDS_Face&                 f2,
-                     const TopoDS_Edge&                 e,
-                     double                             param,
-                     const gp_Lin&                      L,
-                     IntCurveSurface_TransitionOnCurve& trans);
-
-static bool GetNormalOnFaceBound(const TopoDS_Edge& E,
-                                 const TopoDS_Face& F,
-                                 double             param,
-                                 gp_Dir&            OutDir);
 
 static void Trans(double parmin, IntCurveSurface_TransitionOnCurve& tran, int& state);
 
@@ -116,7 +101,7 @@ void BRepClass3d_SClassifier::PerformInfinitePoint(BRepClass3d_SolidExplorer& aS
   gp_Pnt aPoint;
   gp_Dir aDN;
 
-  math_BullardGenerator aRandomGenerator;
+  MathUtils_BullardGenerator aRandomGenerator;
   myFace.Nullify();
   myState = 2;
 
@@ -239,12 +224,7 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
     return;
   }
 
-  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
-    mapEF;
-  TopExp::MapShapesAndAncestors(SolidExplorer.GetShape(), TopAbs_EDGE, TopAbs_FACE, mapEF);
-
-  BRepClass3d_BndBoxTreeSelectorLine                         aSelectorLine(aMapEV);
-  NCollection_FlatMap<TopoDS_Shape, TopTools_ShapeMapHasher> aVertexIntersections;
+  BRepClass3d_BndBoxTreeSelectorLine aSelectorLine(aMapEV);
 
   myFace.Nullify();
   myState = 0;
@@ -309,6 +289,7 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
 
     isFaultyLine = false;
     parmin       = RealLast();
+    myState      = 0;
 
     double NearFaultPar = RealLast(); // Parameter on line.
     aSelectorLine.ClearResults();
@@ -318,48 +299,17 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
 
     if (SelsEVL > 0)
     {
-      // Line and edges / vertices interference.
-      const NCollection_LinearVector<BRepClass3d_BndBoxTreeSelectorLine::VertParam>& aVertices =
-        aSelectorLine.VertexParameters();
-      aVertexIntersections.Clear(false);
-      if (!aVertices.IsEmpty())
+      // Hit in vertex or edge zone rejects line.
+      for (const auto& aHit : aSelectorLine.VertexParameters())
       {
-        aVertexIntersections.Reserve(aVertices.Size());
-      }
-      for (const auto& aHit : aVertices)
-      {
-        aVertexIntersections.Add(aHit.Vertex);
         if (std::abs(aHit.LineParameter) < std::abs(NearFaultPar))
         {
           NearFaultPar = aHit.LineParameter;
         }
       }
-
       for (const auto& aHit : aSelectorLine.EdgeParameters())
       {
-        // Line and edge.
-        const NCollection_List<TopoDS_Shape>& ffs = mapEF.FindFromKey(aHit.Edge); // ffs size == 2
-        if (ffs.Extent() != 2)
-        {
-          continue;
-        }
-        TopoDS_Face   f1 = TopoDS::Face(ffs.First());
-        TopoDS_Face   f2 = TopoDS::Face(ffs.Last());
-        TopoDS_Vertex V1, V2;
-        TopExp::Vertices(aHit.Edge, V1, V2);
-        if (aVertexIntersections.Contains(V1) || aVertexIntersections.Contains(V2))
-        {
-          continue;
-        }
-
-        IntCurveSurface_TransitionOnCurve tran = IntCurveSurface_Tangent;
-        int Tst = GetTransi(f1, f2, aHit.Edge, aHit.Parameter, L, tran);
-        if (Tst == 1 && std::abs(aHit.LineParameter) < std::abs(parmin))
-        {
-          parmin = aHit.LineParameter;
-          Trans(parmin, tran, myState);
-        }
-        else if (std::abs(aHit.LineParameter) < std::abs(NearFaultPar))
+        if (std::abs(aHit.LineParameter) < std::abs(NearFaultPar))
         {
           NearFaultPar = aHit.LineParameter;
         }
@@ -409,20 +359,22 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
                 {
                   // Check distance between surface and point
                   BRepAdaptor_Surface aBAS(f, false);
-                  Extrema_ExtPS       aProj(P,
-                                      aBAS,
-                                      Precision::PConfusion(),
-                                      Precision::PConfusion(),
-                                      Extrema_ExtFlag_MIN);
-                  if (aProj.IsDone() && aProj.NbExt() > 0)
+                  ExtremaPS_Solver    aProjSolver(aBAS);
+                  aProjSolver.SetConfig(ExtremaPS::Config::FromTolerances(Precision::PConfusion(),
+                                                                          Precision::PConfusion()));
+                  const ExtremaPS::Result& aProj =
+                    aProjSolver.Perform(P,
+                                        Precision::Confusion(),
+                                        ExtremaPS::MinimumSearchMode(aBAS));
+                  if ((aProj.IsDone() || aProj.IsInfinite()) && aProj.NbExt() > 0)
                   {
                     int    i, indmin = 0;
                     double d = RealLast();
-                    for (i = 1; i <= aProj.NbExt(); ++i)
+                    for (i = 1; i <= static_cast<int>(aProj.NbExt()); ++i)
                     {
-                      if (aProj.SquareDistance(i) < d)
+                      if (aProj[i - 1].SquareDistance < d)
                       {
-                        d      = aProj.SquareDistance(i);
+                        d      = aProj[i - 1].SquareDistance;
                         indmin = i;
                       }
                     }
@@ -430,9 +382,9 @@ void BRepClass3d_SClassifier::Perform(BRepClass3d_SolidExplorer& SolidExplorer,
                     {
                       if (d <= Tol * Tol)
                       {
-                        const Extrema_POnSurf& aPonS = aProj.Point(indmin);
-                        double                 anU, anV;
-                        aPonS.Parameter(anU, anV);
+                        double anU, anV;
+                        anU = aProj[indmin - 1].U;
+                        anV = aProj[indmin - 1].V;
                         gp_Pnt2d     aP2d(anU, anV);
                         TopAbs_State aSt = Intersector3d.ClassifyUVPoint(aP2d);
                         if (aSt == TopAbs_IN || aSt == TopAbs_ON)
@@ -630,103 +582,6 @@ bool FaceNormal(const TopoDS_Face& aF, const double U, const double V, gp_Dir& a
     aDN.Reverse();
   }
   return true;
-}
-
-//=================================================================================================
-
-static bool GetNormalOnFaceBound(const TopoDS_Edge& E,
-                                 const TopoDS_Face& F,
-                                 const double       param,
-                                 gp_Dir&            OutDir)
-{
-  double f = 0, l = 0;
-
-  gp_Pnt2d                  P2d;
-  occ::handle<Geom2d_Curve> c2d = BRep_Tool::CurveOnSurface(E, F, f, l);
-  if (c2d.IsNull())
-  {
-    return false;
-  }
-  if (param < f || param > l)
-  {
-    return false;
-  }
-  c2d->D0(param, P2d);
-  return FaceNormal(F, P2d.X(), P2d.Y(), OutDir);
-}
-
-//=================================================================================================
-
-static int GetTransi(const TopoDS_Face&                 f1,
-                     const TopoDS_Face&                 f2,
-                     const TopoDS_Edge&                 e,
-                     const double                       param,
-                     const gp_Lin&                      L,
-                     IntCurveSurface_TransitionOnCurve& trans)
-{
-  // return statuses:
-  // 1 => OK
-  // 0 => skip
-  //-1 => probably a faulty line
-  gp_Dir nf1, nf2;
-  if (!GetNormalOnFaceBound(e, f1, param, nf1))
-  {
-    return -1;
-  }
-  if (!GetNormalOnFaceBound(e, f2, param, nf2))
-  {
-    return -1;
-  }
-
-  const gp_Dir& LDir = L.Direction();
-
-  if (std::abs(LDir.Dot(nf1)) < Precision::Angular()
-      || std::abs(LDir.Dot(nf2)) < Precision::Angular())
-  {
-    // line is orthogonal to normal(s)
-    // trans = IntCurveSurface_Tangent;
-    return -1;
-  }
-
-  if (nf1.IsParallel(nf2, Precision::Angular()))
-  {
-    double angD = nf1.Dot(LDir);
-    if (std::abs(angD) < Precision::Angular())
-    {
-      return -1;
-    }
-    else if (angD > 0)
-    {
-      trans = IntCurveSurface_Out;
-    }
-    else
-    { // angD < -Precision::Angular())
-      trans = IntCurveSurface_In;
-    }
-    return 1;
-  }
-
-  gp_Vec N = nf1 ^ nf2;
-  // clang-format off
-  gp_Dir ProjL = N.XYZ() ^ LDir.XYZ() ^ N.XYZ(); //proj LDir on the plane defined by nf1/nf2 directions
-  // clang-format on
-
-  double fAD = nf1.Dot(ProjL);
-  double sAD = nf2.Dot(ProjL);
-
-  if (fAD < -Precision::Angular() && sAD < -Precision::Angular())
-  {
-    trans = IntCurveSurface_In;
-  }
-  else if (fAD > Precision::Angular() && sAD > Precision::Angular())
-  {
-    trans = IntCurveSurface_Out;
-  }
-  else
-  {
-    return 0;
-  }
-  return 1;
 }
 
 //=================================================================================================

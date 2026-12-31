@@ -40,32 +40,9 @@ public:
   //! If the shape <S> is Null, returns 0.
   Standard_EXPORT static double Tolerance(const TopoDS_Shape& S);
 
-  //! Returns 3D point of vertex <S>.
-  Standard_EXPORT static gp_Pnt Pnt(const TopoDS_Shape& S);
-
-  Standard_EXPORT static occ::handle<Geom_Curve> BASISCURVE(const occ::handle<Geom_Curve>& C);
-
-  Standard_EXPORT static occ::handle<Geom_Curve> BASISCURVE(const TopoDS_Edge& E);
-
   Standard_EXPORT static occ::handle<Geom_Surface> BASISSURFACE(const occ::handle<Geom_Surface>& S);
 
   Standard_EXPORT static occ::handle<Geom_Surface> BASISSURFACE(const TopoDS_Face& F);
-
-  Standard_EXPORT static void UVBOUNDS(const occ::handle<Geom_Surface>& S,
-                                       bool&                            UPeri,
-                                       bool&                            VPeri,
-                                       double&                          Umin,
-                                       double&                          Umax,
-                                       double&                          Vmin,
-                                       double&                          Vmax);
-
-  Standard_EXPORT static void UVBOUNDS(const TopoDS_Face& F,
-                                       bool&              UPeri,
-                                       bool&              VPeri,
-                                       double&            Umin,
-                                       double&            Umax,
-                                       double&            Vmin,
-                                       double&            Vmax);
 
   //! adjust u,v values in UVBounds of the domain of the
   //! geometric shape <S>, according to Uperiodicity and
@@ -74,13 +51,6 @@ public:
   //! u and/or v is/are not modified when the domain is
   //! not periodic in U and/or V .
   Standard_EXPORT static void AdjustOnPeriodic(const TopoDS_Shape& S, double& u, double& v);
-
-  //! indicates whether shape S1 is a closing shape on S2 or not.
-  Standard_EXPORT static bool Closed(const TopoDS_Shape& S1, const TopoDS_Shape& S2);
-
-  Standard_EXPORT static double PeriodizeParameter(const double        par,
-                                                   const TopoDS_Shape& EE,
-                                                   const TopoDS_Shape& FF);
 
   Standard_EXPORT static bool ShapesSameOriented(const TopoDS_Shape& S1, const TopoDS_Shape& S2);
 
@@ -101,13 +71,6 @@ public:
                                          gp_Dir&                  T,
                                          gp_Dir&                  N,
                                          double&                  C);
-
-  //! Same as previous on edge E.
-  Standard_EXPORT static double EdgeData(const TopoDS_Shape& E,
-                                         const double        P,
-                                         gp_Dir&             T,
-                                         gp_Dir&             N,
-                                         double&             C);
 
   Standard_EXPORT static double Resolution3dU(const occ::handle<Geom_Surface>& SU,
                                               const double                     Tol2d);

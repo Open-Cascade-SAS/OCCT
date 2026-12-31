@@ -15,7 +15,7 @@
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Blend_FuncInv.hxx>
 #include <BlendFunc_ConstRadInv.hxx>
 #include <Adaptor3d_CurveOnSurface.hxx>
@@ -73,7 +73,7 @@ TEST(BlendFunc_InvTolerance, RestrictionUsesSpatialUnits)
         const occ::handle<Adaptor2d_Curve2d> aRestriction =
           new Geom2dAdaptor_Curve(new Geom2d_Line(gp_Pnt2d(0, 0), aDirection));
         aFunction->Set(isFirst, aRestriction);
-        math_Vector aTolerance(1, 4);
+        MathUtils_Vector aTolerance(1, 4);
         aFunction->GetTolerance(aTolerance, aSpatialTolerance);
         ASSERT_GT(aTolerance(1), 0.0);
         const double anExpectedTolerance = aRestriction->Resolution(

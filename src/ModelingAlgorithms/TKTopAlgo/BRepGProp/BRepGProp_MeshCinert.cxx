@@ -21,7 +21,8 @@
 
 #include <BRepGProp_MeshCinert.hxx>
 #include <gp_Pnt.hxx>
-#include <math.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_Vector.hxx>
 #include <TopoDS_Edge.hxx>
 #include <BRep_Tool.hxx>
 
@@ -53,11 +54,10 @@ void BRepGProp_MeshCinert::Perform(const NCollection_Array1<gp_Pnt>& theNodes)
   double Upper;
   gp_XYZ P, D;
 
-  math_Vector GaussP(1, Order);
-  math_Vector GaussW(1, Order);
+  MathUtils_Vector GaussP(1, Order);
+  MathUtils_Vector GaussW(1, Order);
 
-  math::GaussPoints(Order, GaussP);
-  math::GaussWeights(Order, GaussW);
+  MathUtils::GetSymmetricGaussPointsAndWeights(Order, GaussP, GaussW);
 
   int nIndex = 0;
 

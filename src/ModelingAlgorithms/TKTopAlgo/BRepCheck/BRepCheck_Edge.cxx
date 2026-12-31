@@ -38,7 +38,6 @@
 #include <BRepCheck_Status.hxx>
 #include <NCollection_List.hxx>
 #include <NCollection_Shared.hxx>
-#include <Extrema_LocateExtPC.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom_Curve.hxx>

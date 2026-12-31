@@ -122,9 +122,8 @@ void gp_GTrsf2d::Power(const int N)
     }
     if (shape == gp_Other)
     {
-      int   Npower  = std::abs(N) - 1;
-      gp_XY Temploc = loc;
-      //      double Tempscale = scale;
+      int      Npower  = std::abs(N) - 1;
+      gp_XY    Temploc = loc;
       gp_Mat2d Tempmatrix(matrix);
       for (;;)
       {

@@ -17,12 +17,12 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <BlendFunc_GenChamfer.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <NCollection_Array1.hxx>
 #include <Standard_Integer.hxx>
 #include <gp_Vec2d.hxx>
 
-class math_Matrix;
+class MathUtils_Matrix;
 
 //! Class for a function used to compute a symmetric chamfer
 //! with constant throat that is the height of isosceles triangle in section
@@ -39,17 +39,19 @@ public:
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F) override;
 
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
+  //! returns the values <F> of the functions and the derivatives
+  //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X,
+                              MathUtils_Vector&       F,
+                              MathUtils_Matrix&       D) override;
 
   Standard_EXPORT void Set(const double Param) override;
 
-  Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
+  Standard_EXPORT bool IsSolution(const MathUtils_Vector& Sol, const double Tol) override;
 
   Standard_EXPORT const gp_Pnt& PointOnS1() const override;
 
@@ -85,6 +87,12 @@ public:
   Standard_EXPORT double GetSectionSize() const override;
 
 protected:
+  //! Fills values from current points on surfaces.
+  Standard_EXPORT virtual void fillValues(MathUtils_Vector& F) const;
+
+  //! Fills derivatives from current points on surfaces and their tangents.
+  Standard_EXPORT virtual void fillDerivatives(MathUtils_Matrix& D) const;
+
   gp_Pnt   pts1;
   gp_Pnt   pts2;
   gp_Vec   d1u1;

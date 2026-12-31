@@ -434,3 +434,22 @@ TEST(GeomLibTest, NormEstim_HandlesRegularAndPoleParameters)
   EXPECT_EQ(GeomLib::NormEstim(aSphere, gp_Pnt2d(0.4, aHalfPi), 1.0e-9, aNormal), 1);
   EXPECT_TRUE(aNormal.IsParallel(gp::DZ(), 1.0e-7));
 }
+
+//==================================================================================================
+
+// Search range of a short extension is below 1, and result must still have minimal energy.
+TEST(GeomLibTest, ExtendCurveToPoint_ShortExtension_MinimizesEnergy)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 5);
+  aPoles(1)                             = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles(2)                             = gp_Pnt(25.0, 30.0, 0.0);
+  aPoles(3)                             = gp_Pnt(50.0, -10.0, 5.0);
+  aPoles(4)                             = gp_Pnt(75.0, 20.0, 0.0);
+  aPoles(5)                             = gp_Pnt(100.0, 0.0, 0.0);
+  occ::handle<Geom_BoundedCurve> aCurve = new Geom_BezierCurve(aPoles);
+
+  GeomLib::ExtendCurveToPoint(aCurve, gp_Pnt(101.0, -0.2, 0.5), 1, true);
+
+  EXPECT_NEAR(aCurve->LastParameter() - 1.0, 0.00973776, 1.e-7);
+  EXPECT_LT(aCurve->Value(aCurve->LastParameter()).Distance(gp_Pnt(101.0, -0.2, 0.5)), 1.e-7);
+}

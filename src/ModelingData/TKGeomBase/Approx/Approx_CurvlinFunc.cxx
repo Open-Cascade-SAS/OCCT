@@ -104,23 +104,6 @@ static void findfourpoints(const double,
   }
 }
 
-/*static double curvature(const double U, const Adaptor3d_Curve& C)
-{
-  double k, tau, mod1, mod2, OMEGA;
-  gp_Pnt P;
-  gp_Vec D1, D2, D3;
-  C.D3(U, P, D1, D2, D3);
-  mod1 = D1.Magnitude();
-  mod2 = D1.Crossed(D2).Magnitude();
-  k = mod2/(mod1*mod1*mod1);
-  tau = D1.Dot(D2.Crossed(D3));
-  tau /= mod2*mod2;
-  OMEGA = std::sqrt(k*k + tau*tau);
-
-  return OMEGA;
-}
-*/
-
 Approx_CurvlinFunc::Approx_CurvlinFunc(const occ::handle<Adaptor3d_Curve>& C, const double Tol)
     : myC3D(C),
       myCase(1),

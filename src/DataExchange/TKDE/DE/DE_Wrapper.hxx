@@ -57,9 +57,18 @@ public:
   //! Initializes all field by default
   Standard_EXPORT DE_Wrapper();
 
-  //! Copies values of all fields
+  //! Copies all fields and configuration nodes.
   //! @param[in] theWrapper object to copy
+  Standard_EXPORT DE_Wrapper(const DE_Wrapper& theWrapper);
+
+  //! Copies all fields and configuration nodes.
+  //! @param[in] theWrapper object to copy, may be null
   Standard_EXPORT DE_Wrapper(const occ::handle<DE_Wrapper>& theWrapper);
+
+  //! Copies all fields and configuration nodes.
+  //! @param[in] theWrapper object to copy
+  //! @return this object
+  Standard_EXPORT DE_Wrapper& operator=(const DE_Wrapper& theWrapper);
 
   //! Gets global configuration singleton.
   //! If wrapper is not set, create it by default as base class object.

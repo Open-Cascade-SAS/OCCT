@@ -22,11 +22,17 @@
 
 #include <GccEnt_Position.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <Standard_Integer.hxx>
 #include <gp_Circ2d.hxx>
 #include <gp_Pnt2d.hxx>
 class GccEnt_QualifiedCirc;
 class GccEnt_QualifiedLin;
+
+namespace GccAna_Circ2dTangency
+{
+struct Solution;
+}
 class gp_Pnt2d;
 class gp_Circ2d;
 
@@ -177,6 +183,9 @@ public:
   Standard_EXPORT bool IsTheSame2(const int Index) const;
 
 private:
+  //! Marks construction done and fills fields below from solutions.
+  void store(const NCollection_LinearVector<GccAna_Circ2dTangency::Solution>& theSolutions);
+
   bool                                WellDone;
   NCollection_Array1<GccEnt_Position> qualifier1;
   NCollection_Array1<GccEnt_Position> qualifier2;

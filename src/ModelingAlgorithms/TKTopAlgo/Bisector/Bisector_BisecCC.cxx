@@ -44,9 +44,9 @@
 #include <gp_Trsf2d.hxx>
 #include <gp_Vec2d.hxx>
 #include <IntRes2d_IntersectionPoint.hxx>
-#include <math_BissecNewton.hxx>
-#include <math_FunctionRoot.hxx>
+#include <MathRoot_Bisection.hxx>
 #include <MathRoot_Multiple.hxx>
+#include <MathRoot_Newton.hxx>
 #include <Precision.hxx>
 #include <algorithm>
 #include <cmath>
@@ -128,6 +128,39 @@ occ::handle<Geom2d_Curve> sourceBasisCurve(const occ::handle<Geom2d_Curve>& theC
     }
     aBasis = aTrimmed->BasisCurve();
   }
+}
+
+//==================================================================================================
+
+// Returns true if an end of curve2 is its point nearest to centre of circle which touches curve1 at
+// thePoint and passes through this end. End has to be a bound of interval [theVMin, theVMax].
+bool findNearestEnd(const Geom2dAdaptor_Curve& theEvaluator,
+                    const Geom2d_Curve&        theCurve2,
+                    const gp_Pnt2d&            thePoint,
+                    const gp_Vec2d&            theNormal,
+                    const double               theSide,
+                    const double               theVMin,
+                    const double               theVMax,
+                    double&                    theEnd)
+{
+  const bool isFirst = theVMin <= theCurve2.FirstParameter() + Precision::PConfusion();
+  const bool isLast  = theVMax >= theCurve2.LastParameter() - Precision::PConfusion();
+  if (isFirst == isLast)
+  {
+    return false;
+  }
+  theEnd                        = isFirst ? theVMin : theVMax;
+  const auto [aPoint, aTangent] = theEvaluator.EvalD1(theEnd);
+  const gp_Vec2d aChord(aPoint, thePoint);
+  const double   aDot   = theNormal.Dot(aChord);
+  const double   aSpeed = aTangent.Magnitude();
+  if (aDot * theSide <= 0.0 || aSpeed <= gp::Resolution())
+  {
+    return false;
+  }
+  const gp_Vec2d aRadius = aChord - (0.5 * aChord.SquareMagnitude() / aDot) * theNormal;
+  const double   aPast   = (isFirst ? -1.0 : 1.0) * aRadius.Dot(aTangent) / aSpeed;
+  return aPast >= -Precision::Confusion();
 }
 } // namespace
 
@@ -863,24 +896,36 @@ gp_Pnt2d Bisector_BisecCC::ValueAndDist(const double U, double& U1, double& U2, 
     }
     else
     {
-      math_BissecNewton aNewSolution(EpsH);
-      aNewSolution.Perform(H, VMin - EpsH100, VMax + EpsH100, 10);
-
-      if (aNewSolution.IsDone())
+      MathUtils::Config aConfig;
+      aConfig.XTolerance = std::abs(EpsH);
+      aConfig.FTolerance = RealEpsilon();
+      MathUtils::ScalarResult aRoot =
+        MathRoot::BisectionNewton(H, VMin - EpsH100, VMax + EpsH100, aConfig);
+      double anEnd = 0.0;
+      if (!aRoot.IsDone() && findNearestEnd(anEvaluator, *curve2, P1, N1, sign1, VMin, VMax, anEnd))
       {
-        U2 = aNewSolution.Root();
+        U2 = anEnd;
       }
       else
       {
-        math_FunctionRoot SolRoot(H, VInit, EpsH, VMin - EpsH100, VMax + EpsH100);
-
-        if (SolRoot.IsDone())
+        if (!aRoot.IsDone())
         {
-          U2 = SolRoot.Root();
+          // Root can be slightly outside of interval: search it from VInit on whole curve2.
+          MathRoot::NewtonInBoundsConfig aNewtonConfig;
+          aNewtonConfig.XTolerance = std::abs(EpsH);
+          aNewtonConfig.MaxStep    = VMax - VMin;
+          aRoot                    = MathRoot::NewtonInBounds(H,
+                                           VInit,
+                                           curve2->FirstParameter(),
+                                           curve2->LastParameter(),
+                                           aNewtonConfig);
         }
-        else
+
+        // If there is no root, point is computed by intersection below.
+        Valid = aRoot.IsDone();
+        if (Valid)
         {
-          Valid = false;
+          U2 = *aRoot.Root;
         }
       }
     }
@@ -1121,49 +1166,6 @@ gp_Pnt2d Bisector_BisecCC::ValueByInt(const double U, double& U1, double& U2, do
     }
     aStart = aEnd;
   }
-
-  /*
-  if (!YaSol) {
-  //--------------------------------------------------------------------
-  // Construction de la bisectrice point courbe et de la droite passant
-  // par P1 et portee par la normale.
-  //--------------------------------------------------------------------
-  occ::handle<Bisector_BisecPC> BisPC
-  = new Bisector_BisecPC(curve2,P1,sign2,2*distMax);
-  //-------------------------------
-  // Test si la bissectrice existe.
-  //-------------------------------
-  if (BisPC->IsEmpty()) {
-  Dist = Precision::Infinite();
-  PSol = P1;
-  return PSol;
-  }
-
-  occ::handle<Geom2d_Line>      NorLi  = new Geom2d_Line (P1,N1);
-  Geom2dAdaptor_Curve      NorLiAd;
-  if (sign1 < 0.) {NorLiAd.Load(NorLi,0.       ,distMax);}
-  else            {NorLiAd.Load(NorLi,- distMax,0.     );}
-
-  //-------------------------------------------------------------------------
-  Geom2dInt_GInter  Intersect(BisPC,NorLiAd,
-  Precision::Confusion(),Precision::Confusion());
-  //-------------------------------------------------------------------------
-  if (Intersect.IsDone() && !Intersect.IsEmpty()) {
-  for (int i = 1; i <= Intersect.NbPoints(); i++) {
-  if (Intersect.Point(i).ParamOnSecond()*sign1< Precision::PConfusion()) {
-  P       = Intersect.Point(i).Value();
-  DistPP1 = P.SquareDistance(P1);
-  if (DistPP1  < DMin) {
-  DMin  = DistPP1;
-  PSol  = P;
-  U2   = Intersect.Point(i).ParamOnFirst();
-  YaSol = true;
-  }
-  }
-  }
-  }
-  }
-  */
 
   if (YaSol)
   {

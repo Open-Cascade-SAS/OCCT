@@ -28,7 +28,8 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
-#include <math_MultipleVarFunctionWithGradient.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <AppParCurves_Constraint.hxx>
 class AppDef_MultiLine;
 class AppDef_MyLineTool;
@@ -36,7 +37,7 @@ class AppDef_ParLeastSquareOfMyGradientOfCompute;
 class AppDef_ResConstraintOfMyGradientOfCompute;
 class AppParCurves_MultiCurve;
 
-class AppDef_ParFunctionOfMyGradientOfCompute : public math_MultipleVarFunctionWithGradient
+class AppDef_ParFunctionOfMyGradientOfCompute
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -48,29 +49,29 @@ public:
     const int                                                              FirstPoint,
     const int                                                              LastPoint,
     const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-    const math_Vector&                                                     Parameters,
+    const MathUtils_Vector&                                                Parameters,
     const int                                                              Deg);
-
-  //! returns the number of variables of the function. It
-  //! corresponds to the number of MultiPoints.
-  Standard_EXPORT int NbVariables() const override;
 
   //! this method computes the new approximation of the
   //! MultiLine
   //! SSP and calculates F = sum (||Pui - Bi*Pi||2) for each
   //! point of the MultiLine.
-  Standard_EXPORT bool Value(const math_Vector& X, double& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, double& F);
 
   //! returns the gradient G of the sum above for the
   //! parameters Xi.
-  Standard_EXPORT bool Gradient(const math_Vector& X, math_Vector& G) override;
+  Standard_EXPORT bool Gradient(const MathUtils_Vector& X, MathUtils_Vector& G);
 
   //! returns the value F=sum(||Pui - Bi*Pi||)2.
   //! returns the value G = grad(F) for the parameters Xi.
-  Standard_EXPORT bool Values(const math_Vector& X, double& F, math_Vector& G) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, double& F, MathUtils_Vector& G);
+
+  //! Gauss-Newton estimate 1 / (2 * |C'(ui)|^2) of diagonal of inverse Hessian.
+  Standard_EXPORT bool InitialInverseHessian(const MathUtils_Vector& X,
+                                             MathUtils_Vector&       theDiagonal);
 
   //! returns the new parameters of the MultiLine.
-  Standard_EXPORT const math_Vector& NewParameters() const;
+  Standard_EXPORT const MathUtils_Vector& NewParameters() const;
 
   //! returns the MultiCurve approximating the set after
   //! computing the value F or Grad(F).
@@ -99,25 +100,24 @@ public:
 protected:
   //! this method is used each time Value or Gradient is
   //! needed.
-  Standard_EXPORT void Perform(const math_Vector& X);
+  Standard_EXPORT void Perform(const MathUtils_Vector& X);
 
 private:
   bool                                                            Done;
   AppDef_MultiLine                                                MyMultiLine;
   AppParCurves_MultiCurve                                         MyMultiCurve;
   int                                                             Degre;
-  math_Vector                                                     myParameters;
+  MathUtils_Vector                                                myParameters;
   double                                                          FVal;
-  math_Vector                                                     ValGrad_F;
-  math_Matrix                                                     MyF;
-  math_Matrix                                                     PTLX;
-  math_Matrix                                                     PTLY;
-  math_Matrix                                                     PTLZ;
-  math_Matrix                                                     A;
-  math_Matrix                                                     DA;
+  MathUtils_Vector                                                ValGrad_F;
+  MathUtils_Matrix                                                MyF;
+  MathUtils_Matrix                                                PTLX;
+  MathUtils_Matrix                                                PTLY;
+  MathUtils_Matrix                                                PTLZ;
+  MathUtils_Matrix                                                A;
+  MathUtils_Matrix                                                DA;
   AppDef_ParLeastSquareOfMyGradientOfCompute                      MyLeastSquare;
   bool                                                            Contraintes;
-  int                                                             NbP;
   int                                                             NbCu;
   int                                                             Adeb;
   int                                                             Afin;

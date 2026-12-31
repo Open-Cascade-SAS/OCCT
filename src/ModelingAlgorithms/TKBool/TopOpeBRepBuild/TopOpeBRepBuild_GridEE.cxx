@@ -25,7 +25,6 @@
 
 #include <gp_Pnt.hxx>
 #include <TopOpeBRepBuild_define.hxx>
-#include <TopOpeBRepBuild_EdgeBuilder.hxx>
 #include <TopOpeBRepBuild_GTopo.hxx>
 #include <TopOpeBRepBuild_PaveSet.hxx>
 #include <TopOpeBRepDS_CurveIterator.hxx>
@@ -59,144 +58,6 @@
 #define M_EXTERNAL(st) (st == TopAbs_EXTERNAL)
 
 bool TopOpeBRepBuild_FUN_aresamegeom(const TopoDS_Shape& S1, const TopoDS_Shape& S2);
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::GMergeEdges(const NCollection_List<TopoDS_Shape>& LE1,
-                                          const NCollection_List<TopoDS_Shape>& LE2,
-                                          const TopOpeBRepBuild_GTopo&          G1)
-{
-  if (LE1.IsEmpty())
-  {
-    return;
-  }
-  TopAbs_State TB1, TB2;
-  G1.StatesON(TB1, TB2);
-
-  const TopoDS_Shape& E1 = LE1.First();
-#ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPS1 = GtraceSPS(E1, iE);
-  if (tSPS1)
-  {
-    std::cout << std::endl;
-    std::cout << "--- GMergeEdges " << std::endl;
-    GdumpEDG(E1);
-    GdumpSAMDOM(LE1, (char*)"1 : ");
-    GdumpSAMDOM(LE2, (char*)"2 : ");
-  }
-#endif
-
-  myEdgeReference = TopoDS::Edge(E1);
-  TopOpeBRepBuild_PaveSet PVS(E1);
-
-  GFillEdgesPVS(LE1, LE2, G1, PVS);
-
-  // Create a edge builder EBU
-  TopoDS_Shape E1F = LE1.First();
-  E1F.Orientation(TopAbs_FORWARD);
-  TopOpeBRepBuild_PaveClassifier VCL(E1F);
-  bool                           equalpar = PVS.HasEqualParameters();
-  if (equalpar)
-  {
-    VCL.SetFirstParameter(PVS.EqualParameters());
-  }
-  TopOpeBRepBuild_EdgeBuilder EDBU(PVS, VCL);
-
-  // Build the new edges LEM
-  NCollection_List<TopoDS_Shape> LEM;
-  GEDBUMakeEdges(E1F, EDBU, LEM);
-
-  // connect new edges as edges built TB1 on LE1 edges
-  NCollection_List<TopoDS_Shape>::Iterator it1;
-  for (it1.Initialize(LE1); it1.More(); it1.Next())
-  {
-    const TopoDS_Shape& E11 = it1.Value();
-    ChangeMerged(E11, TB1)  = LEM;
-  }
-
-  // connect new edges as edges built TB2 on LE2 edges
-  NCollection_List<TopoDS_Shape>::Iterator it2;
-  for (it2.Initialize(LE2); it2.More(); it2.Next())
-  {
-    const TopoDS_Shape& E2 = it2.Value();
-    ChangeMerged(E2, TB2)  = LEM;
-  }
-
-} // GMergeEdges
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::GFillEdgesPVS(const NCollection_List<TopoDS_Shape>& LE1,
-                                            const NCollection_List<TopoDS_Shape>& LE2,
-                                            const TopOpeBRepBuild_GTopo&          G1,
-                                            TopOpeBRepBuild_PaveSet&              PVS)
-{
-  if (LE1.IsEmpty())
-  {
-    return;
-  }
-  TopAbs_State TB1, TB2;
-  G1.StatesON(TB1, TB2);
-
-  const TopoDS_Shape& E1 = LE1.First();
-  myEdgeReference        = TopoDS::Edge(E1);
-
-  NCollection_List<TopoDS_Shape>::Iterator it1;
-  for (it1.Initialize(LE1); it1.More(); it1.Next())
-  {
-    const TopoDS_Shape& E11      = it1.Value();
-    bool                ismerged = IsMerged(E11, TB1);
-
-#ifdef OCCT_DEBUG
-    int  i1;
-    bool tSPS1 = GtraceSPS(E11, i1);
-    if (tSPS1)
-    {
-      std::cout << std::endl;
-      std::cout << "--- GFillEdgesPVS ";
-      GdumpSHA(E11);
-      std::cout << " ismerged : " << ismerged << " ";
-      TopAbs::Print(TB1, std::cout);
-      std::cout << std::endl;
-    }
-#endif
-
-    if (!ismerged)
-    {
-      GFillEdgePVS(E11, LE2, G1, PVS);
-    }
-  }
-
-  TopOpeBRepBuild_GTopo G2 = G1.CopyPermuted();
-
-  NCollection_List<TopoDS_Shape>::Iterator it2;
-  for (it2.Initialize(LE2); it2.More(); it2.Next())
-  {
-    const TopoDS_Shape& E2       = it2.Value();
-    bool                ismerged = IsMerged(E2, TB2);
-
-#ifdef OCCT_DEBUG
-    int  i2;
-    bool tSPS2 = GtraceSPS(E2, i2);
-    if (tSPS2)
-    {
-      std::cout << std::endl;
-      std::cout << "--- GFillEdgesPVS ";
-      GdumpSHA(E2);
-      std::cout << " ismerged : " << ismerged << " ";
-      TopAbs::Print(TB2, std::cout);
-      std::cout << std::endl;
-    }
-#endif
-
-    if (!ismerged)
-    {
-      GFillEdgePVS(E2, LE1, G2, PVS);
-    }
-  }
-
-} // GFillEdgesPVS
 
 //=================================================================================================
 
@@ -290,10 +151,6 @@ void debfillpou(const int i)
   std::cout << "+ + debfillpou " << i << std::endl;
 }
 
-void debfillp2(const int i)
-{
-  std::cout << "+ + debfillp2 " << i << std::endl;
-}
 #endif
 
 static bool FUN_isonbound(const occ::handle<TopOpeBRepDS_HDataStructure>& HDS,
@@ -351,53 +208,12 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
 #endif
   bool isfafa = BDS.Isfafa(); // xpu120598
 
-#ifdef OCCT_DEBUG
-  bool                    tSPSE = GtraceSPS(iEDS);
-  TCollection_AsciiString striE = TopOpeBRepDS::SPrint(TopAbs_EDGE, iEDS);
-  const TopoDS_Shape&     EPVS  = PVS.Edge();
-  int                     iEPVS;
-  bool                    tSPSEPVS = GtraceSPS(EPVS, iEPVS);
-  bool                    tSPS     = tSPSE || tSPSEPVS;
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    std::cout << "--- GFillPointTopologyPVS : ShapeInterf ";
-    TopAbs::Print(ShapeInterf, std::cout);
-    std::cout << ",efil ";
-    GdumpSHA(E);
-    std::cout << ",eref ";
-    GdumpSHA(myEdgeReference);
-    std::cout << ",ffil ";
-    GdumpSHA(myFaceToFill);
-    std::cout << ",fref ";
-    GdumpSHA(myFaceReference);
-    std::cout << std::endl;
-    debfillp(iEDS);
-  }
-#endif
-
   bool isspin = (mySplitSectionState == TheIN), isspou = (mySplitSectionState == TheOUT),
        isspon = (mySplitSectionState == TheON);
   if (isSE && (mySplitSectionState == 0))
   {
     return; // splits done in process ProcessSectionEdges
   }
-
-#ifdef OCCT_DEBUG
-  //  int iefil = BDS.Shape(E);
-  //  int iffil = BDS.Shape(myFaceToFill);
-  //  int ieref = BDS.Shape(myEdgeReference);
-  //  int ifref = BDS.Shape(myFaceReference);
-  if (tSPS)
-  {
-    if (isspon)
-      debfillpon(iEDS);
-    if (isspin)
-      debfillpin(iEDS);
-    if (isspou)
-      debfillpou(iEDS);
-  }
-#endif
 
   // 0.
   //---
@@ -716,22 +532,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
             const occ::handle<TopOpeBRepDS_Interference>& i3d  = l3dFcur.First();
             bool                                          id3d = (I1 == i3d);
             keepinterf1                                        = id3d;
-#ifdef OCCT_DEBUG
-            bool id2d = (I1 == i2d);
-            if (tSPS)
-            {
-              std::cout << "DEB : GFillPointTopologyPVS E" << iEDS << " has2d3d" << std::endl;
-              if (id3d)
-                std::cout << "--> Interference 3d ";
-              if (id2d)
-                std::cout << "--> Interference 2d ";
-              if (keepinterf1)
-                std::cout << " traitee" << std::endl;
-              else
-                std::cout << " non traitee" << std::endl;
-              std::cout << std::endl;
-            }
-#endif
           }
           else
           {
@@ -781,16 +581,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
   // modified by NIZHNY-MZV  Mon Feb 21 14:47:34 2000
   const occ::handle<TopOpeBRepDS_Interference>& I1  = EPit.Value();
   TopOpeBRepDS_Kind                             ST1 = I1->SupportType();
-
-#ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPSE = GtraceSPS(E, iE);
-  int  iEPVS;
-  bool tSPSEPVS = GtraceSPS(EPVS, iEPVS);
-  bool tSPS     = tSPSE || tSPSEPVS;
-  if (tSPS)
-    debfillp(iE);
-#endif
 
   TopAbs_State TB1, TB2;
   G1.StatesON(TB1, TB2);
@@ -842,11 +632,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
   double             par = EPit.Parameter();
   TopAbs_Orientation ori = EPit.Orientation(TB);
 
-#ifdef OCCT_DEBUG
-  if (tSPS)
-    debfillp(iE);
-#endif
-
   bool samegeom = ::TopOpeBRepBuild_FUN_aresamegeom(E, EPVS);
   if (Conf == TopOpeBRepDS_DIFFORIENTED)
   {
@@ -863,16 +648,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
     double             parref = par;
     const TopoDS_Edge& EE     = TopoDS::Edge(E);
     GParamOnReference(VPV, EE, parref);
-#ifdef OCCT_DEBUG
-    if (tSPS)
-    {
-      std::cout << "par " << par << " / ";
-      GdumpSHA(E);
-      std::cout << " --> parref " << parref << " / ";
-      GdumpSHA(EPVS);
-      std::cout << std::endl;
-    }
-#endif
     par = parref;
   }
 
@@ -928,28 +703,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
     // modified by NIZHNY-MZV  Mon Feb 21 14:48:37 2000
     PV->InterferenceType() = ST1;
     PVS.Append(PV);
-
-#ifdef OCCT_DEBUG
-    gp_Pnt P = BRep_Tool::Pnt(VPV);
-    if (tSPS)
-    {
-      std::cout << "+";
-      if (ispoint)
-        std::cout << " PDS ";
-      else
-        std::cout << " VDS ";
-    }
-    if (tSPS)
-    {
-      std::cout << iG << " : ";
-      GdumpORIPARPNT(ori, par, P);
-      std::cout << std::endl;
-    }
-    if (tSPS)
-    {
-      //      bool trc = false;
-    }
-#endif
   }
   else
   {
@@ -978,24 +731,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
     PVF->InterferenceType() = ST1;
     PVS.Append(PVF);
 
-#ifdef OCCT_DEBUG
-    gp_Pnt PF = BRep_Tool::Pnt(VPV);
-    if (tSPS)
-    {
-      std::cout << "+";
-      if (ispoint)
-        std::cout << " PDS ";
-      else
-        std::cout << " VDS ";
-    }
-    if (tSPS)
-    {
-      std::cout << iG << " : ";
-      GdumpORIPARPNT(ovpv, parf, PF);
-      std::cout << std::endl;
-    }
-#endif
-
     ovpv = TopAbs_REVERSED;
     VPV.Orientation(ovpv);
     bool                              vrofe = false;
@@ -1017,23 +752,6 @@ void TopOpeBRepBuild_Builder::GFillPointTopologyPVS(const TopoDS_Shape&         
     // modified by NIZHNY-MZV  Mon Feb 21 14:48:37 2000
     PVR->InterferenceType() = ST1;
     PVS.Append(PVR);
-#ifdef OCCT_DEBUG
-    gp_Pnt PR = BRep_Tool::Pnt(VPV);
-    if (tSPS)
-    {
-      std::cout << "+";
-      if (ispoint)
-        std::cout << " PDS ";
-      else
-        std::cout << " VDS ";
-    }
-    if (tSPS)
-    {
-      std::cout << iG << " : ";
-      GdumpORIPARPNT(ovpv, parl, PR);
-      std::cout << std::endl;
-    }
-#endif
 
     PVS.RemovePV(false); // jyl + 980217
   }

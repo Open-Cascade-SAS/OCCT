@@ -22,7 +22,7 @@
 #include <Standard_Handle.hxx>
 
 #include <AppParCurves_MultiCurve.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_Real.hxx>
 #include <Standard_Integer.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
@@ -35,7 +35,6 @@ class GeomInt_TheMultiLineToolOfWLApprox;
 class GeomInt_ParLeastSquareOfMyGradientOfTheComputeLineBezierOfWLApprox;
 class GeomInt_ResConstraintOfMyGradientOfTheComputeLineBezierOfWLApprox;
 class GeomInt_ParFunctionOfMyGradientOfTheComputeLineBezierOfWLApprox;
-class GeomInt_Gradient_BFGSOfMyGradientOfTheComputeLineBezierOfWLApprox;
 class AppParCurves_MultiCurve;
 
 class GeomInt_MyGradientOfTheComputeLineBezierOfWLApprox
@@ -54,7 +53,7 @@ public:
     const int                                                              FirstPoint,
     const int                                                              LastPoint,
     const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-    math_Vector&                                                           Parameters,
+    MathUtils_Vector&                                                      Parameters,
     const int                                                              Deg,
     const double                                                           Tol3d,
     const double                                                           Tol2d,
@@ -87,7 +86,7 @@ public:
 
 private:
   AppParCurves_MultiCurve SCU;
-  math_Vector             ParError;
+  MathUtils_Vector        ParError;
   double                  AvError;
   double                  MError3d;
   double                  MError2d;

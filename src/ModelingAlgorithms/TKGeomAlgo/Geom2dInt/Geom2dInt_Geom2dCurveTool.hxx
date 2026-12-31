@@ -31,6 +31,7 @@
 #include <gp_Vec2d.hxx>
 #include <NCollection_Array1.hxx>
 class Adaptor2d_Curve2d;
+class Bnd_Box2d;
 class gp_Pnt2d;
 class gp_Vec2d;
 
@@ -40,6 +41,17 @@ class Geom2dInt_Geom2dCurveTool
 {
 public:
   DEFINE_STANDARD_ALLOC
+
+  //! Returns box containing curve on parameter range.
+  //! @param[in] theCurve curve
+  //! @param[in] theFirst first parameter of range
+  //! @param[in] theLast last parameter of range
+  //! @param[in] theTolerance enlargement of box
+  //! @return box of curve on range, or whole box when bounds are not known
+  Standard_EXPORT static Bnd_Box2d Bounds(const Adaptor2d_Curve2d& theCurve,
+                                          const double             theFirst,
+                                          const double             theLast,
+                                          const double             theTolerance);
 
   static GeomAbs_CurveType GetType(const Adaptor2d_Curve2d& C);
 

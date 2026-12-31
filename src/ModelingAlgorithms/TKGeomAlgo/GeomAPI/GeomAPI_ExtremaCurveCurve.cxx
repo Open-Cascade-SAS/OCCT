@@ -28,6 +28,7 @@
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <gp_Pnt.hxx>
 #include <Precision.hxx>
+#include <StdFail_InfiniteSolutions.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
 
@@ -72,32 +73,11 @@ void GeomAPI_ExtremaCurveCurve::Init(const occ::handle<Geom_Curve>& C1,
 
   myTotalExt = false;
 
-  constexpr double Tol = Precision::PConfusion();
   myC1.Load(C1);
   myC2.Load(C2);
 
-  myExtCC.Initialize(myC1, myC2, Tol, Tol);
-  myExtCC.Perform();
-  myIsDone = myExtCC.IsDone() && (myExtCC.NbExt() > 0);
-
-  if (myIsDone)
-  {
-
-    // evaluate the lower distance and its index;
-
-    double Dist2, Dist2Min = myExtCC.SquareDistance(1);
-    myIndex = 1;
-
-    for (int i = 2; i <= myExtCC.NbExt(); i++)
-    {
-      Dist2 = myExtCC.SquareDistance(i);
-      if (Dist2 < Dist2Min)
-      {
-        Dist2Min = Dist2;
-        myIndex  = i;
-      }
-    }
-  }
+  prepare(ExtremaCC::Domain2D{{myC1.FirstParameter(), myC1.LastParameter()},
+                              {myC2.FirstParameter(), myC2.LastParameter()}});
 }
 
 //=================================================================================================
@@ -112,47 +92,17 @@ void GeomAPI_ExtremaCurveCurve::Init(const occ::handle<Geom_Curve>& C1,
 
   myTotalExt = false;
 
-  constexpr double Tol = Precision::PConfusion();
   myC1.Load(C1);
   myC2.Load(C2);
 
-  myExtCC.Initialize(myC1, myC2, U1min, U1max, U2min, U2max, Tol, Tol);
-  myExtCC.Perform();
-
-  myIsDone = myExtCC.IsDone() && (myExtCC.NbExt() > 0);
-
-  if (myIsDone)
-  {
-
-    // evaluate the lower distance and its index;
-
-    double Dist2, Dist2Min = myExtCC.SquareDistance(1);
-    myIndex = 1;
-
-    for (int i = 2; i <= myExtCC.NbExt(); i++)
-    {
-      Dist2 = myExtCC.SquareDistance(i);
-      if (Dist2 < Dist2Min)
-      {
-        Dist2Min = Dist2;
-        myIndex  = i;
-      }
-    }
-  }
+  prepare(ExtremaCC::Domain2D{{U1min, U1max}, {U2min, U2max}});
 }
 
 //=================================================================================================
 
 int GeomAPI_ExtremaCurveCurve::NbExtrema() const
 {
-  if (myIsDone)
-  {
-    return myExtCC.NbExt();
-  }
-  else
-  {
-    return 0;
-  }
+  return myNbExt;
 }
 
 //=================================================================================================
@@ -161,12 +111,8 @@ void GeomAPI_ExtremaCurveCurve::Points(const int Index, gp_Pnt& P1, gp_Pnt& P2) 
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbExtrema(),
                                "GeomAPI_ExtremaCurveCurve::Points");
-
-  Extrema_POnCurv PC1, PC2;
-  myExtCC.Points(Index, PC1, PC2);
-
-  P1 = PC1.Value();
-  P2 = PC2.Value();
+  P1 = solution(Index).Point1;
+  P2 = solution(Index).Point2;
 }
 
 //=================================================================================================
@@ -175,12 +121,8 @@ void GeomAPI_ExtremaCurveCurve::Parameters(const int Index, double& U1, double& 
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbExtrema(),
                                "GeomAPI_ExtremaCurveCurve::Parameters");
-
-  Extrema_POnCurv PC1, PC2;
-  myExtCC.Points(Index, PC1, PC2);
-
-  U1 = PC1.Parameter();
-  U2 = PC2.Parameter();
+  U1 = solution(Index).Parameter1;
+  U2 = solution(Index).Parameter2;
 }
 
 //=================================================================================================
@@ -190,7 +132,7 @@ double GeomAPI_ExtremaCurveCurve::Distance(const int Index) const
   Standard_OutOfRange_Raise_if(Index < 1 || Index > NbExtrema(),
                                "GeomAPI_ExtremaCurveCurve::Distance");
 
-  return sqrt(myExtCC.SquareDistance(Index));
+  return sqrt(squareDistance(Index));
 }
 
 //=================================================================================================
@@ -217,7 +159,7 @@ double GeomAPI_ExtremaCurveCurve::LowerDistance() const
 {
   StdFail_NotDone_Raise_if(!myIsDone, "GeomAPI_ExtremaCurveCurve::LowerDistance");
 
-  return sqrt(myExtCC.SquareDistance(myIndex));
+  return sqrt(squareDistance(myIndex));
 }
 
 //=================================================================================================
@@ -231,7 +173,7 @@ GeomAPI_ExtremaCurveCurve::operator double() const
 
 GeomAPI_ExtremaCurveCurve::operator int() const
 {
-  return myExtCC.NbExt();
+  return myNbExt;
 }
 
 bool GeomAPI_ExtremaCurveCurve::TotalNearestPoints(gp_Pnt& P1, gp_Pnt& P2)
@@ -301,9 +243,15 @@ void GeomAPI_ExtremaCurveCurve::TotalPerform()
   bool infinite = Precision::IsInfinite(u11) && Precision::IsInfinite(u12)
                   && Precision::IsInfinite(u21) && Precision::IsInfinite(u22);
 
+  // Ends of bounded curves give distance even if search failed.
+  if (infinite && (myResult == nullptr || (!myResult->IsDone() && !myResult->IsInfinite())))
+  {
+    throw StdFail_NotDone("GeomAPI_ExtremaCurveCurve::TotalPerform: the search failed");
+  }
+
   myIsInfinite = false;
 
-  if (infinite && myExtCC.IsParallel())
+  if (infinite && IsParallel())
   {
 
     myIsInfinite = true;
@@ -319,12 +267,12 @@ void GeomAPI_ExtremaCurveCurve::TotalPerform()
 
   myTotalDist = RealLast();
 
-  if (myIsDone && !myExtCC.IsParallel())
+  if (myIsDone && !IsParallel())
   {
 
     Points(myIndex, myTotalPoints[0], myTotalPoints[1]);
     Parameters(myIndex, myTotalPars[0], myTotalPars[1]);
-    myTotalDist = sqrt(myExtCC.SquareDistance(myIndex));
+    myTotalDist = sqrt(squareDistance(myIndex));
 
     if (myTotalDist <= Precision::Confusion())
     {
@@ -334,7 +282,24 @@ void GeomAPI_ExtremaCurveCurve::TotalPerform()
 
   gp_Pnt P11, P12, P21, P22;
   double d11, d12, d21, d22;
-  myExtCC.TrimmedSquareDistances(d11, d12, d21, d22, P11, P12, P21, P22);
+  // Distances between ends. Infinite end gives none.
+  const auto anEnd =
+    [](const GeomAdaptor_Curve& theCurve, const double theParam, gp_Pnt& thePoint) {
+      const bool isFinite = !Precision::IsInfinite(theParam);
+      if (isFinite)
+      {
+        thePoint = theCurve.Value(theParam);
+      }
+      return isFinite;
+    };
+  const double a11 = myDomain.Curve1.Min, a12 = myDomain.Curve1.Max;
+  const double a21 = myDomain.Curve2.Min, a22 = myDomain.Curve2.Max;
+  const bool   is11 = anEnd(myC1, a11, P11), is12 = anEnd(myC1, a12, P12);
+  const bool   is21 = anEnd(myC2, a21, P21), is22 = anEnd(myC2, a22, P22);
+  d11 = is11 && is21 ? P11.SquareDistance(P21) : RealLast();
+  d12 = is11 && is22 ? P11.SquareDistance(P22) : RealLast();
+  d21 = is12 && is21 ? P12.SquareDistance(P21) : RealLast();
+  d22 = is12 && is22 ? P12.SquareDistance(P22) : RealLast();
 
   double aTotalDist2 = myTotalDist * myTotalDist;
   if (aTotalDist2 > d11)
@@ -342,8 +307,8 @@ void GeomAPI_ExtremaCurveCurve::TotalPerform()
     myTotalDist      = sqrt(d11);
     myTotalPoints[0] = P11;
     myTotalPoints[1] = P21;
-    myTotalPars[0]   = u11;
-    myTotalPars[1]   = u21;
+    myTotalPars[0]   = a11;
+    myTotalPars[1]   = a21;
 
     if (myTotalDist <= Precision::Confusion())
     {
@@ -356,8 +321,8 @@ void GeomAPI_ExtremaCurveCurve::TotalPerform()
     myTotalDist      = sqrt(d12);
     myTotalPoints[0] = P11;
     myTotalPoints[1] = P22;
-    myTotalPars[0]   = u11;
-    myTotalPars[1]   = u22;
+    myTotalPars[0]   = a11;
+    myTotalPars[1]   = a22;
 
     if (myTotalDist <= Precision::Confusion())
     {
@@ -370,8 +335,8 @@ void GeomAPI_ExtremaCurveCurve::TotalPerform()
     myTotalDist      = sqrt(d21);
     myTotalPoints[0] = P12;
     myTotalPoints[1] = P21;
-    myTotalPars[0]   = u12;
-    myTotalPars[1]   = u21;
+    myTotalPars[0]   = a12;
+    myTotalPars[1]   = a21;
 
     if (myTotalDist <= Precision::Confusion())
     {
@@ -384,8 +349,8 @@ void GeomAPI_ExtremaCurveCurve::TotalPerform()
     myTotalDist      = sqrt(d22);
     myTotalPoints[0] = P12;
     myTotalPoints[1] = P22;
-    myTotalPars[0]   = u12;
-    myTotalPars[1]   = u22;
+    myTotalPars[0]   = a12;
+    myTotalPars[1]   = a22;
 
     if (myTotalDist <= Precision::Confusion())
     {
@@ -485,4 +450,62 @@ void GeomAPI_ExtremaCurveCurve::TotalPerform()
       }
     }
   }
+}
+
+//==================================================================================================
+
+void GeomAPI_ExtremaCurveCurve::prepare(const ExtremaCC::Domain2D& theDomain)
+{
+  ExtremaCC::Config aConfig;
+  aConfig.ParameterTolerance = Precision::PConfusion();
+  mySolver.SetConfig(aConfig);
+  myDomain = theDomain;
+  mySolver.Initialize(myC1, myC2, theDomain);
+  setSolutions(mySolver.Perform(Precision::Confusion(), ExtremaCC::SearchMode::MinMax));
+}
+
+//==================================================================================================
+
+double GeomAPI_ExtremaCurveCurve::squareDistance(const int theIndex) const
+{
+  if (theIndex < 1 || theIndex > myNbExt)
+  {
+    throw Standard_OutOfRange("GeomAPI_ExtremaCurveCurve: no solution with this index");
+  }
+  return myResult->NbExt() == 0 ? *myResult->ConstantSquareDistance
+                                : (*myResult)[theIndex - 1].SquareDistance;
+}
+
+//==================================================================================================
+
+void GeomAPI_ExtremaCurveCurve::setSolutions(const ExtremaCC::Result& theResult)
+{
+  myResult = &theResult;
+  myNbExt  = 0;
+  if (theResult.IsDone() || theResult.IsInfinite())
+  {
+    myNbExt = static_cast<int>(theResult.NbExt());
+    if (myNbExt == 0 && theResult.ConstantSquareDistance)
+    {
+      myNbExt = 1;
+    }
+  }
+  myIsDone                             = myNbExt > 0;
+  const std::optional<size_t> aNearest = theResult.MinIndex();
+  myIndex                              = aNearest ? static_cast<int>(*aNearest) + 1 : 1;
+}
+
+//==================================================================================================
+
+const ExtremaCC::ExtremumResult& GeomAPI_ExtremaCurveCurve::solution(const int theIndex) const
+{
+  if (theIndex < 1 || theIndex > myNbExt)
+  {
+    throw Standard_OutOfRange("GeomAPI_ExtremaCurveCurve: no solution with this index");
+  }
+  if (myResult->NbExt() == 0)
+  {
+    throw StdFail_InfiniteSolutions("GeomAPI_ExtremaCurveCurve: no points");
+  }
+  return (*myResult)[theIndex - 1];
 }

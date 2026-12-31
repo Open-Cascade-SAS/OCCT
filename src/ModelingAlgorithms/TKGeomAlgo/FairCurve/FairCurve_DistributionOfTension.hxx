@@ -27,7 +27,7 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 //! Compute the Tension Distribution
 class FairCurve_DistributionOfTension : public FairCurve_DistributionOfEnergy
@@ -52,7 +52,7 @@ public:
   //! variable <X>.
   //! returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
 private:
   double              MyLengthSliding;

@@ -23,11 +23,10 @@
 
 #include <gp_Circ2d.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
-#include <math_FunctionWithDerivative.hxx>
 
 //! This abstract class describes a Function of 1 Variable
 //! used to find a line tangent to a curve and a circle.
-class Geom2dGcc_FunctionTanCirCu : public math_FunctionWithDerivative
+class Geom2dGcc_FunctionTanCirCu
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -38,18 +37,18 @@ public:
   //! Computes the value of the function F for the variable X.
   //! It returns True if the computation is successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Value(const double X, double& F) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
   //! Computes the derivative of the function F for the variable X.
   //! It returns True if the computation is successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Derivative(const double X, double& Deriv) override;
+  Standard_EXPORT bool Derivative(const double X, double& Deriv);
 
   //! Computes the value and the derivative of the function F
   //! for the variable X.
   //! It returns True if the computation is successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Values(const double X, double& F, double& Deriv) override;
+  Standard_EXPORT bool Values(const double X, double& F, double& Deriv);
 
 private:
   gp_Circ2d           TheCirc;

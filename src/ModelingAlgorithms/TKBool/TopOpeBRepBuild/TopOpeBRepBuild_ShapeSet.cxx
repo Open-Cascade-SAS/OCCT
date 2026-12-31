@@ -30,12 +30,6 @@
 #include <TopOpeBRepBuild_define.hxx>
 #include <TopOpeBRepBuild_ShapeSet.hxx>
 
-#ifdef OCCT_DEBUG
-
-Standard_EXPORT void debaddss() {}
-
-#endif
-
 //=================================================================================================
 
 TopOpeBRepBuild_ShapeSet::TopOpeBRepBuild_ShapeSet(const TopAbs_ShapeEnum SubShapeType,
@@ -340,20 +334,6 @@ int TopOpeBRepBuild_ShapeSet::MaxNumberSubShape(const TopoDS_Shape& Shape)
 
 //=================================================================================================
 
-void TopOpeBRepBuild_ShapeSet::CheckShape(const bool checkshape)
-{
-  myCheckShape = checkshape;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepBuild_ShapeSet::CheckShape() const
-{
-  return myCheckShape;
-}
-
-//=================================================================================================
-
 bool TopOpeBRepBuild_ShapeSet::CheckShape(const TopoDS_Shape& S, const bool checkgeom)
 {
   if (!myCheckShape)
@@ -364,14 +344,6 @@ bool TopOpeBRepBuild_ShapeSet::CheckShape(const TopoDS_Shape& S, const bool chec
   BRepCheck_Analyzer ana(S, checkgeom);
   bool               val = ana.IsValid();
   return val;
-}
-
-//=================================================================================================
-
-void TopOpeBRepBuild_ShapeSet::DumpName(Standard_OStream&              OS,
-                                        const TCollection_AsciiString& str) const
-{
-  OS << str << "(" << myDEBName << "," << myDEBNumber << ")";
 }
 
 //=================================================================================================
@@ -394,20 +366,6 @@ void TopOpeBRepBuild_ShapeSet::DumpSS() {}
 //=================================================================================================
 
 void TopOpeBRepBuild_ShapeSet::DumpBB() {}
-
-//=================================================================================================
-
-void TopOpeBRepBuild_ShapeSet::DEBName(const TCollection_AsciiString& N)
-{
-  myDEBName = N;
-}
-
-//=================================================================================================
-
-const TCollection_AsciiString& TopOpeBRepBuild_ShapeSet::DEBName() const
-{
-  return myDEBName;
-}
 
 //=================================================================================================
 

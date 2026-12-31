@@ -62,11 +62,6 @@ const NCollection_List<TopoDS_Shape>& EmptyShapeList()
 }
 } // namespace
 
-// #include <DBRep.hxx>
-//------------
-// static int ifvNbFace = 0;
-// static char *name = "                 ";
-//-------------
 static void CorrectEdgeOrientation(TopoDS_Shape& aWire)
 {
 
@@ -206,10 +201,6 @@ void TopOpeBRepBuild_Builder::MergeShapes(const TopoDS_Shape& S1,
     return;
   }
 
-#ifdef OCCT_DEBUG
-  GdumpSHASETreset();
-#endif
-
   myState1    = ToBuild1;
   myState2    = ToBuild2;
   myShape1    = S1;
@@ -235,10 +226,6 @@ void TopOpeBRepBuild_Builder::MergeShapes(const TopoDS_Shape& S1,
   // Create a face set <SFS> connected by edges
   // -----------------------------------------
   TopOpeBRepBuild_ShellFaceSet SFS;
-
-#ifdef OCCT_DEBUG
-  SFS.DEBNumber(GdumpSHASETindex());
-#endif
 
   // NYI : SplitCompound appele par SplitShape
 
@@ -359,31 +346,6 @@ void TopOpeBRepBuild_Builder::MergeShapes(const TopoDS_Shape& S1,
 
 //=================================================================================================
 
-bool TopOpeBRepBuild_Builder::Classify() const
-{
-  return myClassifyVal;
-}
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::ChangeClassify(const bool classify)
-{
-  myClassifyDef = true;
-  myClassifyVal = classify;
-}
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::MergeSolids(const TopoDS_Shape& S1,
-                                          const TopAbs_State  ToBuild1,
-                                          const TopoDS_Shape& S2,
-                                          const TopAbs_State  ToBuild2)
-{
-  MergeShapes(S1, ToBuild1, S2, ToBuild2);
-} // MergeSolids
-
-//=================================================================================================
-
 void TopOpeBRepBuild_Builder::MergeSolid(const TopoDS_Shape& S, const TopAbs_State ToBuild)
 {
   TopoDS_Shape Snull;
@@ -457,14 +419,6 @@ void TopOpeBRepBuild_Builder::MakeFaces(const TopoDS_Shape&             aFace,
                                         TopOpeBRepBuild_FaceBuilder&    FABU,
                                         NCollection_List<TopoDS_Shape>& L)
 {
-#ifdef OCCT_DEBUG
-  int  iF   = 0;
-  bool tSPS = GtraceSPS(aFace, iF);
-  if (tSPS)
-  {
-    GdumpFABU(FABU);
-  }
-#endif
   bool         hashds = (!myDataStructure.IsNull());
   TopoDS_Shape newFace;
   TopoDS_Shape newWire;
@@ -538,11 +492,6 @@ void TopOpeBRepBuild_Builder::MakeEdges(const TopoDS_Shape&             anEdge,
                                         TopOpeBRepBuild_EdgeBuilder&    EDBU,
                                         NCollection_List<TopoDS_Shape>& L)
 {
-#ifdef OCCT_DEBUG
-  int  iE;
-  bool tSPS = GtraceSPS(anEdge, iE);
-  int  ne   = 0;
-#endif
 
   TopoDS_Shape newEdge;
   for (EDBU.InitEdge(); EDBU.MoreEdge(); EDBU.NextEdge())
@@ -637,21 +586,6 @@ void TopOpeBRepBuild_Builder::MakeEdges(const TopoDS_Shape&             anEdge,
         }
       }
     } // loop on vertices of new edge newEdge
-
-#ifdef OCCT_DEBUG
-    if (tSPS)
-    {
-      std::cout << std::endl;
-    }
-    if (tSPS)
-    {
-      std::cout << "V of new edge " << ++ne << std::endl;
-    }
-    if (tSPS)
-    {
-      GdumpEDG(newEdge);
-    }
-#endif
 
     if (hasvertex)
     {
@@ -772,27 +706,3 @@ NCollection_List<TopoDS_Shape>& TopOpeBRepBuild_Builder::ChangeMerged(const Topo
   NCollection_List<TopoDS_Shape>& L = (*p)(S).ChangeListOnState();
   return L;
 } // ChangeMerged
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::MergeEdges(const NCollection_List<TopoDS_Shape>&, // L1,
-                                         const TopAbs_State,                    // ToBuild1,
-                                         const NCollection_List<TopoDS_Shape>&, // L2,
-                                         const TopAbs_State,                    // ToBuild2,
-                                         const bool,                            // Keepon1,
-                                         const bool,                            // Keepon2,
-                                         const bool)                            // Keepon12)
-{
-} // MergeEdges
-
-//=================================================================================================
-
-void TopOpeBRepBuild_Builder::MergeFaces(const NCollection_List<TopoDS_Shape>&, // S1,
-                                         const TopAbs_State,                    // ToBuild1,
-                                         const NCollection_List<TopoDS_Shape>&, // S2,
-                                         const TopAbs_State,                    // ToBuild2
-                                         const bool,                            // onA,
-                                         const bool,                            // onB,
-                                         const bool)                            // onAB)
-{
-}

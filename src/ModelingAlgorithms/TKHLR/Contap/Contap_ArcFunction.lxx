@@ -43,12 +43,6 @@ inline void Contap_ArcFunction::Set(const gp_Pnt& Eye)
 inline void Contap_ArcFunction::Set(const occ::handle<Adaptor2d_Curve2d>& A)
 {
   myArc = A;
-  seqpt.Clear();
-}
-
-inline const gp_Pnt& Contap_ArcFunction::Valpoint(const int Index) const
-{
-  return seqpt(Index);
 }
 
 inline const occ::handle<Adaptor3d_Surface>& Contap_ArcFunction::Surface() const

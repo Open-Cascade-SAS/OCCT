@@ -22,8 +22,8 @@
 #include <Standard_Handle.hxx>
 
 #include <Standard_Real.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_Integer.hxx>
 #include <NCollection_Array1.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
@@ -32,7 +32,7 @@ class Standard_OutOfRange;
 class GeomInt_TheMultiLineOfWLApprox;
 class GeomInt_TheMultiLineToolOfWLApprox;
 class AppParCurves_MultiCurve;
-class math_Matrix;
+class MathUtils_Matrix;
 
 class GeomInt_ResConstraintOfMyGradientOfTheComputeLineBezierOfWLApprox
 {
@@ -55,8 +55,8 @@ public:
     const int                                                              FirstPoint,
     const int                                                              LastPoint,
     const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& Constraints,
-    const math_Matrix&                                                     Bern,
-    const math_Matrix&                                                     DerivativeBern,
+    const MathUtils_Matrix&                                                Bern,
+    const MathUtils_Matrix&                                                DerivativeBern,
     const double                                                           Tolerance = 1.0e-10);
 
   //! returns True if all has been correctly done.
@@ -66,20 +66,21 @@ public:
   //! and the given points.
   Standard_EXPORT double Error() const;
 
-  Standard_EXPORT const math_Matrix& ConstraintMatrix() const;
+  Standard_EXPORT const MathUtils_Matrix& ConstraintMatrix() const;
 
   //! returns the duale variables of the system.
-  Standard_EXPORT const math_Vector& Duale() const;
+  Standard_EXPORT const MathUtils_Vector& Duale() const;
 
   //! Returns the derivative of the constraint matrix.
-  Standard_EXPORT const math_Matrix& ConstraintDerivative(const GeomInt_TheMultiLineOfWLApprox& SSP,
-                                                          const math_Vector& Parameters,
-                                                          const int          Deg,
-                                                          const math_Matrix& DA);
+  Standard_EXPORT const MathUtils_Matrix& ConstraintDerivative(
+    const GeomInt_TheMultiLineOfWLApprox& SSP,
+    const MathUtils_Vector&               Parameters,
+    const int                             Deg,
+    const MathUtils_Matrix&               DA);
 
   //! returns the Inverse of Cont*Transposed(Cont), where
   //! Cont is the constraint matrix for the algorithm.
-  Standard_EXPORT const math_Matrix& InverseMatrix() const;
+  Standard_EXPORT const MathUtils_Matrix& InverseMatrix() const;
 
 protected:
   //! is used internally to create the fields.
@@ -94,18 +95,15 @@ protected:
 
 private:
   bool                    Done;
-  double                  Err;
-  math_Matrix             Cont;
-  math_Matrix             DeCont;
-  math_Vector             Secont;
-  math_Matrix             CTCinv;
-  math_Vector             Vardua;
+  MathUtils_Matrix        Cont;
+  MathUtils_Matrix        DeCont;
+  MathUtils_Vector        Secont;
+  MathUtils_Matrix        CTCinv;
+  MathUtils_Vector        Vardua;
   int                     IncPass;
   int                     IncTan;
-  int                     IncCurv;
   NCollection_Array1<int> IPas;
   NCollection_Array1<int> ITan;
-  NCollection_Array1<int> ICurv;
 };
 
 #endif // _GeomInt_ResConstraintOfMyGradientOfTheComputeLineBezierOfWLApprox_HeaderFile

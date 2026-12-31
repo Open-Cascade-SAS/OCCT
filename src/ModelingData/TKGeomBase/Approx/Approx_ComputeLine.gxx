@@ -20,12 +20,10 @@
 #include <gp_Vec2d.hxx>
 #include <AppParCurves_Constraint.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
+#include <AppParCurves_GradientSettings.pxx>
 #include <NCollection_HArray1.hxx>
 #include <AppParCurves_MultiPoint.hxx>
 #include <Precision.hxx>
-#include <math_IntegerVector.hxx>
-#include <math_Gauss.hxx>
-#include <math_Uzawa.hxx>
 #include <Approx_MCurvesToBSpCurve.hxx>
 #include <NCollection_LocalArray.hxx>
 
@@ -36,11 +34,11 @@ namespace
 {
 //==================================================================================================
 
-double tangentScale(const MultiLine&   theLine,
-                    const math_Vector& theParameters,
-                    const math_Vector& theTangent,
-                    const int          theFirst,
-                    const int          theLast)
+double tangentScale(const MultiLine&        theLine,
+                    const MathUtils_Vector& theParameters,
+                    const MathUtils_Vector& theTangent,
+                    const int               theFirst,
+                    const int               theLast)
 {
   // All curves share one parameter and one tangent scale.
   const int                    aNb3d = LineTool::NbP3d(theLine);
@@ -360,9 +358,9 @@ static bool CheckMultiCurve(const AppParCurves_MultiCurve& theMultiCurve,
   return (!LoopFound);
 }
 
-void Approx_ComputeLine::FirstTangencyVector(const MultiLine& Line,
-                                             const int        index,
-                                             math_Vector&     V) const
+void Approx_ComputeLine::FirstTangencyVector(const MultiLine&  Line,
+                                             const int         index,
+                                             MathUtils_Vector& V) const
 {
 
   int i, j, nbP2d, nbP3d;
@@ -413,9 +411,9 @@ void Approx_ComputeLine::FirstTangencyVector(const MultiLine& Line,
 
     // Search for a tangent vector by construction of a parabola:
     AppParCurves_Constraint firstC, lastC;
-    firstC = lastC      = AppParCurves_PassPoint;
-    int         nbpoles = 3;
-    math_Vector mypar(index, index + 2);
+    firstC = lastC           = AppParCurves_PassPoint;
+    int              nbpoles = 3;
+    MathUtils_Vector mypar(index, index + 2);
     Parameters(Line, index, index + 2, mypar);
     Approx_ParLeastSquareOfMyGradient LSQ(Line, index, index + 2, firstC, lastC, mypar, nbpoles);
     AppParCurves_MultiCurve           C = LSQ.BezierValue();
@@ -444,9 +442,9 @@ void Approx_ComputeLine::FirstTangencyVector(const MultiLine& Line,
   }
 }
 
-void Approx_ComputeLine::LastTangencyVector(const MultiLine& Line,
-                                            const int        index,
-                                            math_Vector&     V) const
+void Approx_ComputeLine::LastTangencyVector(const MultiLine&  Line,
+                                            const int         index,
+                                            MathUtils_Vector& V) const
 {
   int i, j, nbP2d, nbP3d;
   nbP3d       = LineTool::NbP3d(Line);
@@ -496,9 +494,9 @@ void Approx_ComputeLine::LastTangencyVector(const MultiLine& Line,
 
     // Search for a tangent vector by construction of a parabola:
     AppParCurves_Constraint firstC, lastC;
-    firstC = lastC      = AppParCurves_PassPoint;
-    int         nbpoles = 3;
-    math_Vector mypar(index - 2, index);
+    firstC = lastC           = AppParCurves_PassPoint;
+    int              nbpoles = 3;
+    MathUtils_Vector mypar(index - 2, index);
     Parameters(Line, index - 2, index, mypar);
     Approx_ParLeastSquareOfMyGradient LSQ(Line, index - 2, index, firstC, lastC, mypar, nbpoles);
     AppParCurves_MultiCurve           C = LSQ.BezierValue();
@@ -529,33 +527,33 @@ void Approx_ComputeLine::LastTangencyVector(const MultiLine& Line,
 
 //==================================================================================================
 
-double Approx_ComputeLine::SearchFirstLambda(const MultiLine&   Line,
-                                             const math_Vector& TheParam,
-                                             const math_Vector& V,
-                                             const int          index) const
+double Approx_ComputeLine::SearchFirstLambda(const MultiLine&        Line,
+                                             const MathUtils_Vector& TheParam,
+                                             const MathUtils_Vector& V,
+                                             const int               index) const
 {
   return tangentScale(Line, TheParam, V, index, index + 1);
 }
 
 //==================================================================================================
 
-double Approx_ComputeLine::SearchLastLambda(const MultiLine&   Line,
-                                            const math_Vector& TheParam,
-                                            const math_Vector& V,
-                                            const int          index) const
+double Approx_ComputeLine::SearchLastLambda(const MultiLine&        Line,
+                                            const MathUtils_Vector& TheParam,
+                                            const MathUtils_Vector& V,
+                                            const int               index) const
 {
   return tangentScale(Line, TheParam, V, index - 1, index);
 }
 
-Approx_ComputeLine::Approx_ComputeLine(const MultiLine&   Line,
-                                       const math_Vector& Parameters,
-                                       const int          degreemin,
-                                       const int          degreemax,
-                                       const double       Tolerance3d,
-                                       const double       Tolerance2d,
-                                       const int          NbIterations,
-                                       const bool         cutting,
-                                       const bool         Squares)
+Approx_ComputeLine::Approx_ComputeLine(const MultiLine&                  Line,
+                                       const NCollection_Array1<double>& Parameters,
+                                       const int                         degreemin,
+                                       const int                         degreemax,
+                                       const double                      Tolerance3d,
+                                       const double                      Tolerance2d,
+                                       const int                         NbIterations,
+                                       const bool                        cutting,
+                                       const bool                        Squares)
     : myMultiLineNb(0),
       myIsClear(false)
 {
@@ -580,14 +578,14 @@ Approx_ComputeLine::Approx_ComputeLine(const MultiLine&   Line,
   Perform(Line);
 }
 
-Approx_ComputeLine::Approx_ComputeLine(const math_Vector& Parameters,
-                                       const int          degreemin,
-                                       const int          degreemax,
-                                       const double       Tolerance3d,
-                                       const double       Tolerance2d,
-                                       const int          NbIterations,
-                                       const bool         cutting,
-                                       const bool         Squares)
+Approx_ComputeLine::Approx_ComputeLine(const NCollection_Array1<double>& Parameters,
+                                       const int                         degreemin,
+                                       const int                         degreemax,
+                                       const double                      Tolerance3d,
+                                       const double                      Tolerance2d,
+                                       const int                         NbIterations,
+                                       const bool                        cutting,
+                                       const bool                        Squares)
     : myMultiLineNb(0),
       myIsClear(false)
 {
@@ -696,7 +694,7 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
   myConstraints->SetValue(1, myCouple1);
   myConstraints->SetValue(2, myCouple2);
 
-  math_Vector TheParam(Thefirstpt, Thelastpt);
+  MathUtils_Vector TheParam(Thefirstpt, Thelastpt);
 
   if (!mycut)
   {
@@ -735,6 +733,8 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
       Tolers2d.Append(currenttol2d);
       tolreached = tolreached && currenttol3d <= mytol3d && currenttol2d <= mytol2d;
       myPar.Append(new NCollection_HArray1<double>(myParameters->Array1()));
+      // Without cutting, a fit within tolerances is accepted also with a reversed tangent.
+      alldone = currenttol3d <= mytol3d && currenttol2d <= mytol2d;
     }
   }
   else
@@ -821,7 +821,7 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
             myConstraints->SetValue(1, myCouple1);
             myConstraints->SetValue(2, myCouple2);
 
-            math_Vector                Param(myfirstpt, mylastpt);
+            MathUtils_Vector           Param(myfirstpt, mylastpt);
             Approx_ParametrizationType SavePar = Par;
             Par                                = Approx_IsoParametric;
             Parameters(Line, myfirstpt, mylastpt, Param);
@@ -941,8 +941,18 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
           int        anIndBad         = 0;
           const bool aCanSubdivide    = mylastpt > myfirstpt && mylastpt < oldlastpt;
           const bool aWithinTolerance = currenttol3d <= mytol3d && currenttol2d <= mytol2d;
+          // Cached fit covers range up to oldlastpt.
           // Subdivide an inaccurate cached fit while a smaller range remains.
-          if ((!aCanSubdivide || aWithinTolerance)
+          if ((!aCanSubdivide
+               || (aWithinTolerance
+                   && AppParCurves_IsForwardFit<LineTool>(Line,
+                                                          TheMultiCurve,
+                                                          myfirstC,
+                                                          mylastC,
+                                                          myfirstpt,
+                                                          oldlastpt,
+                                                          mytol3d,
+                                                          mytol2d)))
               && CheckMultiCurve(TheMultiCurve, Line, myfirstpt, oldlastpt, anIndBad))
           {
             GoUp       = true;
@@ -988,7 +998,7 @@ void Approx_ComputeLine::Perform(const MultiLine& Line)
         // Calculation of parameters on this new interval.
         // Retrieve the initial parameters during splitting.
 
-        math_Vector Param(myfirstpt, mylastpt);
+        MathUtils_Vector Param(myfirstpt, mylastpt);
         if (begin)
         {
           if (myfirstParam.IsNull())
@@ -1058,10 +1068,10 @@ const AppParCurves_MultiBSpCurve& Approx_ComputeLine::SplineValue()
   return myspline;
 }
 
-void Approx_ComputeLine::Parameters(const MultiLine& Line,
-                                    const int        firstP,
-                                    const int        lastP,
-                                    math_Vector&     TheParameters) const
+void Approx_ComputeLine::Parameters(const MultiLine&  Line,
+                                    const int         firstP,
+                                    const int         lastP,
+                                    MathUtils_Vector& TheParameters) const
 {
   int    i, j, nbP2d, nbP3d;
   double dist;
@@ -1133,13 +1143,13 @@ void Approx_ComputeLine::Parameters(const MultiLine& Line,
   }
 }
 
-bool Approx_ComputeLine::Compute(const MultiLine& Line,
-                                 const int        fpt,
-                                 const int        lpt,
-                                 math_Vector&     Para,
-                                 double&          TheTol3d,
-                                 double&          TheTol2d,
-                                 int&             indbad)
+bool Approx_ComputeLine::Compute(const MultiLine&  Line,
+                                 const int         fpt,
+                                 const int         lpt,
+                                 MathUtils_Vector& Para,
+                                 double&           TheTol3d,
+                                 double&           TheTol2d,
+                                 int&              indbad)
 {
   indbad = 0;
   int    deg, i;
@@ -1147,7 +1157,7 @@ bool Approx_ComputeLine::Compute(const MultiLine& Line,
   double Fv;
   int    nbp = lpt - fpt + 1;
 
-  math_Vector ParSav(Para.Lower(), Para.Upper());
+  MathUtils_Vector ParSav(Para.Lower(), Para.Upper());
   for (i = Para.Lower(); i <= Para.Upper(); i++)
   {
     ParSav(i) = Para(i);
@@ -1187,6 +1197,16 @@ bool Approx_ComputeLine::Compute(const MultiLine& Line,
       TheTol3d = GRAD.MaxError3d();
       TheTol2d = GRAD.MaxError2d();
     }
+    // A fit with a reversed end is kept only as best one so far.
+    mydone = mydone
+             && AppParCurves_IsForwardFit<LineTool>(Line,
+                                                    mySCU,
+                                                    myfirstC,
+                                                    mylastC,
+                                                    fpt,
+                                                    lpt,
+                                                    mytol3d,
+                                                    mytol2d);
     double uu1    = Para(Para.Lower()), uu2;
     bool   restau = false;
     for (i = Para.Lower() + 1; i <= Para.Upper(); i++)
@@ -1253,13 +1273,13 @@ bool Approx_ComputeLine::Compute(const MultiLine& Line,
 
 bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, const int lastpt)
 {
-  int         i, j, nbP3d, nbP2d, deg;
-  gp_Pnt      P1, P2;
-  gp_Pnt2d    P12d, P22d;
-  bool        Tangent1, Tangent2, mydone = false;
-  int         myfirstpt = firstpt, mylastpt = lastpt;
-  int         nbp = lastpt - firstpt + 1;
-  math_Vector Para(firstpt, lastpt);
+  int              i, j, nbP3d, nbP2d, deg;
+  gp_Pnt           P1, P2;
+  gp_Pnt2d         P12d, P22d;
+  bool             Tangent1, Tangent2, mydone = false;
+  int              myfirstpt = firstpt, mylastpt = lastpt;
+  int              nbp = lastpt - firstpt + 1;
+  MathUtils_Vector Para(firstpt, lastpt);
 
   Parameters(Line, firstpt, lastpt, Para);
 
@@ -1387,9 +1407,9 @@ bool Approx_ComputeLine::ComputeCurve(const MultiLine& Line, const int firstpt, 
   // Two endpoints determine the cubic once the tangent scales are fixed below.
   const AppParCurves_Constraint Cons =
     nbp == 2 ? AppParCurves_PassPoint : AppParCurves_TangencyPoint;
-  double      lambda1, lambda2;
-  math_Vector V1(1, nbP3d * 3 + nbP2d * 2);
-  math_Vector V2(1, nbP3d * 3 + nbP2d * 2);
+  double           lambda1, lambda2;
+  MathUtils_Vector V1(1, nbP3d * 3 + nbP2d * 2);
+  MathUtils_Vector V2(1, nbP3d * 3 + nbP2d * 2);
   if (nbp == 2)
   {
     int aCoordinate = 1;

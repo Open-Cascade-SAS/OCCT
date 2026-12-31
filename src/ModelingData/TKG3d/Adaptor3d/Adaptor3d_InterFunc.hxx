@@ -17,7 +17,9 @@
 #ifndef _Adaptor3d_InterFunc_HeaderFile
 #define _Adaptor3d_InterFunc_HeaderFile
 
-#include <math_FunctionWithDerivative.hxx>
+#include <Standard_DefineAlloc.hxx>
+#include <Standard_Handle.hxx>
+#include <Standard_Macro.hxx>
 
 class Adaptor2d_Curve2d;
 
@@ -26,7 +28,7 @@ class Adaptor2d_Curve2d;
 //! Adpator_CurveOnSurface relatively to the
 //! discontinuities of the surface. Used to
 //! find the roots of the functions
-class Adaptor3d_InterFunc : public math_FunctionWithDerivative
+class Adaptor3d_InterFunc
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -40,19 +42,19 @@ public:
   //! computes the value <F>of the function for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Value(const double X, double& F) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
   //! computes the derivative <D> of the function
   //! for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Derivative(const double X, double& D) override;
+  Standard_EXPORT bool Derivative(const double X, double& D);
 
   //! computes the value <F> and the derivative <D> of the
   //! function for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Values(const double X, double& F, double& D) override;
+  Standard_EXPORT bool Values(const double X, double& F, double& D);
 
 private:
   occ::handle<Adaptor2d_Curve2d> myCurve2d;

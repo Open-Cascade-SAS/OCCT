@@ -28,10 +28,6 @@
 #include <NCollection_List.hxx>
 #include <TopOpeBRepDS_ProcessInterferencesTool.hxx>
 
-Standard_EXPORT int FUN_unkeepFdoubleGBoundinterferences(
-  NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI,
-  const TopOpeBRepDS_DataStructure&                         BDS,
-  const int                                                 SIX);
 Standard_EXPORT void FUN_resolveFUNKNOWN(
   NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI,
   TopOpeBRepDS_DataStructure&                               BDS,

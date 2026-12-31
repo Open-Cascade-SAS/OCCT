@@ -31,6 +31,10 @@ class Extrema_ExtElC;
 
 //! It calculates all the distance between two curves.
 //! These distances can be maximum or minimum.
+//!
+//! For parallel curves IsParallel() is true and all distances are equal. For parallel lines and
+//! circles Points() returns one pair of points inside given ranges. One point is an end of a range,
+//! or has parameter 0 on first line if both lines are infinite.
 class Extrema_ExtCC
 {
 public:
@@ -97,6 +101,7 @@ public:
 
   //! Returns the points of the Nth extremum distance.
   //! P1 is on the first curve, P2 on the second one.
+  //! For parallel curves returns one pair at constant distance.
   Standard_EXPORT void Points(const int N, Extrema_POnCurv& P1, Extrema_POnCurv& P2) const;
 
   //! if the curve is a trimmed curve,
@@ -140,6 +145,12 @@ protected:
                                              const double theUt21,
                                              const double theUt22,
                                              const double theSqDist);
+
+  //! Stores representative pair of points of parallel lines and circles.
+  void addParallelPoints(const double theUt11,
+                         const double theUt12,
+                         const double theUt21,
+                         const double theUt22);
 
   // Clears all found extremas.
   // This method does not change any flags (e.g. Done or IsParallel)

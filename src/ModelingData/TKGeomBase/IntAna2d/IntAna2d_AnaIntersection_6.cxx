@@ -30,6 +30,8 @@
 #include <IntAna2d_Conic.hxx>
 #include <IntAna2d_IntPoint.hxx>
 #include <IntAna2d_Outils.hxx>
+#include <IntAna_RoundingErrors.pxx>
+#include <MathRoot_Trig.hxx>
 #include <StdFail_NotDone.hxx>
 
 void IntAna2d_AnaIntersection::Perform(const gp_Elips2d& Elips, const IntAna2d_Conic& Conic)
@@ -39,7 +41,6 @@ void IntAna2d_AnaIntersection::Perform(const gp_Elips2d& Elips, const IntAna2d_C
   double pcte, ps, pc, p2sc, pcc, pss;
   double minor_radius = Elips.MinorRadius();
   double major_radius = Elips.MajorRadius();
-  int    i;
   double tx, ty, S;
 
   done = false;
@@ -51,6 +52,10 @@ void IntAna2d_AnaIntersection::Perform(const gp_Elips2d& Elips, const IntAna2d_C
   gp_Ax2d Axe_rep(Elips.XAxis());
 
   Conic.Coefficients(A, B, C, D, E, F);
+  const IntAna_RoundingErrors anErrors({A, B, C},
+                                       {D, E},
+                                       F,
+                                       gp_XYZ(Elips.Location().X(), Elips.Location().Y(), 0.0));
   Conic.NewCoefficients(A, B, C, D, E, F, Axe_rep);
 
   // Parameter: a with x=MajorRadius*cos(a) and y=MinorRadius*sin(a)
@@ -62,8 +67,23 @@ void IntAna2d_AnaIntersection::Perform(const gp_Elips2d& Elips, const IntAna2d_C
   ps   = 2.0 * E * minor_radius;                // SIN
   pcte = F + pss;                               // 1
 
-  math_TrigonometricFunctionRoots Sol(pcc, p2sc, pc, ps, pcte, 0.0, 2.0 * M_PI);
+  const MathRoot::TrigResult Sol =
+    MathRoot::Trigonometric(pcc,
+                            p2sc,
+                            pc,
+                            ps,
+                            pcte,
+                            0.0,
+                            2.0 * M_PI,
+                            MathRoot::THE_TRIG_COEFFICIENT_TOLERANCE,
+                            IntAna_RoundingErrors::ResidueLimit(anErrors.OnCircle(major_radius)));
 
+  if (Sol.Status == MathUtils::Status::InfiniteSolutions)
+  {
+    iden = true;
+    done = true;
+    return;
+  }
   if (!Sol.IsDone())
   {
     done = false;
@@ -71,16 +91,10 @@ void IntAna2d_AnaIntersection::Perform(const gp_Elips2d& Elips, const IntAna2d_C
   }
   else
   {
-    if (Sol.InfiniteRoots())
+    // Coincident points are merged below.
+    for (size_t i = 0; i < Sol.NbRoots; ++i)
     {
-      iden = true;
-      done = true;
-      return;
-    }
-    nbp = Sol.NbSolutions();
-    for (i = 1; i <= nbp; i++)
-    {
-      S  = Sol.Value(i);
+      S  = Sol.Roots[i];
       tx = major_radius * std::cos(S);
       ty = minor_radius * std::sin(S);
       Coord_Ancien_Repere(tx, ty, Axe_rep);
@@ -88,8 +102,9 @@ void IntAna2d_AnaIntersection::Perform(const gp_Elips2d& Elips, const IntAna2d_C
       {
         S = M_PI + M_PI - S;
       }
-      lpnt[i - 1].SetValue(tx, ty, S);
+      lpnt[i].SetValue(tx, ty, S);
     }
+    nbp = static_cast<int>(Sol.NbRoots);
     Traitement_Points_Confondus(nbp, lpnt);
   }
   done = true;

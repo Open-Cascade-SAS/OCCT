@@ -25,16 +25,17 @@
 
 #include <TopOpeBRepTool_PROJECT.hxx>
 
+#include <ExtremaPC_Solver.hxx>
 #include <Geom_Surface.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <BRepLib_MakeVertex.hxx>
 #include <BRepExtrema_ExtPF.hxx>
 #include <BRepAdaptor_Curve.hxx>
-#include <BRepAdaptor_Curve2d.hxx>
 #include <gp_Pnt.hxx>
 #include <BRep_Tool.hxx>
 #include <Precision.hxx>
+#include <StdFail_NotDone.hxx>
 
 #include <TopOpeBRepTool_GEOMETRY.hxx>
 
@@ -47,39 +48,14 @@ Standard_EXPORT void FUN_tool_bounds(const TopoDS_Edge& E, double& f, double& l)
 }
 
 // ----------------------------------------------------------------------
-Standard_EXPORT int FUN_tool_getindex(const Extrema_ExtPC& ponc)
+Standard_EXPORT size_t FUN_tool_getindex(const ExtremaPC::Result& theResult)
 {
-  double Dist2, Dist2Min = ponc.SquareDistance(1);
-  int    myIndex = 1, n = ponc.NbExt();
-
-  for (int i = 2; i <= n; i++)
+  const std::optional<size_t> aNearest = theResult.MinIndex();
+  if (!aNearest)
   {
-    Dist2 = ponc.SquareDistance(i);
-    if (Dist2 < Dist2Min)
-    {
-      Dist2Min = Dist2;
-      myIndex  = i;
-    }
+    throw StdFail_NotDone("FUN_tool_getindex: no extrema");
   }
-  return myIndex;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT int FUN_tool_getindex(const Extrema_ExtPC2d& ponc)
-{
-  double Dist2, Dist2Min = ponc.SquareDistance(1);
-  int    myIndex = 1, n = ponc.NbExt();
-
-  for (int i = 2; i <= n; i++)
-  {
-    Dist2 = ponc.SquareDistance(i);
-    if (Dist2 < Dist2Min)
-    {
-      Dist2Min = Dist2;
-      myIndex  = i;
-    }
-  }
-  return myIndex;
+  return *aNearest;
 }
 
 // ----------------------------------------------------------------------
@@ -92,14 +68,10 @@ Standard_EXPORT bool FUN_tool_projPonC(const gp_Pnt&            P,
                                        double&                  dist)
 {
   // <True> if projection succeeds,and sets <param> to parameter of <P> on <C>.
-  Extrema_ExtPC ponc(P, BAC, pmin, pmax);
-  bool          ok    = ponc.IsDone();
-  int           nbext = 0;
-  if (ok)
-  {
-    nbext = ponc.NbExt();
-    ok    = (nbext > 0);
-  }
+  ExtremaPC_Solver aSolver(BAC, pmin, pmax);
+  aSolver.SetConfig(ExtremaPC::Config::FromTolerance(ExtremaPC::THE_EXTREMA_TOLERANCE));
+  const ExtremaPC::Result& aResult = aSolver.Perform(P);
+  const bool               ok = (aResult.IsDone() || aResult.IsInfinite()) && aResult.NbExt() > 0;
   if (!ok)
   {
     for (int i = 1; i <= 2; i++)
@@ -117,24 +89,10 @@ Standard_EXPORT bool FUN_tool_projPonC(const gp_Pnt&            P,
     }
     return false;
   }
-  int i = FUN_tool_getindex(ponc);
-  param = ponc.Point(i).Parameter();
-  dist  = sqrt(ponc.SquareDistance(i));
+  const size_t anIndex = FUN_tool_getindex(aResult);
+  param                = aResult[anIndex].Parameter;
+  dist                 = sqrt(aResult[anIndex].SquareDistance);
   return true;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_projPonC(const gp_Pnt&            P,
-                                       const BRepAdaptor_Curve& BAC,
-                                       const double             pmin,
-                                       const double             pmax,
-                                       double&                  param,
-                                       double&                  dist)
-{
-  // <True> if projection succeeds,and sets <param> to parameter of <P> on <C>.
-  double tole = BAC.Tolerance();
-  bool   ok   = FUN_tool_projPonC(P, tole, BAC, pmin, pmax, param, dist);
-  return ok;
 }
 
 // ----------------------------------------------------------------------
@@ -152,85 +110,6 @@ Standard_EXPORT bool FUN_tool_projPonC(const gp_Pnt&            P,
 }
 
 // ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_projPonC2D(const gp_Pnt&              P,
-                                         const double               tole,
-                                         const BRepAdaptor_Curve2d& BAC2D,
-                                         const double               pmin,
-                                         const double               pmax,
-                                         double&                    param,
-                                         double&                    dist)
-{
-  // <True> if projection succeeds,and sets <param> to parameter of <P> on <C>.
-  bool ok = false;
-
-  gp_Pnt2d           P2D;
-  const TopoDS_Face& F = BAC2D.Face();
-  ok                   = FUN_tool_projPonF(P, F, P2D, dist);
-  if (!ok)
-  {
-    return false;
-  }
-
-  Extrema_ExtPC2d ponc2d(P2D, BAC2D, pmin, pmax);
-  ok        = ponc2d.IsDone();
-  int nbext = ponc2d.NbExt();
-  if (ok)
-  {
-    ok = (nbext > 0);
-  }
-  if (!ok)
-  {
-    for (int i = 1; i <= 2; i++)
-    {
-      double   par  = (i == 1) ? pmin : pmax;
-      gp_Pnt2d pt2d = BAC2D.Value(par);
-      double   d2   = pt2d.SquareDistance(P2D);
-      bool     onpt = (d2 < tole * tole);
-      if (onpt)
-      {
-        param = par;
-        dist  = sqrt(d2);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  int i = FUN_tool_getindex(ponc2d);
-  param = ponc2d.Point(i).Parameter();
-  dist  = sqrt(ponc2d.SquareDistance(i));
-  return true;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_projPonC2D(const gp_Pnt&              P,
-                                         const BRepAdaptor_Curve2d& BAC2D,
-                                         const double               pmin,
-                                         const double               pmax,
-                                         double&                    param,
-                                         double&                    dist)
-{
-  // <True> if projection succeeds,and sets <param> to parameter of <P> on <C>.
-  double tole = BRep_Tool::Tolerance(BAC2D.Edge());
-  bool   ok   = FUN_tool_projPonC2D(P, tole, BAC2D, pmin, pmax, param, dist);
-  return ok;
-}
-
-// ----------------------------------------------------------------------
-Standard_EXPORT bool FUN_tool_projPonC2D(const gp_Pnt&              P,
-                                         const BRepAdaptor_Curve2d& BAC2D,
-                                         double&                    param,
-                                         double&                    dist)
-{
-  // <True> if projection succeeds,and sets <param> to parameter of <P> on <C>.
-  double tole = BRep_Tool::Tolerance(BAC2D.Edge());
-  double pmin = BAC2D.FirstParameter();
-  double pmax = BAC2D.LastParameter();
-  bool   ok   = FUN_tool_projPonC2D(P, tole, BAC2D, pmin, pmax, param, dist);
-  return ok;
-}
-
-// ----------------------------------------------------------------------
 Standard_EXPORT bool FUN_tool_projPonS(const gp_Pnt&                    P,
                                        const occ::handle<Geom_Surface>& S,
                                        gp_Pnt2d&                        UV,
@@ -243,8 +122,7 @@ Standard_EXPORT bool FUN_tool_projPonS(const gp_Pnt&                    P,
   //
   S->Bounds(UMin, UMax, VMin, VMax);
   PonS.Init(S, UMin, UMax, VMin, VMax, anExtAlgo);
-  Extrema_ExtPS& anExtPS = const_cast<Extrema_ExtPS&>(PonS.Extrema());
-  anExtPS.SetFlag(anExtFlag);
+  PonS.SetExtremaFlag(anExtFlag);
   //
   PonS.Perform(P);
   //

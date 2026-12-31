@@ -11,6 +11,7 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <gp_XY.hxx>
 #include <gp_XYZ.hxx>
 #include <Precision.hxx>
 
@@ -157,4 +158,43 @@ TEST(gp_XYZTest, IsEqual)
   gp_XYZ aC(1.0, 2.0, 4.0);
   EXPECT_TRUE(aA.IsEqual(aB, Precision::Confusion()));
   EXPECT_FALSE(aA.IsEqual(aC, Precision::Confusion()));
+}
+
+//==================================================================================================
+
+TEST(gp_XYZTest, IsEqual_ZeroTolerance_SameValuesAreEqual)
+{
+  const gp_XYZ aA(1.0, 2.0, 3.0);
+  const gp_XYZ aB(1.0, 2.0, 3.0);
+  EXPECT_TRUE(aA.IsEqual(aB, 0.0));
+  EXPECT_FALSE(aA.IsEqual(gp_XYZ(1.0, 2.0, 3.5), 0.0));
+}
+
+//==================================================================================================
+
+TEST(gp_XYZTest, IsEqual_DifferenceEqualToTolerance_IsEqual)
+{
+  const gp_XYZ aA(1.0, 2.0, 3.0);
+  EXPECT_TRUE(aA.IsEqual(gp_XYZ(1.5, 2.0, 3.0), 0.5));
+  EXPECT_TRUE(aA.IsEqual(gp_XYZ(1.0, 2.5, 2.5), 0.5));
+  EXPECT_FALSE(aA.IsEqual(gp_XYZ(1.0, 2.0, 3.5), 0.25));
+}
+
+//==================================================================================================
+
+TEST(gp_XYTest, IsEqual_ZeroTolerance_SameValuesAreEqual)
+{
+  const gp_XY aA(1.0, 2.0);
+  const gp_XY aB(1.0, 2.0);
+  EXPECT_TRUE(aA.IsEqual(aB, 0.0));
+  EXPECT_FALSE(aA.IsEqual(gp_XY(1.0, 2.5), 0.0));
+}
+
+//==================================================================================================
+
+TEST(gp_XYTest, IsEqual_DifferenceEqualToTolerance_IsEqual)
+{
+  const gp_XY aA(1.0, 2.0);
+  EXPECT_TRUE(aA.IsEqual(gp_XY(1.5, 1.5), 0.5));
+  EXPECT_FALSE(aA.IsEqual(gp_XY(1.5, 2.0), 0.25));
 }

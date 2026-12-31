@@ -26,7 +26,7 @@
 #include <BRepExtrema_ExtCC.hxx>
 
 #include <BRep_Tool.hxx>
-#include <Extrema_POnCurv.hxx>
+#include <StdFail_InfiniteSolutions.hxx>
 #include <BRepAdaptor_Curve.hxx>
 
 //=================================================================================================
@@ -51,8 +51,10 @@ void BRepExtrema_ExtCC::Initialize(const TopoDS_Edge& E2)
   double Tol = std::min(BRep_Tool::Tolerance(E2), Precision::Confusion());
   Tol        = std::max(Curv.Resolution(Tol), Precision::PConfusion());
   BRep_Tool::Range(E2, V1, V2);
-  myExtCC.SetCurve(2, *myHC, V1, V2);
-  myExtCC.SetTolerance(2, Tol);
+  myRange2[0] = V1;
+  myRange2[1] = V2;
+  myTolerance = Tol;
+  myResult    = nullptr;
 }
 
 //=================================================================================================
@@ -69,48 +71,47 @@ void BRepExtrema_ExtCC::Perform(const TopoDS_Edge& E1)
   double                         Tol = std::min(BRep_Tool::Tolerance(E1), Precision::Confusion());
   Tol                                = std::max(Curv.Resolution(Tol), Precision::PConfusion());
   BRep_Tool::Range(E1, U1, U2);
-  myExtCC.SetCurve(1, *HC, U1, U2);
-  myExtCC.SetTolerance(1, Tol);
-  // If we enable SetSingleSolutionFlag Extrema will run much quicker on almost parallel curves
-  // (e.g. bug 27665), however some solutions will be lost, e.g. see bug 28183.
-  // myExtCC.SetSingleSolutionFlag(true);
-  myExtCC.Perform();
+  myHC1       = HC;
+  myRange1[0] = U1;
+  myRange1[1] = U2;
+  myResult    = nullptr;
+  if (myHC.IsNull())
+  {
+    return;
+  }
+  ExtremaCC::Config aConfig;
+  aConfig.ParameterTolerance = std::min(Tol, myTolerance);
+  mySolver.SetConfig(aConfig);
+  mySolver.Initialize(*myHC1, *myHC, ExtremaCC::Domain2D{{U1, U2}, {myRange2[0], myRange2[1]}});
+  myResult = &mySolver.Perform(Precision::Confusion(), ExtremaCC::SearchMode::MinMax);
 }
 
 //=================================================================================================
 
 double BRepExtrema_ExtCC::ParameterOnE1(const int N) const
 {
-  Extrema_POnCurv POnE1, POnE2;
-  myExtCC.Points(N, POnE1, POnE2);
-  return POnE1.Parameter();
+  return extremum(N).Parameter1;
 }
 
 //=================================================================================================
 
 gp_Pnt BRepExtrema_ExtCC::PointOnE1(const int N) const
 {
-  Extrema_POnCurv POnE1, POnE2;
-  myExtCC.Points(N, POnE1, POnE2);
-  return POnE1.Value();
+  return extremum(N).Point1;
 }
 
 //=================================================================================================
 
 double BRepExtrema_ExtCC::ParameterOnE2(const int N) const
 {
-  Extrema_POnCurv POnE1, POnE2;
-  myExtCC.Points(N, POnE1, POnE2);
-  return POnE2.Parameter();
+  return extremum(N).Parameter2;
 }
 
 //=================================================================================================
 
 gp_Pnt BRepExtrema_ExtCC::PointOnE2(const int N) const
 {
-  Extrema_POnCurv POnE1, POnE2;
-  myExtCC.Points(N, POnE1, POnE2);
-  return POnE2.Value();
+  return extremum(N).Point2;
 }
 
 //=================================================================================================
@@ -124,5 +125,51 @@ void BRepExtrema_ExtCC::TrimmedSquareDistances(double& dist11,
                                                gp_Pnt& pnt21,
                                                gp_Pnt& pnt22) const
 {
-  myExtCC.TrimmedSquareDistances(dist11, dist12, dist21, dist22, pnt11, pnt12, pnt21, pnt22);
+  dist11 = dist12 = dist21 = dist22 = RealLast();
+  if (myHC.IsNull() || myHC1.IsNull())
+  {
+    return;
+  }
+  const auto anEnd =
+    [](const BRepAdaptor_Curve& theCurve, const double theParam, gp_Pnt& thePoint) {
+      const bool isFinite = !Precision::IsInfinite(theParam);
+      if (isFinite)
+      {
+        thePoint = theCurve.Value(theParam);
+      }
+      return isFinite;
+    };
+  const bool is11 = anEnd(*myHC1, myRange1[0], pnt11), is12 = anEnd(*myHC1, myRange1[1], pnt12);
+  const bool is21 = anEnd(*myHC, myRange2[0], pnt21), is22 = anEnd(*myHC, myRange2[1], pnt22);
+  if (is11 && is21)
+  {
+    dist11 = pnt11.SquareDistance(pnt21);
+  }
+  if (is11 && is22)
+  {
+    dist12 = pnt11.SquareDistance(pnt22);
+  }
+  if (is12 && is21)
+  {
+    dist21 = pnt12.SquareDistance(pnt21);
+  }
+  if (is12 && is22)
+  {
+    dist22 = pnt12.SquareDistance(pnt22);
+  }
+}
+
+//==================================================================================================
+
+const ExtremaCC::ExtremumResult& BRepExtrema_ExtCC::extremum(const int N) const
+{
+  if (N < 1 || N > NbExt())
+  {
+    throw Standard_OutOfRange("BRepExtrema_ExtCC: no solution with this index");
+  }
+  if (myResult->NbExt() == 0)
+  {
+    throw StdFail_InfiniteSolutions("BRepExtrema_ExtCC: no points");
+  }
+  return (*myResult)[N - 1];
 }

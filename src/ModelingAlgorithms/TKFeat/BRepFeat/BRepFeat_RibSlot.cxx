@@ -78,6 +78,44 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <NCollection_Map.hxx>
 
+#include <cmath>
+
+namespace
+{
+using ShapeListMap =
+  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>;
+
+//=================================================================================================
+
+const NCollection_List<TopoDS_Shape>& emptyShapeList()
+{
+  static const NCollection_List<TopoDS_Shape> THE_EMPTY_LIST;
+  return THE_EMPTY_LIST;
+}
+
+//=================================================================================================
+
+// Appends the shapes mapped from theKey, except theExcluded, to theResult.
+void appendDescendants(const ShapeListMap&             theMap,
+                       const TopoDS_Shape&             theKey,
+                       const TopoDS_Shape&             theExcluded,
+                       NCollection_List<TopoDS_Shape>& theResult)
+{
+  const NCollection_List<TopoDS_Shape>* aDescendants = theMap.Seek(theKey);
+  if (aDescendants == nullptr)
+  {
+    return;
+  }
+  for (NCollection_List<TopoDS_Shape>::Iterator anIt(*aDescendants); anIt.More(); anIt.Next())
+  {
+    if (!anIt.Value().IsSame(theExcluded))
+    {
+      theResult.Append(anIt.Value());
+    }
+  }
+}
+} // namespace
+
 //=======================================================================
 // function : LFPerform
 // purpose  : topological reconstruction of ribs
@@ -263,81 +301,33 @@ bool BRepFeat_RibSlot::IsDeleted(const TopoDS_Shape& F)
 
 const NCollection_List<TopoDS_Shape>& BRepFeat_RibSlot::Modified(const TopoDS_Shape& F)
 {
-  if (myMap.IsBound(F))
-  {
-    static NCollection_List<TopoDS_Shape> list;
-    list.Clear();
-    NCollection_List<TopoDS_Shape>::Iterator ite(myMap(F));
-    for (; ite.More(); ite.Next())
-    {
-      const TopoDS_Shape& sh = ite.Value();
-      if (!sh.IsSame(F))
-      {
-        list.Append(sh);
-      }
-    }
-    return list;
-  }
-  return myGenerated; // empty list
+  myGenerated.Clear();
+  appendDescendants(myMap, F, F, myGenerated);
+  return myGenerated;
 }
 
 //=================================================================================================
 
 const NCollection_List<TopoDS_Shape>& BRepFeat_RibSlot::Generated(const TopoDS_Shape& S)
 {
-  if (S.ShapeType() != TopAbs_FACE)
+  myGenerated.Clear();
+  if (S.ShapeType() == TopAbs_FACE)
   {
-    myGenerated.Clear();
-    if (myLFMap.IsEmpty() || !myLFMap.IsBound(S))
+    return myGenerated;
+  }
+  // Without a face filter the shape itself is the source of descendants.
+  if (const NCollection_List<TopoDS_Shape>* aFaces = myLFMap.Seek(S))
+  {
+    for (NCollection_List<TopoDS_Shape>::Iterator aFaceIt(*aFaces); aFaceIt.More(); aFaceIt.Next())
     {
-      if (myMap.IsBound(S))
-      { // check if filter on face or not
-        static NCollection_List<TopoDS_Shape> list;
-        list.Clear();
-        NCollection_List<TopoDS_Shape>::Iterator ite(myMap(S));
-        for (; ite.More(); ite.Next())
-        {
-          const TopoDS_Shape& sh = ite.Value();
-          if (!sh.IsSame(S))
-          {
-            list.Append(sh);
-          }
-        }
-        return list;
-      }
-      else
-      {
-        return myGenerated;
-      }
-    }
-    else
-    {
-      myGenerated.Clear();
-      NCollection_List<TopoDS_Shape>::Iterator it(myLFMap(S));
-      static NCollection_List<TopoDS_Shape>    list;
-      list.Clear();
-      for (; it.More(); it.Next())
-      {
-        if (myMap.IsBound(it.Value()))
-        {
-          NCollection_List<TopoDS_Shape>::Iterator it1(myMap(it.Value()));
-          for (; it1.More(); it1.Next())
-          {
-            const TopoDS_Shape& sh = it1.Value();
-            if (!sh.IsSame(S))
-            {
-              list.Append(sh);
-            }
-          }
-        }
-      }
-      return list;
+      appendDescendants(myMap, aFaceIt.Value(), S, myGenerated);
     }
   }
   else
   {
-    return myGenerated;
+    appendDescendants(myMap, S, S, myGenerated);
   }
+  return myGenerated;
 }
 
 //=================================================================================================
@@ -377,7 +367,7 @@ const NCollection_List<TopoDS_Shape>& BRepFeat_RibSlot::FirstShape() const
   {
     return myMap(myFShape);
   }
-  return myGenerated; // empty list
+  return emptyShapeList();
 }
 
 //=================================================================================================
@@ -388,7 +378,7 @@ const NCollection_List<TopoDS_Shape>& BRepFeat_RibSlot::LastShape() const
   {
     return myMap(myLShape);
   }
-  return myGenerated; // empty list
+  return emptyShapeList();
 }
 
 //=================================================================================================
@@ -956,29 +946,59 @@ bool BRepFeat_RibSlot::ExtremeFaces(const bool                     RevolRib,
     scur.Clear();
     scur.Append(cc);
     ASI.Perform(scur);
-    double lastpar, firstpar;
+    double lastpar = 0.0, firstpar = 0.0;
     if (ASI.IsDone() && ASI.NbPoints(1) >= 2)
     {
-      lastpar       = ASI.Point(1, ASI.NbPoints(1)).Parameter();
-      int lastindex = ASI.NbPoints(1);
-      if (lastpar > l)
-      {
-        for (int jj = ASI.NbPoints(1) - 1; jj >= 1; jj--)
+      // An intersection at profile end can have a parameter slightly above l.
+      const double aParTol = GeomAdaptor_Curve(cc).Resolution(Precision::Confusion());
+      const double aMaxPar = l + aParTol;
+
+      // Parameter of an intersection. On a periodic curve it is moved to a period ending at
+      // aMaxPar, so that an intersection at profile start is not found one period later.
+      const auto aParameterOf = [&](const int theIndex) {
+        const double aPar = ASI.Point(1, theIndex).Parameter();
+        if (!cc->IsPeriodic())
         {
-          double par = ASI.Point(1, jj).Parameter();
-          if (par <= l)
-          {
-            lastpar   = par;
-            lastindex = jj;
-            break;
-          }
+          return aPar;
+        }
+        const double aMoved = ElCLib::InPeriod(aPar, aMaxPar - cc->Period(), aMaxPar);
+        return aMoved != aPar && std::abs(aMoved - f) <= aParTol ? f : aMoved;
+      };
+
+      // Last intersection which is not after profile end.
+      int lastindex = 0;
+      for (int jj = 1; jj <= ASI.NbPoints(1); jj++)
+      {
+        const double aPar = aParameterOf(jj);
+        if (aPar <= aMaxPar && (lastindex == 0 || aPar >= lastpar))
+        {
+          lastindex = jj;
+          lastpar   = aPar;
         }
       }
-      int firstindex = lastindex - 1;
-      firstpar       = ASI.Point(1, firstindex).Parameter();
+      if (lastindex == 0)
+      {
+        lastindex = ASI.NbPoints(1);
+        lastpar   = aParameterOf(lastindex);
+      }
 
       if (FirstFace.IsNull())
       {
+        // Nearest intersection before last one. Last one can be reported for several faces.
+        int firstindex = 0;
+        for (int jj = 1; jj <= ASI.NbPoints(1); jj++)
+        {
+          const double aPar = aParameterOf(jj);
+          if (aPar < lastpar - aParTol && (firstindex == 0 || aPar >= firstpar))
+          {
+            firstindex = jj;
+            firstpar   = aPar;
+          }
+        }
+        if (firstindex == 0)
+        {
+          return false;
+        }
         FirstFace = ASI.Point(1, firstindex).Face();
         cc->D0(firstpar, firstpoint);
         BRepLib_MakeVertex v1(firstpoint);
@@ -1311,7 +1331,7 @@ void BRepFeat_RibSlot::PtOnEdgeVertex(const bool          RevolRib,
         TestOK = true;
       }
     }
-    if (TestOK && proj.Distance(1) <= BRep_Tool::Tolerance(e))
+    if (TestOK && proj.LowerDistance() <= BRep_Tool::Tolerance(e))
     {
       PtOnEdge          = true;
       OnEdge            = e;

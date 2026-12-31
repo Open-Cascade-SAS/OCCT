@@ -26,7 +26,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepClass_FaceExplorer.hxx>
 #include <BRepTools.hxx>
-#include <Extrema_ExtPS.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <TopoDS_Face.hxx>
@@ -88,28 +88,28 @@ void BRepClass_FaceClassifier::Perform(const TopoDS_Face& theF,
                                        const bool         theUseBndBox,
                                        const double       theGapCheckTol)
 {
-  int           aNbExt, aIndice, i;
-  double        aU1, aU2, aV1, aV2, aMaxDist, aD;
-  gp_Pnt2d      aPuv;
-  Extrema_ExtPS aExtrema;
+  int      aNbExt, aIndice, i;
+  double   aU1, aU2, aV1, aV2, aMaxDist, aD;
+  gp_Pnt2d aPuv;
   //
   aMaxDist = RealLast();
   aIndice  = 0;
   //
   BRepAdaptor_Surface aSurf(theF, false);
   BRepTools::UVBounds(theF, aU1, aU2, aV1, aV2);
-  aExtrema.Initialize(aSurf, aU1, aU2, aV1, aV2, theTol, theTol);
+  ExtremaPS_Solver aSolver(aSurf, ExtremaPS::Domain2D{aU1, aU2, aV1, aV2});
+  aSolver.SetConfig(ExtremaPS::Config::FromTolerances(theTol, theTol));
   //
   // modified by NIZNHY-PKV Wed Aug 13 11:28:47 2008f
   rejected = true;
   // modified by NIZNHY-PKV Wed Aug 13 11:28:49 2008t
-  aExtrema.Perform(theP);
-  if (!aExtrema.IsDone())
+  const ExtremaPS::Result& aExtrema = aSolver.Perform(theP);
+  if (!aExtrema.IsDone() && !aExtrema.IsInfinite())
   {
     return;
   }
   //
-  aNbExt = aExtrema.NbExt();
+  aNbExt = static_cast<int>(aExtrema.NbExt());
   if (!aNbExt)
   {
     return;
@@ -117,7 +117,7 @@ void BRepClass_FaceClassifier::Perform(const TopoDS_Face& theF,
   //
   for (i = 1; i <= aNbExt; ++i)
   {
-    aD = aExtrema.SquareDistance(i);
+    aD = aExtrema[i - 1].SquareDistance;
     if (aD < aMaxDist)
     {
       aMaxDist = aD;
@@ -127,7 +127,8 @@ void BRepClass_FaceClassifier::Perform(const TopoDS_Face& theF,
   //
   if (aIndice)
   {
-    aExtrema.Point(aIndice).Parameter(aU1, aU2);
+    aU1 = aExtrema[aIndice - 1].U;
+    aU2 = aExtrema[aIndice - 1].V;
     aPuv.SetCoord(aU1, aU2);
     Perform(theF, aPuv, theTol, theUseBndBox, theGapCheckTol);
   }

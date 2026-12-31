@@ -50,33 +50,19 @@ public:
 
   Standard_EXPORT IntPatch_ImpImpIntersection();
 
-  //! Flag theIsReqToKeepRLine has been entered only for
-  //! compatibility with TopOpeBRep package. It shall be deleted
-  //! after deleting TopOpeBRep.
-  //! When intersection result returns IntPatch_RLine and another
-  //! IntPatch_Line (not restriction) we (in case of theIsReqToKeepRLine==TRUE)
-  //! will always keep both lines even if they are coincided.
   Standard_EXPORT IntPatch_ImpImpIntersection(const occ::handle<Adaptor3d_Surface>&   S1,
                                               const occ::handle<Adaptor3d_TopolTool>& D1,
                                               const occ::handle<Adaptor3d_Surface>&   S2,
                                               const occ::handle<Adaptor3d_TopolTool>& D2,
                                               const double                            TolArc,
-                                              const double                            TolTang,
-                                              const bool theIsReqToKeepRLine = false);
+                                              const double                            TolTang);
 
-  //! Flag theIsReqToKeepRLine has been entered only for
-  //! compatibility with TopOpeBRep package. It shall be deleted
-  //! after deleting TopOpeBRep.
-  //! When intersection result returns IntPatch_RLine and another
-  //! IntPatch_Line (not restriction) we (in case of theIsReqToKeepRLine==TRUE)
-  //! will always keep both lines even if they are coincided.
   Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Surface>&   S1,
                                const occ::handle<Adaptor3d_TopolTool>& D1,
                                const occ::handle<Adaptor3d_Surface>&   S2,
                                const occ::handle<Adaptor3d_TopolTool>& D2,
                                const double                            TolArc,
-                               const double                            TolTang,
-                               const bool                              theIsReqToKeepRLine = false);
+                               const double                            TolTang);
 
   //! Returns True if the calculus was successful.
   bool IsDone() const;

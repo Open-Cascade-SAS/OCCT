@@ -46,8 +46,6 @@ public:
 
   Standard_EXPORT bool Add2d(const TopoDS_Shape& S);
 
-  Standard_EXPORT bool GetBox2d(const TopoDS_Shape& S, Bnd_Box2d& Box2d);
-
   Standard_EXPORT int ClassiBnd2d(const TopoDS_Shape& S1,
                                   const TopoDS_Shape& S2,
                                   const double        tol,
@@ -56,8 +54,6 @@ public:
   Standard_EXPORT int Classip2d(const TopoDS_Shape& S1,
                                 const TopoDS_Shape& S2,
                                 const int           stabnd2d12);
-
-  Standard_EXPORT bool Getface(const TopoDS_Shape& S, TopOpeBRepTool_face& fa) const;
 
   Standard_EXPORT bool Classilist(
     const NCollection_List<TopoDS_Shape>& lS,

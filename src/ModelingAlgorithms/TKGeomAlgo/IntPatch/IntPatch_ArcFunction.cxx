@@ -66,12 +66,6 @@ bool IntPatch_ArcFunction::Values(const double X, double& F, double& D)
   return true;
 }
 
-int IntPatch_ArcFunction::GetStateNumber()
-{
-  seqpt.Append(ptsol);
-  return seqpt.Length();
-}
-
 int IntPatch_ArcFunction::NbSamples() const
 {
   return std::max(std::max(IntPatch_HInterTool::NbSamplesU(mySurf, 0., 0.),

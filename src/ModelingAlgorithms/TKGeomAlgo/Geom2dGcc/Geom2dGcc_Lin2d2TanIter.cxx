@@ -35,15 +35,15 @@
 #include <Geom2dGcc_FunctionTanCuPnt.hxx>
 #include <Geom2dGcc_Lin2d2TanIter.hxx>
 #include <Geom2dGcc_QCurve.hxx>
+#include <Geom2dGcc_Solve.pxx>
+#include <GeomLib_SystemSolver.hxx>
 #include <gp_Circ2d.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
 #include <gp_XY.hxx>
-#include <math_FunctionRoot.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <StdFail_NotDone.hxx>
 
 Geom2dGcc_Lin2d2TanIter::Geom2dGcc_Lin2d2TanIter(const GccEnt_QualifiedCirc& Qualified1,
@@ -65,79 +65,73 @@ Geom2dGcc_Lin2d2TanIter::Geom2dGcc_Lin2d2TanIter(const GccEnt_QualifiedCirc& Qua
   {
     throw GccEnt_BadQualifier();
   }
-  gp_Circ2d                  C1  = Qualified1.Qualified();
-  Geom2dAdaptor_Curve        Cu2 = Qualified2.Qualified();
-  double                     U1  = Geom2dGcc_CurveTool::FirstParameter(Cu2);
-  double                     U2  = Geom2dGcc_CurveTool::LastParameter(Cu2);
-  Geom2dGcc_FunctionTanCirCu func(C1, Cu2);
-  math_FunctionRoot          sol(func,
-                        Param2,
-                        Geom2dGcc_CurveTool::EpsX(Cu2, std::abs(Tolang)),
-                        U1,
-                        U2,
-                        100);
+  gp_Circ2d                     C1  = Qualified1.Qualified();
+  Geom2dAdaptor_Curve           Cu2 = Qualified2.Qualified();
+  double                        U1  = Geom2dGcc_CurveTool::FirstParameter(Cu2);
+  double                        U2  = Geom2dGcc_CurveTool::LastParameter(Cu2);
+  Geom2dGcc_FunctionTanCirCu    func(C1, Cu2);
+  const MathUtils::ScalarResult sol =
+    Geom2dGcc_Solve::FindRoot(func,
+                              Param2,
+                              Geom2dGcc_CurveTool::EpsX(Cu2, std::abs(Tolang)),
+                              std::abs(Tolang),
+                              U1,
+                              U2);
   if (sol.IsDone())
   {
-    double Usol = sol.Root();
+    double Usol = *sol.Root;
     //     gp_Pnt2d Origine,Pt;
-    //  Modified by Sergey KHROMOV - Thu Apr  5 17:39:47 2001 Begin
-    double Norm;
-    func.Value(Usol, Norm);
-    if (std::abs(Norm) < Tolang)
+    gp_Pnt2d Origine;
+    gp_Vec2d Vect1;
+    gp_Vec2d Vect2;
+    Geom2dGcc_CurveTool::D2(Cu2, Usol, Origine, Vect1, Vect2);
+    gp_Vec2d Vdir(C1.Location().XY() - Origine.XY());
+    double   sign1 = Vect1.Dot(Vdir);
+    if (sign1 <= 0.)
     {
-      //  Modified by Sergey KHROMOV - Thu Apr  5 17:39:48 2001 End
-      gp_Pnt2d Origine;
-      gp_Vec2d Vect1;
-      gp_Vec2d Vect2;
-      Geom2dGcc_CurveTool::D2(Cu2, Usol, Origine, Vect1, Vect2);
-      gp_Vec2d Vdir(C1.Location().XY() - Origine.XY());
-      double   sign1 = Vect1.Dot(Vdir);
-      if (sign1 <= 0.)
+      Vect1.Reverse();
+    }
+    double sign2 = Vect2.Crossed(Vect1);
+    if (Qualified2.IsUnqualified() || (Qualified2.IsEnclosing() && sign2 <= 0.)
+        || (Qualified2.IsOutside() && sign1 <= 0. && sign2 >= 0.)
+        || (Qualified2.IsEnclosed() && sign1 >= 0. && sign2 >= 0.))
+    {
+      if (Qualified1.IsUnqualified() || (Qualified1.IsOutside() && Vect1.Angle(Vdir) <= 0.)
+          || (Qualified1.IsEnclosing() && Vect1.Angle(Vdir) >= 0.))
       {
-        Vect1.Reverse();
-      }
-      double sign2 = Vect2.Crossed(Vect1);
-      if (Qualified2.IsUnqualified() || (Qualified2.IsEnclosing() && sign2 <= 0.)
-          || (Qualified2.IsOutside() && sign1 <= 0. && sign2 >= 0.)
-          || (Qualified2.IsEnclosed() && sign1 >= 0. && sign2 >= 0.))
-      {
-        if (Qualified1.IsUnqualified() || (Qualified1.IsOutside() && Vect1.Angle(Vdir) <= 0.)
-            || (Qualified1.IsEnclosing() && Vect1.Angle(Vdir) >= 0.))
+        gp_Dir2d direc(Vect1);
+        double   R1 = C1.Radius();
+        gp_XY    normal(-R1 * direc.Y(), R1 * direc.X());
+        sign1 = Vect1.Crossed(Vdir);
+        if (Qualified1.IsEnclosing())
         {
-          gp_Dir2d direc(Vect1);
-          double   R1 = C1.Radius();
-          gp_XY    normal(-R1 * direc.Y(), R1 * direc.X());
-          sign1 = Vect1.Crossed(Vdir);
-          if (Qualified1.IsEnclosing())
+          pnttg1sol = gp_Pnt2d(C1.Location().XY() - normal);
+        }
+        else if (Qualified1.IsOutside())
+        {
+          pnttg1sol = gp_Pnt2d(C1.Location().XY() + normal);
+        }
+        else
+        {
+          if (sign1 >= 0.)
           {
             pnttg1sol = gp_Pnt2d(C1.Location().XY() - normal);
           }
-          else if (Qualified1.IsOutside())
+          else
           {
             pnttg1sol = gp_Pnt2d(C1.Location().XY() + normal);
           }
-          else
-          {
-            if (sign1 >= 0.)
-            {
-              pnttg1sol = gp_Pnt2d(C1.Location().XY() - normal);
-            }
-            else
-            {
-              pnttg1sol = gp_Pnt2d(C1.Location().XY() + normal);
-            }
-          }
-          // 	 if (gp_Vec2d(direc.XY()).Angle(gp_Vec2d(pnttg1sol,Origine)) <= Tol) {
-          pnttg2sol  = Origine;
-          linsol     = gp_Lin2d(pnttg1sol, direc);
-          WellDone   = true;
-          qualifier1 = Qualified1.Qualifier();
-          qualifier2 = Qualified2.Qualifier();
-          pararg2    = Usol;
-          par1sol    = 0.;
-          par2sol    = pnttg2sol.Distance(pnttg1sol);
-          pararg1    = 0.;
         }
+        // 	 if (gp_Vec2d(direc.XY()).Angle(gp_Vec2d(pnttg1sol,Origine)) <= Tol) {
+        pnttg2sol  = Origine;
+        linsol     = gp_Lin2d(pnttg1sol, direc);
+        WellDone   = true;
+        qualifier1 = Qualified1.Qualifier();
+        qualifier2 = Qualified2.Qualifier();
+        pararg2    = Usol;
+        par1sol    = 0.;
+        par2sol    = pnttg2sol.Distance(pnttg1sol);
+        pararg1    = 0.;
       }
     }
   }
@@ -167,10 +161,10 @@ Geom2dGcc_Lin2d2TanIter::Geom2dGcc_Lin2d2TanIter(const Geom2dGcc_QCurve& Qualifi
   Geom2dAdaptor_Curve       Cu1 = Qualified1.Qualified();
   Geom2dAdaptor_Curve       Cu2 = Qualified2.Qualified();
   Geom2dGcc_FunctionTanCuCu Func(Cu1, Cu2);
-  math_Vector               Umin(1, 2);
-  math_Vector               Umax(1, 2);
-  math_Vector               Ufirst(1, 2);
-  math_Vector               tol(1, 2);
+  MathUtils_Vector          Umin(1, 2);
+  MathUtils_Vector          Umax(1, 2);
+  MathUtils_Vector          Ufirst(1, 2);
+  MathUtils_Vector          tol(1, 2);
   Umin(1)   = Geom2dGcc_CurveTool::FirstParameter(Cu1);
   Umin(2)   = Geom2dGcc_CurveTool::FirstParameter(Cu2);
   Umax(1)   = Geom2dGcc_CurveTool::LastParameter(Cu1);
@@ -179,15 +173,15 @@ Geom2dGcc_Lin2d2TanIter::Geom2dGcc_Lin2d2TanIter(const Geom2dGcc_QCurve& Qualifi
   Ufirst(2) = Param2;
   tol(1)    = Geom2dGcc_CurveTool::EpsX(Cu1, std::abs(Tolang));
   tol(2)    = Geom2dGcc_CurveTool::EpsX(Cu2, std::abs(Tolang));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Root.Root(Ufirst);
+    Ufirst = *aResult.Solution;
     //  Modified by Sergey KHROMOV - Thu Apr  5 17:45:00 2001 Begin
-    math_Vector Norm(1, 2);
+    MathUtils_Vector Norm(1, 2);
     Func.Value(Ufirst, Norm);
-    if (std::abs(Norm(1)) < Tolang && std::abs(Norm(2)) < Tolang)
+    if (std::abs(Norm.At(0)) < Tolang && std::abs(Norm.At(1)) < Tolang)
     {
       //  Modified by Sergey KHROMOV - Thu Apr  5 17:45:01 2001 End
       gp_Pnt2d point1, point2;
@@ -243,49 +237,43 @@ Geom2dGcc_Lin2d2TanIter::Geom2dGcc_Lin2d2TanIter(const Geom2dGcc_QCurve& Qualifi
     throw GccEnt_BadQualifier();
     return;
   }
-  Geom2dAdaptor_Curve        Cu1 = Qualified1.Qualified();
-  double                     U1  = Geom2dGcc_CurveTool::FirstParameter(Cu1);
-  double                     U2  = Geom2dGcc_CurveTool::LastParameter(Cu1);
-  Geom2dGcc_FunctionTanCuPnt func(Cu1, ThePoint);
-  math_FunctionRoot          sol(func,
-                        Param1,
-                        Geom2dGcc_CurveTool::EpsX(Cu1, std::abs(Tolang)),
-                        U1,
-                        U2,
-                        100);
+  Geom2dAdaptor_Curve           Cu1 = Qualified1.Qualified();
+  double                        U1  = Geom2dGcc_CurveTool::FirstParameter(Cu1);
+  double                        U2  = Geom2dGcc_CurveTool::LastParameter(Cu1);
+  Geom2dGcc_FunctionTanCuPnt    func(Cu1, ThePoint);
+  const MathUtils::ScalarResult sol =
+    Geom2dGcc_Solve::FindRoot(func,
+                              Param1,
+                              Geom2dGcc_CurveTool::EpsX(Cu1, std::abs(Tolang)),
+                              std::abs(Tolang),
+                              U1,
+                              U2);
   if (sol.IsDone())
   {
-    double Usol = sol.Root();
-    //  Modified by Sergey KHROMOV - Thu Apr  5 17:45:17 2001 Begin
-    double Norm;
-    func.Value(Usol, Norm);
-    if (std::abs(Norm) < Tolang)
+    double   Usol = *sol.Root;
+    gp_Pnt2d Origine;
+    gp_Vec2d Vect1;
+    gp_Vec2d Vect2;
+    Geom2dGcc_CurveTool::D2(Cu1, Usol, Origine, Vect1, Vect2);
+    gp_Vec2d Vdir(ThePoint.XY() - Origine.XY());
+    double   sign1 = Vect1.Dot(Vdir);
+    double   sign2 = Vect2.Crossed(Vdir);
+    if (Qualified1.IsUnqualified()
+        || (Qualified1.IsEnclosing()
+            && ((sign1 >= 0. && sign2 <= 0.) || (sign1 <= 0. && sign2 <= 0.)))
+        || (Qualified1.IsOutside() && sign1 <= 0. && sign2 >= 0.)
+        || (Qualified1.IsEnclosed() && sign1 >= 0. && sign2 >= 0.))
     {
-      //  Modified by Sergey KHROMOV - Thu Apr  5 17:45:19 2001 End
-      gp_Pnt2d Origine;
-      gp_Vec2d Vect1;
-      gp_Vec2d Vect2;
-      Geom2dGcc_CurveTool::D2(Cu1, Usol, Origine, Vect1, Vect2);
-      gp_Vec2d Vdir(ThePoint.XY() - Origine.XY());
-      double   sign1 = Vect1.Dot(Vdir);
-      double   sign2 = Vect2.Crossed(Vdir);
-      if (Qualified1.IsUnqualified()
-          || (Qualified1.IsEnclosing()
-              && ((sign1 >= 0. && sign2 <= 0.) || (sign1 <= 0. && sign2 <= 0.)))
-          || (Qualified1.IsOutside() && sign1 <= 0. && sign2 >= 0.)
-          || (Qualified1.IsEnclosed() && sign1 >= 0. && sign2 >= 0.))
-      {
-        WellDone   = true;
-        linsol     = gp_Lin2d(Origine, gp_Dir2d(Vdir));
-        qualifier1 = Qualified1.Qualifier();
-        qualifier2 = GccEnt_noqualifier;
-        pnttg1sol  = Origine;
-        pnttg2sol  = ThePoint;
-        pararg1    = Usol;
-        par1sol    = 0.;
-        pararg2    = ThePoint.Distance(Origine);
-        par2sol    = 0.;
-      }
+      WellDone   = true;
+      linsol     = gp_Lin2d(Origine, gp_Dir2d(Vdir));
+      qualifier1 = Qualified1.Qualifier();
+      qualifier2 = GccEnt_noqualifier;
+      pnttg1sol  = Origine;
+      pnttg2sol  = ThePoint;
+      pararg1    = Usol;
+      par1sol    = 0.;
+      pararg2    = ThePoint.Distance(Origine);
+      par2sol    = 0.;
     }
   }
 }

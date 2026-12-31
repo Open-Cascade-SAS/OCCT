@@ -43,7 +43,9 @@
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
+
+#include <array>
 
 //=================================================================================================
 
@@ -80,7 +82,8 @@ void Approx_CurvilinearParameter_EvalCurv::Evaluate(int*    Dimension,
 {
   *ErrorCode                   = 0;
   double                     S = *Param;
-  NCollection_Array1<double> Res(0, 2);
+  std::array<double, 3>      aBuffer;
+  NCollection_Array1<double> Res(aBuffer.data(), aBuffer.size());
   int                        i;
 
   // Dimension is incorrect
@@ -205,7 +208,8 @@ void Approx_CurvilinearParameter_EvalCurvOnSurf::Evaluate(int*    Dimension,
 {
   *ErrorCode                   = 0;
   double                     S = *Param;
-  NCollection_Array1<double> Res(0, 4);
+  std::array<double, 5>      aBuffer;
+  NCollection_Array1<double> Res(aBuffer.data(), aBuffer.size());
   int                        i;
 
   // Dimension is incorrect
@@ -356,7 +360,8 @@ void Approx_CurvilinearParameter_EvalCurvOn2Surf::Evaluate(int*    Dimension,
 {
   *ErrorCode                   = 0;
   double                     S = *Param;
-  NCollection_Array1<double> Res(0, 6);
+  std::array<double, 7>      aBuffer;
+  NCollection_Array1<double> Res(aBuffer.data(), aBuffer.size());
   int                        i;
 
   // Dimension is incorrect
@@ -370,13 +375,6 @@ void Approx_CurvilinearParameter_EvalCurvOn2Surf::Evaluate(int*    Dimension,
     *ErrorCode = 2;
   }
 
-  /*  if(StartEnd[0] != StartEndSav[0] || StartEnd[1]!= StartEndSav[1])
-      {
-        fonct->Trim(StartEnd[0],StartEnd[1], Precision::Confusion());
-        StartEndSav[0]=StartEnd[0];
-        StartEndSav[1]=StartEnd[1];
-      }
-  */
   if (!fonct->EvalCase3(S, *Order, Res))
   {
     *ErrorCode = 3;

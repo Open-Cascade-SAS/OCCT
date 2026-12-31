@@ -776,3 +776,52 @@ TEST(GeomGridEval_BSplineSurfaceTest, DerivativeDN_RationalSurface)
     }
   }
 }
+
+//==================================================================================================
+
+TEST(GeomGridEval_BSplineSurfaceTest, EvaluateGridDN_RationalOrderAboveDegree_MatchesGeom)
+{
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 2);
+  NCollection_Array2<double> aWeights(1, 2, 1, 2);
+  for (int aRow = 1; aRow <= 2; ++aRow)
+  {
+    for (int aColumn = 1; aColumn <= 2; ++aColumn)
+    {
+      aPoles(aRow, aColumn)   = gp_Pnt(aRow, aColumn, aRow * aColumn);
+      aWeights(aRow, aColumn) = aRow + 0.5 * aColumn;
+    }
+  }
+  NCollection_Array1<double> aKnots(1, 2);
+  NCollection_Array1<int>    aMults(1, 2);
+  aKnots(1) = 0.0;
+  aKnots(2) = 1.0;
+  aMults.Init(2);
+  const occ::handle<Geom_BSplineSurface> aSurf =
+    new Geom_BSplineSurface(aPoles, aWeights, aKnots, aKnots, aMults, aMults, 1, 1);
+
+  const NCollection_Array1<double>  aParams = CreateUniformParams(0.0, 1.0, 5);
+  const GeomGridEval_BSplineSurface anEval(aSurf);
+  for (int aNU = 0; aNU <= 3; ++aNU)
+  {
+    for (int aNV = 0; aNV <= 3; ++aNV)
+    {
+      if (aNU + aNV == 0)
+      {
+        continue;
+      }
+      const NCollection_Array2<gp_Vec> aGrid = anEval.EvaluateGridDN(aParams, aParams, aNU, aNV);
+      for (int i = 1; i <= 5; ++i)
+      {
+        for (int j = 1; j <= 5; ++j)
+        {
+          const gp_Vec anExpected = aSurf->EvalDN(aParams(i), aParams(j), aNU, aNV);
+          EXPECT_NEAR((aGrid(i, j) - anExpected).Magnitude(), 0.0, THE_TOLERANCE);
+        }
+      }
+      if (aNU == 2 && aNV == 0)
+      {
+        EXPECT_GT(aGrid(3, 3).Magnitude(), 0.1);
+      }
+    }
+  }
+}

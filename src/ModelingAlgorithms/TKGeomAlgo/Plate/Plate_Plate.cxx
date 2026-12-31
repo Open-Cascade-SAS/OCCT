@@ -24,9 +24,9 @@
 // code is involved and which license requirement needs to be resolved.
 
 #include <gp_XY.hxx>
-#include <math_Gauss.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathLin_Gauss.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Plate_FreeGtoCConstraint.hxx>
 #include <Plate_GlobalTranslationConstraint.hxx>
 #include <Plate_GtoCConstraint.hxx>
@@ -381,7 +381,7 @@ void Plate_Plate::SolveTI1(const int IterationNumber, const Message_ProgressRang
   // computation of square matrix members
 
   n_dim = n_el + order * (order + 1) / 2;
-  math_Matrix mat(0, n_dim - 1, 0, n_dim - 1, 0.);
+  MathUtils_Matrix mat(0, n_dim - 1, 0, n_dim - 1, 0.);
 
   delete[] (gp_XY*)points;
   points = new gp_XY[n_el];
@@ -448,7 +448,8 @@ void Plate_Plate::SolveTI1(const int IterationNumber, const Message_ProgressRang
   OK               = true;
 
   Message_ProgressScope aScope(theProgress, "Plate_Plate::SolveTI1()", 10);
-  math_Gauss            algo_gauss(mat, pivot_max, aScope.Next(7));
+  MathLin::LUResult     algo_gauss =
+    MathLin::LU(mat, pivot_max, MathLin::PivotCriterion::Absolute, aScope.Next(7));
 
   if (aScope.UserBreak())
   {
@@ -465,22 +466,23 @@ void Plate_Plate::SolveTI1(const int IterationNumber, const Message_ProgressRang
     }
     pivot_max = 1.e-18;
 
-    math_Gauss thealgo(mat, pivot_max, aScope.Next(3));
+    MathLin::LUResult thealgo =
+      MathLin::LU(mat, pivot_max, MathLin::PivotCriterion::Absolute, aScope.Next(3));
 
     if (aScope.UserBreak())
     {
       OK = false;
       return;
     }
-    algo_gauss = thealgo;
+    algo_gauss = std::move(thealgo);
     OK         = algo_gauss.IsDone();
   }
 
   if (OK)
   {
     //   computation of the linear system solution for the X, Y and Z coordinates
-    math_Vector sec_member(0, n_dim - 1, 0.);
-    math_Vector sol(0, n_dim - 1);
+    MathUtils_Vector sec_member(0, n_dim - 1, 0.);
+    MathUtils_Vector sol(0, n_dim - 1);
 
     delete[] (gp_XYZ*)solution;
     solution = new gp_XYZ[n_dim];
@@ -491,15 +493,17 @@ void Plate_Plate::SolveTI1(const int IterationNumber, const Message_ProgressRang
       {
         sec_member(i) = myConstraints(i + 1).Value().Coord(icoor);
       }
-      algo_gauss.Solve(sec_member, sol);
+      sol = sec_member;
+      MathLin::SolveInPlace(algo_gauss, sol);
       // alr iteration pour affiner la solution
       {
-        math_Vector sol1(0, n_dim - 1);
-        math_Vector sec_member1(0, n_dim - 1);
+        MathUtils_Vector sol1(0, n_dim - 1);
+        MathUtils_Vector sec_member1(0, n_dim - 1);
         for (i = 1; i <= IterationNumber; i++)
         {
           sec_member1 = sec_member - mat * sol;
-          algo_gauss.Solve(sec_member1, sol1);
+          sol1        = sec_member1;
+          MathLin::SolveInPlace(algo_gauss, sol1);
           sol += sol1;
         }
       }
@@ -559,16 +563,17 @@ void Plate_Plate::SolveTI2(const int IterationNumber, const Message_ProgressRang
     }
   }
 
-  math_Matrix mat(0, n_dimat - 1, 0, n_dimat - 1, 0.);
+  MathUtils_Matrix mat(0, n_dimat - 1, 0, n_dimat - 1, 0.);
 
-  fillXYZmatrix(mat, 0, 0, nCC1, nCC2);
+  fillXYZmatrix(mat.ChangeArray2(), 0, 0, nCC1, nCC2);
 
   // initialisation of the Gauss algorithm
   double pivot_max = 1.e-12;
   OK               = true; // ************ JHH
 
   Message_ProgressScope aScope(theProgress, "Plate_Plate::SolveTI2()", 10);
-  math_Gauss            algo_gauss(mat, pivot_max, aScope.Next(7));
+  MathLin::LUResult     algo_gauss =
+    MathLin::LU(mat, pivot_max, MathLin::PivotCriterion::Absolute, aScope.Next(7));
 
   if (aScope.UserBreak())
   {
@@ -584,22 +589,23 @@ void Plate_Plate::SolveTI2(const int IterationNumber, const Message_ProgressRang
     }
     pivot_max = 1.e-18;
 
-    math_Gauss thealgo1(mat, pivot_max, aScope.Next(3));
+    MathLin::LUResult thealgo1 =
+      MathLin::LU(mat, pivot_max, MathLin::PivotCriterion::Absolute, aScope.Next(3));
 
     if (aScope.UserBreak())
     {
       OK = false;
       return;
     }
-    algo_gauss = thealgo1;
+    algo_gauss = std::move(thealgo1);
     OK         = algo_gauss.IsDone();
   }
 
   if (OK)
   {
     //   computation of the linear system solution for the X, Y and Z coordinates
-    math_Vector sec_member(0, n_dimat - 1, 0.);
-    math_Vector sol(0, n_dimat - 1);
+    MathUtils_Vector sec_member(0, n_dimat - 1, 0.);
+    MathUtils_Vector sol(0, n_dimat - 1);
 
     delete[] (gp_XYZ*)solution;
     n_dim    = n_el + order * (order + 1) / 2;
@@ -626,15 +632,17 @@ void Plate_Plate::SolveTI2(const int IterationNumber, const Message_ProgressRang
         }
       }
 
-      algo_gauss.Solve(sec_member, sol);
+      sol = sec_member;
+      MathLin::SolveInPlace(algo_gauss, sol);
       // alr iteration pour affiner la solution
       {
-        math_Vector sol1(0, n_dimat - 1);
-        math_Vector sec_member1(0, n_dimat - 1);
+        MathUtils_Vector sol1(0, n_dimat - 1);
+        MathUtils_Vector sec_member1(0, n_dimat - 1);
         for (i = 1; i <= IterationNumber; i++)
         {
           sec_member1 = sec_member - mat * sol;
-          algo_gauss.Solve(sec_member1, sol1);
+          sol1        = sec_member1;
+          MathLin::SolveInPlace(algo_gauss, sol1);
           sol += sol1;
         }
       }
@@ -736,11 +744,11 @@ void Plate_Plate::SolveTI3(const int IterationNumber, const Message_ProgressRang
     }
   }
 
-  math_Matrix mat(0, n_dimat - 1, 0, n_dimat - 1, 0.);
+  MathUtils_Matrix mat(0, n_dimat - 1, 0, n_dimat - 1, 0.);
 
-  fillXYZmatrix(mat, 0, 0, nCC1, nCC2);
-  fillXYZmatrix(mat, n_dimsousmat, n_dimsousmat, nCC1, nCC2);
-  fillXYZmatrix(mat, 2 * n_dimsousmat, 2 * n_dimsousmat, nCC1, nCC2);
+  fillXYZmatrix(mat.ChangeArray2(), 0, 0, nCC1, nCC2);
+  fillXYZmatrix(mat.ChangeArray2(), n_dimsousmat, n_dimsousmat, nCC1, nCC2);
+  fillXYZmatrix(mat.ChangeArray2(), 2 * n_dimsousmat, 2 * n_dimsousmat, nCC1, nCC2);
 
   k        = 3 * n_dimsousmat;
   int kppc = nPPC2;
@@ -750,7 +758,7 @@ void Plate_Plate::SolveTI3(const int IterationNumber, const Message_ProgressRang
     for (j = 0; j < nCC1; j++)
     {
 
-      math_Vector vmat(1, myLScalarConstraints(i).GetPPC().Length());
+      MathUtils_Vector vmat(1, myLScalarConstraints(i).GetPPC().Length());
 
       for (int ippc = 1; ippc <= myLScalarConstraints(i).GetPPC().Length(); ippc++)
       {
@@ -783,10 +791,10 @@ void Plate_Plate::SolveTI3(const int IterationNumber, const Message_ProgressRang
     for (i2 = 1; i2 <= myLXYZConstraints.Length(); i2++)
     {
 
-      math_Matrix tmpmat(1,
-                         myLScalarConstraints(i).GetPPC().Length(),
-                         1,
-                         myLXYZConstraints(i2).GetPPC().Length());
+      MathUtils_Matrix tmpmat(1,
+                              myLScalarConstraints(i).GetPPC().Length(),
+                              1,
+                              myLXYZConstraints(i2).GetPPC().Length());
 
       for (int ippc = 1; ippc <= myLScalarConstraints(i).GetPPC().Length(); ippc++)
       {
@@ -836,7 +844,7 @@ void Plate_Plate::SolveTI3(const int IterationNumber, const Message_ProgressRang
       for (int iv = 0; iu + iv < order; iv++)
       {
 
-        math_Vector vmat(1, myLScalarConstraints(i).GetPPC().Length());
+        MathUtils_Vector vmat(1, myLScalarConstraints(i).GetPPC().Length());
         for (int ippc = 1; ippc <= myLScalarConstraints(i).GetPPC().Length(); ippc++)
         {
           int idu    = Deru(kppc + ippc - 1);
@@ -865,10 +873,10 @@ void Plate_Plate::SolveTI3(const int IterationNumber, const Message_ProgressRang
     for (i2 = 1; i2 <= i; i2++)
     {
 
-      math_Matrix tmpmat(1,
-                         myLScalarConstraints(i).GetPPC().Length(),
-                         1,
-                         myLScalarConstraints(i2).GetPPC().Length());
+      MathUtils_Matrix tmpmat(1,
+                              myLScalarConstraints(i).GetPPC().Length(),
+                              1,
+                              myLScalarConstraints(i2).GetPPC().Length());
 
       for (int ippc = 1; ippc <= myLScalarConstraints(i).GetPPC().Length(); ippc++)
       {
@@ -923,7 +931,8 @@ void Plate_Plate::SolveTI3(const int IterationNumber, const Message_ProgressRang
   OK               = true; // ************ JHH
 
   Message_ProgressScope aScope(theProgress, "Plate_Plate::SolveTI3()", 10);
-  math_Gauss            algo_gauss(mat, pivot_max, aScope.Next(7));
+  MathLin::LUResult     algo_gauss =
+    MathLin::LU(mat, pivot_max, MathLin::PivotCriterion::Absolute, aScope.Next(7));
 
   if (aScope.UserBreak())
   {
@@ -941,22 +950,23 @@ void Plate_Plate::SolveTI3(const int IterationNumber, const Message_ProgressRang
     }
     pivot_max = 1.e-18;
 
-    math_Gauss thealgo2(mat, pivot_max, aScope.Next(3));
+    MathLin::LUResult thealgo2 =
+      MathLin::LU(mat, pivot_max, MathLin::PivotCriterion::Absolute, aScope.Next(3));
 
     if (aScope.UserBreak())
     {
       OK = false;
       return;
     }
-    algo_gauss = thealgo2;
+    algo_gauss = std::move(thealgo2);
     OK         = algo_gauss.IsDone();
   }
 
   if (OK)
   {
     //   computation of the linear system solution for the X, Y and Z coordinates
-    math_Vector sec_member(0, n_dimat - 1, 0.);
-    math_Vector sol(0, n_dimat - 1);
+    MathUtils_Vector sec_member(0, n_dimat - 1, 0.);
+    MathUtils_Vector sol(0, n_dimat - 1);
 
     delete[] (gp_XYZ*)solution;
     n_dim    = n_el + order * (order + 1) / 2;
@@ -999,15 +1009,17 @@ void Plate_Plate::SolveTI3(const int IterationNumber, const Message_ProgressRang
       }
     }
 
-    algo_gauss.Solve(sec_member, sol);
+    sol = sec_member;
+    MathLin::SolveInPlace(algo_gauss, sol);
     // iteration to refine the solution
     {
-      math_Vector sol1(0, n_dimat - 1);
-      math_Vector sec_member1(0, n_dimat - 1);
+      MathUtils_Vector sol1(0, n_dimat - 1);
+      MathUtils_Vector sec_member1(0, n_dimat - 1);
       for (i = 1; i <= IterationNumber; i++)
       {
         sec_member1 = sec_member - mat * sol;
-        algo_gauss.Solve(sec_member1, sol1);
+        sol1        = sec_member1;
+        MathLin::SolveInPlace(algo_gauss, sol1);
         sol += sol1;
       }
     }
@@ -1066,11 +1078,11 @@ void Plate_Plate::SolveTI3(const int IterationNumber, const Message_ProgressRang
 
 //=================================================================================================
 
-void Plate_Plate::fillXYZmatrix(math_Matrix& mat,
-                                const int    i0,
-                                const int    j0,
-                                const int    ncc1,
-                                const int    ncc2) const
+void Plate_Plate::fillXYZmatrix(NCollection_Array2<double>& mat,
+                                const int                   i0,
+                                const int                   j0,
+                                const int                   ncc1,
+                                const int                   ncc2) const
 {
   int i, j;
   for (i = 0; i < ncc1; i++)
@@ -1096,7 +1108,7 @@ void Plate_Plate::fillXYZmatrix(math_Matrix& mat,
     for (int a_j = 0; a_j < ncc1; a_j++)
     {
 
-      math_Vector vmat(1, myLXYZConstraints(i).GetPPC().Length());
+      MathUtils_Vector vmat(1, myLXYZConstraints(i).GetPPC().Length());
 
       for (int ippc = 1; ippc <= myLXYZConstraints(i).GetPPC().Length(); ippc++)
       {
@@ -1124,10 +1136,10 @@ void Plate_Plate::fillXYZmatrix(math_Matrix& mat,
     for (int i2 = 1; i2 <= i; i2++)
     {
 
-      math_Matrix tmpmat(1,
-                         myLXYZConstraints(i).GetPPC().Length(),
-                         1,
-                         myLXYZConstraints(i2).GetPPC().Length());
+      MathUtils_Matrix tmpmat(1,
+                              myLXYZConstraints(i).GetPPC().Length(),
+                              1,
+                              myLXYZConstraints(i2).GetPPC().Length());
 
       for (int ippc = 1; ippc <= myLXYZConstraints(i).GetPPC().Length(); ippc++)
       {
@@ -1185,7 +1197,7 @@ void Plate_Plate::fillXYZmatrix(math_Matrix& mat,
       int kppc2 = ncc1;
       for (int i2 = 1; i2 <= myLXYZConstraints.Length(); i2++)
       {
-        math_Vector vmat(1, myLXYZConstraints(i2).GetPPC().Length());
+        MathUtils_Vector vmat(1, myLXYZConstraints(i2).GetPPC().Length());
         for (int ippc2 = 1; ippc2 <= myLXYZConstraints(i2).GetPPC().Length(); ippc2++)
         {
           int idu     = Deru(kppc2 + ippc2 - 1);

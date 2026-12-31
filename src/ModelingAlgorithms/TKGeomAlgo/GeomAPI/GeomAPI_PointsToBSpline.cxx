@@ -35,7 +35,7 @@
 #include <Geom_BSplineCurve.hxx>
 #include <GeomAPI_PointsToBSpline.hxx>
 #include <gp.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
@@ -194,9 +194,9 @@ void GeomAPI_PointsToBSpline::Init(const NCollection_Array1<gp_Pnt>& Points,
     throw Standard_OutOfRange("GeomAPI_PointsToBSpline::Init() - invalid input");
   }
 
-  double      Tol2D = 0.; // dummy argument for BSplineCompute.
-  int         Nbp   = Params.Length();
-  math_Vector theParams(1, Nbp);
+  double           Tol2D = 0.; // dummy argument for BSplineCompute.
+  int              Nbp   = Params.Length();
+  MathUtils_Vector theParams(1, Nbp);
   theParams(1)   = 0.;
   theParams(Nbp) = 1.;
 
@@ -215,7 +215,7 @@ void GeomAPI_PointsToBSpline::Init(const NCollection_Array1<gp_Pnt>& Points,
   AppDef_BSplineCompute
     TheComputer(DegMin, DegMax, Tol3D, Tol2D, 0, true, Approx_IsoParametric, true);
 
-  TheComputer.SetParameters(theParams);
+  TheComputer.SetParameters(theParams.Array1());
 
   switch (Continuity)
   {

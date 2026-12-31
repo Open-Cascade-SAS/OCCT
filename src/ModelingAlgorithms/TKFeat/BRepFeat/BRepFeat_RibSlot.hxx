@@ -60,9 +60,11 @@ public:
   Standard_EXPORT bool IsDeleted(const TopoDS_Shape& F) override;
 
   //! Returns the list of generated Faces F. This list may be empty.
+  //! The list is valid until the next Modified() or Generated() call.
   Standard_EXPORT const NCollection_List<TopoDS_Shape>& Modified(const TopoDS_Shape& F) override;
 
   //! Returns a list NCollection_List<TopoDS_Shape> of the faces S created in the shape.
+  //! The list is valid until the next Modified() or Generated() call.
   Standard_EXPORT const NCollection_List<TopoDS_Shape>& Generated(const TopoDS_Shape& S) override;
 
   //! Returns the list of shapes created at the bottom of

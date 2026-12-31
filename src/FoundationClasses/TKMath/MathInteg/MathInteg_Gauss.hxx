@@ -14,24 +14,29 @@
 #ifndef _MathInteg_Gauss_HeaderFile
 #define _MathInteg_Gauss_HeaderFile
 
-#include <MathUtils_Types.hxx>
+#include <MathInteg_Utils.hxx>
 #include <MathUtils_Config.hxx>
-#include <MathUtils_Core.hxx>
-#include <MathUtils_Gauss.hxx>
-#include <Precision.hxx>
 
 #include <NCollection_LinearVector.hxx>
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <type_traits>
 
 //! Numerical integration algorithms.
 namespace MathInteg
 {
-using namespace MathUtils;
+using MathUtils::IntegConfig;
+using MathUtils::IntegResult;
+using MathUtils::QuadratureHalfRule;
+using MathUtils::Status;
 
-//! Largest order supported by the Gauss-Legendre weight generator.
-constexpr size_t THE_GAUSS_MAX_ORDER = 61;
+//! Result of Gauss() with integral of |f|.
+struct GaussAbsResult : IntegResult
+{
+  double AbsIntegral = 0.0; //!< Integral of |f| by same rule, set if Status is OK
+};
 
 //! Gauss-Legendre quadrature for definite integrals.
 //! Computes integral of f(x) from theLower to theUpper using n-point Gauss-Legendre rule.
@@ -48,53 +53,36 @@ constexpr size_t THE_GAUSS_MAX_ORDER = 61;
 //! @param theLower lower integration bound
 //! @param theUpper upper integration bound
 //! @param theNbPoints number of quadrature points (>= 1, values above 61 are clamped)
+//! @tparam Result IntegResult, or GaussAbsResult to compute integral of |f| as well
 //! @return result containing integral value
-template <typename Function>
-IntegResult Gauss(Function& theFunc, double theLower, double theUpper, size_t theNbPoints = 15)
+template <typename Result = IntegResult, typename Function>
+Result Gauss(Function& theFunc, double theLower, double theUpper, size_t theNbPoints = 15)
 {
-  IntegResult aResult;
-  if (theNbPoints == 0 || !std::isfinite(theLower) || !std::isfinite(theUpper)
-      || !std::isfinite(theUpper - theLower))
+  if (const std::optional<Result> aSpecial =
+        Utils::IntegrateSpecialBounds<Result>(theLower, theUpper, theNbPoints != 0, [&] {
+          return Gauss<Result>(theFunc, theUpper, theLower, theNbPoints);
+        }))
   {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
-  if (theLower == theUpper)
-  {
-    aResult.Status = Status::OK;
-    aResult.Value  = 0.0;
-    return aResult;
-  }
-  if (theLower > theUpper)
-  {
-    aResult = Gauss(theFunc, theUpper, theLower, theNbPoints);
-    if (aResult.Value)
-    {
-      *aResult.Value = -*aResult.Value;
-    }
-    return aResult;
+    return *aSpecial;
   }
 
+  constexpr bool THE_HAS_ABS = std::is_base_of_v<GaussAbsResult, Result>;
+
+  Result aResult;
   theNbPoints = std::min(theNbPoints, THE_GAUSS_MAX_ORDER);
 
-  // Get quadrature points and weights
-  math_Vector aPoints(theNbPoints);
-  math_Vector aWeights(theNbPoints);
-
-  if (!MathUtils::GetGaussPointsAndWeights(static_cast<int>(theNbPoints), aPoints, aWeights))
-  {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
+  // Rule exists for every order up to THE_GAUSS_MAX_ORDER.
+  const QuadratureHalfRule aRule = MathUtils::GetGaussHalfRule(theNbPoints);
 
   // Transform from [-1, 1] to [theLower, theUpper]
   const double aHalfLen = 0.5 * (theUpper - theLower);
   const double aMid     = theLower + aHalfLen;
 
-  double aSum = 0.0;
+  double                  aSum     = 0.0;
+  [[maybe_unused]] double anAbsSum = 0.0;
   for (size_t i = 0; i < theNbPoints; ++i)
   {
-    const double aX = aMid + aHalfLen * aPoints.At(i);
+    const double aX = aMid + aHalfLen * aRule.Point(i, theNbPoints);
     double       aF = 0.0;
     ++aResult.NbPoints;
     if (!std::isfinite(aX))
@@ -112,7 +100,11 @@ IntegResult Gauss(Function& theFunc, double theLower, double theUpper, size_t th
       aResult.Status = Status::NumericalError;
       return aResult;
     }
-    aSum += aWeights.At(i) * aF;
+    aSum += aRule.Weight(i, theNbPoints) * aF;
+    if constexpr (THE_HAS_ABS)
+    {
+      anAbsSum += aRule.Weight(i, theNbPoints) * std::abs(aF);
+    }
     if (!std::isfinite(aSum))
     {
       aResult.Status = Status::NumericalError;
@@ -127,19 +119,35 @@ IntegResult Gauss(Function& theFunc, double theLower, double theUpper, size_t th
     return aResult;
   }
 
+  if constexpr (THE_HAS_ABS)
+  {
+    aResult.AbsIntegral = aHalfLen * anAbsSum;
+  }
   aResult.Status       = Status::OK;
   aResult.Value        = aValue;
   aResult.NbIterations = 1;
   return aResult;
 }
 
-//! Adaptive Gauss-Legendre integration.
-//! Recursively subdivides interval until error estimate is below tolerance.
-//!
-//! Algorithm:
-//! 1. Compute integral using n and 2n points
-//! 2. Estimate error as difference between the two
-//! 3. If error > tolerance, subdivide and recurse
+//! Settings of GaussAdaptive().
+struct GaussAdaptiveConfig : IntegConfig
+{
+  size_t InitialOrder = 15;              //!< lower order of two rules of a subinterval
+  size_t MaxOrder = THE_GAUSS_MAX_ORDER; //!< limit of higher order, not above THE_GAUSS_MAX_ORDER
+
+  GaussAdaptiveConfig() = default;
+
+  //! @param theTolerance relative tolerance
+  //! @param theMaxIter maximum number of subdivisions
+  explicit GaussAdaptiveConfig(double theTolerance, uint32_t theMaxIter = 100)
+      : IntegConfig(theTolerance, theMaxIter)
+  {
+  }
+};
+
+//! Adaptive Gauss-Legendre integration: bisects interval with largest error estimate.
+//! Estimate is difference of orders InitialOrder (n) and min(2n, MaxOrder); if both are equal,
+//! lower one is n - 1.
 //!
 //! @tparam Function type with Value(double theX, double& theF) method
 //! @param theFunc function to integrate
@@ -148,70 +156,41 @@ IntegResult Gauss(Function& theFunc, double theLower, double theUpper, size_t th
 //! @param theConfig integration configuration
 //! @return result containing integral value and error estimate
 template <typename Function>
-IntegResult GaussAdaptive(Function&          theFunc,
-                          double             theLower,
-                          double             theUpper,
-                          const IntegConfig& theConfig = IntegConfig())
+IntegResult GaussAdaptive(Function&                  theFunc,
+                          double                     theLower,
+                          double                     theUpper,
+                          const GaussAdaptiveConfig& theConfig = GaussAdaptiveConfig())
 {
+  const bool isValidConfig = theConfig.IsValid() && theConfig.InitialOrder >= 1
+                             && theConfig.MaxOrder >= theConfig.InitialOrder
+                             && theConfig.MaxOrder >= 2
+                             && theConfig.MaxOrder <= THE_GAUSS_MAX_ORDER;
+  if (const std::optional<IntegResult> aSpecial =
+        Utils::IntegrateSpecialBounds(theLower, theUpper, isValidConfig, [&] {
+          return GaussAdaptive(theFunc, theUpper, theLower, theConfig);
+        }))
+  {
+    return *aSpecial;
+  }
+
   IntegResult aResult;
 
-  if (!std::isfinite(theLower) || !std::isfinite(theUpper) || !std::isfinite(theUpper - theLower)
-      || !std::isfinite(theConfig.Tolerance) || theConfig.Tolerance <= 0.0
-      || theConfig.InitialOrder < 1 || theConfig.MaxOrder < theConfig.InitialOrder
-      || theConfig.MaxOrder < 2 || theConfig.MaxOrder > THE_GAUSS_MAX_ORDER
-      || theConfig.MaxIterations < 1)
-  {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
-  if (theLower == theUpper)
-  {
-    aResult.Status        = Status::OK;
-    aResult.Value         = 0.0;
-    aResult.AbsoluteError = 0.0;
-    return aResult;
-  }
-  if (theLower > theUpper)
-  {
-    aResult = GaussAdaptive(theFunc, theUpper, theLower, theConfig);
-    if (aResult.Value)
-    {
-      *aResult.Value = -*aResult.Value;
-    }
-    return aResult;
-  }
-
-  uint32_t aCoarseOrder = theConfig.InitialOrder;
-  uint32_t aFineOrder =
-    std::min(theConfig.MaxOrder,
-             std::min(static_cast<uint32_t>(THE_GAUSS_MAX_ORDER), 2 * aCoarseOrder));
+  size_t       aCoarseOrder = theConfig.InitialOrder;
+  const size_t aFineOrder   = std::min(theConfig.MaxOrder, 2 * aCoarseOrder);
+  // Equal orders are possible only above 1, since MaxOrder >= 2.
   if (aFineOrder == aCoarseOrder)
   {
-    if (aCoarseOrder > 1)
-    {
-      aCoarseOrder -= 1;
-    }
-    else if (theConfig.MaxOrder > 1)
-    {
-      aFineOrder = 2;
-    }
+    aCoarseOrder -= 1;
   }
 
-  struct Interval
-  {
-    double Lower;
-    double Upper;
-    double Value;
-    double Error;
-  };
-
-  const auto anEvaluate = [&](double theA, double theB, Interval& theInterval) -> IntegResult {
+  const auto anEvaluate =
+    [&](double theA, double theB, Utils::Interval& theInterval) -> GaussAbsResult {
     IntegResult aCoarse = Gauss(theFunc, theA, theB, aCoarseOrder);
     if (!aCoarse.IsDone())
     {
-      return aCoarse;
+      return {aCoarse};
     }
-    IntegResult aFine = Gauss(theFunc, theA, theB, aFineOrder);
+    GaussAbsResult aFine = Gauss<GaussAbsResult>(theFunc, theA, theB, aFineOrder);
     aFine.NbPoints += aCoarse.NbPoints;
     if (!aFine.IsDone())
     {
@@ -221,27 +200,24 @@ IntegResult GaussAdaptive(Function&          theFunc,
     return aFine;
   };
 
-  Interval    anInitial;
-  IntegResult anInitialResult = anEvaluate(theLower, theUpper, anInitial);
+  Utils::Interval anInitial;
+  GaussAbsResult  anInitialResult = anEvaluate(theLower, theUpper, anInitial);
   if (!anInitialResult.IsDone())
   {
     return anInitialResult;
   }
 
-  NCollection_LinearVector<Interval> anIntervals;
-  anIntervals.Append(anInitial);
-  double   aTotalValue  = anInitial.Value;
-  double   aTotalError  = anInitial.Error;
-  size_t   aTotalPoints = anInitialResult.NbPoints;
-  uint32_t aWork        = 1;
+  // Integral of |f| over whole interval is scale of error if integral is near zero.
+  const double anAbsIntegral = anInitialResult.AbsIntegral;
 
-  const auto isConverged = [&](double theError, double theValue) {
-    const double anAbsValue = std::abs(theValue);
-    return anAbsValue > Precision::Computational() ? theError <= theConfig.Tolerance * anAbsValue
-                                                   : theError <= theConfig.Tolerance;
-  };
+  // Filled at first bisection only.
+  NCollection_LinearVector<Utils::Interval> anIntervals;
+  double                                    aTotalValue  = anInitial.Value;
+  double                                    aTotalError  = anInitial.Error;
+  size_t                                    aTotalPoints = anInitialResult.NbPoints;
+  uint32_t                                  aWork        = 1;
 
-  while (!isConverged(aTotalError, aTotalValue))
+  while (!Utils::IsConverged(aTotalError, aTotalValue, anAbsIntegral, theConfig.Tolerance))
   {
     if (aWork >= theConfig.MaxIterations)
     {
@@ -249,6 +225,10 @@ IntegResult GaussAdaptive(Function&          theFunc,
       break;
     }
 
+    if (anIntervals.IsEmpty())
+    {
+      anIntervals.Append(anInitial);
+    }
     size_t aWorstIndex = 0;
     for (size_t i = 1; i < anIntervals.Size(); ++i)
     {
@@ -258,16 +238,16 @@ IntegResult GaussAdaptive(Function&          theFunc,
       }
     }
 
-    const Interval aWorst = anIntervals.Value(aWorstIndex);
-    const double   aMid   = aWorst.Lower + 0.5 * (aWorst.Upper - aWorst.Lower);
+    const Utils::Interval aWorst = anIntervals.Value(aWorstIndex);
+    const double          aMid   = aWorst.Lower + 0.5 * (aWorst.Upper - aWorst.Lower);
     if (!(aMid > aWorst.Lower && aMid < aWorst.Upper))
     {
       aResult.Status = Status::NotConverged;
       break;
     }
 
-    Interval    aLeft;
-    IntegResult aLeftResult = anEvaluate(aWorst.Lower, aMid, aLeft);
+    Utils::Interval aLeft;
+    IntegResult     aLeftResult = anEvaluate(aWorst.Lower, aMid, aLeft);
     aTotalPoints += aLeftResult.NbPoints;
     if (!aLeftResult.IsDone())
     {
@@ -275,8 +255,8 @@ IntegResult GaussAdaptive(Function&          theFunc,
       break;
     }
 
-    Interval    aRight;
-    IntegResult aRightResult = anEvaluate(aMid, aWorst.Upper, aRight);
+    Utils::Interval aRight;
+    IntegResult     aRightResult = anEvaluate(aMid, aWorst.Upper, aRight);
     aTotalPoints += aRightResult.NbPoints;
     if (!aRightResult.IsDone())
     {
@@ -291,18 +271,15 @@ IntegResult GaussAdaptive(Function&          theFunc,
     ++aWork;
   }
 
-  if (aResult.Status == Status::NotConverged && isConverged(aTotalError, aTotalValue))
+  if (aResult.Status == Status::NotConverged
+      && Utils::IsConverged(aTotalError, aTotalValue, anAbsIntegral, theConfig.Tolerance))
   {
     aResult.Status = Status::OK;
   }
   aResult.Value         = aTotalValue;
   aResult.AbsoluteError = aTotalError;
-  if (std::abs(aTotalValue) > Precision::Computational())
-  {
-    aResult.RelativeError = aTotalError / std::abs(aTotalValue);
-  }
-  aResult.NbPoints     = aTotalPoints;
-  aResult.NbIterations = aWork;
+  aResult.NbPoints      = aTotalPoints;
+  aResult.NbIterations  = aWork;
   return aResult;
 }
 
@@ -324,31 +301,18 @@ IntegResult GaussComposite(Function& theFunc,
                            uint32_t  theNbIntervals,
                            size_t    theNbPoints = 7)
 {
-  IntegResult aResult;
-
-  if (theNbIntervals == 0 || theNbPoints == 0 || !std::isfinite(theLower)
-      || !std::isfinite(theUpper) || !std::isfinite(theUpper - theLower))
+  if (const std::optional<IntegResult> aSpecial = Utils::IntegrateSpecialBounds(
+        theLower,
+        theUpper,
+        theNbIntervals != 0 && theNbPoints != 0,
+        [&] { return GaussComposite(theFunc, theUpper, theLower, theNbIntervals, theNbPoints); }))
   {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
-  if (theLower == theUpper)
-  {
-    aResult.Status = Status::OK;
-    aResult.Value  = 0.0;
-    return aResult;
-  }
-  if (theLower > theUpper)
-  {
-    aResult = GaussComposite(theFunc, theUpper, theLower, theNbIntervals, theNbPoints);
-    if (aResult.Value)
-    {
-      *aResult.Value = -*aResult.Value;
-    }
-    return aResult;
+    return *aSpecial;
   }
 
   theNbPoints = std::min(theNbPoints, THE_GAUSS_MAX_ORDER);
+
+  IntegResult aResult;
 
   const double aH           = (theUpper - theLower) / theNbIntervals;
   double       aSum         = 0.0;

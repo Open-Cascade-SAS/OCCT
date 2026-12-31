@@ -54,7 +54,7 @@
 #include <gp_XYZ.hxx>
 #include <IntAna_IntConicQuad.hxx>
 #include <IntAna_QuadQuadGeo.hxx>
-#include <math_DirectPolynomialRoots.hxx>
+#include <MathPoly_Quadratic.hxx>
 #include <Standard_DomainError.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
@@ -62,6 +62,9 @@
 #include <ProjLib.hxx>
 #include <IntAna2d_AnaIntersection.hxx>
 #include <IntAna2d_IntPoint.hxx>
+
+#include <algorithm>
+#include <cmath>
 
 #ifdef DEBUGLINES
   #include <Geom2d_Line.hxx>
@@ -1381,19 +1384,28 @@ IntAna_QuadQuadGeo::IntAna_QuadQuadGeo(const gp_Cylinder& Cyl,
 
 void IntAna_QuadQuadGeo::Perform(const gp_Cylinder& Cyl, const gp_Sphere& Sph, const double)
 {
-  done           = true;
-  gp_Pnt      Pt = Sph.Location();
-  AxeOperator A1A2(Cyl.Axis(), Sph.Position().Axis());
-  if ((A1A2.Intersect() && Pt.Distance(A1A2.PtIntersect()) == 0.0) || (A1A2.Same()))
+  done            = true;
+  const gp_Pnt Pt = Sph.Location();
+  const gp_Lin anAxis(Cyl.Axis());
+  // Distance is known only up to rounding of coordinates.
+  double aMaxCoord = 0.0;
+  for (int i = 1; i <= 3; ++i)
   {
-    if (Sph.Radius() < Cyl.Radius())
+    aMaxCoord = std::max({aMaxCoord, std::abs(Pt.Coord(i)), std::abs(anAxis.Location().Coord(i))});
+  }
+  if (anAxis.Distance(Pt) <= std::max(myEPSILON_DISTANCE, 4.0 * Epsilon(aMaxCoord)))
+  {
+    const bool isTangent =
+      std::abs(Sph.Radius() - Cyl.Radius()) <= myEPSILON_CYLINDER_DELTA_RADIUS * Sph.Radius();
+    if (!isTangent && Sph.Radius() < Cyl.Radius())
     {
       typeres = IntAna_Empty;
     }
     else
     {
-      double dist = std::sqrt(Sph.Radius() * Sph.Radius() - Cyl.Radius() * Cyl.Radius());
-      gp_Dir dir  = Cyl.Position().Direction();
+      const double dist =
+        isTangent ? 0.0 : std::sqrt(Sph.Radius() * Sph.Radius() - Cyl.Radius() * Cyl.Radius());
+      gp_Dir dir = Cyl.Position().Direction();
       dir1 = dir2 = dir;
       typeres     = IntAna_Circle;
       pt1.SetCoord(Pt.X() + dist * dir.X(), Pt.Y() + dist * dir.Y(), Pt.Z() + dist * dir.Z());
@@ -1953,12 +1965,15 @@ void IntAna_QuadQuadGeo::Perform(const gp_Sphere& Sph, const gp_Cone& Con, const
     //-- x: Roots of    (x**2 + y**2 = Rad**2)
     //--                tga = y / (x+dApexSphCenter)
     double                     tgatga = tga * tga;
-    math_DirectPolynomialRoots Eq(1.0 + tgatga,
-                                  2.0 * tgatga * dApexSphCenter,
-                                  -Rad * Rad + dApexSphCenter * dApexSphCenter * tgatga);
+    const MathPoly::PolyResult Eq =
+      MathPoly::Quadratic(1.0 + tgatga,
+                          2.0 * tgatga * dApexSphCenter,
+                          -Rad * Rad + dApexSphCenter * dApexSphCenter * tgatga,
+                          MathPoly::RootCriterion::WithinCoefficientRounding);
     if (Eq.IsDone())
     {
-      int nbsol = Eq.NbSolutions();
+      // A sphere tangent to cone gives two coincident circles.
+      const size_t nbsol = Eq.NbRealRootsWithMultiplicity();
       if (nbsol == 0)
       {
         typeres = IntAna_Empty;
@@ -1968,7 +1983,7 @@ void IntAna_QuadQuadGeo::Perform(const gp_Sphere& Sph, const gp_Cone& Con, const
         typeres = IntAna_Circle;
         if (nbsol >= 1)
         {
-          double x                = Eq.Value(1);
+          double x                = Eq.RootWithMultiplicity(0);
           double dApexSphCenterpx = dApexSphCenter + x;
           nbint                   = 1;
           pt1.SetCoord(ConApex.X() + (dApexSphCenterpx)*ConDir.X(),
@@ -1985,7 +2000,7 @@ void IntAna_QuadQuadGeo::Perform(const gp_Sphere& Sph, const gp_Cone& Con, const
         }
         if (nbsol >= 2)
         {
-          double x                = Eq.Value(2);
+          double x                = Eq.RootWithMultiplicity(1);
           double dApexSphCenterpx = dApexSphCenter + x;
           nbint                   = 2;
           pt2.SetCoord(ConApex.X() + (dApexSphCenterpx)*ConDir.X(),

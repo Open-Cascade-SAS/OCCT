@@ -14,11 +14,12 @@
 #include <gtest/gtest.h>
 
 #include <MathOpt_GlobOpt.hxx>
-#include <math_GlobOptMin.hxx>
-#include <math_MultipleVarFunction.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
+
+#include "MathTest_Functions.hxx"
 
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -29,68 +30,10 @@ constexpr double THE_STOCHASTIC_TOLERANCE = 1.0e-2;
 // Test function classes
 // ============================================================================
 
-//! Sphere function: f(x) = sum(x_i^2)
-struct SphereFunc
-{
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    theF = 0.0;
-    for (size_t i = 0; i < theX.Size(); ++i)
-    {
-      theF += theX.At(i) * theX.At(i);
-    }
-    return true;
-  }
-};
-
-//! Rastrigin function - highly multimodal
-struct RastriginFunc
-{
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    const size_t aN  = theX.Size();
-    const double aPI = M_PI;
-    theF             = 10.0 * aN;
-    for (size_t i = 0; i < theX.Size(); ++i)
-    {
-      theF += theX.At(i) * theX.At(i) - 10.0 * std::cos(2.0 * aPI * theX.At(i));
-    }
-    return true;
-  }
-};
-
-//! Rosenbrock function
-struct RosenbrockFunc
-{
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    const double aX  = theX.At(0);
-    const double aY  = theX.At(1);
-    const double aT1 = aY - aX * aX;
-    const double aT2 = 1.0 - aX;
-    theF             = 100.0 * aT1 * aT1 + aT2 * aT2;
-    return true;
-  }
-};
-
-//! Booth function
-struct BoothFunc
-{
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    const double aX  = theX.At(0);
-    const double aY  = theX.At(1);
-    const double aT1 = aX + 2.0 * aY - 7.0;
-    const double aT2 = 2.0 * aX + aY - 5.0;
-    theF             = aT1 * aT1 + aT2 * aT2;
-    return true;
-  }
-};
-
 //! Box-local minimum at 0.25 and a lower unbounded minimum outside the box.
 struct OutsideMinimumFunc
 {
-  bool Value(const math_Vector& theX, double& theF)
+  bool Value(const MathUtils_Vector& theX, double& theF)
   {
     const double aX = theX.At(0);
     if (aX < 0.0 || aX > 1.0)
@@ -111,7 +54,7 @@ struct OutsideMinimumFunc
 //! Objective with an implicit feasible half-box.
 struct PartiallyDefinedFunc
 {
-  bool Value(const math_Vector& theX, double& theF)
+  bool Value(const MathUtils_Vector& theX, double& theF)
   {
     if (theX.At(0) < 0.0)
     {
@@ -128,28 +71,13 @@ struct PartiallyDefinedFunc
 
 struct RejectAllFunc
 {
-  bool Value(const math_Vector&, double&) { return false; }
-};
-
-//! Himmelblau function - has 4 identical local minima
-//! f(x,y) = (x^2 + y - 11)^2 + (x + y^2 - 7)^2
-struct HimmelblauFunc
-{
-  bool Value(const math_Vector& theX, double& theF)
-  {
-    const double aX  = theX.At(0);
-    const double aY  = theX.At(1);
-    const double aT1 = aX * aX + aY - 11.0;
-    const double aT2 = aX + aY * aY - 7.0;
-    theF             = aT1 * aT1 + aT2 * aT2;
-    return true;
-  }
+  bool Value(const MathUtils_Vector&, double&) { return false; }
 };
 
 //! Goldstein-Price function - complex multimodal
 struct GoldsteinPriceFunc
 {
-  bool Value(const math_Vector& theX, double& theF)
+  bool Value(const MathUtils_Vector& theX, double& theF)
   {
     const double aX = theX.At(0);
     const double aY = theX.At(1);
@@ -169,31 +97,6 @@ struct GoldsteinPriceFunc
   }
 };
 
-// Old API adapter
-class SphereFuncOld : public math_MultipleVarFunction
-{
-private:
-  int myN;
-
-public:
-  SphereFuncOld(int theN)
-      : myN(theN)
-  {
-  }
-
-  int NbVariables() const override { return myN; }
-
-  bool Value(const math_Vector& theX, double& theF) override
-  {
-    theF = 0.0;
-    for (int i = theX.Lower(); i <= theX.Upper(); ++i)
-    {
-      theF += theX(i) * theX(i);
-    }
-    return true;
-  }
-};
-
 } // namespace
 
 // ============================================================================
@@ -202,10 +105,10 @@ public:
 
 TEST(MathOpt_GlobOptTest, GlobalMinimum_PSO_Sphere)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::PSO, 100);
   aConfig.NbPopulation = 40;
@@ -220,10 +123,10 @@ TEST(MathOpt_GlobOptTest, GlobalMinimum_PSO_Sphere)
 
 TEST(MathOpt_GlobOptTest, GlobalMinimum_MultiStart_Sphere)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::MultiStart, 100);
   aConfig.NbStarts = 20;
@@ -238,10 +141,10 @@ TEST(MathOpt_GlobOptTest, GlobalMinimum_MultiStart_Sphere)
 
 TEST(MathOpt_GlobOptTest, GlobalMinimum_PSOHybrid_Booth)
 {
-  BoothFunc aFunc;
+  MathTest::Booth aFunc;
 
-  math_Vector aLower(size_t{2}, -10.0);
-  math_Vector aUpper(size_t{2}, 10.0);
+  MathUtils_Vector aLower(size_t{2}, -10.0);
+  MathUtils_Vector aUpper(size_t{2}, 10.0);
 
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::PSOHybrid, 100);
   aConfig.NbPopulation = 40;
@@ -256,10 +159,10 @@ TEST(MathOpt_GlobOptTest, GlobalMinimum_PSOHybrid_Booth)
 
 TEST(MathOpt_GlobOptTest, GlobalMinimum_DE_Sphere)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::DifferentialEvolution, 100);
   aConfig.NbPopulation  = 40;
@@ -280,10 +183,10 @@ TEST(MathOpt_GlobOptTest, GlobalMinimum_DE_Sphere)
 
 TEST(MathOpt_GlobOptTest, DifferentialEvolution_Sphere)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::GlobalConfig aConfig;
   aConfig.MaxIterations = 100;
@@ -301,10 +204,10 @@ TEST(MathOpt_GlobOptTest, DifferentialEvolution_Sphere)
 
 TEST(MathOpt_GlobOptTest, DifferentialEvolution_Rosenbrock)
 {
-  RosenbrockFunc aFunc;
+  MathTest::Rosenbrock aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::GlobalConfig aConfig;
   aConfig.MaxIterations = 200;
@@ -317,15 +220,15 @@ TEST(MathOpt_GlobOptTest, DifferentialEvolution_Rosenbrock)
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_NEAR(aResult.Solution->At(0), 1.0, 0.1);
   EXPECT_NEAR(aResult.Solution->At(1), 1.0, 0.1);
-  EXPECT_LT(*aResult.Value, 0.1);
+  EXPECT_NEAR(*aResult.Value, 0.0, THE_TOLERANCE);
 }
 
 TEST(MathOpt_GlobOptTest, DifferentialEvolution_Rastrigin)
 {
-  RastriginFunc aFunc;
+  MathTest::Rastrigin aFunc;
 
-  math_Vector aLower(size_t{2}, -5.12);
-  math_Vector aUpper(size_t{2}, 5.12);
+  MathUtils_Vector aLower(size_t{2}, -5.12);
+  MathUtils_Vector aUpper(size_t{2}, 5.12);
 
   MathOpt::GlobalConfig aConfig;
   aConfig.MaxIterations = 200;
@@ -345,8 +248,8 @@ TEST(MathOpt_GlobOptTest, DifferentialEvolution_Rastrigin)
 TEST(MathOpt_GlobOptTest, DifferentialEvolutionRejectsInvalidCandidatesWithoutPoisoningBest)
 {
   PartiallyDefinedFunc  aFunc;
-  math_Vector           aLower(size_t{1}, -1.0);
-  math_Vector           anUpper(size_t{1}, 1.0);
+  MathUtils_Vector      aLower(size_t{1}, -1.0);
+  MathUtils_Vector      anUpper(size_t{1}, 1.0);
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::DifferentialEvolution, 100);
   aConfig.NbPopulation       = 20;
   aConfig.PolishBudgetPerDim = 0;
@@ -363,9 +266,9 @@ TEST(MathOpt_GlobOptTest, DifferentialEvolutionRejectsInvalidCandidatesWithoutPo
 
 TEST(MathOpt_GlobOptTest, DifferentialEvolutionBudgetExhaustionRetainsBest)
 {
-  SphereFunc            aFunc;
-  math_Vector           aLower(size_t{1}, -1.0);
-  math_Vector           anUpper(size_t{1}, 1.0);
+  MathTest::Sphere      aFunc;
+  MathUtils_Vector      aLower(size_t{1}, -1.0);
+  MathUtils_Vector      anUpper(size_t{1}, 1.0);
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::DifferentialEvolution, 1);
   aConfig.NbPopulation       = 4;
   aConfig.Tolerance          = 1.0e-30;
@@ -382,8 +285,8 @@ TEST(MathOpt_GlobOptTest, DifferentialEvolutionBudgetExhaustionRetainsBest)
 TEST(MathOpt_GlobOptTest, DifferentialEvolutionPreservesAllRejectedCallbackStatus)
 {
   RejectAllFunc         aFunc;
-  math_Vector           aLower(size_t{1}, -1.0);
-  math_Vector           anUpper(size_t{1}, 1.0);
+  MathUtils_Vector      aLower(size_t{1}, -1.0);
+  MathUtils_Vector      anUpper(size_t{1}, 1.0);
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::DifferentialEvolution, 10);
   aConfig.NbPopulation = 4;
 
@@ -397,10 +300,10 @@ TEST(MathOpt_GlobOptTest, DifferentialEvolutionPreservesAllRejectedCallbackStatu
 
 TEST(MathOpt_GlobOptTest, MultiStart_Sphere)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::GlobalConfig aConfig;
   aConfig.NbStarts = 20;
@@ -415,10 +318,10 @@ TEST(MathOpt_GlobOptTest, MultiStart_Sphere)
 
 TEST(MathOpt_GlobOptTest, MultiStart_Booth)
 {
-  BoothFunc aFunc;
+  MathTest::Booth aFunc;
 
-  math_Vector aLower(size_t{2}, -10.0);
-  math_Vector aUpper(size_t{2}, 10.0);
+  MathUtils_Vector aLower(size_t{2}, -10.0);
+  MathUtils_Vector aUpper(size_t{2}, 10.0);
 
   MathOpt::GlobalConfig aConfig;
   aConfig.NbStarts = 30;
@@ -434,8 +337,8 @@ TEST(MathOpt_GlobOptTest, MultiStart_Booth)
 TEST(MathOpt_GlobOptTest, MultiStartEvaluatesAndSolvesInsideBounds)
 {
   OutsideMinimumFunc    aFunc;
-  math_Vector           aLower(size_t{1}, 0.0);
-  math_Vector           anUpper(size_t{1}, 1.0);
+  MathUtils_Vector      aLower(size_t{1}, 0.0);
+  MathUtils_Vector      anUpper(size_t{1}, 1.0);
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::MultiStart, 100);
   aConfig.NbStarts = 10;
 
@@ -454,10 +357,10 @@ TEST(MathOpt_GlobOptTest, MultiStartEvaluatesAndSolvesInsideBounds)
 
 TEST(MathOpt_GlobOptTest, Himmelblau_FindsOneMinimum)
 {
-  HimmelblauFunc aFunc;
+  MathTest::Himmelblau aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::DifferentialEvolution, 200);
   aConfig.NbPopulation = 50;
@@ -479,8 +382,8 @@ TEST(MathOpt_GlobOptTest, GoldsteinPrice)
 {
   GoldsteinPriceFunc aFunc;
 
-  math_Vector aLower(size_t{2}, -2.0);
-  math_Vector aUpper(size_t{2}, 2.0);
+  MathUtils_Vector aLower(size_t{2}, -2.0);
+  MathUtils_Vector aUpper(size_t{2}, 2.0);
 
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::DifferentialEvolution, 200);
   aConfig.NbPopulation = 60;
@@ -490,7 +393,7 @@ TEST(MathOpt_GlobOptTest, GoldsteinPrice)
   ASSERT_TRUE(aResult.IsDone());
 
   // Global minimum at (0, -1) with f = 3
-  EXPECT_NEAR(aResult.Solution->At(0), 0.0, 0.1);
+  EXPECT_NEAR(aResult.Solution->At(0), 0.0, THE_TOLERANCE);
   EXPECT_NEAR(aResult.Solution->At(1), -1.0, 0.1);
   EXPECT_NEAR(*aResult.Value, 3.0, 0.5);
 }
@@ -501,10 +404,10 @@ TEST(MathOpt_GlobOptTest, GoldsteinPrice)
 
 TEST(MathOpt_GlobOptTest, DifferentialEvolution_Sphere5D)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{5}, -5.0);
-  math_Vector aUpper(size_t{5}, 5.0);
+  MathUtils_Vector aLower(size_t{5}, -5.0);
+  MathUtils_Vector aUpper(size_t{5}, 5.0);
 
   MathOpt::GlobalConfig aConfig;
   aConfig.MaxIterations = 300;
@@ -517,9 +420,9 @@ TEST(MathOpt_GlobOptTest, DifferentialEvolution_Sphere5D)
   ASSERT_TRUE(aResult.IsDone());
   for (int i = 1; i <= 5; ++i)
   {
-    EXPECT_NEAR(aResult.Solution->At(static_cast<size_t>(i - 1)), 0.0, 0.1);
+    EXPECT_NEAR(aResult.Solution->At(static_cast<size_t>(i - 1)), 0.0, THE_TOLERANCE);
   }
-  EXPECT_LT(*aResult.Value, 0.1);
+  EXPECT_NEAR(*aResult.Value, 0.0, THE_TOLERANCE);
 }
 
 // ============================================================================
@@ -528,10 +431,10 @@ TEST(MathOpt_GlobOptTest, DifferentialEvolution_Sphere5D)
 
 TEST(MathOpt_GlobOptTest, StrategyComparison_Rosenbrock)
 {
-  RosenbrockFunc aFunc;
+  MathTest::Rosenbrock aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   // Test PSO
   MathOpt::GlobalConfig aConfigPSO(MathOpt::GlobalStrategy::PSO, 200);
@@ -559,10 +462,10 @@ TEST(MathOpt_GlobOptTest, StrategyComparison_Rosenbrock)
 
 TEST(MathOpt_GlobOptTest, Reproducibility_DE)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::GlobalConfig aConfig;
   aConfig.MaxIterations = 100;
@@ -579,41 +482,27 @@ TEST(MathOpt_GlobOptTest, Reproducibility_DE)
 }
 
 // ============================================================================
-// Comparison with old API
+// Known minima
 // ============================================================================
 
-TEST(MathOpt_GlobOptTest, CompareWithOldAPI_Sphere)
+TEST(MathOpt_GlobOptTest, Sphere_KnownMinimum)
 {
-  SphereFuncOld anOldFunc(2);
-  SphereFunc    aNewFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector anOldLower(1, 2, -5.0);
-  math_Vector anOldUpper(1, 2, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
-  math_Vector aNewLower(size_t{2}, -5.0);
-  math_Vector aNewUpper(size_t{2}, 5.0);
-
-  // Old API
-  math_GlobOptMin anOldSolver(&anOldFunc, anOldLower, anOldUpper, 0.01);
-  anOldSolver.Perform();
-  ASSERT_TRUE(anOldSolver.isDone());
-  ASSERT_GT(anOldSolver.NbExtrema(), 0);
-  math_Vector anOldSol(1, 2);
-  anOldSolver.Points(1, anOldSol);
-
-  // New API
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::PSOHybrid, 100);
   aConfig.NbPopulation = 40;
 
-  auto aNewResult = MathOpt::GlobalMinimum(aNewFunc, aNewLower, aNewUpper, aConfig);
+  auto aResult = MathOpt::GlobalMinimum(aFunc, aLower, aUpper, aConfig);
 
-  ASSERT_TRUE(aNewResult.IsDone());
+  ASSERT_TRUE(aResult.IsDone());
 
-  EXPECT_LT(anOldSolver.GetF(), 0.1);
-  EXPECT_LT(*aNewResult.Value, 0.1);
-  EXPECT_NEAR(anOldSolver.GetF(), *aNewResult.Value, 0.1);
-  EXPECT_NEAR(anOldSol.At(0), aNewResult.Solution->At(0), 0.1);
-  EXPECT_NEAR(anOldSol.At(1), aNewResult.Solution->At(1), 0.1);
+  EXPECT_NEAR(*aResult.Value, 0.0, THE_TOLERANCE);
+
+  EXPECT_NEAR(aResult.Solution->At(0), 0.0, THE_TOLERANCE);
+  EXPECT_NEAR(aResult.Solution->At(1), 0.0, THE_TOLERANCE);
 }
 
 // ============================================================================
@@ -622,10 +511,10 @@ TEST(MathOpt_GlobOptTest, CompareWithOldAPI_Sphere)
 
 TEST(MathOpt_GlobOptTest, GlobalMinimum_PSO_CustomPSOConfig)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   MathOpt::GlobalConfig aGlobConfig(MathOpt::GlobalStrategy::PSO, 200);
   aGlobConfig.NbPopulation = 40;
@@ -635,8 +524,7 @@ TEST(MathOpt_GlobOptTest, GlobalMinimum_PSO_CustomPSOConfig)
   aPSOConfig.MaxIterations = 150;
   aPSOConfig.Tolerance     = 1.0e-6;
 
-  aPSOConfig.InertiaSchedule = MathOpt::PSOInertiaSchedule::LinearDecay;
-  aPSOConfig.OmegaMin        = 0.3;
+  aPSOConfig.OmegaMin = 0.3;
 
   MathOpt::PSOStats aStats;
   auto              aResult =
@@ -652,10 +540,10 @@ TEST(MathOpt_GlobOptTest, GlobalMinimum_PSO_CustomPSOConfig)
 
 TEST(MathOpt_GlobOptTest, GlobalMinimum_PSOHybrid_WithSeeds)
 {
-  BoothFunc aFunc;
+  MathTest::Booth aFunc;
 
-  math_Vector aLower(size_t{2}, -10.0);
-  math_Vector aUpper(size_t{2}, 10.0);
+  MathUtils_Vector aLower(size_t{2}, -10.0);
+  MathUtils_Vector aUpper(size_t{2}, 10.0);
 
   MathOpt::GlobalConfig aGlobConfig(MathOpt::GlobalStrategy::PSOHybrid, 100);
   aGlobConfig.NbPopulation = 40;
@@ -665,10 +553,8 @@ TEST(MathOpt_GlobOptTest, GlobalMinimum_PSOHybrid_WithSeeds)
   aPSOConfig.MaxIterations = 100;
   aPSOConfig.Tolerance     = 1.0e-6;
 
-  aPSOConfig.InitMode = MathOpt::PSOInitMode::SeededPlusRandom;
-
   // Seed near the minimum (1, 3)
-  math_Vector aSeedPos(2);
+  MathUtils_Vector aSeedPos(2);
   aSeedPos.ChangeAt(0) = 1.5;
   aSeedPos.ChangeAt(1) = 2.5;
   NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
@@ -688,17 +574,17 @@ TEST(MathOpt_GlobOptTest, GlobalMinimum_PSOHybrid_WithSeeds)
 TEST(MathOpt_GlobOptTest, PSOHybridKeepsBetterPSOCandidateAfterClamping)
 {
   OutsideMinimumFunc aFunc;
-  math_Vector        aLower(size_t{1}, 0.0);
-  math_Vector        anUpper(size_t{1}, 1.0);
+  MathUtils_Vector   aLower(size_t{1}, 0.0);
+  MathUtils_Vector   anUpper(size_t{1}, 1.0);
 
-  math_Vector                                        aSeedPosition(size_t{1}, 0.25);
+  MathUtils_Vector                                   aSeedPosition(size_t{1}, 0.25);
   NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
   aSeeds.Append(MathOpt::PSOSeedParticle(aSeedPosition, 0.0));
 
   MathOpt::PSOConfig aPSOConfig;
   aPSOConfig.NbParticles        = 1;
   aPSOConfig.MaxIterations      = 1;
-  aPSOConfig.InitMode           = MathOpt::PSOInitMode::SeededOnly;
+  aPSOConfig.IsFilledFromSeeds  = true;
   aPSOConfig.VelocityClamp      = 0.0;
   aPSOConfig.PhiPersonal        = 0.0;
   aPSOConfig.PhiGlobal          = 0.0;
@@ -716,9 +602,9 @@ TEST(MathOpt_GlobOptTest, PSOHybridKeepsBetterPSOCandidateAfterClamping)
 
 TEST(MathOpt_GlobOptTest, PSOHybridAcceptsSingleIterationBudget)
 {
-  SphereFunc            aFunc;
-  math_Vector           aLower(size_t{1}, -1.0);
-  math_Vector           anUpper(size_t{1}, 1.0);
+  MathTest::Sphere      aFunc;
+  MathUtils_Vector      aLower(size_t{1}, -1.0);
+  MathUtils_Vector      anUpper(size_t{1}, 1.0);
   MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::PSOHybrid, 1);
   aConfig.NbPopulation       = 4;
   aConfig.PolishBudgetPerDim = 0;
@@ -730,10 +616,10 @@ TEST(MathOpt_GlobOptTest, PSOHybridAcceptsSingleIterationBudget)
 
 TEST(MathOpt_GlobOptTest, GlobalMinimum_NonPSOStrategies_UnchangedWithPSOOptions)
 {
-  SphereFunc aFunc;
+  MathTest::Sphere aFunc;
 
-  math_Vector aLower(size_t{2}, -5.0);
-  math_Vector aUpper(size_t{2}, 5.0);
+  MathUtils_Vector aLower(size_t{2}, -5.0);
+  MathUtils_Vector aUpper(size_t{2}, 5.0);
 
   // MultiStart - PSO params should be ignored
   MathOpt::GlobalConfig aConfigMS(MathOpt::GlobalStrategy::MultiStart, 100);
@@ -753,4 +639,145 @@ TEST(MathOpt_GlobOptTest, GlobalMinimum_NonPSOStrategies_UnchangedWithPSOOptions
   auto aResultDE = MathOpt::GlobalMinimum(aFunc, aLower, aUpper, aConfigDE, &aPSOConfig);
   ASSERT_TRUE(aResultDE.IsDone());
   EXPECT_NEAR(*aResultDE.Value, 0.0, THE_TOLERANCE);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_GlobOptTest, PSOHybridKeepsSwarmResultWhenRefinementFails)
+{
+  struct LimitedFunc
+  {
+    size_t NbCalls = 0;
+    size_t Limit   = std::numeric_limits<size_t>::max();
+
+    bool Value(const MathUtils_Vector& theX, double& theF)
+    {
+      theF = theX.At(0) * theX.At(0);
+      return ++NbCalls <= Limit;
+    }
+  };
+
+  const MathUtils_Vector aLower(size_t{1}, -1.0);
+  const MathUtils_Vector anUpper(size_t{1}, 2.0);
+  MathOpt::GlobalConfig  aConfig(MathOpt::GlobalStrategy::PSOHybrid, 20);
+  aConfig.NbPopulation = 8;
+
+  // Same settings as those which hybrid strategy gives to its swarm.
+  MathOpt::PSOConfig aSwarmConfig;
+  aSwarmConfig.NbParticles        = aConfig.NbPopulation;
+  aSwarmConfig.MaxIterations      = aConfig.MaxIterations / 2;
+  aSwarmConfig.Tolerance          = aConfig.Tolerance * 10.0;
+  aSwarmConfig.Seed               = aConfig.Seed;
+  aSwarmConfig.PolishBudgetPerDim = aConfig.PolishBudgetPerDim;
+
+  LimitedFunc                   aSwarmFunc;
+  const MathUtils::VectorResult aSwarm = MathOpt::PSO(aSwarmFunc, aLower, anUpper, aSwarmConfig);
+  ASSERT_TRUE(aSwarm.Value.has_value());
+
+  LimitedFunc aFunc;
+  aFunc.Limit                           = aSwarmFunc.NbCalls;
+  const MathUtils::VectorResult aResult = MathOpt::GlobalMinimum(aFunc, aLower, anUpper, aConfig);
+
+  EXPECT_GT(aFunc.NbCalls, aFunc.Limit);
+  EXPECT_EQ(aResult.Status, aSwarm.Status);
+  ASSERT_TRUE(aResult.Value.has_value());
+  EXPECT_EQ(*aResult.Value, *aSwarm.Value);
+}
+
+//==================================================================================================
+
+TEST(MathOpt_GlobOptTest, SeedsWithAndWithoutConfiguration_AreUsed)
+{
+  // Minimum is in a narrow hole which random particles do not find.
+  struct NarrowHoleFunc
+  {
+    bool Value(const MathUtils_Vector& theX, double& theF)
+    {
+      const double aDistance = std::hypot(theX.At(0) - 0.3, theX.At(1) + 0.7);
+      theF                   = aDistance < 1.0e-3 ? aDistance - 1.0 : 1.0;
+      return true;
+    }
+  } aFunc;
+
+  const MathUtils_Vector aLower(size_t{2}, -10.0), anUpper(size_t{2}, 10.0);
+  MathUtils_Vector       aSeedPoint(2);
+  aSeedPoint.ChangeAt(0) = 0.3;
+  aSeedPoint.ChangeAt(1) = -0.7;
+  NCollection_DynamicArray<MathOpt::PSOSeedParticle> aSeeds;
+  aSeeds.Append(MathOpt::PSOSeedParticle(aSeedPoint));
+
+  for (const MathOpt::GlobalStrategy aStrategy :
+       {MathOpt::GlobalStrategy::PSO, MathOpt::GlobalStrategy::PSOHybrid})
+  {
+    const MathOpt::PSOConfig aSwarmConfig;
+    for (const MathOpt::PSOConfig* aConfig :
+         {static_cast<const MathOpt::PSOConfig*>(nullptr), &aSwarmConfig})
+    {
+      const MathOpt::VectorResult aResult = MathOpt::GlobalMinimum(aFunc,
+                                                                   aLower,
+                                                                   anUpper,
+                                                                   MathOpt::GlobalConfig(aStrategy),
+                                                                   aConfig,
+                                                                   &aSeeds);
+      ASSERT_TRUE(aResult.Value.has_value());
+      EXPECT_LT(*aResult.Value, -0.99);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(MathOpt_GlobOptTest, MultiStart_IterationLimit_IsReported)
+{
+  MathTest::Rosenbrock   aFunc;
+  const MathUtils_Vector aLower(size_t{2}, -2.0), anUpper(size_t{2}, 2.0);
+  MathOpt::GlobalConfig  aConfig(MathOpt::GlobalStrategy::MultiStart, 1);
+  aConfig.NbStarts = 1;
+
+  const MathOpt::VectorResult aResult = MathOpt::MultiStart(aFunc, aLower, anUpper, aConfig);
+
+  EXPECT_EQ(aResult.Status, MathUtils::Status::MaxIterations);
+  EXPECT_EQ(aResult.NbIterations, 10u);
+  EXPECT_TRUE(aResult.Value.has_value());
+}
+
+//==================================================================================================
+
+TEST(MathOpt_GlobOptTest, PSOHybrid_UnconvergedRefinement_LowerValueIsKept)
+{
+  MathTest::Rosenbrock   aFunc;
+  const MathUtils_Vector aLower(size_t{2}, -2.0), anUpper(size_t{2}, 2.0);
+  MathOpt::PSOConfig     aSwarmConfig;
+  aSwarmConfig.NbParticles        = 4;
+  aSwarmConfig.MaxIterations      = 1;
+  aSwarmConfig.PolishBudgetPerDim = 0;
+  // One iteration of refinement does not converge.
+  const MathOpt::GlobalConfig aConfig(MathOpt::GlobalStrategy::PSOHybrid, 2);
+
+  const MathOpt::VectorResult aSwarm = MathOpt::PSO(aFunc, aLower, anUpper, aSwarmConfig);
+  const MathOpt::VectorResult aHybrid =
+    MathOpt::GlobalMinimum(aFunc, aLower, anUpper, aConfig, &aSwarmConfig);
+
+  ASSERT_TRUE(aSwarm.Value.has_value() && aHybrid.Value.has_value());
+  EXPECT_LT(*aHybrid.Value, *aSwarm.Value);
+  EXPECT_EQ(aHybrid.Status, MathUtils::Status::MaxIterations);
+}
+
+TEST(MathOpt_GlobOptTest, PSOHybridCountsTheRefinementIterations)
+{
+  struct Function
+  {
+    bool Value(const MathUtils_Vector& theX, double& theValue)
+    {
+      theValue = (theX.At(0) - 0.3) * (theX.At(0) - 0.3);
+      return true;
+    }
+  } aFunction;
+
+  // One iteration of swarm and one of refinement.
+  const MathOpt::GlobalConfig   aConfig(MathOpt::GlobalStrategy::PSOHybrid, 2);
+  const MathUtils_Vector        aLower(size_t{1}, -1.0), anUpper(size_t{1}, 1.0);
+  const MathUtils::VectorResult aResult =
+    MathOpt::GlobalMinimum(aFunction, aLower, anUpper, aConfig);
+  EXPECT_EQ(aResult.NbIterations, 2u);
 }

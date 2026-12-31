@@ -25,10 +25,10 @@ protected:
   static constexpr double THE_TOL = 1.0e-10;
 
   //! Helper to verify a root.
-  static double EvaluatePoly(const double* theCoeffs, int theDegree, double theX)
+  static double EvaluatePoly(const double* theCoeffs, size_t theDegree, double theX)
   {
     double aResult = theCoeffs[theDegree];
-    for (int i = theDegree - 1; i >= 0; --i)
+    for (size_t i = theDegree; i-- > 0;)
     {
       aResult = aResult * theX + theCoeffs[i];
     }
@@ -36,11 +36,11 @@ protected:
   }
 
   static std::complex<double> EvaluatePoly(const double*               theCoeffs,
-                                           int                         theDegree,
+                                           size_t                      theDegree,
                                            const std::complex<double>& theX)
   {
     std::complex<double> aResult = theCoeffs[theDegree];
-    for (int anIndex = theDegree - 1; anIndex >= 0; --anIndex)
+    for (size_t anIndex = theDegree; anIndex-- > 0;)
     {
       aResult = aResult * theX + theCoeffs[anIndex];
     }
@@ -48,12 +48,12 @@ protected:
   }
 
   static double ComplexEvaluationRoundoff(const double*               theCoeffs,
-                                          int                         theDegree,
+                                          size_t                      theDegree,
                                           const std::complex<double>& theX)
   {
     double       aMagnitude = std::abs(theCoeffs[theDegree]);
     const double anAbsX     = std::abs(theX);
-    for (int anIndex = theDegree - 1; anIndex >= 0; --anIndex)
+    for (size_t anIndex = theDegree; anIndex-- > 0;)
     {
       aMagnitude = aMagnitude * anAbsX + std::abs(theCoeffs[anIndex]);
     }
@@ -106,7 +106,7 @@ TEST_F(MathPoly_LaguerreTest, Laguerre_SexticAllRoots)
   // (x-1)(x-2)(x-3)(x-4)(x-5)(x-6)
   double aCoeffs[7] = {720.0, -1764.0, 1624.0, -735.0, 175.0, -21.0, 1.0};
 
-  auto aResult = MathPoly::Laguerre(aCoeffs, 6);
+  auto aResult = MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 6));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 6u);
@@ -123,7 +123,7 @@ TEST_F(MathPoly_LaguerreTest, Quintic_SymmetricRoots)
 {
   double aCoeffs[6] = {0.0, 4.0, 0.0, -5.0, 0.0, 1.0};
 
-  auto aResult = MathPoly::Laguerre(aCoeffs, 5);
+  auto aResult = MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 5));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 5u);
@@ -141,7 +141,7 @@ TEST_F(MathPoly_LaguerreTest, Sextic_SymmetricRoots)
 {
   double aCoeffs[7] = {-36.0, 0.0, 49.0, 0.0, -14.0, 0.0, 1.0};
 
-  auto aResult = MathPoly::Laguerre(aCoeffs, 6);
+  auto aResult = MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 6));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 6u);
@@ -161,7 +161,7 @@ TEST_F(MathPoly_LaguerreTest, Octic_EightDistinctRoots)
   // + 118124x^2 - 109584x + 40320
   double aCoeffs[9] = {40320.0, -109584.0, 118124.0, -67284.0, 22449.0, -4536.0, 546.0, -36.0, 1.0};
 
-  auto aResult = MathPoly::Octic(aCoeffs);
+  auto aResult = MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 8));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 8u); // Eight real roots: 1, 2, 3, 4, 5, 6, 7, 8
@@ -179,7 +179,7 @@ TEST_F(MathPoly_LaguerreTest, Quintic_SimpleRoots)
   // (x-1)(x-2)(x-3)(x-4)(x-5) = x^5 - 15x^4 + 85x^3 - 225x^2 + 274x - 120
   double aCoeffs[6] = {-120.0, 274.0, -225.0, 85.0, -15.0, 1.0};
 
-  auto aResult = MathPoly::Laguerre(aCoeffs, 5);
+  auto aResult = MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 5));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 5u);
@@ -198,7 +198,7 @@ TEST_F(MathPoly_LaguerreTest, Laguerre_Quartic)
   // (x-1)(x-2)(x-3)(x-4) = x^4 - 10x^3 + 35x^2 - 50x + 24
   double aCoeffs[5] = {24.0, -50.0, 35.0, -10.0, 1.0};
 
-  auto aResult = MathPoly::Laguerre(aCoeffs, 4);
+  auto aResult = MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 4));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 4u);
@@ -215,7 +215,7 @@ TEST_F(MathPoly_LaguerreTest, Laguerre_VerifyRoots)
   // Well-behaved polynomial with known real roots: (x-1)(x-2)(x-3)(x-4)(x-5)(x-6)
   double aCoeffs[7] = {720.0, -1764.0, 1624.0, -735.0, 175.0, -21.0, 1.0};
 
-  auto aResult = MathPoly::Laguerre(aCoeffs, 6);
+  auto aResult = MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 6));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 6u);
@@ -245,7 +245,7 @@ TEST_F(MathPoly_LaguerreTest, Laguerre_Degree10)
                         -55.0,
                         1.0};
 
-  auto aResult = MathPoly::Laguerre(aCoeffs, 10);
+  auto aResult = MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 10));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 10u);
@@ -265,7 +265,7 @@ TEST_F(MathPoly_LaguerreTest, Performance_CompareToQuartic)
   double aCoeffs[5] = {24.0, -50.0, 35.0, -10.0, 1.0}; // (x-1)(x-2)(x-3)(x-4)
 
   // Laguerre
-  auto aLagResult = MathPoly::Laguerre(aCoeffs, 4);
+  auto aLagResult = MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 4));
   ASSERT_TRUE(aLagResult.IsDone());
 
   // Quartic
@@ -283,8 +283,9 @@ TEST_F(MathPoly_LaguerreTest, Performance_CompareToQuartic)
 TEST_F(MathPoly_LaguerreTest, RepeatedRootsReportMultiplicity)
 {
   // (x-1)^3 * (x+2)^2
-  const double         aCoeffs[6] = {-4.0, 8.0, -1.0, -5.0, 1.0, 1.0};
-  MathPoly::PolyResult aResult    = MathPoly::Laguerre(aCoeffs, 5, 1.0e-11);
+  const double                aCoeffs[6] = {-4.0, 8.0, -1.0, -5.0, 1.0, 1.0};
+  MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 5), 1.0e-11);
   ASSERT_TRUE(aResult.IsDone()) << "status=" << static_cast<int>(aResult.Status)
                                 << ", real roots=" << aResult.NbRoots
                                 << ", complex roots=" << aResult.NbComplexRoots;
@@ -297,9 +298,10 @@ TEST_F(MathPoly_LaguerreTest, RepeatedRootsReportMultiplicity)
 
 TEST_F(MathPoly_LaguerreTest, SmallPureImaginaryRootsRemainComplex)
 {
-  constexpr double     THE_CONSTANT = 1.0e-14;
-  const double         aCoeffs[3]   = {THE_CONSTANT, 0.0, 1.0};
-  MathPoly::PolyResult aResult      = MathPoly::Laguerre(aCoeffs, 2);
+  constexpr double            THE_CONSTANT = 1.0e-14;
+  const double                aCoeffs[3]   = {THE_CONSTANT, 0.0, 1.0};
+  MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 2));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 0u);
@@ -318,8 +320,9 @@ TEST_F(MathPoly_LaguerreTest, SmallPureImaginaryRootsRemainComplex)
 
 TEST_F(MathPoly_LaguerreTest, UnitPureImaginaryRootsRemainComplex)
 {
-  const double         aCoeffs[3] = {1.0, 0.0, 1.0};
-  MathPoly::PolyResult aResult    = MathPoly::Laguerre(aCoeffs, 2);
+  const double                aCoeffs[3] = {1.0, 0.0, 1.0};
+  MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 2));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 0u);
@@ -338,8 +341,9 @@ TEST_F(MathPoly_LaguerreTest, UnitPureImaginaryRootsRemainComplex)
 
 TEST_F(MathPoly_LaguerreTest, RepeatedComplexConjugatesReportMultiplicity)
 {
-  const double         aCoeffs[5] = {1.0, 0.0, 2.0, 0.0, 1.0};
-  MathPoly::PolyResult aResult    = MathPoly::Laguerre(aCoeffs, 4);
+  const double                aCoeffs[5] = {1.0, 0.0, 2.0, 0.0, 1.0};
+  MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 4));
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_EQ(aResult.NbRoots, 0u);
@@ -359,8 +363,9 @@ TEST_F(MathPoly_LaguerreTest, RepeatedComplexConjugatesReportMultiplicity)
 TEST_F(MathPoly_LaguerreTest, RepeatedRealAndComplexRootsUseMatchingDeflation)
 {
   // (x-1)^2 * (x^2+1)
-  const double               aCoefficients[5] = {1.0, -2.0, 2.0, -2.0, 1.0};
-  const MathPoly::PolyResult aResult          = MathPoly::Laguerre(aCoefficients, 4);
+  const double                      aCoefficients[5] = {1.0, -2.0, 2.0, -2.0, 1.0};
+  const MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoefficients[0], 0, 4));
   ASSERT_TRUE(aResult.IsDone());
   ASSERT_EQ(aResult.NbRoots, 1u);
   EXPECT_NEAR(aResult.Roots[0], 1.0, 1.0e-8);
@@ -375,14 +380,15 @@ TEST_F(MathPoly_LaguerreTest, RepeatedRealAndComplexRootsUseMatchingDeflation)
 TEST_F(MathPoly_LaguerreTest, NearbyComplexPairRemainsDistinctFromRepeatedRealRoot)
 {
   // (x-1)^2 * ((x-1)^2 + 0.01^2)
-  constexpr double           THE_IMAGINARY_PART = 0.01;
-  constexpr double           THE_SQUARE         = THE_IMAGINARY_PART * THE_IMAGINARY_PART;
-  const double               aCoefficients[5]   = {1.0 + THE_SQUARE,
-                                                   -4.0 - 2.0 * THE_SQUARE,
-                                                   6.0 + THE_SQUARE,
-                                                   -4.0,
-                                                   1.0};
-  const MathPoly::PolyResult aResult            = MathPoly::Laguerre(aCoefficients, 4, 1.0e-11);
+  constexpr double                  THE_IMAGINARY_PART = 0.01;
+  constexpr double                  THE_SQUARE         = THE_IMAGINARY_PART * THE_IMAGINARY_PART;
+  const double                      aCoefficients[5]   = {1.0 + THE_SQUARE,
+                                                          -4.0 - 2.0 * THE_SQUARE,
+                                                          6.0 + THE_SQUARE,
+                                                          -4.0,
+                                                          1.0};
+  const MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoefficients[0], 0, 4), 1.0e-11);
 
   ASSERT_TRUE(aResult.IsDone());
   ASSERT_EQ(aResult.NbRoots, 1u);
@@ -397,8 +403,9 @@ TEST_F(MathPoly_LaguerreTest, NearbyComplexPairRemainsDistinctFromRepeatedRealRo
 
 TEST_F(MathPoly_LaguerreTest, GloballyScaledEquation)
 {
-  const double aCoeffs[6]      = {-1.2e-298, 2.74e-298, -2.25e-298, 8.5e-299, -1.5e-299, 1.0e-300};
-  MathPoly::PolyResult aResult = MathPoly::Laguerre(aCoeffs, 5);
+  const double aCoeffs[6] = {-1.2e-298, 2.74e-298, -2.25e-298, 8.5e-299, -1.5e-299, 1.0e-300};
+  MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 5));
   ASSERT_TRUE(aResult.IsDone());
   ASSERT_EQ(aResult.NbRoots, 5u);
   for (size_t anIndex = 0; anIndex < aResult.NbRoots; ++anIndex)
@@ -411,16 +418,20 @@ TEST_F(MathPoly_LaguerreTest, RejectsNonFiniteInputAndTolerance)
 {
   constexpr double aNan       = std::numeric_limits<double>::quiet_NaN();
   const double     aCoeffs[3] = {1.0, aNan, 1.0};
-  EXPECT_EQ(MathPoly::Laguerre(aCoeffs, 2).Status, MathUtils::Status::InvalidInput);
+  EXPECT_EQ(MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 2)).Status,
+            MathUtils::Status::InvalidInput);
   const double aFiniteCoeffs[3] = {-1.0, 0.0, 1.0};
-  EXPECT_EQ(MathPoly::Laguerre(aFiniteCoeffs, 2, aNan).Status, MathUtils::Status::InvalidInput);
-  EXPECT_EQ(MathPoly::Laguerre(aFiniteCoeffs, 2, 0.0).Status, MathUtils::Status::InvalidInput);
+  EXPECT_EQ(MathPoly::Laguerre(NCollection_Array1<double>(aFiniteCoeffs[0], 0, 2), aNan).Status,
+            MathUtils::Status::InvalidInput);
+  EXPECT_EQ(MathPoly::Laguerre(NCollection_Array1<double>(aFiniteCoeffs[0], 0, 2), 0.0).Status,
+            MathUtils::Status::InvalidInput);
 }
 
 TEST_F(MathPoly_LaguerreTest, ForcedNonConvergenceIsReported)
 {
-  const double         aCoeffs[6] = {-120.0, 274.0, -225.0, 85.0, -15.0, 1.0};
-  MathPoly::PolyResult aResult    = MathPoly::Laguerre(aCoeffs, 5, 1.0e-12, 0);
+  const double                aCoeffs[6] = {-120.0, 274.0, -225.0, 85.0, -15.0, 1.0};
+  MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoeffs[0], 0, 5), 1.0e-12, 0);
   EXPECT_FALSE(aResult.IsDone());
   EXPECT_EQ(aResult.Status, MathUtils::Status::MaxIterations);
 }
@@ -436,13 +447,13 @@ TEST_F(MathPoly_LaguerreTest, ScaledRadicalEliminationPolynomial)
   std::array<double, 17> aCoefficients = {};
   std::array<double, 17> aNext         = {};
   aCoefficients[0]                     = 1;
-  int aDegree                          = 0;
+  size_t aDegree                       = 0;
   for (const std::array<double, 5>& aFactor : aFactors)
   {
     aNext.fill(0);
-    for (int i = 0; i <= aDegree; ++i)
+    for (size_t i = 0; i <= aDegree; ++i)
     {
-      for (int j = 0; j < 5; ++j)
+      for (size_t j = 0; j < 5; ++j)
       {
         aNext[i + j] += aCoefficients[i] * aFactor[j];
       }
@@ -450,7 +461,8 @@ TEST_F(MathPoly_LaguerreTest, ScaledRadicalEliminationPolynomial)
     aCoefficients = aNext;
     aDegree += 4;
   }
-  const MathPoly::PolyResult aResult = MathPoly::Laguerre(aCoefficients.data(), aDegree);
+  const MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoefficients[0], 0, static_cast<int>(aDegree)));
   ASSERT_TRUE(aResult.IsDone());
   ASSERT_EQ(aResult.NbRoots, 4u);
   const double aSmall = std::sqrt(782.0 / (1718 + std::sqrt(1718.0 * 1718 - 4.0 * 391 * 391)));
@@ -468,11 +480,33 @@ TEST_F(MathPoly_LaguerreTest, ScaledRadicalEliminationPolynomial)
     const double aRoot      = aResult.Roots[i];
     double       aValue     = aCoefficients[aDegree];
     double       aMagnitude = std::abs(aValue);
-    for (int j = aDegree - 1; j >= 0; --j)
+    for (size_t j = aDegree; j-- > 0;)
     {
       aValue     = aValue * aRoot + aCoefficients[j];
       aMagnitude = aMagnitude * std::abs(aRoot) + std::abs(aCoefficients[j]);
     }
     EXPECT_LT(std::abs(aValue) / aMagnitude, 1.e-10);
+  }
+}
+
+TEST(MathPoly_LaguerreRootOrderTest, RootsCloseToEachOtherAreSorted)
+{
+  // Eight real roots 0.01 to 0.02 apart, for which last improvement of a root moves it over
+  // its neighbor.
+  const double                      aCoefficients[] = {18.340549652339803,
+                                                       102.02283614679909,
+                                                       248.27083467128725,
+                                                       345.20827797235654,
+                                                       299.97286676576266,
+                                                       166.81227318515741,
+                                                       57.972142140090241,
+                                                       11.511660487003416,
+                                                       1.0};
+  const MathPoly::GeneralPolyResult aResult =
+    MathPoly::Laguerre(NCollection_Array1<double>(aCoefficients[0], 0, 8));
+  ASSERT_TRUE(aResult.IsDone());
+  for (size_t i = 1; i < aResult.NbRoots; ++i)
+  {
+    EXPECT_LT(aResult.Roots[i - 1], aResult.Roots[i]);
   }
 }

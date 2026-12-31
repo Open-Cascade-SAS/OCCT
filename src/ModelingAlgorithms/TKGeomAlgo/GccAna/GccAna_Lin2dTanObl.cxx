@@ -209,7 +209,7 @@ GccAna_Lin2dTanObl::GccAna_Lin2dTanObl(const GccEnt_QualifiedCirc& Qualified1,
       linsol(2)    = gp_Lin2d(pnttg1sol(2), gp_Dir2d(xy));
       //     ===============================================
       qualifier1(2) = GccEnt_outside;
-      Intp          = IntAna2d_AnaIntersection(linsol(1), TheLine);
+      Intp          = IntAna2d_AnaIntersection(linsol(2), TheLine);
       NbrSol++;
       WellDone = true;
       if (Intp.IsDone())

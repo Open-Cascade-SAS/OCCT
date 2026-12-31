@@ -19,8 +19,6 @@
 
 #include <gp_Pnt.hxx>
 #include <NCollection_Sequence.hxx>
-#include <math_Function.hxx>
-#include <math_MultipleVarFunction.hxx>
 #include <Adaptor3d_Curve.hxx>
 #include <Adaptor2d_Curve2d.hxx>
 
@@ -243,7 +241,8 @@ private:
                   double&         theDu,
                   bool&           theNotDone) const;
 
-  //! Estimation of maximal deflection for interval [theU1, theU2]
+  //! Estimation of maximal deflection for interval [theU1, theU2].
+  //! Deflection is zero if curve has a point in this interval which is not finite.
   template <class TheCurve>
   void EstimDefl(const TheCurve& theC,
                  const double    theU1,

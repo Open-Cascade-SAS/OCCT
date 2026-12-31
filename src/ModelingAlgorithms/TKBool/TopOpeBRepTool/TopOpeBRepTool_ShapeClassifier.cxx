@@ -55,7 +55,6 @@
 #include <TopoDS_Vertex.hxx>
 #include <TCollection_AsciiString.hxx>
 #include <TopOpeBRepTool_ShapeClassifier.hxx>
-#include <TopOpeBRepTool_SolidClassifier.hxx>
 
 //=================================================================================================
 
@@ -68,22 +67,6 @@ TopOpeBRepTool_ShapeClassifier::TopOpeBRepTool_ShapeClassifier()
       myP2Ddef(false),
       mySameDomain(-1)
 {
-}
-
-//=================================================================================================
-
-TopOpeBRepTool_ShapeClassifier::TopOpeBRepTool_ShapeClassifier(const TopoDS_Shape& theReference)
-    : TopOpeBRepTool_ShapeClassifier()
-{
-  SetReference(theReference);
-}
-
-//=================================================================================================
-
-void TopOpeBRepTool_ShapeClassifier::ClearAll()
-{
-  ClearCurrent();
-  mySolidClassifier.Clear();
 }
 
 //=================================================================================================
@@ -102,13 +85,6 @@ void TopOpeBRepTool_ShapeClassifier::ClearCurrent()
   myEdge.Nullify();
   myFace.Nullify();
   myP3Ddef = myP2Ddef = false;
-}
-
-//=================================================================================================
-
-int TopOpeBRepTool_ShapeClassifier::SameDomain() const
-{
-  return mySameDomain;
 }
 
 //=================================================================================================
@@ -208,26 +184,6 @@ TopAbs_State TopOpeBRepTool_ShapeClassifier::StateShapeReference(const TopoDS_Sh
   myPAvLS = nullptr;
   Perform();
   return myState;
-}
-
-//=================================================================================================
-
-TopAbs_State TopOpeBRepTool_ShapeClassifier::StateShapeReference(
-  const TopoDS_Shape&                   S,
-  const NCollection_List<TopoDS_Shape>& AvLS)
-{
-  myS = S;
-  myAvS.Nullify();
-  myPAvLS = (NCollection_List<TopoDS_Shape>*)&AvLS;
-  Perform();
-  return myState;
-}
-
-//=================================================================================================
-
-TopOpeBRepTool_SolidClassifier& TopOpeBRepTool_ShapeClassifier::ChangeSolidClassifier()
-{
-  return mySolidClassifier;
 }
 
 //=================================================================================================
@@ -698,28 +654,6 @@ void TopOpeBRepTool_ShapeClassifier::StateP3DReference(const gp_Pnt& P3D)
 TopAbs_State TopOpeBRepTool_ShapeClassifier::State() const
 {
   return myState;
-}
-
-//=================================================================================================
-
-const gp_Pnt& TopOpeBRepTool_ShapeClassifier::P3D() const
-{
-  if (myP3Ddef)
-  {
-    return myP3D;
-  }
-  throw Standard_ProgramError("ShapeClassifier::P3D undefined");
-}
-
-//=================================================================================================
-
-const gp_Pnt2d& TopOpeBRepTool_ShapeClassifier::P2D() const
-{
-  if (myP2Ddef)
-  {
-    return myP2D;
-  }
-  throw Standard_ProgramError("ShapeClassifier::P2D undefined");
 }
 
 //=================================================================================================

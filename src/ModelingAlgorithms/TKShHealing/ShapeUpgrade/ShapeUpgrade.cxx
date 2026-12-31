@@ -32,18 +32,6 @@
 #include <NCollection_Array1.hxx>
 #include <Standard_Integer.hxx>
 
-/*
-// Debug state= True / False.
-static bool Dbg=false;
-void ShapeUpgrade::SetDebug(const bool State)
-{
-  Dbg=State;
-}
-bool ShapeUpgrade::Debug()
-{
-  return Dbg;
-}
-*/
 //=================================================================================================
 
 bool ShapeUpgrade::C0BSplineToSequenceOfC1BSplineCurve(

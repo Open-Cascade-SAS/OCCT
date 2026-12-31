@@ -13,7 +13,7 @@
 
 #include <BSplCLib.hxx>
 #include <Standard_OutOfRange.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_LocalArray.hxx>
 #include <gp_Pnt2d.hxx>
@@ -1108,9 +1108,9 @@ TEST(BSplCLibTest, BasisInitializesAllDerivativeRows)
 {
   double                           aKnotData[] = {0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0};
   const NCollection_Array1<double> aKnots(aKnotData[0], 1, 8);
-  math_Matrix                      aBasis(1, 4, 1, 4, std::nan(""));
+  MathUtils_Matrix                 aBasis(1, 4, 1, 4, std::nan(""));
   int                              aFirst = 0;
-  ASSERT_EQ(BSplCLib::EvalBsplineBasis(3, 4, aKnots, 0.25, aFirst, aBasis), 0);
+  ASSERT_EQ(BSplCLib::EvalBsplineBasis(3, 4, aKnots, 0.25, aFirst, aBasis.ChangeArray2()), 0);
   for (size_t aDerivative = 0; aDerivative < 4; ++aDerivative)
   {
     double aSum = 0.0;
@@ -1334,15 +1334,78 @@ TEST(BSplCLibTest, FlatKnotsPeriodicExplicitLastSpanKeepsSeamSide)
     double    aNewParameter = 0.0;
     const int aSpan = locateFlatKnotSpan(aFlatKnots, aDegree, true, aParameter, 0, aNewParameter);
     EXPECT_NEAR(aNewParameter, 0.5, 1.0e-12) << "U=" << aParameter;
-    math_Matrix aBasis(1, 2, 1, 2);
-    int         aFirst = 0;
-    ASSERT_EQ(BSplCLib::EvalBsplineBasis(1, 2, aFlatKnots, aParameter, aFirst, aBasis, true), 0);
+    MathUtils_Matrix aBasis(1, 2, 1, 2);
+    int              aFirst = 0;
+    ASSERT_EQ(
+      BSplCLib::EvalBsplineBasis(1, 2, aFlatKnots, aParameter, aFirst, aBasis.ChangeArray2(), true),
+      0);
     EXPECT_DOUBLE_EQ(aBasis(1, 1), 0.5);
     EXPECT_DOUBLE_EQ(aBasis(1, 2), 0.5);
     EXPECT_EQ(aSpan, 2) << "U=" << aParameter;
     BSplCLib::D1(aParameter, 0, aDegree, true, aPoles, nullptr, aFlatKnots, nullptr, aPoint, aD1);
     EXPECT_NEAR(aPoint.X(), 0.5, 1.0e-12) << "U=" << aParameter;
     EXPECT_NEAR(aD1.X(), 1.0, 1.0e-12) << "U=" << aParameter;
+  }
+}
+
+TEST(BSplCLibTest, EvalBsplineBasis_ArrayBounds_LargerArrayAndWrongLowerBound)
+{
+  const double                     aKnotData[] = {0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0};
+  const NCollection_Array1<double> aKnots(aKnotData[0], 1, 7);
+  NCollection_Array2<double>       anExact(1, 2, 1, 3);
+  NCollection_Array2<double>       aLarge(1, 5, 1, 6);
+  aLarge.Init(-7.0);
+  int aFirst = 0, aFirstOfLarge = 0;
+  ASSERT_EQ(BSplCLib::EvalBsplineBasis(1, 3, aKnots, 1.25, aFirst, anExact), 0);
+  ASSERT_EQ(BSplCLib::EvalBsplineBasis(1, 3, aKnots, 1.25, aFirstOfLarge, aLarge), 0);
+  EXPECT_EQ(aFirst, aFirstOfLarge);
+  for (int aRow = 1; aRow <= 5; ++aRow)
+  {
+    for (int aCol = 1; aCol <= 6; ++aCol)
+    {
+      EXPECT_EQ(aLarge(aRow, aCol), aRow <= 2 && aCol <= 3 ? anExact(aRow, aCol) : -7.0);
+    }
+  }
+
+  NCollection_Array2<double> aZeroBased(0, 1, 0, 2);
+  NCollection_Array2<double> aRowsFromTwo(2, 3, 1, 3);
+  NCollection_Array2<double> aNarrow(1, 2, 1, 2);
+  EXPECT_EQ(BSplCLib::EvalBsplineBasis(1, 3, aKnots, 1.25, aFirst, aZeroBased), 1);
+  EXPECT_EQ(BSplCLib::EvalBsplineBasis(1, 3, aKnots, 1.25, aFirst, aRowsFromTwo), 1);
+  EXPECT_EQ(BSplCLib::EvalBsplineBasis(1, 3, aKnots, 1.25, aFirst, aNarrow), 1);
+}
+
+TEST(BSplCLibTest, BandedSystem_ArrayBounds_DimensionsAreExact)
+{
+  const double                     aKnotData[]  = {0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0};
+  const double                     aParamData[] = {0.0, 0.5, 1.5, 2.0};
+  const NCollection_Array1<double> aKnots(aKnotData[0], 1, 7);
+  const NCollection_Array1<double> aParams(aParamData[0], 1, 4);
+  NCollection_Array1<int>          anOrders(1, 4);
+  anOrders.Init(0);
+  NCollection_Array2<double> aMatrix(1, 4, 1, 5);
+  int                        anUpper = 0, aLower = 0, aPivot = 0;
+  ASSERT_EQ(BSplCLib::BuildBSpMatrix(aParams, anOrders, aKnots, 2, aMatrix, anUpper, aLower), 0);
+  ASSERT_EQ(anUpper, 2);
+  ASSERT_EQ(aLower, 2);
+
+  NCollection_Array2<double> aWide(1, 4, 1, 6);
+  NCollection_Array2<double> aHigh(1, 5, 1, 5);
+  NCollection_Array2<double> aZeroBased(0, 3, 0, 4);
+  EXPECT_EQ(BSplCLib::BuildBSpMatrix(aParams, anOrders, aKnots, 2, aWide, anUpper, aLower), 1);
+  EXPECT_EQ(BSplCLib::BuildBSpMatrix(aParams, anOrders, aKnots, 2, aHigh, anUpper, aLower), 1);
+  EXPECT_EQ(BSplCLib::BuildBSpMatrix(aParams, anOrders, aKnots, 2, aZeroBased, anUpper, aLower), 1);
+
+  ASSERT_EQ(BSplCLib::FactorBandedMatrix(aMatrix, anUpper, aLower, aPivot), 0);
+  // A pole of curve C(t) = t * t is product of two neighbouring inner knots.
+  double aPoles[] = {0.0, 0.25, 2.25, 4.0};
+  EXPECT_EQ(BSplCLib::SolveBandedSystem(aWide, anUpper, aLower, 1, aPoles[0]), 1);
+  EXPECT_EQ(BSplCLib::SolveBandedSystem(aZeroBased, anUpper, aLower, 1, aPoles[0]), 1);
+  ASSERT_EQ(BSplCLib::SolveBandedSystem(aMatrix, anUpper, aLower, 1, aPoles[0]), 0);
+  const double anExpected[] = {0.0, 0.0, 2.0, 4.0};
+  for (size_t aPole = 0; aPole < 4; ++aPole)
+  {
+    EXPECT_NEAR(aPoles[aPole], anExpected[aPole], 1.0e-14);
   }
 }
 
@@ -1399,11 +1462,16 @@ TEST(BSplCLibTest, EvalBsplineBasis_AutomaticSideExtrapolatesOverEmptyEndSpans)
     const int                                                  aSpan = aParameter < 4.0 ? 4 : 5;
     const std::array<std::array<double, anOrder>, aNbDers + 1> aReference =
       spanBasisDerivatives<aDegree, aNbDers>(aValues, aSpan, aParameter);
-    math_Matrix aBasis(1, aNbDers + 1, 1, anOrder);
-    int         aFirst = 0;
-    ASSERT_EQ(
-      BSplCLib::EvalBsplineBasis(aNbDers, anOrder, aFlatKnots, aParameter, aFirst, aBasis, false),
-      0)
+    MathUtils_Matrix aBasis(1, aNbDers + 1, 1, anOrder);
+    int              aFirst = 0;
+    ASSERT_EQ(BSplCLib::EvalBsplineBasis(aNbDers,
+                                         anOrder,
+                                         aFlatKnots,
+                                         aParameter,
+                                         aFirst,
+                                         aBasis.ChangeArray2(),
+                                         false),
+              0)
       << "U=" << aParameter;
     EXPECT_EQ(aFirst, aSpan - aDegree + 1) << "U=" << aParameter;
     for (int aRow = 0; aRow <= aNbDers; ++aRow)
@@ -1670,4 +1738,96 @@ TEST(BSplCLibTest, PeriodicIntervalCountRejectsUnrepresentableBoundaryCount)
   const double anEnd = static_cast<double>(std::numeric_limits<int>::max()) * 0.5;
   EXPECT_THROW(BSplCLib::Intervals(aKnots, aMults, 1, true, 1, 0.0, anEnd, 0.0, nullptr),
                Standard_OutOfRange);
+}
+
+//==================================================================================================
+
+TEST(BSplCLibTest, IncreaseDegree_PeriodicUnequalEndExtensions_PreservesCurveAndWeights)
+{
+  for (const bool aReverse : {false, true})
+  {
+    for (const bool aRational : {false, true})
+    {
+      for (const double aScale : {1e-6, 1.0, 1e6})
+      {
+        SCOPED_TRACE(::testing::Message() << aReverse << ", " << aRational << ", " << aScale);
+        NCollection_Array1<gp_Pnt2d> aPoles(4);
+        aPoles.ChangeAt(0) = gp_Pnt2d(0.2, -1.0);
+        aPoles.ChangeAt(1) = gp_Pnt2d(1.0, 0.3);
+        aPoles.ChangeAt(2) = gp_Pnt2d(2.0, -0.7);
+        aPoles.ChangeAt(3) = gp_Pnt2d(-0.6, 1.4);
+        NCollection_Array1<double> aWeights(4);
+        aWeights.ChangeAt(0) = 1.0;
+        aWeights.ChangeAt(1) = 2.0;
+        aWeights.ChangeAt(2) = 0.7;
+        aWeights.ChangeAt(3) = 1.3;
+        NCollection_Array1<double> aKnots(4);
+        NCollection_Array1<int>    aMults(4);
+        aMults.Init(1);
+        aMults.ChangeAt(aReverse ? 1 : 2) = 2;
+        for (size_t anIndex = 0; anIndex < aKnots.Size(); ++anIndex)
+        {
+          aKnots.ChangeAt(anIndex) = aScale * static_cast<double>(anIndex);
+        }
+        NCollection_Array1<gp_Pnt2d> aNewPoles(10);
+        NCollection_Array1<double>   aNewWeights(10), aNewKnots(4);
+        NCollection_Array1<int>      aNewMults(4);
+        BSplCLib::IncreaseDegree(2,
+                                 4,
+                                 true,
+                                 aPoles,
+                                 aRational ? &aWeights : nullptr,
+                                 aKnots,
+                                 aMults,
+                                 aNewPoles,
+                                 aRational ? &aNewWeights : nullptr,
+                                 aNewKnots,
+                                 aNewMults);
+        for (size_t anIndex = 0; anIndex < aKnots.Size(); ++anIndex)
+        {
+          EXPECT_EQ(aNewKnots.At(anIndex), aKnots.At(anIndex));
+          EXPECT_EQ(aNewMults.At(anIndex), aMults.At(anIndex) + 2);
+        }
+        constexpr size_t aSampleCount = 32;
+        for (size_t anIndex = 0; anIndex < aSampleCount + aKnots.Size(); ++anIndex)
+        {
+          const double aParameter =
+            anIndex < aSampleCount
+              ? aKnots.At(3) * static_cast<double>(anIndex) / static_cast<double>(aSampleCount - 1)
+              : aKnots.At(anIndex - aSampleCount);
+          gp_Pnt2d aSourcePoint, aResultPoint;
+          // Hint outside declared knot bounds requests parameter localization.
+          BSplCLib::D0(aParameter,
+                       aKnots.Lower() - 1,
+                       2,
+                       true,
+                       aPoles,
+                       aRational ? &aWeights : nullptr,
+                       aKnots,
+                       &aMults,
+                       aSourcePoint);
+          BSplCLib::D0(aParameter,
+                       aNewKnots.Lower() - 1,
+                       4,
+                       true,
+                       aNewPoles,
+                       aRational ? &aNewWeights : nullptr,
+                       aNewKnots,
+                       &aNewMults,
+                       aResultPoint);
+          for (const gp_Pnt2d* aPoint : {&aSourcePoint, &aResultPoint})
+          {
+            ASSERT_GE(aPoint->X(), -.6 - 1e-12);
+            ASSERT_LE(aPoint->X(), 2. + 1e-12);
+            ASSERT_GE(aPoint->Y(), -1. - 1e-12);
+            ASSERT_LE(aPoint->Y(), 1.4 + 1e-12);
+          }
+          EXPECT_LE(aSourcePoint.Distance(aResultPoint), 1e-12);
+        }
+        EXPECT_EQ(aMults.At(0), 1);
+        EXPECT_EQ(aMults.At(3), 1);
+        EXPECT_EQ(aWeights.At(1), 2.0);
+      }
+    }
+  }
 }

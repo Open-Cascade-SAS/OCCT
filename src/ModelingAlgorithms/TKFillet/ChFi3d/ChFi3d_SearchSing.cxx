@@ -46,18 +46,6 @@ bool ChFi3d_SearchSing::Value(const double X, double& F)
   return true;
 }
 
-bool ChFi3d_SearchSing::Derivative(const double X, double& D)
-{
-  gp_Pnt P1, P2;
-  gp_Vec V1, V2, W1, W2;
-  myC1->D2(X, P1, V1, W1);
-  myC2->D2(X, P2, V2, W2);
-  gp_Vec V(P1, P2), VPrim;
-  VPrim = V2 - V1;
-  D     = VPrim.SquareMagnitude() + (V * (W2 - W1));
-  return true;
-}
-
 bool ChFi3d_SearchSing::Values(const double X, double& F, double& D)
 {
   gp_Pnt P1, P2;

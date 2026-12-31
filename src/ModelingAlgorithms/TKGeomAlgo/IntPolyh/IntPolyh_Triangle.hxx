@@ -215,9 +215,6 @@ public:
   //! Returns the bounding box of the triangle.
   Standard_EXPORT const Bnd_Box& BoundingBox(const IntPolyh_ArrayOfPoints& thePoints);
 
-  //! Dumps the contents of the triangle.
-  Standard_EXPORT void Dump(const int v) const;
-
 private:
   int     myPoints[3];
   int     myEdges[3];

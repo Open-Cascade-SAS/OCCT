@@ -28,11 +28,12 @@
 #include <gp.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Vec.hxx>
-#include <math_FunctionRoots.hxx>
+#include <MathRoot_Multiple.hxx>
 #include <PLib.hxx>
 #include <Precision.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_LocalArray.hxx>
 
 #include <algorithm>
 #include <cmath>
@@ -42,8 +43,8 @@ namespace
 //! Angular tolerance for parallel/opposite vector detection (radians).
 constexpr double THE_PARALLEL_ANGULAR_TOL = 1e-6;
 
-//! Maximum number of iterations for root finding algorithm.
-constexpr int THE_MAX_ROOT_ITERATIONS = 200;
+//! Number of samples of root finding algorithm.
+constexpr size_t THE_ROOT_NB_SAMPLES = 200;
 
 //! Tolerance for root finding algorithm.
 constexpr double THE_ROOT_FINDING_TOL = 1e-5;
@@ -329,24 +330,27 @@ void CSLib::Normal(const int                         theMaxOrder,
   double aVsuiv       = 0.0;
 
   // Create polynomial and find its roots.
-  CSLib_NormalPolyDef aPoly(anOrder, aRatio);
-  math_FunctionRoots  aFindRoots(aPoly,
-                                aInf,
-                                aSup,
-                                THE_MAX_ROOT_ITERATIONS,
-                                THE_ROOT_FINDING_TOL,
-                                Precision::Confusion(),
-                                Precision::Confusion());
+  CSLib_NormalPolyDef      aPoly(anOrder, aRatio);
+  MathRoot::MultipleConfig aRootConfig;
+  aRootConfig.NbSamples     = THE_ROOT_NB_SAMPLES;
+  aRootConfig.XTolerance    = THE_ROOT_FINDING_TOL;
+  aRootConfig.FTolerance    = Precision::Confusion();
+  aRootConfig.NullTolerance = Precision::Confusion();
+  const MathRoot::MultipleResult aFindRoots =
+    MathRoot::FindAllRootsWithDerivative(aPoly,
+                                         std::min(aInf, aSup),
+                                         std::max(aInf, aSup),
+                                         aRootConfig);
 
-  if (aFindRoots.IsDone() && aFindRoots.NbSolutions() > 0)
+  if (aFindRoots.IsDone() && !aFindRoots.Roots.IsEmpty())
   {
     // Sort roots in ascending order.
-    const int                  aNbSol = aFindRoots.NbSolutions();
+    const int                  aNbSol = static_cast<int>(aFindRoots.Roots.Size());
     NCollection_Array1<double> aSol(0, aNbSol + 1);
 
     for (int aRootIdx = 1; aRootIdx <= aNbSol; ++aRootIdx)
     {
-      aSol(aRootIdx) = aFindRoots.Value(aRootIdx);
+      aSol(aRootIdx) = aFindRoots.Roots.Value(static_cast<size_t>(aRootIdx - 1));
     }
     std::sort(&aSol(1), &aSol(aNbSol) + 1);
 
@@ -450,9 +454,15 @@ gp_Vec CSLib::DNNormal(const int                         theNu,
 {
   const int aKderiv = theNu + theNv;
 
-  NCollection_Array2<gp_Vec> aDerVecNor(0, aKderiv, 0, aKderiv);
-  NCollection_Array2<double> aTabScal(0, aKderiv, 0, aKderiv);
-  NCollection_Array2<double> aTabNorm(0, aKderiv, 0, aKderiv);
+  // Inline storage up to total order 4.
+  constexpr int                                   THE_INLINE_SIZE = 25;
+  const size_t                                    aNbOrders = static_cast<size_t>(aKderiv) + 1;
+  NCollection_LocalArray<gp_Vec, THE_INLINE_SIZE> aVecBuffer(aNbOrders * aNbOrders);
+  NCollection_LocalArray<double, THE_INLINE_SIZE> aScalBuffer(aNbOrders * aNbOrders);
+  NCollection_LocalArray<double, THE_INLINE_SIZE> aNormBuffer(aNbOrders * aNbOrders);
+  NCollection_Array2<gp_Vec>                      aDerVecNor(aVecBuffer, aNbOrders, aNbOrders);
+  NCollection_Array2<double>                      aTabScal(aScalBuffer, aNbOrders, aNbOrders);
+  NCollection_Array2<double>                      aTabNorm(aNormBuffer, aNbOrders, aNbOrders);
 
   gp_Vec aDerNor = theDerNUV.Value(theIduref, theIdvref).Normalized();
   aDerVecNor.SetValue(0, 0, aDerNor);

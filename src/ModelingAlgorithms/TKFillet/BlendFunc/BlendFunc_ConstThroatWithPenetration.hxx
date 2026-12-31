@@ -17,11 +17,11 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <BlendFunc_ConstThroat.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <NCollection_Array1.hxx>
 #include <Standard_Integer.hxx>
 
-class math_Matrix;
+class MathUtils_Matrix;
 
 //! Class for a function used to compute a chamfer with constant throat:
 //! the section of chamfer is right-angled triangle,
@@ -39,21 +39,9 @@ public:
                                                        const occ::handle<Adaptor3d_Surface>& S2,
                                                        const occ::handle<Adaptor3d_Curve>&   C);
 
-  //! computes the values <F> of the Functions for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
-
   // Standard_EXPORT void Set (const double Param) override;
 
-  Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
+  Standard_EXPORT bool IsSolution(const MathUtils_Vector& Sol, const double Tol) override;
 
   // Standard_EXPORT const gp_Pnt& PointOnS1() const override;
 
@@ -83,6 +71,13 @@ public:
 
   //! Returns the length of the maximum section
   Standard_EXPORT double GetSectionSize() const override;
+
+protected:
+  //! Fills values from current points on surfaces.
+  Standard_EXPORT void fillValues(MathUtils_Vector& F) const override;
+
+  //! Fills derivatives from current points on surfaces and their tangents.
+  Standard_EXPORT void fillDerivatives(MathUtils_Matrix& D) const override;
 };
 
 #endif // _BlendFunc_ConstThroatWithPenetration_HeaderFile

@@ -11,6 +11,18 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <BRepAlgoAPI_Section.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRep_Tool.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <Geom_Curve.hxx>
+#include <Geom_SurfaceOfRevolution.hxx>
+#include <NCollection_Array1.hxx>
+#include <gp_Ax1.hxx>
+#include <algorithm>
+#include <cmath>
+#include <BRepAdaptor_Curve.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
 #include <gtest/gtest.h>
 
 #include <vector>
@@ -22,6 +34,10 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <Geom_ToroidalSurface.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRepBuilderAPI_NurbsConvert.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepTools.hxx>
 #include <Geom_Circle.hxx>
@@ -533,4 +549,195 @@ TEST_F(IntTools_FaceFaceTest, OCC23644_CoaxialConesNoRegularCurve)
   EXPECT_EQ(anInters.Lines().Length(), 0);
   ASSERT_EQ(anInters.Points().Length(), 1);
   EXPECT_TRUE(anInters.Points()(1).P1().Pnt().IsEqual(gp_Pnt(0.0, 0.0, 20.0), 1.e-7));
+}
+
+//==================================================================================================
+
+TEST(IntTools_FaceFaceCylinderApproxTest, CrossingCylinders_SectionCurvesLieOnBothSurfaces)
+{
+  const TopoDS_Shape aFirst =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0.0, 0.0, -10.0), gp::DZ()), 5.0, 20.0).Shape();
+  const TopoDS_Shape aSecond =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-10.0, 1.0, 0.0), gp::DX()), 3.0, 20.0).Shape();
+
+  BRepAlgoAPI_Section aSection(aFirst, aSecond, false);
+  aSection.Approximation(true);
+  aSection.Build();
+  ASSERT_TRUE(aSection.IsDone());
+
+  int    aNbEdges   = 0;
+  double aMaxError  = 0.0;
+  double aLength    = 0.0;
+  double aTolerance = 0.0;
+  for (TopExp_Explorer anExp(aSection.Shape(), TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    double                        aF = 0.0, aL = 0.0;
+    const TopoDS_Edge&            anEdge = TopoDS::Edge(anExp.Current());
+    const occ::handle<Geom_Curve> aCurve = BRep_Tool::Curve(anEdge, aF, aL);
+    ASSERT_FALSE(aCurve.IsNull());
+    ++aNbEdges;
+    aTolerance       = std::max(aTolerance, BRep_Tool::Tolerance(anEdge));
+    gp_Pnt aPrevious = aCurve->Value(aF);
+    for (int anIndex = 0; anIndex <= 200; ++anIndex)
+    {
+      const gp_Pnt aPoint  = aCurve->Value(aF + (aL - aF) * anIndex / 200.0);
+      const double aError1 = std::abs(std::hypot(aPoint.X(), aPoint.Y()) - 5.0);
+      const double aError2 = std::abs(std::hypot(aPoint.Y() - 1.0, aPoint.Z()) - 3.0);
+      aMaxError            = std::max({aMaxError, aError1, aError2});
+      aLength += aPoint.Distance(aPrevious);
+      aPrevious = aPoint;
+    }
+  }
+  EXPECT_EQ(aNbEdges, 4);
+  // A lost or repeated part of a curve changes total length.
+  EXPECT_NEAR(aLength, 39.479224, 1.e-3);
+  EXPECT_LE(aMaxError, 1.e-5);
+  EXPECT_LE(aTolerance, 1.e-5);
+}
+
+//==================================================================================================
+
+// Section of a flat revolved surface with a zigzag meridian, whose curve is approximated.
+TEST(IntTools_FaceFaceSectionTest, RevolvedPolyline_ApproximatedSection_HasSmallTolerance)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 5);
+  NCollection_Array1<double> aKnots(1, 5);
+  NCollection_Array1<int>    aMults(1, 5);
+  for (int i = 1; i <= 5; ++i)
+  {
+    aPoles(i) = gp_Pnt(i - 1, (i - 1) % 2, 0.0);
+    aKnots(i) = i - 1;
+    aMults(i) = i == 1 || i == 5 ? 2 : 1;
+  }
+  const occ::handle<Geom_SurfaceOfRevolution> aSurface =
+    new Geom_SurfaceOfRevolution(new Geom_BSplineCurve(aPoles, aKnots, aMults, 1),
+                                 gp_Ax1(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)));
+  const TopoDS_Face aDisc = BRepBuilderAPI_MakeFace(aSurface, 0.0, 13.0, 0.0, 6.0, 1.0e-7);
+  const TopoDS_Face aPlane =
+    BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0.75, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0)),
+                            -10.0,
+                            10.0,
+                            -10.0,
+                            10.0);
+
+  BRepAlgoAPI_Section aSection(aDisc, aPlane, false);
+  aSection.Approximation(true);
+  aSection.Build();
+  ASSERT_TRUE(aSection.IsDone());
+
+  int aNbEdges = 0;
+  for (TopExp_Explorer anExp(aSection.Shape(), TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    ++aNbEdges;
+    EXPECT_LE(BRep_Tool::Tolerance(TopoDS::Edge(anExp.Current())), 1.0e-4);
+  }
+  EXPECT_EQ(aNbEdges, 1);
+}
+
+//==================================================================================================
+
+// Sphere cuts plane in a circle which touches four sides of square face.
+TEST_F(IntTools_FaceFaceTest, Section_CircleTouchingFaceSides_FourEdges)
+{
+  const gp_Ax3      anAxes(gp_Pnt(-25.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0), gp_Dir(0.0, 1.0, 0.0));
+  const TopoDS_Face aPlane = BRepBuilderAPI_MakeFace(gp_Pln(anAxes), -25.0, 25.0, -25.0, 25.0);
+  BRep_Builder().UpdateFace(aPlane, 3.0e-3);
+  const TopoDS_Shape aSphere = BRepPrimAPI_MakeSphere(35.35533905029).Shape();
+
+  BRepAlgoAPI_Section aSection(aPlane, aSphere);
+  ASSERT_TRUE(aSection.IsDone());
+  // Section is a circle of radius 25, split where it touches sides of face.
+  int    aNbEdges = 0;
+  double aLength  = 0.0;
+  for (TopExp_Explorer anExp(aSection.Shape(), TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    ++aNbEdges;
+    const BRepAdaptor_Curve aCurve(TopoDS::Edge(anExp.Current()));
+    aLength += GCPnts_AbscissaPoint::Length(aCurve);
+    const double aStep = (aCurve.LastParameter() - aCurve.FirstParameter()) / 8.0;
+    for (int i = 0; i <= 8; ++i)
+    {
+      const gp_Pnt aPoint = aCurve.EvalD0(aCurve.FirstParameter() + i * aStep);
+      EXPECT_NEAR(aPoint.X(), -25.0, 1.0e-6);
+      EXPECT_NEAR(std::hypot(aPoint.Y(), aPoint.Z()), 25.0, 1.0e-6);
+    }
+  }
+  EXPECT_EQ(aNbEdges, 4);
+  EXPECT_NEAR(aLength, 50.0 * M_PI, 1.0e-5);
+}
+
+//==================================================================================================
+
+// Walking line crosses seam of sphere far from poles, so it must not get a point at a pole.
+TEST_F(IntTools_FaceFaceTest, Perform_SphereVsNurbsSphere_NoJumpToPole)
+{
+  const gp_Ax2 anAxes1(gp_Pnt(-1.0, -2.0, -1.0), gp_Dir(0.0, 1.0, 0.0), gp_Dir(1.0, 0.0, 0.0));
+  const gp_Ax2 anAxes2(gp_Pnt(0.0, 0.0, 1.0), gp_Dir(0.0, 1.0, 0.0), gp_Dir(1.0, 0.0, 0.0));
+  const TopoDS_Shape aSphere1 = BRepPrimAPI_MakeSphere(anAxes1, 4.0).Shape();
+  const TopoDS_Shape aSphere2 =
+    BRepBuilderAPI_NurbsConvert(BRepPrimAPI_MakeSphere(anAxes2, 3.0).Shape()).Shape();
+  const TopoDS_Face aFace1 = TopoDS::Face(TopExp_Explorer(aSphere1, TopAbs_FACE).Current());
+  const TopoDS_Face aFace2 = TopoDS::Face(TopExp_Explorer(aSphere2, TopAbs_FACE).Current());
+
+  IntTools_FaceFace anIntersector;
+  anIntersector.SetParameters(true, true, true, 1.0e-7);
+  anIntersector.Perform(aFace1, aFace2);
+  ASSERT_TRUE(anIntersector.IsDone());
+  ASSERT_GT(anIntersector.Lines().Length(), 0);
+  for (const IntTools_Curve& aCurve : anIntersector.Lines())
+  {
+    const occ::handle<Geom_Curve>& aCurve3d = aCurve.Curve();
+    ASSERT_FALSE(aCurve3d.IsNull());
+    const double aFirst = aCurve3d->FirstParameter();
+    const double aStep  = (aCurve3d->LastParameter() - aFirst) / 100.0;
+    for (int i = 0; i <= 100; ++i)
+    {
+      const gp_Pnt aPoint = aCurve3d->EvalD0(aFirst + i * aStep);
+      EXPECT_NEAR(aPoint.Distance(anAxes1.Location()), 4.0, 1.0e-3);
+      EXPECT_NEAR(aPoint.Distance(anAxes2.Location()), 3.0, 1.0e-3);
+    }
+  }
+}
+
+//==================================================================================================
+
+// Section line follows boundary of extrusion surface and must not end too early.
+TEST_F(IntTools_FaceFaceTest, Perform_LineAlongExtrusionBoundary_IsComplete)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 4);
+  aPoles(1) = gp_Pnt(0.100691272315885, 2.80448161170226, -8.6830538986193);
+  aPoles(2) = gp_Pnt(-3.47375917203473, 3.41381748085258, -7.77068715598137);
+  aPoles(3) = gp_Pnt(-4.62013589263631, 0.281753709317955, -8.5145486613002);
+  aPoles(4) = gp_Pnt(-7.87927899308148, 0.405234980374918, -7.81725814334875);
+  const occ::handle<Geom_SurfaceOfLinearExtrusion> anExtrusion = new Geom_SurfaceOfLinearExtrusion(
+    new Geom_BezierCurve(aPoles),
+    gp_Dir(0.510334890056205, -0.786371004969796, -0.348107659401678));
+  const gp_Ax3 aTorusAxes(gp_Pnt(-1.44176832846834, 3.57375955180749, -3.0113809207976),
+                          gp_Dir(-0.838836393897686, -0.54438360029737, 0.0),
+                          gp_Dir(0.54438360029737, -0.838836393897685, 0.0));
+  const occ::handle<Geom_ToroidalSurface> aTorus =
+    new Geom_ToroidalSurface(aTorusAxes, 4.81403038120775, 0.875088933556739);
+  TopoDS_Face aFace1 =
+    BRepBuilderAPI_MakeFace(anExtrusion, 0.0, 1.0, -4.1427712241127317, 0.0, 1.0e-7);
+  aFace1.Reverse();
+  const TopoDS_Face aFace2 = BRepBuilderAPI_MakeFace(aTorus, 1.0e-7);
+
+  IntTools_FaceFace anIntersector;
+  anIntersector.SetParameters(true, true, true, 1.0e-7);
+  anIntersector.Perform(aFace1, aFace2);
+  ASSERT_TRUE(anIntersector.IsDone());
+  double aLength = 0.0;
+  for (const IntTools_Curve& aCurve : anIntersector.Lines())
+  {
+    const occ::handle<Geom_Curve>& aCurve3d = aCurve.Curve();
+    ASSERT_FALSE(aCurve3d.IsNull());
+    const double aFirst = aCurve3d->FirstParameter();
+    const double aStep  = (aCurve3d->LastParameter() - aFirst) / 1000.0;
+    for (int i = 1; i <= 1000; ++i)
+    {
+      aLength +=
+        aCurve3d->EvalD0(aFirst + i * aStep).Distance(aCurve3d->EvalD0(aFirst + (i - 1) * aStep));
+    }
+  }
+  EXPECT_NEAR(aLength, 8.006, 0.02);
 }

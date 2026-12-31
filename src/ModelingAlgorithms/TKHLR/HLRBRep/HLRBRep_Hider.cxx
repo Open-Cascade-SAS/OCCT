@@ -621,8 +621,6 @@ void HLRBRep_Hider::Hide(
             TopAbs_State aTestState = TopAbs_IN;
             if (IsSuspicion)
             {
-              // int aNbp = 1;
-              // aTestState = myDS->SimplClassify(E, ed, aNbp, p1, p2);
               int tmplevel = 0;
               aTestState   = myDS->Classify(E, ed, true, tmplevel, (p1 + p2) / 2.);
             }
@@ -677,8 +675,6 @@ void HLRBRep_Hider::Hide(
             TopAbs_State aTestState = TopAbs_IN;
             if (IsSuspicion)
             {
-              // int aNbp = 1;
-              // aTestState = myDS->SimplClassify(E, ed, aNbp, p1, p2);
               int tmplevel = 0;
               aTestState   = myDS->Classify(E, ed, true, tmplevel, (p1 + p2) / 2.);
             }

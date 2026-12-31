@@ -16,27 +16,27 @@
 
 #include <MathPoly_Quadratic.hxx>
 
+#include <array>
+
 //! Polynomial root finding algorithms.
 namespace MathPoly
 {
-//! Solve cubic equation: a*x^3 + b*x^2 + c*x + d = 0
-//! Uses derivative-recursive real-root isolation with power-of-two scaling.
-//!
-//! Algorithm:
-//! 1. Handle lower degree cases (a = 0 -> quadratic)
-//! 2. Isolate critical points from derivative roots
-//! 3. Bisect sign-changing intervals and accept tangential critical roots by scaled residual
-//! 4. Classify algebraic multiplicities from successive derivatives
-//!
+//! Solves a*x^3 + b*x^2 + c*x + d = 0; a = 0 reduces degree.
 //! @param theA coefficient of x^3
 //! @param theB coefficient of x^2
 //! @param theC coefficient of x
 //! @param theD constant term
+//! @param theCriterion decides when nearly equal roots are one repeated root; pass
+//! RootCriterion::Exact only if coefficients have no rounding errors
 //! @return result containing 1, 2, or 3 real roots (sorted in ascending order)
-inline PolyResult Cubic(double theA, double theB, double theC, double theD)
+inline PolyResult Cubic(double        theA,
+                        double        theB,
+                        double        theC,
+                        double        theD,
+                        RootCriterion theCriterion = RootCriterion::WithinCoefficientRounding)
 {
-  const double aCoefficients[4] = {theD, theC, theB, theA};
-  return Utils::SolveDirect(aCoefficients, 3);
+  const std::array<double, LowDegree::THE_MAX_DEGREE + 1> aCoefficients = {theD, theC, theB, theA};
+  return Utils::SolveDirect(aCoefficients, 3, theCriterion);
 }
 
 } // namespace MathPoly

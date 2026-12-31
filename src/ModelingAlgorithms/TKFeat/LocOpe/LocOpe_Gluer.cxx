@@ -26,7 +26,7 @@
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepExtrema_ExtPF.hxx>
-#include <Extrema_ExtPS.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom_Surface.hxx>
 #include <GeomAdaptor_Surface.hxx>
@@ -378,15 +378,8 @@ static TopAbs_Orientation GetOrientation(const TopoDS_Face& Fn, const TopoDS_Fac
   GeomAdaptor_Surface GAS(Sb);
   const double        TolU = GAS.UResolution(Precision::Confusion());
   const double        TolV = GAS.VResolution(Precision::Confusion());
-  Extrema_ExtPS       anExtPS;
-  anExtPS.Initialize(GAS,
-                     GAS.FirstUParameter(),
-                     GAS.LastUParameter(),
-                     GAS.FirstVParameter(),
-                     GAS.LastVParameter(),
-                     TolU,
-                     TolV);
-  anExtPS.SetFlag(Extrema_ExtFlag_MIN);
+  ExtremaPS_Solver    anExtPSSolver(GAS);
+  anExtPSSolver.SetConfig(ExtremaPS::Config::FromTolerances(TolU, TolV));
 
   for (exp.Init(Fn, TopAbs_EDGE); exp.More(); exp.Next())
   {
@@ -420,23 +413,25 @@ static TopAbs_Orientation GetOrientation(const TopoDS_Face& Fn, const TopoDS_Fac
         }
 
         // Projection sur Sb
-        anExtPS.Perform(pvt);
-        if (anExtPS.IsDone())
+        const ExtremaPS::Result& anExtPS =
+          anExtPSSolver.Perform(pvt, Precision::Confusion(), ExtremaPS::MinimumSearchMode(GAS));
+        if (anExtPS.IsDone() || anExtPS.IsInfinite())
         {
           double dist2min = RealLast();
           int    jmin     = 0;
-          for (int j = 1; j <= anExtPS.NbExt(); j++)
+          for (int j = 1; j <= static_cast<int>(anExtPS.NbExt()); j++)
           {
-            if (anExtPS.SquareDistance(j) < dist2min)
+            if (anExtPS[j - 1].SquareDistance < dist2min)
             {
               jmin     = j;
-              dist2min = anExtPS.SquareDistance(j);
+              dist2min = anExtPS[j - 1].SquareDistance;
             }
           }
           if (jmin != 0)
           {
             double uu, vv;
-            anExtPS.Point(jmin).Parameter(uu, vv);
+            uu = anExtPS[jmin - 1].U;
+            vv = anExtPS[jmin - 1].V;
             Sb->D1(uu, vv, pvt, d1u, d1v);
             n2 = d1u.Crossed(d1v);
             if (n2.Magnitude() > Precision::Confusion())

@@ -95,23 +95,6 @@ Standard_EXPORT gp_Vec FUN_tool_getgeomxx(const TopoDS_Face&,
 }
 
 // ----------------------------------------------------------------------
-Standard_EXPORT gp_Vec FUN_tool_getgeomxx(const TopoDS_Face& Fi,
-                                          const TopoDS_Edge& Ei,
-                                          const double       parOnEi)
-{
-  gp_Vec   xx(1., 0., 0.);
-  gp_Pnt2d uvi;
-  bool     ok = FUN_tool_paronEF(Ei, parOnEi, Fi, uvi);
-  if (!ok)
-  {
-    return xx; // nyiRaise
-  }
-  gp_Vec ngFi = FUN_tool_nggeomF(uvi, Fi);
-  xx          = FUN_tool_getgeomxx(Fi, Ei, parOnEi, ngFi);
-  return xx;
-}
-
-// ----------------------------------------------------------------------
 Standard_EXPORT bool FUN_tool_getxx(const TopoDS_Face& Fi,
                                     const TopoDS_Edge& Ei,
                                     const double       parEi,

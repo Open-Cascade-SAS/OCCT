@@ -15,6 +15,7 @@
 #ifndef _BRepBlend_Walking_HeaderFile
 #define _BRepBlend_Walking_HeaderFile
 
+#include <NCollection_Array1.hxx>
 #include <Adaptor3d_Surface.hxx>
 #include <BRepBlend_PointOnRst.hxx>
 #include <NCollection_Sequence.hxx>
@@ -23,15 +24,13 @@
 #include <ChFiDS_ElSpine.hxx>
 #include <StdFail_NotDone.hxx>
 #include <TopAbs_State.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 class BRepBlend_Line;
 class Adaptor3d_TopolTool;
 class StdFail_NotDone;
 class Adaptor3d_HVertex;
-class BRepBlend_HCurve2dTool;
 class Adaptor3d_HSurfaceTool;
-class BRepBlend_HCurveTool;
 class BRepBlend_BlendTool;
 class BRepBlend_PointOnRst;
 class BRepBlend_Extremity;
@@ -60,36 +59,36 @@ public:
   //! To define singular points computed before walking.
   Standard_EXPORT void AddSingularPoint(const Blend_Point& P);
 
-  Standard_EXPORT void Perform(Blend_Function&    F,
-                               Blend_FuncInv&     FInv,
-                               const double       Pdep,
-                               const double       Pmax,
-                               const double       MaxStep,
-                               const double       Tol3d,
-                               const double       TolGuide,
-                               const math_Vector& Soldep,
-                               const double       Fleche,
-                               const bool         Appro = false);
+  Standard_EXPORT void Perform(Blend_Function&                   F,
+                               Blend_FuncInv&                    FInv,
+                               const double                      Pdep,
+                               const double                      Pmax,
+                               const double                      MaxStep,
+                               const double                      Tol3d,
+                               const double                      TolGuide,
+                               const NCollection_Array1<double>& Soldep,
+                               const double                      Fleche,
+                               const bool                        Appro = false);
 
-  Standard_EXPORT bool PerformFirstSection(Blend_Function& F,
-                                           const double    Pdep,
-                                           math_Vector&    ParDep,
-                                           const double    Tol3d,
-                                           const double    TolGuide,
-                                           TopAbs_State&   Pos1,
-                                           TopAbs_State&   Pos2);
+  Standard_EXPORT bool PerformFirstSection(Blend_Function&             F,
+                                           const double                Pdep,
+                                           NCollection_Array1<double>& ParDep,
+                                           const double                Tol3d,
+                                           const double                TolGuide,
+                                           TopAbs_State&               Pos1,
+                                           TopAbs_State&               Pos2);
 
-  Standard_EXPORT bool PerformFirstSection(Blend_Function&    F,
-                                           Blend_FuncInv&     FInv,
-                                           const double       Pdep,
-                                           const double       Pmax,
-                                           const math_Vector& ParDep,
-                                           const double       Tol3d,
-                                           const double       TolGuide,
-                                           const bool         RecOnS1,
-                                           const bool         RecOnS2,
-                                           double&            Psol,
-                                           math_Vector&       ParSol);
+  Standard_EXPORT bool PerformFirstSection(Blend_Function&                   F,
+                                           Blend_FuncInv&                    FInv,
+                                           const double                      Pdep,
+                                           const double                      Pmax,
+                                           const NCollection_Array1<double>& ParDep,
+                                           const double                      Tol3d,
+                                           const double                      TolGuide,
+                                           const bool                        RecOnS1,
+                                           const bool                        RecOnS2,
+                                           double&                           Psol,
+                                           NCollection_Array1<double>&       ParSol);
 
   Standard_EXPORT bool Continu(Blend_Function& F, Blend_FuncInv& FInv, const double P);
 
@@ -136,21 +135,21 @@ private:
                                                 gp_Pnt&       NewPoint,
                                                 double&       NewParam) const;
 
-  Standard_EXPORT int ArcToRecadre(const bool         OnFirst,
-                                   const math_Vector& Sol,
-                                   const int          PrevIndex,
-                                   gp_Pnt2d&          lpt2d,
-                                   gp_Pnt2d&          pt2d,
-                                   double&            ponarc);
+  Standard_EXPORT int ArcToRecadre(const bool                        OnFirst,
+                                   const NCollection_Array1<double>& Sol,
+                                   const int                         PrevIndex,
+                                   gp_Pnt2d&                         lpt2d,
+                                   gp_Pnt2d&                         pt2d,
+                                   double&                           ponarc);
 
-  Standard_EXPORT bool Recadre(Blend_FuncInv&                  FInv,
-                               const bool                      OnFirst,
-                               const math_Vector&              Sol,
-                               math_Vector&                    Solrst,
-                               int&                            Indexsol,
-                               bool&                           IsVtx,
-                               occ::handle<Adaptor3d_HVertex>& Vtx,
-                               const double                    Extrap = 0.0);
+  Standard_EXPORT bool Recadre(Blend_FuncInv&                    FInv,
+                               const bool                        OnFirst,
+                               const NCollection_Array1<double>& Sol,
+                               NCollection_Array1<double>&       Solrst,
+                               int&                              Indexsol,
+                               bool&                             IsVtx,
+                               occ::handle<Adaptor3d_HVertex>&   Vtx,
+                               const double                      Extrap = 0.0);
 
   Standard_EXPORT void Transition(const bool                            OnFirst,
                                   const occ::handle<Adaptor2d_Curve2d>& A,
@@ -179,7 +178,7 @@ private:
 
   Blend_Point                       previousP;
   occ::handle<BRepBlend_Line>       line;
-  math_Vector                       sol;
+  MathUtils_Vector                  sol;
   NCollection_Sequence<Blend_Point> jalons;
   occ::handle<Adaptor3d_Surface>    surf1;
   occ::handle<Adaptor3d_Surface>    surf2;

@@ -2,16 +2,24 @@
 set(OCCT_TKGeomAlgo_GTests_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 
 set(OCCT_TKGeomAlgo_GTests_FILES
+  FairCurve_Batten_Test.cxx
+  FairCurve_MinimalVariation_Test.cxx
   IntImpParGen_Test.cxx
+  Geom2dGcc_Circ2d2TanOnIter_Test.cxx
   IntPatch_SurfFunction_Test.cxx
   IntPatch_Walking_Test.cxx
   IntWalk_ContactProgress_Test.cxx
   Geom2dAPI_InterCurveCurve_Test.cxx
+  Geom2dInt_Geom2dCurveTool_Test.cxx
   Geom2dInt_GInter_Test.cxx
+  Geom2dInt_PolygonSampling_Test.cxx
   Geom2dAPI_ExtremaCurveCurve_Test.cxx
   Geom2dAPI_Interpolate_Test.cxx
+  Geom2dAPI_ProjectPointOnCurve_Test.cxx
   Geom2dAPI_PointsToBSpline_Test.cxx
   GeomFill_BSplineCurves_Test.cxx
+  GeomFill_LocationDraft_Test.cxx
+  GeomFill_LocationGuide_Test.cxx
   GeomFill_NSections_Test.cxx
   GeomFill_Profiler_Test.cxx
   Geom2dHatch_Elements_Test.cxx
@@ -19,21 +27,34 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   GeomAPI_PointsToBSplineSurface_Test.cxx
   GeomAPI_PointsToBSpline_Test.cxx
   Geom2dGcc_Circ2d2TanRad_Test.cxx
+  Geom2dGcc_Circ2d3TanIter_Test.cxx
   Geom2dGcc_Circ2d3Tan_Test.cxx
+  GccAna_Circ2d2TanOn_Test.cxx
+  GccAna_Circ2d2TanRad_Test.cxx
   GccAna_Circ2d3Tan_Test.cxx
+  GccAna_Circ2dTangency_Test.cxx
+  GccAna_Lin2d2Tan_Test.cxx
+  GccAna_TangentCircles_Test.cxx
+  GccTest_Argument.pxx
+  GccAna_Circ2dTanOnRad_Test.cxx
   Geom2dGcc_Lin2d2Tan_Test.cxx
+  Geom2dGcc_Lin2dTanObl_Test.cxx
+  Geom2dGcc_Position_Test.cxx
+  GeomFill_ConstrainedFilling_Test.cxx
   GeomFill_CoonsAlgPatch_Test.cxx
   GeomFill_CorrectedFrenet_Test.cxx
-  GeomFill_Gordon_Test.cxx
   GeomFill_GuideTrihedronAC_Test.cxx
   GeomPlate_BuildPlateSurface_Test.cxx
   Plate_Plate_Test.cxx
+  IntCurveSurface_Intersection_Test.cxx
   IntCurveSurface_IntersectionPoint_Test.cxx
+  IntCurveSurface_HInter_Test.cxx
   IntCurveSurface_InterUtils_Test.cxx
   IntCurveSurface_ThePolyhedronOfHInter_Test.cxx
   IntCurveSurface_ThePolygonOfHInter_Test.cxx
   Intf_Tool_Test.cxx
   Intf_InterferencePolygon2d_Test.cxx
+  IntPatch_ImpImpIntersection_Test.cxx
   IntPatch_Polyhedron_Test.cxx
   IntPatch_PolyhedronBVH_Test.cxx
   IntPolyh_Intersection_Test.cxx
@@ -41,6 +62,7 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   IntSurf_LineOn2S_Test.cxx
   IntSurf_Quadric_Test.cxx
   GeomInt_LineTool_Test.cxx
+  GeomInt_WLApprox_Test.cxx
   GeomInt_IntSS_Test.cxx
   GeomAPI_IntSS_Test.cxx
   GeomAPI_IntCS_Test.cxx
@@ -52,8 +74,10 @@ set(OCCT_TKGeomAlgo_GTests_FILES
   GeomFill_SectionGenerator_Test.cxx
   LocalAnalysis_SurfaceContinuity_Test.cxx
   ApproxInt_ImpPrmSvSurfaces_Test.cxx
+  ApproxInt_KnotTools_Test.cxx
   Law_Linear_Test.cxx
   Law_BSpFunc_Test.cxx
+  Law_BSpline_Test.cxx
   GeomAPI_Test.cxx
   IntCurve_IntConicConic_Test.cxx
   IntCurve_ExactIntersectionPoint_Test.cxx

@@ -24,7 +24,7 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <BlendFunc.hxx>
 #include <BlendFunc_ChamfInv.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Precision.hxx>
 
 #include <Adaptor3d_CurveOnSurface.hxx>
@@ -59,77 +59,68 @@ void BlendFunc_GenChamfInv::Set(const bool OnFirst, const occ::handle<Adaptor2d_
 
 //=================================================================================================
 
-void BlendFunc_GenChamfInv::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BlendFunc_GenChamfInv::GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const
 {
   const occ::handle<Adaptor3d_Surface>& aSurface = first ? surf1 : surf2;
-  Tolerance(1) = Adaptor3d_CurveOnSurface::Resolution(*csurf, *aSurface, Tol);
-  Tolerance(2) = curv->Resolution(Tol);
+  Tolerance.ChangeAt(0) = Adaptor3d_CurveOnSurface::Resolution(*csurf, *aSurface, Tol);
+  Tolerance.ChangeAt(1) = curv->Resolution(Tol);
   if (first)
   {
-    Tolerance(3) = surf2->UResolution(Tol);
-    Tolerance(4) = surf2->VResolution(Tol);
+    Tolerance.ChangeAt(2) = surf2->UResolution(Tol);
+    Tolerance.ChangeAt(3) = surf2->VResolution(Tol);
   }
   else
   {
-    Tolerance(3) = surf1->UResolution(Tol);
-    Tolerance(4) = surf1->VResolution(Tol);
+    Tolerance.ChangeAt(2) = surf1->UResolution(Tol);
+    Tolerance.ChangeAt(3) = surf1->VResolution(Tol);
   }
 }
 
 //=================================================================================================
 
-void BlendFunc_GenChamfInv::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BlendFunc_GenChamfInv::GetBounds(MathUtils_Vector& InfBound, MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = csurf->FirstParameter();
-  InfBound(2) = curv->FirstParameter();
-  SupBound(1) = csurf->LastParameter();
-  SupBound(2) = curv->LastParameter();
+  InfBound.ChangeAt(0) = csurf->FirstParameter();
+  InfBound.ChangeAt(1) = curv->FirstParameter();
+  SupBound.ChangeAt(0) = csurf->LastParameter();
+  SupBound.ChangeAt(1) = curv->LastParameter();
 
   if (first)
   {
-    InfBound(3) = surf2->FirstUParameter();
-    InfBound(4) = surf2->FirstVParameter();
-    SupBound(3) = surf2->LastUParameter();
-    SupBound(4) = surf2->LastVParameter();
-    if (!Precision::IsInfinite(InfBound(3)) && !Precision::IsInfinite(SupBound(3)))
+    InfBound.ChangeAt(2) = surf2->FirstUParameter();
+    InfBound.ChangeAt(3) = surf2->FirstVParameter();
+    SupBound.ChangeAt(2) = surf2->LastUParameter();
+    SupBound.ChangeAt(3) = surf2->LastVParameter();
+    if (!Precision::IsInfinite(InfBound.At(2)) && !Precision::IsInfinite(SupBound.At(2)))
     {
-      const double range = (SupBound(3) - InfBound(3));
-      InfBound(3) -= range;
-      SupBound(3) += range;
+      const double range = (SupBound.At(2) - InfBound.At(2));
+      InfBound.ChangeAt(2) -= range;
+      SupBound.ChangeAt(2) += range;
     }
-    if (!Precision::IsInfinite(InfBound(4)) && !Precision::IsInfinite(SupBound(4)))
+    if (!Precision::IsInfinite(InfBound.At(3)) && !Precision::IsInfinite(SupBound.At(3)))
     {
-      const double range = (SupBound(4) - InfBound(4));
-      InfBound(4) -= range;
-      SupBound(4) += range;
+      const double range = (SupBound.At(3) - InfBound.At(3));
+      InfBound.ChangeAt(3) -= range;
+      SupBound.ChangeAt(3) += range;
     }
   }
   else
   {
-    InfBound(3) = surf1->FirstUParameter();
-    InfBound(4) = surf1->FirstVParameter();
-    SupBound(3) = surf1->LastUParameter();
-    SupBound(4) = surf1->LastVParameter();
-    if (!Precision::IsInfinite(InfBound(3)) && !Precision::IsInfinite(SupBound(3)))
+    InfBound.ChangeAt(2) = surf1->FirstUParameter();
+    InfBound.ChangeAt(3) = surf1->FirstVParameter();
+    SupBound.ChangeAt(2) = surf1->LastUParameter();
+    SupBound.ChangeAt(3) = surf1->LastVParameter();
+    if (!Precision::IsInfinite(InfBound.At(2)) && !Precision::IsInfinite(SupBound.At(2)))
     {
-      const double range = (SupBound(3) - InfBound(3));
-      InfBound(3) -= range;
-      SupBound(3) += range;
+      const double range = (SupBound.At(2) - InfBound.At(2));
+      InfBound.ChangeAt(2) -= range;
+      SupBound.ChangeAt(2) += range;
     }
-    if (!Precision::IsInfinite(InfBound(4)) && !Precision::IsInfinite(SupBound(4)))
+    if (!Precision::IsInfinite(InfBound.At(3)) && !Precision::IsInfinite(SupBound.At(3)))
     {
-      const double range = (SupBound(4) - InfBound(4));
-      InfBound(4) -= range;
-      SupBound(4) += range;
+      const double range = (SupBound.At(3) - InfBound.At(3));
+      InfBound.ChangeAt(3) -= range;
+      SupBound.ChangeAt(3) += range;
     }
   }
-}
-
-//=================================================================================================
-
-bool BlendFunc_GenChamfInv::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
-{
-  Value(X, F);
-  Derivatives(X, D);
-  return true;
 }

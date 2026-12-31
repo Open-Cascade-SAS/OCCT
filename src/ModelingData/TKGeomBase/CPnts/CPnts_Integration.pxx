@@ -1,0 +1,96 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _CPnts_Integration_HeaderFile
+#define _CPnts_Integration_HeaderFile
+
+#include <CPnts_MyGaussFunction.hxx>
+#include <MathInteg_Gauss.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+
+//! Gauss-Legendre rule on one interval. An order without points gives zero.
+inline bool CPnts_GaussRule(CPnts_MyGaussFunction& theFunction,
+                            const double           theLower,
+                            const double           theUpper,
+                            const int              theOrder,
+                            double&                theValue)
+{
+  theValue = 0.0;
+  if (theOrder < 1)
+  {
+    return true;
+  }
+  const MathUtils::IntegResult aResult =
+    MathInteg::Gauss(theFunction, theLower, theUpper, static_cast<size_t>(theOrder));
+  if (!aResult.IsDone())
+  {
+    return false;
+  }
+  theValue = *aResult.Value;
+  return true;
+}
+
+//! Integrates over [theLower, theUpper]. If theTolerance is set, number of subintervals is doubled
+//! until result converges.
+//! @param[in] theOrder number of points of rule, limited to tabulated orders
+//! @return false if a rule fails
+inline bool CPnts_Integrate(CPnts_MyGaussFunction&       theFunction,
+                            const double                 theLower,
+                            const double                 theUpper,
+                            const int                    theOrder,
+                            const std::optional<double>& theTolerance,
+                            double&                      theValue)
+{
+  constexpr uint32_t THE_MAX_NB_ITERATIONS = 13;
+
+  const int  anOrder = std::min(theOrder, MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
+  const bool isDone  = CPnts_GaussRule(theFunction, theLower, theUpper, anOrder, theValue);
+  if (!theTolerance.has_value())
+  {
+    return isDone;
+  }
+
+  uint32_t aNbIterations = 1;
+  size_t   aNbIntervals  = 1;
+  double   anOld         = 0.0;
+  double   aNew          = theValue;
+  do
+  {
+    anOld = aNew;
+    aNew  = 0.0;
+    aNbIntervals *= 2;
+    const double aStep = (theUpper - theLower) / aNbIntervals;
+    for (size_t i = 1; i <= aNbIntervals; ++i)
+    {
+      double aPart = 0.0;
+      if (!CPnts_GaussRule(theFunction,
+                           theLower + (i - 1) * aStep,
+                           theLower + i * aStep,
+                           anOrder,
+                           aPart))
+      {
+        return false;
+      }
+      aNew += aPart;
+    }
+    ++aNbIterations;
+  } while (std::abs(anOld - aNew) > *theTolerance && aNbIterations <= THE_MAX_NB_ITERATIONS);
+
+  theValue = aNew;
+  return true;
+}
+
+#endif // _CPnts_Integration_HeaderFile

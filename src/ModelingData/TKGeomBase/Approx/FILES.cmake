@@ -17,8 +17,6 @@ set(OCCT_Approx_FILES
   Approx_CurvlinFunc.cxx
   Approx_CurvlinFunc.hxx
   Approx_FitAndDivide.hxx
-  Approx_FitAndDivide2d.hxx
-  Approx_FitAndDivide2d_0.cxx
   Approx_FitAndDivide_0.cxx
 
   Approx_MCurvesToBSpCurve.cxx

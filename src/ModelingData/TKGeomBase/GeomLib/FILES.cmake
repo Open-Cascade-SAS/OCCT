@@ -21,13 +21,13 @@ set(OCCT_GeomLib_FILES
   GeomLib_InterpolationErrors.hxx
   GeomLib_IsPlanarSurface.cxx
   GeomLib_IsPlanarSurface.hxx
-  GeomLib_LogSample.cxx
-  GeomLib_LogSample.hxx
   GeomLib_MakeCurvefromApprox.cxx
   GeomLib_MakeCurvefromApprox.hxx
   GeomLib_MakeCurvefromApprox.lxx
   GeomLib_PolyFunc.cxx
   GeomLib_PolyFunc.hxx
+  GeomLib_SolverSettings.hxx
+  GeomLib_SystemSolver.hxx
   GeomLib_Tool.cxx
   GeomLib_Tool.hxx
 )

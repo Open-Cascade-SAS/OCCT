@@ -69,7 +69,6 @@ private:
   gp_Pnt2d                  myP1;
   gp_Pnt2d                  myP2;
   occ::handle<Geom2d_Curve> myC1;
-  occ::handle<Geom2d_Curve> myC2;
   double                    myOffset;
   Bisector_Bisec            myBisec;
   Geom2dAdaptor_Curve       myBis;

@@ -1,0 +1,657 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _GccAna_Circ2dTangency_HeaderFile
+#define _GccAna_Circ2dTangency_HeaderFile
+
+#include <Adaptor2d_Curve2d.hxx>
+#include <ElCLib.hxx>
+#include <GccEnt_Position.hxx>
+#include <GccEnt_QualifiedCirc.hxx>
+#include <GccEnt_QualifiedLin.hxx>
+#include <gp_Circ2d.hxx>
+#include <gp_Lin2d.hxx>
+#include <gp_Pnt2d.hxx>
+#include <GccInt_Bisec.hxx>
+#include <GccInt_IType.hxx>
+#include <gp_Ax2d.hxx>
+#include <gp_Dir2d.hxx>
+#include <gp_Elips2d.hxx>
+#include <gp_Hypr2d.hxx>
+#include <gp_Parab2d.hxx>
+#include <IntAna2d_AnaIntersection.hxx>
+#include <IntAna2d_Conic.hxx>
+#include <IntAna2d_IntPoint.hxx>
+#include <gp_Vec2d.hxx>
+#include <gp_XY.hxx>
+#include <gp_XYZ.hxx>
+#include <NCollection_Array1.hxx>
+#include <NCollection_LinearVector.hxx>
+#include <Precision.hxx>
+#include <Standard_Real.hxx>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <type_traits>
+#include <utility>
+
+//! Geometry of a circle with a known centre that is tangent to a circle, a line or a point, and
+//! enumeration of centres lying on a curve.
+namespace GccAna_Circ2dTangency
+{
+//! Argument of construction: a qualified circle or line, or a point to pass through.
+struct Argument
+{
+  enum class Kind
+  {
+    Circle,
+    Line,
+    Point
+  };
+
+  explicit Argument(const GccEnt_QualifiedCirc& theCircle)
+      : Type(Kind::Circle),
+        Qualifier(theCircle.Qualifier()),
+        Circle(theCircle.Qualified())
+  {
+  }
+
+  explicit Argument(const GccEnt_QualifiedLin& theLine)
+      : Type(Kind::Line),
+        Qualifier(theLine.Qualifier()),
+        Line(theLine.Qualified())
+  {
+  }
+
+  explicit Argument(const gp_Pnt2d& thePoint)
+      : Type(Kind::Point),
+        Point(thePoint)
+  {
+  }
+
+  Kind            Type;                           //!< Selects Circle, Line or Point below.
+  GccEnt_Position Qualifier = GccEnt_noqualifier; //!< Requested position of solution.
+  gp_Circ2d       Circle;                         //!< Set if Type is Circle.
+  gp_Lin2d        Line;                           //!< Set if Type is Line.
+  gp_Pnt2d        Point;                          //!< Set if Type is Point.
+};
+
+//! Radius of a circle tangent to an argument, with its position.
+struct Radius
+{
+  double          Value    = 0.0;                //!< Radius of solution.
+  GccEnt_Position Position = GccEnt_noqualifier; //!< Position of solution relative to argument.
+};
+
+//! Radii admitted by one argument for one centre.
+struct Radii
+{
+  std::array<Radius, 2> Values;       //!< Only first NbValues elements are set.
+  size_t                NbValues = 0; //!< Number of set elements in Values.
+};
+
+//! Signed distance to line, positive on side of normal (-Dy, Dx).
+inline double SignedDistance(const gp_Lin2d& theLine, const gp_Pnt2d& thePoint)
+{
+  const gp_XY aDelta = thePoint.XY() - theLine.Location().XY();
+  return theLine.Direction().X() * aDelta.Y() - theLine.Direction().Y() * aDelta.X();
+}
+
+//! Returns usable radii of circles at theCenter which are tangent to argument as qualified.
+inline Radii RadiiAt(const Argument& theArgument,
+                     const gp_Pnt2d& theCenter,
+                     const double    theTolerance)
+{
+  Radii        aRadii;
+  const double aMinRadius = std::max(theTolerance, Precision::Confusion());
+  const auto   anAdd      = [&](const double theValue, const GccEnt_Position thePosition) {
+    // Rounding of a larger radius exceeds tolerance, so tangency cannot be verified.
+    if (theValue > aMinRadius && theValue * RealEpsilon() < aMinRadius)
+    {
+      aRadii.Values[aRadii.NbValues++] = {theValue, thePosition};
+    }
+  };
+
+  const GccEnt_Position aQualifier    = theArgument.Qualifier;
+  const bool            isUnqualified = aQualifier == GccEnt_unqualified;
+  switch (theArgument.Type)
+  {
+    case Argument::Kind::Circle: {
+      const double aDistance = theCenter.Distance(theArgument.Circle.Location());
+      const double aRadius   = theArgument.Circle.Radius();
+      if ((isUnqualified && aDistance > theTolerance) || aQualifier == GccEnt_enclosing)
+      {
+        anAdd(aDistance + aRadius, GccEnt_enclosing);
+      }
+      // If centres coincide, enclosed and outside forms give one circle.
+      const bool isConcentric = aDistance <= theTolerance;
+      if (aQualifier == GccEnt_enclosed || (isUnqualified && (aDistance < aRadius || isConcentric)))
+      {
+        anAdd(aRadius - aDistance, GccEnt_enclosed);
+      }
+      else if (aQualifier == GccEnt_outside || isUnqualified)
+      {
+        anAdd(aDistance - aRadius, GccEnt_outside);
+      }
+      break;
+    }
+    case Argument::Kind::Line: {
+      const double          aDistance = SignedDistance(theArgument.Line, theCenter);
+      const GccEnt_Position aSide     = aDistance < 0.0 ? GccEnt_outside : GccEnt_enclosed;
+      if (isUnqualified || aQualifier == aSide)
+      {
+        anAdd(std::abs(aDistance), aSide);
+      }
+      break;
+    }
+    case Argument::Kind::Point: {
+      anAdd(theCenter.Distance(theArgument.Point), GccEnt_noqualifier);
+      break;
+    }
+  }
+  return aRadii;
+}
+
+//! Largest difference of radii which rounding can cause at an exact common point of two loci.
+inline double IntersectionRoundingOf(const gp_Pnt2d& theCenter, const double theRadius)
+{
+  return 1.0e-12 * std::max({std::abs(theCenter.X()), std::abs(theCenter.Y()), theRadius});
+}
+
+//! True if one circle at theCenter is tangent to both arguments in given positions.
+inline bool IsTangentAt(const Argument&       theFirst,
+                        const GccEnt_Position theFirstPosition,
+                        const Argument&       theSecond,
+                        const GccEnt_Position theSecondPosition,
+                        const gp_Pnt2d&       theCenter,
+                        const double          theTolerance)
+{
+  const Radii aFirstRadii  = RadiiAt(theFirst, theCenter, theTolerance);
+  const Radii aSecondRadii = RadiiAt(theSecond, theCenter, theTolerance);
+  for (size_t i = 0; i < aFirstRadii.NbValues; ++i)
+  {
+    for (size_t j = 0; j < aSecondRadii.NbValues; ++j)
+    {
+      if (aFirstRadii.Values[i].Position == theFirstPosition
+          && aSecondRadii.Values[j].Position == theSecondPosition
+          && std::abs(aFirstRadii.Values[i].Value - aSecondRadii.Values[j].Value) <= theTolerance)
+      {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+//! Finds tangency point of solution and argument. Returns false if circles are concentric.
+inline bool TangencyPoint(const Argument& theArgument,
+                          const gp_Pnt2d& theCenter,
+                          const Radius&   theRadius,
+                          const double    theTolerance,
+                          gp_Pnt2d&       thePoint)
+{
+  switch (theArgument.Type)
+  {
+    case Argument::Kind::Circle: {
+      const gp_XY  aDelta    = theArgument.Circle.Location().XY() - theCenter.XY();
+      const double aDistance = aDelta.Modulus();
+      if (aDistance <= std::max(theTolerance, gp::Resolution()))
+      {
+        return false;
+      }
+      // A solution inside argument touches it on side away from argument's centre.
+      const double aSign = theRadius.Position == GccEnt_enclosed ? -1.0 : 1.0;
+      thePoint.SetXY(theCenter.XY() + aDelta * (aSign * theRadius.Value / aDistance));
+      return true;
+    }
+    case Argument::Kind::Line: {
+      thePoint = ElCLib::Value(ElCLib::Parameter(theArgument.Line, theCenter), theArgument.Line);
+      return true;
+    }
+    case Argument::Kind::Point: {
+      thePoint = theArgument.Point;
+      return true;
+    }
+  }
+  return false;
+}
+
+//! Returns parameter of point on argument, zero for a point argument.
+inline double ParameterOn(const Argument& theArgument, const gp_Pnt2d& thePoint)
+{
+  switch (theArgument.Type)
+  {
+    case Argument::Kind::Circle:
+      return ElCLib::Parameter(theArgument.Circle, thePoint);
+    case Argument::Kind::Line:
+      return ElCLib::Parameter(theArgument.Line, thePoint);
+    case Argument::Kind::Point:
+      break;
+  }
+  return 0.0;
+}
+
+//! Visits centres of circles which can touch three arguments, ordered by Y. Centres are only
+//! candidates: visitor has to check them.
+//! @param[in] theArguments at least one is not a line
+//! @param[in] theSigns     1 for a solution outside of circle or on left of line, -1 for other
+//!                         solutions; not used for a point
+//! @param[in] theVisitor   function of centre
+template <class Visitor>
+void VisitTangentCenters(const std::array<const Argument*, 3>& theArguments,
+                         const std::array<int, 3>&             theSigns,
+                         const Visitor                         theVisitor)
+{
+  const auto aCenterOf = [](const Argument& theArgument) {
+    return theArgument.Type == Argument::Kind::Circle ? theArgument.Circle.Location()
+                                                      : theArgument.Point;
+  };
+  const auto aRadiusOf = [&](const size_t theIndex) {
+    const Argument& anArgument = *theArguments[theIndex];
+    return anArgument.Type == Argument::Kind::Circle
+             ? theSigns[theIndex] * anArgument.Circle.Radius()
+             : 0.0;
+  };
+
+  size_t aBase = 0;
+  while (theArguments[aBase]->Type == Argument::Kind::Line)
+  {
+    ++aBase;
+  }
+  const gp_XY  anOrigin    = aCenterOf(*theArguments[aBase]).XY();
+  const double aBaseRadius = aRadiusOf(aBase);
+
+  // Planes aNormal * (x, y, r) = aConstant, relative to centre of base argument.
+  std::array<gp_XYZ, 2> aNormals;
+  std::array<double, 2> aConstants;
+  size_t                aNbPlanes = 0;
+  for (size_t i = 0; i < theArguments.size(); ++i)
+  {
+    if (i == aBase)
+    {
+      continue;
+    }
+    const Argument& anArgument = *theArguments[i];
+    gp_XYZ          aNormal;
+    double          aConstant = 0.0;
+    if (anArgument.Type == Argument::Kind::Line)
+    {
+      const gp_XY aDirection = anArgument.Line.Direction().XY();
+      aNormal.SetCoord(-aDirection.Y(), aDirection.X(), -theSigns[i]);
+      aConstant = aDirection.Crossed(anArgument.Line.Location().XY() - anOrigin);
+    }
+    else
+    {
+      const gp_XY  aDelta  = aCenterOf(anArgument).XY() - anOrigin;
+      const double aRadius = aRadiusOf(i);
+      aNormal.SetCoord(aDelta.X(), aDelta.Y(), aRadius - aBaseRadius);
+      aConstant =
+        0.5 * (aDelta.SquareModulus() - (aRadius - aBaseRadius) * (aRadius + aBaseRadius));
+    }
+    const double aLength = aNormal.Modulus();
+    if (aLength <= gp::Resolution())
+    {
+      return;
+    }
+    aNormals[aNbPlanes]     = aNormal / aLength;
+    aConstants[aNbPlanes++] = aConstant / aLength;
+  }
+
+  // Common line of planes. If they are parallel, there is no solution or no single one.
+  gp_XYZ       aDirection = aNormals[0].Crossed(aNormals[1]);
+  const double aSine      = aDirection.Modulus();
+  if (aSine <= RealEpsilon())
+  {
+    return;
+  }
+  const gp_XYZ aPoint =
+    (aNormals[1] * aConstants[0] - aNormals[0] * aConstants[1]).Crossed(aDirection)
+    / (aSine * aSine);
+  aDirection /= aSine;
+
+  // Parameters of points of line on cone x^2 + y^2 = (r + aBaseRadius)^2.
+  const double aShifted = aPoint.Z() + aBaseRadius;
+  const double aA       = 1.0 - 2.0 * aDirection.Z() * aDirection.Z();
+  const double aB =
+    aPoint.X() * aDirection.X() + aPoint.Y() * aDirection.Y() - aShifted * aDirection.Z();
+  const double aSquare       = aPoint.X() * aPoint.X() + aPoint.Y() * aPoint.Y();
+  const double aC            = aSquare - aShifted * aShifted;
+  const double aDiscriminant = aB * aB - aA * aC;
+  // Below this value both roots are one double root, split only by rounding.
+  const double aRounding =
+    16.0 * RealEpsilon() * (aB * aB + std::abs(aA) * (aSquare + aShifted * aShifted));
+
+  std::array<double, 2> aParameters;
+  size_t                aNbParameters = 0;
+  if (aDiscriminant <= aRounding)
+  {
+    // Line touches cone, or passes it at a distance which visitor checks.
+    if (aA != 0.0)
+    {
+      aParameters[aNbParameters++] = -aB / aA;
+    }
+  }
+  else
+  {
+    const double aSum = -(aB + std::copysign(std::sqrt(aDiscriminant), aB));
+    if (aA != 0.0)
+    {
+      aParameters[aNbParameters++] = aSum / aA;
+    }
+    aParameters[aNbParameters++] = aC / aSum;
+  }
+
+  std::array<gp_Pnt2d, 2> aCenters;
+  size_t                  aNbCenters = 0;
+  for (size_t i = 0; i < aNbParameters; ++i)
+  {
+    if (aPoint.Z() + aParameters[i] * aDirection.Z() > 0.0)
+    {
+      aCenters[aNbCenters++].SetCoord(anOrigin.X() + aPoint.X() + aParameters[i] * aDirection.X(),
+                                      anOrigin.Y() + aPoint.Y() + aParameters[i] * aDirection.Y());
+    }
+  }
+  if (aNbCenters == 2 && aCenters[1].Y() < aCenters[0].Y())
+  {
+    std::swap(aCenters[0], aCenters[1]);
+  }
+  for (size_t i = 0; i < aNbCenters; ++i)
+  {
+    theVisitor(aCenters[i]);
+  }
+}
+
+//! A circle tangent to two arguments, with its centre on a curve.
+struct Solution
+{
+  gp_Circ2d       Circle;                               //!< Found circle.
+  double          CenterParameter = 0.0;                //!< Parameter of centre on its curve.
+  GccEnt_Position Position1       = GccEnt_noqualifier; //!< Position relative to first argument.
+  GccEnt_Position Position2       = GccEnt_noqualifier; //!< Position relative to second argument.
+  bool            IsExact         = false;              //!< Both radii agree within rounding.
+  bool            IsSame1         = false;              //!< Equal to first argument, no Point1.
+  bool            IsSame2         = false;              //!< Equal to second argument, no Point2.
+  gp_Pnt2d        Point1;                               //!< Tangency point, set if not IsSame1.
+  gp_Pnt2d        Point2;                               //!< Tangency point, set if not IsSame2.
+  double          ParSolution1 = 0.0;                   //!< Parameter of Point1 on Circle.
+  double          ParSolution2 = 0.0;                   //!< Parameter of Point2 on Circle.
+  double          ParArgument1 = 0.0;                   //!< Parameter on argument, 0 for a point.
+  double          ParArgument2 = 0.0;                   //!< Parameter on argument, 0 for a point.
+};
+
+//! Fills tangency points and their parameters in theSolution, whose circle is already set.
+//! @param[in] theFirstRadius  radius and position for first argument
+//! @param[in] theSecondRadius radius and position for second argument
+//! @param[in] theTolerance    largest distance between centres of equal circles
+inline void SetTangencies(const Argument& theFirst,
+                          const Radius&   theFirstRadius,
+                          const Argument& theSecond,
+                          const Radius&   theSecondRadius,
+                          const double    theTolerance,
+                          Solution&       theSolution)
+{
+  const gp_Pnt2d aCenter = theSolution.Circle.Location();
+  theSolution.IsSame1 =
+    !TangencyPoint(theFirst, aCenter, theFirstRadius, theTolerance, theSolution.Point1);
+  if (!theSolution.IsSame1)
+  {
+    theSolution.ParSolution1 = ElCLib::Parameter(theSolution.Circle, theSolution.Point1);
+    theSolution.ParArgument1 = ParameterOn(theFirst, theSolution.Point1);
+  }
+  theSolution.IsSame2 =
+    !TangencyPoint(theSecond, aCenter, theSecondRadius, theTolerance, theSolution.Point2);
+  if (!theSolution.IsSame2)
+  {
+    theSolution.ParSolution2 = ElCLib::Parameter(theSolution.Circle, theSolution.Point2);
+    theSolution.ParArgument2 = ParameterOn(theSecond, theSolution.Point2);
+  }
+}
+
+//! Distinct circles tangent to two arguments, collected from candidate centres.
+class SolutionList
+{
+public:
+  //! Creates an empty list. theCurve is borrowed and has to outlive list.
+  explicit SolutionList(const Adaptor2d_Curve2d& theCurve)
+      : myCurve(theCurve)
+  {
+  }
+
+  //! Appends new circles at theCenter tangent to both arguments.
+  //! @param[in] theCenter          point of curve of centres
+  //! @param[in] theCenterParameter parameter of theCenter on that curve
+  void Add(const Argument& theFirst,
+           const Argument& theSecond,
+           const gp_Pnt2d& theCenter,
+           const double    theCenterParameter,
+           const double    theTolerance)
+  {
+    const Radii aFirstRadii  = RadiiAt(theFirst, theCenter, theTolerance);
+    const Radii aSecondRadii = RadiiAt(theSecond, theCenter, theTolerance);
+    for (size_t i = 0; i < aFirstRadii.NbValues; ++i)
+    {
+      for (size_t j = 0; j < aSecondRadii.NbValues; ++j)
+      {
+        const Radius& aFirstRadius  = aFirstRadii.Values[i];
+        const Radius& aSecondRadius = aSecondRadii.Values[j];
+        const double  aRadius       = 0.5 * (aFirstRadius.Value + aSecondRadius.Value);
+        if (std::abs(aFirstRadius.Value - aSecondRadius.Value) > theTolerance)
+        {
+          continue;
+        }
+
+        Solution aSolution;
+        aSolution.IsExact = std::abs(aFirstRadius.Value - aSecondRadius.Value)
+                            <= IntersectionRoundingOf(theCenter, aRadius);
+        aSolution.Circle = gp_Circ2d(gp_Ax2d(theCenter, gp_Dir2d(gp_Dir2d::D::X)), aRadius);
+        aSolution.CenterParameter = theCenterParameter;
+        aSolution.Position1       = aFirstRadius.Position;
+        aSolution.Position2       = aSecondRadius.Position;
+        Solution* aKnown          = findSame(theFirst, theSecond, aSolution, theTolerance);
+        if (aKnown != nullptr && (!aSolution.IsExact || aKnown->IsExact))
+        {
+          continue;
+        }
+        SetTangencies(theFirst, aFirstRadius, theSecond, aSecondRadius, theTolerance, aSolution);
+        if (aKnown != nullptr)
+        {
+          // An exact circle replaces its approximation.
+          *aKnown = aSolution;
+        }
+        else
+        {
+          mySolutions.Append(aSolution);
+        }
+      }
+    }
+  }
+
+  //! Returns number of circles.
+  size_t Size() const { return mySolutions.Size(); }
+
+  //! Returns circle of zero-based index.
+  const Solution& Value(const size_t theIndex) const { return mySolutions.Value(theIndex); }
+
+private:
+  //! Returns collected circle equal to theSolution, or null.
+  Solution* findSame(const Argument& theFirst,
+                     const Argument& theSecond,
+                     const Solution& theSolution,
+                     const double    theTolerance)
+  {
+    const double   aConfusion = std::max(theTolerance, Precision::Confusion());
+    const gp_Pnt2d aCenter    = theSolution.Circle.Location();
+    for (Solution& aStored : mySolutions)
+    {
+      if (aStored.Position1 != theSolution.Position1 || aStored.Position2 != theSolution.Position2)
+      {
+        continue;
+      }
+      // Centres found near a tangency belong to one circle if their middle also fits.
+      const gp_Pnt2d aStoredCenter = aStored.Circle.Location();
+      const gp_Pnt2d aMiddle(0.5 * (aStoredCenter.XY() + aCenter.XY()));
+      const double   aMiddleTolerance =
+        aStored.IsExact && theSolution.IsExact
+            ? IntersectionRoundingOf(aCenter, theSolution.Circle.Radius())
+            : theTolerance;
+      if ((aStoredCenter.Distance(aCenter) <= aConfusion
+           && std::abs(aStored.Circle.Radius() - theSolution.Circle.Radius()) <= aConfusion)
+          || (isOnCurve(aMiddle,
+                        aStored.CenterParameter,
+                        theSolution.CenterParameter,
+                        aMiddleTolerance)
+              && IsTangentAt(theFirst,
+                             theSolution.Position1,
+                             theSecond,
+                             theSolution.Position2,
+                             aMiddle,
+                             aMiddleTolerance)))
+      {
+        return &aStored;
+      }
+    }
+    return nullptr;
+  }
+
+  //! True if theMiddle of two curve points is on curve within tolerance.
+  bool isOnCurve(const gp_Pnt2d& theMiddle,
+                 const double    theParameter1,
+                 const double    theParameter2,
+                 const double    theTolerance) const
+  {
+    double aParameter = 0.5 * (theParameter1 + theParameter2);
+    if (myCurve.IsPeriodic() && std::abs(theParameter1 - theParameter2) > 0.5 * myCurve.Period())
+    {
+      aParameter += 0.5 * myCurve.Period();
+    }
+    return myCurve.Value(aParameter).Distance(theMiddle) <= theTolerance;
+  }
+
+  const Adaptor2d_Curve2d&           myCurve;     //!< Curve of centres, owned by caller.
+  NCollection_LinearVector<Solution> mySolutions; //!< Distinct circles.
+};
+
+//! References to result arrays of an algorithm for circles with a centre on a curve.
+struct SolutionArrays
+{
+  NCollection_Array1<gp_Circ2d>&       Circles;      //!< Solutions, indices start from 1.
+  NCollection_Array1<GccEnt_Position>& Position1;    //!< Position relative to 1st argument.
+  NCollection_Array1<GccEnt_Position>& Position2;    //!< Position relative to 2nd argument.
+  NCollection_Array1<int>&             Same1;        //!< 1 if solution is 1st argument itself.
+  NCollection_Array1<int>&             Same2;        //!< 1 if solution is 2nd argument itself.
+  NCollection_Array1<gp_Pnt2d>&        Points1;      //!< 1st tangency, set if Same1 is 0.
+  NCollection_Array1<gp_Pnt2d>&        Points2;      //!< 2nd tangency, set if Same2 is 0.
+  NCollection_Array1<gp_Pnt2d>&        Centers;      //!< Centres of solutions.
+  NCollection_Array1<double>&          ParSolution1; //!< Parameter of Points1 on solution.
+  NCollection_Array1<double>&          ParSolution2; //!< Parameter of Points2 on solution.
+  NCollection_Array1<double>&          ParArgument1; //!< Parameter on 1st argument, 0 for a point.
+  NCollection_Array1<double>&          ParArgument2; //!< Parameter on 2nd argument, 0 for a point.
+  NCollection_Array1<double>&          CenterParameters; //!< Parameter of centre on its curve.
+
+  //! Resizes all arrays to bounds [1, theNbSolutions].
+  void Resize(const int theNbSolutions) const
+  {
+    Circles.Resize(1, theNbSolutions, false);
+    Position1.Resize(1, theNbSolutions, false);
+    Position2.Resize(1, theNbSolutions, false);
+    Same1.Resize(1, theNbSolutions, false);
+    Same2.Resize(1, theNbSolutions, false);
+    Points1.Resize(1, theNbSolutions, false);
+    Points2.Resize(1, theNbSolutions, false);
+    Centers.Resize(1, theNbSolutions, false);
+    ParSolution1.Resize(1, theNbSolutions, false);
+    ParSolution2.Resize(1, theNbSolutions, false);
+    ParArgument1.Resize(1, theNbSolutions, false);
+    ParArgument2.Resize(1, theNbSolutions, false);
+    CenterParameters.Resize(1, theNbSolutions, false);
+  }
+
+  //! Fills arrays with collected circles; theSolutions must not be empty.
+  void Store(const SolutionList& theSolutions) const
+  {
+    const int aNbSolutions = static_cast<int>(theSolutions.Size());
+    Resize(aNbSolutions);
+    for (int i = 1; i <= aNbSolutions; ++i)
+    {
+      const Solution& aSolution = theSolutions.Value(i - 1);
+      Circles(i)                = aSolution.Circle;
+      Centers(i)                = aSolution.Circle.Location();
+      CenterParameters(i)       = aSolution.CenterParameter;
+      Position1(i)              = aSolution.Position1;
+      Position2(i)              = aSolution.Position2;
+      Same1(i)                  = aSolution.IsSame1 ? 1 : 0;
+      Same2(i)                  = aSolution.IsSame2 ? 1 : 0;
+      Points1(i)                = aSolution.Point1;
+      Points2(i)                = aSolution.Point2;
+      ParSolution1(i)           = aSolution.ParSolution1;
+      ParSolution2(i)           = aSolution.ParSolution2;
+      ParArgument1(i)           = aSolution.ParArgument1;
+      ParArgument2(i)           = aSolution.ParArgument2;
+    }
+  }
+};
+
+//! Visits common points of theOn and bisector. Returns false if intersection fails.
+template <class Curve, class Visitor>
+bool VisitIntersections(const Curve& theOn, const GccInt_Bisec& theBisector, Visitor theVisitor)
+{
+  IntAna2d_AnaIntersection anIntersection;
+  switch (theBisector.ArcType())
+  {
+    case GccInt_Lin:
+      if constexpr (std::is_same_v<Curve, gp_Lin2d>)
+      {
+        anIntersection.Perform(theOn, theBisector.Line());
+      }
+      else
+      {
+        anIntersection.Perform(theBisector.Line(), theOn);
+      }
+      break;
+    case GccInt_Cir:
+      anIntersection.Perform(theOn, theBisector.Circle());
+      break;
+    case GccInt_Ell:
+      anIntersection.Perform(theOn, IntAna2d_Conic(theBisector.Ellipse()));
+      break;
+    case GccInt_Par:
+      anIntersection.Perform(theOn, IntAna2d_Conic(theBisector.Parabola()));
+      break;
+    case GccInt_Hpr:
+      anIntersection.Perform(theOn, IntAna2d_Conic(theBisector.Hyperbola()));
+      break;
+    case GccInt_Pnt:
+      if (theOn.Distance(theBisector.Point()) <= Precision::Confusion())
+      {
+        theVisitor(theBisector.Point());
+      }
+      return true;
+  }
+  if (!anIntersection.IsDone())
+  {
+    return false;
+  }
+  if (!anIntersection.IsEmpty())
+  {
+    for (int i = 1; i <= anIntersection.NbPoints(); ++i)
+    {
+      theVisitor(anIntersection.Point(i).Value());
+    }
+  }
+  return true;
+}
+
+} // namespace GccAna_Circ2dTangency
+
+#endif // _GccAna_Circ2dTangency_HeaderFile

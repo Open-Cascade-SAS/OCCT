@@ -20,7 +20,6 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <Extrema_GFuncExtPC.hxx>
 #include <Extrema_POnCurv2d.hxx>
-#include <NCollection_Sequence.hxx>
 #include <Geom2dInt_Geom2dCurveTool.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
@@ -31,7 +30,6 @@ using Geom2dInt_PCLocFOfTheLocateExtPCOfTheProjPCurOfGInter =
                      Geom2dInt_Geom2dCurveTool,
                      Extrema_POnCurv2d,
                      gp_Pnt2d,
-                     gp_Vec2d,
-                     NCollection_Sequence<Extrema_POnCurv2d>>;
+                     gp_Vec2d>;
 
 #endif // _Geom2dInt_PCLocFOfTheLocateExtPCOfTheProjPCurOfGInter_HeaderFile

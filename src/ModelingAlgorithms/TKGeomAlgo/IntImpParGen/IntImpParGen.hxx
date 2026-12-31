@@ -66,7 +66,23 @@ public:
                                                 const gp_Pnt2d&        P1,
                                                 const double           Tol);
 
-  Standard_EXPORT static double NormalizeOnDomain(double& Par1, const IntRes2d_Domain& Dom1);
+  //! Shifts parameter of closed domain by its period into domain bounds.
+  //! @param[in] theParameter parameter to shift
+  //! @param[in] theDomain domain of curve
+  //! @return shifted parameter, or theParameter for domain which is not closed
+  Standard_EXPORT static double NormalizeOnDomain(double&                theParameter,
+                                                  const IntRes2d_Domain& theDomain);
+
+  //! Shifts parameter of closed domain by its period into [theFirst, theLast].
+  //! @param[in] theParameter parameter to shift
+  //! @param[in] theDomain closed domain of curve
+  //! @param[in] theFirst lower bound
+  //! @param[in] theLast upper bound
+  //! @return shifted parameter, which stays outside when no shifted value fits
+  Standard_EXPORT static double NormalizeOnDomain(const double           theParameter,
+                                                  const IntRes2d_Domain& theDomain,
+                                                  const double           theFirst,
+                                                  const double           theLast);
 };
 
 #endif // _IntImpParGen_HeaderFile

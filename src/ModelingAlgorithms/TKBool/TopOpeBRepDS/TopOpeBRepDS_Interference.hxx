@@ -51,8 +51,6 @@ class TopOpeBRepDS_Interference : public Standard_Transient
 {
 
 public:
-  Standard_EXPORT TopOpeBRepDS_Interference();
-
   Standard_EXPORT TopOpeBRepDS_Interference(const TopOpeBRepDS_Transition& Transition,
                                             const TopOpeBRepDS_Kind        SupportType,
                                             const int                      Support,
@@ -65,8 +63,6 @@ public:
 
   Standard_EXPORT TopOpeBRepDS_Transition& ChangeTransition();
 
-  Standard_EXPORT void Transition(const TopOpeBRepDS_Transition& T);
-
   //! return GeometryType + Geometry + SupportType + Support
   Standard_EXPORT void GKGSKS(TopOpeBRepDS_Kind& GK, int& G, TopOpeBRepDS_Kind& SK, int& S) const;
 
@@ -78,19 +74,11 @@ public:
 
   Standard_EXPORT int Geometry() const;
 
-  Standard_EXPORT void SetGeometry(const int GI);
-
-  Standard_EXPORT void SupportType(const TopOpeBRepDS_Kind ST);
-
   Standard_EXPORT void Support(const int S);
 
   Standard_EXPORT void GeometryType(const TopOpeBRepDS_Kind GT);
 
   Standard_EXPORT void Geometry(const int G);
-
-  Standard_EXPORT bool HasSameSupport(const occ::handle<TopOpeBRepDS_Interference>& Other) const;
-
-  Standard_EXPORT bool HasSameGeometry(const occ::handle<TopOpeBRepDS_Interference>& Other) const;
 
   DEFINE_STANDARD_RTTIEXT(TopOpeBRepDS_Interference, Standard_Transient)
 

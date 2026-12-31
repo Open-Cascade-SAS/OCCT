@@ -19,10 +19,10 @@
 
 #include <AppCont_Function.hxx>
 #include <AppParCurves_MultiCurve.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <NCollection_Array1.hxx>
 #include <AppParCurves_Constraint.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 struct PeriodicityInfo
 {
@@ -57,10 +57,10 @@ private:
                             NCollection_Array1<gp_Pnt>&   theFix);
 
   AppParCurves_MultiCurve             mySCU;
-  math_Matrix                         myPoints;
-  math_Matrix                         myPoles;
-  math_Vector                         myParam;
-  math_Matrix                         myVB;
+  MathUtils_Matrix                    myPoints;
+  MathUtils_Matrix                    myPoles;
+  MathUtils_Vector                    myParam;
+  MathUtils_Matrix                    myVB;
   NCollection_Array1<PeriodicityInfo> myPerInfo;
   bool                                myDone;
   int                                 myDegre;

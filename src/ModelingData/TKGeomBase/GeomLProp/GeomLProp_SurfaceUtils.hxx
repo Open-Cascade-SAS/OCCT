@@ -24,7 +24,7 @@
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
-#include <math_DirectPolynomialRoots.hxx>
+#include <MathPoly_Quadratic.hxx>
 
 #include <cmath>
 
@@ -426,12 +426,14 @@ inline bool ComputeSurfCurvatures(const gp_Vec& theD1u,
 
   if (std::abs(anA) > RealEpsilon())
   {
-    math_DirectPolynomialRoots aRoot(anA, aB, aC);
-    if (aRoot.NbSolutions() != 2)
+    // A double root stands for two principal directions.
+    const MathPoly::PolyResult aRoot =
+      MathPoly::Quadratic(anA, aB, aC, MathPoly::RootCriterion::WithinCoefficientRounding);
+    if (aRoot.NbRealRootsWithMultiplicity() != 2)
       return false;
 
-    const double aRoot1 = aRoot.Value(1);
-    const double aRoot2 = aRoot.Value(2);
+    const double aRoot1 = aRoot.RootWithMultiplicity(0);
+    const double aRoot2 = aRoot.RootWithMultiplicity(1);
     aCurv1 = ((aL * aRoot1 + 2.0 * aM) * aRoot1 + aN) / ((anE * aRoot1 + 2.0 * anF) * aRoot1 + aG);
     aCurv2 = ((aL * aRoot2 + 2.0 * aM) * aRoot2 + aN) / ((anE * aRoot2 + 2.0 * anF) * aRoot2 + aG);
     aVectCurv1 = aRoot1 * theD1u + theD1v;
@@ -439,12 +441,14 @@ inline bool ComputeSurfCurvatures(const gp_Vec& theD1u,
   }
   else if (std::abs(aC) > RealEpsilon())
   {
-    math_DirectPolynomialRoots aRoot(aC, aB, anA);
-    if (aRoot.NbSolutions() != 2)
+    // A double root stands for two principal directions.
+    const MathPoly::PolyResult aRoot =
+      MathPoly::Quadratic(aC, aB, anA, MathPoly::RootCriterion::WithinCoefficientRounding);
+    if (aRoot.NbRealRootsWithMultiplicity() != 2)
       return false;
 
-    const double aRoot1 = aRoot.Value(1);
-    const double aRoot2 = aRoot.Value(2);
+    const double aRoot1 = aRoot.RootWithMultiplicity(0);
+    const double aRoot2 = aRoot.RootWithMultiplicity(1);
     aCurv1 = ((aN * aRoot1 + 2.0 * aM) * aRoot1 + aL) / ((aG * aRoot1 + 2.0 * anF) * aRoot1 + anE);
     aCurv2 = ((aN * aRoot2 + 2.0 * aM) * aRoot2 + aL) / ((aG * aRoot2 + 2.0 * anF) * aRoot2 + anE);
     aVectCurv1 = theD1u + aRoot1 * theD1v;

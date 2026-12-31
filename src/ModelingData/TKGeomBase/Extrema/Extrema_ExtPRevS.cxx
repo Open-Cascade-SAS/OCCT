@@ -165,11 +165,6 @@ static bool IsCaseAnalyticallyComputable(const GeomAbs_CurveType& theType,
   gp_Pnt p2         = AxeOfRevolution.Location().XYZ() + dist * AxeOfRevolution.Direction().XYZ();
 
   return (pl.SquareDistance(p1) < aThreshold) && (pl.SquareDistance(p2) < aThreshold);
-  //   gp_Vec V (AxeOfRevolution.Location(),theCurvePos.Location());
-  //   if (std::abs( V * theCurvePos.Direction()) <= gp::Resolution())
-  //     return true;
-  //   else
-  //     return false;
 }
 
 //=================================================================================================
@@ -188,29 +183,22 @@ static bool IsOriginalPnt(const gp_Pnt& P, const Extrema_POnSurf* Points, const 
 
 //=================================================================================================
 
+// Returns true if a point on a bound of V is a minimum or a maximum of distance.
 static bool IsExtremum(const double             U,
                        const double             V,
                        const gp_Pnt&            P,
                        const Adaptor3d_Surface* S,
                        gp_Pnt&                  E,
                        double&                  Dist2,
-                       const bool               IsVSup,
-                       const bool               IsMin)
+                       const bool               IsVSup)
 {
-  E     = S->Value(U, V);
-  Dist2 = P.SquareDistance(E);
-  if (IsMin)
-  {
-    return (Dist2 < P.SquareDistance(S->Value(U + 1, V))
-            && Dist2 < P.SquareDistance(S->Value(U - 1, V))
-            && Dist2 < P.SquareDistance(S->Value(U, IsVSup ? V - 1 : V + 1)));
-  }
-  else
-  {
-    return (Dist2 > P.SquareDistance(S->Value(U + 1, V))
-            && Dist2 > P.SquareDistance(S->Value(U - 1, V))
-            && Dist2 > P.SquareDistance(S->Value(U, IsVSup ? V - 1 : V + 1)));
-  }
+  E                     = S->Value(U, V);
+  Dist2                 = P.SquareDistance(E);
+  const double aUNext   = P.SquareDistance(S->Value(U + 1, V));
+  const double aUPrev   = P.SquareDistance(S->Value(U - 1, V));
+  const double aVInside = P.SquareDistance(S->Value(U, IsVSup ? V - 1 : V + 1));
+  return (Dist2 < aUNext && Dist2 < aUPrev && Dist2 < aVInside)
+         || (Dist2 > aUNext && Dist2 > aUPrev && Dist2 > aVInside);
 }
 
 //=================================================================================================
@@ -411,7 +399,7 @@ void Extrema_ExtPRevS::Perform(const gp_Pnt& P)
         }
         V = newV;
 
-        if (!IsExtremum(U, V, P, myS.get(), E, Dist2, true, anExt.IsMin(i)))
+        if (!IsExtremum(U, V, P, myS.get(), E, Dist2, true))
         {
           continue;
         }
@@ -443,7 +431,7 @@ void Extrema_ExtPRevS::Perform(const gp_Pnt& P)
         }
         V = newV;
 
-        if (!IsExtremum(U, V, P, myS.get(), E, Dist2, false, anExt.IsMin(i)))
+        if (!IsExtremum(U, V, P, myS.get(), E, Dist2, false))
         {
           continue;
         }
@@ -502,7 +490,7 @@ void Extrema_ExtPRevS::Perform(const gp_Pnt& P)
         }
         V = newV;
 
-        if (!IsExtremum(U, V, P, myS.get(), E, Dist2, true, anExt.IsMin(i)))
+        if (!IsExtremum(U, V, P, myS.get(), E, Dist2, true))
         {
           continue;
         }
@@ -533,7 +521,7 @@ void Extrema_ExtPRevS::Perform(const gp_Pnt& P)
         }
         V = newV;
 
-        if (!IsExtremum(U, V, P, myS.get(), E, Dist2, false, anExt.IsMin(i)))
+        if (!IsExtremum(U, V, P, myS.get(), E, Dist2, false))
         {
           continue;
         }

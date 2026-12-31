@@ -39,16 +39,14 @@ class TopoDS_Shape;
 class XCAFDoc_ColorTool : public TDataStd_GenericEmpty
 {
 public:
-  //! Returns current auto-naming mode; TRUE by default.
-  //! If TRUE then for added colors the TDataStd_Name attribute will be automatically added.
-  //! This setting is global.
-  Standard_EXPORT static bool AutoNaming();
-
-  //! See also AutoNaming().
-  Standard_EXPORT static void SetAutoNaming(bool theIsAutoNaming);
-
-public:
   Standard_EXPORT XCAFDoc_ColorTool();
+
+  //! Sets the auto-naming mode: if TRUE, AddColor() adds a TDataStd_Name to the new label.
+  //! @param[in] theToAutoName new mode
+  void SetAutoNaming(const bool theToAutoName) { myAutoNaming = theToAutoName; }
+
+  //! Returns the auto-naming mode of this tool; TRUE by default.
+  bool AutoNaming() const { return myAutoNaming; }
 
   //! Creates (if not exist) ColorTool.
   Standard_EXPORT static occ::handle<XCAFDoc_ColorTool> Set(const TDF_Label& L);
@@ -278,6 +276,7 @@ public:
 
 private:
   occ::handle<XCAFDoc_ShapeTool> myShapeTool;
+  bool                           myAutoNaming = true; //!< auto-naming mode
 };
 
 #endif // _XCAFDoc_ColorTool_HeaderFile

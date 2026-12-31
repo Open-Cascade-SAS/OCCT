@@ -34,8 +34,8 @@
 #include <FairCurve_DistributionOfJerk.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_XY.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
 FairCurve_DistributionOfJerk::FairCurve_DistributionOfJerk(
   const int                                         BSplOrder,
@@ -49,7 +49,7 @@ FairCurve_DistributionOfJerk::FairCurve_DistributionOfJerk(
 {
 }
 
-bool FairCurve_DistributionOfJerk::Value(const math_Vector& TParam, math_Vector& Jerk)
+bool FairCurve_DistributionOfJerk::Value(const MathUtils_Vector& TParam, MathUtils_Vector& Jerk)
 {
   bool  Ok = true;
   int   ier, ii, jj, kk;
@@ -58,19 +58,19 @@ bool FairCurve_DistributionOfJerk::Value(const math_Vector& TParam, math_Vector&
 
   // (0.0) initialisations generales
   Jerk.Init(0.0);
-  math_Matrix Base(1,
-                   5,
-                   1,
-                   MyBSplOrder); // On shouhaite utiliser la derive troisieme
-                                 // Dans EvalBsplineBasis C"' <=> DerivOrder = 4
-                                 // et il faut ajouter 1 rang dans la matrice Base => 5 rangs
+  MathUtils_Matrix Base(1,
+                        5,
+                        1,
+                        MyBSplOrder); // On shouhaite utiliser la derive troisieme
+                                      // Dans EvalBsplineBasis C"' <=> DerivOrder = 4
+                                      // et il faut ajouter 1 rang dans la matrice Base => 5 rangs
 
   ier = BSplCLib::EvalBsplineBasis(3,
                                    MyBSplOrder,
                                    MyFlatKnots->Array1(),
                                    TParam(TParam.Lower()),
                                    FirstNonZero,
-                                   Base);
+                                   Base.ChangeArray2());
   if (ier != 0)
   {
     return false;
@@ -112,7 +112,7 @@ bool FairCurve_DistributionOfJerk::Value(const math_Vector& TParam, math_Vector&
   {
     // (2) Evaluation du gradient de la secousse locale.
 
-    math_Vector WGrad(1, 2 * MyBSplOrder + MyNbValAux), NumGrad(1, 2 * MyBSplOrder),
+    MathUtils_Vector WGrad(1, 2 * MyBSplOrder + MyNbValAux), NumGrad(1, 2 * MyBSplOrder),
       NGrad1(1, 2 * MyBSplOrder), NGrad2(1, 2 * MyBSplOrder), GradNormeCPrim(1, 2 * MyBSplOrder),
       NGDNCPrim(1, 2 * MyBSplOrder), GradDeriveNormeCPrim(1, 2 * MyBSplOrder),
       GradNumRho(1, 2 * MyBSplOrder), NumduGrad(1, 2 * MyBSplOrder);

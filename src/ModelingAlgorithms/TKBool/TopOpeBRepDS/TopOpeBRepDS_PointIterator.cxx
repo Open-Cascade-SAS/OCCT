@@ -87,53 +87,7 @@ double TopOpeBRepDS_PointIterator::Parameter() const
 
 //=================================================================================================
 
-bool TopOpeBRepDS_PointIterator::IsVertex() const
-{
-  return (Value()->GeometryType() == TopOpeBRepDS_VERTEX);
-}
-
-//=================================================================================================
-
 bool TopOpeBRepDS_PointIterator::IsPoint() const
 {
   return (Value()->GeometryType() == TopOpeBRepDS_POINT);
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_PointIterator::DiffOriented() const
-{
-  const occ::handle<TopOpeBRepDS_Interference>& I = Value();
-  if (I->DynamicType() == STANDARD_TYPE(TopOpeBRepDS_EdgeVertexInterference))
-  {
-    return occ::down_cast<TopOpeBRepDS_EdgeVertexInterference>(I)->Config()
-           == TopOpeBRepDS_DIFFORIENTED;
-  }
-  else
-  {
-    throw Standard_ProgramError("TopOpeBRepDS_PointIterator::DiffOriented()");
-  }
-}
-
-//=================================================================================================
-
-bool TopOpeBRepDS_PointIterator::SameOriented() const
-{
-  const occ::handle<TopOpeBRepDS_Interference>& I = Value();
-  if (I->DynamicType() == STANDARD_TYPE(TopOpeBRepDS_EdgeVertexInterference))
-  {
-    return occ::down_cast<TopOpeBRepDS_EdgeVertexInterference>(I)->Config()
-           == TopOpeBRepDS_SAMEORIENTED;
-  }
-  else
-  {
-    throw Standard_ProgramError("TopOpeBRepDS_PointIterator::SameOriented()");
-  }
-}
-
-//=================================================================================================
-
-int TopOpeBRepDS_PointIterator::Support() const
-{
-  return (Value()->Support());
 }

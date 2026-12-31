@@ -31,7 +31,8 @@
 #include <BRepLib.hxx>
 #include <BRepLib_MakeVertex.hxx>
 #include <BRepTools.hxx>
-#include <Extrema_ExtCC.hxx>
+#include <ExtremaCC_Solver.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2dAPI_ProjectPointOnCurve.hxx>
 #include <Geom_Curve.hxx>
@@ -58,11 +59,11 @@
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
+#include <NCollection_Handle.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_List.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_Map.hxx>
-#include <Extrema_ExtCC2d.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <ShapeAnalysis_Edge.hxx>
 
@@ -70,7 +71,6 @@
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
 #include <TColStd_PackedMapOfInteger.hxx>
-#include <Extrema_ExtPS.hxx>
 
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <ShapeConstruct_ProjectCurveOnSurface.hxx>
@@ -1333,11 +1333,12 @@ void FindInternalIntersections(
   double                         aFpar, aLpar;
   const occ::handle<Geom_Curve>& theCurve = BRep_Tool::Curve(theEdge, thePar[0], thePar[1]);
   GeomAdaptor_Curve              theGAcurve(theCurve, thePar[0], thePar[1]);
-  double aTolV2d[2]        = {theGAcurve.Resolution(aTolV[0]), theGAcurve.Resolution(aTolV[1])};
-  aTolV2d[0]               = std::max(aTolV2d[0], Precision::PConfusion());
-  aTolV2d[1]               = std::max(aTolV2d[1], Precision::PConfusion());
-  double          aDistMax = Precision::Confusion() * Precision::Confusion();
-  TopExp_Explorer Explo(theFace, TopAbs_EDGE);
+  double aTolV2d[2]         = {theGAcurve.Resolution(aTolV[0]), theGAcurve.Resolution(aTolV[1])};
+  aTolV2d[0]                = std::max(aTolV2d[0], Precision::PConfusion());
+  aTolV2d[1]                = std::max(aTolV2d[1], Precision::PConfusion());
+  double           aDistMax = Precision::Confusion() * Precision::Confusion();
+  TopExp_Explorer  Explo(theFace, TopAbs_EDGE);
+  ExtremaCC_Solver aSolver;
   for (; Explo.More(); Explo.Next())
   {
     const TopoDS_Edge&  anEdge = TopoDS::Edge(Explo.Current());
@@ -1351,26 +1352,29 @@ void FindInternalIntersections(
 
     const occ::handle<Geom_Curve>& aCurve = BRep_Tool::Curve(anEdge, aFpar, aLpar);
     GeomAdaptor_Curve              aGAcurve(aCurve, aFpar, aLpar);
-    Extrema_ExtCC                  anExtrema(theGAcurve, aGAcurve, TolExt, TolExt);
+    aSolver.Initialize(theGAcurve, aGAcurve);
+    const ExtremaCC::Result& aResult = aSolver.Perform(TolExt);
 
-    if (!anExtrema.IsDone() || !anExtrema.NbExt())
+    if ((!aResult.IsDone() && !aResult.IsInfinite()) || aResult.NbExt() == 0)
     {
       continue;
     }
 
-    int    aNbExt   = anExtrema.NbExt();
-    double MaxTol   = BRep_Tool::Tolerance(anEdge);
-    double aMaxTol2 = MaxTol * MaxTol;
-    if (anExtrema.IsParallel() && anExtrema.SquareDistance(1) <= aMaxTol2)
+    const size_t aNbExt   = aResult.NbExt();
+    double       MaxTol   = BRep_Tool::Tolerance(anEdge);
+    double       aMaxTol2 = MaxTol * MaxTol;
+    if (aResult.IsInfinite() && aResult[0].SquareDistance <= aMaxTol2)
     {
       isOverlapped = true;
       return;
     }
     // Check extremity distances
-    double dists[4];
-    gp_Pnt aP11, aP12, aP21, aP22;
-    anExtrema
-      .TrimmedSquareDistances(dists[0], dists[1], dists[2], dists[3], aP11, aP12, aP21, aP22);
+    double                                                        dists[4];
+    const std::array<std::optional<ExtremaCC::ExtremumResult>, 4> anEnds = aSolver.EndDistances();
+    for (i = 0; i < 4; ++i)
+    {
+      dists[i] = anEnds[i] ? anEnds[i]->SquareDistance : RealLast();
+    }
     for (i = 0; i < 4; ++i)
     {
       if (i < 2)
@@ -1387,18 +1391,16 @@ void FindInternalIntersections(
       }
     }
 
-    for (i = 1; i <= aNbExt; i++)
+    for (size_t anIndex = 0; anIndex < aNbExt; ++anIndex)
     {
-      double aDist = anExtrema.SquareDistance(i);
+      double aDist = aResult[anIndex].SquareDistance;
       if (aDist > aMaxTol2)
       {
         continue;
       }
 
-      Extrema_POnCurv aPOnC1, aPOnC2;
-      anExtrema.Points(i, aPOnC1, aPOnC2);
-      double theIntPar = aPOnC1.Parameter();
-      double anIntPar  = aPOnC2.Parameter();
+      double theIntPar = aResult[anIndex].Parameter1;
+      double anIntPar  = aResult[anIndex].Parameter2;
       for (j = 0; j < 2; j++) // try to find intersection on an extremity of "theEdge"
       {
         if (std::abs(theIntPar - thePar[j]) <= aTolV2d[j])
@@ -1549,6 +1551,9 @@ bool LocOpe_WiresOnShape::Add(const NCollection_Sequence<TopoDS_Shape>& theEdges
   TopExp_Explorer            anExpFaces(myShape, TopAbs_FACE);
   int                        numF = 1;
   TColStd_PackedMapOfInteger anUsedEdges;
+  ExtremaPS_Solver           anExtrSolver;
+  anExtrSolver.SetConfig(
+    ExtremaPS::Config::FromTolerances(Precision::Confusion(), Precision::Confusion()));
   for (; anExpFaces.More(); anExpFaces.Next(), numF++)
   {
     const TopoDS_Face& aCurF = TopoDS::Face(anExpFaces.Current());
@@ -1562,15 +1567,7 @@ bool LocOpe_WiresOnShape::Add(const NCollection_Sequence<TopoDS_Shape>& theEdges
     NCollection_Handle<BRepTopAdaptor_FClass2d> aCheckStateTool;
 
     // Initialize extrema projector once per face
-    Extrema_ExtPS anExtr;
-    anExtr.Initialize(anAdF,
-                      anAdF.FirstUParameter(),
-                      anAdF.LastUParameter(),
-                      anAdF.FirstVParameter(),
-                      anAdF.LastVParameter(),
-                      Precision::Confusion(),
-                      Precision::Confusion());
-    anExtr.SetFlag(Extrema_ExtFlag_MIN);
+    anExtrSolver.Initialize(anAdF);
 
     i  = 1;
     nb = anEdgeBoxes.Length();
@@ -1595,26 +1592,26 @@ bool LocOpe_WiresOnShape::Add(const NCollection_Sequence<TopoDS_Shape>& theEdges
         anUsedEdges.Add(i);
         continue;
       }
-      gp_Pnt aP = aC->Value((aF + aL) * 0.5);
-      anExtr.Perform(aP);
+      gp_Pnt                   aP = aC->Value((aF + aL) * 0.5);
+      const ExtremaPS::Result& anExtr =
+        anExtrSolver.Perform(aP, Precision::Confusion(), ExtremaPS::MinimumSearchMode(anAdF));
 
-      if (!anExtr.IsDone() || !anExtr.NbExt())
+      if ((!anExtr.IsDone() && !anExtr.IsInfinite()) || anExtr.NbExt() == 0)
       {
         continue;
       }
       double aTolE = BRep_Tool::Tolerance(TopoDS::Edge(aCurE));
       double aTol2 = (aTolE + Precision::Confusion()) * (aTolE + Precision::Confusion());
       int    n     = 1;
-      for (; n <= anExtr.NbExt(); n++)
+      for (; n <= static_cast<int>(anExtr.NbExt()); n++)
       {
-        double aDist2 = anExtr.SquareDistance(n);
+        double aDist2 = anExtr[n - 1].SquareDistance;
         if (aDist2 > aTol2)
         {
           continue;
         }
-        const Extrema_POnSurf& aPS = anExtr.Point(n);
-        double                 aU, aV;
-        aPS.Parameter(aU, aV);
+        const double aU = anExtr[n - 1].U;
+        const double aV = anExtr[n - 1].V;
 
         if (aCheckStateTool.IsNull())
         {

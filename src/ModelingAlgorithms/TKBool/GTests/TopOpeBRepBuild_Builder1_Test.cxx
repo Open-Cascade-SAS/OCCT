@@ -26,8 +26,6 @@ TEST(TopOpeBRepBuild_Builder1Test, SolidBuildCanBeRepeatedAfterClear)
   const occ::handle<TopOpeBRepDS_HDataStructure> aHDS = new TopOpeBRepDS_HDataStructure();
   aHDS->ChangeDS().AddShape(aFirstSolid, 1);
   aHDS->ChangeDS().AddShape(aSecondSolid, 2);
-  aHDS->AddAncestors(aFirstSolid);
-  aHDS->AddAncestors(aSecondSolid);
 
   TopOpeBRepDS_BuildTool   aBuildTool;
   TopOpeBRepBuild_Builder1 aBuilder(aBuildTool);

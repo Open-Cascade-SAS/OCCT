@@ -1,0 +1,62 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _Geom2dGcc_Solve_HeaderFile
+#define _Geom2dGcc_Solve_HeaderFile
+
+#include <GeomLib_SolverSettings.hxx>
+#include <MathRoot_Newton.hxx>
+
+#include <algorithm>
+#include <cmath>
+
+//! Root search and parameter bounds used by Geom2dGcc algorithms.
+namespace Geom2dGcc_Solve
+{
+
+//! Largest parameter on an unbounded curve for inputs of a size up to 10. It is a length, so it is
+//! multiplied by LimitScale() for larger inputs.
+constexpr double THE_CURVE_LIMIT = 100000.0;
+//! Largest parameter on a hyperbola. It is a hyperbolic angle, so it is not scaled.
+constexpr double THE_HYPERBOLA_LIMIT = 10.0;
+
+//! Returns factor of a length limit for inputs of size theSize.
+inline double LimitScale(const double theSize)
+{
+  constexpr double THE_SMALL_SIZE = 10.0;
+  return std::max(1.0, theSize / THE_SMALL_SIZE);
+}
+
+//! Finds a root of theFunc by Newton iterations from theGuess in range [theA, theB].
+//! Result is done only if value of function is within theResidual.
+template <typename Function>
+MathUtils::ScalarResult FindRoot(Function&    theFunc,
+                                 const double theGuess,
+                                 const double theTolerance,
+                                 const double theResidual,
+                                 const double theA,
+                                 const double theB)
+{
+  const double aLower  = std::min(theA, theB);
+  const double anUpper = std::max(theA, theB);
+
+  MathRoot::NewtonInBoundsConfig aConfig;
+  aConfig.XTolerance        = std::abs(theTolerance);
+  aConfig.ResidualTolerance = theResidual;
+  aConfig.MaxStep           = GeomLib_SolverSettings::StepLimit(aLower, anUpper);
+  return MathRoot::NewtonInBounds(theFunc, theGuess, aLower, anUpper, aConfig);
+}
+
+} // namespace Geom2dGcc_Solve
+
+#endif // _Geom2dGcc_Solve_HeaderFile

@@ -11,10 +11,13 @@ direct real-root solvers for degree <= 4 and a general Laguerre-based solver for
 
 - `MathPoly_Types.hxx` - package-local result type with root multiplicities
 - `MathPoly_Utils.hxx` - power-of-two scaling, residual checks, and direct-solver utilities
+- `MathPoly_LowDegree.hxx` - root solvers of degree 3 and 4 in double arithmetic, used by
+  `MathPoly_Utils.hxx`
+- `MathPoly_General.hxx` - `General()`: degree 1 to 4 from an array of computed coefficients
 - `MathPoly_Quadratic.hxx` - Linear and quadratic equation solvers
 - `MathPoly_Cubic.hxx` - Cubic real-root solver using derivative-recursive isolation
 - `MathPoly_Quartic.hxx` - Quartic real-root solver using derivative-recursive isolation
-- `MathPoly_Laguerre.hxx` - General polynomial solver (Laguerre + deflation), plus quintic/sextic/octic helpers
+- `MathPoly_Laguerre.hxx` - General polynomial solver (Laguerre + deflation), plus quintic/sextic helpers
 
 ## Usage
 
@@ -40,7 +43,7 @@ auto result4 = MathPoly::Quintic(1.0, -15.0, 85.0, -225.0, 274.0, -120.0);
 
 // Solve degree-8 polynomial with general Laguerre solver
 double coeffs[9] = {40320.0, -109584.0, 118124.0, -67284.0, 22449.0, -4536.0, 546.0, -36.0, 1.0};
-auto result5 = MathPoly::Laguerre(coeffs, 8);
+auto result5 = MathPoly::Laguerre(NCollection_Array1<double>(coeffs, 9));
 
 // Check result
 if (result1.IsDone())
@@ -80,31 +83,31 @@ if (result1.IsDone())
 - Retries Laguerre iteration from deterministic starts and reports failed convergence
 - Verifies roots and synthetic-division remainders before accepting deflation
 - Uses root deflation and Newton refinement of real roots
-- Helper wrappers available for quintic, sextic, and octic cases
+- Helper wrappers available for quintic and sextic cases
 
-## Result Type
+## Result Types
 
-All solvers return `MathPoly::PolyResult`:
+The solvers of degree 1 to 4 return `MathPoly::PolyResult` (48 bytes):
 
 ```cpp
 struct PolyResult
 {
-  Status Status = Status::NotConverged;
-  std::array<double, 20> Roots;                 // Distinct sorted real roots
-  std::array<size_t, 20> Multiplicities;        // Algebraic multiplicity per real root
-  std::array<std::complex<double>, 20> ComplexRoots;
-  std::array<size_t, 20> ComplexMultiplicities;
+  std::array<double, 4> Roots;                  // Distinct sorted real roots
   size_t NbRoots = 0;
-  size_t NbComplexRoots = 0;
+  std::array<uint8_t, 4> Multiplicities;        // Algebraic multiplicity per real root
+  Status Status = Status::NotConverged;
 
   bool IsDone() const;
 };
 ```
 
+`Laguerre`, `Quintic` and `Sextic` return `MathPoly::GeneralPolyResult`, which holds up to
+20 real roots with their multiplicities and also `ComplexRoots`, `ComplexMultiplicities` and
+`NbComplexRoots`.
+
 Repeated roots occur once in `Roots`; their algebraic multiplicity is reported by the matching
 `Multiplicities` entry. A finite-coefficient equation whose root is not representable as a finite
-`double` reports `NumericalError` instead of returning a non-finite root. `GeneralPolyResult` is an
-alias of `PolyResult`.
+`double` reports `NumericalError` instead of returning a non-finite root.
 
 ## Dependencies
 

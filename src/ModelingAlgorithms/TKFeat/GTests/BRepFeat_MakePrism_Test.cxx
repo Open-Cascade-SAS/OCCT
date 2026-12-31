@@ -13,15 +13,38 @@
 
 #include <BRepFeat_MakePrism.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Face.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Dir.hxx>
 #include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+//==================================================================================================
+
+// Rectangle face centered at (0.5, 1) in plane Z = theZ.
+TopoDS_Face makeRectangle(const double theWidth, const double theHeight, const double theZ)
+{
+  BRepBuilderAPI_MakePolygon aWire;
+  aWire.Add(gp_Pnt(0.5 - theWidth / 2, 1 - theHeight / 2, theZ));
+  aWire.Add(gp_Pnt(0.5 + theWidth / 2, 1 - theHeight / 2, theZ));
+  aWire.Add(gp_Pnt(0.5 + theWidth / 2, 1 + theHeight / 2, theZ));
+  aWire.Add(gp_Pnt(0.5 - theWidth / 2, 1 + theHeight / 2, theZ));
+  aWire.Close();
+  return BRepBuilderAPI_MakeFace(aWire.Wire()).Face();
+}
+} // namespace
 
 TEST(BRepFeat_MakePrism, UntilHeightDelegatesOptionalLimits)
 {
@@ -48,5 +71,39 @@ TEST(BRepFeat_MakePrism, UntilHeightDelegatesOptionalLimits)
       BRepGProp::VolumeProperties(aStock, aProps);
       EXPECT_NEAR(aProps.Mass(), 4000.0, 1.e-6);
     }
+  }
+}
+
+//==================================================================================================
+
+TEST(BRepFeat_MakePrism, PerformUntilHeight_SeparateFeature_ReturnsToolPart)
+{
+  const TopoDS_Shape aBase = BRepPrimAPI_MakeBox(1, 2, 3).Shape();
+  TopoDS_Face        aHost;
+  for (TopExp_Explorer anExp(aBase, TopAbs_FACE); anExp.More(); anExp.Next())
+  {
+    GProp_GProps anArea;
+    BRepGProp::SurfaceProperties(anExp.Current(), anArea);
+    if (std::abs(anArea.CentreOfMass().Z() - 3.0) < 1.e-9)
+    {
+      aHost = TopoDS::Face(anExp.Current());
+    }
+  }
+  ASSERT_FALSE(aHost.IsNull());
+  const TopoDS_Face aProfile = makeRectangle(0.25, 0.5, 3.0);
+  const TopoDS_Face aTarget  = makeRectangle(2.0, 3.0, 5.0);
+
+  // Target is 2 above profile: longer prism stops at target.
+  for (const double aLength : {1.0, 3.0})
+  {
+    SCOPED_TRACE(aLength);
+    BRepFeat_MakePrism aFeature(aBase, aProfile, aHost, gp_Dir(0, 0, 1), 2, true);
+    aFeature.PerformUntilHeight(aTarget, aLength);
+    ASSERT_TRUE(aFeature.IsDone());
+    ASSERT_FALSE(aFeature.Shape().IsNull());
+    EXPECT_TRUE(BRepCheck_Analyzer(aFeature.Shape()).IsValid());
+    GProp_GProps aProps;
+    BRepGProp::VolumeProperties(aFeature.Shape(), aProps);
+    EXPECT_NEAR(aProps.Mass(), 0.25 * 0.5 * std::min(aLength, 2.0), 1.e-9);
   }
 }

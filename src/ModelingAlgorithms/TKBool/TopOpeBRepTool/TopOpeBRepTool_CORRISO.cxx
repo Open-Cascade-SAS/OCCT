@@ -63,10 +63,6 @@
 
 //=================================================================================================
 
-TopOpeBRepTool_CORRISO::TopOpeBRepTool_CORRISO() = default;
-
-//=================================================================================================
-
 TopOpeBRepTool_CORRISO::TopOpeBRepTool_CORRISO(const TopoDS_Face& Fref)
 {
   myFref = Fref;
@@ -218,21 +214,6 @@ bool TopOpeBRepTool_CORRISO::Connexity(const TopoDS_Vertex&            V,
   }
 
   Eds = myVEds.Find(V);
-  return true;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_CORRISO::SetConnexity(const TopoDS_Vertex&                  V,
-                                          const NCollection_List<TopoDS_Shape>& Eds)
-{
-  bool isb = myVEds.IsBound(V);
-  if (!isb)
-  {
-    return false;
-  }
-
-  myVEds.ChangeFind(V) = Eds;
   return true;
 }
 

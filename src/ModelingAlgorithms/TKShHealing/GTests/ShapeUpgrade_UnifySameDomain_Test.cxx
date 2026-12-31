@@ -20,6 +20,7 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
@@ -624,6 +625,48 @@ TEST(ShapeUpgrade_UnifySameDomainTest, BasicBoxUnification)
     aFaceCount++;
   }
   EXPECT_EQ(aFaceCount, 6) << "Box should have 6 faces";
+}
+
+//==================================================================================================
+
+// Faces inside angular tolerance are merged only if they keep linear tolerance too.
+TEST(ShapeUpgrade_UnifySameDomainTest, NearlyCoplanarFacesKeepLinearTolerance)
+{
+  constexpr double THE_ANGULAR_TOLERANCE = 1.0e-2;
+  for (const auto& [aGap, aNbFaces] : {std::pair<double, int>(5.0e-2, 7),
+                                       std::pair<double, int>(1.0e-3, 7),
+                                       std::pair<double, int>(1.0e-8, 6)})
+  {
+    SCOPED_TRACE(aGap);
+    // Front side middle point is moved by gap: two side faces are nearly coplanar.
+    BRepBuilderAPI_MakePolygon aPolygon;
+    for (const gp_Pnt& aPoint : {gp_Pnt(0., 0., 0.),
+                                 gp_Pnt(10., aGap, 0.),
+                                 gp_Pnt(20., 0., 0.),
+                                 gp_Pnt(20., 10., 0.),
+                                 gp_Pnt(0., 10., 0.)})
+    {
+      aPolygon.Add(aPoint);
+    }
+    aPolygon.Close();
+    const TopoDS_Shape aPrism =
+      BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aPolygon.Wire()).Face(), gp_Vec(0., 0., 1.))
+        .Shape();
+    ShapeUpgrade_UnifySameDomain aUnifier(aPrism);
+    aUnifier.SetAngularTolerance(THE_ANGULAR_TOLERANCE);
+    aUnifier.Build();
+    const TopoDS_Shape& aResult = aUnifier.Shape();
+    EXPECT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+    int aNbResultFaces = 0;
+    for (TopExp_Explorer anExp(aResult, TopAbs_FACE); anExp.More(); anExp.Next())
+    {
+      ++aNbResultFaces;
+    }
+    EXPECT_EQ(aNbResultFaces, aNbFaces);
+    GProp_GProps aProps;
+    BRepGProp::VolumeProperties(aResult, aProps);
+    EXPECT_NEAR(aProps.Mass(), 200. - 10. * aGap, 1.0e-6);
+  }
 }
 
 // Test that a missing pcurve neither causes a null dereference nor aborts unrelated face merging.

@@ -12,18 +12,11 @@
 // commercial license or contractual agreement.
 
 #include <AppDef_ParLeastSquareOfMyGradientOfCompute.hxx>
-#include <AppDef_ParLeastSquareOfTheGradient.hxx>
-#include <AppDef_TheLeastSquares.hxx>
-#include <AppDef_ParLeastSquareOfMyGradientbisOfBSplineCompute.hxx>
-#include <AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute.hxx>
 #include <AppDef_MultiLine.hxx>
 #include <AppDef_MyGradientOfCompute.hxx>
 #include <AppDef_ParFunctionOfMyGradientOfCompute.hxx>
-#include <AppDef_ParFunctionOfMyGradientbisOfBSplineCompute.hxx>
-#include <AppDef_ParFunctionOfTheGradient.hxx>
-#include <AppDef_TheFunction.hxx>
 #include <AppDef_BSpParFunctionOfMyBSplGradientOfBSplineCompute.hxx>
-#include <math_BFGS.hxx>
+#include <MathOpt_BFGS.hxx>
 #include <AppDef_MyBSplGradientOfBSplineCompute.hxx>
 #include <NCollection_HArray1.hxx>
 #include <NCollection_Array1.hxx>
@@ -39,7 +32,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <gtest/gtest.h>
 #include <cmath>
@@ -111,7 +104,7 @@ void checkFullyDeterminedEndpoints()
   {
     SCOPED_TRACE(testing::Message() << aNb3d << "," << aNb2d);
     const AppDef_MultiLine aLine = makeEndpointLine(aNb3d, aNb2d);
-    math_Vector            aParameters(1, 2);
+    MathUtils_Vector       aParameters(1, 2);
     aParameters(1) = 0.;
     aParameters(2) = 1.;
     Fit aFit(aLine, 1, 2, AppParCurves_PassPoint, AppParCurves_PassPoint, aParameters, 2);
@@ -131,7 +124,7 @@ template <typename Fit>
 void checkUnderdeterminedEndpoints()
 {
   const AppDef_MultiLine aLine = makeEndpointLine(2, 2);
-  math_Vector            aParameters(1, 2);
+  MathUtils_Vector       aParameters(1, 2);
   aParameters(1) = 0.;
   aParameters(2) = 1.;
   for (const int aNbPoles : std::array<int, 3>{3, 4, 6})
@@ -147,10 +140,6 @@ void checkUnderdeterminedEndpoints()
 TEST(AppDef_LeastSquareTest, FullyConstrainedLinearMixedChannels)
 {
   checkFullyDeterminedEndpoints<AppDef_ParLeastSquareOfMyGradientOfCompute>();
-  checkFullyDeterminedEndpoints<AppDef_ParLeastSquareOfTheGradient>();
-  checkFullyDeterminedEndpoints<AppDef_TheLeastSquares>();
-  checkFullyDeterminedEndpoints<AppDef_ParLeastSquareOfMyGradientbisOfBSplineCompute>();
-  checkFullyDeterminedEndpoints<AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute>();
 }
 
 //==================================================================================================
@@ -158,10 +147,6 @@ TEST(AppDef_LeastSquareTest, FullyConstrainedLinearMixedChannels)
 TEST(AppDef_LeastSquareTest, EndpointsDoNotDetermineInteriorPoles)
 {
   checkUnderdeterminedEndpoints<AppDef_ParLeastSquareOfMyGradientOfCompute>();
-  checkUnderdeterminedEndpoints<AppDef_ParLeastSquareOfTheGradient>();
-  checkUnderdeterminedEndpoints<AppDef_TheLeastSquares>();
-  checkUnderdeterminedEndpoints<AppDef_ParLeastSquareOfMyGradientbisOfBSplineCompute>();
-  checkUnderdeterminedEndpoints<AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute>();
 }
 
 //==================================================================================================
@@ -169,7 +154,7 @@ TEST(AppDef_LeastSquareTest, EndpointsDoNotDetermineInteriorPoles)
 TEST(AppDef_LeastSquareTest, RepeatedParametersRejectSingularInteriorPole)
 {
   AppDef_MultiLine aLine(4);
-  math_Vector      aParameters(1, 4);
+  MathUtils_Vector aParameters(1, 4);
   for (int anIndex = 1; anIndex <= 4; ++anIndex)
   {
     AppDef_MultiPointConstraint aPoint(1, 1);
@@ -188,10 +173,10 @@ TEST(AppDef_LeastSquareTest, RepeatedParametersRejectSingularInteriorPole)
 TEST(AppDef_LeastSquareTest, ExplicitTangentScalesDetermineCubic)
 {
   const AppDef_MultiLine aLine = makeEndpointLine(2, 2);
-  math_Vector            aParameters(1, 2);
+  MathUtils_Vector       aParameters(1, 2);
   aParameters(1) = 0.;
   aParameters(2) = 1.;
-  math_Vector aTangent(1, 10);
+  MathUtils_Vector aTangent(1, 10);
   for (int aChannel = 0; aChannel < 2; ++aChannel)
   {
     aTangent(3 * aChannel + 1) = 1.;
@@ -220,10 +205,10 @@ TEST(AppDef_LeastSquareTest, ExplicitTangentScalesDetermineCubic)
 TEST(AppDef_LeastSquareTest, ExplicitCurvatureScalesDetermineQuintic)
 {
   const AppDef_MultiLine aLine = makeEndpointLine(2, 2);
-  math_Vector            aParameters(1, 2);
+  MathUtils_Vector       aParameters(1, 2);
   aParameters(1) = 0.;
   aParameters(2) = 1.;
-  math_Vector aTangent(1, 10), aCurvature(1, 10, 0.);
+  MathUtils_Vector aTangent(1, 10), aCurvature(1, 10, 0.);
   for (int aChannel = 0; aChannel < 2; ++aChannel)
   {
     aTangent(3 * aChannel + 1) = 1.;
@@ -266,7 +251,7 @@ TEST(AppDef_LeastSquareTest, TwoPointComputePreservesMixedCoordinatesWithoutTang
 TEST(AppDef_LeastSquareTest, SingularSquaresComputeDoesNotConsumeFailedResult)
 {
   AppDef_MultiLine aLine(4);
-  math_Vector      aParameters(1, 4);
+  MathUtils_Vector aParameters(1, 4);
   for (int anIndex = 1; anIndex <= 4; ++anIndex)
   {
     AppDef_MultiPointConstraint aPoint(1, 1);
@@ -275,7 +260,7 @@ TEST(AppDef_LeastSquareTest, SingularSquaresComputeDoesNotConsumeFailedResult)
     aLine.SetValue(anIndex, aPoint);
     aParameters(anIndex) = anIndex == 4 ? 1. : 0.;
   }
-  AppDef_Compute aFit(aParameters, 3, 3, 1.e-10, 1.e-10, 0, false, true);
+  AppDef_Compute aFit(aParameters.Array1(), 3, 3, 1.e-10, 1.e-10, 0, false, true);
   aFit.SetConstraints(AppParCurves_PassPoint, AppParCurves_PassPoint);
   EXPECT_NO_THROW(aFit.Perform(aLine));
   EXPECT_FALSE(aFit.IsToleranceReached());
@@ -290,10 +275,10 @@ template <typename Fit>
 void checkFixedScalesNeedInteriorData(const bool theWithCurvature)
 {
   const AppDef_MultiLine aLine = makeEndpointLine(2, 2);
-  math_Vector            aParameters(1, 2);
+  MathUtils_Vector       aParameters(1, 2);
   aParameters(1) = 0.;
   aParameters(2) = 1.;
-  math_Vector aTangent(1, 10), aCurvature(1, 10, 0.);
+  MathUtils_Vector aTangent(1, 10), aCurvature(1, 10, 0.);
   for (int aChannel = 0; aChannel < 2; ++aChannel)
   {
     aTangent(3 * aChannel + 1) = 1.;
@@ -330,10 +315,6 @@ void checkFixedScalesNeedInteriorData(const bool theWithCurvature)
 TEST(AppDef_LeastSquareTest, ExplicitTangentScalesDoNotDetermineFreeInteriorPoles)
 {
   checkFixedScalesNeedInteriorData<AppDef_ParLeastSquareOfMyGradientOfCompute>(false);
-  checkFixedScalesNeedInteriorData<AppDef_ParLeastSquareOfTheGradient>(false);
-  checkFixedScalesNeedInteriorData<AppDef_TheLeastSquares>(false);
-  checkFixedScalesNeedInteriorData<AppDef_ParLeastSquareOfMyGradientbisOfBSplineCompute>(false);
-  checkFixedScalesNeedInteriorData<AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute>(false);
 }
 
 //==================================================================================================
@@ -341,10 +322,6 @@ TEST(AppDef_LeastSquareTest, ExplicitTangentScalesDoNotDetermineFreeInteriorPole
 TEST(AppDef_LeastSquareTest, ExplicitCurvatureScalesDoNotDetermineFreeInteriorPoles)
 {
   checkFixedScalesNeedInteriorData<AppDef_ParLeastSquareOfMyGradientOfCompute>(true);
-  checkFixedScalesNeedInteriorData<AppDef_ParLeastSquareOfTheGradient>(true);
-  checkFixedScalesNeedInteriorData<AppDef_TheLeastSquares>(true);
-  checkFixedScalesNeedInteriorData<AppDef_ParLeastSquareOfMyGradientbisOfBSplineCompute>(true);
-  checkFixedScalesNeedInteriorData<AppDef_BSpParLeastSquareOfMyBSplGradientOfBSplineCompute>(true);
 }
 
 //==================================================================================================
@@ -352,7 +329,7 @@ TEST(AppDef_LeastSquareTest, ExplicitCurvatureScalesDoNotDetermineFreeInteriorPo
 TEST(AppDef_LeastSquareTest, ExplicitTangentScalesRejectRankDeficientInteriorData)
 {
   AppDef_MultiLine aLine(4);
-  math_Vector      aParameters(1, 4);
+  MathUtils_Vector aParameters(1, 4);
   for (int anIndex = 1; anIndex <= 4; ++anIndex)
   {
     AppDef_MultiPointConstraint aPoint(1, 1);
@@ -361,7 +338,7 @@ TEST(AppDef_LeastSquareTest, ExplicitTangentScalesRejectRankDeficientInteriorDat
     aLine.SetValue(anIndex, aPoint);
     aParameters(anIndex) = anIndex == 4 ? 1. : 0.;
   }
-  math_Vector aTangent(1, 5);
+  MathUtils_Vector aTangent(1, 5);
   aTangent(1) = 1.;
   aTangent(2) = 2.;
   aTangent(3) = 3.;
@@ -382,7 +359,7 @@ TEST(AppDef_LeastSquareTest, ExplicitTangentScalesRejectRankDeficientInteriorDat
 TEST(AppDef_LeastSquareTest, UnknownTangentScalesWithoutInteriorDataFail)
 {
   AppDef_MultiLine aLine(2);
-  math_Vector      aParameters(1, 2);
+  MathUtils_Vector aParameters(1, 2);
   aParameters(1) = 0.;
   aParameters(2) = 1.;
   for (int anIndex = 1; anIndex <= 2; ++anIndex)
@@ -422,7 +399,7 @@ TEST(AppDef_LeastSquareTest, BSplineGradientReportsUnderdeterminedTangentFit)
   aKnots(2) = 1.;
   NCollection_Array1<int> aMults(1, 2);
   aMults.Init(5);
-  math_Vector aParameters(1, 2);
+  MathUtils_Vector aParameters(1, 2);
   aParameters(1) = 0.;
   aParameters(2) = 1.;
   EXPECT_NO_THROW({
@@ -455,7 +432,7 @@ TEST(AppDef_LeastSquareTest, BSplineGradientReuseClearsFailedResultAndKeepsConfi
   {
     SCOPED_TRACE(aWithConfiguredScales);
     AppDef_MultiLine aGoodLine(5), aBadLine(2);
-    math_Vector      aGoodParameters(1, 5), aBadParameters(1, 2);
+    MathUtils_Vector aGoodParameters(1, 5), aBadParameters(1, 2);
     aBadParameters(1) = 0.;
     aBadParameters(2) = 1.;
     for (int anIndex = 1; anIndex <= 5; ++anIndex)
@@ -550,7 +527,7 @@ TEST(AppDef_LeastSquareTest, BSplineGradientReuseClearsFailedResultAndKeepsConfi
 TEST(AppDef_LeastSquareTest, BSplineGradientReuseResizesErrorsForSuccessfulRanges)
 {
   AppDef_MultiLine aLine(9), aWarmupLine(9);
-  math_Vector      aParameters(1, 9);
+  MathUtils_Vector aParameters(1, 9);
   for (int anIndex = 1; anIndex <= 9; ++anIndex)
   {
     AppDef_MultiPointConstraint aPoint(1, 1);
@@ -581,7 +558,7 @@ TEST(AppDef_LeastSquareTest, BSplineGradientReuseResizesErrorsForSuccessfulRange
   for (const auto& [aFirst, aLast] : aRanges)
   {
     SCOPED_TRACE(testing::Message() << aFirst << ',' << aLast);
-    math_Vector aRangeParameters(aFirst, aLast);
+    MathUtils_Vector aRangeParameters(aFirst, aLast);
     for (int anIndex = aFirst; anIndex <= aLast; ++anIndex)
     {
       aRangeParameters(anIndex) = double(anIndex - aFirst) / double(aLast - aFirst);
@@ -622,7 +599,7 @@ TEST(AppDef_LeastSquareTest, BSplineGradientReuseResizesErrorsForSuccessfulRange
 TEST(AppDef_LeastSquareTest, BSplineComputeReuseClearsFailedResult)
 {
   AppDef_MultiLine aLine(5);
-  math_Vector      aGoodParameters(1, 5), aBadParameters(1, 5);
+  MathUtils_Vector aGoodParameters(1, 5), aBadParameters(1, 5);
   for (int anIndex = 1; anIndex <= 5; ++anIndex)
   {
     const double                aU = (anIndex - 1) / 4.;
@@ -638,18 +615,18 @@ TEST(AppDef_LeastSquareTest, BSplineComputeReuseClearsFailedResult)
   aKnots(2) = 1.;
   NCollection_Array1<int> aMults(1, 2);
   aMults.Init(5);
-  AppDef_BSplineCompute aFit(aGoodParameters, 4, 4, 1.e-10, 1.e-10, 0, false, true);
+  AppDef_BSplineCompute aFit(aGoodParameters.Array1(), 4, 4, 1.e-10, 1.e-10, 0, false, true);
   aFit.SetConstraints(AppParCurves_PassPoint, AppParCurves_PassPoint);
   aFit.SetKnotsAndMultiplicities(aKnots, aMults);
   aFit.Perform(aLine);
   ASSERT_TRUE(aFit.IsAllApproximated());
   ASSERT_EQ(aFit.Value().NbCurves(), 2);
-  aFit.SetParameters(aBadParameters);
+  aFit.SetParameters(aBadParameters.Array1());
   EXPECT_NO_THROW(aFit.Perform(aLine));
   EXPECT_FALSE(aFit.IsAllApproximated());
   EXPECT_FALSE(aFit.IsToleranceReached());
   EXPECT_EQ(aFit.Value().NbCurves(), 0);
-  aFit.SetParameters(aGoodParameters);
+  aFit.SetParameters(aGoodParameters.Array1());
   aFit.Perform(aLine);
   ASSERT_TRUE(aFit.IsAllApproximated());
   ASSERT_EQ(aFit.Value().NbCurves(), 2);
@@ -660,20 +637,20 @@ TEST(AppDef_LeastSquareTest, BSplineComputeReuseClearsFailedResult)
 TEST(AppDef_LeastSquareTest, BSplineInterpolationFailureClearsPriorSuccess)
 {
   const AppDef_MultiLine aLine = makeEndpointLine(1, 1);
-  math_Vector            aGoodParameters(1, 2), aBadParameters(1, 2, 0.);
+  MathUtils_Vector       aGoodParameters(1, 2), aBadParameters(1, 2, 0.);
   aGoodParameters(1) = 0.;
   aGoodParameters(2) = 1.;
-  AppDef_BSplineCompute aFit(aGoodParameters, 1, 1, 1.e-10, 1.e-10, 0, false, true);
+  AppDef_BSplineCompute aFit(aGoodParameters.Array1(), 1, 1, 1.e-10, 1.e-10, 0, false, true);
   aFit.SetConstraints(AppParCurves_PassPoint, AppParCurves_PassPoint);
   aFit.Perform(aLine);
   ASSERT_TRUE(aFit.IsAllApproximated());
   ASSERT_EQ(aFit.Value().NbCurves(), 2);
-  aFit.SetParameters(aBadParameters);
+  aFit.SetParameters(aBadParameters.Array1());
   EXPECT_NO_THROW(aFit.Interpol(aLine));
   EXPECT_FALSE(aFit.IsAllApproximated());
   EXPECT_FALSE(aFit.IsToleranceReached());
   EXPECT_EQ(aFit.Value().NbCurves(), 0);
-  aFit.SetParameters(aGoodParameters);
+  aFit.SetParameters(aGoodParameters.Array1());
   EXPECT_NO_THROW(aFit.Interpol(aLine));
   ASSERT_TRUE(aFit.IsAllApproximated());
   EXPECT_TRUE(aFit.IsToleranceReached());
@@ -685,23 +662,23 @@ TEST(AppDef_LeastSquareTest, BSplineInterpolationFailureClearsPriorSuccess)
 TEST(AppDef_LeastSquareTest, BSplinePerformStopsFailedTerminalInterpolationAndRecovers)
 {
   const AppDef_MultiLine aLine = makeEndpointLine(1, 1);
-  math_Vector            aGoodParameters(1, 2), aBadParameters(1, 2, 0.0);
+  MathUtils_Vector       aGoodParameters(1, 2), aBadParameters(1, 2, 0.0);
   aGoodParameters(1) = 0.0;
   aGoodParameters(2) = 1.0;
   for (const bool isCutting : {false, true})
   {
     SCOPED_TRACE(isCutting);
-    AppDef_BSplineCompute aFit(aGoodParameters, 4, 4, 1.e-10, 1.e-10, 0, isCutting, true);
+    AppDef_BSplineCompute aFit(aGoodParameters.Array1(), 4, 4, 1.e-10, 1.e-10, 0, isCutting, true);
     aFit.SetConstraints(AppParCurves_PassPoint, AppParCurves_PassPoint);
     ASSERT_NO_THROW(aFit.Perform(aLine));
     ASSERT_TRUE(aFit.IsAllApproximated());
     ASSERT_EQ(aFit.Value().NbCurves(), 2);
-    aFit.SetParameters(aBadParameters);
+    aFit.SetParameters(aBadParameters.Array1());
     EXPECT_NO_THROW(aFit.Perform(aLine));
     EXPECT_FALSE(aFit.IsAllApproximated());
     EXPECT_FALSE(aFit.IsToleranceReached());
     EXPECT_EQ(aFit.Value().NbCurves(), 0);
-    aFit.SetParameters(aGoodParameters);
+    aFit.SetParameters(aGoodParameters.Array1());
     ASSERT_NO_THROW(aFit.Perform(aLine));
     ASSERT_TRUE(aFit.IsAllApproximated());
     EXPECT_TRUE(aFit.IsToleranceReached());
@@ -717,7 +694,7 @@ TEST(AppDef_LeastSquareTest, BSplinePerformKeepsOrdinaryKnotRefinement)
   constexpr int    aCount     = 17;
   constexpr double aTolerance = 1.e-6;
   AppDef_MultiLine aLine(aCount);
-  math_Vector      aParameters(1, aCount);
+  MathUtils_Vector aParameters(1, aCount);
   for (int anIndex = 1; anIndex <= aCount; ++anIndex)
   {
     const double                aParameter = double(anIndex - 1) / double(aCount - 1);
@@ -727,7 +704,7 @@ TEST(AppDef_LeastSquareTest, BSplinePerformKeepsOrdinaryKnotRefinement)
     aLine.SetValue(anIndex, aPoint);
     aParameters(anIndex) = aParameter;
   }
-  AppDef_BSplineCompute aFit(aParameters, 3, 3, aTolerance, aTolerance, 0, true, true);
+  AppDef_BSplineCompute aFit(aParameters.Array1(), 3, 3, aTolerance, aTolerance, 0, true, true);
   aFit.SetConstraints(AppParCurves_PassPoint, AppParCurves_PassPoint);
   ASSERT_NO_THROW(aFit.Perform(aLine));
   ASSERT_TRUE(aFit.IsAllApproximated());
@@ -752,7 +729,7 @@ TEST(AppDef_LeastSquareTest, BSplineGradientProjectionFailureClearsInitialFit)
   const std::array<double, 5> aCoordinates = {0., 1., -1., 1., 0.};
   const std::array<double, 5> aValues      = {0., .05, .5, .95, 1.};
   AppDef_MultiLine            aLine(5);
-  math_Vector                 aParameters(1, 5);
+  MathUtils_Vector            aParameters(1, 5);
   for (int anIndex = 1; anIndex <= 5; ++anIndex)
   {
     AppDef_MultiPointConstraint aPoint(1, 1);
@@ -809,18 +786,18 @@ AppDef_MultiLine makeCallbackLine()
 //==================================================================================================
 
 template <typename Function>
-void checkCallbackFailure(Function&          theFunction,
-                          const math_Vector& theGood,
-                          const math_Vector& theBad)
+void checkCallbackFailure(Function&               theFunction,
+                          const MathUtils_Vector& theGood,
+                          const MathUtils_Vector& theBad)
 {
   constexpr double aSentinel = 12345.;
-  math_Vector      aGradient(1, 5, aSentinel);
+  MathUtils_Vector aGradient(1, 5, aSentinel);
   double           aValue = aSentinel;
   ASSERT_TRUE(theFunction.Values(theGood, aValue, aGradient));
   EXPECT_TRUE(std::isfinite(aValue));
   EXPECT_LT(aValue, 1.e-10);
-  const math_Vector anExpectedGradient = aGradient;
-  const double      anExpectedValue    = aValue;
+  const MathUtils_Vector anExpectedGradient = aGradient;
+  const double           anExpectedValue    = aValue;
   aGradient.Init(aSentinel);
   EXPECT_FALSE(theFunction.Gradient(theBad, aGradient));
   for (int anIndex = 1; anIndex <= 5; ++anIndex)
@@ -844,12 +821,10 @@ void checkCallbackFailure(Function&          theFunction,
   }
   ASSERT_TRUE(theFunction.Values(theGood, aValue, aGradient));
   EXPECT_NEAR(aValue, anExpectedValue, 1.e-10);
-  math_BFGS aGoodSolver(theFunction.NbVariables(), 1.e-10, 3);
-  aGoodSolver.Perform(theFunction, theGood);
-  ASSERT_TRUE(aGoodSolver.IsDone());
-  math_BFGS aBadSolver(theFunction.NbVariables(), 1.e-10, 3);
-  aBadSolver.Perform(theFunction, theBad);
-  EXPECT_FALSE(aBadSolver.IsDone());
+  const MathOpt::BFGSConfig aConfig(1.e-10, 3);
+  EXPECT_TRUE(MathOpt::BFGS(theFunction, theGood, aConfig).IsDone());
+  const MathUtils::VectorResult aBadResult = MathOpt::BFGS(theFunction, theBad, aConfig);
+  EXPECT_EQ(aBadResult.Status, MathUtils::Status::CallbackError);
   ASSERT_TRUE(theFunction.Values(theGood, aValue, aGradient));
   EXPECT_NEAR(aValue, anExpectedValue, 1.e-10);
 }
@@ -860,7 +835,7 @@ template <typename Function>
 void checkBezierCallbackFailure()
 {
   const AppDef_MultiLine aLine = makeCallbackLine();
-  math_Vector            aGood(1, 5), aBad(1, 5);
+  MathUtils_Vector       aGood(1, 5), aBad(1, 5);
   for (int anIndex = 1; anIndex <= 5; ++anIndex)
   {
     aGood(anIndex) = (anIndex - 1) / 4.;
@@ -880,9 +855,6 @@ void checkBezierCallbackFailure()
 TEST(AppDef_LeastSquareTest, BezierCallbacksKeepOutputsOnRankFailureAndRecover)
 {
   checkBezierCallbackFailure<AppDef_ParFunctionOfMyGradientOfCompute>();
-  checkBezierCallbackFailure<AppDef_ParFunctionOfMyGradientbisOfBSplineCompute>();
-  checkBezierCallbackFailure<AppDef_ParFunctionOfTheGradient>();
-  checkBezierCallbackFailure<AppDef_TheFunction>();
 }
 
 //==================================================================================================
@@ -890,7 +862,7 @@ TEST(AppDef_LeastSquareTest, BezierCallbacksKeepOutputsOnRankFailureAndRecover)
 TEST(AppDef_LeastSquareTest, BSplineCallbacksKeepOutputsOnRankFailureAndRecover)
 {
   const AppDef_MultiLine aLine = makeCallbackLine();
-  math_Vector            aGood(1, 5), aBad(1, 5);
+  MathUtils_Vector       aGood(1, 5), aBad(1, 5);
   for (int anIndex = 1; anIndex <= 5; ++anIndex)
   {
     aGood(anIndex) = (anIndex - 1) / 4.;
@@ -916,7 +888,7 @@ namespace
 {
 //==================================================================================================
 
-AppDef_MultiLine makeOptimizerTrialLine(math_Vector& theParameters)
+AppDef_MultiLine makeOptimizerTrialLine(MathUtils_Vector& theParameters)
 {
   const std::array<double, 5> aX          = {0., -.75, 1.75, -1.25, 0.};
   const std::array<double, 5> aY          = {0., 1., -1.25, .25, 0.};
@@ -949,7 +921,7 @@ occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>> makeOptimizerCon
 void checkOptimizerCurve(
   const AppParCurves_MultiCurve&                                         theCurve,
   const AppDef_MultiLine&                                                theLine,
-  const math_Vector&                                                     theParameters,
+  const MathUtils_Vector&                                                theParameters,
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& theConstraints,
   const bool                                                             theBSpline = false)
 {
@@ -997,7 +969,7 @@ void checkOptimizerCurve(
 
 TEST(AppDef_LeastSquareTest, BezierOptimizerConsumesSelectedLocationAfterRejectedTrial)
 {
-  math_Vector            aParameters(1, 5);
+  MathUtils_Vector       aParameters(1, 5);
   const AppDef_MultiLine aLine = makeOptimizerTrialLine(aParameters);
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>> aConstraints =
     makeOptimizerConstraints();
@@ -1012,7 +984,7 @@ TEST(AppDef_LeastSquareTest, BezierOptimizerConsumesSelectedLocationAfterRejecte
 
 TEST(AppDef_LeastSquareTest, BSplineOptimizerConsumesSelectedLocationAfterRejectedTrial)
 {
-  math_Vector            aParameters(1, 5);
+  MathUtils_Vector       aParameters(1, 5);
   const AppDef_MultiLine aLine = makeOptimizerTrialLine(aParameters);
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>> aConstraints =
     makeOptimizerConstraints();
@@ -1034,7 +1006,7 @@ TEST(AppDef_LeastSquareTest, OptimizerIterationLimitKeepsCoherentBestFit)
 {
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>> aConstraints =
     makeOptimizerConstraints();
-  math_Vector            aParameters(1, 5);
+  MathUtils_Vector       aParameters(1, 5);
   const AppDef_MultiLine aLine = makeOptimizerTrialLine(aParameters);
   const AppDef_MyGradientOfCompute
     aBezier(aLine, 1, 5, aConstraints, aParameters, 3, 1.e-12, 1.e-12, 1);

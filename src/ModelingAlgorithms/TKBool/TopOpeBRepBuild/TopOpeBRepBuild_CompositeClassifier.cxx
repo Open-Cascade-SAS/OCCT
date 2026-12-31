@@ -35,19 +35,6 @@
 // with a shell that has already been placed in the internal solid of
 // TopOpeBRepTool_SolidClassifier by LoadShell.
 
-#ifdef OCCT_DEBUG
-// static int dddjyl = 0;
-// static int dddebi = 0;
-// static int dddebi2 = 0;
-// static void SAVSS(const TopoDS_Shape& S1,const TopoDS_Shape& S2)
-//{
-//   TCollection_AsciiString aname_1("cc_1"), aname_2("cc_2");
-//   const char* name_1 = aname_1.ToCString(), name_2 = aname_2.ToCString();
-//   std::cout<<"compositeclassifier : "<<name_1<<","<<name_2<<std::endl;
-//   BRepTools::Write(S1,name_1); BRepTools::Write(S2,name_2);
-// }
-#endif
-
 //=================================================================================================
 
 TopOpeBRepBuild_CompositeClassifier::TopOpeBRepBuild_CompositeClassifier(

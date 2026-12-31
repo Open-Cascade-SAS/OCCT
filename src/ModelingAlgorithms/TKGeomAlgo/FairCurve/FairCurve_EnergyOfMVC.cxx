@@ -25,8 +25,7 @@
 
 #include <FairCurve_BattenLaw.hxx>
 #include <FairCurve_EnergyOfMVC.hxx>
-#include <math_GaussSetIntegration.hxx>
-#include <math_IntegerVector.hxx>
+#include <MathInteg_Set.hxx>
 #include <Standard_DomainError.hxx>
 #include <gp_Pnt2d.hxx>
 #include <NCollection_Array1.hxx>
@@ -71,36 +70,35 @@ FairCurve_EnergyOfMVC::FairCurve_EnergyOfMVC(
 }
 
 //=====================================================================================
-void FairCurve_EnergyOfMVC::ComputePoles(const math_Vector& X)
+void FairCurve_EnergyOfMVC::ComputePoles(const MathUtils_Vector& X)
 //=====================================================================================
 {
   FairCurve_Energy::ComputePoles(X);
   if (MyWithAuxValue)
   {
-    MyLengthSliding = X(X.Upper());
+    MyLengthSliding = X.At(X.Size() - 1);
   }
 }
 
 //=====================================================================================
-bool FairCurve_EnergyOfMVC::Variable(math_Vector& X) const
+bool FairCurve_EnergyOfMVC::Variable(MathUtils_Vector& X) const
 //=====================================================================================
 {
   bool Ok;
   Ok = FairCurve_Energy::Variable(X);
   if (MyWithAuxValue)
   {
-    X(X.Upper()) = MyLengthSliding;
+    X.ChangeAt(X.Size() - 1) = MyLengthSliding;
   }
   return Ok;
 }
 
 //=====================================================================================
-bool FairCurve_EnergyOfMVC::Compute(const int DerivativeOrder, math_Vector& Result)
+bool FairCurve_EnergyOfMVC::Compute(const int DerivativeOrder, MathUtils_Vector& Result)
 //=====================================================================================
 {
-  math_Vector        Debut(1, 1, 0.), Fin(1, 1, 1.);
-  math_IntegerVector MyOrder(1, 1, 24);
-  bool               Ok = false;
+  constexpr size_t aGaussOrder = 24;
+  bool             Ok          = false;
 
   // Blindage contre les longueur de glissement trop exotique
   MyStatus = FairCurve_OK;
@@ -137,24 +135,25 @@ bool FairCurve_EnergyOfMVC::Compute(const int DerivativeOrder, math_Vector& Resu
 
     for (ii = 1; ii <= NbInterv; ii++)
     {
-      Debut(1) = (ii - 1) * Delta;
-      Fin(1)   = ii * Delta;
+      const double aStart = (ii - 1) * Delta;
+      const double anEnd  = ii * Delta;
 
-      math_GaussSetIntegration SumTension(MyTension, Debut, Fin, MyOrder);
+      const MathInteg::SetResult SumTension =
+        MathInteg::GaussSet(MyTension, aStart, anEnd, aGaussOrder);
       Ok = SumTension.IsDone();
       if (!Ok)
       {
         return Ok;
       }
 
-      math_GaussSetIntegration SumJerk(MyJerk, Debut, Fin, MyOrder);
-      Ok = SumJerk.IsDone();
+      const MathInteg::SetResult SumJerk = MathInteg::GaussSet(MyJerk, aStart, anEnd, aGaussOrder);
+      Ok                                 = SumJerk.IsDone();
       if (!Ok)
       {
         return Ok;
       }
 
-      Result += SumJerk.Value() + SumTension.Value(); // Cas purement non physique
+      Result += *SumJerk.Values + *SumTension.Values; // Cas purement non physique
     }
   }
   else
@@ -162,32 +161,34 @@ bool FairCurve_EnergyOfMVC::Compute(const int DerivativeOrder, math_Vector& Resu
     // Cas mixte  --------------------------
     for (ii = 1; ii <= NbInterv; ii++)
     {
-      Debut(1) = (ii - 1) * Delta;
-      Fin(1)   = ii * Delta;
+      const double aStart = (ii - 1) * Delta;
+      const double anEnd  = ii * Delta;
 
-      math_GaussSetIntegration SumTension(MyTension, Debut, Fin, MyOrder);
+      const MathInteg::SetResult SumTension =
+        MathInteg::GaussSet(MyTension, aStart, anEnd, aGaussOrder);
       Ok = SumTension.IsDone();
       if (!Ok)
       {
         return Ok;
       }
 
-      math_GaussSetIntegration SumSagging(MySagging, Debut, Fin, MyOrder);
+      const MathInteg::SetResult SumSagging =
+        MathInteg::GaussSet(MySagging, aStart, anEnd, aGaussOrder);
       Ok = SumSagging.IsDone();
       if (!Ok)
       {
         return Ok;
       }
 
-      math_GaussSetIntegration SumJerk(MyJerk, Debut, Fin, MyOrder);
-      Ok = SumJerk.IsDone();
+      const MathInteg::SetResult SumJerk = MathInteg::GaussSet(MyJerk, aStart, anEnd, aGaussOrder);
+      Ok                                 = SumJerk.IsDone();
       if (!Ok)
       {
         return Ok;
       }
 
-      Result += SumJerk.Value() * (1 - MyPhysicalRatio) + SumSagging.Value() * MyPhysicalRatio
-                + SumTension.Value();
+      Result += *SumJerk.Values * (1 - MyPhysicalRatio) + *SumSagging.Values * MyPhysicalRatio
+                + *SumTension.Values;
     }
   }
 

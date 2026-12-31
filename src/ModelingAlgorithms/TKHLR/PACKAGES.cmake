@@ -5,7 +5,6 @@ set(OCCT_TKHLR_LIST_OF_PACKAGES
   HLRAlgo
   HLRAppli
   Intrv
-  TopBas
   TopCnx
   Contap
 )

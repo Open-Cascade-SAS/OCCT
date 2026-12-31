@@ -12,8 +12,6 @@ set(OCCT_BRepFill_FILES
   BRepFill_ApproxSeewing.hxx
   BRepFill_CompatibleWires.cxx
   BRepFill_CompatibleWires.hxx
-  BRepFill_ComputeCLine.hxx
-  BRepFill_ComputeCLine_0.cxx
   BRepFill_CurveConstraint.cxx
   BRepFill_CurveConstraint.hxx
 

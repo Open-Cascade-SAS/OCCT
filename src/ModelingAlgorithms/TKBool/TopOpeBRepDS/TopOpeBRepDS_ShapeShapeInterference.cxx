@@ -58,10 +58,3 @@ bool TopOpeBRepDS_ShapeShapeInterference::GBound() const
 {
   return myGBound;
 }
-
-//=================================================================================================
-
-void TopOpeBRepDS_ShapeShapeInterference::SetGBound(const bool b)
-{
-  myGBound = b;
-}

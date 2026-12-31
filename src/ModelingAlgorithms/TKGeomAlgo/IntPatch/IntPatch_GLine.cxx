@@ -974,8 +974,6 @@ void IntPatch_GLine::ComputeVertexParameters(const double /*Tol*/)
                 }
                 ///////////////////////////////////////////////
                 // eap, =>>
-                // 		      if (std::abs(ponline) <= PrecisionPConfusion) {
-                // 		      const double PiPi = M_PI+M_PI;
                 if (newParam >= ParamMinOnLine && newParam <= ParamMaxOnLine
                     /*PiPi >= ParamMinOnLine && PiPi<=ParamMaxOnLine*/)
                 {
@@ -1004,15 +1002,6 @@ void IntPatch_GLine::ComputeVertexParameters(const double /*Tol*/)
                     }
                   }
                 }
-                // 		    }
-                // 		    else {
-                // 		      if(0.0 >= ParamMinOnLine && 0.0<=ParamMaxOnLine) {
-                // 			SortAgain = true;
-                // 			SortIsOK = false;
-                // 			if(u1a > u1b) { VTX.SetParameter(0.0); }
-                // 			else          { VTXM1.SetParameter(0.0); }
-                // 		      }
-                // 		    }
                 // eap, <<=
               }
 
@@ -1040,8 +1029,6 @@ void IntPatch_GLine::ComputeVertexParameters(const double /*Tol*/)
                 }
                 ///////////////////////////////////////////////
                 // eap, =>>
-                // 		    if (std::abs(ponline) <= PrecisionPConfusion) {
-                // 		      const double PiPi = M_PI+M_PI;
                 if (newParam >= ParamMinOnLine && newParam <= ParamMaxOnLine
                     /*PiPi >= ParamMinOnLine && PiPi<=ParamMaxOnLine*/)
                 {
@@ -1070,17 +1057,6 @@ void IntPatch_GLine::ComputeVertexParameters(const double /*Tol*/)
                     }
                   }
                 }
-                // 		    }
-                // 		    else {
-                // 		      if(0.0 >= ParamMinOnLine && 0.0<=ParamMaxOnLine) {
-                // 			SortAgain = true;
-                // 			SortIsOK = false;
-                // 			if(u2a > u2b) { VTX.SetParameter(0.0); }
-                // 			else          { VTXM1.SetParameter(0.0); }
-                // 		      }
-                // 		    }
-                // 		  }
-                // 		}
                 // eap, <<=
               }
             }

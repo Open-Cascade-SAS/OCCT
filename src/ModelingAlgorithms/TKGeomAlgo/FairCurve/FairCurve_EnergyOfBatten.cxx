@@ -29,8 +29,7 @@
 #endif
 
 #include <FairCurve_EnergyOfBatten.hxx>
-#include <math_GaussSetIntegration.hxx>
-#include <math_IntegerVector.hxx>
+#include <MathInteg_Set.hxx>
 #include <gp_Pnt2d.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
@@ -59,36 +58,35 @@ FairCurve_EnergyOfBatten::FairCurve_EnergyOfBatten(
 }
 
 //=======================================================================
-bool FairCurve_EnergyOfBatten::Variable(math_Vector& X) const
+bool FairCurve_EnergyOfBatten::Variable(MathUtils_Vector& X) const
 //=======================================================================
 {
   bool Ok;
   Ok = FairCurve_Energy::Variable(X);
   if (MyWithAuxValue)
   {
-    X(X.Upper()) = MyLengthSliding;
+    X.ChangeAt(X.Size() - 1) = MyLengthSliding;
   }
   return Ok;
 }
 
 //=======================================================================
-void FairCurve_EnergyOfBatten::ComputePoles(const math_Vector& X)
+void FairCurve_EnergyOfBatten::ComputePoles(const MathUtils_Vector& X)
 //=======================================================================
 {
   FairCurve_Energy::ComputePoles(X);
   if (MyWithAuxValue)
   {
-    MyLengthSliding = X(X.Upper());
+    MyLengthSliding = X.At(X.Size() - 1);
   }
 }
 
 //=======================================================================
-bool FairCurve_EnergyOfBatten::Compute(const int DerivativeOrder, math_Vector& Result)
+bool FairCurve_EnergyOfBatten::Compute(const int DerivativeOrder, MathUtils_Vector& Result)
 //=======================================================================
 {
-  math_Vector        Debut(1, 1, 0.), Fin(1, 1, 1.);
-  math_IntegerVector MyOrder(1, 1, 24);
-  bool               Ok = false;
+  constexpr size_t aGaussOrder = 24;
+  bool             Ok          = false;
 
   // Blindage contre les longueur de glissement trop exotique
   MyStatus = FairCurve_OK;
@@ -120,22 +118,24 @@ bool FairCurve_EnergyOfBatten::Compute(const int DerivativeOrder, math_Vector& R
 
   for (ii = 1; ii <= NbInterv; ii++)
   {
-    Debut(1) = (ii - 1) * Delta;
-    Fin(1)   = ii * Delta;
+    const double aStart = (ii - 1) * Delta;
+    const double anEnd  = ii * Delta;
 
-    math_GaussSetIntegration SumTension(MyTension, Debut, Fin, MyOrder);
+    const MathInteg::SetResult SumTension =
+      MathInteg::GaussSet(MyTension, aStart, anEnd, aGaussOrder);
     Ok = SumTension.IsDone();
     if (!Ok)
     {
       return Ok;
     }
 
-    math_GaussSetIntegration SumSagging(MySagging, Debut, Fin, MyOrder);
+    const MathInteg::SetResult SumSagging =
+      MathInteg::GaussSet(MySagging, aStart, anEnd, aGaussOrder);
     Ok = SumSagging.IsDone();
 
     if (Ok)
     {
-      Result += SumSagging.Value() + SumTension.Value();
+      Result += *SumSagging.Values + *SumTension.Values;
     }
   }
 

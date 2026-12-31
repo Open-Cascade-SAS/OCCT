@@ -38,12 +38,6 @@ public:
 
   Standard_EXPORT TopOpeBRepTool_ShapeClassifier();
 
-  //! Creates a classifier using theReference as the reference shape.
-  Standard_EXPORT TopOpeBRepTool_ShapeClassifier(const TopoDS_Shape& theReference);
-
-  //! reset all internal data (SolidClassifier included)
-  Standard_EXPORT void ClearAll();
-
   //! reset all internal data (except SolidClassified)
   Standard_EXPORT void ClearCurrent();
 
@@ -57,8 +51,6 @@ public:
   Standard_EXPORT TopAbs_State StateShapeShape(const TopoDS_Shape& S,
                                                const TopoDS_Shape& SRef,
                                                const int           samedomain = 0);
-
-  Standard_EXPORT int SameDomain() const;
 
   //! set mode for next StateShapeShape call
   //! samedomain = true --> S,Sref are same domain --> point
@@ -89,14 +81,6 @@ public:
   Standard_EXPORT TopAbs_State StateShapeReference(const TopoDS_Shape& S,
                                                    const TopoDS_Shape& AvoidS);
 
-  //! classify shape S compared with reference shape.
-  //! LAvoidS is list of S subshapes to avoid in classification
-  //! (useful to avoid ON or UNKNOWN state in special cases)
-  Standard_EXPORT TopAbs_State StateShapeReference(const TopoDS_Shape&                   S,
-                                                   const NCollection_List<TopoDS_Shape>& LAvoidS);
-
-  Standard_EXPORT TopOpeBRepTool_SolidClassifier& ChangeSolidClassifier();
-
   //! classify point P2D with myRef
   Standard_EXPORT void StateP2DReference(const gp_Pnt2d& P2D);
 
@@ -105,10 +89,6 @@ public:
 
   //! return field myState
   Standard_EXPORT TopAbs_State State() const;
-
-  Standard_EXPORT const gp_Pnt2d& P2D() const;
-
-  Standard_EXPORT const gp_Pnt& P3D() const;
 
 private:
   Standard_EXPORT void MapRef();

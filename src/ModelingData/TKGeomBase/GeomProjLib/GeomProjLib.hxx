@@ -122,6 +122,7 @@ public:
 
   //! Constructs the 3d-curve from the normal
   //! projection of the Curve <C> on the surface <S>.
+  //! If projection has several parts, longest one in parameters of <C> is returned.
   //! WARNING: if the projection has failed, returns a
   //! null Handle.
   Standard_EXPORT static occ::handle<Geom_Curve> Project(const occ::handle<Geom_Curve>&   C,

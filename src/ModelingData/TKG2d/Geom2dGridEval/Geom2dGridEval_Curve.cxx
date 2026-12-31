@@ -56,7 +56,7 @@ bool needsCurveAdaptor(const occ::handle<Geom2d_Curve>& theBasis, const bool the
   if (const occ::handle<Geom2d_BSplineCurve> aSpline =
         occ::down_cast<Geom2d_BSplineCurve>(theBasis))
   {
-    return theIsTrimmed || aSpline->HasEvalRepresentation();
+    return aSpline->HasEvalRepresentation();
   }
   if (const occ::handle<Geom2d_BezierCurve> aBezier = occ::down_cast<Geom2d_BezierCurve>(theBasis))
   {
@@ -179,7 +179,16 @@ void Geom2dGridEval_Curve::initializeGeometry(const occ::handle<Geom2d_Curve>& t
   else if (auto aBSpline = occ::down_cast<Geom2d_BSplineCurve>(aBasisCurve))
   {
     myCurveType = GeomAbs_BSplineCurve;
-    myEvaluator.emplace<Geom2dGridEval_BSplineCurve>(aBSpline);
+    if (isTrimmed)
+    {
+      const double aFirst = theAdaptor ? theAdaptor->FirstParameter() : theCurve->FirstParameter();
+      const double aLast  = theAdaptor ? theAdaptor->LastParameter() : theCurve->LastParameter();
+      myEvaluator.emplace<Geom2dGridEval_BSplineCurve>(aBSpline, aFirst, aLast);
+    }
+    else
+    {
+      myEvaluator.emplace<Geom2dGridEval_BSplineCurve>(aBSpline);
+    }
   }
   else if (auto anOffset = occ::down_cast<Geom2d_OffsetCurve>(aBasisCurve))
   {

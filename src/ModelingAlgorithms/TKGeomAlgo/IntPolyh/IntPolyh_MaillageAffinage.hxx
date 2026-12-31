@@ -46,10 +46,6 @@ public:
                                             const int                             NbSV2,
                                             const int                             PRINT);
 
-  Standard_EXPORT IntPolyh_MaillageAffinage(const occ::handle<Adaptor3d_Surface>& S1,
-                                            const occ::handle<Adaptor3d_Surface>& S2,
-                                            const int                             PRINT);
-
   //! Makes the sampling of the surface -
   //! Fills the arrays with the parametric values of the sampling points (triangulation nodes).
   Standard_EXPORT void MakeSampling(const int                   SurfID,
@@ -60,33 +56,10 @@ public:
   //! standard (default) method
   Standard_EXPORT void FillArrayOfPnt(const int SurfID);
 
-  //! isShiftFwd flag is added. The purpose is to define shift
-  //! of points along normal to the surface in this point. The
-  //! shift length represents maximal deflection of triangulation.
-  //! The direction (forward or reversed regarding to normal
-  //! direction) is defined by isShiftFwd flag.
-  //! Compute points on one surface and fill an array of points;
-  //! advanced method
-  Standard_EXPORT void FillArrayOfPnt(const int SurfID, const bool isShiftFwd);
-
   //! Compute points on one surface and fill an array of points;
   //! If given, <theDeflTol> is the deflection tolerance of the given sampling.
   //! standard (default) method
   Standard_EXPORT void FillArrayOfPnt(const int                         SurfID,
-                                      const NCollection_Array1<double>& Upars,
-                                      const NCollection_Array1<double>& Vpars,
-                                      const double*                     theDeflTol = nullptr);
-
-  //! isShiftFwd flag is added. The purpose is to define shift
-  //! of points along normal to the surface in this point. The
-  //! shift length represents maximal deflection of triangulation.
-  //! The direction (forward or reversed regarding to normal
-  //! direction) is defined by isShiftFwd flag.
-  //! Compute points on one surface and fill an array of points;
-  //! If given, <theDeflTol> is the deflection tolerance of the given sampling.
-  //! advanced method
-  Standard_EXPORT void FillArrayOfPnt(const int                         SurfID,
-                                      const bool                        isShiftFwd,
                                       const NCollection_Array1<double>& Upars,
                                       const NCollection_Array1<double>& Vpars,
                                       const double*                     theDeflTol = nullptr);
@@ -122,12 +95,6 @@ public:
   //! mark the triangles that use marked points by the
   //! CommonBox function.
   Standard_EXPORT void FillArrayOfTriangles(const int SurfID);
-
-  //! Refine systematicaly all marked triangles of both surfaces
-  Standard_EXPORT void CommonPartRefinement();
-
-  //! Refine systematicaly all marked triangles of ONE surface
-  Standard_EXPORT void LocalSurfaceRefinement(const int SurfId);
 
   //! Compute deflection for all triangles of one
   //! surface,and sort min and max of deflections
@@ -203,10 +170,6 @@ public:
                                              IntPolyh_ArrayOfTangentZones& TTangentZones,
                                              const bool                    Prepend = false);
 
-  Standard_EXPORT const IntPolyh_ArrayOfPoints& GetArrayOfPoints(const int SurfID) const;
-
-  Standard_EXPORT const IntPolyh_ArrayOfEdges& GetArrayOfEdges(const int SurfID) const;
-
   Standard_EXPORT const IntPolyh_ArrayOfTriangles& GetArrayOfTriangles(const int SurfID) const;
 
   Standard_EXPORT Bnd_Box GetBox(const int SurfID) const;
@@ -215,14 +178,6 @@ public:
   Standard_EXPORT NCollection_List<IntPolyh_Couple>& GetCouples();
 
   Standard_EXPORT void SetEnlargeZone(const bool EnlargeZone);
-
-  Standard_EXPORT bool GetEnlargeZone() const;
-
-  //! returns FlecheMin
-  Standard_EXPORT double GetMinDeflection(const int SurfID) const;
-
-  //! returns FlecheMax
-  Standard_EXPORT double GetMaxDeflection(const int SurfID) const;
 
 private:
   occ::handle<Adaptor3d_Surface> MaSurface1;

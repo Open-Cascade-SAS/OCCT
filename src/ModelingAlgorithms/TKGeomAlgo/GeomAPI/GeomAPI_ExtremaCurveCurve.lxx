@@ -16,7 +16,8 @@
 
 //=================================================================================================
 
-inline const Extrema_ExtCC& GeomAPI_ExtremaCurveCurve::Extrema() const
+inline const ExtremaCC::Result& GeomAPI_ExtremaCurveCurve::Extrema() const
 {
-  return myExtCC;
+  static const ExtremaCC::Result THE_EMPTY;
+  return myResult != nullptr ? *myResult : THE_EMPTY;
 }

@@ -21,7 +21,6 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <TopOpeBRepDS_EIR.hxx>
 #include <TopOpeBRepDS_EXPORT.hxx>
 #include <TopOpeBRepDS_FIR.hxx>
 #include <TopOpeBRepDS_HDataStructure.hxx>
@@ -36,22 +35,11 @@ TopOpeBRepDS_Reducer::TopOpeBRepDS_Reducer(const occ::handle<TopOpeBRepDS_HDataS
 
 //=================================================================================================
 
-void TopOpeBRepDS_Reducer::ProcessEdgeInterferences()
-{
-  TopOpeBRepDS_EIR eir(myHDS);
-  eir.ProcessEdgeInterferences();
-}
-
-//=================================================================================================
-
 void TopOpeBRepDS_Reducer::ProcessFaceInterferences(
   const NCollection_DataMap<TopoDS_Shape,
                             TopOpeBRepDS_ListOfShapeOn1State,
                             TopTools_ShapeMapHasher>& M)
 {
-  // modified by NIZHNY-MZV  Tue Nov 16 16:12:15 1999
-  // FUN_ds_FEIGb1TO0(myHDS,M); //xpu250199
-
   TopOpeBRepDS_FIR fir(myHDS);
   fir.ProcessFaceInterferences(M);
 }

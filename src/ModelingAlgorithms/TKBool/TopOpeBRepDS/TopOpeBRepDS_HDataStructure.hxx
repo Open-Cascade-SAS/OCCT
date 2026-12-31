@@ -44,19 +44,6 @@ class TopOpeBRepDS_HDataStructure : public Standard_Transient
 public:
   Standard_EXPORT TopOpeBRepDS_HDataStructure();
 
-  Standard_EXPORT void AddAncestors(const TopoDS_Shape& S);
-
-  //! Update the data structure with shapes of type T1
-  //! containing a subshape of type T2 which is stored
-  //! in the DS.
-  //! Used by the previous one.
-  Standard_EXPORT void AddAncestors(const TopoDS_Shape&    S,
-                                    const TopAbs_ShapeEnum T1,
-                                    const TopAbs_ShapeEnum T2);
-
-  //! Check the integrity of the DS
-  Standard_EXPORT void ChkIntg();
-
   Standard_EXPORT const TopOpeBRepDS_DataStructure& DS() const;
 
   Standard_EXPORT TopOpeBRepDS_DataStructure& ChangeDS();
@@ -124,17 +111,9 @@ public:
   //! solid <S>.
   Standard_EXPORT TopOpeBRepDS_SurfaceIterator SolidSurfaces(const TopoDS_Shape& S) const;
 
-  //! Returns an iterator on the surfaces attached to the
-  //! solid <I>.
-  Standard_EXPORT TopOpeBRepDS_SurfaceIterator SolidSurfaces(const int I) const;
-
   //! Returns an iterator on the curves attached to the
   //! face <F>.
   Standard_EXPORT TopOpeBRepDS_CurveIterator FaceCurves(const TopoDS_Shape& F) const;
-
-  //! Returns an iterator on the curves attached to the
-  //! face <I>.
-  Standard_EXPORT TopOpeBRepDS_CurveIterator FaceCurves(const int I) const;
 
   //! Returns an iterator on the points attached to the
   //! edge <E>.
@@ -143,84 +122,6 @@ public:
   Standard_EXPORT int MakeCurve(const TopOpeBRepDS_Curve& C1, TopOpeBRepDS_Curve& C2);
 
   Standard_EXPORT void RemoveCurve(const int iC);
-
-  Standard_EXPORT int NbGeometry(const TopOpeBRepDS_Kind K) const;
-
-  Standard_EXPORT int NbTopology(const TopOpeBRepDS_Kind K) const;
-
-  Standard_EXPORT int NbTopology() const;
-
-  //! returns True if all the edges stored as shapes in the DS
-  //! are SameParameter, otherwise False.
-  Standard_EXPORT bool EdgesSameParameter() const;
-
-  Standard_EXPORT void SortOnParameter(
-    const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& L1,
-    NCollection_List<occ::handle<TopOpeBRepDS_Interference>>&       L2) const;
-
-  Standard_EXPORT void SortOnParameter(
-    NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& L) const;
-
-  Standard_EXPORT void MinMaxOnParameter(
-    const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& L,
-    double&                                                         Min,
-    double&                                                         Max) const;
-
-  //! Search, among a list of interferences accessed by the iterator
-  //! <IT>, a geometry <G> whose 3D point is identical to the 3D point
-  //! of the TheDSPoint <PDS>.
-  //! returns True if such an interference has been found, False else.
-  //! if True, iterator It points (by the Value() method) on the first
-  //! interference accessing an identical 3D point.
-  Standard_EXPORT bool ScanInterfList(
-    NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator& IT,
-    const TopOpeBRepDS_Point&                                           PDS) const;
-
-  //! Get the geometry of a DS point <PDS>.
-  //! Search for it with ScanInterfList (previous method).
-  //! if found, set <G,K> to the geometry,kind of the interference found.
-  //! returns the value of ScanInterfList().
-  Standard_EXPORT bool GetGeometry(
-    NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator& IT,
-    const TopOpeBRepDS_Point&                                           PDS,
-    int&                                                                G,
-    TopOpeBRepDS_Kind&                                                  K) const;
-
-  //! Add interference <I> to list <LI>.
-  Standard_EXPORT void StoreInterference(
-    const occ::handle<TopOpeBRepDS_Interference>&             I,
-    NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI,
-    const TCollection_AsciiString&                            str = "");
-
-  //! Add interference <I> to list of interference of shape <S>.
-  Standard_EXPORT void StoreInterference(const occ::handle<TopOpeBRepDS_Interference>& I,
-                                         const TopoDS_Shape&                           S,
-                                         const TCollection_AsciiString&                str = "");
-
-  //! Add interference <I> to list of interference of shape <IS>.
-  Standard_EXPORT void StoreInterference(const occ::handle<TopOpeBRepDS_Interference>& I,
-                                         const int                                     IS,
-                                         const TCollection_AsciiString&                str = "");
-
-  Standard_EXPORT void StoreInterferences(
-    const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI,
-    const TopoDS_Shape&                                             S,
-    const TCollection_AsciiString&                                  str = "");
-
-  Standard_EXPORT void StoreInterferences(
-    const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI,
-    const int                                                       IS,
-    const TCollection_AsciiString&                                  str = "");
-
-  Standard_EXPORT void ClearStoreInterferences(
-    const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI,
-    const TopoDS_Shape&                                             S,
-    const TCollection_AsciiString&                                  str = "");
-
-  Standard_EXPORT void ClearStoreInterferences(
-    const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& LI,
-    const int                                                       IS,
-    const TCollection_AsciiString&                                  str = "");
 
   DEFINE_STANDARD_RTTIEXT(TopOpeBRepDS_HDataStructure, Standard_Transient)
 

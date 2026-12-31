@@ -21,15 +21,15 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Dir2d.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
+#include <Standard_DefineAlloc.hxx>
 
 class Adaptor3d_HSurfaceTool;
 class IntSurf_Quadric;
 class IntSurf_QuadricTool;
-class math_Matrix;
+class MathUtils_Matrix;
 
-class IntPatch_TheSurfFunction : public math_FunctionSetWithDerivatives
+class IntPatch_TheSurfFunction
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -47,15 +47,15 @@ public:
 
   void Set(const double Tolerance);
 
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Derivatives(const MathUtils_Vector& X, MathUtils_Matrix& D);
 
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D);
 
   double Root() const;
 

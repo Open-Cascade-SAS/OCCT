@@ -43,8 +43,6 @@ class TopOpeBRepDS_InterferenceIterator
 public:
   DEFINE_STANDARD_ALLOC
 
-  Standard_EXPORT TopOpeBRepDS_InterferenceIterator();
-
   //! Creates an iterator on the Interference of list <L>.
   Standard_EXPORT TopOpeBRepDS_InterferenceIterator(
     const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& L);
@@ -57,18 +55,6 @@ public:
   //! define a condition on interference iteration process.
   //! Interference must match the Geometry Kind <ST>
   Standard_EXPORT void GeometryKind(const TopOpeBRepDS_Kind GK);
-
-  //! define a condition on interference iteration process.
-  //! Interference must match the Geometry <G>
-  Standard_EXPORT void Geometry(const int G);
-
-  //! define a condition on interference iteration process.
-  //! Interference must match the Support Kind <ST>
-  Standard_EXPORT void SupportKind(const TopOpeBRepDS_Kind ST);
-
-  //! define a condition on interference iteration process.
-  //! Interference must match the Support <S>
-  Standard_EXPORT void Support(const int S);
 
   //! reach for an interference matching the conditions
   //! (if defined).
@@ -90,9 +76,6 @@ public:
   //! Returns the current Interference, matching the
   //! conditions (if defined).
   Standard_EXPORT const occ::handle<TopOpeBRepDS_Interference>& Value() const;
-
-  Standard_EXPORT NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator&
-                  ChangeIterator();
 
 private:
   NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator myIterator;

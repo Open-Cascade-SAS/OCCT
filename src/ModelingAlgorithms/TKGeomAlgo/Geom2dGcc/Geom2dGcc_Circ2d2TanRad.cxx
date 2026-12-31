@@ -439,8 +439,14 @@ void Geom2dGcc_Circ2d2TanRad::Results(const GccAna_Circ2d2TanRad& Circ)
     {
       TheSame2(j) = 0;
     }
-    Circ.Tangency1(j, par1sol(j), pararg1(j), pnttg1sol(j));
-    Circ.Tangency2(j, par2sol(j), pararg2(j), pnttg2sol(j));
+    if (TheSame1(j) == 0)
+    {
+      Circ.Tangency1(j, par1sol(j), pararg1(j), pnttg1sol(j));
+    }
+    if (TheSame2(j) == 0)
+    {
+      Circ.Tangency2(j, par2sol(j), pararg2(j), pnttg2sol(j));
+    }
   }
 }
 

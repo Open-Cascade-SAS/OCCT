@@ -33,7 +33,6 @@
 #include <IntAna_IntConicQuad.hxx>
 #include <IntCurveSurface_IntersectionPoint.hxx>
 #include <Intf_Tool.hxx>
-#include <math_FunctionSetRoot.hxx>
 #include <NCollection_DynamicArray.hxx>
 #include <Precision.hxx>
 #include <gp_Pnt.hxx>
@@ -294,7 +293,17 @@ void PerformPolygonPolyhedronBSB(const CurveType&       theCurve,
   theInternalPerform(theCurve, thePolygon, theSurface, thePolyhedron, u1, v1, u2, v2, theBSB);
 }
 
-//! Internal perform with interference from BSB.
+//! Refines start points of polygon/polyhedron interference into intersection points.
+//! @param[in] theCurve curve
+//! @param[in] thePolygon polygon of curve
+//! @param[in] theSurface surface
+//! @param[in] thePolyhedron polyhedron of surface
+//! @param[in] theInterference interference of polygon and polyhedron
+//! @param[in] theU0 first U of surface
+//! @param[in] theV0 first V of surface
+//! @param[in] theU1 last U of surface
+//! @param[in] theV1 last V of surface
+//! @param[in] theAppend function which receives each found point
 template <typename CurveType,
           typename CurveTool,
           typename SurfaceType,
@@ -305,112 +314,45 @@ template <typename CurveType,
           typename CSFunctionType,
           typename ExactInterType,
           typename AppendFunc>
-void InternalPerformBSB(const CurveType&      theCurve,
-                        const PolygonType&    thePolygon,
-                        const SurfaceType&    theSurface,
-                        const PolyhedronType& thePolyhedron,
-                        const double          theU0,
-                        const double          theV0,
-                        const double          theU1,
-                        const double          theV1,
-                        Bnd_BoundSortBox&     theBSB,
-                        AppendFunc            theAppend)
+void InternalPerform(const CurveType&        theCurve,
+                     const PolygonType&      thePolygon,
+                     const SurfaceType&      theSurface,
+                     const PolyhedronType&   thePolyhedron,
+                     const InterferenceType& theInterference,
+                     const double            theU0,
+                     const double            theV0,
+                     const double            theU1,
+                     const double            theV1,
+                     AppendFunc              theAppend)
 {
-  InterferenceType     interference(thePolygon, thePolyhedron, theBSB);
-  CSFunctionType       theicsfunction(theSurface, theCurve);
-  ExactInterType       intersectionExacte(theicsfunction, THE_TOLTANGENCY);
-  math_FunctionSetRoot rsnld(intersectionExacte.Function());
-
-  double winf = thePolygon.InfParameter();
-  double wsup = thePolygon.SupParameter();
-
   IntCurveSurface_InterUtils::SortedStartPoints aStartPoints;
   IntCurveSurface_InterUtils::
-    CollectInterferencePoints<InterferenceType, PolyhedronType, PolygonType>(interference,
+    CollectInterferencePoints<InterferenceType, PolyhedronType, PolygonType>(theInterference,
                                                                              thePolyhedron,
                                                                              thePolygon,
                                                                              aStartPoints);
+  if (aStartPoints.IsEmpty())
+  {
+    return;
+  }
   IntCurveSurface_InterUtils::SortStartPoints(aStartPoints);
 
-  NCollection_DynamicArray<IntCurveSurface_IntersectionPoint> aResultPoints;
+  CSFunctionType theicsfunction(theSurface, theCurve);
+  ExactInterType intersectionExacte(theicsfunction, THE_TOLTANGENCY);
+
   IntCurveSurface_InterUtils::
     ProcessSortedPoints<ExactInterType, CurveType, CurveTool, SurfaceType, SurfaceTool>(
       intersectionExacte,
-      rsnld,
       aStartPoints,
       theU0,
       theU1,
       theV0,
       theV1,
-      winf,
-      wsup,
+      thePolygon.InfParameter(),
+      thePolygon.SupParameter(),
       theCurve,
       theSurface,
-      aResultPoints);
-
-  for (const IntCurveSurface_IntersectionPoint& aPoint : aResultPoints)
-  {
-    theAppend(aPoint);
-  }
-}
-
-//! Internal perform without BSB.
-template <typename CurveType,
-          typename CurveTool,
-          typename SurfaceType,
-          typename SurfaceTool,
-          typename PolygonType,
-          typename PolyhedronType,
-          typename InterferenceType,
-          typename CSFunctionType,
-          typename ExactInterType,
-          typename AppendFunc>
-void InternalPerform(const CurveType&      theCurve,
-                     const PolygonType&    thePolygon,
-                     const SurfaceType&    theSurface,
-                     const PolyhedronType& thePolyhedron,
-                     const double          theU0,
-                     const double          theV0,
-                     const double          theU1,
-                     const double          theV1,
-                     AppendFunc            theAppend)
-{
-  InterferenceType     interference(thePolygon, thePolyhedron);
-  CSFunctionType       theicsfunction(theSurface, theCurve);
-  ExactInterType       intersectionExacte(theicsfunction, THE_TOLTANGENCY);
-  math_FunctionSetRoot rsnld(intersectionExacte.Function());
-
-  double winf = thePolygon.InfParameter();
-  double wsup = thePolygon.SupParameter();
-
-  IntCurveSurface_InterUtils::SortedStartPoints aStartPoints;
-  IntCurveSurface_InterUtils::
-    CollectInterferencePoints<InterferenceType, PolyhedronType, PolygonType>(interference,
-                                                                             thePolyhedron,
-                                                                             thePolygon,
-                                                                             aStartPoints);
-  IntCurveSurface_InterUtils::SortStartPoints(aStartPoints);
-
-  NCollection_DynamicArray<IntCurveSurface_IntersectionPoint> aResultPoints;
-  IntCurveSurface_InterUtils::
-    ProcessSortedPoints<ExactInterType, CurveType, CurveTool, SurfaceType, SurfaceTool>(
-      intersectionExacte,
-      rsnld,
-      aStartPoints,
-      theU0,
-      theU1,
-      theV0,
-      theV1,
-      winf,
-      wsup,
-      theCurve,
-      theSurface,
-      aResultPoints);
-
-  for (const IntCurveSurface_IntersectionPoint& aPoint : aResultPoints)
-  {
-    theAppend(aPoint);
-  }
+      theAppend);
 }
 
 //! Internal perform for curve-quadric intersection.

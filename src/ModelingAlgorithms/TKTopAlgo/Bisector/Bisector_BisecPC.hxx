@@ -178,8 +178,6 @@ private:
   //! Computes the interval where the bisector is defined.
   Standard_EXPORT void ComputeIntervals();
 
-  Standard_EXPORT void CuspFilter();
-
   Standard_EXPORT double SearchBound(const double U1, const double U2) const;
 
   Standard_EXPORT void Init(const occ::handle<Geom2d_Curve>&    Curve,

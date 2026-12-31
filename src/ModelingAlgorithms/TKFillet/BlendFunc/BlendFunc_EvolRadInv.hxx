@@ -19,10 +19,10 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <Blend_FuncInv.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 class Law_Function;
-class math_Matrix;
+class MathUtils_Matrix;
 
 class BlendFunc_EvolRadInv : public Blend_FuncInv
 {
@@ -37,11 +37,12 @@ public:
   Standard_EXPORT void Set(const bool                            OnFirst,
                            const occ::handle<Adaptor2d_Curve2d>& COnSurf) override;
 
-  Standard_EXPORT void GetTolerance(math_Vector& Tolerance, const double Tol) const override;
+  Standard_EXPORT void GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const override;
 
-  Standard_EXPORT void GetBounds(math_Vector& InfBound, math_Vector& SupBound) const override;
+  Standard_EXPORT void GetBounds(MathUtils_Vector& InfBound,
+                                 MathUtils_Vector& SupBound) const override;
 
-  Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
+  Standard_EXPORT bool IsSolution(const MathUtils_Vector& Sol, const double Tol) override;
 
   //! returns the number of equations of the function.
   Standard_EXPORT int NbEquations() const override;
@@ -50,19 +51,15 @@ public:
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F) override;
 
   //! returns the values <F> of the functions and the derivatives
   //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X,
+                              MathUtils_Vector&       F,
+                              MathUtils_Matrix&       D) override;
 
   Standard_EXPORT void Set(const int Choix);
 

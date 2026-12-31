@@ -56,15 +56,6 @@ Standard_EXPORT void debON2d(const int iF)
 // clang-format off
 Standard_EXPORT TopAbs_State FUN_build_TB(TopOpeBRepBuild_Builder* const& PB,const int rank); // xpu290698
 // clang-format on
-Standard_EXPORT bool FUN_keepEON(const TopOpeBRepBuild_Builder& B,
-                                 const TopoDS_Shape&            sEG,
-                                 const TopoDS_Shape&            sFOR,
-                                 const TopoDS_Shape&            sFS,
-                                 const bool                     EGBoundFOR,
-                                 const TopOpeBRepDS_Transition& TFE,
-                                 const TopAbs_State             TB1,
-                                 const TopAbs_State             TB2);
-Standard_EXPORT void FUN_coutmess(const TCollection_AsciiString& m);
 
 //=================================================================================================
 
@@ -84,15 +75,6 @@ void TopOpeBRepBuild_BuilderON::Perform2d(TopOpeBRepBuild_Builder* const&       
   const TopOpeBRepDS_DataStructure&                               BDS = myPB->DataStructure()->DS();
   const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& lFEI =
     DS2d.ShapeInterferences(FOR);
-
-#ifdef OCCT_DEBUG
-  int  iFOR;
-  bool tFOR = myPB->GtraceSPS(FOR, iFOR);
-  if (tFOR)
-    debfillonf(iFOR);
-  if (tFOR)
-    std::cout << std::endl << "LI on F" << iFOR << std::endl;
-#endif
 
   for (NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator itI(lFEI); itI.More();
        itI.Next())
@@ -165,16 +147,6 @@ void TopOpeBRepBuild_BuilderON::GFillONParts2dWES2(const occ::handle<TopOpeBRepD
 #endif
   bool eghassd = HDS->HasSameDomain(EG);
 
-#ifdef OCCT_DEBUG
-  bool tFOR = myPB->GtraceSPS(iFOR);
-  //  bool tE=myPB->GtraceSPS(GI);
-  //  bool tEFOR = (tE && tFOR);
-  if (tFOR)
-  {
-    debON2d(iFOR);
-  }
-#endif
-
   int  iFCX     = SI;
   bool FFinSDSO = true;
 #ifdef OCCT_DEBUG
@@ -215,10 +187,6 @@ void TopOpeBRepBuild_BuilderON::GFillONParts2dWES2(const occ::handle<TopOpeBRepD
   //=========================================
   if (yap6)
   {
-#ifdef OCCT_DEBUG
-    if (tFOR)
-      std::cout << "* yap6 = 1" << std::endl;
-#endif
     TopAbs_Orientation neworiE = TopAbs_FORWARD;
     // FF est samedomain avec FCX
     // on evalue la transition de FOR par rapport a la matiere 2d de la face FCX
@@ -252,10 +220,6 @@ void TopOpeBRepBuild_BuilderON::GFillONParts2dWES2(const occ::handle<TopOpeBRepD
     {
       return; // nyiFUNRAISE
     }
-#ifdef OCCT_DEBUG
-    if (tFOR)
-      std::cout << " shareG=" << shareG << std::endl;
-#endif
 
     if (SO)
     {
@@ -315,10 +279,6 @@ void TopOpeBRepBuild_BuilderON::GFillONParts2dWES2(const occ::handle<TopOpeBRepD
     TopoDS_Shape newE = EspON;
     newE.Orientation(neworiE);
     myPWES->AddStartElement(newE);
-#ifdef OCCT_DEBUG
-    if (tFOR)
-      std::cout << "  add spON e" << GI << std::endl;
-#endif
     return;
   } // yap6
 

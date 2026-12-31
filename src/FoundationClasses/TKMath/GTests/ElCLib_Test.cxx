@@ -451,6 +451,64 @@ TEST(ElCLibTest, FiniteParabolaAcrossExponentRange)
 
 //==================================================================================================
 
+TEST(ElClibTests, CircleAndEllipseParameter_AnyLengthScale_RecoversAngle)
+{
+  // Parameter is an angle: it must not depend on length unit of radii.
+  const gp_Ax2   aPosition(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(gp_Dir::D::Z), gp_Dir(gp_Dir::D::X));
+  const gp_Ax22d aDirect2d(gp_Pnt2d(0.0, 0.0), gp_Dir2d(1.0, 0.0), gp_Dir2d(0.0, 1.0));
+  const gp_Ax22d anIndirect2d(gp_Pnt2d(0.0, 0.0), gp_Dir2d(1.0, 0.0), gp_Dir2d(0.0, -1.0));
+  for (const double aScale : std::array<double, 3>{1.0e-200, 1.0, 1.0e150})
+  {
+    const double aMajor = 2.0 * aScale;
+    const double aMinor = aScale;
+    for (const double aParameter : std::array<double, 4>{0.25, 0.5 * M_PI, 3.0, 5.5})
+    {
+      const double aCos = std::cos(aParameter);
+      const double aSin = std::sin(aParameter);
+      SCOPED_TRACE(testing::Message() << "scale " << aScale << " parameter " << aParameter);
+      EXPECT_NEAR(ElCLib::CircleParameter(aPosition, gp_Pnt(aMajor * aCos, aMajor * aSin, aScale)),
+                  aParameter,
+                  Precision::Angular());
+      EXPECT_NEAR(ElCLib::EllipseParameter(aPosition,
+                                           aMajor,
+                                           aMinor,
+                                           gp_Pnt(aMajor * aCos, aMinor * aSin, 0.0)),
+                  aParameter,
+                  Precision::Angular());
+      EXPECT_NEAR(ElCLib::CircleParameter(aDirect2d, gp_Pnt2d(aMajor * aCos, aMajor * aSin)),
+                  aParameter,
+                  Precision::Angular());
+      EXPECT_NEAR(ElCLib::CircleParameter(anIndirect2d, gp_Pnt2d(aMajor * aCos, -aMajor * aSin)),
+                  aParameter,
+                  Precision::Angular());
+      EXPECT_NEAR(
+        ElCLib::EllipseParameter(aDirect2d, aMajor, aMinor, gp_Pnt2d(aMajor * aCos, aMinor * aSin)),
+        aParameter,
+        Precision::Angular());
+      EXPECT_NEAR(ElCLib::EllipseParameter(anIndirect2d,
+                                           aMajor,
+                                           aMinor,
+                                           gp_Pnt2d(aMajor * aCos, -aMinor * aSin)),
+                  aParameter,
+                  Precision::Angular());
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(ElClibTests, CircleAndEllipseParameter_CenterPoint_ReturnsZero)
+{
+  const gp_Ax2   aPosition(gp_Pnt(1.0, 2.0, 3.0), gp_Dir(gp_Dir::D::Z), gp_Dir(gp_Dir::D::X));
+  const gp_Ax22d aPosition2d(gp_Pnt2d(1.0, 2.0), gp_Dir2d(1.0, 0.0), gp_Dir2d(0.0, 1.0));
+  EXPECT_EQ(ElCLib::CircleParameter(aPosition, gp_Pnt(1.0, 2.0, 7.0)), 0.0);
+  EXPECT_EQ(ElCLib::EllipseParameter(aPosition, 2.0, 1.0, gp_Pnt(1.0, 2.0, 3.0)), 0.0);
+  EXPECT_EQ(ElCLib::CircleParameter(aPosition2d, gp_Pnt2d(1.0, 2.0)), 0.0);
+  EXPECT_EQ(ElCLib::EllipseParameter(aPosition2d, 2.0, 1.0, gp_Pnt2d(1.0, 2.0)), 0.0);
+}
+
+//==================================================================================================
+
 TEST(ElClibTests, InPeriodUnderflow)
 {
   const double aTiny = std::nextafter(0.0, 1.0);

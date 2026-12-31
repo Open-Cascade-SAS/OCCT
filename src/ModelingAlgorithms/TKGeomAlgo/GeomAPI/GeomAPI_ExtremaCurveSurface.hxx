@@ -22,7 +22,7 @@
 #include <Standard_Handle.hxx>
 
 #include <Standard_Integer.hxx>
-#include <Extrema_ExtCS.hxx>
+#include <ExtremaCS_Solver.hxx>
 class Geom_Curve;
 class Geom_Surface;
 class gp_Pnt;
@@ -138,7 +138,7 @@ public:
   Standard_EXPORT double Distance(const int Index) const;
 
   //! Returns True if the curve is on a parallel surface.
-  bool IsParallel() const { return myExtCS.IsParallel(); }
+  bool IsParallel() const { return myResult != nullptr && myResult->IsInfinite(); }
 
   //! Returns the points PC on the curve and PS on the
   //! surface, which are the ends of the shortest extremum computed by this algorithm.
@@ -158,12 +158,24 @@ public:
   Standard_EXPORT        operator double() const;
 
   //! Returns the algorithmic object from Extrema
-  const Extrema_ExtCS& Extrema() const;
+  //! @return result of last search, empty when there is none
+  const ExtremaCS::Result& Extrema() const;
 
 private:
-  bool          myIsDone;
-  int           myIndex;
-  Extrema_ExtCS myExtCS;
+  //! Returns a solution with points.
+  const ExtremaCS::ExtremumResult& solution(const int theIndex) const;
+
+  //! Returns square distance of a solution.
+  double squareDistance(const int theIndex) const;
+
+  //! Selects nearest of found solutions.
+  void setSolutions(const ExtremaCS::Result& theResult);
+
+  bool                     myIsDone;
+  int                      myIndex;
+  ExtremaCS_Solver         mySolver;           //!< Search, owns its result
+  const ExtremaCS::Result* myResult = nullptr; //!< Result of last search
+  int                      myNbExt  = 0; //!< Number of solutions, 1 for a distance without points
 };
 
 #include <GeomAPI_ExtremaCurveSurface.lxx>

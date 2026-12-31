@@ -21,15 +21,13 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
-#include <math_FunctionSetWithDerivatives.hxx>
 #include <Standard_Boolean.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 class Adaptor2d_Curve2d;
 class Geom2dInt_Geom2dCurveTool;
-class math_Matrix;
+class MathUtils_Matrix;
 
 class Geom2dInt_TheDistBetweenPCurvesOfTheIntPCurvePCurveOfGInter
-    : public math_FunctionSetWithDerivatives
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -39,28 +37,22 @@ public:
     const Adaptor2d_Curve2d& curve2);
 
   //! returns 2.
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
   //! returns 2.
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
   //! computes the values <F> of the Functions for the
   //! variable <X>.
   //! returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
   //! returns the values <F> of the functions and the derivatives
   //! <D> for the variable <X>.
   //! returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D);
 
 private:
   void* thecurve1;

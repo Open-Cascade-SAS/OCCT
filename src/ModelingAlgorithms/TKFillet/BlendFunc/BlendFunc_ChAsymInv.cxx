@@ -26,7 +26,7 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <BlendFunc.hxx>
 #include <BlendFunc_ChAsymInv.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Precision.hxx>
 
 #include <Adaptor3d_CurveOnSurface.hxx>
@@ -76,94 +76,94 @@ void BlendFunc_ChAsymInv::Set(const bool OnFirst, const occ::handle<Adaptor2d_Cu
 
 //=================================================================================================
 
-void BlendFunc_ChAsymInv::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BlendFunc_ChAsymInv::GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const
 {
   const occ::handle<Adaptor3d_Surface>& aSurface = first ? surf1 : surf2;
-  Tolerance(1) = Adaptor3d_CurveOnSurface::Resolution(*csurf, *aSurface, Tol);
-  Tolerance(2) = curv->Resolution(Tol);
+  Tolerance.ChangeAt(0) = Adaptor3d_CurveOnSurface::Resolution(*csurf, *aSurface, Tol);
+  Tolerance.ChangeAt(1) = curv->Resolution(Tol);
   if (first)
   {
-    Tolerance(3) = surf2->UResolution(Tol);
-    Tolerance(4) = surf2->VResolution(Tol);
+    Tolerance.ChangeAt(2) = surf2->UResolution(Tol);
+    Tolerance.ChangeAt(3) = surf2->VResolution(Tol);
   }
   else
   {
-    Tolerance(3) = surf1->UResolution(Tol);
-    Tolerance(4) = surf1->VResolution(Tol);
+    Tolerance.ChangeAt(2) = surf1->UResolution(Tol);
+    Tolerance.ChangeAt(3) = surf1->VResolution(Tol);
   }
 }
 
 //=================================================================================================
 
-void BlendFunc_ChAsymInv::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BlendFunc_ChAsymInv::GetBounds(MathUtils_Vector& InfBound, MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = csurf->FirstParameter();
-  InfBound(2) = curv->FirstParameter();
-  SupBound(1) = csurf->LastParameter();
-  SupBound(2) = curv->LastParameter();
+  InfBound.ChangeAt(0) = csurf->FirstParameter();
+  InfBound.ChangeAt(1) = curv->FirstParameter();
+  SupBound.ChangeAt(0) = csurf->LastParameter();
+  SupBound.ChangeAt(1) = curv->LastParameter();
 
   if (first)
   {
-    InfBound(3) = surf2->FirstUParameter();
-    InfBound(4) = surf2->FirstVParameter();
-    SupBound(3) = surf2->LastUParameter();
-    SupBound(4) = surf2->LastVParameter();
-    if (!Precision::IsInfinite(InfBound(3)) && !Precision::IsInfinite(SupBound(3)))
+    InfBound.ChangeAt(2) = surf2->FirstUParameter();
+    InfBound.ChangeAt(3) = surf2->FirstVParameter();
+    SupBound.ChangeAt(2) = surf2->LastUParameter();
+    SupBound.ChangeAt(3) = surf2->LastVParameter();
+    if (!Precision::IsInfinite(InfBound.At(2)) && !Precision::IsInfinite(SupBound.At(2)))
     {
-      const double range = (SupBound(3) - InfBound(3));
-      InfBound(3) -= range;
-      SupBound(3) += range;
+      const double range = (SupBound.At(2) - InfBound.At(2));
+      InfBound.ChangeAt(2) -= range;
+      SupBound.ChangeAt(2) += range;
     }
-    if (!Precision::IsInfinite(InfBound(4)) && !Precision::IsInfinite(SupBound(4)))
+    if (!Precision::IsInfinite(InfBound.At(3)) && !Precision::IsInfinite(SupBound.At(3)))
     {
-      const double range = (SupBound(4) - InfBound(4));
-      InfBound(4) -= range;
-      SupBound(4) += range;
+      const double range = (SupBound.At(3) - InfBound.At(3));
+      InfBound.ChangeAt(3) -= range;
+      SupBound.ChangeAt(3) += range;
     }
   }
   else
   {
-    InfBound(3) = surf1->FirstUParameter();
-    InfBound(4) = surf1->FirstVParameter();
-    SupBound(3) = surf1->LastUParameter();
-    SupBound(4) = surf1->LastVParameter();
-    if (!Precision::IsInfinite(InfBound(3)) && !Precision::IsInfinite(SupBound(3)))
+    InfBound.ChangeAt(2) = surf1->FirstUParameter();
+    InfBound.ChangeAt(3) = surf1->FirstVParameter();
+    SupBound.ChangeAt(2) = surf1->LastUParameter();
+    SupBound.ChangeAt(3) = surf1->LastVParameter();
+    if (!Precision::IsInfinite(InfBound.At(2)) && !Precision::IsInfinite(SupBound.At(2)))
     {
-      const double range = (SupBound(3) - InfBound(3));
-      InfBound(3) -= range;
-      SupBound(3) += range;
+      const double range = (SupBound.At(2) - InfBound.At(2));
+      InfBound.ChangeAt(2) -= range;
+      SupBound.ChangeAt(2) += range;
     }
-    if (!Precision::IsInfinite(InfBound(4)) && !Precision::IsInfinite(SupBound(4)))
+    if (!Precision::IsInfinite(InfBound.At(3)) && !Precision::IsInfinite(SupBound.At(3)))
     {
-      const double range = (SupBound(4) - InfBound(4));
-      InfBound(4) -= range;
-      SupBound(4) += range;
+      const double range = (SupBound.At(3) - InfBound.At(3));
+      InfBound.ChangeAt(3) -= range;
+      SupBound.ChangeAt(3) += range;
     }
   }
 }
 
 //=================================================================================================
 
-bool BlendFunc_ChAsymInv::IsSolution(const math_Vector& Sol, const double Tol)
+bool BlendFunc_ChAsymInv::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
-  math_Vector valsol(1, 4);
-  gp_Pnt      pts1, pts2, ptgui;
-  gp_Vec      nplan, d1gui, Nsurf1, tsurf1;
-  gp_Vec      d1u1, d1v1;
+  MathUtils_Vector valsol(1, 4);
+  gp_Pnt           pts1, pts2, ptgui;
+  gp_Vec           nplan, d1gui, Nsurf1, tsurf1;
+  gp_Vec           d1u1, d1v1;
 
-  curv->D1(Sol(2), ptgui, d1gui);
+  curv->D1(Sol.At(1), ptgui, d1gui);
   nplan = d1gui.Normalized();
 
-  gp_Pnt2d pt2d(csurf->Value(Sol(1)));
+  gp_Pnt2d pt2d(csurf->Value(Sol.At(0)));
 
   if (first)
   {
     surf1->D1(pt2d.X(), pt2d.Y(), pts1, d1u1, d1v1);
-    pts2 = surf2->Value(Sol(3), Sol(4));
+    pts2 = surf2->Value(Sol.At(2), Sol.At(3));
   }
   else
   {
-    surf1->D1(Sol(3), Sol(4), pts1, d1u1, d1v1);
+    surf1->D1(Sol.At(2), Sol.At(3), pts1, d1u1, d1v1);
     pts2 = surf2->Value(pt2d.X(), pt2d.Y());
   }
 
@@ -185,7 +185,7 @@ bool BlendFunc_ChAsymInv::IsSolution(const math_Vector& Sol, const double Tol)
 
 //=================================================================================================
 
-bool BlendFunc_ChAsymInv::ComputeValues(const math_Vector& X, const int DegF, const int DegL)
+bool BlendFunc_ChAsymInv::ComputeValues(const MathUtils_Vector& X, const int DegF, const int DegL)
 {
   if (DegF > DegL)
   {
@@ -202,29 +202,29 @@ bool BlendFunc_ChAsymInv::ComputeValues(const math_Vector& X, const int DegF, co
 
   if ((DegF == 0) && (DegL == 0))
   {
-    curv->D1(X(2), ptgui, d1gui);
+    curv->D1(X.At(1), ptgui, d1gui);
     nplan = d1gui.Normalized();
 
     if (choix % 2 != 0)
     {
       nplan.Reverse();
     }
-    pt2d = csurf->Value(X(1));
+    pt2d = csurf->Value(X.At(0));
 
     if (first)
     {
       surf1->D1(pt2d.X(), pt2d.Y(), pts1, d1u1, d1v1);
-      pts2 = surf2->Value(X(3), X(4));
+      pts2 = surf2->Value(X.At(2), X.At(3));
     }
     else
     {
-      surf1->D1(X(3), X(4), pts1, d1u1, d1v1);
+      surf1->D1(X.At(2), X.At(3), pts1, d1u1, d1v1);
       pts2 = surf2->Value(pt2d.X(), pt2d.Y());
     }
   }
   else
   {
-    curv->D2(X(2), ptgui, d1gui, d2gui);
+    curv->D2(X.At(1), ptgui, d1gui, d2gui);
     nplan  = d1gui.Normalized();
     Normg  = d1gui.Magnitude();
     dnplan = (d2gui - nplan.Dot(d2gui) * nplan) / Normg;
@@ -236,16 +236,16 @@ bool BlendFunc_ChAsymInv::ComputeValues(const math_Vector& X, const int DegF, co
       Normg = -Normg;
     }
 
-    csurf->D1(X(1), pt2d, v2d);
+    csurf->D1(X.At(0), pt2d, v2d);
 
     if (first)
     {
       surf1->D2(pt2d.X(), pt2d.Y(), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
-      surf2->D1(X(3), X(4), pts2, d1u2, d1v2);
+      surf2->D1(X.At(2), X.At(3), pts2, d1u2, d1v2);
     }
     else
     {
-      surf1->D2(X(3), X(4), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
+      surf1->D2(X.At(2), X.At(3), pts1, d1u1, d1v1, d2u1, d2v1, d2uv1);
       surf2->D1(pt2d.X(), pt2d.Y(), pts2, d1u2, d1v2);
     }
   }
@@ -358,7 +358,7 @@ bool BlendFunc_ChAsymInv::ComputeValues(const math_Vector& X, const int DegF, co
 
 //=================================================================================================
 
-bool BlendFunc_ChAsymInv::Value(const math_Vector& X, math_Vector& F)
+bool BlendFunc_ChAsymInv::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   const bool Error = ComputeValues(X, 0, 0);
   F                = FX;
@@ -367,49 +367,12 @@ bool BlendFunc_ChAsymInv::Value(const math_Vector& X, math_Vector& F)
 
 //=================================================================================================
 
-bool BlendFunc_ChAsymInv::Derivatives(const math_Vector& X, math_Matrix& D)
-{
-  const bool Error = ComputeValues(X, 1, 1);
-  D                = DX;
-  return Error;
-}
-
-//=================================================================================================
-
-bool BlendFunc_ChAsymInv::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool BlendFunc_ChAsymInv::Values(const MathUtils_Vector& X,
+                                 MathUtils_Vector&       F,
+                                 MathUtils_Matrix&       D)
 {
   const bool Error = ComputeValues(X, 0, 1);
   F                = FX;
   D                = DX;
   return Error;
-  /*  std::cout<<std::endl;
-    std::cout<<" test ChAsymInv"<<std::endl;
-    std::cout<<"calcul exact  <-->  approche"<<std::endl;
-
-    math_Vector X1(1,4);
-    math_Vector F1(1,4);
-    X1 = X; X1(1) += 1.e-10;
-    Value(X1,F1);
-    std::cout<<"D(1,1) : "<<D(1,1)<<" "<<(F1(1) - F(1)) * 1.e10<<std::endl;
-    std::cout<<"D(2,1) : "<<D(2,1)<<" "<<(F1(2) - F(2)) * 1.e10<<std::endl;
-    std::cout<<"D(3,1) : "<<D(3,1)<<" "<<(F1(3) - F(3)) * 1.e10<<std::endl;
-    std::cout<<"D(4,1) : "<<D(4,1)<<" "<<(F1(4) - F(4)) * 1.e10<<std::endl;
-    X1 = X; X1(2) += 1.e-10;
-    Value(X1,F1);
-    std::cout<<"D(1,2) : "<<D(1,2)<<" "<<(F1(1) - F(1)) * 1.e10<<std::endl;
-    std::cout<<"D(2,2) : "<<D(2,2)<<" "<<(F1(2) - F(2)) * 1.e10<<std::endl;
-    std::cout<<"D(3,2) : "<<D(3,2)<<" "<<(F1(3) - F(3)) * 1.e10<<std::endl;
-    std::cout<<"D(4,2) : "<<D(4,2)<<" "<<(F1(4) - F(4)) * 1.e10<<std::endl;
-    X1 = X; X1(3) += 1.e-10;
-    Value(X1,F1);
-    std::cout<<"D(1,3) : "<<D(1,3)<<" "<<(F1(1) - F(1)) * 1.e10<<std::endl;
-    std::cout<<"D(2,3) : "<<D(2,3)<<" "<<(F1(2) - F(2)) * 1.e10<<std::endl;
-    std::cout<<"D(3,3) : "<<D(3,3)<<" "<<(F1(3) - F(3)) * 1.e10<<std::endl;
-    std::cout<<"D(4,3) : "<<D(4,3)<<" "<<(F1(4) - F(4)) * 1.e10<<std::endl;
-    X1 = X; X1(4) += 1.e-10;
-    Value(X1,F1);
-    std::cout<<"D(1,4) : "<<D(1,4)<<" "<<(F1(1) - F(1)) * 1.e10<<std::endl;
-    std::cout<<"D(2,4) : "<<D(2,4)<<" "<<(F1(2) - F(2)) * 1.e10<<std::endl;
-    std::cout<<"D(3,4) : "<<D(3,4)<<" "<<(F1(3) - F(3)) * 1.e10<<std::endl;
-    std::cout<<"D(4,4) : "<<D(4,4)<<" "<<(F1(4) - F(4)) * 1.e10<<std::endl;*/
 }

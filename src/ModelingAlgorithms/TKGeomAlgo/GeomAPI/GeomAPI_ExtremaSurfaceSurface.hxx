@@ -22,7 +22,7 @@
 #include <Standard_Handle.hxx>
 
 #include <Standard_Integer.hxx>
-#include <Extrema_ExtSS.hxx>
+#include <ExtremaSS_Solver.hxx>
 class Geom_Surface;
 class gp_Pnt;
 
@@ -147,7 +147,7 @@ public:
   Standard_EXPORT double Distance(const int Index) const;
 
   //! Returns True if the surfaces are parallel
-  bool IsParallel() const { return myExtSS.IsParallel(); }
+  bool IsParallel() const { return myResult != nullptr && myResult->IsInfinite(); }
 
   //! Returns the points P1 on the first surface and P2 on
   //! the second surface, which are the ends of the
@@ -172,12 +172,24 @@ public:
   Standard_EXPORT        operator double() const;
 
   //! return the algorithmic object from Extrema
-  const Extrema_ExtSS& Extrema() const;
+  //! @return result of last search, empty when there is none
+  const ExtremaSS::Result& Extrema() const;
 
 private:
-  bool          myIsDone;
-  int           myIndex;
-  Extrema_ExtSS myExtSS;
+  //! Returns a solution with points.
+  const ExtremaSS::ExtremumResult& solution(const int theIndex) const;
+
+  //! Returns square distance of a solution.
+  double squareDistance(const int theIndex) const;
+
+  //! Selects nearest of found solutions.
+  void setSolutions(const ExtremaSS::Result& theResult);
+
+  bool                     myIsDone;
+  int                      myIndex;
+  ExtremaSS_Solver         mySolver;           //!< Search, owns its result
+  const ExtremaSS::Result* myResult = nullptr; //!< Result of last search
+  int                      myNbExt  = 0; //!< Number of solutions, 1 for a distance without points
 };
 
 #include <GeomAPI_ExtremaSurfaceSurface.lxx>

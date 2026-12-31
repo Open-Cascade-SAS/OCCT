@@ -28,9 +28,9 @@
 #include <gp_Pnt.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_XY.hxx>
-#include <math_Gauss.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathLin_Gauss.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Plate_D1.hxx>
 #include <Plate_D2.hxx>
 #include <Plate_D3.hxx>
@@ -215,30 +215,33 @@ Plate_FreeGtoCConstraint::Plate_FreeGtoCConstraint(const gp_XY&    point2d,
   gp_XYZ Su = D1S.Du + du;
   gp_XYZ Sv = D1S.Dv + dv;
 
-  math_Matrix mat(0, 1, 0, 1);
+  MathUtils_Matrix mat(0, 1, 0, 1);
   mat(0, 0) = Su * D1T.Du;
   mat(0, 1) = Su * D1T.Dv;
   mat(1, 0) = Sv * D1T.Du;
   mat(1, 1) = Sv * D1T.Dv;
-  math_Gauss gauss(mat);
+  const MathLin::LUResult gauss =
+    MathLin::LU(mat, MathLin::THE_ABSOLUTE_MIN_PIVOT, MathLin::PivotCriterion::Absolute);
   if (!gauss.IsDone())
   {
     return;
   }
 
-  math_Vector vec(0, 1);
+  MathUtils_Vector vec(0, 1);
   vec(0) = Su * Su;
   vec(1) = Su * Sv;
-  math_Vector sol(0, 1);
+  MathUtils_Vector sol(0, 1);
 
-  gauss.Solve(vec, sol);
+  sol = vec;
+  MathLin::SolveInPlace(gauss, sol);
   double a = sol(0);
   double b = sol(1);
 
   vec(0) = Sv * Su;
   vec(1) = Sv * Sv;
 
-  gauss.Solve(vec, sol);
+  sol = vec;
+  MathLin::SolveInPlace(gauss, sol);
   double c = sol(0);
   double d = sol(1);
 
@@ -371,30 +374,33 @@ Plate_FreeGtoCConstraint::Plate_FreeGtoCConstraint(const gp_XY&    point2d,
   gp_XYZ Su = D1S.Du + du;
   gp_XYZ Sv = D1S.Dv + dv;
 
-  math_Matrix mat(0, 1, 0, 1);
+  MathUtils_Matrix mat(0, 1, 0, 1);
   mat(0, 0) = Su * D1T.Du;
   mat(0, 1) = Su * D1T.Dv;
   mat(1, 0) = Sv * D1T.Du;
   mat(1, 1) = Sv * D1T.Dv;
-  math_Gauss gauss(mat);
+  const MathLin::LUResult gauss =
+    MathLin::LU(mat, MathLin::THE_ABSOLUTE_MIN_PIVOT, MathLin::PivotCriterion::Absolute);
   if (!gauss.IsDone())
   {
     return;
   }
 
-  math_Vector vec(0, 1);
+  MathUtils_Vector vec(0, 1);
   vec(0) = Su * Su;
   vec(1) = Su * Sv;
-  math_Vector sol(0, 1);
+  MathUtils_Vector sol(0, 1);
 
-  gauss.Solve(vec, sol);
+  sol = vec;
+  MathLin::SolveInPlace(gauss, sol);
   double a = sol(0);
   double b = sol(1);
 
   vec(0) = Sv * Su;
   vec(1) = Sv * Sv;
 
-  gauss.Solve(vec, sol);
+  sol = vec;
+  MathLin::SolveInPlace(gauss, sol);
   double c = sol(0);
   double d = sol(1);
 
@@ -415,19 +421,22 @@ Plate_FreeGtoCConstraint::Plate_FreeGtoCConstraint(const gp_XY&    point2d,
 
   vec(0) = (D2S.Duu + duu - Suu) * Su;
   vec(1) = (D2S.Duu + duu - Suu) * Sv;
-  gauss.Solve(vec, sol);
+  sol    = vec;
+  MathLin::SolveInPlace(gauss, sol);
   double B0uu = sol(0);
   double B1uu = sol(1);
 
   vec(0) = (D2S.Duv + duv - Suv) * Su;
   vec(1) = (D2S.Duv + duv - Suv) * Sv;
-  gauss.Solve(vec, sol);
+  sol    = vec;
+  MathLin::SolveInPlace(gauss, sol);
   double B0uv = sol(0);
   double B1uv = sol(1);
 
   vec(0) = (D2S.Dvv + dvv - Svv) * Su;
   vec(1) = (D2S.Dvv + dvv - Svv) * Sv;
-  gauss.Solve(vec, sol);
+  sol    = vec;
+  MathLin::SolveInPlace(gauss, sol);
   double B0vv = sol(0);
   double B1vv = sol(1);
 

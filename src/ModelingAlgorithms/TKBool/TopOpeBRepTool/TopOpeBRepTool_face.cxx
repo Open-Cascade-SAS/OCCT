@@ -114,25 +114,6 @@ const TopoDS_Face& TopOpeBRepTool_face::Ffinite() const
   return myFfinite;
 }
 
-//=================================================================================================
-
-const TopoDS_Wire& TopOpeBRepTool_face::W() const
-{
-  return myW;
-}
-
 //=======================================================================
 // function : TopoDS_Face&
 // purpose  :
-//=======================================================================
-
-TopoDS_Face TopOpeBRepTool_face::RealF() const
-{
-  if (myfinite)
-  {
-    return myFfinite;
-  }
-  TopoDS_Face realf;
-  FUN_reverse(myFfinite, realf);
-  return realf;
-}

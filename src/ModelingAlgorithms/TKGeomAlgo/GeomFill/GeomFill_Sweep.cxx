@@ -25,8 +25,6 @@
 
 //  Modified by skv - Fri Feb  6 11:44:48 2004 OCC5073
 
-#include <AdvApprox_ApproxAFunction.hxx>
-#include <AdvApprox_PrefAndRec.hxx>
 #include <Approx_SweepApproximation.hxx>
 #include <ElCLib.hxx>
 #include <ElSLib.hxx>
@@ -51,7 +49,6 @@
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomConvert_ApproxSurface.hxx>
 #include <GeomFill_LocationLaw.hxx>
-#include <GeomFill_LocFunction.hxx>
 #include <GeomFill_SectionLaw.hxx>
 #include <GeomFill_Sweep.hxx>
 #include <GeomFill_SweepFunction.hxx>
@@ -75,39 +72,6 @@
 #include <NCollection_Array1.hxx>
 
 // #include <NCollection_Array1<gp_Mat>.hxx>
-//=======================================================================
-// class : GeomFill_Sweep_Eval
-// purpose: The evaluator for curve approximation
-//=======================================================================
-class GeomFill_Sweep_Eval : public AdvApprox_EvaluatorFunction
-{
-public:
-  GeomFill_Sweep_Eval(GeomFill_LocFunction& theTool)
-      : theAncore(theTool)
-  {
-  }
-
-  void Evaluate(int*    Dimension,
-                double  StartEnd[2],
-                double* Parameter,
-                int*    DerivativeRequest,
-                double* Result, // [Dimension]
-                int*    ErrorCode) override;
-
-private:
-  GeomFill_LocFunction& theAncore;
-};
-
-void GeomFill_Sweep_Eval::Evaluate(int*, /*Dimension*/
-                                   double  StartEnd[2],
-                                   double* Parameter,
-                                   int*    DerivativeRequest,
-                                   double* Result, // [Dimension]
-                                   int*    ErrorCode)
-{
-  theAncore.DN(*Parameter, StartEnd[0], StartEnd[1], *DerivativeRequest, Result[0], ErrorCode[0]);
-}
-
 //=================================================================================================
 
 GeomFill_Sweep::GeomFill_Sweep(const occ::handle<GeomFill_LocationLaw>& Location,
@@ -186,10 +150,10 @@ bool GeomFill_Sweep::VReversed() const
 //=================================================================================================
 
 void GeomFill_Sweep::Build(const occ::handle<GeomFill_SectionLaw>& Section,
-                           const GeomFill_ApproxStyle              Methode,
-                           const GeomAbs_Shape                     Continuity,
-                           const int                               Degmax,
-                           const int                               Segmax)
+                           const GeomFill_ApproxStyle /*Methode*/,
+                           const GeomAbs_Shape Continuity,
+                           const int           Degmax,
+                           const int           Segmax)
 {
   // Inits
   done        = false;
@@ -202,7 +166,7 @@ void GeomFill_Sweep::Build(const occ::handle<GeomFill_SectionLaw>& Section,
     mySec->GetDomain(SFirst, SLast);
   }
 
-  bool isKPart = false, isProduct = false;
+  bool isKPart = false;
 
   // Traitement des KPart
   if (myKPart)
@@ -216,19 +180,7 @@ void GeomFill_Sweep::Build(const occ::handle<GeomFill_SectionLaw>& Section,
     isUReversed = isVReversed = false;
   }
 
-  // Traitement des produits Formelles
-  if ((!isKPart) && (Methode == GeomFill_Location))
-  {
-    occ::handle<Geom_BSplineSurface> BS;
-    BS = mySec->BSplineSurface();
-    if (!BS.IsNull())
-    {
-      // Approx de la loi
-      //    isProduct = BuildProduct(Continuity, Degmax, Segmax);
-    }
-  }
-
-  if (isKPart || isProduct)
+  if (isKPart)
   {
     // Approx du 2d
     done = Build2d(Continuity, Degmax, Segmax);
@@ -392,95 +344,6 @@ bool GeomFill_Sweep::BuildAll(const GeomAbs_Shape Continuity, const int Degmax, 
         CError->SetValue(2, myCurve2d->Length(), 0.);
       }
     } // if (myCurve2d.IsNull())
-  }
-  return Ok;
-}
-
-//=================================================================================================
-
-bool GeomFill_Sweep::BuildProduct(const GeomAbs_Shape Continuity,
-                                  const int           Degmax,
-                                  const int           Segmax)
-{
-  bool Ok = false;
-
-  occ::handle<Geom_BSplineSurface> BSurf =
-    occ::down_cast<Geom_BSplineSurface>(mySec->BSplineSurface()->Copy());
-  if (BSurf.IsNull())
-  {
-    return Ok; // Ce mode de construction est impossible
-  }
-
-  int                  NbIntervalC2, NbIntervalC3;
-  GeomFill_LocFunction Func(myLoc);
-
-  NbIntervalC2 = myLoc->NbIntervals(GeomAbs_C2);
-  NbIntervalC3 = myLoc->NbIntervals(GeomAbs_C3);
-  NCollection_Array1<double> Param_de_decoupeC2(1, NbIntervalC2 + 1);
-  myLoc->Intervals(Param_de_decoupeC2, GeomAbs_C2);
-  NCollection_Array1<double> Param_de_decoupeC3(1, NbIntervalC3 + 1);
-  myLoc->Intervals(Param_de_decoupeC3, GeomAbs_C3);
-
-  AdvApprox_PrefAndRec Preferentiel(Param_de_decoupeC2, Param_de_decoupeC3);
-
-  occ::handle<NCollection_HArray1<double>> ThreeDTol = new (NCollection_HArray1<double>)(1, 4);
-  ThreeDTol->Init(Tol3d); // A Affiner...
-
-  GeomFill_Sweep_Eval       eval(Func);
-  AdvApprox_ApproxAFunction Approx(0,
-                                   0,
-                                   4,
-                                   ThreeDTol,
-                                   ThreeDTol,
-                                   ThreeDTol,
-                                   First,
-                                   Last,
-                                   Continuity,
-                                   Degmax,
-                                   Segmax,
-                                   eval,
-                                   Preferentiel);
-#ifdef OCCT_DEBUG
-  Approx.Dump(std::cout);
-#endif
-
-  Ok = Approx.HasResult();
-  if (Ok)
-  {
-    /*    TColgp_Array1OfMat TM(1, nbpoles);
-        occ::handle<NCollection_HArray2<gp_Pnt>> ResPoles;
-        ResPoles = Approx.Poles();
-
-        // Produit Tensoriel
-        for (ii=1; ii<=nbpoles; ii++) {
-          TM(ii).SetCols(ResPoles->Value(ii,2).XYZ(),
-                         ResPoles->Value(ii,3).XYZ(),
-                         ResPoles->Value(ii,4).XYZ());
-          TR(ii) = ResPoles->Value(ii,1);
-        }
-        GeomLib::TensorialProduct(BSurf, TM, TR,
-                                  Approx.Knots()->Array1(),
-                                  Approx.Multiplicities()->Array1());
-
-        // Somme
-        NCollection_Array1<gp_Pnt> TPoles(1, nbpoles);
-        for (ii=1; ii<=nbpoles; ii++) {
-          TPoles(ii) = ResPoles->Value(ii,1);
-        }
-        occ::handle<Geom_BsplineCurve> BS =
-          new (Geom_BsplineCurve) (Poles,
-                                   Approx.Knots()->Array1(),
-                                   Approx.Multiplicities()->Array1(),
-                                   Approx.Degree());
-        for (ii=1; ii<=BSurf->NbVKnots(); ii++)
-          BS->InsertKnot( BSurf->VKnot(ii),
-                         BSurf->VMultiplicity(ii),
-                         Precision::Confusion());
-       NCollection_Array2<gp_Pnt> SurfPoles (1, BSurf->NbUPoles());
-       for (ii=1;
-
-    */
-    mySurface = BSurf;
   }
   return Ok;
 }
@@ -858,11 +721,6 @@ bool GeomFill_Sweep::BuildKPart()
                     Tf(3, 2),
                     Tf(3, 3),
                     Tf(3, 4));
-      //      }
-      //      catch (Standard_ConstructionError) {
-      //        IsTrsf = false;
-      //      }
-      // La section
       occ::handle<Geom_Curve> Section;
       Section = mySec->ConstantSection();
       GeomAdaptor_Curve AC(Section);

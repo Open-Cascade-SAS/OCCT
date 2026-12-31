@@ -37,11 +37,6 @@
 #define Elips_a prm1
 #define Elips_b prm2
 #define Elips_c prm3
-
-#define Elips_aa (Elips_a * Elips_a)
-#define Elips_bb (Elips_b * Elips_b)
-#define Elips_x0 (Axis.Location().X())
-#define Elips_y0 (Axis.Location().Y())
 //======================================================================
 #define Hypr_a prm1
 #define Hypr_b prm2

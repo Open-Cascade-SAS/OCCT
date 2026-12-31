@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <array>
 
 #include <Geom2d_BezierCurve.hxx>
 #include <gp_Pnt2d.hxx>
@@ -21,6 +22,99 @@
 #include <gp_Trsf2d.hxx>
 #include <NCollection_Array1.hxx>
 #include <Precision.hxx>
+
+TEST(Geom2d_BezierCurve_ControlTest, EqualWeightsAreNotStored)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 3);
+  aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(4, 8);
+  aPoles.ChangeAt(2) = gp_Pnt2d(8, 0);
+  NCollection_Array1<double> aWeights(1, 3);
+  aWeights.Init(7.9);
+  const Geom2d_BezierCurve aCurve(aPoles, aWeights);
+  const Geom2d_BezierCurve aCopy(aCurve);
+  EXPECT_FALSE(aCurve.IsRational());
+  EXPECT_FALSE(aCopy.IsRational());
+  EXPECT_EQ(aCurve.Weights(), nullptr);
+  EXPECT_EQ(aCopy.Weights(), nullptr);
+  for (int anIndex = 1; anIndex <= 3; ++anIndex)
+  {
+    EXPECT_EQ(aCurve.Weight(anIndex), 1.0);
+    EXPECT_EQ(aCurve.WeightsArray().At(static_cast<size_t>(anIndex - 1)), 1.0);
+    EXPECT_EQ(aCopy.Weight(anIndex), 1.0);
+  }
+}
+
+TEST(Geom2d_BezierCurve_ControlTest, EqualizingWeightsDropsStorage)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 3);
+  aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(4, 8);
+  aPoles.ChangeAt(2) = gp_Pnt2d(8, 0);
+  NCollection_Array1<double> aWeights(1, 3);
+  aWeights.Init(2.0);
+  aWeights.ChangeAt(1) = 3.0;
+  Geom2d_BezierCurve aCurve(aPoles, aWeights);
+  aCurve.SetWeight(2, 2.0);
+  EXPECT_FALSE(aCurve.IsRational());
+  EXPECT_EQ(aCurve.Weights(), nullptr);
+  EXPECT_EQ(aCurve.Weight(2), 1.0);
+  // Next weight is relative to unit weights: (4, 1, 1).
+  aCurve.SetWeight(1, 4.0);
+  EXPECT_TRUE(aCurve.IsRational());
+  EXPECT_EQ(aCurve.Weight(2), 1.0);
+  EXPECT_EQ(aCurve.Weight(3), 1.0);
+  const gp_Pnt2d aPoint = aCurve.EvalD0(0.5);
+  EXPECT_NEAR(aPoint.X(), 16.0 / 7.0, 1.0e-12);
+  EXPECT_NEAR(aPoint.Y(), 16.0 / 7.0, 1.0e-12);
+}
+
+TEST(Geom2d_BezierCurve_ControlTest, RationalityIsIndependentOfCommonWeightScale)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 3);
+  aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(4, 8);
+  aPoles.ChangeAt(2) = gp_Pnt2d(8, 0);
+  for (const double aScale : {3.0e-308, 1.0, 1.0e300})
+  {
+    NCollection_Array1<double> aWeights(1, 3);
+    aWeights.Init(aScale);
+    aWeights.ChangeAt(1) = aScale * (4.0 / 3.0);
+    const Geom2d_BezierCurve aCurve(aPoles, aWeights);
+    EXPECT_TRUE(aCurve.IsRational()) << aScale;
+    const gp_Pnt2d aPoint = aCurve.EvalD0(0.5);
+    EXPECT_NEAR(aPoint.Y(), 32.0 / 7.0, 1.0e-12) << aScale;
+  }
+}
+
+TEST(Geom2d_BezierCurve_ControlTest, EqualWeightsStayPolynomialThroughOperations)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 3);
+  aPoles.ChangeAt(0) = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(4, 8);
+  aPoles.ChangeAt(2) = gp_Pnt2d(8, 0);
+  NCollection_Array1<double> aWeights(1, 3);
+  aWeights.Init(7.9);
+  Geom2d_BezierCurve aCurve(aPoles, aWeights);
+  aCurve.InsertPoleAfter(1, gp_Pnt2d(2, 3));
+  aCurve.InsertPoleBefore(1, gp_Pnt2d(-1, 0));
+  aCurve.RemovePole(2);
+  aCurve.Reverse();
+  aCurve.Segment(0.2, 0.8);
+  aCurve.Increase(5);
+  EXPECT_FALSE(aCurve.IsRational());
+  for (int anIndex = 1; anIndex <= aCurve.NbPoles(); ++anIndex)
+  {
+    EXPECT_EQ(aCurve.Weight(anIndex), 1.0);
+  }
+  // Pole inserted with another weight: weights then differ.
+  aCurve.InsertPoleAfter(1, gp_Pnt2d(2, 3), 7.9);
+  EXPECT_TRUE(aCurve.IsRational());
+  Geom2d_BezierCurve anImplicit(aPoles);
+  anImplicit.SetWeight(2, 1.0);
+  EXPECT_FALSE(anImplicit.IsRational());
+  EXPECT_EQ(anImplicit.Weights(), nullptr);
+}
 
 class Geom2d_BezierCurve_Test : public ::testing::Test
 {
@@ -520,4 +614,118 @@ TEST_F(Geom2d_BezierCurve_Test, WeightsArray_Rational_ReturnsOwning)
   EXPECT_DOUBLE_EQ(aWeights(2), 2.0);
   EXPECT_DOUBLE_EQ(aWeights(3), 1.0);
   EXPECT_EQ(&aWeights, &aRational->WeightsArray());
+}
+
+TEST_F(Geom2d_BezierCurve_Test, WeightArrayBounds)
+{
+  // Independent lower bounds, only last weight differs.
+  NCollection_Array1<gp_Pnt2d> aPoles(-2, 0);
+  aPoles.ChangeAt(0) = gp_Pnt2d(0.0, 0.0);
+  aPoles.ChangeAt(1) = gp_Pnt2d(1.0, 1.0);
+  aPoles.ChangeAt(2) = gp_Pnt2d(2.0, 0.0);
+  NCollection_Array1<double> aWeights(0, 2);
+  aWeights.Init(1.0);
+  aWeights.ChangeAt(2) = 2.0;
+
+  Geom2d_BezierCurve aCurve(aPoles, aWeights);
+  EXPECT_TRUE(aCurve.IsRational());
+  EXPECT_DOUBLE_EQ(aCurve.Weight(3), 2.0);
+  EXPECT_TRUE(aCurve.Value(0.5).IsEqual(gp_Pnt2d(1.2, 0.4), 1.0e-14));
+
+  aWeights.Init(2.0);
+  Geom2d_BezierCurve aPolynomial(aPoles, aWeights);
+  EXPECT_FALSE(aPolynomial.IsRational());
+  EXPECT_TRUE(aPolynomial.Value(0.5).IsEqual(gp_Pnt2d(1.0, 0.5), 1.0e-14));
+}
+
+TEST(Geom2d_BezierCurve_SegmentTest, FullRangeRetainsStoredPolesAndWeights)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 4);
+  aPoles.ChangeAt(0) = gp_Pnt2d(7.4693723685345565, 11.448210728500397);
+  aPoles.ChangeAt(1) = gp_Pnt2d(8.234567891, 12.567891234);
+  aPoles.ChangeAt(2) = gp_Pnt2d(9.345678912, 13.678912345);
+  for (const bool isClosed : {false, true})
+  {
+    aPoles.ChangeAt(3) = isClosed ? aPoles.At(0) : gp_Pnt2d(20.9, 8.5);
+    for (const bool isRational : {false, true})
+    {
+      NCollection_Array1<double> aWeights(1, 4);
+      aWeights.Init(isRational ? 7.9 : 1);
+      aWeights.ChangeAt(1) = isRational ? 7.9 * std::sqrt(.5) : 1;
+      Geom2d_BezierCurve       aCurve(aPoles, aWeights);
+      const Geom2d_BezierCurve anOriginal(aCurve);
+      aCurve.Segment(0, 1);
+      EXPECT_EQ(aCurve.IsClosed(), anOriginal.IsClosed());
+      EXPECT_EQ(aCurve.IsRational(), anOriginal.IsRational());
+      for (int aPole = 1; aPole <= 4; ++aPole)
+      {
+        for (int aCoordinate = 1; aCoordinate <= 2; ++aCoordinate)
+        {
+          EXPECT_EQ(aCurve.Pole(aPole).Coord(aCoordinate),
+                    anOriginal.Pole(aPole).Coord(aCoordinate));
+        }
+        EXPECT_EQ(aCurve.Weight(aPole), anOriginal.Weight(aPole));
+      }
+      for (const double aParameter : {0.0, .125, .5, .875, 1.0})
+      {
+        const auto [aPoint, aDerivative]                   = aCurve.EvalD1(aParameter);
+        const auto [anOriginalPoint, anOriginalDerivative] = anOriginal.EvalD1(aParameter);
+        for (int aCoordinate = 1; aCoordinate <= 2; ++aCoordinate)
+        {
+          EXPECT_EQ(aPoint.Coord(aCoordinate), anOriginalPoint.Coord(aCoordinate));
+          EXPECT_EQ(aDerivative.Coord(aCoordinate), anOriginalDerivative.Coord(aCoordinate));
+        }
+      }
+    }
+  }
+}
+
+TEST(Geom2d_BezierCurve_SegmentTest, PartialAndReversedRangesKeepParameterMapping)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 3);
+  aPoles.ChangeAt(0) = gp_Pnt2d(7.4693723685345565, 11.448210728500397);
+  aPoles.ChangeAt(1) = gp_Pnt2d(8.234567891, 12.567891234);
+  aPoles.ChangeAt(2) = gp_Pnt2d(9.345678912, 13.678912345);
+  for (const bool isRational : {false, true})
+  {
+    NCollection_Array1<double> aWeights(1, 3);
+    aWeights.Init(1);
+    aWeights.ChangeAt(1) = isRational ? std::sqrt(.5) : 1;
+    const Geom2d_BezierCurve                   anOriginal(aPoles, aWeights);
+    const std::array<std::array<double, 2>, 3> aRanges = {{{.25, .75}, {1, 0}, {-.5, 1.5}}};
+    for (const std::array<double, 2>& aRange : aRanges)
+    {
+      Geom2d_BezierCurve aCurve(anOriginal);
+      aCurve.Segment(aRange[0], aRange[1]);
+      for (const double aParameter : {0.0, .125, .5, .875, 1.0})
+      {
+        const double aSourceParameter    = aRange[0] + aParameter * (aRange[1] - aRange[0]);
+        const auto [aPoint, aDerivative] = aCurve.EvalD1(aParameter);
+        const auto [anOriginalPoint, anOriginalDerivative] = anOriginal.EvalD1(aSourceParameter);
+        for (int aCoordinate = 1; aCoordinate <= 2; ++aCoordinate)
+        {
+          EXPECT_NEAR(aPoint.Coord(aCoordinate), anOriginalPoint.Coord(aCoordinate), 1e-12);
+          EXPECT_NEAR(aDerivative.Coord(aCoordinate),
+                      (aRange[1] - aRange[0]) * anOriginalDerivative.Coord(aCoordinate),
+                      1e-12);
+        }
+      }
+    }
+  }
+}
+
+TEST(Geom2d_BezierCurve_SegmentTest, ProperSubrangeNextToFullRangeStillChangesPoles)
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 2);
+  aPoles.ChangeAt(0)                                 = gp_Pnt2d(0, 0);
+  aPoles.ChangeAt(1)                                 = gp_Pnt2d(1, 0);
+  const std::array<std::array<double, 2>, 2> aRanges = {
+    {{0, std::nextafter(1.0, 0.0)}, {std::nextafter(0.0, 1.0), 1}}};
+  for (const std::array<double, 2>& aRange : aRanges)
+  {
+    Geom2d_BezierCurve aCurve(aPoles);
+    aCurve.Segment(aRange[0], aRange[1]);
+    EXPECT_EQ(aCurve.Pole(1).X(), aRange[0]);
+    EXPECT_EQ(aCurve.Pole(2).X(), aRange[1]);
+  }
 }

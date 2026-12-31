@@ -23,20 +23,12 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <Bnd_Box.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Surface.hxx>
-#include <BRepBndLib.hxx>
-#include <BRepLProp_CLProps.hxx>
-#include <ElCLib.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
-#include <Geom2dAPI_ProjectPointOnCurve.hxx>
-#include <GeomLProp_SLProps.hxx>
 #include <gp_Circ.hxx>
-#include <gp_Cone.hxx>
-#include <gp_Cylinder.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Elips.hxx>
@@ -45,8 +37,6 @@
 #include <gp_Parab.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
-#include <gp_Sphere.hxx>
-#include <gp_Torus.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 #include <NCollection_Array1.hxx>
@@ -65,7 +55,6 @@
 #include <TopOpeBRepTool_C2DF.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopAbs_Orientation.hxx>
-#include <TopAbs_State.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <NCollection_Map.hxx>
 #include <NCollection_List.hxx>
@@ -90,13 +79,6 @@
 #define INTERNAL (3)
 #define EXTERNAL (4)
 #define CLOSING (5)
-
-static bool FUN_nullprodv(const double prodv)
-{
-  //  double tola = Precision::Angular()*1.e+1; // NYI
-  double tola = 1.e-6; // NYI NYI NYI : for case cto 012 I2
-  return (std::abs(prodv) < tola);
-}
 
 // modified by NIZNHY-PKV Fri Aug  4 11:22:57 2000 from
 
@@ -409,39 +391,6 @@ double TopOpeBRepTool_TOOL::ParE(const int Iv, const TopoDS_Edge& E)
   return (BRep_Tool::Parameter(v, E));
 }
 
-//=================================================================================================
-
-int TopOpeBRepTool_TOOL::OnBoundary(const double par, const TopoDS_Edge& e)
-{
-  BRepAdaptor_Curve bc(e);
-  bool              closed = bc.IsClosed();
-  double            first  = bc.FirstParameter();
-  double            last   = bc.LastParameter();
-  double            tole   = bc.Tolerance();
-  double            tolp   = bc.Resolution(tole);
-
-  bool onf  = std::abs(par - first) < tolp;
-  bool onl  = std::abs(par - last) < tolp;
-  bool onfl = (onf || onl);
-  if (onfl && closed)
-  {
-    return CLOSING;
-  }
-  if (onf)
-  {
-    return FORWARD;
-  }
-  if (onl)
-  {
-    return REVERSED;
-  }
-  if ((first < par) && (par < last))
-  {
-    return INTERNAL;
-  }
-  return EXTERNAL;
-}
-
 static void FUN_tool_sortVonE(NCollection_List<TopoDS_Shape>& lov, const TopoDS_Edge& E)
 {
   NCollection_DataMap<int, TopoDS_Shape> mapiv;  // mapiv.Find(iV) = V
@@ -546,127 +495,6 @@ gp_Pnt2d TopOpeBRepTool_TOOL::UVF(const double par, const TopOpeBRepTool_C2DF& C
   gp_Pnt2d                         UV;
   PC->D0(par, UV);
   return UV;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_TOOL::ParISO(const gp_Pnt2d&    uv,
-                                 const TopoDS_Edge& E,
-                                 const TopoDS_Face& F,
-                                 double&            par)
-{
-  par = 1.e7;
-  bool     isou, isov;
-  gp_Dir2d d2d;
-  gp_Pnt2d o2d;
-  bool     uviso = TopOpeBRepTool_TOOL::UVISO(E, F, isou, isov, d2d, o2d);
-  if (!uviso)
-  {
-    return false;
-  }
-  if (isou)
-  {
-    par = (uv.Y() - o2d.Y());
-    if (d2d.Y() < 0)
-    {
-      par = -par;
-    }
-  }
-  if (isov)
-  {
-    par = (uv.X() - o2d.X());
-    if (d2d.X() < 0)
-    {
-      par = -par;
-    }
-  }
-  return true;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_TOOL::ParE2d(const gp_Pnt2d&    p2d,
-                                 const TopoDS_Edge& E,
-                                 const TopoDS_Face& F,
-                                 double&            par,
-                                 double&            dist)
-{
-  // Avoid projections if possible :
-  BRepAdaptor_Curve2d              BC2d(E, F);
-  GeomAbs_CurveType                CT  = BC2d.GetType();
-  const occ::handle<Geom2d_Curve>& C2d = BC2d.Curve();
-  if (CT == GeomAbs_Line)
-  {
-    bool     isoU, isoV;
-    gp_Pnt2d Loc;
-    gp_Dir2d dir2d;
-    TopOpeBRepTool_TOOL::UVISO(C2d, isoU, isoV, dir2d, Loc);
-    if (isoU)
-    {
-      par  = p2d.Y() - Loc.Y();
-      dist = std::abs(p2d.X() - Loc.X());
-    }
-    if (isoV)
-    {
-      par  = p2d.X() - Loc.X();
-      dist = std::abs(p2d.Y() - Loc.Y());
-    }
-    if (isoU || isoV)
-    {
-      return true;
-    }
-  }
-
-  Geom2dAPI_ProjectPointOnCurve proj(p2d, C2d);
-  dist = p2d.Distance(proj.NearestPoint());
-  par  = proj.LowerDistanceParameter();
-  return true;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_TOOL::TgINSIDE(const TopoDS_Vertex& v,
-                                   const TopoDS_Edge&   E,
-                                   gp_Vec&              Tg,
-                                   int&                 OvinE)
-{
-  TopoDS_Shape aLocalShape = E.Oriented(TopAbs_FORWARD);
-  TopoDS_Edge  EFOR        = TopoDS::Edge(aLocalShape);
-  //  TopoDS_Edge EFOR = TopoDS::Edge(E.Oriented(TopAbs_FORWARD));
-  int ovE = TopOpeBRepTool_TOOL::OriinSor(v, EFOR, true);
-  if (ovE == 0)
-  {
-    return false;
-  }
-  OvinE  = ovE;
-  int iv = 0;
-  if (ovE == CLOSING)
-  {
-    iv = FORWARD;
-  }
-  else if ((ovE == FORWARD) || (ovE == REVERSED))
-  {
-    iv = ovE;
-  }
-  double parE;
-  if (iv == 0)
-  {
-    parE = BRep_Tool::Parameter(v, E);
-  }
-  else
-  {
-    parE = TopOpeBRepTool_TOOL::ParE(iv, EFOR);
-  }
-  bool ok = TopOpeBRepTool_TOOL::TggeomE(parE, EFOR, Tg);
-  if (!ok)
-  {
-    return false;
-  }
-  if (ovE == REVERSED)
-  {
-    Tg.Reverse();
-  }
-  return true;
 }
 
 //=================================================================================================
@@ -952,77 +780,6 @@ bool TopOpeBRepTool_TOOL::tryNgApp(const double       par,
   return true;
 }
 
-//=================================================================================================
-
-bool TopOpeBRepTool_TOOL::IsQuad(const TopoDS_Edge& E)
-{
-  BRepAdaptor_Curve bc(E);
-  return (FUN_quadCT(bc.GetType()));
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_TOOL::IsQuad(const TopoDS_Face& F)
-{
-  occ::handle<Geom_Surface> S = TopOpeBRepTool_ShapeTool::BASISSURFACE(F);
-  return (FUN_tool_quad(S));
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_TOOL::CurvE(const TopoDS_Edge& E,
-                                const double       par,
-                                const gp_Dir&      tg0,
-                                double&            curv)
-{
-  curv = 0.;
-  BRepAdaptor_Curve BAC(E);
-  GeomAbs_CurveType CT   = BAC.GetType();
-  bool              line = (CT == GeomAbs_Line);
-  double            tola = Precision::Angular() * 1.e3; // NYITOLXPU
-  if (line)
-  {
-    gp_Dir dir = BAC.Line().Direction();
-    double dot = dir.Dot(tg0);
-    return std::abs(1 - dot) >= tola;
-  }
-
-  BRepLProp_CLProps clprops(BAC, par, 2, Precision::Confusion());
-  bool              tgdef = clprops.IsTangentDefined();
-  if (!tgdef)
-  {
-    return false;
-  }
-  curv = std::abs(clprops.Curvature());
-
-  double tol      = Precision::Confusion() * 1.e+2; // NYITOLXPU
-  bool   nullcurv = (curv < tol);
-  if (nullcurv)
-  {
-    curv = 0.;
-    return true;
-  }
-
-  gp_Dir N;
-  clprops.Normal(N);
-  gp_Dir T;
-  clprops.Tangent(T);
-  gp_Dir axis  = N ^ T;
-  double dot   = std::abs(axis.Dot(tg0));
-  nullcurv     = dot < tola;
-  bool maxcurv = std::abs(1 - dot) < tola;
-  if (nullcurv)
-  {
-    curv = 0.;
-    return true;
-  }
-  if (maxcurv)
-  {
-    return true;
-  }
-  return false; // nyi general case
-}
-
 // ================================================================================
 //   In 3d space, give us a curve <C> and a surface <S>,
 //   <C> is tangent to <S> at point P0 = <uv0> on <S> ,
@@ -1040,160 +797,6 @@ bool TopOpeBRepTool_TOOL::CurvE(const TopoDS_Edge& E,
 //   <C> -> C2d (same curvature)
 //   <S>'s contour -> theContour
 //   - the half3dspace described by (<S>,<ngS>) -> the half2dspace described by (theContour,x)
-
-//   if (<tgC>.<ngS> = 0.) : (X,Y) are normal vectors
-//                           (x,y) are normal vectors
-// ================================================================================
-static bool FUN_analyticcS(const gp_Pnt2d&                  uv0,
-                           const occ::handle<Geom_Surface>& S,
-                           const gp_Dir&                    ngS,
-                           const gp_Dir&                    tg0,
-                           double&                          curv,
-                           bool&                            direct) // dummy if !analyticcontour
-{
-  curv   = 0.;
-  direct = true;
-  // purpose : Returns true if theContour is analytic, and
-  //           then computes its curvature <curv>.
-  occ::handle<Geom_Surface> su = TopOpeBRepTool_ShapeTool::BASISSURFACE(S);
-  if (S.IsNull())
-  {
-    return true;
-  }
-  GeomAdaptor_Surface GS(su);
-  GeomAbs_SurfaceType ST    = GS.GetType();
-  bool                plane = (ST == GeomAbs_Plane);
-  bool                cyl   = (ST == GeomAbs_Cylinder);
-  bool                cone  = (ST == GeomAbs_Cone);
-  bool                sphe  = (ST == GeomAbs_Sphere);
-  bool                torus = (ST == GeomAbs_Torus);
-
-  bool curvdone = false;
-  if (plane)
-  {
-    curv     = 0.;
-    curvdone = true;
-  }
-  if (cyl || cone || torus)
-  {
-    gp_Dir axis;
-    if (cyl)
-    {
-      const gp_Cylinder& cycy = GS.Cylinder();
-      axis                    = cycy.Axis().Direction();
-      direct                  = cycy.Direct();
-    }
-    if (cone)
-    {
-      const gp_Cone& coco = GS.Cone();
-      axis                = coco.Axis().Direction();
-      direct              = coco.Direct();
-    }
-    if (torus)
-    {
-      const gp_Torus& toto = GS.Torus();
-      axis                 = toto.Axis().Direction();
-      direct               = toto.Direct();
-    }
-    double prod       = axis.Dot(tg0);
-    bool   isMaxAcurv = FUN_nullprodv(1 - std::abs(prod));
-    bool   nullcurv   = FUN_nullprodv(prod);
-
-    double prod2 = ngS.Dot(tg0);
-    if (cyl || cone)
-    {
-      nullcurv = nullcurv || FUN_nullprodv(1 - std::abs(prod2));
-    }
-
-    if (nullcurv)
-    {
-      curv     = 0.;
-      curvdone = true;
-    }
-    if (isMaxAcurv)
-    {
-      GeomLProp_SLProps slprops(S, uv0.X(), uv0.Y(), 2, Precision::Confusion());
-      bool              curdef = slprops.IsCurvatureDefined();
-      if (curdef)
-      {
-        double minAcurv = std::abs(slprops.MinCurvature());
-        double maxAcurv = std::abs(slprops.MaxCurvature());
-        bool   isAmax   = (maxAcurv > minAcurv);
-        curv            = isAmax ? maxAcurv : minAcurv;
-      }
-      curvdone = true;
-    }
-  }
-  if (sphe)
-  {
-    const gp_Sphere& spsp = GS.Sphere();
-    curv                  = 1. / spsp.Radius();
-    curvdone              = true;
-    direct                = spsp.Direct();
-  }
-
-  return curvdone;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_TOOL::CurvF(const TopoDS_Face& F,
-                                const gp_Pnt2d&    uv,
-                                const gp_Dir&      tg0,
-                                double&            curv,
-                                bool&              direct)
-{
-  curv                          = 0.;
-  gp_Dir                    ngS = FUN_tool_nggeomF(uv, F);
-  occ::handle<Geom_Surface> S   = TopOpeBRepTool_ShapeTool::BASISSURFACE(F);
-  if (S.IsNull())
-  {
-    return false;
-  }
-  // purpose : Computes theContour's curvature,
-  //          returns false if the compute fails.
-
-  double tola = 1.e-6; // NYITOLXPU
-
-  bool analyticcontour = FUN_analyticcS(uv, S, ngS, tg0, curv, direct);
-  if (analyticcontour)
-  {
-    return true;
-  }
-
-  GeomLProp_SLProps slprops(S, uv.X(), uv.Y(), 2, Precision::Confusion());
-  bool              curdef = slprops.IsCurvatureDefined();
-  if (curdef)
-  {
-    gp_Dir npl = tg0;
-
-    gp_Dir MaxD, MinD;
-    slprops.CurvatureDirections(MaxD, MinD);
-    double mincurv = slprops.MinCurvature();
-    double maxcurv = slprops.MaxCurvature();
-
-    gp_Vec Dmax = ngS ^ MaxD, Dmin = ngS ^ MinD; // xpu180898 : cto015G2
-    double dotmax   = Dmax.Dot(npl);             // MaxD.Dot(npl); -xpu180898
-    bool   iscurmax = std::abs(1 - dotmax) < tola;
-    if (iscurmax)
-    {
-      direct = (maxcurv < 0.);
-      curv   = std::abs(maxcurv);
-    }
-    double dotmin   = Dmin.Dot(npl); // MinD.Dot(npl); -xpu180898
-    bool   iscurmin = std::abs(1 - dotmin) < tola;
-    if (iscurmin)
-    {
-      direct = (mincurv < 0.);
-      curv   = std::abs(mincurv);
-    }
-    curdef = iscurmax || iscurmin;
-    // -------------
-    // NYI : !curdef
-    // -------------
-  }
-  return curdef;
-}
 
 //=================================================================================================
 
@@ -1431,67 +1034,6 @@ bool TopOpeBRepTool_TOOL::Matter(const gp_Dir& xx1,
 
 //=================================================================================================
 
-bool TopOpeBRepTool_TOOL::Getduv(const TopoDS_Face& f,
-                                 const gp_Pnt2d&    uv,
-                                 const gp_Vec&      dir,
-                                 const double       factor,
-                                 gp_Dir2d&          duv)
-{
-  bool quad = TopOpeBRepTool_TOOL::IsQuad(f);
-  if (!quad)
-  {
-    return false;
-  }
-  Bnd_Box bndf;
-  BRepBndLib::AddClose(f, bndf);
-  double f1, f2, f3, l1, l2, l3;
-  bndf.Get(f1, f2, f3, l1, l2, l3);
-  gp_Vec d123(f1 - l1, f2 - l2, f3 - l3);
-
-  gp_Pnt p;
-  FUN_tool_value(uv, f, p);
-  p.Translate(dir.Multiplied(factor));
-  double   d;
-  gp_Pnt2d uvtr;
-  FUN_tool_projPonF(p, f, uvtr, d);
-  double tolf = BRep_Tool::Tolerance(f);
-  tolf *= 1.e2; // NYIXPUTOL
-  if (d > tolf)
-  {
-    return false;
-  }
-
-  gp_Vec2d                  DUV(uv, uvtr);
-  occ::handle<Geom_Surface> S = TopOpeBRepTool_ShapeTool::BASISSURFACE(f);
-  if ((S->IsUPeriodic()) && (std::abs(DUV.X()) > S->UPeriod() / 2.))
-  {
-    double U1 = uv.X(), U2 = uvtr.X(), period = S->UPeriod();
-    ElCLib::AdjustPeriodic(0., period, Precision::PConfusion(), U1, U2);
-    double dx = U2 - U1;
-    if (dx > period / 2.)
-    {
-      dx -= period;
-    }
-    DUV.SetX(dx);
-  }
-  if ((S->IsVPeriodic()) && (std::abs(DUV.Y()) > S->VPeriod() / 2.))
-  {
-    double V1 = uv.Y(), V2 = uvtr.Y(), period = S->VPeriod();
-    ElCLib::AdjustPeriodic(0., period, Precision::PConfusion(), V1, V2);
-    double dy = V2 - V1;
-    if (dy > period / 2.)
-    {
-      dy -= period;
-    }
-    DUV.SetY(dy);
-  }
-  duv = gp_Dir2d(DUV);
-
-  return true;
-}
-
-//=================================================================================================
-
 bool TopOpeBRepTool_TOOL::uvApp(const TopoDS_Face& f,
                                 const TopoDS_Edge& e,
                                 const double       pare,
@@ -1511,39 +1053,6 @@ bool TopOpeBRepTool_TOOL::uvApp(const TopoDS_Face& f,
     return false;
   }
   uvapp.Translate(dxx.Multiplied(eps));
-  return true;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_TOOL::XX(const gp_Pnt2d&    uv,
-                             const TopoDS_Face& f,
-                             const double       par,
-                             const TopoDS_Edge& e,
-                             gp_Dir&            XX)
-{
-  // ng(uv):
-  gp_Vec ng     = FUN_tool_nggeomF(uv, f);
-  gp_Vec geomxx = FUN_tool_getgeomxx(f, e, par, ng);
-
-  double tol    = Precision::Confusion() * 1.e2; // NYITOL
-  bool   nullng = (geomxx.Magnitude() < tol);
-  if (nullng)
-  {
-    return false;
-  }
-
-  TopAbs_Orientation oef;
-  bool               ok = FUN_tool_orientEinFFORWARD(e, f, oef);
-  if (!ok)
-  {
-    return false;
-  }
-  XX = gp_Dir(geomxx);
-  if (M_REVERSED(oef))
-  {
-    XX.Reverse();
-  }
   return true;
 }
 
@@ -1662,57 +1171,6 @@ bool TopOpeBRepTool_TOOL::NggeomF(const gp_Pnt2d& uv, const TopoDS_Face& f, gp_V
 
 //=================================================================================================
 
-bool TopOpeBRepTool_TOOL::Matter(const TopoDS_Face& f1,
-                                 const TopoDS_Face& f2,
-                                 const TopoDS_Edge& e,
-                                 const double       par,
-                                 const double       tola,
-                                 double&            ang)
-{
-  gp_Dir xx1, xx2;
-  gp_Dir nt1, nt2;
-
-  double   tolf1 = BRep_Tool::Tolerance(f1) * 1.e2; // nyitolxpu
-  gp_Pnt2d uv1;
-  bool     ok1 = FUN_tool_paronEF(e, par, f1, uv1, tolf1);
-  if (!ok1)
-  {
-    return false;
-  }
-  ok1 = TopOpeBRepTool_TOOL::Nt(uv1, f1, nt1);
-  if (!ok1)
-  {
-    return false;
-  }
-  ok1 = TopOpeBRepTool_TOOL::XX(uv1, f1, par, e, xx1);
-  if (!ok1)
-  {
-    return false;
-  }
-
-  double   tolf2 = BRep_Tool::Tolerance(f2) * 2.e2; // nyitolxpu
-  gp_Pnt2d uv2;
-  bool     ok2 = FUN_tool_paronEF(e, par, f2, uv2, tolf2);
-  if (!ok2)
-  {
-    return false;
-  }
-  ok2 = TopOpeBRepTool_TOOL::Nt(uv2, f2, nt2);
-  if (!ok2)
-  {
-    return false;
-  }
-  ok2 = TopOpeBRepTool_TOOL::XX(uv2, f2, par, e, xx2);
-  if (!ok2)
-  {
-    return false;
-  }
-
-  return (TopOpeBRepTool_TOOL::Matter(xx1, nt1, xx2, nt2, tola, ang));
-}
-
-//=================================================================================================
-
 bool TopOpeBRepTool_TOOL::MatterKPtg(const TopoDS_Face& f1,
                                      const TopoDS_Face& f2,
                                      const TopoDS_Edge& e,
@@ -1776,50 +1234,6 @@ bool TopOpeBRepTool_TOOL::MatterKPtg(const TopoDS_Face& f1,
 
 //=================================================================================================
 
-bool TopOpeBRepTool_TOOL::Getstp3dF(const gp_Pnt&      p,
-                                    const TopoDS_Face& f,
-                                    gp_Pnt2d&          uv,
-                                    TopAbs_State&      st)
-// classification solide de <P> / <F>
-{
-  st           = TopAbs_UNKNOWN;
-  double tol3d = BRep_Tool::Tolerance(f);
-  // EXPENSIVE : calls an extrema
-  double d;
-  bool   ok = FUN_tool_projPonF(p, f, uv, d);
-  if (!ok)
-  {
-    return false;
-  }
-  if (d < tol3d)
-  {
-    st = TopAbs_ON;
-    return true;
-  }
-
-  gp_Pnt ppr;
-  ok = FUN_tool_value(uv, f, ppr);
-  if (!ok)
-  {
-    return false;
-  }
-
-  gp_Dir ntf;
-  ok = TopOpeBRepTool_TOOL::Nt(uv, f, ntf);
-  if (!ok)
-  {
-    return false;
-  }
-
-  gp_Dir dppr(gp_Vec(p, ppr));
-  double dot   = dppr.Dot(ntf);
-  bool   isOUT = (dot < 0.);
-  st           = (isOUT ? TopAbs_OUT : TopAbs_IN);
-  return true;
-}
-
-//=================================================================================================
-
 void TopOpeBRepTool_TOOL::MkShell(const NCollection_List<TopoDS_Shape>& lF, TopoDS_Shape& She)
 {
   BRep_Builder BB;
@@ -1869,51 +1283,6 @@ double TopOpeBRepTool_TOOL::minDUV(const TopoDS_Face& F)
 #define ONFIRST (1)
 #define ONLAST (2)
 
-void TopOpeBRepTool_TOOL::stuvF(const gp_Pnt2d& uv, const TopoDS_Face& f, int& onU, int& onV)
-{
-  BRepAdaptor_Surface bs(f);
-  onU = onV   = 0;
-  double tolf = bs.Tolerance();
-  double tolu = bs.UResolution(tolf), tolv = bs.VResolution(tolf);
-  double u = uv.X(), v = uv.Y();
-  double uf = bs.FirstUParameter(), ul = bs.LastUParameter(), vf = bs.FirstVParameter(),
-         vl = bs.LastVParameter();
-  bool onuf = (std::abs(uf - u) < tolu), onul = (std::abs(ul - u) < tolu);
-  bool onvf = (std::abs(vf - v) < tolv), onvl = (std::abs(vl - v) < tolv);
-  if (onuf)
-  {
-    onU = ONFIRST;
-  }
-  if (onul)
-  {
-    onU = ONLAST;
-  }
-  if (onvf)
-  {
-    onV = ONFIRST;
-  }
-  if (onvl)
-  {
-    onV = ONLAST;
-  }
-  if (u < (uf - tolu))
-  {
-    onU = INFFIRST;
-  }
-  if (u > (ul + tolu))
-  {
-    onU = SUPLAST;
-  }
-  if (v < (vf - tolv))
-  {
-    onV = INFFIRST;
-  }
-  if (v > (vl + tolv))
-  {
-    onV = SUPLAST;
-  }
-}
-
 //=================================================================================================
 
 bool TopOpeBRepTool_TOOL::outUVbounds(const gp_Pnt2d& uv, const TopoDS_Face& F)
@@ -1932,14 +1301,6 @@ double TopOpeBRepTool_TOOL::TolUV(const TopoDS_Face& F, const double tol3d)
   double              tol2d = bs.UResolution(tol3d);
   tol2d                     = std::max(tol2d, bs.VResolution(tol3d));
   return tol2d;
-}
-
-//=================================================================================================
-
-double TopOpeBRepTool_TOOL::TolP(const TopoDS_Edge& E, const TopoDS_Face& F)
-{
-  BRepAdaptor_Curve2d BC2d(E, F);
-  return (BC2d.Resolution(BRep_Tool::Tolerance(E)));
 }
 
 //=================================================================================================
@@ -1974,143 +1335,5 @@ bool TopOpeBRepTool_TOOL::WireToFace(
     }
     lFs.Append(FF);
   }
-  return true;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_TOOL::EdgeONFace(const double       par,
-                                     const TopoDS_Edge& ed,
-                                     const gp_Pnt2d&    uv,
-                                     const TopoDS_Face& fa,
-                                     bool&              isonfa)
-{
-  isonfa = false;
-  // prequesitory : pnt(par,ed) = pnt(uv,f)
-  bool dge = BRep_Tool::Degenerated(ed);
-  if (dge)
-  {
-    isonfa = true;
-    return true;
-  }
-
-  double tola = Precision::Angular() * 1.e2; // NYITOLXPU
-  gp_Vec tge;
-  bool   ok = TopOpeBRepTool_TOOL::TggeomE(par, ed, tge);
-  if (!ok)
-  {
-    return false;
-  }
-  gp_Vec ngf      = FUN_tool_nggeomF(uv, fa);
-  double aProdDot = tge.Dot(ngf);
-  bool   etgf     = std::abs(aProdDot) < tola;
-  if (!etgf)
-  {
-    return true;
-  }
-
-  BRepAdaptor_Surface bs(fa);
-  GeomAbs_SurfaceType st       = bs.GetType();
-  bool                plane    = (st == GeomAbs_Plane);
-  bool                cylinder = (st == GeomAbs_Cylinder);
-
-  BRepAdaptor_Curve bc(ed);
-  GeomAbs_CurveType ct     = bc.GetType();
-  bool              line   = (ct == GeomAbs_Line);
-  bool              circle = (ct == GeomAbs_Circle);
-
-  double tole   = bc.Tolerance();
-  double tol1de = bc.Resolution(tole);
-  double tolf   = bs.Tolerance();
-  double tol3d  = std::max(tole, tolf) * 1.e2; // NYITOLXPU
-
-  // NYIxpu100299 : for other analytic geometries
-  if (plane && line)
-  {
-    isonfa = true;
-    return true;
-  }
-  if (plane)
-  {
-    gp_Dir ne;
-    bool   det = true;
-    if (circle)
-    {
-      ne = bc.Circle().Axis().Direction();
-    }
-    else if (ct == GeomAbs_Ellipse)
-    {
-      ne = bc.Ellipse().Axis().Direction();
-    }
-    else if (ct == GeomAbs_Hyperbola)
-    {
-      ne = bc.Hyperbola().Axis().Direction();
-    }
-    else if (ct == GeomAbs_Parabola)
-    {
-      ne = bc.Parabola().Axis().Direction();
-    }
-    else
-    {
-      det = false;
-    }
-    if (det)
-    {
-      double prod = ne.Dot(ngf);
-      isonfa      = (std::abs(1 - std::abs(prod)) < tola);
-      return true;
-    }
-  } // plane
-  else if (cylinder)
-  {
-    gp_Dir ne;
-    bool   det = true;
-    if (line)
-    {
-      ne = tge;
-    }
-    else if (circle)
-    {
-      ne = bc.Circle().Axis().Direction();
-    }
-    else
-    {
-      det = false;
-    }
-    gp_Dir axicy = bs.Cylinder().Axis().Direction();
-
-    if (det)
-    {
-      double prod = ne.Dot(axicy);
-      isonfa      = (std::abs(1 - std::abs(prod)) < tola);
-      if (isonfa && circle)
-      {
-        double radci = bc.Circle().Radius();
-        double radcy = bs.Cylinder().Radius();
-        isonfa       = (std::abs(radci - radcy) < tol3d);
-      }
-      return true;
-    }
-  } // cylinder
-
-  // !!!!!!!!!!!!!!!! NOT STILL OK !!!!!!!!!!!!!!
-  // projecting point of <ed> on <fa>
-  double x = 0.12345;
-  double f, l;
-  FUN_tool_bounds(ed, f, l);
-  bool   onf  = (std::abs(par - f) < tol1de);
-  double opar = onf ? ((1 - x) * f + x * l) : ((1 - x) * f + x * par);
-  gp_Pnt opc  = bc.Value(opar);
-
-  gp_Pnt2d ouv;
-  ok = FUN_tool_parF(ed, opar, fa, ouv, tolf);
-  if (!ok)
-  {
-    return false;
-  }
-  gp_Pnt ops = bs.Value(ouv.X(), ouv.Y());
-
-  double dd = opc.Distance(ops);
-  isonfa    = (dd < tol3d);
   return true;
 }

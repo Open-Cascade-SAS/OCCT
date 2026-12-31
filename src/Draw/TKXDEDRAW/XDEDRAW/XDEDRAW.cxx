@@ -100,7 +100,6 @@
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XCAFDoc_VisMaterialTool.hxx>
 #include <XCAFDoc_Volume.hxx>
-#include <XCAFPrs.hxx>
 #include <XCAFPrs_AISObject.hxx>
 #include <XCAFPrs_Driver.hxx>
 #include <XDEDRAW.hxx>
@@ -720,6 +719,14 @@ static int setPrs(Draw_Interpretor& di, int argc, const char** argv)
 
 //=================================================================================================
 
+namespace
+{
+//! Name display flag for XDisplay and XShow.
+bool toDisplayXdeNames = false;
+} // namespace
+
+//=================================================================================================
+
 static int show(Draw_Interpretor& di, int argc, const char** argv)
 {
   if (argc < 2)
@@ -785,6 +792,12 @@ static int show(Draw_Interpretor& di, int argc, const char** argv)
     //    else if ( colors.GetColor ( seq.Value(i), XCAFDoc_ColorCurv, Col ) )
     //      prs->SetColor ( Col.Name() );
     prs->Display(true);
+    occ::handle<XCAFPrs_AISObject> anXdeObj = occ::down_cast<XCAFPrs_AISObject>(prs->GetAIS());
+    if (!anXdeObj.IsNull() && anXdeObj->ToDisplayNames() != toDisplayXdeNames)
+    {
+      anXdeObj->SetToDisplayNames(toDisplayXdeNames);
+      aDocViewer->GetInteractiveContext()->Redisplay(anXdeObj, false);
+    }
   }
   TPrsStd_AISViewer::Update(aDoc->GetData()->Root());
   return 0;
@@ -877,6 +890,7 @@ private:
     }
 
     occ::handle<XCAFPrs_AISObject> aPrs = new XCAFPrs_AISObject(theLabel);
+    aPrs->SetToDisplayNames(toDisplayXdeNames);
     if (!theLoc.IsIdentity())
     {
       aPrs->SetLocalTransformation(theLoc);
@@ -1191,7 +1205,7 @@ static int setviewName(Draw_Interpretor& di, int argc, const char** argv)
   {
     mode = true;
   }
-  XCAFPrs::SetViewNameMode(mode);
+  toDisplayXdeNames = mode;
   return 0;
 }
 
@@ -1199,7 +1213,7 @@ static int setviewName(Draw_Interpretor& di, int argc, const char** argv)
 
 static int getviewName(Draw_Interpretor& di, int /*argc*/, const char** /*argv*/)
 {
-  if (XCAFPrs::GetViewNameMode())
+  if (toDisplayXdeNames)
   {
     di << "Display names ON\n";
   }
@@ -1963,7 +1977,7 @@ void XDEDRAW::Init(Draw_Interpretor& di)
          g);
 
   di.Add("XSetViewNameMode",
-         "(1/0) \t: Set/Unset mode of displaying names.",
+         "(1/0) \t: Set/Unset mode of displaying names for next XDisplay / XShow.",
          __FILE__,
          setviewName,
          g);

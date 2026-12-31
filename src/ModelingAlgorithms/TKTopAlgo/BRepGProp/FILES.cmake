@@ -16,6 +16,7 @@ set(OCCT_BRepGProp_FILES
   BRepGProp_Face.lxx
   BRepGProp_Gauss.cxx
   BRepGProp_Gauss.hxx
+  BRepGProp_Kronrod.pxx
   BRepGProp_Sinert.cxx
   BRepGProp_Sinert.hxx
   BRepGProp_TFunction.cxx

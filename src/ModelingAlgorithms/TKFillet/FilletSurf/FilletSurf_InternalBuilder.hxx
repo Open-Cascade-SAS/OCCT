@@ -17,6 +17,7 @@
 #ifndef _FilletSurf_InternalBuilder_HeaderFile
 #define _FilletSurf_InternalBuilder_HeaderFile
 
+#include <NCollection_Array1.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
 #include <ChFi3d_FilBuilder.hxx>
 #include <ChFi3d_FilletShape.hxx>
@@ -24,7 +25,6 @@
 #include <NCollection_List.hxx>
 #include <ChFiDS_SurfData.hxx>
 #include <NCollection_Sequence.hxx>
-#include <math_Vector.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <FilletSurf_StatusType.hxx>
 
@@ -146,7 +146,7 @@ protected:
                                    const bool                                          Forward,
                                    const bool                                          RecOnS1,
                                    const bool                                          RecOnS2,
-                                   const math_Vector&                                  Soldep,
+                                   const NCollection_Array1<double>&                   Soldep,
                                    int&                                                Intf,
                                    int& Intl) override;
 
@@ -174,7 +174,7 @@ protected:
                                    const bool                                          RecP,
                                    const bool                                          RecS,
                                    const bool                                          RecRst,
-                                   const math_Vector& Soldep) override;
+                                   const NCollection_Array1<double>& Soldep) override;
 
   Standard_EXPORT void PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfData>>& SeqData,
                                    const occ::handle<ChFiDS_ElSpine>&                  Guide,
@@ -200,7 +200,7 @@ protected:
                                    const bool                                          RecP,
                                    const bool                                          RecS,
                                    const bool                                          RecRst,
-                                   const math_Vector& Soldep) override;
+                                   const NCollection_Array1<double>& Soldep) override;
 
   Standard_EXPORT void PerformSurf(NCollection_Sequence<occ::handle<ChFiDS_SurfData>>& Data,
                                    const occ::handle<ChFiDS_ElSpine>&                  Guide,
@@ -232,7 +232,7 @@ protected:
                                    const bool                                          RecRst1,
                                    const bool                                          RecP2,
                                    const bool                                          RecRst2,
-                                   const math_Vector& Soldep) override;
+                                   const NCollection_Array1<double>& Soldep) override;
 };
 
 #endif // _FilletSurf_InternalBuilder_HeaderFile

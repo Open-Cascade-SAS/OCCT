@@ -13,12 +13,16 @@
 
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_BezierCurve.hxx>
+#include <Geom2d_Circle.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2dConvert.hxx>
 #include <Geom2dAPI_InterCurveCurve.hxx>
+#include <Geom2dInt_ExactIntersectionPointOfTheIntPCurvePCurveOfGInter.hxx>
 #include <Geom2dInt_GInter.hxx>
 #include <IntRes2d_IntersectionPoint.hxx>
 #include <NCollection_Array1.hxx>
 #include <BSplCLib.hxx>
+#include <gp_Ax22d.hxx>
 #include <gp_Pnt2d.hxx>
 
 #include <gtest/gtest.h>
@@ -266,4 +270,26 @@ TEST(IntCurve_SelfPointSearchTest, DistinctCurveSearchKeepsItsDomains)
   ASSERT_TRUE(aDisjointIntersection.Intersector().IsDone());
   EXPECT_EQ(aDisjointIntersection.NbPoints(), 0);
   EXPECT_EQ(aDisjointIntersection.NbSegments(), 0);
+}
+
+//==================================================================================================
+
+TEST(IntCurve_ExactIntersectionPointTest, OsculatingContact_UnconvergedSearch_RootIsKept)
+{
+  // Parabola y = 1 - x * x / 2 has contact of order 4 with unit circle at (0, 1).
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 3);
+  aPoles.ChangeAt(0) = gp_Pnt2d(-0.05, 0.99875);
+  aPoles.ChangeAt(1) = gp_Pnt2d(0.0, 1.00125);
+  aPoles.ChangeAt(2) = gp_Pnt2d(0.05, 0.99875);
+  const Geom2dAdaptor_Curve aCircle(new Geom2d_Circle(gp_Ax22d(), 1.0));
+  const Geom2dAdaptor_Curve aParabola(new Geom2d_BezierCurve(aPoles));
+
+  Geom2dInt_ExactIntersectionPointOfTheIntPCurvePCurveOfGInter anExact(aCircle, aParabola, 1.0e-7);
+  anExact.Perform(M_PI_2 - 0.015, 0.2, M_PI_2 - 0.05, 0.0, M_PI_2 + 0.05, 1.0);
+
+  EXPECT_FALSE(anExact.AnErrorOccurred());
+  ASSERT_EQ(anExact.NbRoots(), 1);
+  double aU = 0.0, aV = 0.0;
+  anExact.Roots(aU, aV);
+  EXPECT_LE(aCircle.Value(aU).Distance(aParabola.Value(aV)), 1.0e-7);
 }

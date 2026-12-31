@@ -17,13 +17,12 @@
 #ifndef _GeomFill_Tensor_HeaderFile
 #define _GeomFill_Tensor_HeaderFile
 
+#include <NCollection_Array2.hxx>
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
 #include <NCollection_Array1.hxx>
-#include <math_Vector.hxx>
-class math_Matrix;
 
 //! used to store the "gradient of gradient"
 class GeomFill_Tensor
@@ -58,7 +57,8 @@ public:
     return ChangeValue(Row, Col, Mat);
   }
 
-  Standard_EXPORT void Multiply(const math_Vector& Right, math_Matrix& Product) const;
+  Standard_EXPORT void Multiply(const NCollection_Array1<double>& Right,
+                                NCollection_Array2<double>&       Product) const;
 
 private:
   NCollection_Array1<double> Tab;

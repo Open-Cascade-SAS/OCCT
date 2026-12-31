@@ -2796,6 +2796,7 @@ static int VDrawText(Draw_Interpretor& theDI, int theArgsNb, const char** theArg
 
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <utility>
+#include <random>
 class AIS_InteractiveObject;
 
 //=================================================================================================

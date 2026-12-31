@@ -38,12 +38,6 @@ public:
 
   Standard_EXPORT TopOpeBRepBuild_Area1dBuilder();
 
-  //! Creates a Area1dBuilder to find the areas of
-  //! the shapes described by <LS> using the classifier <LC>.
-  Standard_EXPORT TopOpeBRepBuild_Area1dBuilder(TopOpeBRepBuild_PaveSet&        LS,
-                                                TopOpeBRepBuild_PaveClassifier& LC,
-                                                const bool                      ForceClass = false);
-
   //! Sets a Area1dBuilder to find the areas of
   //! the shapes described by <LS> using the classifier <LC>.
   Standard_EXPORT void InitAreaBuilder(TopOpeBRepBuild_LoopSet&        LS,
@@ -66,9 +60,6 @@ public:
     void* const                                          s  = nullptr,
     void* const                                          s1 = nullptr,
     void* const                                          s2 = nullptr) const override;
-
-  Standard_EXPORT static void DumpList(
-    const NCollection_List<occ::handle<TopOpeBRepBuild_Loop>>& L);
 };
 
 #endif // _TopOpeBRepBuild_Area1dBuilder_HeaderFile

@@ -143,13 +143,12 @@ GccAna_Circ2dTanOnRad::GccAna_Circ2dTanOnRad(const GccEnt_QualifiedLin& Qualifie
             if (gp_Vec2d(Center, origin1).Dot(gp_Dir2d(-dy1, dx1)) > 0.0)
             {
               pnttg1sol(NbrSol) = gp_Pnt2d(Center.XY() + Radius * gp_XY(-dy1, dx1));
-              pntcen3(NbrSol)   = cirsol(1).Location();
             }
             else
             {
               pnttg1sol(NbrSol) = gp_Pnt2d(Center.XY() - Radius * gp_XY(-dy1, dx1));
-              pntcen3(NbrSol)   = cirsol(1).Location();
             }
+            pntcen3(NbrSol) = Center;
             par1sol(NbrSol) = ElCLib::Parameter(cirsol(NbrSol), pnttg1sol(NbrSol));
             pararg1(NbrSol) = ElCLib::Parameter(L1, pnttg1sol(NbrSol));
             parcen3(NbrSol) = ElCLib::Parameter(OnLine, pntcen3(NbrSol));

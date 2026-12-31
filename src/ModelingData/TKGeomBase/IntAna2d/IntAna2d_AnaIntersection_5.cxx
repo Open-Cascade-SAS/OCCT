@@ -29,6 +29,8 @@
 #include <IntAna2d_Conic.hxx>
 #include <IntAna2d_IntPoint.hxx>
 #include <IntAna2d_Outils.hxx>
+#include <IntAna_RoundingErrors.pxx>
+#include <MathRoot_Trig.hxx>
 #include <StdFail_NotDone.hxx>
 
 void IntAna2d_AnaIntersection::Perform(const gp_Circ2d& Circle, const IntAna2d_Conic& Conic)
@@ -38,7 +40,6 @@ void IntAna2d_AnaIntersection::Perform(const gp_Circ2d& Circle, const IntAna2d_C
   double pcc, pss, p2sc, pc, ps, pcte;
   double radius    = Circle.Radius();
   double radius_P2 = radius * radius;
-  int    i;
   double tx, ty, S;
 
   done = false;
@@ -50,6 +51,10 @@ void IntAna2d_AnaIntersection::Perform(const gp_Circ2d& Circle, const IntAna2d_C
   gp_Ax2d Axe_rep(Circle.XAxis());
 
   Conic.Coefficients(A, B, C, D, E, F);
+  const IntAna_RoundingErrors anErrors({A, B, C},
+                                       {D, E},
+                                       F,
+                                       gp_XYZ(Circle.Location().X(), Circle.Location().Y(), 0.0));
   Conic.NewCoefficients(A, B, C, D, E, F, Axe_rep);
 
   // Parameter a with x=Radius*cos(a) and y=Radius*sin(a)
@@ -61,26 +66,34 @@ void IntAna2d_AnaIntersection::Perform(const gp_Circ2d& Circle, const IntAna2d_C
   ps   = 2.0 * E * radius;    // SIN
   pcte = F + pss;             // 1
 
-  math_TrigonometricFunctionRoots Sol(pcc, p2sc, pc, ps, pcte, 0.0, 2.0 * M_PI);
+  const MathRoot::TrigResult Sol =
+    MathRoot::Trigonometric(pcc,
+                            p2sc,
+                            pc,
+                            ps,
+                            pcte,
+                            0.0,
+                            2.0 * M_PI,
+                            MathRoot::THE_TRIG_COEFFICIENT_TOLERANCE,
+                            IntAna_RoundingErrors::ResidueLimit(anErrors.OnCircle(radius)));
 
+  if (Sol.Status == MathUtils::Status::InfiniteSolutions)
+  {
+    iden = true;
+    done = true;
+    return;
+  }
   if (!Sol.IsDone())
   {
-    std::cout << "\n\nmath_TrigonometricFunctionRoots -> NotDone\n\n" << '\n';
     done = false;
     return;
   }
   else
   {
-    if (Sol.InfiniteRoots())
+    // Coincident points are merged below.
+    for (size_t i = 0; i < Sol.NbRoots; ++i)
     {
-      iden = true;
-      done = true;
-      return;
-    }
-    nbp = Sol.NbSolutions();
-    for (i = 1; i <= nbp; i++)
-    {
-      S  = Sol.Value(i);
+      S  = Sol.Roots[i];
       tx = radius * std::cos(S);
       ty = radius * std::sin(S);
       Coord_Ancien_Repere(tx, ty, Axe_rep);
@@ -88,8 +101,9 @@ void IntAna2d_AnaIntersection::Perform(const gp_Circ2d& Circle, const IntAna2d_C
       {
         S = M_PI + M_PI - S;
       }
-      lpnt[i - 1].SetValue(tx, ty, S);
+      lpnt[i].SetValue(tx, ty, S);
     }
+    nbp = static_cast<int>(Sol.NbRoots);
     Traitement_Points_Confondus(nbp, lpnt);
   }
   done = true;

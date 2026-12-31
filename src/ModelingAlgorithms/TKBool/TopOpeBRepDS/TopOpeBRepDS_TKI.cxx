@@ -113,22 +113,6 @@ void TopOpeBRepDS_TKI::FillOnGeometry(
 
 //=================================================================================================
 
-void TopOpeBRepDS_TKI::FillOnSupport(
-  const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& L)
-{
-  for (NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator it(L); it.More();
-       it.Next())
-  {
-    const occ::handle<TopOpeBRepDS_Interference>& I = it.Value();
-    TopOpeBRepDS_Kind                             GT, ST;
-    int                                           G, S;
-    FDS_data(I, GT, G, ST, S);
-    Add(ST, S, I);
-  }
-}
-
-//=================================================================================================
-
 bool TopOpeBRepDS_TKI::IsBound(const TopOpeBRepDS_Kind K, const int G) const
 {
   if (!IsValidKG(K, G))
@@ -222,24 +206,6 @@ void TopOpeBRepDS_TKI::Add(const TopOpeBRepDS_Kind                       K,
 
 //=================================================================================================
 
-void TopOpeBRepDS_TKI::DumpTKIIterator(const TCollection_AsciiString& s1,
-                                       const TCollection_AsciiString& s2)
-{
-  std::cout << s1;
-  Init();
-  while (More())
-  {
-    TopOpeBRepDS_Kind K;
-    int               G;
-    Value(K, G);
-    Next();
-  }
-  std::cout << s2;
-  std::cout.flush();
-}
-
-//=================================================================================================
-
 void TopOpeBRepDS_TKI::Init()
 {
   myK = TopOpeBRepDS_UNKNOWN;
@@ -295,21 +261,6 @@ const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& TopOpeBRepDS_TKI
   K = myK;
   G = myG;
   return Interferences(K, G);
-}
-
-//=================================================================================================
-
-NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& TopOpeBRepDS_TKI::ChangeValue(
-  TopOpeBRepDS_Kind& K,
-  int&               G)
-{
-  if (!More())
-  {
-    throw Standard_NoSuchObject("TopOpeBRepDS_TKI::ChangeValue");
-  }
-  K = myK;
-  G = myG;
-  return ChangeInterferences(K, G);
 }
 
 //=================================================================================================

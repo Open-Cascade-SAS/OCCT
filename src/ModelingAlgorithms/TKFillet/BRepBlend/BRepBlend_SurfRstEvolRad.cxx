@@ -26,6 +26,7 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <Blend_Point.hxx>
 #include <BlendFunc.hxx>
+#include <BlendFunc_LinearSystem.pxx>
 #include <BRepBlend_SurfRstEvolRad.hxx>
 #include <ElCLib.hxx>
 #include <GeomFill.hxx>
@@ -35,9 +36,7 @@
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 #include <Law_Function.hxx>
-#include <math_Gauss.hxx>
-#include <math_Matrix.hxx>
-#include <math_SVD.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Precision.hxx>
 #include <Standard_DomainError.hxx>
 #include <Standard_NotImplemented.hxx>
@@ -158,89 +157,31 @@ int BRepBlend_SurfRstEvolRad::NbEquations() const
 
 //=================================================================================================
 
-bool BRepBlend_SurfRstEvolRad::Value(const math_Vector& X, math_Vector& F)
+bool BRepBlend_SurfRstEvolRad::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   gp_Vec d1u1, d1v1, ns, vref;
   double norm;
 
-  surf->D1(X(1), X(2), pts, d1u1, d1v1);
-  ptrst = cons.Value(X(3));
+  surf->D1(X.At(0), X.At(1), pts, d1u1, d1v1);
+  ptrst = cons.Value(X.At(2));
 
-  F(1) = nplan.XYZ().Dot(pts.XYZ()) + theD;
+  F.ChangeAt(0) = nplan.XYZ().Dot(pts.XYZ()) + theD;
 
-  F(2) = nplan.XYZ().Dot(ptrst.XYZ()) + theD;
+  F.ChangeAt(1) = nplan.XYZ().Dot(ptrst.XYZ()) + theD;
 
   ns   = d1u1.Crossed(d1v1);
   norm = nplan.Crossed(ns).Magnitude();
   ns.SetLinearForm(nplan.Dot(ns) / norm, nplan, -1. / norm, ns);
   vref.SetLinearForm(ray, ns, gp_Vec(ptrst, pts));
-  F(3) = vref.SquareMagnitude() - ray * ray;
+  F.ChangeAt(2) = vref.SquareMagnitude() - ray * ray;
   return true;
 }
 
 //=================================================================================================
 
-bool BRepBlend_SurfRstEvolRad::Derivatives(const math_Vector& X, math_Matrix& D)
-{
-  gp_Vec d1u1, d1v1, d2u1, d2v1, d2uv1, d1;
-  gp_Vec ns, ncrossns, resul, temp, vref;
-
-  double norm, ndotns, grosterme;
-
-  surf->D2(X(1), X(2), pts, d1u1, d1v1, d2u1, d2v1, d2uv1);
-  cons.D1(X(3), ptrst, d1);
-
-  D(1, 1) = nplan.Dot(d1u1);
-  D(1, 2) = nplan.Dot(d1v1);
-  D(1, 3) = 0.;
-
-  D(2, 1) = 0.;
-  D(2, 2) = 0.;
-  D(2, 3) = nplan.Dot(d1);
-
-  ns       = d1u1.Crossed(d1v1);
-  ncrossns = nplan.Crossed(ns);
-  norm     = ncrossns.Magnitude();
-  ndotns   = nplan.Dot(ns);
-
-  vref.SetLinearForm(ndotns, nplan, -1., ns);
-  vref.Divide(norm);
-  vref.SetLinearForm(ray, vref, gp_Vec(ptrst, pts));
-
-  // Derivative corresponding to u1
-  temp      = d2u1.Crossed(d1v1).Added(d1u1.Crossed(d2uv1));
-  grosterme = ncrossns.Dot(nplan.Crossed(temp)) / norm / norm;
-  resul.SetLinearForm(-ray / norm * (grosterme * ndotns - nplan.Dot(temp)),
-                      nplan,
-                      ray * grosterme / norm,
-                      ns,
-                      -ray / norm,
-                      temp,
-                      d1u1);
-
-  D(3, 1) = 2. * (resul.Dot(vref));
-
-  // Derivative corresponding to v1
-  temp      = d2uv1.Crossed(d1v1).Added(d1u1.Crossed(d2v1));
-  grosterme = ncrossns.Dot(nplan.Crossed(temp)) / norm / norm;
-  resul.SetLinearForm(-ray / norm * (grosterme * ndotns - nplan.Dot(temp)),
-                      nplan,
-                      ray * grosterme / norm,
-                      ns,
-                      -ray / norm,
-                      temp,
-                      d1v1);
-
-  D(3, 2) = 2. * (resul.Dot(vref));
-
-  D(3, 3) = -2. * (d1.Dot(vref));
-
-  return true;
-}
-
-//=================================================================================================
-
-bool BRepBlend_SurfRstEvolRad::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool BRepBlend_SurfRstEvolRad::Values(const MathUtils_Vector& X,
+                                      MathUtils_Vector&       F,
+                                      MathUtils_Matrix&       D)
 {
   gp_Vec d1u1, d1v1, d1;
   gp_Vec d2u1, d2v1, d2uv1;
@@ -248,19 +189,19 @@ bool BRepBlend_SurfRstEvolRad::Values(const math_Vector& X, math_Vector& F, math
 
   double norm, ndotns, grosterme;
 
-  surf->D2(X(1), X(2), pts, d1u1, d1v1, d2u1, d2v1, d2uv1);
-  cons.D1(X(3), ptrst, d1);
+  surf->D2(X.At(0), X.At(1), pts, d1u1, d1v1, d2u1, d2v1, d2uv1);
+  cons.D1(X.At(2), ptrst, d1);
 
-  F(1) = nplan.XYZ().Dot(pts.XYZ()) + theD;
-  F(2) = nplan.XYZ().Dot(ptrst.XYZ()) + theD;
+  F.ChangeAt(0) = nplan.XYZ().Dot(pts.XYZ()) + theD;
+  F.ChangeAt(1) = nplan.XYZ().Dot(ptrst.XYZ()) + theD;
 
-  D(1, 1) = nplan.Dot(d1u1);
-  D(1, 2) = nplan.Dot(d1v1);
-  D(1, 3) = 0.;
+  D.ChangeAt(0, 0) = nplan.Dot(d1u1);
+  D.ChangeAt(0, 1) = nplan.Dot(d1v1);
+  D.ChangeAt(0, 2) = 0.;
 
-  D(2, 1) = 0.;
-  D(2, 2) = 0.;
-  D(2, 3) = nplan.Dot(d1);
+  D.ChangeAt(1, 0) = 0.;
+  D.ChangeAt(1, 1) = 0.;
+  D.ChangeAt(1, 2) = nplan.Dot(d1);
 
   ns       = d1u1.Crossed(d1v1);
   ncrossns = nplan.Crossed(ns);
@@ -271,7 +212,7 @@ bool BRepBlend_SurfRstEvolRad::Values(const math_Vector& X, math_Vector& F, math
   vref.Divide(norm);
   vref.SetLinearForm(ray, vref, gp_Vec(ptrst, pts));
 
-  F(3) = vref.SquareMagnitude() - ray * ray;
+  F.ChangeAt(2) = vref.SquareMagnitude() - ray * ray;
 
   // Derivative corresponding to u1
   temp      = d2u1.Crossed(d1v1).Added(d1u1.Crossed(d2uv1));
@@ -284,7 +225,7 @@ bool BRepBlend_SurfRstEvolRad::Values(const math_Vector& X, math_Vector& F, math
                       temp,
                       d1u1);
 
-  D(3, 1) = 2. * (resul.Dot(vref));
+  D.ChangeAt(2, 0) = 2. * (resul.Dot(vref));
 
   // Derivative corresponding to v1
   temp      = d2uv1.Crossed(d1v1).Added(d1u1.Crossed(d2v1));
@@ -297,9 +238,9 @@ bool BRepBlend_SurfRstEvolRad::Values(const math_Vector& X, math_Vector& F, math
                       temp,
                       d1v1);
 
-  D(3, 2) = 2. * (resul.Dot(vref));
+  D.ChangeAt(2, 1) = 2. * (resul.Dot(vref));
 
-  D(3, 3) = -2. * (d1.Dot(vref));
+  D.ChangeAt(2, 2) = -2. * (d1.Dot(vref));
 
   return true;
 }
@@ -344,44 +285,45 @@ void BRepBlend_SurfRstEvolRad::Set(const double First, const double Last)
 
 //=================================================================================================
 
-void BRepBlend_SurfRstEvolRad::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BRepBlend_SurfRstEvolRad::GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const
 {
-  Tolerance(1) = surf->UResolution(Tol);
-  Tolerance(2) = surf->VResolution(Tol);
-  Tolerance(3) = cons.Resolution(Tol);
+  Tolerance.ChangeAt(0) = surf->UResolution(Tol);
+  Tolerance.ChangeAt(1) = surf->VResolution(Tol);
+  Tolerance.ChangeAt(2) = cons.Resolution(Tol);
 }
 
 //=================================================================================================
 
-void BRepBlend_SurfRstEvolRad::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BRepBlend_SurfRstEvolRad::GetBounds(MathUtils_Vector& InfBound,
+                                         MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = surf->FirstUParameter();
-  InfBound(2) = surf->FirstVParameter();
-  InfBound(3) = cons.FirstParameter();
-  SupBound(1) = surf->LastUParameter();
-  SupBound(2) = surf->LastVParameter();
-  SupBound(3) = cons.LastParameter();
+  InfBound.ChangeAt(0) = surf->FirstUParameter();
+  InfBound.ChangeAt(1) = surf->FirstVParameter();
+  InfBound.ChangeAt(2) = cons.FirstParameter();
+  SupBound.ChangeAt(0) = surf->LastUParameter();
+  SupBound.ChangeAt(1) = surf->LastVParameter();
+  SupBound.ChangeAt(2) = cons.LastParameter();
 
-  if (!Precision::IsInfinite(InfBound(1)) && !Precision::IsInfinite(SupBound(1)))
+  if (!Precision::IsInfinite(InfBound.At(0)) && !Precision::IsInfinite(SupBound.At(0)))
   {
-    double range = (SupBound(1) - InfBound(1));
-    InfBound(1) -= range;
-    SupBound(1) += range;
+    double range = (SupBound.At(0) - InfBound.At(0));
+    InfBound.ChangeAt(0) -= range;
+    SupBound.ChangeAt(0) += range;
   }
-  if (!Precision::IsInfinite(InfBound(2)) && !Precision::IsInfinite(SupBound(2)))
+  if (!Precision::IsInfinite(InfBound.At(1)) && !Precision::IsInfinite(SupBound.At(1)))
   {
-    double range = (SupBound(2) - InfBound(2));
-    InfBound(2) -= range;
-    SupBound(2) += range;
+    double range = (SupBound.At(1) - InfBound.At(1));
+    InfBound.ChangeAt(1) -= range;
+    SupBound.ChangeAt(1) += range;
   }
 }
 
 //=================================================================================================
 
-bool BRepBlend_SurfRstEvolRad::IsSolution(const math_Vector& Sol, const double Tol)
+bool BRepBlend_SurfRstEvolRad::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
-  math_Vector valsol(1, 3), secmember(1, 3);
-  math_Matrix gradsol(1, 3, 1, 3);
+  MathUtils_Vector valsol(1, 3), secmember(1, 3);
+  MathUtils_Matrix gradsol(1, 3, 1, 3);
 
   gp_Vec dnplan, d1u1, d1v1, d1urst, d1vrst, d1, temp, ns, ns2, ncrossns, resul;
   gp_Pnt bid;
@@ -395,11 +337,11 @@ bool BRepBlend_SurfRstEvolRad::IsSolution(const math_Vector& Sol, const double T
 
     // Calculation of tangents
 
-    pt2ds   = gp_Pnt2d(Sol(1), Sol(2));
-    prmrst  = Sol(3);
+    pt2ds   = gp_Pnt2d(Sol.At(0), Sol.At(1));
+    prmrst  = Sol.At(2);
     pt2drst = rst->Value(prmrst);
-    surf->D1(Sol(1), Sol(2), pts, d1u1, d1v1);
-    cons.D1(Sol(3), ptrst, d1);
+    surf->D1(Sol.At(0), Sol.At(1), pts, d1u1, d1v1);
+    cons.D1(Sol.At(2), ptrst, d1);
     dnplan.SetLinearForm(1. / normtg, d2gui, -1. / normtg * (nplan.Dot(d2gui)), nplan);
 
     temp.SetXYZ(pts.XYZ() - ptgui.XYZ());
@@ -426,27 +368,8 @@ bool BRepBlend_SurfRstEvolRad::IsSolution(const math_Vector& Sol, const double T
     resul.SetLinearForm(ray, ns, gp_Vec(ptrst, pts));
 
     secmember(3) = -2. * ray * (dnw.Dot(resul)) - 2. * dray * (ns.Dot(resul)) + 2. * ray * dray;
-    math_Gauss Resol(gradsol);
-    if (Resol.IsDone())
-    {
-      Resol.Solve(secmember);
-      istangent = false;
-    }
-    else
-    {
-      math_SVD SingRS(gradsol);
-      if (SingRS.IsDone())
-      {
-        math_Vector DEDT(1, 3);
-        DEDT = secmember;
-        SingRS.Solve(DEDT, secmember, 1.e-6);
-        istangent = false;
-      }
-      else
-      {
-        istangent = true;
-      }
-    }
+    const BlendFunc_LinearSystem aSystem(gradsol, MathLin::THE_ABSOLUTE_MIN_PIVOT);
+    istangent = !aSystem.Solve(secmember);
 
     if (!istangent)
     {
@@ -594,14 +517,14 @@ const gp_Vec2d& BRepBlend_SurfRstEvolRad::Tangent2dOnRst() const
 
 //=================================================================================================
 
-bool BRepBlend_SurfRstEvolRad::Decroch(const math_Vector& Sol, gp_Vec& NS, gp_Vec& TgS) const
+bool BRepBlend_SurfRstEvolRad::Decroch(const MathUtils_Vector& Sol, gp_Vec& NS, gp_Vec& TgS) const
 {
   gp_Vec TgRst, NRst, NRstInPlane, NSInPlane;
   gp_Pnt bid, Center;
   gp_Vec d1u, d1v;
   double norm, unsurnorm;
 
-  surf->D1(Sol(1), Sol(2), bid, d1u, d1v);
+  surf->D1(Sol.At(0), Sol.At(1), bid, d1u, d1v);
   NS = NSInPlane = d1u.Crossed(d1v);
 
   norm      = nplan.Crossed(NS).Magnitude();
@@ -619,7 +542,7 @@ bool BRepBlend_SurfRstEvolRad::Decroch(const math_Vector& Sol, gp_Vec& NS, gp_Ve
     TgS.Reverse();
   }
   double u, v;
-  rstref->Value(Sol(3)).Coord(u, v);
+  rstref->Value(Sol.At(2)).Coord(u, v);
   surfref->D1(u, v, bid, d1u, d1v);
   NRst      = d1u.Crossed(d1v);
   norm      = nplan.Crossed(NRst).Magnitude();
@@ -814,19 +737,19 @@ void BRepBlend_SurfRstEvolRad::GetShape(int& NbPoles, int& NbKnots, int& Degree,
 
 //=================================================================================================
 
-void BRepBlend_SurfRstEvolRad::GetTolerance(const double BoundTol,
-                                            const double SurfTol,
-                                            const double AngleTol,
-                                            math_Vector& Tol3d,
-                                            math_Vector& Tol1d) const
+void BRepBlend_SurfRstEvolRad::GetTolerance(const double      BoundTol,
+                                            const double      SurfTol,
+                                            const double      AngleTol,
+                                            MathUtils_Vector& Tol3d,
+                                            MathUtils_Vector& Tol1d) const
 {
-  int    low = Tol3d.Lower(), up = Tol3d.Upper();
-  double Tol;
+  const size_t aNbTol = Tol3d.Size();
+  double       Tol;
   Tol = GeomFill::GetTolerance(myTConv, minang, std::abs(ray), AngleTol, SurfTol);
   Tol1d.Init(SurfTol);
   Tol3d.Init(SurfTol);
-  Tol3d(low + 1) = Tol3d(up - 1) = std::min(Tol, SurfTol);
-  Tol3d(low) = Tol3d(up) = std::min(Tol, BoundTol);
+  Tol3d.ChangeAt(1) = Tol3d.ChangeAt(aNbTol - 2) = std::min(Tol, SurfTol);
+  Tol3d.ChangeAt(0) = Tol3d.ChangeAt(aNbTol - 1) = std::min(Tol, BoundTol);
 }
 
 //=================================================================================================
@@ -863,8 +786,8 @@ bool BRepBlend_SurfRstEvolRad::Section(const Blend_Point&            P,
 
   double norm, ndotns, grosterme, aDray;
 
-  math_Vector sol(1, 3), valsol(1, 3), secmember(1, 3);
-  math_Matrix gradsol(1, 3, 1, 3);
+  MathUtils_Vector sol(1, 3), valsol(1, 3), secmember(1, 3);
+  MathUtils_Matrix gradsol(1, 3, 1, 3);
 
   double prm = P.Parameter(), rayprim;
   int    low = Poles.Lower();
@@ -922,28 +845,8 @@ bool BRepBlend_SurfRstEvolRad::Section(const Blend_Point&            P,
 
   // secmember(3) = -2.*ray*(dnw.Dot(resul)); // jag 950105 il manquait ray
   secmember(3) = -2. * ray * (dnw.Dot(resul)) - 2. * aDray * (temp.Dot(resul)) + 2. * ray * aDray;
-  math_Gauss Resol(gradsol);
-
-  if (Resol.IsDone())
-  {
-    Resol.Solve(secmember);
-    istgt = false;
-  }
-  else
-  {
-    math_SVD SingRS(gradsol);
-    if (SingRS.IsDone())
-    {
-      math_Vector DEDT(1, 3);
-      DEDT = secmember;
-      SingRS.Solve(DEDT, secmember, 1.e-6);
-      istgt = false;
-    }
-    else
-    {
-      istgt = true;
-    }
-  }
+  const BlendFunc_LinearSystem aSystem(gradsol, MathLin::THE_ABSOLUTE_MIN_PIVOT);
+  istgt = !aSystem.Solve(secmember);
 
   if (!istgt)
   {

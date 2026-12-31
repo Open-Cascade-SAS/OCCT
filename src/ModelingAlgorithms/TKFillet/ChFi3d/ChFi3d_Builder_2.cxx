@@ -40,6 +40,9 @@
 #include <ChFiDS_ErrorStatus.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_SurfData.hxx>
+#include <ElSLib.hxx>
+#include <ExtremaPC_Solver.hxx>
+#include <NCollection_DataMap.hxx>
 #include <NCollection_Sequence.hxx>
 #include <NCollection_HSequence.hxx>
 #include <NCollection_List.hxx>
@@ -48,9 +51,6 @@
 #include <ChFiDS_Stripe.hxx>
 #include <ChFiKPart_ComputeData.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtPS.hxx>
-#include <Extrema_LocateExtPC.hxx>
-#include <Extrema_POnCurv.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Plane.hxx>
@@ -62,7 +62,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_XYZ.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Precision.hxx>
 #include <Standard_NotImplemented.hxx>
 #include <NCollection_Array1.hxx>
@@ -159,24 +159,13 @@ static void ChFi3d_CoupeParPlan(const ChFiDS_CommonPoint&         compoint1,
       occ::handle<GeomAdaptor_Surface> HPlan = new GeomAdaptor_Surface(Plan);
       occ::handle<Geom2d_Curve>        C2dint2;
       NCollection_Array1<double>       Pdeb(1, 4), Pfin(1, 4);
-      GeomAdaptor_Surface              AS(Plan);
-      Extrema_ExtPS                    anExtPS(P1,
-                            AS,
-                            AS.FirstUParameter(),
-                            AS.LastUParameter(),
-                            AS.FirstVParameter(),
-                            AS.LastVParameter(),
-                            1.e-3,
-                            1.e-3,
-                            Extrema_ExtFlag_MIN);
       double                           u1, v1;
-      anExtPS.Point(1).Parameter(u1, v1);
+      ElSLib::Parameters(Plan->Pln(), P1, u1, v1);
       Pdeb(1) = UV1.X();
       Pdeb(2) = UV1.Y();
       Pdeb(3) = u1;
       Pdeb(4) = v1;
-      anExtPS.Perform(P2);
-      anExtPS.Point(1).Parameter(u1, v1);
+      ElSLib::Parameters(Plan->Pln(), P2, u1, v1);
       Pfin(1) = UV2.X();
       Pfin(2) = UV2.Y();
       Pfin(3) = u1;
@@ -234,15 +223,16 @@ static bool isTangentToArc(const ChFiDS_CommonPoint& aCommonPoint, const double 
 
 //=================================================================================================
 
-static bool BonVoisin(const gp_Pnt&                     Point,
-                      occ::handle<BRepAdaptor_Surface>& HS,
-                      TopoDS_Face&                      F,
-                      occ::handle<GeomAdaptor_Surface>& plane,
-                      const TopoDS_Edge&                cured,
-                      double&                           XDep,
-                      double&                           YDep,
-                      const ChFiDS_Map&                 EFMap,
-                      const double                      tol3d)
+static bool BonVoisin(const gp_Pnt&                                                     Point,
+                      occ::handle<BRepAdaptor_Surface>&                                 HS,
+                      TopoDS_Face&                                                      F,
+                      occ::handle<GeomAdaptor_Surface>&                                 plane,
+                      const TopoDS_Edge&                                                cured,
+                      double&                                                           XDep,
+                      double&                                                           YDep,
+                      const ChFiDS_Map&                                                 EFMap,
+                      NCollection_DataMap<TopoDS_Shape, bool, TopTools_ShapeMapHasher>& theTangency,
+                      const double                                                      tol3d)
 {
   bool                           bonvoisin = true;
   double                         winter;
@@ -268,18 +258,29 @@ static bool BonVoisin(const gp_Pnt&                     Point,
         {
           NCollection_List<TopoDS_Shape>::Iterator It;
           TopoDS_Face                              ff;
-          bool                                     isclosed = BRep_Tool::IsClosed(ecur, F);
-          bool isreallyclosed                               = BRepTools::IsReallyClosed(ecur, F);
-          for (It.Initialize(EFMap(ecur)); It.More(); It.Next())
+          bool                                     isclosed    = BRep_Tool::IsClosed(ecur, F);
+          bool                                  isreallyclosed = BRepTools::IsReallyClosed(ecur, F);
+          const NCollection_List<TopoDS_Shape>& aFaces         = EFMap(ecur);
+          for (It.Initialize(aFaces); It.More(); It.Next())
           {
             ff          = TopoDS::Face(It.Value());
             bool issame = ff.IsSame(F);
-            //  Modified by Sergey KHROMOV - Fri Dec 21 17:12:48 2001 Begin
-            // 	    bool istg =
-            // 	      BRep_Tool::Continuity(ecur,ff,F) != GeomAbs_C0;
-            bool istg = ChFi3d::IsTangentFaces(ecur, ff, F);
-            //  Modified by Sergey KHROMOV - Fri Dec 21 17:12:51 2001 End
-            if ((!issame || (issame && isreallyclosed)) && istg)
+            if (issame && !isreallyclosed)
+            {
+              continue;
+            }
+            // Tangency is stored for edges with two faces only.
+            const bool hasTwoFaces = aFaces.Extent() <= 2;
+            bool       isTangent   = false;
+            if (!hasTwoFaces || !theTangency.Find(ecur, isTangent))
+            {
+              isTangent = ChFi3d::IsTangentFaces(ecur, ff, F);
+              if (hasTwoFaces)
+              {
+                theTangency.Bind(ecur, isTangent);
+              }
+            }
+            if (isTangent)
             {
               found            = true;
               TopoDS_Edge newe = ecur;
@@ -341,11 +342,11 @@ static bool BonVoisin(const gp_Pnt&                     Point,
 
 //=================================================================================================
 
-static bool Projection(Extrema_ExtPC&         PExt,
-                       const gp_Pnt&          P,
-                       const Adaptor3d_Curve& C,
-                       double&                W,
-                       double                 Tol)
+static bool Projection(const ExtremaPC_Solver& theProjector,
+                       const gp_Pnt&           P,
+                       const Adaptor3d_Curve&  C,
+                       double&                 W,
+                       double                  Tol)
 {
   double Dist2, daux2;
   Dist2 = C.Value(W).SquareDistance(P);
@@ -359,13 +360,13 @@ static bool Projection(Extrema_ExtPC&         PExt,
   bool Ok = false;
 
   // On essai une resolution initialise
-  Extrema_LocateExtPC ext(P, C, W, Tol / 10);
-  if (ext.IsDone())
+  if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+        theProjector.PerformLocal(P, W, Precision::Confusion()))
   {
-    daux2 = C.Value(ext.Point().Parameter()).SquareDistance(P);
+    daux2 = C.Value(aLocal->Parameter).SquareDistance(P);
     if (daux2 < Dist2)
     {
-      W     = ext.Point().Parameter();
+      W     = aLocal->Parameter;
       Dist2 = daux2;
       Ok    = true;
       if (Dist2 < Tol * Tol)
@@ -376,15 +377,15 @@ static bool Projection(Extrema_ExtPC&         PExt,
   }
 
   // Global resolution
-  PExt.Perform(P);
-  if (PExt.IsDone())
+  const ExtremaPC::Result& aResult = theProjector.Perform(P);
+  if (aResult.IsDone() || aResult.IsInfinite())
   {
-    for (int ii = 1; ii <= PExt.NbExt(); ii++)
+    for (size_t anIndex = 0; anIndex < aResult.NbExt(); ++anIndex)
     {
-      if (PExt.SquareDistance(ii) < Dist2)
+      if (aResult[anIndex].SquareDistance < Dist2)
       {
-        Dist2 = PExt.SquareDistance(ii);
-        W     = PExt.Point(ii).Parameter();
+        Dist2 = aResult[anIndex].SquareDistance;
+        W     = aResult[anIndex].Parameter;
         Ok    = true;
       }
     }
@@ -682,7 +683,7 @@ void ChFi3d_Builder::CallPerformSurf(occ::handle<ChFiDS_Stripe>&                
                                      const bool                        forward,
                                      const bool                        RecOnS1,
                                      const bool                        RecOnS2,
-                                     math_Vector&                      Soldep,
+                                     NCollection_Array1<double>&       Soldep,
                                      int&                              intf,
                                      int&                              intl,
                                      occ::handle<BRepAdaptor_Surface>& Surf1,
@@ -955,13 +956,11 @@ void ChFi3d_Builder::StartSol(const occ::handle<ChFiDS_Stripe>&      Stripe,
   TopoDS_Face               f1, f2;
   TopAbs_Orientation        Or1, Or2;
   int                       Choix = 0;
-  math_Vector               SolDep(1, 4);
+  MathUtils_Vector          SolDep(1, 4);
   occ::handle<Geom2d_Curve> PC;
-  Extrema_ExtPC             PExt;
-  PExt.Initialize(els,
-                  Spine->FirstParameter(1),
-                  Spine->LastParameter(nbed),
-                  Precision::Confusion());
+  ExtremaPC_Solver          PExt;
+  PExt.Initialize(els, Spine->FirstParameter(1), Spine->LastParameter(nbed));
+  PExt.SetConfig(ExtremaPC::Config::FromTolerance(Precision::Confusion()));
   TopAbs_State Pos1, Pos2;
   for (nbessai = 0; nbessai <= nbessaimax; nbessai++)
   {
@@ -1031,7 +1030,17 @@ void ChFi3d_Builder::StartSol(const occ::handle<ChFiDS_Stripe>&      Stripe,
     gp_Pnt                   pnt = Ced.Value(woned);
 
     if (Projection(PExt, pnt, els, w, tolapp3d)
-        && PerformFirstSection(Spine, HGuide, Choix, HS1, HS2, I1, I2, w, SolDep, Pos1, Pos2))
+        && PerformFirstSection(Spine,
+                               HGuide,
+                               Choix,
+                               HS1,
+                               HS2,
+                               I1,
+                               I2,
+                               w,
+                               SolDep.ChangeArray1(),
+                               Pos1,
+                               Pos2))
     {
       P1.SetCoord(SolDep(1), SolDep(2));
       P2.SetCoord(SolDep(3), SolDep(4));
@@ -1041,6 +1050,7 @@ void ChFi3d_Builder::StartSol(const occ::handle<ChFiDS_Stripe>&      Stripe,
   }
   // No solution was found for the faces adjacent to the trajectory.
   // Now one tries the neighbor faces.
+  NCollection_DataMap<TopoDS_Shape, bool, TopTools_ShapeMapHasher> aTangency;
   iedge = 0;
   for (nbessai = 0; nbessai <= nbessaimax; nbessai++)
   {
@@ -1079,7 +1089,17 @@ void ChFi3d_Builder::StartSol(const occ::handle<ChFiDS_Stripe>&      Stripe,
     //      w = ext.Point().Parameter();
     if (Projection(PExt, pnt, els, w, tolapp3d))
     {
-      PerformFirstSection(Spine, HGuide, Choix, HS1, HS2, I1, I2, w, SolDep, Pos1, Pos2);
+      PerformFirstSection(Spine,
+                          HGuide,
+                          Choix,
+                          HS1,
+                          HS2,
+                          I1,
+                          I2,
+                          w,
+                          SolDep.ChangeArray1(),
+                          Pos1,
+                          Pos2);
       gp_Pnt P;
       gp_Vec V;
       HGuide->D1(w, P, V);
@@ -1092,11 +1112,13 @@ void ChFi3d_Builder::StartSol(const occ::handle<ChFiDS_Stripe>&      Stripe,
       {
         if (Pos1 != TopAbs_IN)
         {
-          bonvoisin = BonVoisin(P, HS1, f1, plane, cured, SolDep(1), SolDep(2), myEFMap, tolapp3d);
+          bonvoisin =
+            BonVoisin(P, HS1, f1, plane, cured, SolDep(1), SolDep(2), myEFMap, aTangency, tolapp3d);
         }
         if (Pos2 != TopAbs_IN && bonvoisin)
         {
-          bonvoisin = BonVoisin(P, HS2, f2, plane, cured, SolDep(3), SolDep(4), myEFMap, tolapp3d);
+          bonvoisin =
+            BonVoisin(P, HS2, f2, plane, cured, SolDep(3), SolDep(4), myEFMap, aTangency, tolapp3d);
         }
         if (bonvoisin)
         {
@@ -1113,7 +1135,17 @@ void ChFi3d_Builder::StartSol(const occ::handle<ChFiDS_Stripe>&      Stripe,
           const occ::handle<Adaptor3d_Surface>& HSon2new = HS2; // to avoid ambiguity
           I1->Initialize(HSon1new);
           I2->Initialize(HSon2new);
-          if (PerformFirstSection(Spine, HGuide, Choix, HS1, HS2, I1, I2, w, SolDep, Pos1, Pos2))
+          if (PerformFirstSection(Spine,
+                                  HGuide,
+                                  Choix,
+                                  HS1,
+                                  HS2,
+                                  I1,
+                                  I2,
+                                  w,
+                                  SolDep.ChangeArray1(),
+                                  Pos1,
+                                  Pos2))
           {
             P1.SetCoord(SolDep(1), SolDep(2));
             P2.SetCoord(SolDep(3), SolDep(4));
@@ -1966,12 +1998,6 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
       {
         ChFi3d_SingularExtremity(Stripe, DStr, CV1.Vertex(), tol3d, tol2d);
       }
-#ifdef CHFI3D_DEB
-      else
-      {
-        std::cout << "MakeExtremities : Singularity out of Vertex !!" << std::endl;
-      }
-#endif
     }
     return;
   }
@@ -2061,12 +2087,6 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
       {
         ChFi3d_SingularExtremity(Stripe, DStr, cpdeb1.Vertex(), tol3d, tol2d);
       }
-#ifdef CHFI3D_DEB
-      else
-      {
-        std::cout << "MakeExtremities : Singularity out of Vertex !!" << std::endl;
-      }
-#endif
     }
   }
   const occ::handle<ChFiDS_SurfData>& SDfin   = Stripe->SetOfSurfData()->Sequence().Last();
@@ -2153,12 +2173,6 @@ static void ChFi3d_MakeExtremities(occ::handle<ChFiDS_Stripe>& Stripe,
       {
         ChFi3d_SingularExtremity(Stripe, DStr, cpfin1.Vertex(), tol3d, tol2d);
       }
-#ifdef CHFI3D_DEB
-      else
-      {
-        std::cout << "MakeExtremities : Singularity out of Vertex !!" << std::endl;
-      }
-#endif
     }
   }
 }
@@ -2386,13 +2400,13 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
   occ::handle<BRepAdaptor_Curve2d> HCref1   = new BRepAdaptor_Curve2d();
   occ::handle<BRepAdaptor_Curve2d> HCref2   = new BRepAdaptor_Curve2d();
   bool                             decroch1 = false, decroch2 = false;
-  bool        RecP1 = false, RecS1 = false, RecRst1 = false, obstacleon1 = false;
-  bool        RecP2 = false, RecS2 = false, RecRst2 = false, obstacleon2 = false;
-  gp_Pnt2d    pp1, pp2, pp3, pp4;
-  double      w1 = 0., w2 = 0.;
-  math_Vector Soldep(1, 4);
-  math_Vector SoldepCS(1, 3);
-  math_Vector SoldepCC(1, 2);
+  bool             RecP1 = false, RecS1 = false, RecRst1 = false, obstacleon1 = false;
+  bool             RecP2 = false, RecS2 = false, RecRst2 = false, obstacleon2 = false;
+  gp_Pnt2d         pp1, pp2, pp3, pp4;
+  double           w1 = 0., w2 = 0.;
+  MathUtils_Vector Soldep(1, 4);
+  MathUtils_Vector SoldepCS(1, 3);
+  MathUtils_Vector SoldepCC(1, 2);
 
   // Restore a neighboring KPart.
   // If no neighbor calculation start point.
@@ -2738,7 +2752,7 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
                   RecRst1,
                   RecP2,
                   RecRst2,
-                  SoldepCC);
+                  SoldepCC.Array1());
       }
       else
       {
@@ -2772,7 +2786,7 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
                     RecRst1,
                     RecP2,
                     RecRst2,
-                    SoldepCC);
+                    SoldepCC.Array1());
       }
       SD->ChangeIndexOfS1(DStr.AddShape(HS1->Face()));
       SD->ChangeIndexOfS2(DStr.AddShape(HS2->Face()));
@@ -2822,7 +2836,7 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
                   RecP1,
                   RecS2,
                   RecRst1,
-                  SoldepCS);
+                  SoldepCS.Array1());
       }
       else
       {
@@ -2850,7 +2864,7 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
                     RecP1,
                     RecS2,
                     RecRst1,
-                    SoldepCS);
+                    SoldepCS.Array1());
       }
       SD->ChangeIndexOfS1(DStr.AddShape(HS1->Face()));
       SD->ChangeIndexOfS2(DStr.AddShape(HS2->Face()));
@@ -2893,7 +2907,7 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
                   RecP2,
                   RecS1,
                   RecRst2,
-                  SoldepCS);
+                  SoldepCS.Array1());
       }
       else
       {
@@ -2921,7 +2935,7 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
                     RecP2,
                     RecS1,
                     RecRst2,
-                    SoldepCS);
+                    SoldepCS.Array1());
       }
       SD->ChangeIndexOfS1(DStr.AddShape(HS1->Face()));
       SD->ChangeIndexOfS2(DStr.AddShape(HS2->Face()));
@@ -2957,7 +2971,7 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
                       forward,
                       RecS1,
                       RecS2,
-                      Soldep,
+                      Soldep.ChangeArray1(),
                       intf,
                       intl,
                       HS1,
@@ -3930,6 +3944,8 @@ void ChFi3d_Builder::PerformSetOfKGen(occ::handle<ChFiDS_Stripe>& Stripe, const 
       else if (IF < IL)
       {
         NCollection_Array1<double> wv(IF, IL - 1);
+        ExtremaPC_Solver           aProjector(*curhels);
+        aProjector.SetConfig(ExtremaPC::Config::FromTolerance(1.e-8));
         for (i = IF; i < IL; i++)
         {
           int iloc = i;
@@ -3942,13 +3958,10 @@ void ChFi3d_Builder::PerformSetOfKGen(occ::handle<ChFiDS_Stripe>& Stripe, const 
           {
             wi = ElCLib::InPeriod(wi, WF, WF + period);
           }
-          gp_Pnt              pv = Spine->Value(wi);
-          Extrema_LocateExtPC ext(pv, *curhels, wi, 1.e-8);
-          wv(i) = wi;
-          if (ext.IsDone())
-          {
-            wv(i) = ext.Point().Parameter();
-          }
+          gp_Pnt                                         pv = Spine->Value(wi);
+          const std::optional<ExtremaPC::ExtremumResult> aLocal =
+            aProjector.PerformLocal(pv, wi, Precision::Confusion());
+          wv(i) = aLocal ? aLocal->Parameter : wi;
         }
         for (i = 1; i <= len; i++)
         {

@@ -23,10 +23,9 @@
 
 #include <Geom2dAdaptor_Curve.hxx>
 #include <gp_Dir2d.hxx>
-#include <math_FunctionWithDerivative.hxx>
 
 //! This class describe a function of a single variable.
-class Geom2dGcc_FunctionTanObl : public math_FunctionWithDerivative
+class Geom2dGcc_FunctionTanObl
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -36,18 +35,18 @@ public:
   //! Computes the value of the function F for the variable X.
   //! It returns True if the computation is successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Value(const double X, double& F) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
   //! Computes the derivative of the function F for the variable X.
   //! It returns True if the computation is successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Derivative(const double X, double& Deriv) override;
+  Standard_EXPORT bool Derivative(const double X, double& Deriv);
 
   //! Computes the value and the derivative of the function F
   //! for the variable X.
   //! It returns True if the computation is successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Values(const double X, double& F, double& Deriv) override;
+  Standard_EXPORT bool Values(const double X, double& F, double& Deriv);
 
 private:
   Geom2dAdaptor_Curve TheCurv;

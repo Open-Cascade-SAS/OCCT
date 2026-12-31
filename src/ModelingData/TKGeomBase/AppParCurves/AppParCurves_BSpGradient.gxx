@@ -16,15 +16,13 @@
 
 // Application of the corrected gradient method to minimize
 // F  = sum(||C(ui, Poles(ui)) - ptli||2.
-// The conjugate gradient method is implemented in the mathematical
-// library: math_BFGS.
 
 #define No_Standard_RangeError
 #define No_Standard_OutOfRange
 
 #include <AppParCurves_Constraint.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
-#include <math_BFGS.hxx>
+#include <AppParCurves_GradientSettings.pxx>
 #include <StdFail_NotDone.hxx>
 #include <AppParCurves_MultiPoint.hxx>
 #include <gp_Pnt.hxx>
@@ -32,6 +30,7 @@
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_LocalArray.hxx>
 
 static AppParCurves_Constraint FirstConstraint(
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
@@ -82,7 +81,7 @@ AppParCurves_BSpGradient::AppParCurves_BSpGradient(
   const int                                                              FirstPoint,
   const int                                                              LastPoint,
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-  math_Vector&                                                           Parameters,
+  MathUtils_Vector&                                                      Parameters,
   const NCollection_Array1<double>&                                      Knots,
   const NCollection_Array1<int>&                                         Mults,
   const int                                                              Deg,
@@ -112,7 +111,7 @@ AppParCurves_BSpGradient::AppParCurves_BSpGradient(
   const int                                                              FirstPoint,
   const int                                                              LastPoint,
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-  math_Vector&                                                           Parameters,
+  MathUtils_Vector&                                                      Parameters,
   const NCollection_Array1<double>&                                      Knots,
   const NCollection_Array1<int>&                                         Mults,
   const int                                                              Deg,
@@ -144,7 +143,7 @@ void AppParCurves_BSpGradient::Perform(
   const int                                                              FirstPoint,
   const int                                                              LastPoint,
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-  math_Vector&                                                           Parameters,
+  MathUtils_Vector&                                                      Parameters,
   const NCollection_Array1<double>&                                      Knots,
   const NCollection_Array1<int>&                                         Mults,
   const int                                                              Deg,
@@ -185,10 +184,10 @@ void AppParCurves_BSpGradient::Perform(
     mynbP3d = 1;
   if (nbP2d == 0)
     mynbP2d = 1;
-  NCollection_Array1<gp_Pnt>   TabP(1, mynbP3d);
-  NCollection_Array1<gp_Pnt2d> TabP2d(1, mynbP2d);
-  NCollection_Array1<gp_Vec>   TabV(1, mynbP3d);
-  NCollection_Array1<gp_Vec2d> TabV2d(1, mynbP2d);
+  NCollection_LocalArray<gp_Pnt, 4>   aTabPBuffer(mynbP3d);
+  NCollection_Array1<gp_Pnt>          TabP(aTabPBuffer[0], 1, mynbP3d);
+  NCollection_LocalArray<gp_Pnt2d, 4> aTabP2dBuffer(mynbP2d);
+  NCollection_Array1<gp_Pnt2d>        TabP2d(aTabP2dBuffer[0], 1, mynbP2d);
 
   // Calculation of the function F= sum(||C(ui)-Ptli||2):
   // Call to a function inheriting from MultipleVarFunctionWithGradient
@@ -275,11 +274,11 @@ void AppParCurves_BSpGradient::Perform(
     //  Rogers & Fog 89, methode equivalente a Hoschek 88 qui ne necessite pas
     //  le calcul de D2.
 
-    const math_Matrix&        A     = MyF.FunctionMatrix();
-    const math_Matrix&        DA    = MyF.DerivativeFunctionMatrix();
-    const math_IntegerVector& Index = MyF.Index();
-    double                    aa, da, a, b, c, d, e, f, px, py, pz;
-    int                       indexdeb, indexfin;
+    const MathUtils_Matrix&        A     = MyF.FunctionMatrix();
+    const MathUtils_Matrix&        DA    = MyF.DerivativeFunctionMatrix();
+    const MathUtils_IntegerVector& Index = MyF.Index();
+    double                         aa, da, a, b, c, d, e, f, px, py, pz;
+    int                            indexdeb, indexfin;
 
     for (j = FirstPoint + 1; j <= LastPoint - 1; j++)
     {
@@ -375,13 +374,14 @@ void AppParCurves_BSpGradient::Perform(
   }
   else if (NbIterations != 0)
   {
-    // NbIterations de gradient conjugue:
-    // =================================
-    double                        Eps = 1.e-07;
-    AppParCurves_BSpGradient_BFGS FResol(MyF, Parameters, Tol3d, Tol2d, Eps, NbIterations);
+    const MathUtils::VectorResult aResult =
+      MathOpt::BFGS(MyF,
+                    Parameters,
+                    AppParCurves_BFGSConfig(NbIterations),
+                    AppParCurves_StopCondition<AppParCurves_BSpParFunction>{MyF, Tol3d, Tol2d});
     // A line search can leave the function at a rejected trial parameter.
-    const math_Vector& aResultParameters =
-      FResol.IsDone() ? FResol.Location() : MyF.NewParameters();
+    const MathUtils_Vector& aResultParameters =
+      aResult.Solution ? *aResult.Solution : MyF.NewParameters();
     if (!MyF.Value(aResultParameters, Fval))
     {
       Done    = false;

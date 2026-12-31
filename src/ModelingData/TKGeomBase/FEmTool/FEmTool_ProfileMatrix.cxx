@@ -162,7 +162,8 @@ bool FEmTool_ProfileMatrix::Decompose()
 // function : Solve
 // purpose  : Resolution of the system S*t(S)X = B
 //=======================================================================
-void FEmTool_ProfileMatrix::Solve(const math_Vector& B, math_Vector& X) const
+void FEmTool_ProfileMatrix::Solve(const NCollection_Array1<double>& B,
+                                  NCollection_Array1<double>&       X) const
 {
   if (!IsDecomp)
   {
@@ -172,9 +173,9 @@ void FEmTool_ProfileMatrix::Solve(const math_Vector& B, math_Vector& X) const
   int    i, j, jj, DiagAddr, CurrAddr;
   double Sum;
 
-  double* x = &X(X.Lower());
+  double* x = &X.ChangeFirst();
   x--;
-  const double* b = &B(B.Lower());
+  const double* b = &B.First();
   b--;
   const double* SMA = &SMatrix->Value(1);
   SMA--;
@@ -214,12 +215,10 @@ bool FEmTool_ProfileMatrix::Prepare()
   throw Standard_NotImplemented("FEmTool_ProfileMatrix::Prepare");
 }
 
-// void FEmTool_ProfileMatrix::Solve(const math_Vector& B,const math_Vector& Init,math_Vector&
-// X,math_Vector& Residual,const double Tolerance,const int NbIterations) const
-void FEmTool_ProfileMatrix::Solve(const math_Vector&,
-                                  const math_Vector&,
-                                  math_Vector&,
-                                  math_Vector&,
+void FEmTool_ProfileMatrix::Solve(const NCollection_Array1<double>&,
+                                  const NCollection_Array1<double>&,
+                                  NCollection_Array1<double>&,
+                                  NCollection_Array1<double>&,
                                   const double,
                                   const int) const
 {
@@ -230,12 +229,13 @@ void FEmTool_ProfileMatrix::Solve(const math_Vector&,
 // function : Multiplied
 // purpose  : MX = H*X
 //=======================================================================
-void FEmTool_ProfileMatrix::Multiplied(const math_Vector& X, math_Vector& MX) const
+void FEmTool_ProfileMatrix::Multiplied(const NCollection_Array1<double>& X,
+                                       NCollection_Array1<double>&       MX) const
 {
   int     i, j, jj, DiagAddr, CurrAddr;
-  double* m = &MX(MX.Lower());
+  double* m = &MX.ChangeFirst();
   m--;
-  const double* x = &X(X.Lower());
+  const double* x = &X.First();
   x--;
   const double* PM = &ProfileMatrix->Value(1);
   PM--;

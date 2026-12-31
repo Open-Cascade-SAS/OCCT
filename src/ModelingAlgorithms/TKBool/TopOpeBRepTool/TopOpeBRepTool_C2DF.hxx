@@ -42,15 +42,7 @@ public:
                              const double                     l2d,
                              const double                     tol);
 
-  Standard_EXPORT void SetFace(const TopoDS_Face& F);
-
   Standard_EXPORT const occ::handle<Geom2d_Curve>& PC(double& f2d, double& l2d, double& tol) const;
-
-  Standard_EXPORT const TopoDS_Face& Face() const;
-
-  Standard_EXPORT bool IsPC(const occ::handle<Geom2d_Curve>& PC) const;
-
-  Standard_EXPORT bool IsFace(const TopoDS_Face& F) const;
 
 private:
   occ::handle<Geom2d_Curve> myPC;

@@ -28,10 +28,6 @@
 
 //=================================================================================================
 
-TopOpeBRepDS_SurfaceData::TopOpeBRepDS_SurfaceData() = default;
-
-//=================================================================================================
-
 TopOpeBRepDS_SurfaceData::TopOpeBRepDS_SurfaceData(const TopOpeBRepDS_Surface& S)
     : mySurface(S)
 {

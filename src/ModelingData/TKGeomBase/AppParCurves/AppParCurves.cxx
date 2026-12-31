@@ -26,16 +26,17 @@
 
 #include <AppParCurves.hxx>
 #include <BSplCLib.hxx>
-#include <math_Matrix.hxx>
-#include <NCollection_Array1.hxx>
+#include <MathUtils_Vector.hxx>
 
-void AppParCurves::BernsteinMatrix(const int NbPoles, const math_Vector& U, math_Matrix& A)
+void AppParCurves::BernsteinMatrix(const int                         NbPoles,
+                                   const NCollection_Array1<double>& U,
+                                   NCollection_Array2<double>&       A)
 {
 
-  int         i, j, id;
-  double      u0, u1, y0, y1, xs;
-  int         first = U.Lower(), last = U.Upper();
-  math_Vector B(1, NbPoles - 1);
+  int              i, j, id;
+  double           u0, u1, y0, y1, xs;
+  int              first = U.Lower(), last = U.Upper();
+  MathUtils_Vector B(1, NbPoles - 1);
 
   for (i = first; i <= last; i++)
   {
@@ -66,16 +67,16 @@ void AppParCurves::BernsteinMatrix(const int NbPoles, const math_Vector& U, math
   }
 }
 
-void AppParCurves::Bernstein(const int          NbPoles,
-                             const math_Vector& U,
-                             math_Matrix&       A,
-                             math_Matrix&       DA)
+void AppParCurves::Bernstein(const int                         NbPoles,
+                             const NCollection_Array1<double>& U,
+                             NCollection_Array2<double>&       A,
+                             NCollection_Array2<double>&       DA)
 {
 
-  int         i, j, id, Ndeg = NbPoles - 1;
-  double      u0, u1, y0, y1, xs, bj, bj1;
-  int         first = U.Lower(), last = U.Upper();
-  math_Vector B(1, NbPoles - 1);
+  int              i, j, id, Ndeg = NbPoles - 1;
+  double           u0, u1, y0, y1, xs, bj, bj1;
+  int              first = U.Lower(), last = U.Upper();
+  MathUtils_Vector B(1, NbPoles - 1);
 
   for (i = first; i <= last; i++)
   {
@@ -111,14 +112,14 @@ void AppParCurves::Bernstein(const int          NbPoles,
   }
 }
 
-void AppParCurves::SecondDerivativeBernstein(const double U, math_Vector& DDA)
+void AppParCurves::SecondDerivativeBernstein(const double U, NCollection_Array1<double>& DDA)
 {
   //  double U1 = 1-U, Y0, Y1, Xs;
   double Y0, Y1, Xs;
   int    NbPoles = DDA.Length();
   int    id, j, N4, deg = NbPoles - 1;
   N4 = deg * (deg - 1);
-  math_Vector B(1, deg - 1);
+  MathUtils_Vector B(1, deg - 1);
   B(1) = 1.;
 
   // Cas particulier si degre = 1:
@@ -163,13 +164,13 @@ void AppParCurves::SecondDerivativeBernstein(const double U, math_Vector& DDA)
   }
 }
 
-void AppParCurves::SplineFunction(const int           nbpoles,
-                                  const int           deg,
-                                  const math_Vector&  Parameters,
-                                  const math_Vector&  flatknots,
-                                  math_Matrix&        A,
-                                  math_Matrix&        DA,
-                                  math_IntegerVector& index)
+void AppParCurves::SplineFunction(const int                         nbpoles,
+                                  const int                         deg,
+                                  const NCollection_Array1<double>& Parameters,
+                                  const NCollection_Array1<double>& flatknots,
+                                  NCollection_Array2<double>&       A,
+                                  NCollection_Array2<double>&       DA,
+                                  NCollection_Array1<int>&          index)
 {
   //  double U, NewU, co, diff, t1, t2;
   double U, NewU;
@@ -178,16 +179,10 @@ void AppParCurves::SplineFunction(const int           nbpoles,
   //  int i, j, k, iter, in, ik, deg1 = deg+1;
   int i, j, deg1 = deg + 1;
   //  int oldkindex, kindex, theindex, ttindex;
-  int         oldkindex, kindex, theindex;
-  math_Vector locpoles(1, deg1);
-  math_Vector locdpoles(1, deg1);
-  int         firstp = Parameters.Lower(), lastp = Parameters.Upper();
-
-  NCollection_Array1<double> Aflatknots(flatknots.Lower(), flatknots.Upper());
-  for (i = flatknots.Lower(); i <= flatknots.Upper(); i++)
-  {
-    Aflatknots(i) = flatknots(i);
-  }
+  int              oldkindex, kindex, theindex;
+  MathUtils_Vector locpoles(1, deg1);
+  MathUtils_Vector locdpoles(1, deg1);
+  int              firstp = Parameters.Lower(), lastp = Parameters.Upper();
 
   oldkindex = 1;
 
@@ -199,7 +194,7 @@ void AppParCurves::SplineFunction(const int           nbpoles,
     U      = Parameters(i);
     NewU   = U;
     kindex = oldkindex;
-    BSplCLib::LocateParameter(deg, Aflatknots, U, false, deg1, nbpoles + 1, kindex, NewU);
+    BSplCLib::LocateParameter(deg, flatknots, U, false, deg1, nbpoles + 1, kindex, NewU);
 
     oldkindex = kindex;
 

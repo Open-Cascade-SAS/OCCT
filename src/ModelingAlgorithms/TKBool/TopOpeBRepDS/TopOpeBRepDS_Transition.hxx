@@ -52,24 +52,11 @@ public:
 
   Standard_EXPORT void ShapeAfter(const TopAbs_ShapeEnum SE);
 
-  Standard_EXPORT void Before(const TopAbs_State     S,
-                              const TopAbs_ShapeEnum ShapeBefore = TopAbs_FACE);
-
-  Standard_EXPORT void After(const TopAbs_State S, const TopAbs_ShapeEnum ShapeAfter = TopAbs_FACE);
-
   Standard_EXPORT void Index(const int I);
-
-  Standard_EXPORT void IndexBefore(const int I);
-
-  Standard_EXPORT void IndexAfter(const int I);
 
   Standard_EXPORT TopAbs_State Before() const;
 
-  Standard_EXPORT TopAbs_ShapeEnum ONBefore() const;
-
   Standard_EXPORT TopAbs_State After() const;
-
-  Standard_EXPORT TopAbs_ShapeEnum ONAfter() const;
 
   Standard_EXPORT TopAbs_ShapeEnum ShapeBefore() const;
 
@@ -103,8 +90,6 @@ public:
   //! not S  not S   EXTERNAL (we stay outside state S)
   Standard_EXPORT TopAbs_Orientation Orientation(const TopAbs_State     S,
                                                  const TopAbs_ShapeEnum T = TopAbs_FACE) const;
-
-  Standard_EXPORT TopOpeBRepDS_Transition Complement() const;
 
   //! returns True if both states are UNKNOWN
   Standard_EXPORT bool IsUnknown() const;

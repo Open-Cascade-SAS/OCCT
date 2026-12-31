@@ -18,32 +18,71 @@
 
 #include <array>
 #include <complex>
+#include <cstddef>
+#include <cstdint>
 
 namespace MathPoly
 {
 
 //! Maximum degree accepted by the polynomial solvers.
-inline constexpr int THE_MAX_POLY_DEGREE = 20;
+inline constexpr size_t THE_MAX_POLY_DEGREE = 20;
 
-//! Polynomial solver result. Repeated roots are represented once per real root or once per
-//! member of a complex-conjugate pair, with algebraic multiplicity stored in the corresponding
-//! multiplicity array.
-struct PolyResult
+//! Decides when two nearly equal real roots of an equation of degree 2 to 4 are one repeated
+//! root. Quadratic() uses Exact by default, Cubic() and Quartic() use WithinCoefficientRounding.
+enum class RootCriterion
 {
-  MathUtils::Status                                     Status = MathUtils::Status::NotConverged;
-  std::array<double, THE_MAX_POLY_DEGREE>               Roots  = {};
-  std::array<size_t, THE_MAX_POLY_DEGREE>               Multiplicities        = {};
-  std::array<std::complex<double>, THE_MAX_POLY_DEGREE> ComplexRoots          = {};
-  std::array<size_t, THE_MAX_POLY_DEGREE>               ComplexMultiplicities = {};
-  size_t                                                NbRoots               = 0;
-  size_t                                                NbComplexRoots        = 0;
+  //! Coefficients are exact: only roots equal within computing accuracy are merged.
+  Exact,
+  //! Coefficients have rounding errors: roots which can be equal within these errors are merged.
+  WithinCoefficientRounding
+};
+
+//! Root with given index when each root is repeated by its multiplicity.
+//! @param[in] theIndex below sum of multiplicities
+template <size_t theSize, typename TheMultiplicity>
+double RootWithMultiplicity(const std::array<double, theSize>&          theRoots,
+                            const std::array<TheMultiplicity, theSize>& theMultiplicities,
+                            size_t                                      theNbRoots,
+                            size_t                                      theIndex)
+{
+  size_t aRoot = 0;
+  while (aRoot + 1 < theNbRoots && theIndex >= theMultiplicities[aRoot])
+  {
+    theIndex -= theMultiplicities[aRoot];
+    ++aRoot;
+  }
+  return theRoots[aRoot];
+}
+
+//! Status and distinct real roots of a polynomial. A repeated root is stored once, with its
+//! algebraic multiplicity in element of Multiplicities with same index.
+//! Use it through PolyResult or GeneralPolyResult.
+//! @tparam theCapacity maximum number of roots
+//! @tparam TheMultiplicity unsigned type which can hold theCapacity
+template <size_t theCapacity, typename TheMultiplicity>
+struct PolyRealRoots
+{
+  std::array<double, theCapacity>          Roots          = {}; //!< distinct real roots
+  size_t                                   NbRoots        = 0;  //!< number of roots in Roots
+  std::array<TheMultiplicity, theCapacity> Multiplicities = {}; //!< multiplicity of each root
+  MathUtils::Status                        Status         = MathUtils::Status::NotConverged;
 
   //! Returns true when all roots were computed and verified.
   bool IsDone() const { return Status == MathUtils::Status::OK; }
 
   explicit operator bool() const { return IsDone(); }
 
+  //! True if equation was solved, with or without roots.
+  bool IsSolved() const { return IsDone() || Status == MathUtils::Status::NoSolution; }
+
   double operator[](size_t theIndex) const { return Roots[theIndex]; }
+
+  //! Real root with given index, each root repeated by its multiplicity.
+  //! @param[in] theIndex from 0 to NbRealRootsWithMultiplicity() - 1
+  double RootWithMultiplicity(size_t theIndex) const
+  {
+    return MathPoly::RootWithMultiplicity(Roots, Multiplicities, NbRoots, theIndex);
+  }
 
   //! Returns the number of real roots including multiplicity.
   size_t NbRealRootsWithMultiplicity() const
@@ -57,7 +96,33 @@ struct PolyResult
   }
 };
 
-using GeneralPolyResult = PolyResult;
+//! Result of solvers of polynomials of degree 1 to 4.
+struct PolyResult : public PolyRealRoots<4, uint8_t>
+{
+};
+
+//! Result of solver for polynomials of any degree up to THE_MAX_POLY_DEGREE. It adds complex roots:
+//! a conjugate pair is stored as two elements of ComplexRoots.
+struct GeneralPolyResult : public PolyRealRoots<THE_MAX_POLY_DEGREE, size_t>
+{
+  std::array<std::complex<double>, THE_MAX_POLY_DEGREE> ComplexRoots          = {};
+  std::array<size_t, THE_MAX_POLY_DEGREE>               ComplexMultiplicities = {};
+  size_t                                                NbComplexRoots        = 0;
+
+  GeneralPolyResult() = default;
+
+  //! Copies status and real roots of a result of degree 1 to 4.
+  GeneralPolyResult(const PolyResult& theResult)
+  {
+    Status  = theResult.Status;
+    NbRoots = theResult.NbRoots;
+    for (size_t anIndex = 0; anIndex < theResult.NbRoots; ++anIndex)
+    {
+      Roots[anIndex]          = theResult.Roots[anIndex];
+      Multiplicities[anIndex] = theResult.Multiplicities[anIndex];
+    }
+  }
+};
 
 } // namespace MathPoly
 

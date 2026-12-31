@@ -496,12 +496,6 @@ private:
     NCollection_List<HLRAlgo_BiPoint>&                         theList,
     NCollection_Array1<occ::handle<HLRAlgo_PolyInternalData>>& thePID);
 
-  Standard_EXPORT void FindEdgeOnTriangle(const HLRAlgo_TriangleData& theTriangle,
-                                          const int                   ip1,
-                                          const int                   ip2,
-                                          int&                        jtrouv,
-                                          bool&                       isDirect) const;
-
   Standard_EXPORT void ChangeNode(
     const int                                                  theIp1,
     const int                                                  theIp2,

@@ -23,8 +23,8 @@
 
 #include <PLib_JacobiPolynomial.hxx>
 
-#include <math.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_Vector.hxx>
 #include <PLib.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Standard_Type.hxx>
@@ -90,14 +90,13 @@ void PLib_JacobiPolynomial::Points(const int                   theNbGaussPoints,
     throw Standard_ConstructionError("Invalid NbGaussPoints");
   }
 
-  math_Vector aDecreasingPoints(1, theNbGaussPoints);
-
-  math::GaussPoints(theNbGaussPoints, aDecreasingPoints);
+  const size_t                        aNbPoints = static_cast<size_t>(theNbGaussPoints);
+  const MathUtils::QuadratureHalfRule aRule     = MathUtils::GetGaussHalfRule(aNbPoints);
 
   // theTabPoints consist of only positive increasing values
-  for (int i = 1; i <= theNbGaussPoints / 2; i++)
+  for (size_t i = 1; i <= aNbPoints / 2; ++i)
   {
-    theTabPoints(i) = aDecreasingPoints(theNbGaussPoints / 2 - i + 1);
+    theTabPoints(static_cast<int>(i)) = aRule.Point(aNbPoints - aNbPoints / 2 + i - 1, aNbPoints);
   }
   if (theNbGaussPoints % 2 == 1)
   {
@@ -232,8 +231,8 @@ double PLib_JacobiPolynomial::MaxError(const int theDimension,
   const int aBegIdx = 2 * (myNivConstr + 1);
   const int aCutIdx = std::max(aBegIdx, theNewDegree + 1);
 
-  math_Vector aMaxErrDim(1, theDimension, 0.);
-  double*     aJacArray = &theJacCoeff;
+  MathUtils_Vector aMaxErrDim(1, theDimension, 0.);
+  double*          aJacArray = &theJacCoeff;
 
   for (int aDimIdx = 1; aDimIdx <= theDimension; aDimIdx++)
   {
@@ -260,7 +259,7 @@ void PLib_JacobiPolynomial::ReduceDegree(const int    theDimension,
   const int anIdx   = 2 * (myNivConstr + 1) - 1;
   const int aCutIdx = anIdx + 1;
 
-  math_Vector                aMaxErrDim(1, theDimension, 0.);
+  MathUtils_Vector           aMaxErrDim(1, theDimension, 0.);
   NCollection_Array1<double> aTabMax(0, myDegree + 1);
   MaxValue(aTabMax);
 

@@ -325,14 +325,6 @@ void HLRBRep_Curve::Tangent(const bool AtStart, gp_Pnt2d& P, gp_Dir2d& D) const
 
 void HLRBRep_Curve::D0(const double U, gp_Pnt2d& P) const
 {
-  /* gp_Pnt P3d;
-  HLRBRep_BCurveTool::D0(myCurve,U,P3d);
-  P3d.Transform(((HLRAlgo_Projector*) myProj)->Transformation());
-  if (((HLRAlgo_Projector*) myProj)->Perspective()) {
-    double R = 1.-P3d.Z()/((HLRAlgo_Projector*) myProj)->Focus();
-    P.SetCoord(P3d.X()/R,P3d.Y()/R);
-  }
-  else P.SetCoord(P3d.X(),P3d.Y()); */
   gp_Pnt P3d;
   HLRBRep_BCurveTool::D0(myCurve, U, P3d);
   ((HLRAlgo_Projector*)myProj)->Project(P3d, P);

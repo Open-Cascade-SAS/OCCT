@@ -22,115 +22,124 @@
 
 #include <MathUtils_Gauss.hxx>
 
-#include <MathLin_EigenSearch.hxx>
-
-#include <math.hxx>
-#include <NCollection_Array1.hxx>
-#include <Standard_Failure.hxx>
-
-#include <algorithm>
 #include <cmath>
 
-namespace MathUtils
+#include "MathUtils_GaussTable.pxx"
+#include "MathUtils_JacobiMatrixRule.pxx"
+
+namespace
 {
-namespace Utils
+
+//! Returns true if arguments describe a rule of theOrder points.
+bool isValidRule(size_t                  theOrder,
+                 const MathUtils_Vector& thePoints,
+                 const MathUtils_Vector& theWeights);
+
+//=================================================================================================
+
+bool isValidRule(const size_t            theOrder,
+                 const MathUtils_Vector& thePoints,
+                 const MathUtils_Vector& theWeights)
 {
-struct ValueAndWeight
-{
-  double Value  = 0.0;
-  double Weight = 0.0;
-
-  bool operator<(const ValueAndWeight& theOther) const { return Value < theOther.Value; }
-};
-
-bool ComputeGaussLegendre(const int theOrder, math_Vector& thePoints, math_Vector& theWeights)
-{
-  if (theOrder < 1 || thePoints.Size() != static_cast<size_t>(theOrder)
-      || theWeights.Size() != static_cast<size_t>(theOrder))
-  {
-    return false;
-  }
-
-  try
-  {
-    const size_t anOrder = static_cast<size_t>(theOrder);
-    math_Vector  aDiag(anOrder);
-    math_Vector  aSubDiag(anOrder);
-
-    for (size_t i = 0; i < anOrder; ++i)
-    {
-      aDiag.ChangeAt(i)    = 0.0;
-      aSubDiag.ChangeAt(i) = 0.0;
-      if (i > 0)
-      {
-        const size_t aSqrI   = i * i;
-        aSubDiag.ChangeAt(i) = std::sqrt(static_cast<double>(aSqrI) / (4.0 * aSqrI - 1.0));
-      }
-    }
-
-    const MathLin::EigenResult anEigen = MathLin::EigenTridiagonal(aDiag, aSubDiag);
-    if (!anEigen.IsDone() || !anEigen.EigenValues.has_value() || !anEigen.EigenVectors.has_value())
-    {
-      return false;
-    }
-
-    const math_Vector& aEigenValues = *anEigen.EigenValues;
-    const math_Matrix& aEigenVecs   = *anEigen.EigenVectors;
-
-    NCollection_Array1<ValueAndWeight> aValuesAndWeights(1, theOrder);
-    for (size_t i = 0; i < anOrder; ++i)
-    {
-      const double aWeight                       = 2.0 * aEigenVecs.At(0, i) * aEigenVecs.At(0, i);
-      aValuesAndWeights(static_cast<int>(i) + 1) = {aEigenValues.At(i), aWeight};
-    }
-
-    std::sort(aValuesAndWeights.begin(), aValuesAndWeights.end());
-
-    for (size_t i = 0; i < anOrder; ++i)
-    {
-      const ValueAndWeight& aValueAndWeight = aValuesAndWeights(static_cast<int>(i) + 1);
-      thePoints.ChangeAt(i)                 = aValueAndWeight.Value;
-      theWeights.ChangeAt(i)                = aValueAndWeight.Weight;
-    }
-
-    return true;
-  }
-  catch (Standard_Failure const&)
-  {
-    return false;
-  }
+  return theOrder != 0 && thePoints.Size() == theOrder && theWeights.Size() == theOrder;
 }
 
-} // namespace Utils
-} // namespace MathUtils
+} // namespace
 
-//==================================================================================================
+//=================================================================================================
 
-bool MathUtils::GetGaussPointsAndWeights(int          theOrder,
-                                         math_Vector& thePoints,
-                                         math_Vector& theWeights)
+bool MathUtils::ComputeGaussPointsAndWeights(const size_t      theOrder,
+                                             MathUtils_Vector& thePoints,
+                                             MathUtils_Vector& theWeights)
 {
-  if (theOrder < 1 || thePoints.Size() != static_cast<size_t>(theOrder)
-      || theWeights.Size() != static_cast<size_t>(theOrder))
+  if (!isValidRule(theOrder, thePoints, theWeights))
   {
     return false;
   }
-  if (theOrder <= math::GaussPointsMax())
+
+  const MathUtils_Vector aDiagonal(theOrder, 0.0);
+  MathUtils_Vector       aSubdiagonal(theOrder - 1);
+  for (size_t i = 1; i < theOrder; ++i)
   {
-    const size_t anOrder = static_cast<size_t>(theOrder);
-    math_Vector  aPoints(anOrder);
-    math_Vector  aWeights(anOrder);
-    if (!math::OrderedGaussPointsAndWeights(theOrder, aPoints, aWeights))
+    const size_t aSquare         = i * i;
+    aSubdiagonal.ChangeAt(i - 1) = std::sqrt(static_cast<double>(aSquare) / (4.0 * aSquare - 1.0));
+  }
+  return ComputeRuleOfJacobiMatrix(aDiagonal, aSubdiagonal, thePoints, theWeights);
+}
+
+//=================================================================================================
+
+MathUtils::QuadratureHalfRule MathUtils::GetGaussHalfRule(const size_t theOrder)
+{
+  if (theOrder == 0 || theOrder > THE_GAUSS_TABLE_MAX_ORDER)
+  {
+    return {};
+  }
+  // Table holds one unused entry and then (n + 1) / 2 values of every order n.
+  const size_t aStart = 1 + theOrder * theOrder / 4;
+  return {THE_GAUSS_POINTS, THE_GAUSS_WEIGHTS, aStart, (theOrder + 1) / 2};
+}
+
+//=================================================================================================
+
+bool MathUtils::GetGaussPointsAndWeights(const size_t      theOrder,
+                                         MathUtils_Vector& thePoints,
+                                         MathUtils_Vector& theWeights)
+{
+  if (!isValidRule(theOrder, thePoints, theWeights))
+  {
+    return false;
+  }
+  if (theOrder > THE_GAUSS_TABLE_MAX_ORDER)
+  {
+    return ComputeGaussPointsAndWeights(theOrder, thePoints, theWeights);
+  }
+
+  const QuadratureHalfRule aRule = GetGaussHalfRule(theOrder);
+  for (size_t i = 0; i < theOrder; ++i)
+  {
+    thePoints.ChangeAt(i)  = aRule.Point(i, theOrder);
+    theWeights.ChangeAt(i) = aRule.Weight(i, theOrder);
+  }
+  return true;
+}
+
+//=================================================================================================
+
+bool MathUtils::GetSymmetricGaussPointsAndWeights(const size_t      theOrder,
+                                                  MathUtils_Vector& thePoints,
+                                                  MathUtils_Vector& theWeights)
+{
+  if (!isValidRule(theOrder, thePoints, theWeights))
+  {
+    return false;
+  }
+  const size_t aNbHalf = (theOrder + 1) / 2;
+  if (theOrder > THE_GAUSS_TABLE_MAX_ORDER)
+  {
+    // Rule is computed in ascending order, negative points first.
+    if (!ComputeGaussPointsAndWeights(theOrder, thePoints, theWeights))
     {
       return false;
     }
-    for (size_t i = 0; i < anOrder; ++i)
+    for (size_t i = 0; i < aNbHalf; ++i)
     {
-      thePoints.ChangeAt(i)  = aPoints.At(i);
-      theWeights.ChangeAt(i) = aWeights.At(i);
+      thePoints.ChangeAt(i) = std::abs(thePoints.At(i));
     }
-    return true;
   }
-
-  return Utils::ComputeGaussLegendre(theOrder, thePoints, theWeights);
+  else
+  {
+    const QuadratureHalfRule aRule = GetGaussHalfRule(theOrder);
+    for (size_t i = 0; i < aNbHalf; ++i)
+    {
+      thePoints.ChangeAt(i)  = aRule.HalfPoint(i);
+      theWeights.ChangeAt(i) = aRule.HalfWeight(i);
+    }
+  }
+  for (size_t i = aNbHalf; i < theOrder; ++i)
+  {
+    thePoints.ChangeAt(i)  = -thePoints.At(i - aNbHalf);
+    theWeights.ChangeAt(i) = theWeights.At(i - aNbHalf);
+  }
+  return true;
 }

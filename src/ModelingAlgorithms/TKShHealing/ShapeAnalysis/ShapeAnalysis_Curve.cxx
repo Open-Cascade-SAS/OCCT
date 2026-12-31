@@ -32,8 +32,7 @@
 #include <Adaptor3d_Curve.hxx>
 #include <Bnd_Box2d.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_LocateExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <Geom2d_BezierCurve.hxx>
 #include <Geom2d_BoundedCurve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
@@ -280,35 +279,21 @@ double ShapeAnalysis_Curve::ProjectAct(const Adaptor3d_Curve& theCurve,
 {
   bool OK      = false;
   theProjParam = 0.;
+  // One solver serves global and local search
+  std::optional<ExtremaPC_Solver> aProjector;
   try
   {
     OCC_CATCH_SIGNALS
-    Extrema_ExtPC aCurveExtrema(thePoint, theCurve);
-    double        aMinExtremaDistance = RealLast();
-    int           aMinExtremaIndex    = 0;
-    if (aCurveExtrema.IsDone() && (aCurveExtrema.NbExt() > 0))
+    aProjector.emplace(theCurve);
+    const ExtremaPC::Result& aResult =
+      aProjector->Perform(thePoint, Precision::Confusion(), ExtremaPC::SearchMode::Min);
+    const std::optional<size_t> aNearest =
+      (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+    if (aNearest)
     {
-      for (int i = 1; i <= aCurveExtrema.NbExt(); i++)
-      {
-        if (!aCurveExtrema.IsMin(i))
-        {
-          continue;
-        }
-
-        const double aCurrentDistance = aCurveExtrema.SquareDistance(i);
-        if (aCurrentDistance < aMinExtremaDistance)
-        {
-          aMinExtremaDistance = aCurrentDistance;
-          aMinExtremaIndex    = i;
-        }
-      }
-
-      if (aMinExtremaIndex != 0)
-      {
-        theProjParam = (aCurveExtrema.Point(aMinExtremaIndex)).Parameter();
-        theProjPoint = (aCurveExtrema.Point(aMinExtremaIndex)).Value();
-        OK           = true;
-      }
+      theProjParam = aResult[*aNearest].Parameter;
+      theProjPoint = aResult[*aNearest].Point;
+      OK           = true;
     }
   }
   catch (const Standard_Failure& anException)
@@ -427,16 +412,18 @@ double ShapeAnalysis_Curve::ProjectAct(const Adaptor3d_Curve& theCurve,
           return aProjDistance;
         }
 
-        Extrema_LocateExtPC aProjector(thePoint,
-                                       theCurve,
-                                       theProjParam /*U0*/,
-                                       uMin,
-                                       uMax,
-                                       theTolerance /*TolU*/);
-        if (aProjector.IsDone())
+        if (!aProjector)
         {
-          theProjParam             = aProjector.Point().Parameter();
-          theProjPoint             = aProjector.Point().Value();
+          aProjector.emplace(theCurve);
+        }
+        aProjector->SetDomain(uMin, uMax);
+        aProjector->SetConfig(
+          ExtremaPC::Config::FromTolerance(std::max(theTolerance, Precision::Computational())));
+        if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+              aProjector->PerformLocal(thePoint, theProjParam, Precision::Confusion()))
+        {
+          theProjParam             = aLocal->Parameter;
+          theProjPoint             = aLocal->Point;
           const double aDistNewton = thePoint.Distance(theProjPoint);
           if (aDistNewton < aModMin)
           {
@@ -577,11 +564,15 @@ double ShapeAnalysis_Curve::NextProject(const double           paramPrev,
   double uMin = C3D.FirstParameter();
   double uMax = C3D.LastParameter();
 
-  Extrema_LocateExtPC aProjector(P3D, C3D, paramPrev /*U0*/, uMin, uMax, preci /*TolU*/);
-  if (aProjector.IsDone())
+  ExtremaPC_Solver aProjector(C3D);
+  aProjector.SetDomain(uMin, uMax);
+  aProjector.SetConfig(
+    ExtremaPC::Config::FromTolerance(std::max(preci, Precision::Computational())));
+  if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+        aProjector.PerformLocal(P3D, paramPrev, Precision::Confusion()))
   {
-    param = aProjector.Point().Parameter();
-    proj  = aProjector.Point().Value();
+    param = aLocal->Parameter;
+    proj  = aLocal->Point;
     return P3D.Distance(proj);
   }
   return Project(C3D, P3D, preci, proj, param, false);
@@ -1344,88 +1335,6 @@ bool ShapeAnalysis_Curve::GetSamplePoints(const occ::handle<Geom2d_Curve>& curve
   }
   seq.Append(C.Value(last));
   return true;
-  /*
-    int i;
-    double step;
-    gp_Pnt2d Ptmp;
-    if ( curve->IsKind(STANDARD_TYPE(Geom2d_Line))) {
-      seq.Append(curve->Value(first));
-      seq.Append(curve->Value(last));
-      return true;
-    }
-    else if(curve->IsKind(STANDARD_TYPE(Geom2d_Conic))) {
-      step = Min ( M_PI, last-first ) / 19; //:abv 05.06.02 TUBE.stp #19209...: M_PI/16
-  //     if( step>(last-first) ) {
-  //       seq.Append(curve->Value(first));
-  //       seq.Append(curve->Value((last+first)/2));
-  //       seq.Append(curve->Value(last));
-  //       return true;
-  //     }
-  //     else {
-        double par=first;
-        for(i=0; par<last; i++) {
-          seq.Append(curve->Value(par));
-          par += step;
-        }
-        seq.Append(curve->Value(last));
-        return true;
-  //     }
-    }
-    else if ( curve->IsKind(STANDARD_TYPE(Geom2d_TrimmedCurve))) {
-      DeclareAndCast(Geom2d_TrimmedCurve, Trimmed, curve);
-      return GetControlPoints(Trimmed->BasisCurve(), seq, first, last);
-    }
-    else if ( curve->IsKind(STANDARD_TYPE(Geom2d_BSplineCurve))) {
-      DeclareAndCast(Geom2d_BSplineCurve, aBs, curve);
-      NCollection_Sequence<double> aSeqParam;
-      if(!aBs.IsNull()) {
-        aSeqParam.Append(first);
-        for(i=1; i<=aBs->NbKnots(); i++) {
-          if( aBs->Knot(i)>first && aBs->Knot(i)<last )
-            aSeqParam.Append(aBs->Knot(i));
-        }
-        aSeqParam.Append(last);
-        int NbPoints=aBs->Degree();
-        if( (aSeqParam.Length()-1)*NbPoints>10 ) {
-          for(i=1; i<aSeqParam.Length(); i++) {
-            double FirstPar = aSeqParam.Value(i);
-            double LastPar = aSeqParam.Value(i+1);
-            step = (LastPar-FirstPar)/NbPoints;
-            for(int k=0; k<NbPoints; k++ ) {
-              aBs->D0(FirstPar+step*k, Ptmp);
-              seq.Append(Ptmp);
-            }
-          }
-          aBs->D0(last, Ptmp);
-          seq.Append(Ptmp);
-          return true;
-        }
-        else {
-          step = (last-first)/10;
-          for(int k=0; k<=10; k++ ) {
-            aBs->D0(first+step*k, Ptmp);
-            seq.Append(Ptmp);
-          }
-          return true;
-        }
-      }
-    }
-    else if ( curve->IsKind(STANDARD_TYPE(Geom2d_BezierCurve)))  {
-      DeclareAndCast(Geom2d_BezierCurve, aBz, curve);
-      if(!aBz.IsNull()) {
-        int NbPoints=aBz->Degree();
-        step = (last-first)/NbPoints;
-        for(int k=0; k<NbPoints; k++ ) {
-          aBz->D0(first+step*k, Ptmp);
-          seq.Append(Ptmp);
-        }
-        aBz->D0(last, Ptmp);
-        seq.Append(Ptmp);
-        return true;
-      }
-    }
-    return false;
-  */
 }
 
 //=================================================================================================

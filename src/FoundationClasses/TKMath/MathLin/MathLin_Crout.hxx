@@ -14,31 +14,33 @@
 #ifndef _MathLin_Crout_HeaderFile
 #define _MathLin_Crout_HeaderFile
 
+#include <MathUtils_Finite.hxx>
 #include <MathUtils_Types.hxx>
-#include <MathUtils_Config.hxx>
-#include <MathUtils_Core.hxx>
 #include <MathLin_Utils.hxx>
-#include <math_Vector.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
+#include <utility>
 
 namespace MathLin
 {
-using namespace MathUtils;
+using MathUtils::InverseResult;
+using MathUtils::LinearResult;
+using MathUtils::Status;
 
 //! Result for Crout LDL^T decomposition.
 //! Specialized for symmetric matrices.
+//! Assignment requires results of equal dimensions.
 struct CroutResult
 {
-  MathUtils::Status          Status = MathUtils::Status::NotConverged;
-  std::optional<math_Matrix> L;           //!< Lower triangular matrix (unit diagonal)
-  std::optional<math_Vector> D;           //!< Diagonal elements
-  std::optional<math_Matrix> Inverse;     //!< Full symmetric inverse matrix
-  std::optional<double>      Determinant; //!< Matrix determinant
-  double                     MinAbsPivot = 0.0;
-  double                     MaxAbsPivot = 0.0;
-  std::optional<double>      ConditionEstimate; //!< Pivot-based conditioning diagnostic
+  MathUtils::Status               Status = MathUtils::Status::NotConverged;
+  std::optional<MathUtils_Matrix> L;                 //!< Lower triangular matrix (unit diagonal)
+  std::optional<MathUtils_Vector> D;                 //!< Diagonal elements
+  std::optional<double>           Determinant;       //!< Matrix determinant
+  std::optional<double>           ConditionEstimate; //!< Pivot-based conditioning diagnostic
 
   bool IsDone() const { return Status == MathUtils::Status::OK; }
 
@@ -53,33 +55,32 @@ struct CroutResult
 //!
 //! Properties:
 //! - Only the lower triangle of A is used
-//! - Faster than general LU for symmetric matrices
-//! - Computes inverse efficiently
 //! - Supports negative pivots when the unpivoted LDL^T factorization exists
 //!
 //! @param theA input symmetric matrix (only lower triangle used)
-//! @param theMinPivot minimum pivot value (smaller treated as singular)
+//! @param theTolerance relative pivot limit, not negative; matrix is singular if |D(i)| is not
+//!   greater than max(theTolerance, n*eps) * max|A(i,j)| of row i
 //! @return Crout decomposition result
-inline CroutResult Crout(const math_Matrix& theA, double theTolerance = 1.0e-15)
+inline CroutResult Crout(const MathUtils_Matrix& theA,
+                         double                  theTolerance = Utils::THE_PIVOT_TOLERANCE)
 {
   CroutResult aResult;
 
   const size_t aN = theA.RowSize();
 
-  // Check for square matrix
-  const double aRelTol = Utils::RelativeTolerance(theTolerance, aN);
-  if (aN != theA.ColSize() || aN == 0 || aRelTol < 0.0)
+  const std::optional<double> aRelTol = Utils::RelativeTolerance(theTolerance, aN);
+  if (aN != theA.ColSize() || aN == 0 || !aRelTol)
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
 
-  math_Matrix aL(aN, aN, 0.0);
-  math_Vector aDiag(aN);
+  MathUtils_Matrix aL(aN, aN, 0.0);
+  MathUtils_Vector aDiag(aN);
 
-  double      aDet                 = 1.0;
-  bool        hasFiniteDeterminant = true;
-  math_Vector aRowScale(aN, 0.0);
+  double           aDet                 = 1.0;
+  bool             hasFiniteDeterminant = true;
+  MathUtils_Vector aRowScale(aN, 0.0);
   for (size_t i = 0; i < aN; ++i)
   {
     for (size_t j = 0; j <= i; ++j)
@@ -90,14 +91,16 @@ inline CroutResult Crout(const math_Matrix& theA, double theTolerance = 1.0e-15)
         aResult.Status = Status::InvalidInput;
         return aResult;
       }
+      // By symmetry A(i, j) belongs to row i and to row j.
       aRowScale[i] = std::max(aRowScale[i], std::abs(aValue));
+      aRowScale[j] = std::max(aRowScale[j], std::abs(aValue));
     }
   }
 
-  // Crout decomposition: A = L * D * L^T
+  // A = L * D * L^T
+  Utils::PivotRange aPivots;
   for (size_t i = 0; i < aN; ++i)
   {
-    // Compute L(i,j) for j < i
     for (size_t j = 0; j < i; ++j)
     {
       double aScale = 0.0;
@@ -113,7 +116,6 @@ inline CroutResult Crout(const math_Matrix& theA, double theTolerance = 1.0e-15)
       }
     }
 
-    // Compute D(i)
     double aScale = 0.0;
     for (size_t k = 0; k < i; ++k)
     {
@@ -121,13 +123,12 @@ inline CroutResult Crout(const math_Matrix& theA, double theTolerance = 1.0e-15)
     }
     aDiag[i] = theA.At(i, i) - aScale;
 
-    // Check for singularity
     if (!std::isfinite(aScale) || !std::isfinite(aDiag[i]))
     {
       aResult.Status = Status::NumericalError;
       return aResult;
     }
-    if (aRowScale[i] == 0.0 || std::abs(aDiag[i]) / aRowScale[i] <= aRelTol)
+    if (aRowScale[i] == 0.0 || std::abs(aDiag[i]) / aRowScale[i] <= *aRelTol)
     {
       aResult.Status = Status::Singular;
       return aResult;
@@ -139,203 +140,160 @@ inline CroutResult Crout(const math_Matrix& theA, double theTolerance = 1.0e-15)
       hasFiniteDeterminant = std::isfinite(aDet) && aDet != 0.0;
     }
 
-    const double anAbsPivot = std::abs(aDiag[i]);
-    aResult.MaxAbsPivot     = std::max(aResult.MaxAbsPivot, anAbsPivot);
-    aResult.MinAbsPivot     = i == 0 ? anAbsPivot : std::min(aResult.MinAbsPivot, anAbsPivot);
+    aPivots.Add(std::abs(aDiag[i]));
 
     aL.ChangeAt(i, i) = 1.0;
   }
 
-  const math_Matrix aFactorL = aL;
-
-  math_Vector anInvDiag(aN);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    anInvDiag[i] = 1.0 / aDiag[i];
-    if (!std::isfinite(anInvDiag[i]))
-    {
-      aResult.Status = Status::NumericalError;
-      return aResult;
-    }
-  }
-
-  // Compute inverse of L
-  aL.ChangeAt(0, 0) = 1.0 / aL.At(0, 0);
-  for (size_t i = 1; i < aN; ++i)
-  {
-    for (size_t k = 0; k < i; ++k)
-    {
-      double aScale = 0.0;
-      for (size_t j = k; j < i; ++j)
-      {
-        aScale += aL.At(i, j) * aL.At(j, k);
-      }
-      aL.ChangeAt(i, k) = -aScale / aL.At(i, i);
-      if (!std::isfinite(aScale) || !std::isfinite(aL.At(i, k)))
-      {
-        aResult.Status = Status::NumericalError;
-        return aResult;
-      }
-    }
-    aL.ChangeAt(i, i) = 1.0 / aL.At(i, i);
-    if (!std::isfinite(aL.At(i, i)))
-    {
-      aResult.Status = Status::NumericalError;
-      return aResult;
-    }
-  }
-
-  // Compute inverse of A (lower triangle only)
-  math_Matrix aInv(aN, aN, 0.0);
-  for (size_t j = 0; j < aN; ++j)
-  {
-    double aScale = aL.At(j, j) * aL.At(j, j) * anInvDiag[j];
-    for (size_t k = j + 1; k < aN; ++k)
-    {
-      aScale += aL.At(k, j) * aL.At(k, j) * anInvDiag[k];
-    }
-    if (!std::isfinite(aScale))
-    {
-      aResult.Status = Status::NumericalError;
-      return aResult;
-    }
-    aInv.ChangeAt(j, j) = aScale;
-
-    for (size_t i = j + 1; i < aN; ++i)
-    {
-      aScale = aL.At(i, j) * aL.At(i, i) * anInvDiag[i];
-      for (size_t k = i + 1; k < aN; ++k)
-      {
-        aScale += aL.At(k, j) * aL.At(k, i) * anInvDiag[k];
-      }
-      if (!std::isfinite(aScale))
-      {
-        aResult.Status = Status::NumericalError;
-        return aResult;
-      }
-      aInv.ChangeAt(i, j) = aScale;
-    }
-  }
-
-  if (!Utils::IsFinite(aInv))
-  {
-    aResult.Status = Status::NumericalError;
-    return aResult;
-  }
-
-  aResult.L = math_Matrix(aN, aN, 0.0);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    for (size_t j = 0; j <= i; ++j)
-    {
-      aResult.L->ChangeAt(i, j) = aFactorL.At(i, j);
-    }
-  }
-
-  aResult.D.emplace(aN);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    (*aResult.D)[i] = aDiag[i];
-  }
-
-  aResult.Inverse = math_Matrix(aN, aN, 0.0);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    for (size_t j = 0; j <= i; ++j)
-    {
-      aResult.Inverse->ChangeAt(i, j) = aInv.At(i, j);
-    }
-    // Mirror to upper triangle for full symmetric matrix
-    for (size_t j = i + 1; j < aN; ++j)
-    {
-      aResult.Inverse->ChangeAt(i, j) = aInv.At(j, i);
-    }
-  }
+  aResult.L = std::move(aL);
+  aResult.D = std::move(aDiag);
 
   if (hasFiniteDeterminant)
   {
     aResult.Determinant = aDet;
   }
-  const double aConditionEstimate = aResult.MaxAbsPivot / aResult.MinAbsPivot;
-  if (std::isfinite(aConditionEstimate))
-  {
-    aResult.ConditionEstimate = aConditionEstimate;
-  }
-  aResult.Status = Status::OK;
+  aResult.ConditionEstimate = aPivots.ConditionEstimate();
+  aResult.Status            = Status::OK;
   return aResult;
 }
 
-//! Solve symmetric linear system Ax = b using Crout decomposition.
-//!
-//! Uses precomputed Crout decomposition to solve for x.
-//! More efficient than LU for symmetric positive definite matrices.
-//!
-//! @param theA coefficient matrix (symmetric)
+//! Solves Ax = b with a Crout decomposition.
+//! @param theCrout successful result of Crout()
 //! @param theB right-hand side vector
-//! @param theMinPivot minimum pivot value
-//! @return result containing solution vector
-inline LinearResult SolveCrout(const math_Matrix& theA,
-                               const math_Vector& theB,
-                               double             theMinPivot = 1.0e-15)
+//! @return solution and determinant; InvalidInput if theB has a wrong size or non-finite entries;
+//!   status of a failed decomposition
+inline LinearResult SolveCrout(const CroutResult& theCrout, const MathUtils_Vector& theB)
 {
   LinearResult aResult;
-
-  // Perform Crout decomposition
-  CroutResult aCrout = Crout(theA, theMinPivot);
-  if (!aCrout.IsDone())
+  if (!theCrout.IsDone())
   {
-    aResult.Status = aCrout.Status;
+    aResult.Status = theCrout.Status;
     return aResult;
   }
 
-  const size_t aN = theA.RowSize();
-
-  // Check dimensions
-  if (theB.Size() != aN || !Utils::IsFinite(theB))
+  const MathUtils_Matrix& aL    = *theCrout.L;
+  const MathUtils_Vector& aDiag = *theCrout.D;
+  const size_t            aN    = aDiag.Size();
+  if (theB.Size() != aN || !MathUtils::IsFinite(theB))
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
 
-  const math_Matrix& aInv = *aCrout.Inverse;
+  MathUtils_Vector& aX = aResult.Solution.emplace(aN);
 
-  // Compute X = Inverse * B using symmetry
-  aResult.Solution = math_Vector(aN, 0.0);
+  // L * y = b
   for (size_t i = 0; i < aN; ++i)
   {
-    double aSum = 0.0;
-    for (size_t j = 0; j < aN; ++j)
+    double aSum = theB.At(i);
+    for (size_t j = 0; j < i; ++j)
     {
-      aSum += aInv.At(i, j) * theB.At(j);
+      aSum -= aL.At(i, j) * aX[j];
     }
-    (*aResult.Solution)[i] = aSum;
+    aX[i] = aSum;
   }
 
-  aResult.Determinant = aCrout.Determinant;
-  aResult.Status      = Utils::IsFinite(*aResult.Solution) ? Status::OK : Status::NumericalError;
+  // D * z = y and L^T * x = z. Column i of L^T is row i of L.
+  for (size_t i = 0; i < aN; ++i)
+  {
+    aX[i] /= aDiag[i];
+  }
+  for (size_t i = aN; i-- > 0;)
+  {
+    for (size_t j = 0; j < i; ++j)
+    {
+      aX[j] -= aL.At(i, j) * aX[i];
+    }
+  }
+
+  aResult.Determinant = theCrout.Determinant;
+  aResult.Status = MathUtils::IsFinite(*aResult.Solution) ? Status::OK : Status::NumericalError;
   return aResult;
 }
 
-//! Compute inverse of symmetric matrix using Crout decomposition.
+//! Solve symmetric linear system Ax = b using Crout decomposition.
 //!
-//! @param theA input symmetric matrix
-//! @param theMinPivot minimum pivot value
-//! @return result containing full symmetric inverse matrix
-inline InverseResult InvertCrout(const math_Matrix& theA, double theMinPivot = 1.0e-15)
+//! @param theA coefficient matrix (symmetric)
+//! @param theB right-hand side vector
+//! @param theTolerance relative pivot limit, see Crout()
+//! @return result containing solution vector
+inline LinearResult SolveCrout(const MathUtils_Matrix& theA,
+                               const MathUtils_Vector& theB,
+                               double                  theTolerance = Utils::THE_PIVOT_TOLERANCE)
+{
+  return SolveCrout(Crout(theA, theTolerance), theB);
+}
+
+//! Inverse of a symmetric matrix from a Crout decomposition.
+//! @param theCrout result of Crout(); move it into call to avoid a copy of L
+//! @return full symmetric inverse and determinant; NumericalError without a matrix if inverse is
+//!   not finite; status of a failed decomposition
+inline InverseResult InvertCrout(CroutResult theCrout)
 {
   InverseResult aResult;
-
-  CroutResult aCrout = Crout(theA, theMinPivot);
-  if (!aCrout.IsDone())
+  if (!theCrout.IsDone())
   {
-    aResult.Status = aCrout.Status;
+    aResult.Status = theCrout.Status;
     return aResult;
   }
 
+  MathUtils_Matrix        aInv  = std::move(*theCrout.L);
+  const MathUtils_Vector& aDiag = *theCrout.D;
+  const size_t            aN    = aDiag.Size();
+
+  // Inverse of L in place. Both have a unit diagonal.
+  for (size_t i = 1; i < aN; ++i)
+  {
+    for (size_t k = 0; k < i; ++k)
+    {
+      double aSum = 0.0;
+      for (size_t j = k; j < i; ++j)
+      {
+        aSum += aInv.At(i, j) * aInv.At(j, k);
+      }
+      aInv.ChangeAt(i, k) = -aSum;
+    }
+  }
+
+  // Lower triangle of A^-1 = L^-T * D^-1 * L^-1 in place: element (i, j) needs only rows >= i.
+  for (size_t i = 0; i < aN; ++i)
+  {
+    for (size_t j = 0; j <= i; ++j)
+    {
+      double aSum = aInv.At(i, j) / aDiag[i];
+      for (size_t k = i + 1; k < aN; ++k)
+      {
+        aSum += aInv.At(k, j) * aInv.At(k, i) / aDiag[k];
+      }
+      aInv.ChangeAt(i, j) = aSum;
+    }
+  }
+  for (size_t i = 0; i < aN; ++i)
+  {
+    for (size_t j = i + 1; j < aN; ++j)
+    {
+      aInv.ChangeAt(i, j) = aInv.At(j, i);
+    }
+  }
+
+  if (!MathUtils::IsFinite(aInv))
+  {
+    aResult.Status = Status::NumericalError;
+    return aResult;
+  }
   aResult.Status      = Status::OK;
-  aResult.Inverse     = aCrout.Inverse;
-  aResult.Determinant = aCrout.Determinant;
+  aResult.Inverse     = std::move(aInv);
+  aResult.Determinant = theCrout.Determinant;
   return aResult;
+}
+
+//! Inverse of a symmetric matrix by Crout decomposition.
+//! @param theA input symmetric matrix
+//! @param theTolerance relative pivot limit, see Crout()
+inline InverseResult InvertCrout(const MathUtils_Matrix& theA,
+                                 double                  theTolerance = Utils::THE_PIVOT_TOLERANCE)
+{
+  return InvertCrout(Crout(theA, theTolerance));
 }
 
 } // namespace MathLin

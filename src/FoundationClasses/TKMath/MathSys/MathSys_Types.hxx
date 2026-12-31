@@ -21,28 +21,28 @@
 
 namespace MathSys
 {
-
 using MathUtils::Status;
 
 //! Result shared by generic nonlinear system and least-squares solvers.
+//! Solution, Residual, Jacobian and ResidualNorm are set if IsDone(); a failed evaluation leaves
+//! all of them except Solution unset.
 struct SystemResult
 {
-  MathUtils::Status          Status       = MathUtils::Status::NotConverged;
-  uint32_t                   NbIterations = 0;
-  std::optional<math_Vector> Solution;
-  std::optional<double>      Value; //!< Final squared residual norm.
-  std::optional<math_Vector> Gradient;
-  std::optional<math_Matrix> Jacobian;
-  double                     ResidualNorm = 0.0;
-  double                     StepNorm     = 0.0;
-  size_t                     Rank         = 0;
-  bool                       IsRoot       = false;
-  bool                       IsStationary = false;
+  MathUtils::Status               Status       = MathUtils::Status::NotConverged;
+  uint32_t                        NbIterations = 0; //!< started iterations
+  std::optional<MathUtils_Vector> Solution;         //!< last accepted point, also if not converged
+  std::optional<MathUtils_Vector> Residual;         //!< residual at Solution, set with Jacobian
+  std::optional<MathUtils_Matrix> Jacobian;         //!< Jacobian at Solution
+  std::optional<double>           ResidualNorm;     //!< norm of Residual, set with it
+  double                          StepNorm = 0.0;   //!< length of last step
+  std::optional<size_t>           Rank; //!< set if it is requested and could be computed
+  bool                            IsRoot       = false; //!< residual is within its tolerance
+  bool                            IsStationary = false; //!< no step reduces residual
 
   //! Returns true when the requested computation completed successfully.
   bool IsDone() const { return Status == MathUtils::Status::OK; }
 
-  //! Conversion to bool for convenient checking.
+  //! Same as IsDone().
   explicit operator bool() const { return IsDone(); }
 };
 

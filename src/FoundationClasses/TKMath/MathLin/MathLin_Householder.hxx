@@ -14,9 +14,8 @@
 #ifndef _MathLin_Householder_HeaderFile
 #define _MathLin_Householder_HeaderFile
 
+#include <MathUtils_Finite.hxx>
 #include <MathUtils_Types.hxx>
-#include <MathUtils_Config.hxx>
-#include <MathUtils_Core.hxx>
 #include <MathLin_Utils.hxx>
 
 #include <cmath>
@@ -26,17 +25,21 @@
 
 namespace MathLin
 {
-using namespace MathUtils;
+using MathUtils::LinearMultipleResult;
+using MathUtils::LinearResult;
+using MathUtils::Status;
 
 //! Result for QR decomposition using Householder reflections.
+//! Assignment requires results of equal dimensions.
 struct QRResult
 {
-  MathUtils::Status          Status = MathUtils::Status::NotConverged;
-  std::optional<math_Matrix> Q;                 //!< Orthogonal matrix Q (m x m)
-  std::optional<math_Matrix> R;                 //!< Upper triangular matrix R (m x n)
-  size_t                     Rank = 0;          //!< Diagonal rank estimate (no pivoting)
-  std::optional<double>      ConditionEstimate; //!< Full-rank diagonal condition estimate
-  double                     DiagonalThreshold = 0.0;
+  MathUtils::Status               Status = MathUtils::Status::NotConverged;
+  std::optional<MathUtils_Matrix> Q; //!< Orthogonal matrix Q (m x m)
+  std::optional<MathUtils_Matrix> R; //!< Upper triangular matrix R (m x n)
+  //! Number of columns of R above rank limits; without pivoting it is only an estimate.
+  size_t Rank = 0;
+  //! Max/min magnitude of diag(R), set for full rank: a lower bound of condition number.
+  std::optional<double> ConditionEstimate;
 
   //! Returns true when the computation completed successfully.
   bool IsDone() const { return Status == MathUtils::Status::OK; }
@@ -48,11 +51,11 @@ struct QRResult
 namespace HouseholderDetail
 {
 //! Apply a reflector to a column without squaring or doubling large input values.
-inline bool ApplyHouseholder(const math_Vector& theV,
-                             const size_t       theFirst,
-                             const double       theTau,
-                             math_Matrix&       theMatrix,
-                             const size_t       theColumn)
+inline bool ApplyHouseholder(const MathUtils_Vector& theV,
+                             const size_t            theFirst,
+                             const double            theTau,
+                             MathUtils_Matrix&       theMatrix,
+                             const size_t            theColumn)
 {
   double aScale = 0.0;
   for (size_t i = theFirst; i < theMatrix.RowSize(); ++i)
@@ -89,30 +92,26 @@ inline bool ApplyHouseholder(const math_Vector& theV,
   return true;
 }
 
-//! Shared QR kernel. Applies Q^T directly to the supplied matrix.
-//! Passing an identity matrix constructs Q^T; solving needs only the RHS columns.
-//! For each column j, a reflector H_j zeros the entries below the diagonal:
-//!   R <- H_j R,  transformed <- H_j transformed.
-//! The final transformed matrix is Q^T times the original RHS (or identity).
-//! Reflectors use scaled norms and normalized vectors to avoid intermediate
-//! overflow/underflow. No column pivoting or rank-deficient solution is provided.
-inline QRResult TransformQR(const math_Matrix& theA,
-                            math_Matrix&       theTransformed,
-                            const double       theTolerance)
+//! Applies Householder reflectors of A to theTransformed; identity gives Q^T. There is no pivoting,
+//! so nearly parallel columns can hide a rank deficiency.
+inline QRResult TransformQR(const MathUtils_Matrix& theA,
+                            MathUtils_Matrix&       theTransformed,
+                            const double            theTolerance,
+                            const double            theMinPivot = 0.0)
 {
-  QRResult     aResult;
-  const size_t aM      = theA.RowSize();
-  const size_t aN      = theA.ColSize();
-  const double aRelTol = Utils::RelativeTolerance(theTolerance, std::max(aM, aN));
-  if (aM < aN || aN == 0 || aRelTol < 0.0 || theTransformed.RowSize() != aM
-      || !Utils::IsFinite(theA) || !Utils::IsFinite(theTransformed))
+  QRResult                    aResult;
+  const size_t                aM      = theA.RowSize();
+  const size_t                aN      = theA.ColSize();
+  const std::optional<double> aRelTol = Utils::RelativeTolerance(theTolerance, aM * aN);
+  if (aM < aN || aN == 0 || !aRelTol || !(theMinPivot >= 0.0) || theTransformed.RowSize() != aM
+      || !MathUtils::IsFinite(theA) || !MathUtils::IsFinite(theTransformed))
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
-  math_Matrix aR(aM, aN);
+  MathUtils_Matrix aR(aM, aN);
   aR = theA;
-  math_Vector aV(aM);
+  MathUtils_Vector aV(aM);
   for (size_t j = 0; j < aN; ++j)
   {
     double aScale = 0.0;
@@ -169,29 +168,26 @@ inline QRResult TransformQR(const math_Matrix& theA,
     }
   }
 
-  double aMaxDiag = 0.0;
+  Utils::PivotRange aDiagonal;
   for (size_t j = 0; j < aN; ++j)
   {
-    aMaxDiag = std::max(aMaxDiag, std::abs(aR.At(j, j)));
-  }
-  double aMinDiag           = aMaxDiag;
-  aResult.DiagonalThreshold = aRelTol * aMaxDiag;
-  for (size_t j = 0; j < aN; ++j)
-  {
+    // Norm of column is aScale * sqrt(aSumSq); dividing by aScale avoids overflow.
+    double aScale = 0.0;
+    double aSumSq = 1.0;
+    for (size_t i = 0; i < aM; ++i)
+    {
+      Utils::AccumulateNorm(theA.At(i, j), aScale, aSumSq);
+    }
     const double aDiag = std::abs(aR.At(j, j));
-    if (aDiag > aResult.DiagonalThreshold)
+    aDiagonal.Add(aDiag);
+    if (aDiag > theMinPivot && aScale > 0.0 && aDiag / aScale > *aRelTol * std::sqrt(aSumSq))
     {
       ++aResult.Rank;
-      aMinDiag = std::min(aMinDiag, aDiag);
     }
   }
   if (aResult.Rank == aN)
   {
-    const double aCondition = aMaxDiag / aMinDiag;
-    if (std::isfinite(aCondition))
-    {
-      aResult.ConditionEstimate = aCondition;
-    }
+    aResult.ConditionEstimate = aDiagonal.ConditionEstimate();
   }
   aResult.R      = std::move(aR);
   aResult.Status = Status::OK;
@@ -199,19 +195,19 @@ inline QRResult TransformQR(const math_Matrix& theA,
 }
 
 //! Back substitution after a successful TransformQR, using its transformed RHS.
-inline LinearMultipleResult SolveTransformedQR(const QRResult&    theQR,
-                                               const math_Matrix& theTransformed)
+inline LinearMultipleResult SolveTransformedQR(const QRResult&         theQR,
+                                               const MathUtils_Matrix& theTransformed)
 {
-  LinearMultipleResult aResult;
-  const math_Matrix&   aR = *theQR.R;
-  const size_t         aN = aR.ColSize();
+  LinearMultipleResult    aResult;
+  const MathUtils_Matrix& aR = *theQR.R;
+  const size_t            aN = aR.ColSize();
   if (theQR.Rank != aN)
   {
     aResult.Status = Status::Singular;
     return aResult;
   }
 
-  math_Matrix aX(aN, theTransformed.ColSize());
+  MathUtils_Matrix aX(aN, theTransformed.ColSize());
   for (size_t j = 0; j < theTransformed.ColSize(); ++j)
   {
     for (size_t i = aN; i-- > 0;)
@@ -225,7 +221,7 @@ inline LinearMultipleResult SolveTransformedQR(const QRResult&    theQR,
       aX.ChangeAt(i, j) = aValue / aDiag;
     }
   }
-  if (!Utils::IsFinite(aX))
+  if (!MathUtils::IsFinite(aX))
   {
     aResult.Status = Status::NumericalError;
     return aResult;
@@ -235,34 +231,75 @@ inline LinearMultipleResult SolveTransformedQR(const QRResult&    theQR,
   return aResult;
 }
 
+//! Solves one right-hand side by QR.
+//! @param[in] theA coefficient matrix (m x n, m >= n)
+//! @param[in] theB right-hand side of m > 0 entries
+//! @param[in] theTolerance relative rank limit, see QR()
+//! @param[in] theMinPivot absolute pivot limit, see QR()
+//! @param[in,out] theFit status and solution; on a failed factorization only its status is set
+//! @return factorization of theA
+inline QRResult SolveColumnQR(const MathUtils_Matrix& theA,
+                              const MathUtils_Vector& theB,
+                              const double            theTolerance,
+                              const double            theMinPivot,
+                              LinearResult&           theFit)
+{
+  // aTransformed is a view of aRhs, so factorization changes only this copy of theB.
+  MathUtils_Vector aRhs(theB);
+  MathUtils_Matrix aTransformed(
+    NCollection_Array2<double>(aRhs.ChangeArray1().Data(), aRhs.Size(), size_t{1}));
+  QRResult aQR = TransformQR(theA, aTransformed, theTolerance, theMinPivot);
+  if (!aQR.IsDone())
+  {
+    theFit.Status = aQR.Status;
+    return aQR;
+  }
+  const LinearMultipleResult aFit = SolveTransformedQR(aQR, aTransformed);
+  theFit.Status                   = aFit.Status;
+  if (aFit.IsDone())
+  {
+    MathUtils_Vector& aSolution = theFit.Solution.emplace(theA.ColSize());
+    for (size_t i = 0; i < aSolution.Size(); ++i)
+    {
+      aSolution[i] = aFit.Solutions->At(i, 0);
+    }
+  }
+  return aQR;
+}
+
 } // namespace HouseholderDetail
 
 //! QR decomposition A = Q * R for an m x n matrix, m >= n.
 //! Returns the full m x m orthogonal Q and m x n upper-triangular R.
-//! theTolerance is relative to the largest diagonal of R, with a machine-precision floor.
+//! Column j counts for rank if |R(j,j)| is greater than theMinPivot and greater than
+//! max(theTolerance, m*n*eps) * ||A(:,j)||, see HouseholderDetail::TransformQR().
 //! SolveQR and SolveQRMultiple avoid forming the full Q when only a solution is needed.
 //! @param theA coefficient matrix with m rows and n columns, m >= n
-//! @param theTolerance relative diagonal rank threshold
+//! @param theTolerance relative rank limit
+//! @param theMinPivot absolute rank limit
 //! @return orthogonal Q, triangular R, rank estimate and computation status
-inline QRResult QR(const math_Matrix& theA, double theTolerance = 1.0e-15)
+inline QRResult QR(const MathUtils_Matrix& theA,
+                   double                  theTolerance = Utils::THE_PIVOT_TOLERANCE,
+                   double                  theMinPivot  = 0.0)
 {
-  if (theA.RowSize() < theA.ColSize() || theA.ColSize() == 0
-      || Utils::RelativeTolerance(theTolerance, theA.RowSize()) < 0.0 || !Utils::IsFinite(theA))
+  // Other arguments are checked by factorization.
+  if (theA.RowSize() < theA.ColSize() || theA.ColSize() == 0)
   {
     QRResult aResult;
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
-  const size_t aM = theA.RowSize();
-  math_Matrix  aQT(aM, aM, 0.0);
+  const size_t     aM = theA.RowSize();
+  MathUtils_Matrix aQT(aM, aM, 0.0);
   for (size_t i = 0; i < aM; ++i)
   {
     aQT.ChangeAt(i, i) = 1.0;
   }
-  QRResult aResult = HouseholderDetail::TransformQR(theA, aQT, theTolerance);
+  QRResult aResult = HouseholderDetail::TransformQR(theA, aQT, theTolerance, theMinPivot);
   if (aResult.IsDone())
   {
-    aResult.Q = aQT.Transposed();
+    aQT.Transpose();
+    aResult.Q = std::move(aQT);
   }
   return aResult;
 }
@@ -274,18 +311,21 @@ inline QRResult QR(const math_Matrix& theA, double theTolerance = 1.0e-15)
 //! deficient diagonal rank returns Singular; non-finite arithmetic returns NumericalError.
 //! Solutions are available only when IsDone() is true.
 //! Requires m >= n and full column rank. Uses O(m*(n+p)) storage, without a dense Q.
-//! Input matrix bounds may differ; output rows and columns use the math_Matrix default bounds.
+//! Input matrix bounds may differ; output rows and columns use MathUtils_Matrix default bounds.
 //! @param theA coefficient matrix with m rows and n columns
 //! @param theB right-hand side matrix with m rows and p columns
-//! @param theTolerance relative rank threshold, with a machine-precision floor
+//! @param theTolerance rank limit relative to norm of each column, see QR()
+//! @param theMinPivot absolute pivot limit of diagonal of R, see QR()
 //! @return solution matrix and computation status
-inline LinearMultipleResult SolveQRMultiple(const math_Matrix& theA,
-                                            const math_Matrix& theB,
-                                            double             theTolerance = 1.0e-15)
+inline LinearMultipleResult SolveQRMultiple(const MathUtils_Matrix& theA,
+                                            const MathUtils_Matrix& theB,
+                                            double theTolerance = Utils::THE_PIVOT_TOLERANCE,
+                                            double theMinPivot  = 0.0)
 {
   LinearMultipleResult aResult;
-  math_Matrix          aTransformed(theB);
-  const QRResult       aQR = HouseholderDetail::TransformQR(theA, aTransformed, theTolerance);
+  MathUtils_Matrix     aTransformed(theB);
+  const QRResult       aQR =
+    HouseholderDetail::TransformQR(theA, aTransformed, theTolerance, theMinPivot);
   if (!aQR.IsDone())
   {
     aResult.Status = aQR.Status;
@@ -297,11 +337,13 @@ inline LinearMultipleResult SolveQRMultiple(const math_Matrix& theA,
 //! Solve Ax = b by QR (least squares when m > n), without constructing Q.
 //! @param theA coefficient matrix (m rows, n columns, m >= n)
 //! @param theB right-hand side vector with m entries
-//! @param theTolerance relative rank threshold, with a machine-precision floor
+//! @param theTolerance rank limit relative to norm of each column, see QR()
+//! @param theMinPivot absolute pivot limit of diagonal of R, see QR()
 //! @return solution and status; the solution is available only on success
-inline LinearResult SolveQR(const math_Matrix& theA,
-                            const math_Vector& theB,
-                            double             theTolerance = 1.0e-15)
+inline LinearResult SolveQR(const MathUtils_Matrix& theA,
+                            const MathUtils_Vector& theB,
+                            double                  theTolerance = Utils::THE_PIVOT_TOLERANCE,
+                            double                  theMinPivot  = 0.0)
 {
   LinearResult aResult;
   if (theB.Size() == 0 || theA.RowSize() != theB.Size())
@@ -309,23 +351,7 @@ inline LinearResult SolveQR(const math_Matrix& theA,
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
-  // The matrix view borrows an owned copy; QR may modify it without changing B.
-  math_Vector    aRhs(theB);
-  math_Matrix    aTransformed(&aRhs.ChangeAt(0), 0, aRhs.Length() - 1, 0, 0);
-  const QRResult aQR = HouseholderDetail::TransformQR(theA, aTransformed, theTolerance);
-  if (!aQR.IsDone())
-  {
-    aResult.Status = aQR.Status;
-    return aResult;
-  }
-  const LinearMultipleResult aFit = HouseholderDetail::SolveTransformedQR(aQR, aTransformed);
-  aResult.Status                  = aFit.Status;
-  if (aFit.IsDone())
-  {
-    // Copy from the column view so the returned vector owns its storage.
-    const math_Vector aSolution(&aFit.Solutions->At(0, 0), 0, theA.ColNumber() - 1);
-    aResult.Solution = aSolution;
-  }
+  HouseholderDetail::SolveColumnQR(theA, theB, theTolerance, theMinPivot, aResult);
   return aResult;
 }
 

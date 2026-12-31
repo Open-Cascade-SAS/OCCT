@@ -35,7 +35,6 @@
 #include <NCollection_Array2.hxx>
 
 #include <cstdio>
-#define MSG_DEBUG 0
 
 #define LONGUEUR_MINI_EDGE_TRIANGLE 1e-14
 #define DEFLECTION_COEFF 1.1
@@ -82,11 +81,7 @@ IntPatch_Polyhedron::IntPatch_Polyhedron(const occ::handle<Adaptor3d_Surface>& S
       nbdeltaV(NbPOnV(Surface)),
       C_MyPnts(nullptr),
       C_MyU(nullptr),
-      C_MyV(nullptr),
-      UMinSingular(IntPatch_HInterTool::SingularOnUMin(Surface)),
-      UMaxSingular(IntPatch_HInterTool::SingularOnUMax(Surface)),
-      VMinSingular(IntPatch_HInterTool::SingularOnVMin(Surface)),
-      VMaxSingular(IntPatch_HInterTool::SingularOnVMax(Surface))
+      C_MyV(nullptr)
 {
   const int t       = (nbdeltaU + 1) * (nbdeltaV + 1) + 1;
   gp_Pnt*   CMyPnts = new gp_Pnt[t];
@@ -152,11 +147,7 @@ IntPatch_Polyhedron::IntPatch_Polyhedron(const occ::handle<Adaptor3d_Surface>& S
       nbdeltaV(nbv < 1 ? 1 : nbv),
       C_MyPnts(nullptr),
       C_MyU(nullptr),
-      C_MyV(nullptr),
-      UMinSingular(IntPatch_HInterTool::SingularOnUMin(Surface)),
-      UMaxSingular(IntPatch_HInterTool::SingularOnUMax(Surface)),
-      VMinSingular(IntPatch_HInterTool::SingularOnVMin(Surface)),
-      VMaxSingular(IntPatch_HInterTool::SingularOnVMax(Surface))
+      C_MyV(nullptr)
 {
   const int t       = (nbdeltaU + 1) * (nbdeltaV + 1) + 1;
   gp_Pnt*   CMyPnts = new gp_Pnt[t];
@@ -556,22 +547,11 @@ int IntPatch_Polyhedron::TriConnex(const int Triang,
   {
     OtherP = 0;
     TriCon = Triang;
-#if MSG_DEBUG
-    std::cout << " Probleme ds IntCurveSurface_Polyhedron : Pivot et PEdge Confondus " << std::endl;
-#endif
     return (TriCon);
   }
   if (Pedge != 0 && Point(OtherP).SquareDistance(Point(Pedge)) <= LONGUEUR_MINI_EDGE_TRIANGLE)
   {
-#if MSG_DEBUG
-    std::cout << " Probleme ds IntCurveSurface_Polyhedron : OtherP et PEdge Confondus "
-              << std::endl;
-#endif
     return (0); //-- BUG NON CORRIGE ( a revoir le role de nbdeltaU et nbdeltaV)
-                //    int TempTri,TempOtherP;
-                //    TempTri = TriCon;
-                //    TempOtherP = OtherP;
-                //    return(TriConnex(TempTri,Pivot,TempOtherP,TriCon,OtherP));
   }
   return TriCon;
 }

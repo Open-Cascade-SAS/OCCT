@@ -23,7 +23,6 @@
 #include <IntTools_WLineTool.hxx>
 
 #include <BRep_Tool.hxx>
-#include <Extrema_ExtCC.hxx>
 #include <Geom2dAPI_InterCurveCurve.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_Line.hxx>

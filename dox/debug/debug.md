@@ -290,9 +290,9 @@ NCollection_Array1<*> {
   children ( #array( expr: $c.myData[$i], size: 1+$c.myUpperBound ) )
 }
 
-math_Vector {
-  preview ( #( "math_Vector [", $e.LowerIndex, "..", $e.UpperIndex, "]" ) )
-  children ( #array ( expr: ((double*)($c.Array.Addr))[$i], size: 1+$c.UpperIndex ) )
+MathUtils_VectorBase<*> {
+  preview ( #( "MathUtils_Vector [", $e.Array.myLowerBound, "..", $e.Array.myLowerBound + (int)$e.Array.mySize - 1, "]" ) )
+  children ( #array ( expr: (($T0*)($c.Array.myPointer))[$i], size: $c.Array.mySize ) )
 }
 
 NCollection_Array1<double> {

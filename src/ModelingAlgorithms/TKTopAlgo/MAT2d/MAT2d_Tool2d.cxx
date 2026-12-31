@@ -29,7 +29,7 @@
 #include <Bisector_Curve.hxx>
 #include <Bisector_Inter.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtPC2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <Geom2d_CartesianPoint.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_Curve.hxx>
@@ -579,24 +579,28 @@ bool MAT2d_Tool2d::Projection(const int IEdge, const gp_Pnt2d& PCom, double& Dis
     //-----------------------------------------------------
     // Calcul des extremas et stockage minimum de distance.
     //-----------------------------------------------------
-    Extrema_ExtPC2d Extremas(PCom, C1, ParamMin, ParamMax);
-    if (Extremas.IsDone())
+    ExtremaPC2d_Solver aSolver(C1);
+    aSolver.SetDomain(ParamMin, ParamMax);
+    const ExtremaPC2d::Result& aResult = aSolver.Perform(PCom);
+    // A point projected outside of a line has no solution.
+    if ((aResult.IsDone() || aResult.IsInfinite())
+        && (!aResult.Extrema.IsEmpty() || TypeC1 != GeomAbs_Line))
     {
       Distance = Precision::Infinite();
-      if (Extremas.NbExt() < 1)
+      if (aResult.Extrema.IsEmpty())
       {
         return false;
       }
-      double   aFirstDistance, aLastDistance;
-      gp_Pnt2d aFirstPoint, aLastPoint;
-      Extremas.TrimmedSquareDistances(aFirstDistance, aLastDistance, aFirstPoint, aLastPoint);
-      Distance = std::min(aFirstDistance, aLastDistance);
-      for (int i = 1; i <= Extremas.NbExt(); i++)
+      for (const std::optional<ExtremaPC2d::ExtremumResult>& anEnd : aSolver.EndPoints(PCom))
       {
-        if (Extremas.SquareDistance(i) < Distance)
+        if (anEnd)
         {
-          Distance = Extremas.SquareDistance(i);
+          Distance = std::min(Distance, anEnd->SquareDistance);
         }
+      }
+      for (const ExtremaPC2d::ExtremumResult& anExtremum : aResult.Extrema)
+      {
+        Distance = std::min(Distance, anExtremum.SquareDistance);
       }
       Distance = std::sqrt(Distance);
     }

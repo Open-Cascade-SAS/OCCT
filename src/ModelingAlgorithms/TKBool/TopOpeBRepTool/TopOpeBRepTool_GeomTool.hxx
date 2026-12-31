@@ -45,28 +45,11 @@ public:
     const bool                        CompPC1 = true,
     const bool                        CompPC2 = true);
 
-  Standard_EXPORT void Define(const TopOpeBRepTool_OutCurveType TypeC3D,
-                              const bool                        CompC3D,
-                              const bool                        CompPC1,
-                              const bool                        CompPC2);
-
-  Standard_EXPORT void Define(const TopOpeBRepTool_OutCurveType TypeC3D);
-
-  Standard_EXPORT void DefineCurves(const bool CompC3D);
-
-  Standard_EXPORT void DefinePCurves1(const bool CompPC1);
-
-  Standard_EXPORT void DefinePCurves2(const bool CompPC2);
-
   Standard_EXPORT void Define(const TopOpeBRepTool_GeomTool& GT);
 
   Standard_EXPORT void GetTolerances(double& tol3d, double& tol2d) const;
 
-  Standard_EXPORT void SetTolerances(const double tol3d, const double tol2d);
-
   Standard_EXPORT int NbPntMax() const;
-
-  Standard_EXPORT void SetNbPntMax(const int NbPntMax);
 
   Standard_EXPORT TopOpeBRepTool_OutCurveType TypeC3D() const;
 

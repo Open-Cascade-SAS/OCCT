@@ -85,9 +85,9 @@ void Extrema_GlobOptFuncCQuadric::value(double ct, double& F)
 
 //=================================================================================================
 
-bool Extrema_GlobOptFuncCQuadric::checkInputData(const math_Vector& X, double& ct)
+bool Extrema_GlobOptFuncCQuadric::checkInputData(const MathUtils_Vector& X, double& ct)
 {
-  ct = X(X.Lower());
+  ct = X.At(0);
 
   return ct >= myTf && ct <= myTl;
 }
@@ -192,14 +192,7 @@ void Extrema_GlobOptFuncCQuadric::LoadQuad(const Adaptor3d_Surface* S,
 
 //=================================================================================================
 
-int Extrema_GlobOptFuncCQuadric::NbVariables() const
-{
-  return 1;
-}
-
-//=================================================================================================
-
-bool Extrema_GlobOptFuncCQuadric::Value(const math_Vector& X, double& F)
+bool Extrema_GlobOptFuncCQuadric::Value(const MathUtils_Vector& X, double& F)
 {
   double ct;
   if (!checkInputData(X, ct))
@@ -213,8 +206,8 @@ bool Extrema_GlobOptFuncCQuadric::Value(const math_Vector& X, double& F)
 
 //=================================================================================================
 
-void Extrema_GlobOptFuncCQuadric::QuadricParameters(const math_Vector& theCT,
-                                                    math_Vector&       theUV) const
+void Extrema_GlobOptFuncCQuadric::QuadricParameters(const MathUtils_Vector& theCT,
+                                                    MathUtils_Vector&       theUV) const
 {
   double u, v;
   //
@@ -222,7 +215,7 @@ void Extrema_GlobOptFuncCQuadric::QuadricParameters(const math_Vector& theCT,
   // points  myPTrim[]
   double uext[4] = {myUf, myUl, myUl, myUf};
   double vext[4] = {myVf, myVf, myVl, myVl};
-  gp_Pnt aCP     = myC->Value(theCT(1));
+  gp_Pnt aCP     = myC->Value(theCT.At(0));
   switch (mySType)
   {
     case GeomAbs_Plane:
@@ -241,8 +234,8 @@ void Extrema_GlobOptFuncCQuadric::QuadricParameters(const math_Vector& theCT,
       ElSLib::Parameters(myTorus, aCP, u, v);
       break;
     default:
-      theUV(1) = myUf;
-      theUV(2) = myUl;
+      theUV.ChangeAt(0) = myUf;
+      theUV.ChangeAt(1) = myVf;
       return;
   }
   //
@@ -278,6 +271,6 @@ void Extrema_GlobOptFuncCQuadric::QuadricParameters(const math_Vector& theCT,
       v = vext[i];
     }
   }
-  theUV(1) = u;
-  theUV(2) = v;
+  theUV.ChangeAt(0) = u;
+  theUV.ChangeAt(1) = v;
 }

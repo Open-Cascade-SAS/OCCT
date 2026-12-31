@@ -142,28 +142,6 @@ bool GeomFill_EvolvedSection::D2(const double                U,
 //=======================================================
 occ::handle<Geom_BSplineSurface> GeomFill_EvolvedSection::BSplineSurface() const
 {
-  /*  int ii, NbPoles = myCurve->NbPoles();
-    NCollection_Array2<gp_Pnt> Poles( 1, NbPoles, 1, 2);
-    NCollection_Array1<double> UKnots(1,myCurve->NbKnots()), VKnots(1,2);
-    NCollection_Array1<int> UMults(1,myCurve->NbKnots()), VMults(1,2);
-
-    for (ii=1; ii <= NbPoles; ii++) {
-      Poles(ii, 1) =  Poles(ii, 2) = myCurve->Pole(ii);
-    }
-
-    myCurve->Knots(UKnots);
-    VKnots(1) = First;
-    VKnots(2) = Last;
-
-    myCurve->Multiplicities(UMults);
-    VMults.Init(2);
-
-    occ::handle<Geom_BSplineSurface> BS =
-      new (Geom_BSplineSurface) ( Poles,
-                     UKnots, VKnots,
-                     UMults, VMults,
-                     myCurve->Degree(), 1,
-                     myCurve->IsPeriodic());*/
   occ::handle<Geom_BSplineSurface> BS;
   BS.Nullify();
   return BS;

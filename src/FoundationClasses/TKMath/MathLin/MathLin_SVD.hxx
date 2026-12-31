@@ -14,33 +14,63 @@
 #ifndef _MathLin_SVD_HeaderFile
 #define _MathLin_SVD_HeaderFile
 
+#include <MathUtils_Finite.hxx>
 #include <MathUtils_Types.hxx>
-#include <MathUtils_Config.hxx>
-#include <math_Recipes.hxx>
-#include <MathUtils_Core.hxx>
 #include <MathLin_Utils.hxx>
 
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+#include <optional>
+#include <utility>
 
 namespace MathLin
 {
-using namespace MathUtils;
+using MathUtils::InverseResult;
+using MathUtils::LinearResult;
+using MathUtils::Status;
 
 //! Result for SVD decomposition.
+//! Assignment requires results of equal dimensions.
 struct SVDResult
 {
-  MathUtils::Status          Status = MathUtils::Status::NotConverged;
-  std::optional<math_Matrix> U;               //!< Left singular vectors (m x n)
-  std::optional<math_Vector> SingularValues;  //!< Singular values (n elements)
-  std::optional<math_Matrix> V;               //!< Right singular vectors (n x n)
-  size_t                     Rank = 0;        //!< Numerical rank
-  std::optional<double>      ConditionNumber; //!< Full-rank singular-value condition number
+  MathUtils::Status               Status = MathUtils::Status::NotConverged;
+  std::optional<MathUtils_Matrix> U;               //!< Left singular vectors (m x n)
+  std::optional<MathUtils_Vector> SingularValues;  //!< Singular values (n elements)
+  std::optional<MathUtils_Matrix> V;               //!< Right singular vectors (n x n)
+  size_t                          Rank = 0;        //!< Numerical rank
+  std::optional<double>           ConditionNumber; //!< Full-rank singular-value condition number
 
   bool IsDone() const { return Status == MathUtils::Status::OK; }
 
   explicit operator bool() const { return IsDone(); }
 };
+
+namespace SVDDetail
+{
+
+//! Golub-Reinsch decomposition A = U * diag(W) * V^T; used by SVD().
+//! @param[in,out] theU m x n matrix with m >= n; A on input, U on output
+//! @param[out] theW n singular values, not negative, unordered
+//! @param[out] theV n x n matrix V
+//! @return false if QR iteration did not converge
+Standard_EXPORT bool DecomposeInPlace(MathUtils_Matrix& theU,
+                                      MathUtils_Vector& theW,
+                                      MathUtils_Matrix& theV);
+
+//! Number of leading singular values which are positive and not below absolute threshold.
+//! @param theValues singular values in descending order
+//! @param theThreshold absolute threshold
+inline size_t NbRetained(const MathUtils_Vector& theValues, const double theThreshold)
+{
+  size_t aCount = 0;
+  while (aCount < theValues.Size() && theValues[aCount] > 0.0 && theValues[aCount] >= theThreshold)
+  {
+    ++aCount;
+  }
+  return aCount;
+}
+
+} // namespace SVDDetail
 
 //! Singular Value Decomposition: A = U * diag(S) * V^T.
 //!
@@ -60,28 +90,28 @@ struct SVDResult
 //! @param theA input matrix A (m x n)
 //! @param theTolerance for rank determination (relative to largest singular value)
 //! @return SVD decomposition result
-inline SVDResult SVD(const math_Matrix& theA, double theTolerance = 1.0e-15)
+inline SVDResult SVD(const MathUtils_Matrix& theA, double theTolerance = Utils::THE_PIVOT_TOLERANCE)
 {
   SVDResult aResult;
 
   const size_t aM = theA.RowSize();
   const size_t aN = theA.ColSize();
 
-  const double aRelTol = Utils::RelativeTolerance(theTolerance, std::max(aM, aN));
-  if (aM == 0 || aN == 0 || aRelTol < 0.0 || !Utils::IsFinite(theA))
+  const std::optional<double> aRelTol = Utils::RelativeTolerance(theTolerance, std::max(aM, aN));
+  if (aM == 0 || aN == 0 || !aRelTol || !MathUtils::IsFinite(theA))
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
 
-  // U matrix needs to be at least n x n for the algorithm
+  // Algorithm needs at least as many rows as columns.
   const size_t aURows = std::max(aM, aN);
 
-  math_Matrix aUStorage(aURows, aN, 0.0);
-  math_Vector aWStorage(aN);
-  math_Matrix aVStorage(aN, aN);
+  MathUtils_Matrix aUStorage(aURows, aN, 0.0);
+  MathUtils_Vector aWStorage(aN);
+  MathUtils_Matrix aVStorage(aN, aN);
 
-  // Scaling keeps the legacy bidiagonalization away from overflow and underflow.
+  // Scale factor is a power of two, so it adds no rounding error.
   double aScale = 0.0;
   for (size_t i = 0; i < aM; ++i)
   {
@@ -89,6 +119,10 @@ inline SVDResult SVD(const math_Matrix& theA, double theTolerance = 1.0e-15)
     {
       aScale = std::max(aScale, std::abs(theA.At(i, j)));
     }
+  }
+  if (aScale > 0.0)
+  {
+    aScale = std::ldexp(1.0, std::ilogb(aScale));
   }
   for (size_t i = 0; i < aM; ++i)
   {
@@ -98,13 +132,7 @@ inline SVDResult SVD(const math_Matrix& theA, double theTolerance = 1.0e-15)
     }
   }
 
-  // Perform SVD decomposition
-  const int   aRecipeM = static_cast<int>(aURows);
-  const int   aRecipeN = static_cast<int>(aN);
-  math_Matrix aU(&aUStorage.ChangeAt(0, 0), 1, aRecipeM, 1, aRecipeN);
-  math_Vector aW(&aWStorage[0], 1, aRecipeN);
-  math_Matrix aV(&aVStorage.ChangeAt(0, 0), 1, aRecipeN, 1, aRecipeN);
-  if (SVD_Decompose(aU, aW, aV) != 0)
+  if (!SVDDetail::DecomposeInPlace(aUStorage, aWStorage, aVStorage))
   {
     aResult.Status = Status::NumericalError;
     return aResult;
@@ -115,7 +143,7 @@ inline SVDResult SVD(const math_Matrix& theA, double theTolerance = 1.0e-15)
     aWStorage[i] *= aScale;
   }
 
-  // SVD_Decompose does not promise ordering; move both singular-vector columns with each value.
+  // Sort singular values together with columns of U and V.
   for (size_t i = 0; i + 1 < aN; ++i)
   {
     size_t aMaxIndex = i;
@@ -140,25 +168,10 @@ inline SVDResult SVD(const math_Matrix& theA, double theTolerance = 1.0e-15)
     }
   }
 
-  // Determine numerical rank
-  double aMaxSV = 0.0;
-  for (size_t i = 0; i < aN; ++i)
-  {
-    aMaxSV = std::max(aMaxSV, aWStorage[i]);
-  }
-
-  const double aThreshold = aRelTol * aMaxSV;
-  aResult.Rank            = 0;
-  for (size_t i = 0; i < aN; ++i)
-  {
-    if (aWStorage[i] > aThreshold)
-    {
-      ++aResult.Rank;
-    }
-  }
+  aResult.Rank = SVDDetail::NbRetained(aWStorage, *aRelTol * aWStorage[0]);
 
   const size_t aFullRank = std::min(aM, aN);
-  if (aResult.Rank == aFullRank && aFullRank > 0)
+  if (aResult.Rank == aFullRank)
   {
     const double aConditionNumber = aWStorage[0] / aWStorage[aFullRank - 1];
     if (std::isfinite(aConditionNumber))
@@ -167,54 +180,65 @@ inline SVDResult SVD(const math_Matrix& theA, double theTolerance = 1.0e-15)
     }
   }
 
-  aResult.U = math_Matrix(aM, aN);
-  for (size_t i = 0; i < aM; ++i)
+  if (aM == aURows)
   {
-    for (size_t j = 0; j < aN; ++j)
+    aResult.U = std::move(aUStorage);
+  }
+  else
+  {
+    MathUtils_Matrix& aU = aResult.U.emplace(aM, aN);
+    for (size_t i = 0; i < aM; ++i)
     {
-      aResult.U->ChangeAt(i, j) = aUStorage.At(i, j);
+      for (size_t j = 0; j < aN; ++j)
+      {
+        aU.ChangeAt(i, j) = aUStorage.At(i, j);
+      }
     }
   }
+  aResult.SingularValues = std::move(aWStorage);
+  aResult.V              = std::move(aVStorage);
 
-  aResult.SingularValues.emplace(aN);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    (*aResult.SingularValues)[i] = aWStorage[i];
-  }
-
-  aResult.V = math_Matrix(aN, aN);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    for (size_t j = 0; j < aN; ++j)
-    {
-      aResult.V->ChangeAt(i, j) = aVStorage.At(i, j);
-    }
-  }
-
-  aResult.Status = Utils::IsFinite(*aResult.U) && Utils::IsFinite(*aResult.SingularValues)
-                       && Utils::IsFinite(*aResult.V)
+  aResult.Status = MathUtils::IsFinite(*aResult.U) && MathUtils::IsFinite(*aResult.SingularValues)
+                       && MathUtils::IsFinite(*aResult.V)
                      ? Status::OK
                      : Status::NumericalError;
   return aResult;
 }
 
-namespace SVDDetail
+//! Solves Ax = b by SVD: least squares for m > n, minimum norm for m < n.
+//! @param theSVD successful result of SVD()
+//! @param theB right-hand side vector (length m)
+//! @param theTolerance relative singular value threshold
+//! @return solution of length n; InvalidInput for a wrong size, non-finite entries or an invalid
+//!   tolerance; NumericalError if solution is not finite; status of a failed decomposition
+inline LinearResult SolveSVD(const SVDResult&        theSVD,
+                             const MathUtils_Vector& theB,
+                             double                  theTolerance = Utils::THE_SVD_SOLVE_CUTOFF)
 {
+  LinearResult aResult;
+  if (!theSVD.IsDone())
+  {
+    aResult.Status = theSVD.Status;
+    return aResult;
+  }
 
-//! Solves using a successful SVD result and a finite RHS with matching dimensions.
-inline LinearResult SolveDecomposed(const SVDResult& theSVD, const math_Vector& theB)
-{
-  LinearResult       aResult;
-  const math_Matrix& aU = *theSVD.U;
-  const math_Vector& aW = *theSVD.SingularValues;
-  const math_Matrix& aV = *theSVD.V;
-  const size_t       aM = aU.RowSize();
-  const size_t       aN = aW.Size();
+  const MathUtils_Matrix&     aU      = *theSVD.U;
+  const MathUtils_Vector&     aW      = *theSVD.SingularValues;
+  const MathUtils_Matrix&     aV      = *theSVD.V;
+  const size_t                aM      = aU.RowSize();
+  const size_t                aN      = aW.Size();
+  const std::optional<double> aRelTol = Utils::RelativeTolerance(theTolerance, std::max(aM, aN));
+  if (!aRelTol || theB.Size() != aM || !MathUtils::IsFinite(theB))
+  {
+    aResult.Status = Status::InvalidInput;
+    return aResult;
+  }
 
-  // Compute diag(1 / S) * U^T * b. Singular values are sorted in
-  // descending order, so the first Rank values are the retained ones.
-  math_Vector aTmp(aN, 0.0);
-  for (size_t j = 0; j < theSVD.Rank; ++j)
+  const size_t aRank = SVDDetail::NbRetained(aW, *aRelTol * aW[0]);
+
+  // diag(1 / S) * U^T * b
+  MathUtils_Vector aTmp(aN, 0.0);
+  for (size_t j = 0; j < aRank; ++j)
   {
     double aProjection = 0.0;
     for (size_t i = 0; i < aM; ++i)
@@ -224,23 +248,21 @@ inline LinearResult SolveDecomposed(const SVDResult& theSVD, const math_Vector& 
     aTmp[j] = aProjection / aW[j];
   }
 
-  // Compute x = V * tmp.
-  aResult.Solution = math_Vector(aN, 0.0);
+  // x = V * tmp
+  aResult.Solution = MathUtils_Vector(aN, 0.0);
   for (size_t i = 0; i < aN; ++i)
   {
     double aValue = 0.0;
-    for (size_t j = 0; j < theSVD.Rank; ++j)
+    for (size_t j = 0; j < aRank; ++j)
     {
       aValue = std::fma(aV.At(i, j), aTmp[j], aValue);
     }
     (*aResult.Solution)[i] = aValue;
   }
 
-  aResult.Status = Utils::IsFinite(*aResult.Solution) ? Status::OK : Status::NumericalError;
+  aResult.Status = MathUtils::IsFinite(*aResult.Solution) ? Status::OK : Status::NumericalError;
   return aResult;
 }
-
-} // namespace SVDDetail
 
 //! Solve linear system Ax = b using SVD decomposition.
 //! This is particularly useful for ill-conditioned or singular systems.
@@ -252,90 +274,68 @@ inline LinearResult SolveDecomposed(const SVDResult& theSVD, const math_Vector& 
 //! @param theB right-hand side vector (length m)
 //! @param theTolerance for singular value threshold
 //! @return result containing solution vector
-inline LinearResult SolveSVD(const math_Matrix& theA,
-                             const math_Vector& theB,
-                             double             theTolerance = 1.0e-6)
+inline LinearResult SolveSVD(const MathUtils_Matrix& theA,
+                             const MathUtils_Vector& theB,
+                             double                  theTolerance = Utils::THE_SVD_SOLVE_CUTOFF)
 {
-  LinearResult aResult;
+  return SolveSVD(SVD(theA, theTolerance), theB, theTolerance);
+}
 
-  if (theB.Size() != theA.RowSize() || !Utils::IsFinite(theB))
+//! Pseudo-inverse (n x m) from SVD of an m x n matrix.
+//! @param theSVD successful result of SVD()
+//! @param theTolerance relative singular value threshold
+//! @return pseudo-inverse; InvalidInput for an invalid tolerance; status of a failed decomposition
+inline InverseResult PseudoInverse(const SVDResult& theSVD,
+                                   double           theTolerance = Utils::THE_SVD_SOLVE_CUTOFF)
+{
+  InverseResult aResult;
+  if (!theSVD.IsDone())
+  {
+    aResult.Status = theSVD.Status;
+    return aResult;
+  }
+
+  const MathUtils_Matrix&     aU      = *theSVD.U;
+  const MathUtils_Vector&     aW      = *theSVD.SingularValues;
+  const MathUtils_Matrix&     aV      = *theSVD.V;
+  const size_t                aM      = aU.RowSize();
+  const size_t                aN      = aW.Size();
+  const std::optional<double> aRelTol = Utils::RelativeTolerance(theTolerance, std::max(aM, aN));
+  if (!aRelTol)
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
+  const size_t aRank = SVDDetail::NbRetained(aW, *aRelTol * aW[0]);
 
-  const SVDResult aSVD = SVD(theA, theTolerance);
-  if (!aSVD.IsDone())
-  {
-    aResult.Status = aSVD.Status;
-    return aResult;
-  }
-
-  return SVDDetail::SolveDecomposed(aSVD, theB);
-}
-
-//! Compute pseudo-inverse (Moore-Penrose inverse) of matrix A.
-//! A^+ = V * diag(1/w) * U^T where singular values below threshold are set to 0.
-//!
-//! Properties:
-//! - A * A^+ * A = A
-//! - A^+ * A * A^+ = A^+
-//! - (A * A^+)^T = A * A^+
-//! - (A^+ * A)^T = A^+ * A
-//!
-//! @param theA input matrix (m x n)
-//! @param theTolerance for singular value threshold
-//! @return result containing pseudo-inverse matrix (n x m)
-inline InverseResult PseudoInverse(const math_Matrix& theA, double theTolerance = 1.0e-6)
-{
-  InverseResult aResult;
-
-  // Perform SVD
-  SVDResult aSVD = SVD(theA, theTolerance);
-  if (!aSVD.IsDone())
-  {
-    aResult.Status = aSVD.Status;
-    return aResult;
-  }
-
-  const size_t aM = theA.RowSize();
-  const size_t aN = theA.ColSize();
-
-  const math_Matrix& aU = *aSVD.U;
-  const math_Vector& aW = *aSVD.SingularValues;
-  const math_Matrix& aV = *aSVD.V;
-
-  // Compute threshold
-  double aMaxSV = 0.0;
-  for (size_t i = 0; i < aN; ++i)
-  {
-    aMaxSV = std::max(aMaxSV, aW[i]);
-  }
-  const double aRelTol = Utils::RelativeTolerance(theTolerance, std::max(aM, aN));
-  const double aWMin   = aRelTol * aMaxSV;
-
-  // Compute A^+ = V * diag(1/w) * U^T
-  // Result is n x m
-  aResult.Inverse = math_Matrix(aN, aM, 0.0);
-
+  // A^+ = V * diag(1/w) * U^T, an n x m matrix.
+  aResult.Inverse = MathUtils_Matrix(aN, aM, 0.0);
   for (size_t i = 0; i < aN; ++i)
   {
     for (size_t j = 0; j < aM; ++j)
     {
       double aSum = 0.0;
-      for (size_t k = 0; k < aN; ++k)
+      for (size_t k = 0; k < aRank; ++k)
       {
-        if (aW[k] > aWMin)
-        {
-          aSum += aV.At(i, k) * aU.At(j, k) / aW[k];
-        }
+        aSum += aV.At(i, k) * aU.At(j, k) / aW[k];
       }
       aResult.Inverse->ChangeAt(i, j) = aSum;
     }
   }
 
-  aResult.Status = Utils::IsFinite(*aResult.Inverse) ? Status::OK : Status::NumericalError;
+  aResult.Status = MathUtils::IsFinite(*aResult.Inverse) ? Status::OK : Status::NumericalError;
   return aResult;
+}
+
+//! Compute pseudo-inverse (Moore-Penrose inverse) of matrix A.
+//!
+//! @param theA input matrix (m x n)
+//! @param theTolerance for singular value threshold
+//! @return result containing pseudo-inverse matrix (n x m)
+inline InverseResult PseudoInverse(const MathUtils_Matrix& theA,
+                                   double theTolerance = Utils::THE_SVD_SOLVE_CUTOFF)
+{
+  return PseudoInverse(SVD(theA, theTolerance), theTolerance);
 }
 
 //! Compute condition number of matrix using SVD.
@@ -345,7 +345,7 @@ inline InverseResult PseudoInverse(const math_Matrix& theA, double theTolerance 
 //!
 //! @param theA input matrix
 //! @return condition number, or no value if decomposition fails or the matrix is rank deficient
-inline std::optional<double> ConditionNumber(const math_Matrix& theA)
+inline std::optional<double> ConditionNumber(const MathUtils_Matrix& theA)
 {
   SVDResult aSVD = SVD(theA);
   if (!aSVD.IsDone())
@@ -356,16 +356,16 @@ inline std::optional<double> ConditionNumber(const math_Matrix& theA)
   return aSVD.ConditionNumber;
 }
 
-//! Compute numerical rank of matrix using SVD.
-//! Rank is the number of singular values above the threshold.
+//! Numerical rank by SVD: number of positive singular values not below threshold.
 //!
 //! @param theA input matrix
 //! @param theTolerance relative tolerance for singular values
-//! @return numerical rank
-inline size_t NumericalRank(const math_Matrix& theA, double theTolerance = 1.0e-15)
+//! @return numerical rank, or no value if decomposition fails
+inline std::optional<size_t> NumericalRank(const MathUtils_Matrix& theA,
+                                           double theTolerance = Utils::THE_PIVOT_TOLERANCE)
 {
-  SVDResult aSVD = SVD(theA, theTolerance);
-  return aSVD.IsDone() ? aSVD.Rank : 0;
+  const SVDResult aSVD = SVD(theA, theTolerance);
+  return aSVD.IsDone() ? std::optional<size_t>(aSVD.Rank) : std::nullopt;
 }
 
 } // namespace MathLin

@@ -49,38 +49,6 @@ IntPolyh_StartPoint::IntPolyh_StartPoint()
 {
 }
 
-IntPolyh_StartPoint::IntPolyh_StartPoint(const double _x,
-                                         const double _y,
-                                         const double _z,
-                                         const double _u1,
-                                         const double _v1,
-                                         const double _u2,
-                                         const double _v2,
-                                         const int    _t1,
-                                         const int    _e1,
-                                         const double _lambda1,
-                                         const int    _t2,
-                                         const int    _e2,
-                                         const double _lambda2,
-                                         const int    _chainlist)
-    : angle(-2.0)
-{
-  x         = _x;
-  y         = _y;
-  z         = _z;
-  u1        = _u1;
-  v1        = _v1;
-  u2        = _u2;
-  v2        = _v2;
-  t1        = _t1;
-  e1        = _e1;
-  lambda1   = _lambda1;
-  t2        = _t2;
-  e2        = _e2;
-  lambda2   = _lambda2;
-  chainlist = _chainlist;
-}
-
 double IntPolyh_StartPoint::X() const
 {
   return (x);
@@ -146,71 +114,9 @@ double IntPolyh_StartPoint::Lambda2() const
   return (lambda2);
 }
 
-int IntPolyh_StartPoint::ChainList() const
-{
-  return (chainlist);
-}
-
 double IntPolyh_StartPoint::GetAngle() const
 {
   return (angle);
-}
-
-int IntPolyh_StartPoint::GetEdgePoints(const IntPolyh_Triangle& Triangle,
-                                       int&                     FirstEdgePoint,
-                                       int&                     SecondEdgePoint,
-                                       int&                     LastPoint) const
-{
-  int SurfID;
-  if (e1 != -1)
-  {
-    if (e1 == 1)
-    {
-      FirstEdgePoint  = Triangle.FirstPoint();
-      SecondEdgePoint = Triangle.SecondPoint();
-      LastPoint       = Triangle.ThirdPoint();
-    }
-    else if (e1 == 2)
-    {
-      FirstEdgePoint  = Triangle.SecondPoint();
-      SecondEdgePoint = Triangle.ThirdPoint();
-      LastPoint       = Triangle.FirstPoint();
-    }
-    else if (e1 == 3)
-    {
-      FirstEdgePoint  = Triangle.ThirdPoint();
-      SecondEdgePoint = Triangle.FirstPoint();
-      LastPoint       = Triangle.SecondPoint();
-    }
-    SurfID = 1;
-  }
-  else if (e2 != -1)
-  {
-    if (e2 == 1)
-    {
-      FirstEdgePoint  = Triangle.FirstPoint();
-      SecondEdgePoint = Triangle.SecondPoint();
-      LastPoint       = Triangle.ThirdPoint();
-    }
-    else if (e2 == 2)
-    {
-      FirstEdgePoint  = Triangle.SecondPoint();
-      SecondEdgePoint = Triangle.ThirdPoint();
-      LastPoint       = Triangle.FirstPoint();
-    }
-    else if (e2 == 3)
-    {
-      FirstEdgePoint  = Triangle.ThirdPoint();
-      SecondEdgePoint = Triangle.FirstPoint();
-      LastPoint       = Triangle.SecondPoint();
-    }
-    SurfID = 2;
-  }
-  else
-  {
-    SurfID = 0;
-  }
-  return (SurfID);
 }
 
 void IntPolyh_StartPoint::SetXYZ(const double XX, const double YY, const double ZZ)
@@ -305,26 +211,6 @@ int IntPolyh_StartPoint::CheckSameSP(const IntPolyh_StartPoint& SP) const
   /*  if( (std::abs(u1-SP.u1)<MyConfusionPrecision)&&(std::abs(v1-SP.v1)<MyConfusionPrecision) )
       Test=1;*/
   return (Test);
-}
-
-void IntPolyh_StartPoint::Dump() const
-{
-  printf("\nPoint : x=%+8.3eg y=%+8.3eg z=%+8.3eg u1=%+8.3eg v1=%+8.3eg u2=%+8.3eg v2=%+8.3eg\n",
-         x,
-         y,
-         z,
-         u1,
-         v1,
-         u2,
-         v2);
-  printf("Triangle S1:%d Edge S1:%d Lambda1:%f Triangle S2:%d Edge S2:%d Lambda2:%f\n",
-         t1,
-         e1,
-         lambda1,
-         t2,
-         e2,
-         lambda2);
-  printf("Angle: %f List Number: %d\n", angle, chainlist);
 }
 
 void IntPolyh_StartPoint::Dump(const int i) const

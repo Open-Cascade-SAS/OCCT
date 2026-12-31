@@ -30,6 +30,8 @@
 #include <IntAna2d_Conic.hxx>
 #include <IntAna2d_IntPoint.hxx>
 #include <IntAna2d_Outils.hxx>
+#include <MathPoly_General.hxx>
+#include <Standard_Real.hxx>
 #include <StdFail_NotDone.hxx>
 
 void IntAna2d_AnaIntersection::Perform(const gp_Parab2d& P, const IntAna2d_Conic& Conic)
@@ -59,33 +61,40 @@ void IntAna2d_AnaIntersection::Perform(const gp_Parab2d& P, const IntAna2d_Conic
   px3 = (C + C) * un_sur_2p;
   px4 = A * (un_sur_2p * un_sur_2p);
 
-  MyDirectPolynomialRoots Sol(px4, px3, px2, px1, px0);
+  // First coefficient is zero if an asymptote is parallel to axis. Remove its rounding error.
+  if (std::abs(A) <= 8.0 * RealEpsilon() * (std::abs(A) + 2.0 * std::abs(C) + std::abs(B)))
+  {
+    px4 = 0.0;
+  }
 
-  if (!Sol.IsDone())
+  // A null polynomial: curve is a part of conic.
+  if (std::abs(px4) + std::abs(px3) + std::abs(px2) + std::abs(px1) + std::abs(px0)
+      < Epsilon(10000.0))
   {
-    done = false;
+    iden = true;
+    done = true;
+    return;
   }
-  else
+
+  const MathPoly::PolyResult aRoots = MathPoly::General({px4, px3, px2, px1, px0});
+  if (!aRoots.IsSolved())
   {
-    if (Sol.InfiniteRoots())
-    {
-      iden = true;
-      done = true;
-    }
-    nbp = Sol.NbSolutions();
-    for (i = 1; i <= nbp; i++)
-    {
-      S  = Sol.Value(i);
-      tx = un_sur_2p * S * S;
-      ty = S;
-      Coord_Ancien_Repere(tx, ty, Axe_rep);
-      if (!PIsDirect)
-      {
-        S = -S;
-      }
-      lpnt[i - 1].SetValue(tx, ty, S);
-    }
-    Traitement_Points_Confondus(nbp, lpnt);
+    return;
   }
+
+  nbp = static_cast<int>(aRoots.NbRoots);
+  for (i = 0; i < nbp; i++)
+  {
+    S  = aRoots.Roots[i];
+    tx = un_sur_2p * S * S;
+    ty = S;
+    Coord_Ancien_Repere(tx, ty, Axe_rep);
+    if (!PIsDirect)
+    {
+      S = -S;
+    }
+    lpnt[i].SetValue(tx, ty, S);
+  }
+  Traitement_Points_Confondus(nbp, lpnt);
   done = true;
 }

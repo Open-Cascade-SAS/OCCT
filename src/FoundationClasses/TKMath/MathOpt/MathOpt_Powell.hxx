@@ -17,138 +17,213 @@
 #include <MathUtils_Types.hxx>
 #include <MathUtils_Config.hxx>
 #include <MathUtils_Core.hxx>
-#include <MathUtils_LineSearch.hxx>
+#include <MathOpt_Descent.hxx>
 #include <MathOpt_Utils.hxx>
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
+#include <type_traits>
 
 namespace MathOpt
 {
-using namespace MathUtils;
+using MathUtils::Config;
+using MathUtils::Status;
+using MathUtils::VectorResult;
 
-//! Powell's conjugate direction method for N-dimensional minimization.
-//! A gradient-free optimization algorithm that uses conjugate directions.
-//!
-//! Algorithm:
-//! 1. Start with N linearly independent directions (coordinate axes)
-//! 2. Perform line minimization along each direction
-//! 3. Replace one direction with the overall displacement direction
-//! 4. Repeat until convergence
-//!
-//! Advantages:
-//! - No gradient required
-//! - Generates conjugate directions for quadratic functions
-//! - Robust for non-smooth functions
-//!
-//! Disadvantages:
-//! - Slower than gradient methods for smooth functions
-//! - May lose direction independence over iterations
-//!
-//! @tparam Function type with Value(const math_Vector&, double&) method
-//! @param theFunc function to minimize
-//! @param theStartingPoint initial guess (N-dimensional)
-//! @param theConfig solver configuration
-//! @return result containing minimum location and value
+//! Configuration of Powell() and PowellWithDirections().
+//! FTolerance bounds relative value change of one sweep, XTolerance coordinate change.
+//! Tolerance, RelativeTolerance and StepMin are not read.
+struct PowellConfig : Config
+{
+  //! Largest step factor along a direction in one line minimization.
+  double MaxStep = 10.0;
+
+  //! Default constructor.
+  PowellConfig() = default;
+
+  //! Conversion from common settings.
+  explicit PowellConfig(const Config& theConfig)
+      : Config(theConfig)
+  {
+  }
+
+  //! Constructor with tolerance.
+  explicit PowellConfig(double theTolerance, uint32_t theMaxIter = 100)
+      : Config(theTolerance, theMaxIter)
+  {
+  }
+};
+
+namespace Utils
+{
+//! Returns true if no step of 2 * sqrt(FTolerance) along one or two coordinates decreases function.
+//! @param theObjective function to evaluate
+//! @param theX point being checked
+//! @param theFx function value at point
+//! @param theConfig solver tolerances
 template <typename Function>
-VectorResult Powell(Function&          theFunc,
-                    const math_Vector& theStartingPoint,
-                    const Config&      theConfig = Config())
+bool IsStationary(Objective<Function>&     theObjective,
+                  const MathUtils_Vector&  theX,
+                  double                   theFx,
+                  const MathUtils::Config& theConfig)
+{
+  const size_t     aNbDims   = theX.Size();
+  MathUtils_Vector aNeighbor = theX;
+  MathUtils_Vector aSteps(aNbDims);
+  const double     aDecreaseTol = theConfig.FTolerance * (1.0 + std::abs(theFx));
+  const auto       isLower      = [&]() {
+    double aValue = 0.0;
+    return theObjective.Value(aNeighbor, aValue) == MathUtils::Status::OK
+           && aValue < theFx - aDecreaseTol;
+  };
+
+  for (size_t anIdx = 0; anIdx < aNbDims; ++anIdx)
+  {
+    aSteps.ChangeAt(anIdx) =
+      std::max(theConfig.XTolerance,
+               2.0 * std::sqrt(theConfig.FTolerance) * (1.0 + std::abs(theX.At(anIdx))));
+    for (int aSign = -1; aSign <= 1; aSign += 2)
+    {
+      aNeighbor.ChangeAt(anIdx) = theX.At(anIdx) + aSign * aSteps.At(anIdx);
+      if (isLower())
+      {
+        return false;
+      }
+    }
+    aNeighbor.ChangeAt(anIdx) = theX.At(anIdx);
+  }
+
+  // Coordinate steps cannot detect negative curvature such as f(x,y) = x*y at origin.
+  for (size_t aFirstIdx = 0; aFirstIdx < aNbDims; ++aFirstIdx)
+  {
+    for (size_t aSecondIdx = aFirstIdx + 1; aSecondIdx < aNbDims; ++aSecondIdx)
+    {
+      for (int aFirstSign = -1; aFirstSign <= 1; aFirstSign += 2)
+      {
+        for (int aSecondSign = -1; aSecondSign <= 1; aSecondSign += 2)
+        {
+          aNeighbor.ChangeAt(aFirstIdx) = theX.At(aFirstIdx) + aFirstSign * aSteps.At(aFirstIdx);
+          aNeighbor.ChangeAt(aSecondIdx) =
+            theX.At(aSecondIdx) + aSecondSign * aSteps.At(aSecondIdx);
+          if (isLower())
+          {
+            return false;
+          }
+        }
+      }
+      aNeighbor.ChangeAt(aFirstIdx)  = theX.At(aFirstIdx);
+      aNeighbor.ChangeAt(aSecondIdx) = theX.At(aSecondIdx);
+    }
+  }
+  return true;
+}
+
+//==================================================================================================
+
+//! Powell iterations; theStartDirections holds initial directions as rows.
+template <typename Function, typename StopHook>
+VectorResult MinimizePowell(Function&               theFunc,
+                            const MathUtils_Vector& theStartingPoint,
+                            const MathUtils_Matrix& theStartDirections,
+                            const PowellConfig&     theConfig,
+                            StopHook&               theHook)
 {
   VectorResult aResult;
-
   const size_t aN = theStartingPoint.Size();
 
-  if (!Utils::IsValidConfig(theConfig) || !Utils::IsFinite(theStartingPoint))
+  MathUtils_Vector aX(aN);
+  aX = theStartingPoint;
+
+  Objective<Function> anObjective(theFunc, aN);
+  double              aFx    = 0.0;
+  const Status        aStart = anObjective.Value(aX, aFx);
+  if (aStart != Status::OK)
   {
-    aResult.Status = Status::InvalidInput;
+    aResult.Status = aStart;
     return aResult;
   }
 
-  // Current point
-  math_Vector aX(aN);
-  for (size_t anIdx = 0; anIdx < aN; ++anIdx)
-  {
-    aX.ChangeAt(anIdx) = theStartingPoint.At(anIdx);
-  }
+  const auto aFinish = [&](Status theStatus) {
+    SetResult(aResult, theStatus, aX, aFx);
+    return std::move(aResult);
+  };
+  const auto aFinishStationary = [&]() {
+    const bool isStationary = IsStationary(anObjective, aX, aFx, theConfig);
+    return aFinish(isStationary ? Status::OK : Status::NotConverged);
+  };
 
-  // Function value at current point
-  double       aFx          = 0.0;
-  const Status aValueStatus = Utils::ValueStatus(theFunc, aX, aFx);
-  if (aValueStatus != Status::OK)
-  {
-    aResult.Status = aValueStatus;
-    return aResult;
-  }
+  MathUtils_Vector aDir(aN);
+  MathUtils_Vector aXOld(aN);
+  MathUtils_Vector aPtt(aN);
+  MathUtils_Vector aXit(aN);
+  LineMinimization aLine(aN);
 
-  // Initialize direction set to coordinate axes
-  // Directions stored as rows of matrix
-  math_Matrix aDirections(aN, aN, 0.0);
-  for (size_t i = 0; i < aN; ++i)
-  {
-    aDirections.ChangeAt(i, i) = 1.0;
-  }
+  // Every line search starts with a full step.
+  const double aFirstStep = std::min(1.0, theConfig.MaxStep);
+  // Replaced directions can become nearly dependent, so initial set is restored regularly.
+  MathUtils_Matrix aDirections  = theStartDirections;
+  const size_t     aResetPeriod = 2 * (aN + 1);
 
-  // Working vectors
-  math_Vector aDir(aN);
-  math_Vector aXOld(aN);
-  math_Vector aPtt(aN);
-  math_Vector aXit(aN);
+  // Minimizes along aDir and moves aX.
+  const auto aMinimize = [&]() {
+    const Status aStatus =
+      aLine
+        .Perform(anObjective, aX, aDir, aFx, aFirstStep, theConfig.MaxStep, theConfig.XTolerance);
+    if (aStatus == Status::OK)
+    {
+      for (size_t j = 0; j < aN; ++j)
+      {
+        aX.ChangeAt(j) += aLine.Step() * aDir.At(j);
+      }
+      aFx = aLine.Value();
+    }
+    return aStatus;
+  };
 
   for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
   {
     aResult.NbIterations = anIter + 1;
+    if (anIter > 0 && anIter % aResetPeriod == 0)
+    {
+      aDirections = theStartDirections;
+    }
 
     const double aFp = aFx;
     aXOld            = aX;
 
     // Track largest decrease and its direction index
-    double aDel  = 0.0;
-    size_t aIBig = 0;
+    double                aDel = 0.0;
+    std::optional<size_t> aBiggest;
 
-    // Minimize along each direction
     for (size_t i = 0; i < aN; ++i)
     {
-      // Extract direction i
       for (size_t j = 0; j < aN; ++j)
       {
         aDir.ChangeAt(j) = aDirections.At(i, j);
       }
-
       const double aFpPrev = aFx;
-
-      // Line minimization along direction
-      MathUtils::LineSearchResult aLineResult =
-        MathUtils::ExactLineSearch(theFunc,
-                                   aX,
-                                   aDir,
-                                   MathUtils::THE_EXACT_LINE_SEARCH_ALPHA_MAX,
-                                   theConfig.XTolerance);
-
-      if (!aLineResult.IsValid && Utils::IsLineSearchEvaluationError(aLineResult))
+      const Status aStatus = aMinimize();
+      if (aStatus != Status::OK)
       {
-        aResult.Status   = aLineResult.Status;
-        aResult.Solution = aX;
-        aResult.Value    = aFx;
-        return aResult;
+        return aFinish(aStatus);
       }
-
-      if (aLineResult.IsValid && std::isfinite(aLineResult.Alpha) && std::isfinite(aLineResult.FNew)
-          && aLineResult.FNew <= aFx)
+      const double aDecrease = aFpPrev - aFx;
+      if (aDecrease > aDel)
       {
-        // Update position
-        for (size_t j = 0; j < aN; ++j)
-        {
-          aX.ChangeAt(j) += aLineResult.Alpha * aDir.At(j);
-        }
-        aFx = aLineResult.FNew;
+        aDel     = aDecrease;
+        aBiggest = i;
+      }
+    }
 
-        // Track direction with largest decrease
-        const double aDecrease = aFpPrev - aFx;
-        if (aDecrease > aDel)
-        {
-          aDel  = aDecrease;
-          aIBig = i + 1;
-        }
+    if constexpr (!std::is_same_v<std::decay_t<StopHook>, NoStop>)
+    {
+      anObjective.Settle(aX);
+      const double         aStepNorm = Distance(aX, aXOld);
+      const IterationState aState{anIter + 1, aX, aFx, aFp, aStepNorm, aStepNorm};
+      if (theHook(aState))
+      {
+        return aFinish(Status::OK);
       }
     }
 
@@ -156,14 +231,7 @@ VectorResult Powell(Function&          theFunc,
     if (2.0 * std::abs(aFp - aFx)
         <= theConfig.FTolerance * (std::abs(aFp) + std::abs(aFx) + MathUtils::THE_ZERO_TOL))
     {
-      Status anEvaluationStatus = Status::OK;
-      aResult.Status =
-        Utils::IsStationary(theFunc, aX, aFx, theConfig, anEvaluationStatus)
-          ? Status::OK
-          : (anEvaluationStatus != Status::OK ? anEvaluationStatus : Status::NotConverged);
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      return aResult;
+      return aFinishStationary();
     }
 
     // Construct extrapolated point and new direction
@@ -173,59 +241,27 @@ VectorResult Powell(Function&          theFunc,
       aXit.ChangeAt(j) = aX.At(j) - aXOld.At(j);
     }
 
-    // Evaluate at extrapolated point
-    double       aFptt      = 0.0;
-    const Status aPttStatus = Utils::ValueStatus(theFunc, aPtt, aFptt);
-    if (aPttStatus != Status::OK)
-    {
-      aResult.Status   = aPttStatus;
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      return aResult;
-    }
-
-    // Check if new direction should be added
-    if (aFptt < aFp)
+    // Extrapolated point may be outside of domain of function.
+    double aFptt = 0.0;
+    if (anObjective.Value(aPtt, aFptt) == Status::OK && aFptt < aFp)
     {
       const double aT = 2.0 * (aFp - 2.0 * aFx + aFptt) * MathUtils::Sqr(aFp - aFx - aDel)
                         - aDel * MathUtils::Sqr(aFp - aFptt);
-
       if (aT < 0.0)
       {
-        // Minimize along new direction
-        MathUtils::LineSearchResult aLineResult =
-          MathUtils::ExactLineSearch(theFunc,
-                                     aX,
-                                     aXit,
-                                     MathUtils::THE_EXACT_LINE_SEARCH_ALPHA_MAX,
-                                     theConfig.XTolerance);
-
-        if (!aLineResult.IsValid && Utils::IsLineSearchEvaluationError(aLineResult))
+        aDir                 = aXit;
+        const Status aStatus = aMinimize();
+        if (aStatus != Status::OK)
         {
-          aResult.Status   = aLineResult.Status;
-          aResult.Solution = aX;
-          aResult.Value    = aFx;
-          return aResult;
+          return aFinish(aStatus);
         }
-
-        if (aLineResult.IsValid && std::isfinite(aLineResult.Alpha)
-            && std::isfinite(aLineResult.FNew) && aLineResult.FNew <= aFx)
+        // Replace direction with largest decrease
+        if (aBiggest)
         {
-          // Update position
           for (size_t j = 0; j < aN; ++j)
           {
-            aX.ChangeAt(j) += aLineResult.Alpha * aXit.At(j);
-          }
-          aFx = aLineResult.FNew;
-
-          // Replace direction with largest decrease
-          if (aIBig > 0)
-          {
-            for (size_t j = 0; j < aN; ++j)
-            {
-              aDirections.ChangeAt(aIBig - 1, j) = aDirections.At(aN - 1, j);
-              aDirections.ChangeAt(aN - 1, j)    = aXit.At(j);
-            }
+            aDirections.ChangeAt(*aBiggest, j) = aDirections.At(aN - 1, j);
+            aDirections.ChangeAt(aN - 1, j)    = aXit.At(j);
           }
         }
       }
@@ -237,231 +273,75 @@ VectorResult Powell(Function&          theFunc,
     {
       aMaxDiff = std::max(aMaxDiff, std::abs(aX.At(j) - aXOld.At(j)));
     }
-    if (aMaxDiff < theConfig.XTolerance)
+    if (aMaxDiff <= theConfig.XTolerance)
     {
-      Status anEvaluationStatus = Status::OK;
-      aResult.Status =
-        Utils::IsStationary(theFunc, aX, aFx, theConfig, anEvaluationStatus)
-          ? Status::OK
-          : (anEvaluationStatus != Status::OK ? anEvaluationStatus : Status::NotConverged);
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      return aResult;
+      return aFinishStationary();
     }
   }
 
-  // Maximum iterations reached
-  aResult.Status   = Status::MaxIterations;
-  aResult.Solution = aX;
-  aResult.Value    = aFx;
-  return aResult;
+  return aFinish(Status::MaxIterations);
 }
+} // namespace Utils
 
-//! Powell's method with custom initial directions.
-//! Allows specifying the initial direction set instead of coordinate axes.
+//! Powell conjugate direction minimization without a gradient. Points where function fails count as
+//! very high values. Result holds best accepted point also on failure, except for invalid input and
+//! a failed first evaluation.
 //!
-//! @tparam Function type with Value(const math_Vector&, double&) method
+//! @tparam Function type with Value(const MathUtils_Vector&, double&) method
 //! @param theFunc function to minimize
-//! @param theStartingPoint initial guess
-//! @param theInitialDirections initial direction set (N x N matrix, directions as rows)
+//! @param theStartingPoint initial guess (N-dimensional)
 //! @param theConfig solver configuration
+//! @param theHook stop hook, see IterationState
 //! @return result containing minimum location and value
-template <typename Function>
-VectorResult PowellWithDirections(Function&          theFunc,
-                                  const math_Vector& theStartingPoint,
-                                  const math_Matrix& theInitialDirections,
-                                  const Config&      theConfig = Config())
+template <typename Function, typename StopHook = NoStop>
+VectorResult Powell(Function&               theFunc,
+                    const MathUtils_Vector& theStartingPoint,
+                    const PowellConfig&     theConfig = PowellConfig(),
+                    StopHook                theHook   = StopHook())
 {
-  VectorResult aResult;
-
   const size_t aN = theStartingPoint.Size();
-
-  // Validate dimensions
-  if (!Utils::IsValidConfig(theConfig) || !Utils::IsFinite(theStartingPoint)
-      || theInitialDirections.RowSize() != aN || theInitialDirections.ColSize() != aN
-      || !Utils::IsFinite(theInitialDirections))
+  if (!theConfig.IsValid() || !(theConfig.MaxStep > 0.0) || !Utils::IsFinite(theStartingPoint))
   {
+    VectorResult aResult;
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
 
-  math_Vector aX(aN);
-  for (size_t anIdx = 0; anIdx < aN; ++anIdx)
+  MathUtils_Matrix aDirections(aN, aN, 0.0);
+  for (size_t i = 0; i < aN; ++i)
   {
-    aX.ChangeAt(anIdx) = theStartingPoint.At(anIdx);
+    aDirections.ChangeAt(i, i) = 1.0;
   }
+  return Utils::MinimizePowell(theFunc, theStartingPoint, aDirections, theConfig, theHook);
+}
 
-  double       aFx          = 0.0;
-  const Status aValueStatus = Utils::ValueStatus(theFunc, aX, aFx);
-  if (aValueStatus != Status::OK)
+//! Powell() with given initial directions.
+//!
+//! @tparam Function type with Value(const MathUtils_Vector&, double&) method
+//! @param theFunc function to minimize
+//! @param theStartingPoint initial guess
+//! @param theInitialDirections initial direction set (N x N matrix, directions as rows)
+//! @param theConfig solver configuration
+//! @param theHook stop hook, see IterationState
+//! @return result containing minimum location and value
+template <typename Function, typename StopHook = NoStop>
+VectorResult PowellWithDirections(Function&               theFunc,
+                                  const MathUtils_Vector& theStartingPoint,
+                                  const MathUtils_Matrix& theInitialDirections,
+                                  const PowellConfig&     theConfig = PowellConfig(),
+                                  StopHook                theHook   = StopHook())
+{
+  const size_t aN = theStartingPoint.Size();
+  if (!theConfig.IsValid() || !(theConfig.MaxStep > 0.0) || !Utils::IsFinite(theStartingPoint)
+      || theInitialDirections.RowSize() != aN || theInitialDirections.ColSize() != aN
+      || !Utils::IsFinite(theInitialDirections))
   {
-    aResult.Status = aValueStatus;
+    VectorResult aResult;
+    aResult.Status = Status::InvalidInput;
     return aResult;
   }
 
-  // Copy initial directions
-  math_Matrix aDirections(aN, aN);
-  for (size_t aRow = 0; aRow < aN; ++aRow)
-  {
-    for (size_t aCol = 0; aCol < aN; ++aCol)
-    {
-      aDirections.ChangeAt(aRow, aCol) = theInitialDirections.At(aRow, aCol);
-    }
-  }
-
-  math_Vector aDir(aN);
-  math_Vector aXOld(aN);
-  math_Vector aPtt(aN);
-  math_Vector aXit(aN);
-
-  for (uint32_t anIter = 0; anIter < theConfig.MaxIterations; ++anIter)
-  {
-    aResult.NbIterations = anIter + 1;
-
-    const double aFp = aFx;
-    aXOld            = aX;
-
-    double aDel  = 0.0;
-    size_t aIBig = 0;
-
-    for (size_t i = 0; i < aN; ++i)
-    {
-      for (size_t j = 0; j < aN; ++j)
-      {
-        aDir.ChangeAt(j) = aDirections.At(i, j);
-      }
-
-      const double aFpPrev = aFx;
-
-      MathUtils::LineSearchResult aLineResult =
-        MathUtils::ExactLineSearch(theFunc,
-                                   aX,
-                                   aDir,
-                                   MathUtils::THE_EXACT_LINE_SEARCH_ALPHA_MAX,
-                                   theConfig.XTolerance);
-
-      if (!aLineResult.IsValid && Utils::IsLineSearchEvaluationError(aLineResult))
-      {
-        aResult.Status   = aLineResult.Status;
-        aResult.Solution = aX;
-        aResult.Value    = aFx;
-        return aResult;
-      }
-
-      if (aLineResult.IsValid && std::isfinite(aLineResult.Alpha) && std::isfinite(aLineResult.FNew)
-          && aLineResult.FNew <= aFx)
-      {
-        for (size_t j = 0; j < aN; ++j)
-        {
-          aX.ChangeAt(j) += aLineResult.Alpha * aDir.At(j);
-        }
-        aFx = aLineResult.FNew;
-
-        const double aDecrease = aFpPrev - aFx;
-        if (aDecrease > aDel)
-        {
-          aDel  = aDecrease;
-          aIBig = i + 1;
-        }
-      }
-    }
-
-    // Check convergence
-    if (2.0 * std::abs(aFp - aFx)
-        <= theConfig.FTolerance * (std::abs(aFp) + std::abs(aFx) + MathUtils::THE_ZERO_TOL))
-    {
-      Status anEvaluationStatus = Status::OK;
-      aResult.Status =
-        Utils::IsStationary(theFunc, aX, aFx, theConfig, anEvaluationStatus)
-          ? Status::OK
-          : (anEvaluationStatus != Status::OK ? anEvaluationStatus : Status::NotConverged);
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      return aResult;
-    }
-
-    // Construct extrapolated point
-    for (size_t j = 0; j < aN; ++j)
-    {
-      aPtt.ChangeAt(j) = 2.0 * aX.At(j) - aXOld.At(j);
-      aXit.ChangeAt(j) = aX.At(j) - aXOld.At(j);
-    }
-
-    double       aFptt      = 0.0;
-    const Status aPttStatus = Utils::ValueStatus(theFunc, aPtt, aFptt);
-    if (aPttStatus != Status::OK)
-    {
-      aResult.Status   = aPttStatus;
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      return aResult;
-    }
-
-    if (aFptt < aFp)
-    {
-      const double aT = 2.0 * (aFp - 2.0 * aFx + aFptt) * MathUtils::Sqr(aFp - aFx - aDel)
-                        - aDel * MathUtils::Sqr(aFp - aFptt);
-
-      if (aT < 0.0)
-      {
-        MathUtils::LineSearchResult aLineResult =
-          MathUtils::ExactLineSearch(theFunc,
-                                     aX,
-                                     aXit,
-                                     MathUtils::THE_EXACT_LINE_SEARCH_ALPHA_MAX,
-                                     theConfig.XTolerance);
-
-        if (!aLineResult.IsValid && Utils::IsLineSearchEvaluationError(aLineResult))
-        {
-          aResult.Status   = aLineResult.Status;
-          aResult.Solution = aX;
-          aResult.Value    = aFx;
-          return aResult;
-        }
-
-        if (aLineResult.IsValid && std::isfinite(aLineResult.Alpha)
-            && std::isfinite(aLineResult.FNew) && aLineResult.FNew <= aFx)
-        {
-          for (size_t j = 0; j < aN; ++j)
-          {
-            aX.ChangeAt(j) += aLineResult.Alpha * aXit.At(j);
-          }
-          aFx = aLineResult.FNew;
-
-          if (aIBig > 0)
-          {
-            for (size_t j = 0; j < aN; ++j)
-            {
-              aDirections.ChangeAt(aIBig - 1, j) = aDirections.At(aN - 1, j);
-              aDirections.ChangeAt(aN - 1, j)    = aXit.At(j);
-            }
-          }
-        }
-      }
-    }
-
-    double aMaxDiff = 0.0;
-    for (size_t j = 0; j < aN; ++j)
-    {
-      aMaxDiff = std::max(aMaxDiff, std::abs(aX.At(j) - aXOld.At(j)));
-    }
-    if (aMaxDiff < theConfig.XTolerance)
-    {
-      Status anEvaluationStatus = Status::OK;
-      aResult.Status =
-        Utils::IsStationary(theFunc, aX, aFx, theConfig, anEvaluationStatus)
-          ? Status::OK
-          : (anEvaluationStatus != Status::OK ? anEvaluationStatus : Status::NotConverged);
-      aResult.Solution = aX;
-      aResult.Value    = aFx;
-      return aResult;
-    }
-  }
-
-  aResult.Status   = Status::MaxIterations;
-  aResult.Solution = aX;
-  aResult.Value    = aFx;
-  return aResult;
+  return Utils::MinimizePowell(theFunc, theStartingPoint, theInitialDirections, theConfig, theHook);
 }
 
 } // namespace MathOpt

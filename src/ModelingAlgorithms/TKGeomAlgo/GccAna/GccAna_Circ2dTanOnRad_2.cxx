@@ -28,13 +28,12 @@
 #include <gp_Dir2d.hxx>
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_DirectPolynomialRoots.hxx>
+#include <MathPoly_Quadratic.hxx>
 #include <Standard_NegativeValue.hxx>
 
 //=========================================================================
 //    typedef of handled objects :                                      +
 //=========================================================================
-typedef math_DirectPolynomialRoots Roots;
 
 //=========================================================================
 //   Circle tangent to a point      Point1.                               +
@@ -151,21 +150,24 @@ GccAna_Circ2dTanOnRad::GccAna_Circ2dTanOnRad(const gp_Pnt2d& Point1,
       }
       if (A != 0.0)
       {
-        Roots Sol((B * B + A * A) / (A * A),
-                  2.0 * (B * C / (A * A) + (B / A) * x1 - y1),
-                  x1 * x1 + y1 * y1 + C * C / (A * A) - Radius * Radius + 2.0 * C * x1 / A);
+        const MathPoly::PolyResult Sol = MathPoly::Quadratic(
+          (B * B + A * A) / (A * A),
+          2.0 * (B * C / (A * A) + (B / A) * x1 - y1),
+          x1 * x1 + y1 * y1 + C * C / (A * A) - Radius * Radius + 2.0 * C * x1 / A,
+          MathPoly::RootCriterion::WithinCoefficientRounding);
         if (Sol.IsDone())
         {
-          for (int i = 1; i <= Sol.NbSolutions(); i++)
+          // A tangent configuration gives its solution twice.
+          for (size_t i = 0; i < Sol.NbRealRootsWithMultiplicity(); ++i)
           {
             if (D != 0.0)
             {
-              yc = Sol.Value(i);
+              yc = Sol.RootWithMultiplicity(i);
               xc = -(B / A) * yc - C / A;
             }
             else
             {
-              xc = Sol.Value(i);
+              xc = Sol.RootWithMultiplicity(i);
               yc = -(B / A) * xc - C / A;
             }
             NbrSol++;

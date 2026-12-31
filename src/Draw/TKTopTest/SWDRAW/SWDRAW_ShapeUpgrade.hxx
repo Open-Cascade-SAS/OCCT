@@ -32,7 +32,6 @@
 //! DT_SplitCurve          - ShapeUpgrade_SplitCurve
 //! DT_SplitSurface        - ShapeUpgrade_SplitSurface
 //! DT_SupportModification - ShapeUpgrade_DataMapOfShapeSurface
-//! DT_Debug               - ShapeUpgrade::SetDebug
 class SWDRAW_ShapeUpgrade
 {
 public:

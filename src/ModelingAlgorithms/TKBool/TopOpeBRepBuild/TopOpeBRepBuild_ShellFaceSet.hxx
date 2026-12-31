@@ -46,8 +46,6 @@ public:
   //! connected by edges.
   Standard_EXPORT TopOpeBRepBuild_ShellFaceSet(const TopoDS_Shape& S, void* const Addr = nullptr);
 
-  Standard_EXPORT const TopoDS_Solid& Solid() const;
-
   Standard_EXPORT void AddShape(const TopoDS_Shape& S) override;
 
   Standard_EXPORT void AddStartElement(const TopoDS_Shape& S) override;

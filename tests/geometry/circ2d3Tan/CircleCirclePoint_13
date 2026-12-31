@@ -4,4 +4,6 @@ point p1 20 -10
 circ2d3Tan tan1 c1 c2 p1
 
 checklength tan1_1 -l 62.831853071795884
-checklength tan1_2 -l 62.831853071795841
+if {[isdraw tan1_2]} {
+    puts "Error: the circle is listed twice"
+}

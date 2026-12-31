@@ -842,7 +842,7 @@ bool MyAisOwner::HandleMouseClick (const NCollection_Vec2<int>& thePoint,
                                    Aspect_VKeyFlags theModifiers,
                                    bool theIsDoubleClick)
 {
-  static math_BullardGenerator aRandGen;
+  static MathUtils_BullardGenerator aRandGen;
   Quantity_Color aRandColor (float(aRandGen.NextInt() % 256) / 255.0f,
                              float(aRandGen.NextInt() % 256) / 255.0f,
                              float(aRandGen.NextInt() % 256) / 255.0f,

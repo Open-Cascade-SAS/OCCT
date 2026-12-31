@@ -38,15 +38,15 @@ BRepBlend_AppFuncRstRst::BRepBlend_AppFuncRstRst(occ::handle<BRepBlend_Line>& Li
 {
 }
 
-void BRepBlend_AppFuncRstRst::Point(const Blend_AppFunction& Func,
-                                    const double             Param,
-                                    const math_Vector&       theSol,
-                                    Blend_Point&             Pnt) const
+void BRepBlend_AppFuncRstRst::Point(const Blend_AppFunction&          Func,
+                                    const double                      Param,
+                                    const NCollection_Array1<double>& theSol,
+                                    Blend_Point&                      Pnt) const
 {
   Pnt.SetValue(Func.Pnt1(), Func.Pnt2(), Param, theSol(1), theSol(2));
 }
 
-void BRepBlend_AppFuncRstRst::Vec(math_Vector& theSol, const Blend_Point& Pnt) const
+void BRepBlend_AppFuncRstRst::Vec(NCollection_Array1<double>& theSol, const Blend_Point& Pnt) const
 {
   theSol(1) = Pnt.ParameterOnC1();
   theSol(2) = Pnt.ParameterOnC2();

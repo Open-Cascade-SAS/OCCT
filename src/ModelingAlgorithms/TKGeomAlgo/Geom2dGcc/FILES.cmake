@@ -45,6 +45,8 @@ set(OCCT_Geom2dGcc_FILES
   Geom2dGcc_Lin2dTanObl.hxx
   Geom2dGcc_Lin2dTanOblIter.cxx
   Geom2dGcc_Lin2dTanOblIter.hxx
+  Geom2dGcc_Position.pxx
+  Geom2dGcc_Solve.pxx
   Geom2dGcc_QCurve.cxx
   Geom2dGcc_QCurve.hxx
   Geom2dGcc_QualifiedCurve.cxx

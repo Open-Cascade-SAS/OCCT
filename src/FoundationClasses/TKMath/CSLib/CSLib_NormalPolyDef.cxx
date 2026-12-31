@@ -25,6 +25,7 @@
 
 #include <CSLib_NormalPolyDef.hxx>
 #include <PLib.hxx>
+#include <Standard_Real.hxx>
 
 #include <cmath>
 

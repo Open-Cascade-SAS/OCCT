@@ -23,19 +23,20 @@
 #include <IntRes2d_Position.hxx>
 
 #include <IntImpParGen.hxx>
+#include <IntImpParGen_FindAllRoots.pxx>
 
-#include <math_FunctionSample.hxx>
-#include <math_FunctionAllRoots.hxx>
+#include <MathRoot_All.hxx>
 
 #include <NCollection_Array1.hxx>
 #include <gp.hxx>
 #include <gp_Vec2d.hxx>
 
+#include <algorithm>
+
 //======================================================================
 #define EPSDIST Tol
 #define EPSNUL TolConf
 #define EPSX ParTool::EpsX(TheParCurve)
-#define NB_ECHANTILLONS
 
 //=================================================================================================
 
@@ -295,11 +296,14 @@ void IntImpParGen_Intersector::Perform(const ImpTool&         TheImpTool,
     EpsX = (TheParCurveDomain.LastParameter() - TheParCurveDomain.FirstParameter()) * 0.01;
   }
 
-  math_FunctionSample Sample2(TheParCurveDomain.FirstParameter(),
-                              TheParCurveDomain.LastParameter(),
-                              nb_echantillons);
-
-  math_FunctionAllRoots Sol(TheImpParTool, Sample2, EpsX, EpsDist, EpsNul);
+  const MathRoot::AllRootsResult Sol =
+    IntImpParGen_FindAllRoots::Perform(TheImpParTool,
+                                       TheParCurveDomain.FirstParameter(),
+                                       TheParCurveDomain.LastParameter(),
+                                       nb_echantillons,
+                                       std::max(EpsX, 0.0),
+                                       EpsDist,
+                                       EpsNul);
 
   if (!Sol.IsDone())
   {
@@ -307,15 +311,15 @@ void IntImpParGen_Intersector::Perform(const ImpTool&         TheImpTool,
     return;
   }
 
-  nb_segments_solution = Sol.NbIntervals();
-  nb_points_solution   = Sol.NbPoints();
+  nb_segments_solution = static_cast<int>(Sol.NbIntervals());
+  nb_points_solution   = static_cast<int>(Sol.NbRoots());
 
   //--------------------------------------------------------------------
   //--   T r a i t e m e n t    d e s   P o i n t s   S o l u t i o n s
   for (i = 1; i <= nb_points_solution; i++)
   {
     gp_Pnt2d Pt;
-    param2 = Sol.GetPoint(i);
+    param2 = Sol.Roots.Value(i - 1);
     param1 = FindU(param2, Pt, TheParCurve, TheImpTool);
 
     if (TheImpCurveDomain.IsClosed())
@@ -397,7 +401,8 @@ void IntImpParGen_Intersector::Perform(const ImpTool&         TheImpTool,
     double   param1_inf, param1_sup;
     gp_Pnt2d Ptemp;
 
-    Sol.GetInterval(j, param2_inf, param2_sup);
+    param2_inf = Sol.NullIntervals.Value(j - 1).A;
+    param2_sup = Sol.NullIntervals.Value(j - 1).B;
     param1_inf = FindU(param2_inf, Ptemp, TheParCurve, TheImpTool);
     param1_sup = FindU(param2_sup, Ptemp, TheParCurve, TheImpTool);
 
@@ -533,13 +538,14 @@ void IntImpParGen_Intersector::Perform(const ImpTool&         TheImpTool,
 
     for (int k = 1; k <= NbResultats; k += 2)
     {
-      int  ip1          = k + 1;
-      bool OnlyOnePoint = false;
+      int ip1 = k + 1;
 
       Param1_on1 = Resultat1.Value(k);
       Param1_on2 = Resultat2.Value(k);
       Param2_on1 = Resultat1.Value(ip1);
       Param2_on2 = Resultat2.Value(ip1);
+      // Equal parameters give point, full turn of closed curve stays segment.
+      bool OnlyOnePoint = Param1_on2 == Param2_on2;
 
       Pt1_on1 = TheImpTool.Value(Param1_on1);
       Pt2_on1 = TheImpTool.Value(Param2_on1);
@@ -801,8 +807,19 @@ double IntImpParGen_Intersector::FindV(const double           parameter,
   point = TheImpTool.Value(parameter);
   if (TheParCurveDomain.IsClosed())
   {
-    double V = ProjectOnPCurveTool::FindParameter(TheParCurve, point, Tolerance);
-    return (IntImpParGen::NormalizeOnDomain(V, TheParCurveDomain));
+    const double aFirst     = std::min(V0, V1);
+    const double aLast      = std::max(V0, V1);
+    const double aProjected = ProjectOnPCurveTool::FindParameter(TheParCurve, point, Tolerance);
+    double       aPeriodFirst, aPeriodLast;
+    TheParCurveDomain.EquivalentParameters(aPeriodFirst, aPeriodLast);
+    const double aPeriod = aPeriodLast - aPeriodFirst;
+    const double aMargin = .5 * std::max(0., aPeriod - (aLast - aFirst));
+    // Take period shift nearest to candidate interval [V0, V1].
+    const double aParameter = IntImpParGen::NormalizeOnDomain(aProjected,
+                                                              TheParCurveDomain,
+                                                              aFirst - aMargin,
+                                                              aLast + aMargin);
+    return std::clamp(aParameter, aFirst, aLast);
   }
   else
   {

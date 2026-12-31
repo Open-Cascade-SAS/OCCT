@@ -45,23 +45,9 @@ void TopOpeBRepBuild_VertexInfo::SetVertex(const TopoDS_Vertex& aV)
 
 //=================================================================================================
 
-const TopoDS_Vertex& TopOpeBRepBuild_VertexInfo::Vertex() const
-{
-  return myVertex;
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_VertexInfo::SetSmart(const bool aFlag)
 {
   mySmart = aFlag;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepBuild_VertexInfo::Smart() const
-{
-  return mySmart;
 }
 
 //=================================================================================================
@@ -115,24 +101,6 @@ const NCollection_IndexedMap<TopoDS_Shape>& TopOpeBRepBuild_VertexInfo::EdgesOut
 
 //=================================================================================================
 
-NCollection_IndexedMap<TopoDS_Shape>& TopOpeBRepBuild_VertexInfo::ChangeEdgesOut()
-{
-  return myEdgesOut;
-}
-
-//=================================================================================================
-
-void TopOpeBRepBuild_VertexInfo::Dump() const
-{
-  printf(" *** Dump the Vertex Info ***\n");
-  printf(" mySmart  : %d\n", (mySmart ? 0 : 1));
-  printf(" Edges    : %d In, %d Out\n", myEdgesIn.Extent(), myEdgesOut.Extent());
-
-  printf("\n");
-}
-
-//=================================================================================================
-
 void TopOpeBRepBuild_VertexInfo::AppendPassed(const TopoDS_Edge& anE)
 {
   myEdgesPassed.Prepend(anE);
@@ -143,13 +111,6 @@ void TopOpeBRepBuild_VertexInfo::AppendPassed(const TopoDS_Edge& anE)
 void TopOpeBRepBuild_VertexInfo::RemovePassed()
 {
   myEdgesPassed.RemoveFirst();
-}
-
-//=================================================================================================
-
-const NCollection_List<TopoDS_Shape>& TopOpeBRepBuild_VertexInfo::ListPassed() const
-{
-  return myEdgesPassed;
 }
 
 //=================================================================================================

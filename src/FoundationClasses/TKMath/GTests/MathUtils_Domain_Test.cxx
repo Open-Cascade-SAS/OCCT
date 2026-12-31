@@ -25,7 +25,4 @@ TEST(MathUtils_DomainTest, FiniteMidpoints)
   EXPECT_EQ(MathUtils::Domain1D(-aMax, -aMax).Mid(), -aMax);
   EXPECT_EQ(MathUtils::Domain1D(-aMax, aMax).Mid(), 0.0);
   EXPECT_EQ(MathUtils::Domain1D(aSmall, aSmall).Mid(), aSmall);
-  const MathUtils::Domain2D aDomain(aMax, aMax, -aMax, -aMax);
-  EXPECT_EQ(aDomain.UMid(), aMax);
-  EXPECT_EQ(aDomain.VMid(), -aMax);
 }

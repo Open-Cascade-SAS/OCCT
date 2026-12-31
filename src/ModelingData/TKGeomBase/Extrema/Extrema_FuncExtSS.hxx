@@ -21,17 +21,14 @@
 #include <Standard_DefineAlloc.hxx>
 
 #include <gp_Pnt.hxx>
-#include <NCollection_Sequence.hxx>
 #include <Extrema_POnSurf.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 class Adaptor3d_Surface;
-class math_Matrix;
-class Extrema_POnSurf;
+class MathUtils_Matrix;
 
 //! Function to find extrema of the
 //! distance between two surfaces.
-class Extrema_FuncExtSS : public math_FunctionSetWithDerivatives
+class Extrema_FuncExtSS
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -43,48 +40,38 @@ public:
   //! sets the field mysurf of the function.
   Standard_EXPORT void Initialize(const Adaptor3d_Surface& S1, const Adaptor3d_Surface& S2);
 
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
   //! Calculate Fi(U,V).
-  Standard_EXPORT bool Value(const math_Vector& UV, math_Vector& F) override;
-
-  //! Calculate Fi'(U,V).
-  Standard_EXPORT bool Derivatives(const math_Vector& UV, math_Matrix& DF) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& UV, MathUtils_Vector& F);
 
   //! Calculate Fi(U,V) and Fi'(U,V).
-  Standard_EXPORT bool Values(const math_Vector& UV, math_Vector& F, math_Matrix& DF) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& UV,
+                              MathUtils_Vector&       F,
+                              MathUtils_Matrix&       DF);
 
-  //! Save the found extremum.
-  Standard_EXPORT int GetStateNumber() override;
+  //! Returns point on S1 of last evaluation.
+  Extrema_POnSurf PointOnS1() const { return Extrema_POnSurf(myU1, myV1, myP1); }
 
-  //! Return the number of found extrema.
-  Standard_EXPORT int NbExt() const;
+  //! Returns point on S2 of last evaluation.
+  Extrema_POnSurf PointOnS2() const { return Extrema_POnSurf(myU2, myV2, myP2); }
 
-  //! Return the value of the Nth distance.
-  Standard_EXPORT double SquareDistance(const int N) const;
-
-  //! Return the Nth extremum on S1.
-  Standard_EXPORT const Extrema_POnSurf& PointOnS1(const int N) const;
-
-  //! Renvoie le Nieme extremum sur S2.
-  Standard_EXPORT const Extrema_POnSurf& PointOnS2(const int N) const;
+  //! Returns square distance of last evaluation.
+  double SquareDistance() const { return myP1.SquareDistance(myP2); }
 
 private:
-  const Adaptor3d_Surface*              myS1;
-  const Adaptor3d_Surface*              myS2;
-  gp_Pnt                                myP1;
-  gp_Pnt                                myP2;
-  double                                myU1;
-  double                                myV1;
-  double                                myU2;
-  double                                myV2;
-  NCollection_Sequence<double>          mySqDist;
-  NCollection_Sequence<Extrema_POnSurf> myPoint1;
-  NCollection_Sequence<Extrema_POnSurf> myPoint2;
-  bool                                  myS1init;
-  bool                                  myS2init;
+  const Adaptor3d_Surface* myS1;
+  const Adaptor3d_Surface* myS2;
+  gp_Pnt                   myP1;
+  gp_Pnt                   myP2;
+  double                   myU1;
+  double                   myV1;
+  double                   myU2;
+  double                   myV2;
+  bool                     myS1init;
+  bool                     myS2init;
 };
 
 #endif // _Extrema_FuncExtSS_HeaderFile

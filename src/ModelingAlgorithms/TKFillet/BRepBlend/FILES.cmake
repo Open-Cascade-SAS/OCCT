@@ -10,8 +10,6 @@ set(OCCT_BRepBlend_FILES
   BRepBlend_AppFuncRst.hxx
   BRepBlend_AppFuncRstRst.cxx
   BRepBlend_AppFuncRstRst.hxx
-  BRepBlend_AppSurf.hxx
-  BRepBlend_AppSurf_0.cxx
   BRepBlend_AppSurface.cxx
   BRepBlend_AppSurface.hxx
   BRepBlend_AppSurface.lxx
@@ -35,12 +33,6 @@ set(OCCT_BRepBlend_FILES
   BRepBlend_Extremity.cxx
   BRepBlend_Extremity.hxx
   BRepBlend_Extremity.lxx
-  BRepBlend_HCurve2dTool.cxx
-  BRepBlend_HCurve2dTool.hxx
-  BRepBlend_HCurve2dTool.lxx
-  BRepBlend_HCurveTool.cxx
-  BRepBlend_HCurveTool.hxx
-  BRepBlend_HCurveTool.lxx
   BRepBlend_Line.cxx
   BRepBlend_Line.hxx
   BRepBlend_Line.lxx

@@ -30,8 +30,6 @@
 #include <IntPolyh_StartPoint.hxx>
 #include <IntPolyh_Triangle.hxx>
 
-#include <cstdio>
-
 //=================================================================================================
 
 IntPolyh_SectionLine::IntPolyh_SectionLine() /*: n(0),nbstartpoints(0),ptr(0)*/ = default;
@@ -121,22 +119,6 @@ IntPolyh_SectionLine& IntPolyh_SectionLine::Copy(const IntPolyh_SectionLine& Oth
   //   }
   mySeqOfSPoints = Other.mySeqOfSPoints;
   return (*this);
-}
-
-//=================================================================================================
-
-void IntPolyh_SectionLine::Dump() const
-{
-  printf("\n SectionLine 0-> %d", /*nbstartpoints*/ NbStartPoints() - 1);
-  for (int i = 0; i < NbStartPoints(); i++)
-  {
-    //(*this)[i].Dump(i);
-    Value(i).Dump(i);
-    //     const IntPolyh_StartPoint& SP = Value(i);
-    //     std::cout << "point P" << i << " " << SP.X() << " " << SP.Y() << " " << SP.Z() <<
-    //     std::endl;
-  }
-  printf("\n");
 }
 
 //=================================================================================================

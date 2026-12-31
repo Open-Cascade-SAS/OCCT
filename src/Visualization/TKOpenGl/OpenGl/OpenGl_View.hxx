@@ -18,7 +18,7 @@
 
 #include <Graphic3d_CullingTool.hxx>
 #include <Graphic3d_WorldViewProjState.hxx>
-#include <math_BullardGenerator.hxx>
+#include <MathUtils_BullardGenerator.hxx>
 
 #include <OpenGl_FrameBuffer.hxx>
 #include <OpenGl_FrameStatsPrs.hxx>
@@ -1115,7 +1115,7 @@ protected: //! @name fields related to ray-tracing
   NCollection_Vec3<float> myPreviousOrigins[3];
 
   //! Bullard RNG to produce random sequence.
-  math_BullardGenerator myRNG;
+  MathUtils_BullardGenerator myRNG;
 
   //! Tool object for sampling screen tiles in PT mode.
   OpenGl_TileSampler myTileSampler;

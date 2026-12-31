@@ -33,6 +33,7 @@
 #include <Geom2dGcc_IsParallel.hxx>
 #include <Geom2dGcc_Lin2dTanOblIter.hxx>
 #include <Geom2dGcc_QCurve.hxx>
+#include <Geom2dGcc_Solve.pxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
@@ -40,7 +41,6 @@
 #include <gp_XY.hxx>
 #include <IntAna2d_AnaIntersection.hxx>
 #include <IntAna2d_IntPoint.hxx>
-#include <math_FunctionRoot.hxx>
 #include <StdFail_NotDone.hxx>
 
 Geom2dGcc_Lin2dTanOblIter::Geom2dGcc_Lin2dTanOblIter(const Geom2dGcc_QCurve& Qualified1,
@@ -94,16 +94,17 @@ Geom2dGcc_Lin2dTanOblIter::Geom2dGcc_Lin2dTanOblIter(const Geom2dGcc_QCurve& Qua
   {
     Paral2 = true;
   }
-  Geom2dGcc_FunctionTanObl func(Cu1, TheDirection);
-  math_FunctionRoot        sol(func,
-                        Param1,
-                        Geom2dGcc_CurveTool::EpsX(Cu1, std::abs(TolAng)),
-                        U1,
-                        U2,
-                        100);
+  Geom2dGcc_FunctionTanObl      func(Cu1, TheDirection);
+  const MathUtils::ScalarResult sol =
+    Geom2dGcc_Solve::FindRoot(func,
+                              Param1,
+                              Geom2dGcc_CurveTool::EpsX(Cu1, std::abs(TolAng)),
+                              std::abs(TolAng),
+                              U1,
+                              U2);
   if (sol.IsDone())
   {
-    double   Usol = sol.Root();
+    double   Usol = *sol.Root;
     gp_Pnt2d Origine;
     gp_Vec2d Vect1, Vect2;
     Geom2dGcc_CurveTool::D2(Cu1, Usol, Origine, Vect1, Vect2);

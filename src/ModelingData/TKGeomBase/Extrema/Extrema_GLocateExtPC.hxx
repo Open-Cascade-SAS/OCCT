@@ -26,6 +26,7 @@
 #include <StdFail_NotDone.hxx>
 #include <NCollection_Array1.hxx>
 
+#include <algorithm>
 #include <cmath>
 
 //! Template class for locating extremum of distance between a point and a curve.
@@ -60,7 +61,6 @@ public:
         myDone(false),
         myumin(0.0),
         myusup(0.0),
-        mytol(0.0),
         type(GeomAbs_OtherCurve),
         numberext(0)
   {
@@ -105,7 +105,6 @@ public:
                   const double    theTolF)
   {
     myC         = const_cast<TheCurve*>(&theC);
-    mytol       = theTolF;
     myumin      = theUmin;
     myusup      = theUsup;
     type        = TheCurveTool::GetType(theC);
@@ -113,7 +112,7 @@ public:
     if ((type == GeomAbs_BSplineCurve) || (type == GeomAbs_BezierCurve)
         || (type == GeomAbs_OffsetCurve) || (type == GeomAbs_OtherCurve))
     {
-      myLocExtPC.Initialize(theC, theUmin, theUsup, tolu);
+      myLocExtPC.Initialize(theC, theUmin, theUsup, theTolF);
     }
     else
     {
@@ -164,7 +163,7 @@ public:
           inter--; // IFV 16.06.00 - inter is increased after found!
 
         // Try on found interval
-        myLocExtPC.Initialize(*myC, myintuinf, myintusup, mytol);
+        myLocExtPC.SetInterval(myintuinf, myintusup);
         myLocExtPC.Perform(theP, local_u0);
         myDone = myLocExtPC.IsDone();
         if (myDone)
@@ -215,7 +214,7 @@ public:
 
                 TheCurveTool::D1(*myC, myintusup, P1, V1);
                 s1sup = (TheVector(theP, P1) * V1);
-                myLocExtPC.Initialize(*myC, myintuinf, myintusup, mytol);
+                myLocExtPC.SetInterval(myintuinf, myintusup);
                 myLocExtPC.Perform(theP, (myintuinf + myintusup) * 0.5);
                 myDone = myLocExtPC.IsDone();
                 if (myDone)
@@ -252,7 +251,7 @@ public:
 
                 TheCurveTool::D1(*myC, myintuinf, P1, V1);
                 s2inf = (TheVector(theP, P1) * V1);
-                myLocExtPC.Initialize(*myC, myintuinf, myintusup, mytol);
+                myLocExtPC.SetInterval(myintuinf, myintusup);
                 myLocExtPC.Perform(theP, (myintuinf + myintusup) * 0.5);
                 myDone = myLocExtPC.IsDone();
 
@@ -389,7 +388,6 @@ private:
   bool              myDone;
   double            myumin;
   double            myusup;
-  double            mytol;
   TheLocEPC         myLocExtPC;
   TheELPC           myExtremPC;
   GeomAbs_CurveType type;

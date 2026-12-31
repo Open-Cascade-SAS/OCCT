@@ -14,320 +14,212 @@
 #ifndef _MathUtils_Deriv_HeaderFile
 #define _MathUtils_Deriv_HeaderFile
 
-#include <math_Vector.hxx>
-#include <math_Matrix.hxx>
-#include <MathUtils_Core.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Finite.hxx>
+#include <MathUtils_FunctorScalar.hxx>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <optional>
+#include <utility>
 
-//! Core utilities for modern math solvers.
 namespace MathUtils
 {
 
+// Steps of central differences, near eps^(1/3) and eps^(1/4).
+inline constexpr double THE_FIRST_DERIVATIVE_STEP  = 6.0e-6;
+inline constexpr double THE_SECOND_DERIVATIVE_STEP = 1.2e-4;
+//! Step of one-sided difference, near eps^(1/2).
+inline constexpr double THE_FORWARD_DERIVATIVE_STEP = 1.5e-8;
+
 namespace Utils
 {
-inline bool Perturbations(double theX, double theStep, double& theMinus, double& thePlus)
+//! theX + theStep, moved to neighbor number if step is lost in rounding.
+//! @return no value for a zero step or if a number is not finite
+inline std::optional<double> Perturbed(const double theX, const double theStep)
 {
-  if (!std::isfinite(theX) || !std::isfinite(theStep) || theStep <= 0.0)
+  if (!std::isfinite(theX) || !std::isfinite(theStep) || theStep == 0.0)
   {
-    return false;
+    return std::nullopt;
   }
-  thePlus  = theX + theStep;
-  theMinus = theX - theStep;
-  if (thePlus == theX)
+  double aMoved = theX + theStep;
+  if (aMoved == theX)
   {
-    thePlus = std::nextafter(theX, std::numeric_limits<double>::infinity());
+    aMoved = std::nextafter(theX, std::copysign(std::numeric_limits<double>::infinity(), theStep));
   }
-  if (theMinus == theX)
+  if (!std::isfinite(aMoved))
   {
-    theMinus = std::nextafter(theX, -std::numeric_limits<double>::infinity());
+    return std::nullopt;
   }
-  return std::isfinite(theMinus) && std::isfinite(thePlus) && theMinus < theX && theX < thePlus;
+  return aMoved;
 }
 
-inline bool IsFiniteVector(const math_Vector& theVector)
+//! theX -/+ theStep, moved to neighbor numbers if step is lost in rounding.
+//! @return no value for a step that is not positive or if points are not finite
+inline std::optional<std::pair<double, double>> Perturbations(const double theX,
+                                                              const double theStep)
 {
-  for (size_t i = 0; i < theVector.Size(); ++i)
+  const std::optional<double> aMinus = Perturbed(theX, -theStep);
+  const std::optional<double> aPlus  = Perturbed(theX, theStep);
+  if (!(theStep > 0.0) || !aMinus || !aPlus)
   {
-    if (!std::isfinite(theVector.At(i)))
-    {
-      return false;
-    }
+    return std::nullopt;
   }
-  return true;
+  return std::make_pair(*aMinus, *aPlus);
 }
 } // namespace Utils
 
-//! Central difference derivative approximation for scalar functions.
-//! f'(x) ~= (f(x+h) - f(x-h)) / (2h)
-//! Accuracy: O(h^2)
-//!
-//! @tparam Function type with Value(double theX, double& theF) method
+//! First derivative by central difference (f(x+h) - f(x-h)) / (2h), h = theStep * max(1, |x|).
+//! @tparam Function type with Value(double, double&) method
 //! @param theFunc function to differentiate
-//! @param theX point at which to evaluate derivative
-//! @param theDeriv computed derivative value
-//! @param theStep step size (default 1e-8)
-//! @return true if successful
+//! @param theX point of evaluation
+//! @param theStep step relative to max(1, |theX|)
+//! @return no value if function cannot be evaluated or result is not finite
 template <typename Function>
-bool CentralDifference(Function& theFunc, double theX, double& theDeriv, double theStep = 1.0e-8)
+std::optional<double> CentralDifference(Function& theFunc,
+                                        double    theX,
+                                        double    theStep = THE_FIRST_DERIVATIVE_STEP)
 {
-  double aMinus = 0.0;
-  double aPlus  = 0.0;
-  if (!Utils::Perturbations(theX, theStep, aMinus, aPlus))
+  const std::optional<std::pair<double, double>> aPoints =
+    Utils::Perturbations(theX, theStep * std::max(1.0, std::abs(theX)));
+  if (!aPoints)
   {
-    return false;
+    return std::nullopt;
   }
+  const auto [aMinus, aPlus] = *aPoints;
+
   double aFPlus  = 0.0;
   double aFMinus = 0.0;
-
-  if (!theFunc.Value(aPlus, aFPlus) || !std::isfinite(aFPlus))
+  if (!theFunc.Value(aPlus, aFPlus) || !std::isfinite(aFPlus) || !theFunc.Value(aMinus, aFMinus)
+      || !std::isfinite(aFMinus))
   {
-    return false;
-  }
-  if (!theFunc.Value(aMinus, aFMinus) || !std::isfinite(aFMinus))
-  {
-    return false;
+    return std::nullopt;
   }
 
   const double aDeriv = (aFPlus - aFMinus) / (aPlus - aMinus);
   if (!std::isfinite(aDeriv))
   {
-    return false;
+    return std::nullopt;
   }
-  theDeriv = aDeriv;
-  return true;
+  return aDeriv;
 }
 
-//! Forward difference derivative (one-sided).
-//! f'(x) ~= (f(x+h) - f(x)) / h
-//! Accuracy: O(h)
-//! Useful when central difference is not possible (e.g., at boundaries).
-//!
-//! @tparam Function type with Value(double theX, double& theF) method
+//! First derivative by one-sided difference (f(x+h) - f(x)) / h, h = theStep * max(1, |x|).
+//! A negative step evaluates function below theX, for example at an upper bound.
+//! @tparam Function type with Value(double, double&) method
 //! @param theFunc function to differentiate
-//! @param theX point at which to evaluate derivative
-//! @param theFx function value at theX (if already computed)
-//! @param theDeriv computed derivative value
-//! @param theStep step size (default 1e-8)
-//! @return true if successful
+//! @param theX point of evaluation
+//! @param theFx function value at theX
+//! @param theStep signed step relative to max(1, |theX|), not zero
+//! @return no value if function cannot be evaluated or result is not finite
 template <typename Function>
-bool ForwardDifference(Function& theFunc,
-                       double    theX,
-                       double    theFx,
-                       double&   theDeriv,
-                       double    theStep = 1.0e-8)
+std::optional<double> ForwardDifference(Function& theFunc,
+                                        double    theX,
+                                        double    theFx,
+                                        double    theStep = THE_FORWARD_DERIVATIVE_STEP)
 {
-  if (!std::isfinite(theX) || !std::isfinite(theFx) || !std::isfinite(theStep) || theStep <= 0.0)
+  const std::optional<double> aMoved =
+    Utils::Perturbed(theX, theStep * std::max(1.0, std::abs(theX)));
+  double aFMoved = 0.0;
+  if (!std::isfinite(theFx) || !aMoved || !theFunc.Value(*aMoved, aFMoved)
+      || !std::isfinite(aFMoved))
   {
-    return false;
-  }
-  double aXPlus = theX + theStep;
-  if (aXPlus == theX)
-  {
-    aXPlus = std::nextafter(theX, std::numeric_limits<double>::infinity());
-  }
-  if (!std::isfinite(aXPlus) || aXPlus <= theX)
-  {
-    return false;
-  }
-  double aFPlus = 0.0;
-
-  if (!theFunc.Value(aXPlus, aFPlus) || !std::isfinite(aFPlus))
-  {
-    return false;
+    return std::nullopt;
   }
 
-  const double aDeriv = (aFPlus - theFx) / (aXPlus - theX);
+  const double aDeriv = (aFMoved - theFx) / (*aMoved - theX);
   if (!std::isfinite(aDeriv))
   {
-    return false;
+    return std::nullopt;
   }
-  theDeriv = aDeriv;
-  return true;
+  return aDeriv;
 }
 
-//! Numerical gradient using central differences for N-D functions.
-//! df/dx[i] ~= (f(x + h[i]*e[i]) - f(x - h[i]*e[i])) / (2*h[i])
-//!
-//! @tparam Function type with Value(const math_Vector&, double&) method
+//! Numerical gradient by central differences with step theRelStep * max(1, |x[i]|).
+//! @tparam Function type with Value(const MathUtils_Vector&, double&) method
 //! @param theFunc function to differentiate
-//! @param theX point at which to evaluate gradient (temporarily modified)
-//! @param theGrad output gradient vector (same dimension as theX)
-//! @param theStep step size (default 1e-8)
+//! @param theX point of evaluation; changed during call and restored at its end
+//! @param theGrad gradient; partly written on a failure
+//! @param theRelStep step relative to max(1, |x[i]|)
 //! @return true if successful
 template <typename Function>
-bool NumericalGradient(Function&    theFunc,
-                       math_Vector& theX,
-                       math_Vector& theGrad,
-                       double       theStep = 1.0e-8)
+bool NumericalGradientAdaptive(Function&         theFunc,
+                               MathUtils_Vector& theX,
+                               MathUtils_Vector& theGrad,
+                               double            theRelStep = THE_FIRST_DERIVATIVE_STEP)
 {
-  if (theX.Size() != theGrad.Size() || !Utils::IsFiniteVector(theX) || !std::isfinite(theStep)
-      || theStep <= 0.0)
-  {
-    return false;
-  }
-  for (size_t i = 0; i < theX.Size(); ++i)
-  {
-    const double aXi    = theX.At(i);
-    double       aMinus = 0.0;
-    double       aPlus  = 0.0;
-    if (!Utils::Perturbations(aXi, theStep, aMinus, aPlus))
-    {
-      return false;
-    }
-    double aFPlus  = 0.0;
-    double aFMinus = 0.0;
-
-    // Forward perturbation
-    theX.ChangeAt(i) = aPlus;
-    if (!theFunc.Value(theX, aFPlus) || !std::isfinite(aFPlus))
-    {
-      theX.ChangeAt(i) = aXi;
-      return false;
-    }
-
-    // Backward perturbation
-    theX.ChangeAt(i) = aMinus;
-    if (!theFunc.Value(theX, aFMinus) || !std::isfinite(aFMinus))
-    {
-      theX.ChangeAt(i) = aXi;
-      return false;
-    }
-
-    // Restore original value
-    theX.ChangeAt(i) = aXi;
-
-    // Central difference
-    const double aDeriv = (aFPlus - aFMinus) / (aPlus - aMinus);
-    if (!std::isfinite(aDeriv))
-    {
-      return false;
-    }
-    theGrad.ChangeAt(i) = aDeriv;
-  }
-
-  return true;
-}
-
-//! Numerical gradient with adaptive step size.
-//! Uses step proportional to |x[i]| for better conditioning.
-//!
-//! @tparam Function type with Value(const math_Vector&, double&) method
-//! @param theFunc function to differentiate
-//! @param theX point at which to evaluate gradient
-//! @param theGrad output gradient vector
-//! @param theRelStep relative step size (default 1e-8)
-//! @return true if successful
-template <typename Function>
-bool NumericalGradientAdaptive(Function&    theFunc,
-                               math_Vector& theX,
-                               math_Vector& theGrad,
-                               double       theRelStep = 1.0e-8)
-{
-  if (theX.Size() != theGrad.Size() || !Utils::IsFiniteVector(theX) || !std::isfinite(theRelStep)
+  if (theX.Size() != theGrad.Size() || !IsFinite(theX) || !std::isfinite(theRelStep)
       || theRelStep <= 0.0)
   {
     return false;
   }
   for (size_t i = 0; i < theX.Size(); ++i)
   {
-    const double aXi = theX.At(i);
-    // Adaptive step: larger for larger |x|, with minimum floor
-    const double aStep  = theRelStep * std::max(1.0, std::abs(aXi));
-    double       aMinus = 0.0;
-    double       aPlus  = 0.0;
-    if (!Utils::Perturbations(aXi, aStep, aMinus, aPlus))
+    // Function of one variable, others are fixed.
+    auto aSection = MakeScalar([&theFunc, &theX, i](double theXi, double& theF) {
+      theX.ChangeAt(i) = theXi;
+      return theFunc.Value(theX, theF);
+    });
+
+    const double                aXi    = theX.At(i);
+    const std::optional<double> aDeriv = CentralDifference(aSection, aXi, theRelStep);
+    theX.ChangeAt(i)                   = aXi;
+    if (!aDeriv)
     {
       return false;
     }
-
-    double aFPlus  = 0.0;
-    double aFMinus = 0.0;
-
-    theX.ChangeAt(i) = aPlus;
-    if (!theFunc.Value(theX, aFPlus) || !std::isfinite(aFPlus))
-    {
-      theX.ChangeAt(i) = aXi;
-      return false;
-    }
-
-    theX.ChangeAt(i) = aMinus;
-    if (!theFunc.Value(theX, aFMinus) || !std::isfinite(aFMinus))
-    {
-      theX.ChangeAt(i) = aXi;
-      return false;
-    }
-
-    theX.ChangeAt(i)    = aXi;
-    const double aDeriv = (aFPlus - aFMinus) / (aPlus - aMinus);
-    if (!std::isfinite(aDeriv))
-    {
-      return false;
-    }
-    theGrad.ChangeAt(i) = aDeriv;
+    theGrad.ChangeAt(i) = *aDeriv;
   }
 
   return true;
 }
 
-//! Numerical Jacobian matrix for vector-valued functions.
-//! J[i,j] = dF[i]/dx[j] ~= (F[i](x + h[j]*e[j]) - F[i](x - h[j]*e[j])) / (2*h[j])
-//!
-//! @tparam Function type with Value(const math_Vector& x, math_Vector& F) method
-//! @param theFunc vector-valued function F: R^n -> R^m
-//! @param theX point at which to evaluate Jacobian (n-dimensional)
-//! @param theJac output Jacobian matrix (m x n)
-//! @param theStep step size (default 1e-8)
+//! Numerical Jacobian dF[i]/dx[j] by central differences with step theStep * max(1, |x[j]|).
+//! @tparam Function type with Value(const MathUtils_Vector&, MathUtils_Vector&) method
+//! @param theFunc vector function F: R^n -> R^m
+//! @param theX point of evaluation; changed during call and restored at its end
+//! @param theJac m x n Jacobian matrix; partly written on a failure
+//! @param theStep step relative to max(1, |x[j]|)
 //! @return true if successful
 template <typename Function>
-bool NumericalJacobian(Function&    theFunc,
-                       math_Vector& theX,
-                       math_Matrix& theJac,
-                       double       theStep = 1.0e-8)
+bool NumericalJacobian(Function&         theFunc,
+                       MathUtils_Vector& theX,
+                       MathUtils_Matrix& theJac,
+                       double            theStep = THE_FIRST_DERIVATIVE_STEP)
 {
-  const size_t aNbRows = theJac.RowSize();
-  const size_t aNbCols = theJac.ColSize();
-
-  if (theX.Size() != aNbCols || aNbRows == 0 || !Utils::IsFiniteVector(theX)
+  if (theJac.ColSize() != theX.Size() || theJac.RowSize() == 0 || !IsFinite(theX)
       || !std::isfinite(theStep) || theStep <= 0.0)
   {
     return false;
   }
 
-  math_Vector aFPlus(aNbRows);
-  math_Vector aFMinus(aNbRows);
-
-  for (size_t j = 0; j < aNbCols; ++j)
+  MathUtils_Vector aFPlus(theJac.RowSize());
+  MathUtils_Vector aFMinus(theJac.RowSize());
+  for (size_t j = 0; j < theX.Size(); ++j)
   {
-    const double aXj    = theX.At(j);
-    double       aMinus = 0.0;
-    double       aPlus  = 0.0;
-    if (!Utils::Perturbations(aXj, theStep * std::max(1.0, std::abs(aXj)), aMinus, aPlus))
+    const double                                   aXj = theX.At(j);
+    const std::optional<std::pair<double, double>> aPoints =
+      Utils::Perturbations(aXj, theStep * std::max(1.0, std::abs(aXj)));
+    if (!aPoints)
+    {
+      return false;
+    }
+    const auto [aMinus, aPlus] = *aPoints;
+
+    const auto anEvaluate = [&theFunc, &theX, j](const double theXj, MathUtils_Vector& theF) {
+      theX.ChangeAt(j) = theXj;
+      return theFunc.Value(theX, theF) && IsFinite(theF);
+    };
+    const bool isEvaluated = anEvaluate(aPlus, aFPlus) && anEvaluate(aMinus, aFMinus);
+    theX.ChangeAt(j)       = aXj;
+    if (!isEvaluated)
     {
       return false;
     }
 
-    // Forward perturbation
-    theX.ChangeAt(j) = aPlus;
-    if (!theFunc.Value(theX, aFPlus) || !Utils::IsFiniteVector(aFPlus))
-    {
-      theX.ChangeAt(j) = aXj;
-      return false;
-    }
-
-    // Backward perturbation
-    theX.ChangeAt(j) = aMinus;
-    if (!theFunc.Value(theX, aFMinus) || !Utils::IsFiniteVector(aFMinus))
-    {
-      theX.ChangeAt(j) = aXj;
-      return false;
-    }
-
-    // Restore
-    theX.ChangeAt(j) = aXj;
-
-    // Fill column of Jacobian
-    for (size_t i = 0; i < aNbRows; ++i)
+    for (size_t i = 0; i < theJac.RowSize(); ++i)
     {
       const double aDeriv = (aFPlus.At(i) - aFMinus.At(i)) / (aPlus - aMinus);
       if (!std::isfinite(aDeriv))
@@ -341,24 +233,21 @@ bool NumericalJacobian(Function&    theFunc,
   return true;
 }
 
-//! Numerical Hessian matrix using finite differences.
-//! H[i,j] = d^2f/dx[i]dx[j]
-//! Uses central differences on gradient.
-//!
-//! @tparam Function type with Value(const math_Vector&, double&) method
+//! Numerical Hessian d^2f/dx[i]dx[j] by central differences of function.
+//! @tparam Function type with Value(const MathUtils_Vector&, double&) method
 //! @param theFunc scalar function f: R^n -> R
-//! @param theX point at which to evaluate Hessian (n-dimensional)
-//! @param theHess output Hessian matrix (n x n, symmetric)
-//! @param theStep step size (default 1e-5, larger than gradient step)
+//! @param theX point of evaluation; changed during call and restored at its end
+//! @param theHess symmetric n x n Hessian matrix; partly written on a failure
+//! @param theStep step relative to max(1, |x[i]|)
 //! @return true if successful
 template <typename Function>
-bool NumericalHessian(Function&    theFunc,
-                      math_Vector& theX,
-                      math_Matrix& theHess,
-                      double       theStep = 1.0e-5)
+bool NumericalHessian(Function&         theFunc,
+                      MathUtils_Vector& theX,
+                      MathUtils_Matrix& theHess,
+                      double            theStep = THE_SECOND_DERIVATIVE_STEP)
 {
-  if (theHess.RowSize() != theX.Size() || theHess.ColSize() != theX.Size()
-      || !Utils::IsFiniteVector(theX) || !std::isfinite(theStep) || theStep <= 0.0)
+  if (theHess.RowSize() != theX.Size() || theHess.ColSize() != theX.Size() || !IsFinite(theX)
+      || !std::isfinite(theStep) || theStep <= 0.0)
   {
     return false;
   }
@@ -372,13 +261,15 @@ bool NumericalHessian(Function&    theFunc,
   // Diagonal elements: d^2f/dx[i]^2 ~= (f(x+h[i]*e[i]) - 2f(x) + f(x-h[i]*e[i])) / h^2
   for (size_t i = 0; i < theX.Size(); ++i)
   {
-    const double aXi    = theX.At(i);
-    double       aMinus = 0.0;
-    double       aPlus  = 0.0;
-    if (!Utils::Perturbations(aXi, theStep * std::max(1.0, std::abs(aXi)), aMinus, aPlus))
+    const double                                   aXi = theX.At(i);
+    const std::optional<std::pair<double, double>> aPoints =
+      Utils::Perturbations(aXi, theStep * std::max(1.0, std::abs(aXi)));
+    if (!aPoints)
     {
       return false;
     }
+    const auto [aMinus, aPlus] = *aPoints;
+
     double aFPlus  = 0.0;
     double aFMinus = 0.0;
 
@@ -416,14 +307,19 @@ bool NumericalHessian(Function&    theFunc,
   {
     for (size_t j = i + 1; j < theX.Size(); ++j)
     {
-      const double aXi     = theX.At(i);
-      const double aXj     = theX.At(j);
-      double       aMinusI = 0.0, aPlusI = 0.0, aMinusJ = 0.0, aPlusJ = 0.0;
-      if (!Utils::Perturbations(aXi, theStep * std::max(1.0, std::abs(aXi)), aMinusI, aPlusI)
-          || !Utils::Perturbations(aXj, theStep * std::max(1.0, std::abs(aXj)), aMinusJ, aPlusJ))
+      const double                                   aXi = theX.At(i);
+      const double                                   aXj = theX.At(j);
+      const std::optional<std::pair<double, double>> aPointsI =
+        Utils::Perturbations(aXi, theStep * std::max(1.0, std::abs(aXi)));
+      const std::optional<std::pair<double, double>> aPointsJ =
+        Utils::Perturbations(aXj, theStep * std::max(1.0, std::abs(aXj)));
+      if (!aPointsI || !aPointsJ)
       {
         return false;
       }
+      const auto [aMinusI, aPlusI] = *aPointsI;
+      const auto [aMinusJ, aPlusJ] = *aPointsJ;
+
       double aFpp = 0.0, aFpm = 0.0, aFmp = 0.0, aFmm = 0.0;
 
       // f(x + h[i]*e[i] + h[j]*e[j])
@@ -488,34 +384,33 @@ bool NumericalHessian(Function&    theFunc,
 //! @tparam Function type with Value(double theX, double& theF) method
 //! @param theFunc function to differentiate
 //! @param theX point at which to evaluate second derivative
-//! @param theFx function value at theX (if already computed)
-//! @param theD2f computed second derivative value
-//! @param theStep step size (default 1e-5)
-//! @return true if successful
+//! @param theFx function value at theX
+//! @param theStep step relative to max(1, |theX|)
+//! @return no value if function cannot be evaluated or result is not finite
 template <typename Function>
-bool SecondDerivative(Function& theFunc,
-                      double    theX,
-                      double    theFx,
-                      double&   theD2f,
-                      double    theStep = 1.0e-5)
+std::optional<double> SecondDerivative(Function& theFunc,
+                                       double    theX,
+                                       double    theFx,
+                                       double    theStep = THE_SECOND_DERIVATIVE_STEP)
 {
-  double aMinus = 0.0;
-  double aPlus  = 0.0;
-  if (!std::isfinite(theFx)
-      || !Utils::Perturbations(theX, theStep * std::max(1.0, std::abs(theX)), aMinus, aPlus))
+  const std::optional<std::pair<double, double>> aPoints =
+    Utils::Perturbations(theX, theStep * std::max(1.0, std::abs(theX)));
+  if (!std::isfinite(theFx) || !aPoints)
   {
-    return false;
+    return std::nullopt;
   }
+  const auto [aMinus, aPlus] = *aPoints;
+
   double aFPlus  = 0.0;
   double aFMinus = 0.0;
 
   if (!theFunc.Value(aPlus, aFPlus) || !std::isfinite(aFPlus))
   {
-    return false;
+    return std::nullopt;
   }
   if (!theFunc.Value(aMinus, aFMinus) || !std::isfinite(aFMinus))
   {
-    return false;
+    return std::nullopt;
   }
 
   const double aHPlus  = aPlus - theX;
@@ -524,10 +419,9 @@ bool SecondDerivative(Function& theFunc,
     2.0 * ((aFPlus - theFx) / aHPlus - (theFx - aFMinus) / aHMinus) / (aHPlus + aHMinus);
   if (!std::isfinite(aD2))
   {
-    return false;
+    return std::nullopt;
   }
-  theD2f = aD2;
-  return true;
+  return aD2;
 }
 
 } // namespace MathUtils

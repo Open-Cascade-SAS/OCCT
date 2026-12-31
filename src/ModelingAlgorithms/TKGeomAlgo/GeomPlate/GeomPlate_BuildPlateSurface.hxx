@@ -17,6 +17,7 @@
 #ifndef _GeomPlate_BuildPlateSurface_HeaderFile
 #define _GeomPlate_BuildPlateSurface_HeaderFile
 
+#include <ExtremaPS_Solver.hxx>
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 
@@ -29,7 +30,6 @@
 #include <Plate_Plate.hxx>
 #include <Standard_Integer.hxx>
 #include <Standard_Real.hxx>
-#include <Extrema_ExtPS.hxx>
 #include <Adaptor3d_Curve.hxx>
 #include <gp_XY.hxx>
 #include <gp_XYZ.hxx>
@@ -267,7 +267,7 @@ private:
   int                                                                        myNbPtsOnCur;
   bool                                                                       mySurfInitIsGive;
   int                                                                        myNbIter;
-  Extrema_ExtPS                                                              myProj;
+  ExtremaPS_Solver                                                           myProj;
   double                                                                     myTol2d;
   double                                                                     myTol3d;
   double                                                                     myTolAng;

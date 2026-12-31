@@ -26,6 +26,7 @@
 #include <FEmTool_ElementsOfRefMatrix.hxx>
 #include <PLib_HermitJacobi.hxx>
 #include <Standard_ConstructionError.hxx>
+#include <Standard_OutOfRange.hxx>
 #include <NCollection_Array1.hxx>
 
 FEmTool_ElementsOfRefMatrix::FEmTool_ElementsOfRefMatrix(const PLib_HermitJacobi& TheBase,
@@ -41,24 +42,19 @@ FEmTool_ElementsOfRefMatrix::FEmTool_ElementsOfRefMatrix(const PLib_HermitJacobi
   myNbEquations = (myBase.WorkDegree() + 2) * (myBase.WorkDegree() + 1) / 2;
 }
 
-int FEmTool_ElementsOfRefMatrix::NbVariables() const
-{
-  return 1;
-}
-
 int FEmTool_ElementsOfRefMatrix::NbEquations() const
 {
   return myNbEquations;
 }
 
-bool FEmTool_ElementsOfRefMatrix::Value(const math_Vector& X, math_Vector& F)
+bool FEmTool_ElementsOfRefMatrix::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   if (F.Length() < myNbEquations)
   {
     throw Standard_OutOfRange("FEmTool_ElementsOfRefMatrix::Value");
   }
 
-  double                     u = X(X.Lower());
+  double                     u = X.At(0);
   NCollection_Array1<double> Basis(0, myBase.WorkDegree()), Aux(0, myBase.WorkDegree());
 
   switch (myDerOrder)
@@ -82,7 +78,7 @@ bool FEmTool_ElementsOfRefMatrix::Value(const math_Vector& X, math_Vector& F)
   {
     for (j = i; j <= myBase.WorkDegree(); j++)
     {
-      F(F.Lower() + ii) = Basis(i) * Basis(j);
+      F.ChangeAt(ii) = Basis(i) * Basis(j);
       ii++;
     }
   }

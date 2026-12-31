@@ -37,7 +37,6 @@
 #include <BRepLib_CheckCurveOnSurface.hxx>
 #include <BRepLib_ValidateEdge.hxx>
 #include <BRepTools_WireExplorer.hxx>
-#include <Extrema_LocateExtPC.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2dAdaptor.hxx>
 #include <Geom2dAdaptor_Curve.hxx>

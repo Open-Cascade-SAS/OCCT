@@ -21,7 +21,7 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <BlendFunc_Tensor.hxx>
 #include <BlendFunc_SectionShape.hxx>
 #include <Convert_ParameterisationType.hxx>
@@ -52,29 +52,26 @@ public:
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F) override;
 
   //! returns the values <F> of the functions and the derivatives
   //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X,
+                              MathUtils_Vector&       F,
+                              MathUtils_Matrix&       D) override;
 
   Standard_EXPORT void Set(const double Param) override;
 
   Standard_EXPORT void Set(const double First, const double Last) override;
 
-  Standard_EXPORT void GetTolerance(math_Vector& Tolerance, const double Tol) const override;
+  Standard_EXPORT void GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const override;
 
-  Standard_EXPORT void GetBounds(math_Vector& InfBound, math_Vector& SupBound) const override;
+  Standard_EXPORT void GetBounds(MathUtils_Vector& InfBound,
+                                 MathUtils_Vector& SupBound) const override;
 
-  Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
+  Standard_EXPORT bool IsSolution(const MathUtils_Vector& Sol, const double Tol) override;
 
   //! Returns the minimal Distance between two
   //! extremities of calculated sections.
@@ -156,11 +153,11 @@ public:
   //! BoundTol error at the Boundary
   //! AngleTol tangent error at the Boundary
   //! SurfTol error inside the surface.
-  Standard_EXPORT void GetTolerance(const double BoundTol,
-                                    const double SurfTol,
-                                    const double AngleTol,
-                                    math_Vector& Tol3d,
-                                    math_Vector& Tol1D) const override;
+  Standard_EXPORT void GetTolerance(const double      BoundTol,
+                                    const double      SurfTol,
+                                    const double      AngleTol,
+                                    MathUtils_Vector& Tol3d,
+                                    MathUtils_Vector& Tol1D) const override;
 
   Standard_EXPORT void Knots(NCollection_Array1<double>& TKnots) override;
 
@@ -198,10 +195,10 @@ public:
                                   double&      TolV) const override;
 
 private:
-  Standard_EXPORT bool ComputeValues(const math_Vector& X,
-                                     const int          Order,
-                                     const bool         ByParam = false,
-                                     const double       Param   = 0);
+  Standard_EXPORT bool ComputeValues(const MathUtils_Vector& X,
+                                     const int               Order,
+                                     const bool              ByParam = false,
+                                     const double            Param   = 0);
 
   occ::handle<Adaptor3d_Surface> surf1;
   occ::handle<Adaptor3d_Surface> surf2;
@@ -225,7 +222,7 @@ private:
   int                            choix;
   int                            myXOrder;
   int                            myTOrder;
-  math_Vector                    xval;
+  MathUtils_Vector               xval;
   double                         tval;
   gp_Pnt                         ptgui;
   gp_Vec                         d1gui;
@@ -280,12 +277,12 @@ private:
   gp_Vec                         d2ndtu2;
   gp_Vec                         d2ndtv1;
   gp_Vec                         d2ndtv2;
-  math_Vector                    E;
-  math_Matrix                    DEDX;
-  math_Vector                    DEDT;
+  MathUtils_Vector               E;
+  MathUtils_Matrix               DEDX;
+  MathUtils_Vector               DEDT;
   BlendFunc_Tensor               D2EDX2;
-  math_Matrix                    D2EDXDT;
-  math_Vector                    D2EDT2;
+  MathUtils_Matrix               D2EDXDT;
+  MathUtils_Vector               D2EDT2;
   double                         minang;
   double                         maxang;
   double                         lengthmin;

@@ -109,11 +109,6 @@ void HLRBRep_Intersector::Perform(const int /*theNA*/,
                                   const bool        theEnBout)
 {
 
-  //  if(theEnBout) {
-  //    myTypePerform=43;
-  //    return;
-  //  }
-
   HLRBRep_Curve* myC1 = theEdge1->Curve();
   HLRBRep_Curve* myC2 = theEdge2->Curve();
 
@@ -215,12 +210,6 @@ void HLRBRep_Intersector::Perform(const int /*theNA*/,
       }
     }
 
-    //    if(theEnBout) {  //-- ************************************************************
-    //      double d=b1-a1;
-    //      a1+=d*0.45;
-    //      b1-=d*0.45;
-    //    }
-
     myC1->D0(a1, pa1);
     myC1->D0(b1, pb1);
 
@@ -305,12 +294,6 @@ void HLRBRep_Intersector::Perform(const int /*theNA*/,
         aDecalageb2 = -1;
       }
     }
-
-    //    if(theEnBout) { //-- ************************************************************
-    //      double d=b2-a2;
-    //      a2+=d*0.45;
-    //      b2-=d*0.45;
-    //    }
 
     myC2->D0(a2, pa2);
     myC2->D0(b2, pb2);
@@ -664,81 +647,3 @@ void HLRBRep_Intersector::Destroy()
   delete myPolyhedron;
   myPolyhedron = nullptr;
 }
-
-/* ********************************************************************************
-
-   sauvegarde de l etat du 23 janvier 98
-
-void  HLRBRep_Intersector::Perform (const int nA,
-                    void* const A1,
-                    const double da1,
-                    const double db1,
-                    const int nB,
-                    void* const A2,
-                    const double da2,
-                    const double db2,
-                    const bool EnBout)
-{
-  void* myC1 = ((HLRBRep_EdgeData*) A1)->Curve();
-  void* myC2 = ((HLRBRep_EdgeData*) A2)->Curve();
-
-  myTypePerform = 1;
-
-  gp_Pnt2d pa,pb;
-  double a,b,d,tol,tol1,tol2;
-  float ta,tb;
-
-  tol1 = (double)(((HLRBRep_EdgeData*) A1)->Tolerance());
-  tol2 = (double)(((HLRBRep_EdgeData*) A2)->Tolerance());
-  if (tol1 > tol2) tol = tol1;
-  else             tol = tol2;
-
-  ((HLRBRep_EdgeData*) A1)->Status().Bounds(a,ta,b,tb); //--   -> Parametres 3d
-  double mtol = tol;
-  if(mtol<ta) mtol=ta;
-  if(mtol<tb) mtol=tb;
-  d = b - a;
-  if (da1 != 0) a = a + d * da1;
-  if (db1 != 0) b = b - d * db1;
-  ((HLRBRep_Curve*)myC1)->D0(a,pa);
-  ((HLRBRep_Curve*)myC1)->D0(b,pb);
-
-  a = ((HLRBRep_Curve*)myC1)->Parameter2d(a);
-  b = ((HLRBRep_Curve*)myC1)->Parameter2d(b);
-
-  if(EnBout) {
-    ta=tb=0;
-  }
-
-  if(ta>tol) ta=tol;
-  if(tb>tol) tb=tol;
-
-  IntRes2d_Domain D1(pa,a,(double)ta,pb,b,(double)tb);
-
-  ((HLRBRep_EdgeData*) A2)->Status().Bounds(a,ta,b,tb);
-  mtol = tol;
-  if(mtol<ta) mtol=ta;
-  if(mtol<tb) mtol=tb;
-
-  d = b - a;
-  if (da2 != 0) a = a + d * da2;
-  if (db2 != 0) b = b - d * db2;
-  ((HLRBRep_Curve*)myC2)->D0(a,pa);
-  ((HLRBRep_Curve*)myC2)->D0(b,pb);
-
-  a = ((HLRBRep_Curve*)myC2)->Parameter2d(a);
-  b = ((HLRBRep_Curve*)myC2)->Parameter2d(b);
-
-  if(EnBout) {
-    ta=tb=0;
-  }
-
-  if(ta>tol) ta=tol;
-  if(tb>tol) tb=tol;
-
- IntRes2d_Domain D2(pa,a,(double)ta,pb,b,(double)tb);
-
-  myIntersector.Perform(myC1,D1,myC2,D2,tol,tol);
-
-}
-******************************************************************************** */

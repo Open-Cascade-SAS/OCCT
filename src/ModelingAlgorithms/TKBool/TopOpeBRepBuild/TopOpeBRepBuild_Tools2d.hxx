@@ -37,11 +37,6 @@ public:
     NCollection_IndexedDataMap<TopoDS_Shape, TopOpeBRepBuild_VertexInfo, TopTools_ShapeMapHasher>&
       aMap);
 
-  Standard_EXPORT static void DumpMapOfShapeVertexInfo(
-    const NCollection_IndexedDataMap<TopoDS_Shape,
-                                     TopOpeBRepBuild_VertexInfo,
-                                     TopTools_ShapeMapHasher>& aMap);
-
   Standard_EXPORT static void Path(const TopoDS_Wire&              aWire,
                                    NCollection_List<TopoDS_Shape>& aResList);
 };

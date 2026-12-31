@@ -40,15 +40,113 @@
 #include <Geom2dGcc_Circ2d3TanIter.hxx>
 #include <Geom2dGcc_CurveTool.hxx>
 #include <Geom2dGcc_FunctionTanCuCuCu.hxx>
+#include <Geom2dGcc_Position.pxx>
 #include <Geom2dGcc_QCurve.hxx>
+#include <ElCLib.hxx>
+#include <GeomLib_SystemSolver.hxx>
 #include <gp.hxx>
 #include <gp_Ax2d.hxx>
 #include <gp_Circ2d.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_FunctionSetRoot.hxx>
+#include <Precision.hxx>
 #include <StdFail_NotDone.hxx>
+
+namespace
+{
+
+//! Sets bounds of one period around theStart, so that iterations do not stop at a seam.
+void setAngleBounds(const double      theStart,
+                    const int         theIndex,
+                    MathUtils_Vector& theLower,
+                    MathUtils_Vector& theUpper)
+{
+  theLower(theIndex) = theStart - M_PI;
+  theUpper(theIndex) = theStart + M_PI;
+}
+
+//==================================================================================================
+
+//! Returns true if adaptor covers a whole period and not only an arc.
+bool isFullPeriod(const Geom2dAdaptor_Curve& theCurve)
+{
+  return theCurve.IsPeriodic()
+         && theCurve.LastParameter() - theCurve.FirstParameter()
+              >= theCurve.Period() - Precision::PConfusion();
+}
+
+//==================================================================================================
+
+//! Widens bounds of a periodic curve parameter to one period around starting value.
+void setPeriodicBounds(const Geom2dAdaptor_Curve& theCurve,
+                       const double               theStart,
+                       const int                  theIndex,
+                       MathUtils_Vector&          theLower,
+                       MathUtils_Vector&          theUpper)
+{
+  if (isFullPeriod(theCurve))
+  {
+    theLower(theIndex) = theStart - 0.5 * theCurve.Period();
+    theUpper(theIndex) = theStart + 0.5 * theCurve.Period();
+  }
+}
+
+//==================================================================================================
+
+//! Moves parameter into first period if adaptor covers a whole period.
+double curveParameter(const Geom2dAdaptor_Curve& theCurve, const double theParameter)
+{
+  if (!isFullPeriod(theCurve))
+  {
+    return theParameter;
+  }
+  const double aFirst = theCurve.FirstParameter();
+  return ElCLib::InPeriod(theParameter, aFirst, aFirst + theCurve.Period());
+}
+
+//==================================================================================================
+
+//! Angle from point towards centre of circle through starting contacts.
+double pointStartAngle(const gp_Pnt2d& thePoint1,
+                       const gp_Pnt2d& thePoint2,
+                       const gp_Pnt2d& thePoint)
+{
+  const GccAna_Circ2d3Tan aCircle(thePoint1, thePoint2, thePoint, Precision::Confusion());
+  if (!aCircle.IsDone() || aCircle.NbSolutions() == 0)
+  {
+    return M_PI;
+  }
+  const gp_Vec2d aToCentre(thePoint, aCircle.ThisSolution(1).Location());
+  return std::atan2(aToCentre.Y(), aToCentre.X());
+}
+
+//==================================================================================================
+
+//! True if circle through three contact points has a radius above tolerance.
+bool isCircle(const GccAna_Circ2d3Tan& theCircle, const double theTolerance)
+{
+  return theCircle.IsDone() && theCircle.NbSolutions() > 0
+         && theCircle.ThisSolution(1).Radius() > std::max(theTolerance, Precision::Confusion());
+}
+
+//==================================================================================================
+
+//! True if projection of theCentre on tangent is within tolerance of thePoint.
+bool isTangent(const gp_Pnt2d& theCentre,
+               const gp_Pnt2d& thePoint,
+               const gp_Vec2d& theTangent,
+               const double    theTolerance)
+{
+  const double aLength = theTangent.Magnitude();
+  return aLength < gp::Resolution()
+         || std::abs(gp_Vec2d(thePoint, theCentre).Dot(theTangent))
+              <= std::max(theTolerance, Precision::Confusion()) * aLength;
+}
+
+} // namespace
+
+//==================================================================================================
 
 Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const Geom2dGcc_QCurve& Qualified1,
                                                    const Geom2dGcc_QCurve& Qualified2,
@@ -88,10 +186,10 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const Geom2dGcc_QCurve& Quali
   Geom2dAdaptor_Curve         Cu2 = Qualified2.Qualified();
   Geom2dAdaptor_Curve         Cu3 = Qualified3.Qualified();
   Geom2dGcc_FunctionTanCuCuCu Func(Cu1, Cu2, Cu3);
-  math_Vector                 Umin(1, 3);
-  math_Vector                 Umax(1, 3);
-  math_Vector                 Ufirst(1, 3);
-  math_Vector                 tol(1, 3);
+  MathUtils_Vector            Umin(1, 3);
+  MathUtils_Vector            Umax(1, 3);
+  MathUtils_Vector            Ufirst(1, 3);
+  MathUtils_Vector            tol(1, 3);
   Umin(1)   = Geom2dGcc_CurveTool::FirstParameter(Cu1);
   Umin(2)   = Geom2dGcc_CurveTool::FirstParameter(Cu2);
   Umin(3)   = Geom2dGcc_CurveTool::FirstParameter(Cu3);
@@ -104,86 +202,48 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const Geom2dGcc_QCurve& Quali
   tol(1)    = Geom2dGcc_CurveTool::EpsX(Cu1, std::abs(Tolerance));
   tol(2)    = Geom2dGcc_CurveTool::EpsX(Cu2, std::abs(Tolerance));
   tol(3)    = Geom2dGcc_CurveTool::EpsX(Cu3, std::abs(Tolerance));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  setPeriodicBounds(Cu1, Ufirst(1), 1, Umin, Umax);
+  setPeriodicBounds(Cu2, Ufirst(2), 2, Umin, Umax);
+  setPeriodicBounds(Cu3, Ufirst(3), 3, Umin, Umax);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Root.Root(Ufirst);
-    Func.Value(Ufirst, Umin);
+    Ufirst    = *aResult.Solution;
+    Ufirst(1) = curveParameter(Cu1, Ufirst(1));
+    Ufirst(2) = curveParameter(Cu2, Ufirst(2));
+    Ufirst(3) = curveParameter(Cu3, Ufirst(3));
     gp_Pnt2d point1, point2, point3;
     gp_Vec2d Tan1, Tan2, Tan3;
     Geom2dGcc_CurveTool::D1(Cu1, Ufirst(1), point1, Tan1);
     Geom2dGcc_CurveTool::D1(Cu2, Ufirst(2), point2, Tan2);
     Geom2dGcc_CurveTool::D1(Cu3, Ufirst(3), point3, Tan3);
     GccAna_Circ2d3Tan circ(point1, point2, point3, Tol);
-    if (circ.IsDone())
+    if (isCircle(circ, Tol))
     {
-      cirsol             = circ.ThisSolution(1);
-      gp_Pnt2d centre    = cirsol.Location();
-      double   normetan1 = Tan1.Magnitude();
-      double   normetan2 = Tan2.Magnitude();
-      double   normetan3 = Tan3.Magnitude();
-      gp_Vec2d Vec1(point1, centre);
-      gp_Vec2d Vec2(point2, centre);
-      gp_Vec2d Vec3(point3, centre);
-      double   normevec1 = Vec1.Magnitude();
-      double   normevec2 = Vec2.Magnitude();
-      double   normevec3 = Vec3.Magnitude();
-      double   dot1, dot2, dot3;
-      if (normevec1 >= gp::Resolution() && normetan1 >= gp::Resolution())
+      cirsol          = circ.ThisSolution(1);
+      gp_Pnt2d centre = cirsol.Location();
+      if (isTangent(centre, point1, Tan1, Tol) && isTangent(centre, point2, Tan2, Tol)
+          && isTangent(centre, point3, Tan3, Tol))
       {
-        dot1 = Vec1.Dot(Tan1) / (normevec1 * normetan1);
-      }
-      else
-      {
-        dot1 = 0.;
-      }
-      if (normevec2 >= gp::Resolution() && normetan2 >= gp::Resolution())
-      {
-        dot2 = Vec2.Dot(Tan2) / (normevec2 * normetan2);
-      }
-      else
-      {
-        dot2 = 0.;
-      }
-      if (normevec3 >= gp::Resolution() && normetan3 >= gp::Resolution())
-      {
-        dot3 = Vec3.Dot(Tan3) / (normevec3 * normetan3);
-      }
-      else
-      {
-        dot3 = 0.;
-      }
-      Tol = 1.e-12;
-      if (dot1 <= Tol && dot2 <= Tol && dot3 <= Tol)
-      {
-        double Angle1 = Vec1.Angle(Tan1);
-        if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Angle1 <= 0.)
-            || (Qualified1.IsOutside() && Angle1 >= 0.)
-            || (Qualified1.IsEnclosed() && Angle1 <= 0.))
+        if (Geom2dGcc_Position::Find(Qualified1.Qualifier(), Cu1, Ufirst(1), cirsol, Tol))
         {
-          Angle1 = Vec2.Angle(Tan2);
-          if (Qualified2.IsUnqualified() || (Qualified2.IsEnclosing() && Angle1 <= 0.)
-              || (Qualified2.IsOutside() && Angle1 >= 0)
-              || (Qualified2.IsEnclosed() && Angle1 <= 0.))
+          if (Geom2dGcc_Position::Find(Qualified2.Qualifier(), Cu2, Ufirst(2), cirsol, Tol))
           {
-            Angle1 = Vec3.Angle(Tan3);
-            if (Qualified3.IsUnqualified() || (Qualified3.IsEnclosing() && Angle1 <= 0.)
-                || (Qualified3.IsOutside() && Angle1 >= 0)
-                || (Qualified3.IsEnclosed() && Angle1 <= 0.))
+            if (Geom2dGcc_Position::Find(Qualified3.Qualifier(), Cu3, Ufirst(3), cirsol, Tol))
             {
               qualifier1 = Qualified1.Qualifier();
               qualifier2 = Qualified2.Qualifier();
               qualifier3 = Qualified3.Qualifier();
               pararg1    = Ufirst(1);
-              par1sol    = 0.;
               pnttg1sol  = point1;
               pararg2    = Ufirst(2);
               pnttg2sol  = point2;
-              par2sol    = pnttg2sol.Distance(pnttg1sol);
               pnttg3sol  = point3;
               pararg3    = Ufirst(3);
-              par3sol    = pnttg3sol.Distance(pnttg1sol);
+              par1sol    = ElCLib::Parameter(cirsol, pnttg1sol);
+              par2sol    = ElCLib::Parameter(cirsol, pnttg2sol);
+              par3sol    = ElCLib::Parameter(cirsol, pnttg3sol);
               WellDone   = true;
             }
           }
@@ -231,14 +291,12 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedCirc& Q
   Geom2dAdaptor_Curve         Cu2 = Qualified2.Qualified();
   Geom2dAdaptor_Curve         Cu3 = Qualified3.Qualified();
   Geom2dGcc_FunctionTanCuCuCu Func(C1, Cu2, Cu3);
-  math_Vector                 Umin(1, 3);
-  math_Vector                 Umax(1, 3);
-  math_Vector                 Ufirst(1, 3);
-  math_Vector                 tol(1, 3);
-  Umin(1)   = 0.;
+  MathUtils_Vector            Umin(1, 3);
+  MathUtils_Vector            Umax(1, 3);
+  MathUtils_Vector            Ufirst(1, 3);
+  MathUtils_Vector            tol(1, 3);
   Umin(2)   = Geom2dGcc_CurveTool::FirstParameter(Cu2);
   Umin(3)   = Geom2dGcc_CurveTool::FirstParameter(Cu3);
-  Umax(1)   = 2 * M_PI;
   Umax(2)   = Geom2dGcc_CurveTool::LastParameter(Cu2);
   Umax(3)   = Geom2dGcc_CurveTool::LastParameter(Cu3);
   Ufirst(1) = Param1;
@@ -247,91 +305,51 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedCirc& Q
   tol(1)    = 2.e-15 * M_PI;
   tol(2)    = Geom2dGcc_CurveTool::EpsX(Cu2, std::abs(Tolerance));
   tol(3)    = Geom2dGcc_CurveTool::EpsX(Cu3, std::abs(Tolerance));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  setAngleBounds(Ufirst(1), 1, Umin, Umax);
+  setPeriodicBounds(Cu2, Ufirst(2), 2, Umin, Umax);
+  setPeriodicBounds(Cu3, Ufirst(3), 3, Umin, Umax);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Root.Root(Ufirst);
-    Func.Value(Ufirst, Umin);
-    gp_Pnt2d centre1(C1.Location());
-    double   R1 = C1.Radius();
-    gp_Pnt2d point1(centre1.XY() + R1 * gp_XY(std::cos(Ufirst(1)), std::sin(Ufirst(1))));
-    gp_Vec2d Tan1(gp_XY(-std::sin(Ufirst(1)), std::cos(Ufirst(1))));
+    Ufirst    = *aResult.Solution;
+    Ufirst(2) = curveParameter(Cu2, Ufirst(2));
+    Ufirst(3) = curveParameter(Cu3, Ufirst(3));
+    Ufirst(1) = ElCLib::InPeriod(Ufirst(1), 0., 2. * M_PI);
+    gp_Pnt2d point1;
+    gp_Vec2d Tan1;
+    ElCLib::D1(Ufirst(1), C1, point1, Tan1);
     gp_Pnt2d point2, point3;
     //     gp_Vec2d Tan2,Tan3,Nor2,Nor3;
     gp_Vec2d Tan2, Tan3;
     Geom2dGcc_CurveTool::D1(Cu2, Ufirst(2), point2, Tan2);
     Geom2dGcc_CurveTool::D1(Cu3, Ufirst(3), point3, Tan3);
     GccAna_Circ2d3Tan circ(point1, point2, point3, Tol);
-    if (circ.IsDone())
+    if (isCircle(circ, Tol))
     {
       cirsol = circ.ThisSolution(1);
       gp_Pnt2d centre(cirsol.Location());
-      double   dist      = centre1.Distance(centre);
-      double   Rsol      = cirsol.Radius();
-      double   normetan1 = Tan1.Magnitude();
-      double   normetan2 = Tan2.Magnitude();
-      double   normetan3 = Tan3.Magnitude();
-      gp_Vec2d Vec1(point1, centre);
-      gp_Vec2d Vec2(point2, centre);
-      gp_Vec2d Vec3(point3, centre);
-      double   normevec1 = Vec1.Magnitude();
-      double   normevec2 = Vec2.Magnitude();
-      double   normevec3 = Vec3.Magnitude();
-      double   dot1, dot2, dot3;
-      if (normevec1 >= gp::Resolution() && normetan1 >= gp::Resolution())
+      if (isTangent(centre, point1, Tan1, Tol) && isTangent(centre, point2, Tan2, Tol)
+          && isTangent(centre, point3, Tan3, Tol))
       {
-        dot1 = Vec1.Dot(Tan1) / (normevec1 * normetan1);
-      }
-      else
-      {
-        dot1 = 0.;
-      }
-      if (normevec2 >= gp::Resolution() && normetan2 >= gp::Resolution())
-      {
-        dot2 = Vec2.Dot(Tan2) / (normevec2 * normetan2);
-      }
-      else
-      {
-        dot2 = 0.;
-      }
-      if (normevec3 >= gp::Resolution() && normetan3 >= gp::Resolution())
-      {
-        dot3 = Vec3.Dot(Tan3) / (normevec3 * normetan3);
-      }
-      else
-      {
-        dot3 = 0.;
-      }
-      Tol = 1.e-12;
-      if (dot1 <= Tol && dot2 <= Tol && dot3 <= Tol)
-      {
-        if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Rsol >= R1 && dist <= Rsol)
-            || (Qualified1.IsOutside() && dist >= Rsol)
-            || (Qualified1.IsEnclosed() && Rsol <= R1 && dist <= Rsol))
+        if (Geom2dGcc_Position::Find(Qualified1.Qualifier(), C1, point1, cirsol, Tol))
         {
-          double Angle1 = Vec2.Angle(Tan2);
-          if (Qualified2.IsUnqualified() || (Qualified2.IsEnclosing() && Angle1 <= 0.)
-              || (Qualified2.IsOutside() && Angle1 >= 0)
-              || (Qualified2.IsEnclosed() && Angle1 <= 0.))
+          if (Geom2dGcc_Position::Find(Qualified2.Qualifier(), Cu2, Ufirst(2), cirsol, Tol))
           {
-            Angle1 = Vec3.Angle(Tan3);
-            if (Qualified3.IsUnqualified() || (Qualified3.IsEnclosing() && Angle1 <= 0.)
-                || (Qualified3.IsOutside() && Angle1 >= 0)
-                || (Qualified3.IsEnclosed() && Angle1 <= 0.))
+            if (Geom2dGcc_Position::Find(Qualified3.Qualifier(), Cu3, Ufirst(3), cirsol, Tol))
             {
               qualifier1 = Qualified1.Qualifier();
               qualifier2 = Qualified2.Qualifier();
               qualifier3 = Qualified3.Qualifier();
               pararg1    = Ufirst(1);
-              par1sol    = 0.;
               pnttg1sol  = point1;
               pararg2    = Ufirst(2);
               pnttg2sol  = point2;
-              par2sol    = 0.;
               pararg3    = Ufirst(3);
               pnttg3sol  = point3;
-              par3sol    = 0.;
+              par1sol    = ElCLib::Parameter(cirsol, pnttg1sol);
+              par2sol    = ElCLib::Parameter(cirsol, pnttg2sol);
+              par3sol    = ElCLib::Parameter(cirsol, pnttg3sol);
               WellDone   = true;
             }
           }
@@ -379,15 +397,11 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedCirc& Q
   gp_Circ2d                   C2  = Qualified2.Qualified();
   Geom2dAdaptor_Curve         Cu3 = Qualified3.Qualified();
   Geom2dGcc_FunctionTanCuCuCu Func(C1, C2, Cu3);
-  math_Vector                 Umin(1, 3);
-  math_Vector                 Umax(1, 3);
-  math_Vector                 Ufirst(1, 3);
-  math_Vector                 tol(1, 3);
-  Umin(1)   = 0.;
-  Umin(2)   = 0.;
+  MathUtils_Vector            Umin(1, 3);
+  MathUtils_Vector            Umax(1, 3);
+  MathUtils_Vector            Ufirst(1, 3);
+  MathUtils_Vector            tol(1, 3);
   Umin(3)   = Geom2dGcc_CurveTool::FirstParameter(Cu3);
-  Umax(1)   = 2 * M_PI;
-  Umax(2)   = 2 * M_PI;
   Umax(3)   = Geom2dGcc_CurveTool::LastParameter(Cu3);
   Ufirst(1) = Param1;
   Ufirst(2) = Param2;
@@ -395,94 +409,52 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedCirc& Q
   tol(1)    = 2.e-15 * M_PI;
   tol(2)    = 2.e-15 * M_PI;
   tol(3)    = Geom2dGcc_CurveTool::EpsX(Cu3, std::abs(Tolerance));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  setAngleBounds(Ufirst(1), 1, Umin, Umax);
+  setAngleBounds(Ufirst(2), 2, Umin, Umax);
+  setPeriodicBounds(Cu3, Ufirst(3), 3, Umin, Umax);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Root.Root(Ufirst);
-    Func.Value(Ufirst, Umin);
-    gp_Pnt2d centre1(C1.Location());
-    double   R1 = C1.Radius();
-    gp_Pnt2d point1(centre1.XY() + R1 * gp_XY(std::cos(Ufirst(1)), std::sin(Ufirst(1))));
-    gp_Vec2d Tan1(gp_XY(-std::sin(Ufirst(1)), std::cos(Ufirst(1))));
-    gp_Pnt2d centre2(C2.Location());
-    double   R2 = C2.Radius();
-    gp_Pnt2d point2(centre2.XY() + R2 * gp_XY(std::cos(Ufirst(2)), std::sin(Ufirst(2))));
-    gp_Vec2d Tan2(gp_XY(-std::sin(Ufirst(2)), std::cos(Ufirst(2))));
+    Ufirst    = *aResult.Solution;
+    Ufirst(3) = curveParameter(Cu3, Ufirst(3));
+    Ufirst(1) = ElCLib::InPeriod(Ufirst(1), 0., 2. * M_PI);
+    Ufirst(2) = ElCLib::InPeriod(Ufirst(2), 0., 2. * M_PI);
+    gp_Pnt2d point1;
+    gp_Vec2d Tan1;
+    ElCLib::D1(Ufirst(1), C1, point1, Tan1);
+    gp_Pnt2d point2;
+    gp_Vec2d Tan2;
+    ElCLib::D1(Ufirst(2), C2, point2, Tan2);
     gp_Pnt2d point3;
     gp_Vec2d Tan3;
     Geom2dGcc_CurveTool::D1(Cu3, Ufirst(3), point3, Tan3);
     GccAna_Circ2d3Tan circ(point1, point2, point3, Tol);
-    if (circ.IsDone())
+    if (isCircle(circ, Tol))
     {
       cirsol = circ.ThisSolution(1);
       gp_Pnt2d centre(cirsol.Location());
-      double   dist      = centre1.Distance(centre);
-      double   Rsol      = cirsol.Radius();
-      double   normetan1 = Tan1.Magnitude();
-      double   normetan2 = Tan2.Magnitude();
-      double   normetan3 = Tan3.Magnitude();
-      gp_Vec2d Vec1(point1, centre);
-      gp_Vec2d Vec2(point2, centre);
-      gp_Vec2d Vec3(point3, centre);
-      double   normevec1 = Vec1.Magnitude();
-      double   normevec2 = Vec2.Magnitude();
-      double   normevec3 = Vec3.Magnitude();
-      double   dot1, dot2, dot3;
-      if (normevec1 >= gp::Resolution() && normetan1 >= gp::Resolution())
+      if (isTangent(centre, point1, Tan1, Tol) && isTangent(centre, point2, Tan2, Tol)
+          && isTangent(centre, point3, Tan3, Tol))
       {
-        dot1 = Vec1.Dot(Tan1) / (normevec1 * normetan1);
-      }
-      else
-      {
-        dot1 = 0.;
-      }
-      if (normevec2 >= gp::Resolution() && normetan2 >= gp::Resolution())
-      {
-        dot2 = Vec2.Dot(Tan2) / (normevec2 * normetan2);
-      }
-      else
-      {
-        dot2 = 0.;
-      }
-      if (normevec3 >= gp::Resolution() && normetan3 >= gp::Resolution())
-      {
-        dot3 = Vec3.Dot(Tan3) / (normevec3 * normetan3);
-      }
-      else
-      {
-        dot3 = 0.;
-      }
-      Tol = 1.e-12;
-      if (dot1 <= Tol && dot2 <= Tol && dot3 <= Tol)
-      {
-        if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Rsol >= R1 && dist <= Rsol)
-            || (Qualified1.IsOutside() && dist >= Rsol)
-            || (Qualified1.IsEnclosed() && Rsol <= R1 && dist <= Rsol))
+        if (Geom2dGcc_Position::Find(Qualified1.Qualifier(), C1, point1, cirsol, Tol))
         {
-          dist = centre2.Distance(centre);
-          if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Rsol >= R2 && dist <= Rsol)
-              || (Qualified1.IsOutside() && dist >= Rsol)
-              || (Qualified1.IsEnclosed() && Rsol <= R2 && dist <= Rsol))
+          if (Geom2dGcc_Position::Find(Qualified2.Qualifier(), C2, point2, cirsol, Tol))
           {
-            gp_Vec2d Vec(point3, centre);
-            double   Angle1 = Vec.Angle(Tan3);
-            if (Qualified3.IsUnqualified() || (Qualified3.IsEnclosing() && Angle1 <= 0.)
-                || (Qualified3.IsOutside() && Angle1 >= 0)
-                || (Qualified3.IsEnclosed() && Angle1 <= 0.))
+            if (Geom2dGcc_Position::Find(Qualified3.Qualifier(), Cu3, Ufirst(3), cirsol, Tol))
             {
               qualifier1 = Qualified1.Qualifier();
               qualifier2 = Qualified2.Qualifier();
               qualifier3 = Qualified3.Qualifier();
               pararg1    = Ufirst(1);
-              par1sol    = 0.;
               pnttg1sol  = point1;
               pararg2    = Ufirst(2);
               pnttg2sol  = point2;
-              par2sol    = 0.;
               pararg3    = Ufirst(3);
               pnttg3sol  = point3;
-              par3sol    = 0.;
+              par1sol    = ElCLib::Parameter(cirsol, pnttg1sol);
+              par2sol    = ElCLib::Parameter(cirsol, pnttg2sol);
+              par3sol    = ElCLib::Parameter(cirsol, pnttg3sol);
               WellDone   = true;
             }
           }
@@ -529,10 +501,10 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedLin& Qu
   Geom2dAdaptor_Curve         Cu2 = Qualified2.Qualified();
   Geom2dAdaptor_Curve         Cu3 = Qualified3.Qualified();
   Geom2dGcc_FunctionTanCuCuCu Func(L1, Cu2, Cu3);
-  math_Vector                 Umin(1, 3);
-  math_Vector                 Umax(1, 3);
-  math_Vector                 Ufirst(1, 3);
-  math_Vector                 tol(1, 3);
+  MathUtils_Vector            Umin(1, 3);
+  MathUtils_Vector            Umax(1, 3);
+  MathUtils_Vector            Ufirst(1, 3);
+  MathUtils_Vector            tol(1, 3);
   Umin(1)   = RealFirst();
   Umin(2)   = Geom2dGcc_CurveTool::FirstParameter(Cu2);
   Umin(3)   = Geom2dGcc_CurveTool::FirstParameter(Cu3);
@@ -545,12 +517,15 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedLin& Qu
   tol(1)    = 1.e-15;
   tol(2)    = Geom2dGcc_CurveTool::EpsX(Cu2, std::abs(Tolerance));
   tol(3)    = Geom2dGcc_CurveTool::EpsX(Cu3, std::abs(Tolerance));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  setPeriodicBounds(Cu2, Ufirst(2), 2, Umin, Umax);
+  setPeriodicBounds(Cu3, Ufirst(3), 3, Umin, Umax);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Root.Root(Ufirst);
-    Func.Value(Ufirst, Umin);
+    Ufirst    = *aResult.Solution;
+    Ufirst(2) = curveParameter(Cu2, Ufirst(2));
+    Ufirst(3) = curveParameter(Cu3, Ufirst(3));
     gp_Pnt2d centre1(L1.Location());
     gp_Pnt2d point1(centre1.XY() + Ufirst(1) * L1.Direction().XY());
     gp_Pnt2d point2, point3;
@@ -558,7 +533,7 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedLin& Qu
     Geom2dGcc_CurveTool::D1(Cu2, Ufirst(2), point2, Tan2);
     Geom2dGcc_CurveTool::D1(Cu3, Ufirst(3), point3, Tan3);
     GccAna_Circ2d3Tan circ(point1, point2, point3, Tol);
-    if (circ.IsDone())
+    if (isCircle(circ, Tol))
     {
       cirsol = circ.ThisSolution(1);
       gp_Pnt2d centre(cirsol.Location());
@@ -569,70 +544,28 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedLin& Qu
       double pscal = dummy1.Dot(dummy2);
 
       gp_Vec2d Tan1(L1.Direction().XY());
-      double   normetan1 = Tan1.Magnitude();
-      double   normetan2 = Tan2.Magnitude();
-      double   normetan3 = Tan3.Magnitude();
-      gp_Vec2d Vec1(point1, centre);
-      gp_Vec2d Vec2(point2, centre);
-      gp_Vec2d Vec3(point3, centre);
-      double   normevec1 = Vec1.Magnitude();
-      double   normevec2 = Vec2.Magnitude();
-      double   normevec3 = Vec3.Magnitude();
-      double   dot1, dot2, dot3;
-      if (normevec1 >= gp::Resolution() && normetan1 >= gp::Resolution())
-      {
-        dot1 = Vec1.Dot(Tan1) / (normevec1 * normetan1);
-      }
-      else
-      {
-        dot1 = 0.;
-      }
-      if (normevec2 >= gp::Resolution() && normetan2 >= gp::Resolution())
-      {
-        dot2 = Vec2.Dot(Tan2) / (normevec2 * normetan2);
-      }
-      else
-      {
-        dot2 = 0.;
-      }
-      if (normevec3 >= gp::Resolution() && normetan3 >= gp::Resolution())
-      {
-        dot3 = Vec3.Dot(Tan3) / (normevec3 * normetan3);
-      }
-      else
-      {
-        dot3 = 0.;
-      }
-      Tol = 1.e-12;
-      if (dot1 <= Tol && dot2 <= Tol && dot3 <= Tol)
+      if (isTangent(centre, point1, Tan1, Tol) && isTangent(centre, point2, Tan2, Tol)
+          && isTangent(centre, point3, Tan3, Tol))
       {
         if (Qualified1.IsUnqualified() || (Qualified1.IsOutside() && pscal <= 0.)
             || (Qualified1.IsEnclosed() && pscal >= 0.))
         {
-          gp_Vec2d Vec(point2, centre);
-          double   Angle1 = Vec.Angle(Tan2);
-          if (Qualified2.IsUnqualified() || (Qualified2.IsEnclosing() && Angle1 <= 0.)
-              || (Qualified2.IsOutside() && Angle1 >= 0)
-              || (Qualified2.IsEnclosed() && Angle1 <= 0.))
+          if (Geom2dGcc_Position::Find(Qualified2.Qualifier(), Cu2, Ufirst(2), cirsol, Tol))
           {
-            Vec    = gp_Vec2d(point3, centre);
-            Angle1 = Vec.Angle(Tan3);
-            if (Qualified3.IsUnqualified() || (Qualified3.IsEnclosing() && Angle1 <= 0.)
-                || (Qualified3.IsOutside() && Angle1 >= 0)
-                || (Qualified3.IsEnclosed() && Angle1 <= 0.))
+            if (Geom2dGcc_Position::Find(Qualified3.Qualifier(), Cu3, Ufirst(3), cirsol, Tol))
             {
               qualifier1 = Qualified1.Qualifier();
               qualifier2 = Qualified2.Qualifier();
               qualifier3 = Qualified3.Qualifier();
               pararg1    = Ufirst(1);
-              par1sol    = 0.;
               pnttg1sol  = point1;
               pararg2    = Ufirst(2);
               pnttg2sol  = point2;
-              par2sol    = 0.;
               pararg3    = Ufirst(3);
               pnttg3sol  = point3;
-              par3sol    = 0.;
+              par1sol    = ElCLib::Parameter(cirsol, pnttg1sol);
+              par2sol    = ElCLib::Parameter(cirsol, pnttg2sol);
+              par3sol    = ElCLib::Parameter(cirsol, pnttg3sol);
               WellDone   = true;
             }
           }
@@ -678,10 +611,10 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedLin& Qu
   gp_Lin2d                    L2  = Qualified2.Qualified();
   Geom2dAdaptor_Curve         Cu3 = Qualified3.Qualified();
   Geom2dGcc_FunctionTanCuCuCu Func(L1, L2, Cu3);
-  math_Vector                 Umin(1, 3);
-  math_Vector                 Umax(1, 3);
-  math_Vector                 Ufirst(1, 3);
-  math_Vector                 tol(1, 3);
+  MathUtils_Vector            Umin(1, 3);
+  MathUtils_Vector            Umax(1, 3);
+  MathUtils_Vector            Ufirst(1, 3);
+  MathUtils_Vector            tol(1, 3);
   Umin(1)   = RealFirst();
   Umin(2)   = RealFirst();
   Umin(3)   = Geom2dGcc_CurveTool::FirstParameter(Cu3);
@@ -694,12 +627,13 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedLin& Qu
   tol(1)    = 1.e-15;
   tol(2)    = 1.e-15;
   tol(3)    = Geom2dGcc_CurveTool::EpsX(Cu3, std::abs(Tolerance));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  setPeriodicBounds(Cu3, Ufirst(3), 3, Umin, Umax);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Root.Root(Ufirst);
-    Func.Value(Ufirst, Umin);
+    Ufirst    = *aResult.Solution;
+    Ufirst(3) = curveParameter(Cu3, Ufirst(3));
     gp_Pnt2d centre1(L1.Location());
     gp_Pnt2d point1(centre1.XY() + Ufirst(1) * L1.Direction().XY());
     gp_Pnt2d centre2(L2.Location());
@@ -708,73 +642,39 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedLin& Qu
     gp_Vec2d Tan3;
     Geom2dGcc_CurveTool::D1(Cu3, Ufirst(3), point3, Tan3);
     GccAna_Circ2d3Tan circ(point1, point2, point3, Tol);
-    if (circ.IsDone())
+    if (isCircle(circ, Tol))
     {
       cirsol = circ.ThisSolution(1);
       gp_Pnt2d centre(cirsol.Location());
-      double   pscal = centre.XY().Dot(gp_XY(-L1.Direction().Y(), L1.Direction().X()));
+      double   pscal =
+        (centre.XY() - L1.Location().XY()).Dot(gp_XY(-L1.Direction().Y(), L1.Direction().X()));
+      const double pscal2 =
+        (centre.XY() - L2.Location().XY()).Dot(gp_XY(-L2.Direction().Y(), L2.Direction().X()));
       if (Qualified1.IsUnqualified() || (Qualified1.IsOutside() && pscal <= 0.)
           || (Qualified1.IsEnclosed() && pscal >= 0.))
       {
         gp_Vec2d Tan1(L1.Direction().XY());
         gp_Vec2d Tan2(L2.Direction().XY());
-        double   normetan1 = Tan1.Magnitude();
-        double   normetan2 = Tan2.Magnitude();
-        double   normetan3 = Tan3.Magnitude();
-        gp_Vec2d Vec1(point1, centre);
-        gp_Vec2d Vec2(point2, centre);
-        gp_Vec2d Vec3(point3, centre);
-        double   normevec1 = Vec1.Magnitude();
-        double   normevec2 = Vec2.Magnitude();
-        double   normevec3 = Vec3.Magnitude();
-        double   dot1, dot2, dot3;
-        if (normevec1 >= gp::Resolution() && normetan1 >= gp::Resolution())
+        if (isTangent(centre, point1, Tan1, Tol) && isTangent(centre, point2, Tan2, Tol)
+            && isTangent(centre, point3, Tan3, Tol))
         {
-          dot1 = Vec1.Dot(Tan1) / (normevec1 * normetan1);
-        }
-        else
-        {
-          dot1 = 0.;
-        }
-        if (normevec2 >= gp::Resolution() && normetan2 >= gp::Resolution())
-        {
-          dot2 = Vec2.Dot(Tan2) / (normevec2 * normetan2);
-        }
-        else
-        {
-          dot2 = 0.;
-        }
-        if (normevec3 >= gp::Resolution() && normetan3 >= gp::Resolution())
-        {
-          dot3 = Vec3.Dot(Tan3) / (normevec3 * normetan3);
-        }
-        else
-        {
-          dot3 = 0.;
-        }
-        Tol = 1.e-12;
-        if (dot1 <= Tol && dot2 <= Tol && dot3 <= Tol)
-        {
-          if (Qualified2.IsUnqualified() || (Qualified2.IsOutside() && pscal <= 0.)
-              || (Qualified2.IsEnclosed() && pscal >= 0.))
+          if (Qualified2.IsUnqualified() || (Qualified2.IsOutside() && pscal2 <= 0.)
+              || (Qualified2.IsEnclosed() && pscal2 >= 0.))
           {
-            double Angle1 = Vec3.Angle(Tan3);
-            if (Qualified3.IsUnqualified() || (Qualified3.IsEnclosing() && Angle1 <= 0.)
-                || (Qualified3.IsOutside() && Angle1 >= 0)
-                || (Qualified3.IsEnclosed() && Angle1 <= 0.))
+            if (Geom2dGcc_Position::Find(Qualified3.Qualifier(), Cu3, Ufirst(3), cirsol, Tol))
             {
               qualifier1 = Qualified1.Qualifier();
               qualifier2 = Qualified2.Qualifier();
               qualifier3 = Qualified3.Qualifier();
               pararg1    = Ufirst(1);
-              par1sol    = 0.;
               pnttg1sol  = point1;
               pararg2    = Ufirst(2);
               pnttg2sol  = point2;
-              par2sol    = 0.;
               pararg3    = Ufirst(3);
               pnttg3sol  = point3;
-              par3sol    = 0.;
+              par1sol    = ElCLib::Parameter(cirsol, pnttg1sol);
+              par2sol    = ElCLib::Parameter(cirsol, pnttg2sol);
+              par3sol    = ElCLib::Parameter(cirsol, pnttg3sol);
               WellDone   = true;
             }
           }
@@ -819,97 +719,61 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const Geom2dGcc_QCurve& Quali
   Geom2dAdaptor_Curve         Cu1 = Qualified1.Qualified();
   Geom2dAdaptor_Curve         Cu2 = Qualified2.Qualified();
   Geom2dGcc_FunctionTanCuCuCu Func(C1, Cu1, Cu2);
-  math_Vector                 Umin(1, 3);
-  math_Vector                 Umax(1, 3);
-  math_Vector                 Ufirst(1, 3);
-  math_Vector                 tol(1, 3);
-  Umin(1)   = 0.;
+  MathUtils_Vector            Umin(1, 3);
+  MathUtils_Vector            Umax(1, 3);
+  MathUtils_Vector            Ufirst(1, 3);
+  MathUtils_Vector            tol(1, 3);
   Umin(2)   = Geom2dGcc_CurveTool::FirstParameter(Cu1);
   Umin(3)   = Geom2dGcc_CurveTool::FirstParameter(Cu2);
-  Umax(1)   = 2 * M_PI;
   Umax(2)   = Geom2dGcc_CurveTool::LastParameter(Cu1);
   Umax(3)   = Geom2dGcc_CurveTool::LastParameter(Cu2);
-  Ufirst(1) = M_PI;
+  Ufirst(1) = pointStartAngle(Geom2dGcc_CurveTool::Value(Cu1, Param1),
+                              Geom2dGcc_CurveTool::Value(Cu2, Param2),
+                              Point3);
   Ufirst(2) = Param1;
   Ufirst(3) = Param2;
   tol(1)    = 2.e-15 * M_PI;
   tol(2)    = Geom2dGcc_CurveTool::EpsX(Cu1, std::abs(Tolerance));
   tol(3)    = Geom2dGcc_CurveTool::EpsX(Cu2, std::abs(Tolerance));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  setAngleBounds(Ufirst(1), 1, Umin, Umax);
+  setPeriodicBounds(Cu1, Ufirst(2), 2, Umin, Umax);
+  setPeriodicBounds(Cu2, Ufirst(3), 3, Umin, Umax);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Root.Root(Ufirst);
-    Func.Value(Ufirst, Umin);
+    Ufirst    = *aResult.Solution;
+    Ufirst(2) = curveParameter(Cu1, Ufirst(2));
+    Ufirst(3) = curveParameter(Cu2, Ufirst(3));
+    Ufirst(1) = ElCLib::InPeriod(Ufirst(1), 0., 2. * M_PI);
     gp_Pnt2d point1, point2;
     //     gp_Vec2d Tan1,Tan2,Nor1,Nor2;
     gp_Vec2d Tan1, Tan2;
     Geom2dGcc_CurveTool::D1(Cu1, Ufirst(2), point1, Tan1);
     Geom2dGcc_CurveTool::D1(Cu2, Ufirst(3), point2, Tan2);
     GccAna_Circ2d3Tan circ(Point3, point1, point2, Tol);
-    if (circ.IsDone())
+    if (isCircle(circ, Tol))
     {
       cirsol = circ.ThisSolution(1);
       gp_Pnt2d centre(cirsol.Location());
-      gp_Vec2d Tan3(-std::sin(Ufirst(1)), std::cos(Ufirst(1)));
-      double   normetan1 = Tan1.Magnitude();
-      double   normetan2 = Tan2.Magnitude();
-      double   normetan3 = Tan3.Magnitude();
-      gp_Vec2d Vec1(point1, centre);
-      gp_Vec2d Vec2(point2, centre);
-      gp_Vec2d Vec3(Point3, centre);
-      double   normevec1 = Vec1.Magnitude();
-      double   normevec2 = Vec2.Magnitude();
-      double   normevec3 = Vec3.Magnitude();
-      double   dot1, dot2, dot3;
-      if (normevec1 >= gp::Resolution() && normetan1 >= gp::Resolution())
+      if (isTangent(centre, point1, Tan1, Tol) && isTangent(centre, point2, Tan2, Tol))
       {
-        dot1 = Vec1.Dot(Tan1) / (normevec1 * normetan1);
-      }
-      else
-      {
-        dot1 = 0.;
-      }
-      if (normevec2 >= gp::Resolution() && normetan2 >= gp::Resolution())
-      {
-        dot2 = Vec2.Dot(Tan2) / (normevec2 * normetan2);
-      }
-      else
-      {
-        dot2 = 0.;
-      }
-      if (normevec3 >= gp::Resolution() && normetan3 >= gp::Resolution())
-      {
-        dot3 = Vec3.Dot(Tan3) / (normevec3 * normetan3);
-      }
-      else
-      {
-        dot3 = 0.;
-      }
-      Tol = 1.e-12;
-      if (dot1 <= Tol && dot2 <= Tol && dot3 <= Tol)
-      {
-        double Angle1 = Vec1.Angle(Tan1);
-        if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Angle1 <= 0.)
-            || (Qualified1.IsOutside() && Angle1 >= 0) || (Qualified1.IsEnclosed() && Angle1 <= 0.))
+        if (Geom2dGcc_Position::Find(Qualified1.Qualifier(), Cu1, Ufirst(2), cirsol, Tol))
         {
-          Angle1 = Vec2.Angle(Tan2);
-          if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Angle1 <= 0.)
-              || (Qualified1.IsOutside() && Angle1 >= 0)
-              || (Qualified1.IsEnclosed() && Angle1 <= 0.))
+          if (Geom2dGcc_Position::Find(Qualified2.Qualifier(), Cu2, Ufirst(3), cirsol, Tol))
           {
             qualifier1 = Qualified1.Qualifier();
             qualifier2 = Qualified2.Qualifier();
             qualifier3 = GccEnt_noqualifier;
             pararg1    = Ufirst(2);
-            par1sol    = 0.;
             pnttg1sol  = point1;
             pararg2    = Ufirst(3);
             pnttg2sol  = point2;
-            par2sol    = 0.;
             pararg3    = 0.;
             pnttg3sol  = Point3;
-            par3sol    = 0.;
+            par1sol    = ElCLib::Parameter(cirsol, pnttg1sol);
+            par2sol    = ElCLib::Parameter(cirsol, pnttg2sol);
+            par3sol    = ElCLib::Parameter(cirsol, pnttg3sol);
             WellDone   = true;
           }
         }
@@ -950,92 +814,54 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const Geom2dGcc_QCurve& Quali
   gp_Circ2d                   C2(gp_Ax2d(Point3, gp_Dir2d(gp_Dir2d::D::X)), 0.);
   Geom2dAdaptor_Curve         Cu1 = Qualified1.Qualified();
   Geom2dGcc_FunctionTanCuCuCu Func(C1, C2, Cu1);
-  math_Vector                 Umin(1, 3);
-  math_Vector                 Umax(1, 3);
-  math_Vector                 Ufirst(1, 3);
-  math_Vector                 tol(1, 3);
-  Umin(1)   = 0.;
-  Umin(2)   = 0.;
+  MathUtils_Vector            Umin(1, 3);
+  MathUtils_Vector            Umax(1, 3);
+  MathUtils_Vector            Ufirst(1, 3);
+  MathUtils_Vector            tol(1, 3);
   Umin(3)   = Geom2dGcc_CurveTool::FirstParameter(Cu1);
-  Umax(1)   = 2 * M_PI;
-  Umax(2)   = 2 * M_PI;
   Umax(3)   = Geom2dGcc_CurveTool::LastParameter(Cu1);
-  Ufirst(1) = M_PI;
-  Ufirst(2) = M_PI;
+  Ufirst(1) = pointStartAngle(Point3, Geom2dGcc_CurveTool::Value(Cu1, Param1), Point2);
+  Ufirst(2) = pointStartAngle(Point2, Geom2dGcc_CurveTool::Value(Cu1, Param1), Point3);
   Ufirst(3) = Param1;
   tol(1)    = 2.e-15 * M_PI;
   tol(2)    = 2.e-15 * M_PI;
   tol(3)    = Geom2dGcc_CurveTool::EpsX(Cu1, std::abs(Tolerance));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  setAngleBounds(Ufirst(1), 1, Umin, Umax);
+  setAngleBounds(Ufirst(2), 2, Umin, Umax);
+  setPeriodicBounds(Cu1, Ufirst(3), 3, Umin, Umax);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Root.Root(Ufirst);
-    Func.Value(Ufirst, Umin);
+    Ufirst    = *aResult.Solution;
+    Ufirst(3) = curveParameter(Cu1, Ufirst(3));
+    Ufirst(1) = ElCLib::InPeriod(Ufirst(1), 0., 2. * M_PI);
+    Ufirst(2) = ElCLib::InPeriod(Ufirst(2), 0., 2. * M_PI);
     gp_Pnt2d point3;
     //     gp_Vec2d Tan3,Nor3;
     gp_Vec2d Tan3;
     Geom2dGcc_CurveTool::D1(Cu1, Ufirst(3), point3, Tan3);
     GccAna_Circ2d3Tan circ(Point2, Point3, point3, Tol);
-    if (circ.IsDone())
+    if (isCircle(circ, Tol))
     {
       cirsol = circ.ThisSolution(1);
       gp_Pnt2d centre(cirsol.Location());
-      gp_Vec2d Tan2(-std::sin(Ufirst(2)), std::cos(Ufirst(2)));
-      gp_Vec2d Tan1(-std::sin(Ufirst(1)), std::cos(Ufirst(1)));
-      double   normetan1 = Tan1.Magnitude();
-      double   normetan2 = Tan2.Magnitude();
-      double   normetan3 = Tan3.Magnitude();
-      gp_Vec2d Vec1(Point2, centre);
-      gp_Vec2d Vec2(Point3, centre);
-      gp_Vec2d Vec3(point3, centre);
-      double   normevec1 = Vec1.Magnitude();
-      double   normevec2 = Vec2.Magnitude();
-      double   normevec3 = Vec3.Magnitude();
-      double   dot1, dot2, dot3;
-      if (normevec1 >= gp::Resolution() && normetan1 >= gp::Resolution())
+      if (isTangent(centre, point3, Tan3, Tol))
       {
-        dot1 = Vec1.Dot(Tan1) / (normevec1 * normetan1);
-      }
-      else
-      {
-        dot1 = 0.;
-      }
-      if (normevec2 >= gp::Resolution() && normetan2 >= gp::Resolution())
-      {
-        dot2 = Vec2.Dot(Tan2) / (normevec2 * normetan2);
-      }
-      else
-      {
-        dot2 = 0.;
-      }
-      if (normevec3 >= gp::Resolution() && normetan3 >= gp::Resolution())
-      {
-        dot3 = Vec3.Dot(Tan3) / (normevec3 * normetan3);
-      }
-      else
-      {
-        dot3 = 0.;
-      }
-      Tol = 1.e-12;
-      if (dot1 <= Tol && dot2 <= Tol && dot3 <= Tol)
-      {
-        double Angle1 = Vec1.Angle(Tan1);
-        if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Angle1 <= 0.)
-            || (Qualified1.IsOutside() && Angle1 >= 0) || (Qualified1.IsEnclosed() && Angle1 <= 0.))
+        if (Geom2dGcc_Position::Find(Qualified1.Qualifier(), Cu1, Ufirst(3), cirsol, Tol))
         {
           qualifier1 = Qualified1.Qualifier();
           qualifier2 = GccEnt_noqualifier;
           qualifier3 = GccEnt_noqualifier;
           pararg1    = Ufirst(3);
-          par1sol    = 0.;
           pnttg1sol  = point3;
           pararg2    = 0.;
           pnttg2sol  = Point2;
-          par2sol    = 0.;
           pararg3    = 0.;
           pnttg3sol  = Point3;
-          par3sol    = 0.;
+          par1sol    = ElCLib::Parameter(cirsol, pnttg1sol);
+          par2sol    = ElCLib::Parameter(cirsol, pnttg2sol);
+          par3sol    = ElCLib::Parameter(cirsol, pnttg3sol);
           WellDone   = true;
         }
       }
@@ -1077,98 +903,62 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedLin& Qu
   Geom2dAdaptor_Curve         Cu2 = Qualified2.Qualified();
   gp_Circ2d                   C3(gp_Ax2d(Point3, gp_Dir2d(gp_Dir2d::D::X)), 0.);
   Geom2dGcc_FunctionTanCuCuCu Func(C3, L1, Cu2);
-  math_Vector                 Umin(1, 3);
-  math_Vector                 Umax(1, 3);
-  math_Vector                 Ufirst(1, 3);
-  math_Vector                 tol(1, 3);
+  MathUtils_Vector            Umin(1, 3);
+  MathUtils_Vector            Umax(1, 3);
+  MathUtils_Vector            Ufirst(1, 3);
+  MathUtils_Vector            tol(1, 3);
   Umin(2)   = RealFirst();
   Umin(3)   = Geom2dGcc_CurveTool::FirstParameter(Cu2);
-  Umin(1)   = 0.;
   Umax(2)   = RealLast();
   Umax(3)   = Geom2dGcc_CurveTool::LastParameter(Cu2);
-  Umax(1)   = 2 * M_PI;
   Ufirst(2) = Param1;
   Ufirst(3) = Param2;
-  Ufirst(1) = M_PI;
-  tol(1)    = 2.e-15;
-  tol(2)    = 1.e-15;
-  tol(3)    = Geom2dGcc_CurveTool::EpsX(Cu2, std::abs(Tolerance));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  Ufirst(1) =
+    pointStartAngle(ElCLib::Value(Param1, L1), Geom2dGcc_CurveTool::Value(Cu2, Param2), Point3);
+  tol(1) = 2.e-15;
+  tol(2) = 1.e-15;
+  tol(3) = Geom2dGcc_CurveTool::EpsX(Cu2, std::abs(Tolerance));
+  setAngleBounds(Ufirst(1), 1, Umin, Umax);
+  setPeriodicBounds(Cu2, Ufirst(3), 3, Umin, Umax);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Root.Root(Ufirst);
-    Func.Value(Ufirst, Umin);
+    Ufirst    = *aResult.Solution;
+    Ufirst(3) = curveParameter(Cu2, Ufirst(3));
+    Ufirst(1) = ElCLib::InPeriod(Ufirst(1), 0., 2. * M_PI);
     gp_Pnt2d centre1(L1.Location());
     gp_Pnt2d point1(centre1.XY() + Ufirst(2) * L1.Direction().XY());
     gp_Pnt2d point2;
     gp_Vec2d Tan2;
-    Geom2dGcc_CurveTool::D1(Cu2, Ufirst(2), point2, Tan2);
+    Geom2dGcc_CurveTool::D1(Cu2, Ufirst(3), point2, Tan2);
     GccAna_Circ2d3Tan circ(point1, point2, Point3, Tol);
-    if (circ.IsDone())
+    if (isCircle(circ, Tol))
     {
       cirsol = circ.ThisSolution(1);
       gp_Pnt2d centre(cirsol.Location());
-      double   pscal = centre.XY().Dot(gp_XY(-L1.Direction().Y(), L1.Direction().X()));
+      double   pscal =
+        (centre.XY() - L1.Location().XY()).Dot(gp_XY(-L1.Direction().Y(), L1.Direction().X()));
       gp_Vec2d Tan1(L1.Direction().XY());
-      gp_Vec2d Tan3(-std::sin(Ufirst(1)), std::cos(Ufirst(1)));
-      double   normetan1 = Tan1.Magnitude();
-      double   normetan2 = Tan2.Magnitude();
-      double   normetan3 = Tan3.Magnitude();
-      gp_Vec2d Vec1(point1, centre);
-      gp_Vec2d Vec2(point2, centre);
-      gp_Vec2d Vec3(Point3, centre);
-      double   normevec1 = Vec1.Magnitude();
-      double   normevec2 = Vec2.Magnitude();
-      double   normevec3 = Vec3.Magnitude();
-      double   dot1, dot2, dot3;
-      if (normevec1 >= gp::Resolution() && normetan1 >= gp::Resolution())
-      {
-        dot1 = Vec1.Dot(Tan1) / (normevec1 * normetan1);
-      }
-      else
-      {
-        dot1 = 0.;
-      }
-      if (normevec2 >= gp::Resolution() && normetan2 >= gp::Resolution())
-      {
-        dot2 = Vec2.Dot(Tan2) / (normevec2 * normetan2);
-      }
-      else
-      {
-        dot2 = 0.;
-      }
-      if (normevec3 >= gp::Resolution() && normetan3 >= gp::Resolution())
-      {
-        dot3 = Vec3.Dot(Tan3) / (normevec3 * normetan3);
-      }
-      else
-      {
-        dot3 = 0.;
-      }
-      Tol = 1.e-12;
-      if (dot1 <= Tol && dot2 <= Tol && dot3 <= Tol)
+      if (isTangent(centre, point1, Tan1, Tol) && isTangent(centre, point2, Tan2, Tol))
       {
         if (Qualified1.IsUnqualified() || (Qualified1.IsOutside() && pscal <= 0.)
             || (Qualified1.IsEnclosed() && pscal >= 0.))
         {
-          double Angle1 = Vec2.Angle(Tan2);
-          if (Qualified2.IsUnqualified() || (Qualified2.IsEnclosing() && Angle1 <= 0.)
-              || (Qualified2.IsOutside() && Angle1 >= 0)
-              || (Qualified2.IsEnclosed() && Angle1 <= 0.))
+          if (Geom2dGcc_Position::Find(Qualified2.Qualifier(), Cu2, Ufirst(3), cirsol, Tol))
           {
             qualifier1 = Qualified1.Qualifier();
             qualifier2 = Qualified2.Qualifier();
             qualifier3 = GccEnt_noqualifier;
             pararg1    = Ufirst(2);
-            par1sol    = 0.;
             pnttg1sol  = point1;
             pararg2    = Ufirst(3);
             pnttg2sol  = point2;
-            par2sol    = 0.;
             pararg3    = 0.;
             pnttg3sol  = Point3;
-            par3sol    = 0.;
+            par1sol    = ElCLib::Parameter(cirsol, pnttg1sol);
+            par2sol    = ElCLib::Parameter(cirsol, pnttg2sol);
+            par3sol    = ElCLib::Parameter(cirsol, pnttg3sol);
             WellDone   = true;
           }
         }
@@ -1214,14 +1004,12 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedCirc& Q
   gp_Lin2d                    L2  = Qualified2.Qualified();
   Geom2dAdaptor_Curve         Cu3 = Qualified3.Qualified();
   Geom2dGcc_FunctionTanCuCuCu Func(C1, L2, Cu3);
-  math_Vector                 Umin(1, 3);
-  math_Vector                 Umax(1, 3);
-  math_Vector                 Ufirst(1, 3);
-  math_Vector                 tol(1, 3);
-  Umin(1)   = 0.;
+  MathUtils_Vector            Umin(1, 3);
+  MathUtils_Vector            Umax(1, 3);
+  MathUtils_Vector            Ufirst(1, 3);
+  MathUtils_Vector            tol(1, 3);
   Umin(2)   = RealFirst();
   Umin(3)   = Geom2dGcc_CurveTool::FirstParameter(Cu3);
-  Umax(1)   = 2 * M_PI;
   Umax(2)   = RealLast();
   Umax(3)   = Geom2dGcc_CurveTool::LastParameter(Cu3);
   Ufirst(1) = Param1;
@@ -1230,91 +1018,53 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedCirc& Q
   tol(1)    = 2.e-15 * M_PI;
   tol(2)    = 1.e-15;
   tol(3)    = Geom2dGcc_CurveTool::EpsX(Cu3, std::abs(Tolerance));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  setAngleBounds(Ufirst(1), 1, Umin, Umax);
+  setPeriodicBounds(Cu3, Ufirst(3), 3, Umin, Umax);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Func.Value(Ufirst, Umin);
-    Root.Root(Ufirst);
-    gp_Pnt2d centre1(C1.Location());
-    double   R1 = C1.Radius();
-    gp_Pnt2d point1(centre1.XY() + R1 * gp_XY(std::cos(Ufirst(1)), std::sin(Ufirst(1))));
+    Ufirst    = *aResult.Solution;
+    Ufirst(3) = curveParameter(Cu3, Ufirst(3));
+    Ufirst(1) = ElCLib::InPeriod(Ufirst(1), 0., 2. * M_PI);
+    gp_Pnt2d point1;
+    gp_Vec2d Tan1;
+    ElCLib::D1(Ufirst(1), C1, point1, Tan1);
     gp_Pnt2d centre2(L2.Location());
     gp_Pnt2d point2(centre2.XY() + Ufirst(2) * L2.Direction().XY());
     gp_Pnt2d point3;
     gp_Vec2d Tan3;
     Geom2dGcc_CurveTool::D1(Cu3, Ufirst(3), point3, Tan3);
     GccAna_Circ2d3Tan circ(point1, point2, point3, Tol);
-    if (circ.IsDone())
+    if (isCircle(circ, Tol))
     {
       cirsol = circ.ThisSolution(1);
       gp_Pnt2d centre(cirsol.Location());
-      gp_Vec2d Tan1(-std::sin(Ufirst(1)), std::cos(Ufirst(1)));
       gp_Vec2d Tan2(L2.Direction().XY());
-      double   normetan1 = Tan1.Magnitude();
-      double   normetan2 = Tan2.Magnitude();
-      double   normetan3 = Tan3.Magnitude();
-      gp_Vec2d Vec1(point1, centre);
-      gp_Vec2d Vec2(point2, centre);
-      gp_Vec2d Vec3(point3, centre);
-      double   normevec1 = Vec1.Magnitude();
-      double   normevec2 = Vec2.Magnitude();
-      double   normevec3 = Vec3.Magnitude();
-      double   dot1, dot2, dot3;
-      if (normevec1 >= gp::Resolution() && normetan1 >= gp::Resolution())
+      if (isTangent(centre, point1, Tan1, Tol) && isTangent(centre, point2, Tan2, Tol)
+          && isTangent(centre, point3, Tan3, Tol))
       {
-        dot1 = Vec1.Dot(Tan1) / (normevec1 * normetan1);
-      }
-      else
-      {
-        dot1 = 0.;
-      }
-      if (normevec2 >= gp::Resolution() && normetan2 >= gp::Resolution())
-      {
-        dot2 = Vec2.Dot(Tan2) / (normevec2 * normetan2);
-      }
-      else
-      {
-        dot2 = 0.;
-      }
-      if (normevec3 >= gp::Resolution() && normetan3 >= gp::Resolution())
-      {
-        dot3 = Vec3.Dot(Tan3) / (normevec3 * normetan3);
-      }
-      else
-      {
-        dot3 = 0.;
-      }
-      Tol = 1.e-12;
-      if (dot1 <= Tol && dot2 <= Tol && dot3 <= Tol)
-      {
-        double dist = centre1.Distance(centre);
-        double Rsol = cirsol.Radius();
-        if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Rsol >= R1 && dist <= Rsol)
-            || (Qualified1.IsOutside() && dist >= Rsol)
-            || (Qualified1.IsEnclosed() && Rsol <= R1 && dist <= Rsol))
+        if (Geom2dGcc_Position::Find(Qualified1.Qualifier(), C1, point1, cirsol, Tol))
         {
-          double pscal = centre.XY().Dot(gp_XY(-L2.Direction().Y(), L2.Direction().X()));
+          double pscal =
+            (centre.XY() - L2.Location().XY()).Dot(gp_XY(-L2.Direction().Y(), L2.Direction().X()));
           if (Qualified2.IsUnqualified() || (Qualified2.IsOutside() && pscal <= 0.)
               || (Qualified2.IsEnclosed() && pscal >= 0.))
           {
-            double Angle1 = Vec3.Angle(Tan3);
-            if (Qualified3.IsUnqualified() || (Qualified3.IsEnclosing() && Angle1 <= 0.)
-                || (Qualified3.IsOutside() && Angle1 >= 0)
-                || (Qualified3.IsEnclosed() && Angle1 <= 0.))
+            if (Geom2dGcc_Position::Find(Qualified3.Qualifier(), Cu3, Ufirst(3), cirsol, Tol))
             {
               qualifier1 = Qualified1.Qualifier();
               qualifier2 = Qualified2.Qualifier();
               qualifier3 = Qualified3.Qualifier();
               pararg1    = Ufirst(1);
-              par1sol    = 0.;
               pnttg1sol  = point1;
               pararg2    = Ufirst(2);
               pnttg2sol  = point2;
-              par2sol    = 0.;
               pararg3    = Ufirst(3);
               pnttg3sol  = point3;
-              par3sol    = 0.;
+              par1sol    = ElCLib::Parameter(cirsol, pnttg1sol);
+              par2sol    = ElCLib::Parameter(cirsol, pnttg2sol);
+              par3sol    = ElCLib::Parameter(cirsol, pnttg3sol);
               WellDone   = true;
             }
           }
@@ -1359,100 +1109,60 @@ Geom2dGcc_Circ2d3TanIter::Geom2dGcc_Circ2d3TanIter(const GccEnt_QualifiedCirc& Q
   Geom2dAdaptor_Curve         Cu2 = Qualified2.Qualified();
   gp_Circ2d                   C3(gp_Ax2d(Point3, gp_Dir2d(gp_Dir2d::D::X)), 0.);
   Geom2dGcc_FunctionTanCuCuCu Func(C1, C3, Cu2);
-  math_Vector                 Umin(1, 3);
-  math_Vector                 Umax(1, 3);
-  math_Vector                 Ufirst(1, 3);
-  math_Vector                 tol(1, 3);
-  Umin(1)   = 0.;
+  MathUtils_Vector            Umin(1, 3);
+  MathUtils_Vector            Umax(1, 3);
+  MathUtils_Vector            Ufirst(1, 3);
+  MathUtils_Vector            tol(1, 3);
   Umin(3)   = Geom2dGcc_CurveTool::FirstParameter(Cu2);
-  Umin(2)   = 0.;
-  Umax(1)   = 2 * M_PI;
   Umax(3)   = Geom2dGcc_CurveTool::LastParameter(Cu2);
-  Umax(2)   = 2 * M_PI;
   Ufirst(1) = Param1;
-  Ufirst(2) = M_PI;
+  Ufirst(2) =
+    pointStartAngle(ElCLib::Value(Param1, C1), Geom2dGcc_CurveTool::Value(Cu2, Param2), Point3);
   Ufirst(3) = Param2;
   tol(1)    = 2.e-15 * M_PI;
   tol(2)    = 2.e-15 * M_PI;
   tol(3)    = Geom2dGcc_CurveTool::EpsX(Cu2, std::abs(Tolerance));
-  math_FunctionSetRoot Root(Func, tol);
-  Root.Perform(Func, Ufirst, Umin, Umax);
-  if (Root.IsDone())
+  setAngleBounds(Ufirst(1), 1, Umin, Umax);
+  setAngleBounds(Ufirst(2), 2, Umin, Umax);
+  setPeriodicBounds(Cu2, Ufirst(3), 3, Umin, Umax);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(Func, Ufirst, tol, Umin, Umax);
+  if (aResult.IsDone())
   {
-    Root.Root(Ufirst);
-    Func.Value(Ufirst, Umin);
-    gp_Pnt2d centre1(C1.Location());
-    double   R1 = C1.Radius();
-    gp_Pnt2d point1(centre1.XY() + R1 * gp_XY(std::cos(Ufirst(1)), std::sin(Ufirst(1))));
+    Ufirst    = *aResult.Solution;
+    Ufirst(3) = curveParameter(Cu2, Ufirst(3));
+    Ufirst(1) = ElCLib::InPeriod(Ufirst(1), 0., 2. * M_PI);
+    Ufirst(2) = ElCLib::InPeriod(Ufirst(2), 0., 2. * M_PI);
+    gp_Pnt2d point1;
+    gp_Vec2d Tan1;
+    ElCLib::D1(Ufirst(1), C1, point1, Tan1);
     gp_Pnt2d point2;
     //     gp_Vec2d Tan2,Nor2;
     gp_Vec2d Tan2;
-    Geom2dGcc_CurveTool::D1(Cu2, Ufirst(2), point2, Tan2);
+    Geom2dGcc_CurveTool::D1(Cu2, Ufirst(3), point2, Tan2);
     GccAna_Circ2d3Tan circ(point1, point2, Point3, Tol);
-    if (circ.IsDone())
+    if (isCircle(circ, Tol))
     {
       cirsol = circ.ThisSolution(1);
       gp_Pnt2d centre(cirsol.Location());
-      gp_Vec2d Tan1(-std::sin(Ufirst(1)), std::cos(Ufirst(1)));
-      gp_Vec2d Tan3(-std::sin(Ufirst(3)), std::cos(Ufirst(3)));
-      double   normetan2 = Tan2.Magnitude();
-      gp_Vec2d Vec1(point1, centre);
-      gp_Vec2d Vec2(point2, centre);
-      gp_Vec2d Vec3(Point3, centre);
-      double   normevec1 = Vec1.Magnitude();
-      double   normevec2 = Vec2.Magnitude();
-      double   normevec3 = Vec3.Magnitude();
-      double   dot1, dot2, dot3;
-      if (normevec1 >= gp::Resolution())
+      if (isTangent(centre, point1, Tan1, Tol) && isTangent(centre, point2, Tan2, Tol))
       {
-        dot1 = Vec1.Dot(Tan1) / (normevec1);
-      }
-      else
-      {
-        dot1 = 0.;
-      }
-      if (normevec2 >= gp::Resolution() && normetan2 >= gp::Resolution())
-      {
-        dot2 = Vec2.Dot(Tan2) / (normevec2 * normetan2);
-      }
-      else
-      {
-        dot2 = 0.;
-      }
-      if (normevec3 >= gp::Resolution())
-      {
-        dot3 = Vec3.Dot(Tan3) / (normevec3);
-      }
-      else
-      {
-        dot3 = 0.;
-      }
-      Tol = 1.e-12;
-      if (dot1 <= Tol && dot2 <= Tol && dot3 <= Tol)
-      {
-        double dist = centre1.Distance(centre);
-        double Rsol = cirsol.Radius();
-        if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Rsol >= R1 && dist <= Rsol)
-            || (Qualified1.IsOutside() && dist >= Rsol)
-            || (Qualified1.IsEnclosed() && Rsol <= R1 && dist <= Rsol))
+        if (Geom2dGcc_Position::Find(Qualified1.Qualifier(), C1, point1, cirsol, Tol))
         {
-          double Angle1 = Vec2.Angle(Tan2);
-          if (Qualified2.IsUnqualified() || (Qualified2.IsEnclosing() && Angle1 <= 0.)
-              || (Qualified2.IsOutside() && Angle1 >= 0)
-              || (Qualified2.IsEnclosed() && Angle1 <= 0.))
+          if (Geom2dGcc_Position::Find(Qualified2.Qualifier(), Cu2, Ufirst(3), cirsol, Tol))
           {
             qualifier1 = Qualified1.Qualifier();
             qualifier2 = Qualified2.Qualifier();
             qualifier3 = GccEnt_noqualifier;
             pararg1    = Ufirst(1);
-            par1sol    = 0.;
             pnttg1sol  = point1;
-            pararg2    = Ufirst(2);
+            pararg2    = Ufirst(3);
             pnttg2sol  = point2;
-            par2sol    = 0.;
             pararg3    = 0.;
             pnttg3sol  = Point3;
-            par3sol    = 0.;
+            par1sol    = ElCLib::Parameter(cirsol, pnttg1sol);
+            par2sol    = ElCLib::Parameter(cirsol, pnttg2sol);
+            par3sol    = ElCLib::Parameter(cirsol, pnttg3sol);
             WellDone   = true;
           }
         }
@@ -1558,7 +1268,7 @@ bool Geom2dGcc_Circ2d3TanIter::IsTheSame2() const
     throw StdFail_NotDone();
   }
 
-  if (TheSame3 == 0)
+  if (TheSame2 == 0)
   {
     return false;
   }
@@ -1573,5 +1283,5 @@ bool Geom2dGcc_Circ2d3TanIter::IsTheSame3() const
     throw StdFail_NotDone();
   }
 
-  return true;
+  return TheSame3 != 0;
 }

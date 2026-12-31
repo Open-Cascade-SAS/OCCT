@@ -21,9 +21,8 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
-#include <math_FunctionSetWithDerivatives.hxx>
 #include <Standard_Boolean.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <NCollection_Array1.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <Standard_Integer.hxx>
@@ -31,44 +30,44 @@
 #include <gp_Vec.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
-class math_Matrix;
+class MathUtils_Matrix;
 class gp_Pnt;
 class Blend_Point;
 
 //! Deferred class for a function used to compute a blending
 //! surface between two surfaces, using a guide line.
-//! The vector <X> used in Value, Values and Derivatives methods
+//! Vector <X> used in Value and Values methods
 //! has to be the vector of the parametric coordinates U1,V1,
 //! U2,V2, of the extremities of a section on the first and
 //! second surface.
-class Blend_AppFunction : public math_FunctionSetWithDerivatives
+//!
+//! Vectors and matrices can have any lower bounds: access them with At() and ChangeAt().
+class Blend_AppFunction
 {
 public:
   DEFINE_STANDARD_ALLOC
 
+  virtual ~Blend_AppFunction() = default;
+
   //! returns the number of variables of the function.
-  Standard_EXPORT int NbVariables() const override = 0;
+  Standard_EXPORT virtual int NbVariables() const = 0;
 
   //! returns the number of equations of the function.
-  Standard_EXPORT int NbEquations() const override = 0;
+  Standard_EXPORT virtual int NbEquations() const = 0;
 
   //! computes the values <F> of the Functions for the
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override = 0;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override = 0;
+  Standard_EXPORT virtual bool Value(const MathUtils_Vector& X, MathUtils_Vector& F) = 0;
 
   //! returns the values <F> of the functions and the derivatives
   //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override = 0;
+  Standard_EXPORT virtual bool Values(const MathUtils_Vector& X,
+                                      MathUtils_Vector&       F,
+                                      MathUtils_Matrix&       D) = 0;
 
   //! Sets the value of the parameter along the guide line.
   //! This determines the plane in which the solution has
@@ -84,19 +83,21 @@ public:
   //! Returns in the vector Tolerance the parametric tolerance
   //! for each of the 4 variables;
   //! Tol is the tolerance used in 3d space.
-  Standard_EXPORT virtual void GetTolerance(math_Vector& Tolerance, const double Tol) const = 0;
+  Standard_EXPORT virtual void GetTolerance(MathUtils_Vector& Tolerance,
+                                            const double      Tol) const = 0;
 
   //! Returns in the vector InfBound the lowest values allowed
   //! for each of the 4 variables.
   //! Returns in the vector SupBound the greatest values allowed
   //! for each of the 4 variables.
-  Standard_EXPORT virtual void GetBounds(math_Vector& InfBound, math_Vector& SupBound) const = 0;
+  Standard_EXPORT virtual void GetBounds(MathUtils_Vector& InfBound,
+                                         MathUtils_Vector& SupBound) const = 0;
 
   //! Returns true if Sol is a zero of the function.
   //! Tol is the tolerance used in 3d space.
   //! The computation is made at the current value of
   //! the parameter on the guide line.
-  Standard_EXPORT virtual bool IsSolution(const math_Vector& Sol, const double Tol) = 0;
+  Standard_EXPORT virtual bool IsSolution(const MathUtils_Vector& Sol, const double Tol) = 0;
 
   //! Returns the minimal Distance between two
   //! extremities of calculated sections.
@@ -142,11 +143,11 @@ public:
   //! BoundTol error at the Boundary
   //! AngleTol tangent error at the Boundary
   //! SurfTol error inside the surface.
-  Standard_EXPORT virtual void GetTolerance(const double BoundTol,
-                                            const double SurfTol,
-                                            const double AngleTol,
-                                            math_Vector& Tol3d,
-                                            math_Vector& Tol1D) const = 0;
+  Standard_EXPORT virtual void GetTolerance(const double      BoundTol,
+                                            const double      SurfTol,
+                                            const double      AngleTol,
+                                            MathUtils_Vector& Tol3d,
+                                            MathUtils_Vector& Tol1D) const = 0;
 
   Standard_EXPORT virtual void Knots(NCollection_Array1<double>& TKnots) = 0;
 

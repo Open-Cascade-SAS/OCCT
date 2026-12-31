@@ -61,11 +61,6 @@ Standard_EXPORT void debwesmf(const int i)
   std::cout << "++ debwesmf " << i << std::endl;
 }
 
-Standard_EXPORT void debcorriso(const int i)
-{
-  std::cout << "++ debcorriso " << i << std::endl;
-}
-
 #endif
 
 Standard_EXPORT bool FUN_tool_ClosedW(const TopoDS_Wire& W);
@@ -81,21 +76,6 @@ void TopOpeBRepBuild_Builder::GWESMakeFaces(const TopoDS_Shape&             FF,
                                             TopOpeBRepBuild_WireEdgeSet&    WES,
                                             NCollection_List<TopoDS_Shape>& LOF)
 {
-#ifdef OCCT_DEBUG
-  int  iF;
-  bool tSPS = GtraceSPS(FF, iF);
-  DEBSHASET(s, "#--- GWESMakeFaces ", WES, " ");
-  if (tSPS)
-  {
-    GdumpSHA(FF, (void*)s.ToCString());
-    std::cout << std::endl;
-    WES.DumpSS();
-  }
-  if (tSPS)
-  {
-    debwesmf(iF);
-  }
-#endif
 
   const bool                  ForceClass = true;
   TopOpeBRepBuild_FaceBuilder FABU;
@@ -348,18 +328,6 @@ void TopOpeBRepBuild_Builder::GFABUMakeFaces(
   NCollection_List<TopoDS_Shape>&                                  LOF,
   NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher>& MWisOld)
 {
-#ifdef OCCT_DEBUG
-  int  iF;
-  bool tSPS = GtraceSPS(FF, iF);
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    GdumpSHA(FF, (char*)"#--- GFABUMakeFaces ");
-    std::cout << std::endl;
-    GdumpFABU(FABU);
-    debgfabu(iF);
-  }
-#endif
 
   NCollection_List<TopoDS_Shape> lnewFace;
   TopoDS_Face                    newFace;
@@ -630,11 +598,6 @@ void TopOpeBRepBuild_Builder::GFABUMakeFaces(
       } // !isold
       //--ofv.
 
-#ifdef OCCT_DEBUG
-      if (tSPS)
-        std::cout << "#--- GFABUMakeFaces " << iF << " : " << ne << " edges" << std::endl;
-#endif
-
       // xpu : 13-11-97
       if (ne != 0)
       {
@@ -715,17 +678,6 @@ void TopOpeBRepBuild_Builder::GFABUMakeFaces(
     lnewFace.Append(newFace);
 
   } // FABU.MoreFace()
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    std::cout << std::endl;
-    GdumpSHA(FF, (char*)"#--- GFABUMakeFaces avant regularize");
-    std::cout << std::endl;
-    GdumpFABU(FABU);
-    debgfabu(iF);
-  }
-#endif
 
   // xpu281098 : regularisation after purge processings (cto009L2,f4ou)
   //  RegularizeFaces(FF,lnewFace,LOF);

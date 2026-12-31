@@ -72,40 +72,16 @@ public:
                                      const double UVMaxStep,
                                      const double Fleche);
 
-  //! Flag theIsReqToKeepRLine has been entered only for
-  //! compatibility with TopOpeBRep package. It shall be deleted
-  //! after deleting TopOpeBRep.
-  //! When intersection result returns IntPatch_RLine and another
-  //! IntPatch_Line (not restriction) we (in case of theIsReqToKeepRLine==TRUE)
-  //! will always keep both lines even if they are coincided.
-  //! Flag theIsReqToPostWLProc has been entered only for
-  //! compatibility with TopOpeBRep package. It shall be deleted
-  //! after deleting TopOpeBRep.
-  //! If theIsReqToPostWLProc == FALSE, then we will work with Walking-line
-  //! obtained after intersection algorithm directly (without any post-processing).
   Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Surface>&   S1,
                                const occ::handle<Adaptor3d_TopolTool>& D1,
                                const occ::handle<Adaptor3d_Surface>&   S2,
                                const occ::handle<Adaptor3d_TopolTool>& D2,
                                const double                            TolArc,
                                const double                            TolTang,
-                               const bool                              isGeomInt            = true,
-                               const bool                              theIsReqToKeepRLine  = false,
-                               const bool                              theIsReqToPostWLProc = true);
+                               const bool                              isGeomInt = true);
 
   //! If isGeomInt == false, then method
   //! Param-Param intersection will be used.
-  //! Flag theIsReqToKeepRLine has been entered only for
-  //! compatibility with TopOpeBRep package. It shall be deleted
-  //! after deleting TopOpeBRep.
-  //! When intersection result returns IntPatch_RLine and another
-  //! IntPatch_Line (not restriction) we (in case of theIsReqToKeepRLine==TRUE)
-  //! will always keep both lines even if they are coincided.
-  //! Flag theIsReqToPostWLProc has been entered only for
-  //! compatibility with TopOpeBRep package. It shall be deleted
-  //! after deleting TopOpeBRep.
-  //! If theIsReqToPostWLProc == FALSE, then we will work with Walking-line
-  //! obtained after intersection algorithm directly (without any post-processing).
   Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Surface>&   S1,
                                const occ::handle<Adaptor3d_TopolTool>& D1,
                                const occ::handle<Adaptor3d_Surface>&   S2,
@@ -113,9 +89,7 @@ public:
                                const double                            TolArc,
                                const double                            TolTang,
                                NCollection_List<IntSurf_PntOn2S>&      LOfPnts,
-                               const bool                              isGeomInt            = true,
-                               const bool                              theIsReqToKeepRLine  = false,
-                               const bool                              theIsReqToPostWLProc = true);
+                               const bool                              isGeomInt = true);
 
   //! Perform with start point
   Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Surface>&   S1,
@@ -212,12 +186,6 @@ private:
                                         const GeomAbs_SurfaceType               typs1,
                                         const GeomAbs_SurfaceType               typs2);
 
-  //! Flag theIsReqToKeepRLine has been entered only for
-  //! compatibility with TopOpeBRep package. It shall be deleted
-  //! after deleting TopOpeBRep.
-  //! When intersection result returns IntPatch_RLine and another
-  //! IntPatch_Line (not restriction) we (in case of theIsReqToKeepRLine==TRUE)
-  //! will always keep both lines even if they are coincided.
   Standard_EXPORT void GeomGeomPerfom(const occ::handle<Adaptor3d_Surface>&   S1,
                                       const occ::handle<Adaptor3d_TopolTool>& D1,
                                       const occ::handle<Adaptor3d_Surface>&   S2,
@@ -226,8 +194,7 @@ private:
                                       const double                            TolTang,
                                       NCollection_List<IntSurf_PntOn2S>&      LOfPnts,
                                       const GeomAbs_SurfaceType               typs1,
-                                      const GeomAbs_SurfaceType               typs2,
-                                      const bool                              theIsReqToKeepRLine);
+                                      const GeomAbs_SurfaceType               typs2);
 
   Standard_EXPORT void GeomParamPerfom(const occ::handle<Adaptor3d_Surface>&   S1,
                                        const occ::handle<Adaptor3d_TopolTool>& D1,

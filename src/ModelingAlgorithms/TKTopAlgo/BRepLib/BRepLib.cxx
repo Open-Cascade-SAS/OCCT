@@ -44,7 +44,7 @@
 #include <BRepLib_MakeFace.hxx>
 #include <BSplCLib.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_LocateExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2dAdaptor.hxx>
@@ -60,7 +60,6 @@
 #include <GeomAdaptor_Surface.hxx>
 #include <GeomLib.hxx>
 #include <GeomLProp_SLProps.hxx>
-#include <gp.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Pln.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
@@ -89,10 +88,6 @@
 
 #include <algorithm>
 
-// TODO - not thread-safe static variables
-static double                  thePrecision = Precision::Confusion();
-static occ::handle<Geom_Plane> thePlane;
-
 static void InternalUpdateTolerances(const TopoDS_Shape& theOldShape,
                                      const bool          IsVerifyTolerance,
                                      const bool          IsMutableInput,
@@ -120,38 +115,6 @@ struct BRepLib_ComparePoints
     return false;
   }
 };
-
-//=================================================================================================
-
-void BRepLib::Precision(const double P)
-{
-  thePrecision = P;
-}
-
-//=================================================================================================
-
-double BRepLib::Precision()
-{
-  return thePrecision;
-}
-
-//=================================================================================================
-
-void BRepLib::Plane(const occ::handle<Geom_Plane>& P)
-{
-  thePlane = P;
-}
-
-//=================================================================================================
-
-const occ::handle<Geom_Plane>& BRepLib::Plane()
-{
-  if (thePlane.IsNull())
-  {
-    thePlane = new Geom_Plane(gp::XOY());
-  }
-  return thePlane;
-}
 
 //=================================================================================================
 
@@ -1040,11 +1003,12 @@ static bool EvalTol(const occ::handle<Geom2d_Curve>& pc,
                     const double                     tol,
                     double&                          tolbail)
 {
-  int                 ok = 0;
-  double              f  = gac.FirstParameter();
-  double              l  = gac.LastParameter();
-  Extrema_LocateExtPC Projector;
-  Projector.Initialize(gac, f, l, tol);
+  int              ok = 0;
+  double           f  = gac.FirstParameter();
+  double           l  = gac.LastParameter();
+  ExtremaPC_Solver Projector(gac);
+  Projector.SetDomain(f, l);
+  Projector.SetConfig(ExtremaPC::Config::FromTolerance(tol));
   double u, v;
   gp_Pnt p;
   tolbail = tol;
@@ -1054,10 +1018,10 @@ static bool EvalTol(const occ::handle<Geom2d_Curve>& pc,
     t        = (1. - t) * f + t * l;
     pc->Value(t).Coord(u, v);
     p = s->Value(u, v);
-    Projector.Perform(p, t);
-    if (Projector.IsDone())
+    if (const std::optional<ExtremaPC::ExtremumResult> aLocal =
+          Projector.PerformLocal(p, t, Precision::Confusion()))
     {
-      double dist2 = Projector.SquareDistance();
+      double dist2 = aLocal->SquareDistance;
       if (dist2 > tolbail * tolbail)
       {
         tolbail = sqrt(dist2);
@@ -2299,7 +2263,7 @@ GeomAbs_Shape BRepLib::ContinuityOfFaces(const TopoDS_Edge& theEdge,
 
   double f, l, eps;
   BRep_Tool::Range(theEdge, f, l);
-  Extrema_LocateExtPC            ext;
+  ExtremaPC_Solver               ext;
   occ::handle<BRepAdaptor_Curve> aHC2;
 
   eps = (l - f) / 100.;
@@ -2362,13 +2326,15 @@ GeomAbs_Shape BRepLib::ContinuityOfFaces(const TopoDS_Edge& theEdge,
       {
         // adaptor for pcurve on the second surface
         aHC2 = new BRepAdaptor_Curve(anEdgeInFace2, theFace2);
-        ext.Initialize(*aHC2, f, l, Precision::PConfusion());
+        ext.Initialize(*aHC2);
+        ext.SetDomain(f, l);
+        ext.SetConfig(ExtremaPC::Config::FromTolerance(Precision::PConfusion()));
       }
-      ext.Perform(aSP1.Value(), u);
-      if (ext.IsDone() && ext.IsMin())
+      const std::optional<ExtremaPC::ExtremumResult> aLocal =
+        ext.PerformLocal(aSP1.Value(), u, Precision::Confusion());
+      if (aLocal && aLocal->IsMinimum)
       {
-        const Extrema_POnCurv& poc = ext.Point();
-        aSP2.Calculate(poc.Parameter());
+        aSP2.Calculate(aLocal->Parameter);
         aDer2   = aSP2.Derivative();
         aSqLen2 = aDer2.SquareMagnitude();
       }

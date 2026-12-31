@@ -324,8 +324,24 @@ occ::handle<Geom_Curve> GeomProjLib::Project(const occ::handle<Geom_Curve>&   C,
     double                     TolV = std::pow(Tol, 2. / 3);
     ProjLib_CompProjectedCurve Proj(HS, HC, TolU, TolV, -1.);
 
+    if (Proj.NbCurves() == 0)
+    {
+      return GC;
+    }
+
+    // One curve represents only longest continuous part of projection.
     double f, l;
     Proj.Bounds(1, f, l);
+    for (int aPart = 2; aPart <= Proj.NbCurves(); ++aPart)
+    {
+      double aFirst, aLast;
+      Proj.Bounds(aPart, aFirst, aLast);
+      if (aLast - aFirst > l - f)
+      {
+        f = aFirst;
+        l = aLast;
+      }
+    }
     occ::handle<Adaptor2d_Curve2d> HC2d = Proj.Trim(f, l, TolU);
     Approx_CurveOnSurface          Approx(HC2d, HS, f, l, Tol);
     Approx.Perform(16, 14, GeomAbs_C2, true);

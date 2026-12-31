@@ -39,13 +39,11 @@
 #include <gp_Dir2d.hxx>
 #include <gp_Lin2d.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_DirectPolynomialRoots.hxx>
+#include <MathPoly_Quadratic.hxx>
 #include <Standard_NegativeValue.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
 #include <NCollection_Array1.hxx>
-
-typedef math_DirectPolynomialRoots Roots;
 
 //=========================================================================
 //  Circle tangent  :  to circle Qualified1 (C1).                         +
@@ -266,22 +264,25 @@ GccAna_Circ2dTanOnRad::GccAna_Circ2dTanOnRad(const GccEnt_QualifiedCirc& Qualifi
           x0 = x1;
           y0 = y1;
         }
-        Roots Sol((B * B + A * A) / (A * A),
-                  2.0 * (B * C / (A * A) + (B / A) * x0 - y0),
-                  x0 * x0 + y0 * y0 + C * C / (A * A) - Coef(j) + 2.0 * C * x0 / A);
+        const MathPoly::PolyResult Sol =
+          MathPoly::Quadratic((B * B + A * A) / (A * A),
+                              2.0 * (B * C / (A * A) + (B / A) * x0 - y0),
+                              x0 * x0 + y0 * y0 + C * C / (A * A) - Coef(j) + 2.0 * C * x0 / A,
+                              MathPoly::RootCriterion::WithinCoefficientRounding);
         if (Sol.IsDone())
         {
-          for (int i = 1; i <= Sol.NbSolutions(); i++)
+          // A tangent configuration gives its solution twice.
+          for (size_t i = 0; i < Sol.NbRealRootsWithMultiplicity(); ++i)
           {
 
             if (std::abs(D) > Tol)
             {
-              yc = Sol.Value(i);
+              yc = Sol.RootWithMultiplicity(i);
               xc = -(B / A) * yc - C / A;
             }
             else
             {
-              xc = Sol.Value(i);
+              xc = Sol.RootWithMultiplicity(i);
               yc = -(B / A) * xc - C / A;
             }
             Center = gp_Pnt2d(xc, yc);
@@ -399,7 +400,7 @@ void GccAna_Circ2dTanOnRad::CenterOn3(const int Index, double& ParArg, gp_Pnt2d&
   else
   {
     ParArg = parcen3(Index);
-    PntSol = pnttg1sol(Index);
+    PntSol = pntcen3(Index);
   }
 }
 

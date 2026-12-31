@@ -23,19 +23,18 @@
 
 #include <Standard_Boolean.hxx>
 #include <Standard_Real.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
 #include <Standard_Integer.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 class Adaptor3d_Curve;
 class GeomFill_SectionLaw;
 class Geom_Curve;
 class Geom_Surface;
 class gp_Pnt;
-class math_Matrix;
+class MathUtils_Matrix;
 class gp_Vec;
 
-class GeomFill_FunctionGuide : public math_FunctionSetWithDerivatives
+class GeomFill_FunctionGuide
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -50,35 +49,29 @@ public:
                                 const gp_XYZ& XDir);
 
   //! returns the number of variables of the function.
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
   //! returns the number of equations of the function.
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
   //! computes the values <F> of the Functions for the
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
   //! returns the values <F> of the functions and the derivatives
   //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D);
 
   //! returns the values <F> of the T derivatives for
   //! the parameter Param .
-  Standard_EXPORT bool DerivT(const math_Vector& X,
-                              const gp_XYZ&      DCentre,
-                              const gp_XYZ&      DDir,
-                              math_Vector&       DFDT);
+  Standard_EXPORT bool DerivT(const MathUtils_Vector& X,
+                              const gp_XYZ&           DCentre,
+                              const gp_XYZ&           DDir,
+                              MathUtils_Vector&       DFDT);
 
 private:
   Standard_EXPORT void DSDT(const double  U,

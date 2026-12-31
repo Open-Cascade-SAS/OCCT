@@ -21,14 +21,13 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
-#include <math_FunctionWithDerivative.hxx>
 #include <Standard_Boolean.hxx>
 #include <Standard_Real.hxx>
 class Geom_Curve;
 
 //! Searches singularities on fillet.
 //! F(t) = (C1(t) - C2(t)).(C1'(t) - C2'(t));
-class ChFi3d_SearchSing : public math_FunctionWithDerivative
+class ChFi3d_SearchSing
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -40,19 +39,13 @@ public:
   //! variable <X>.
   //! returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const double X, double& F) override;
-
-  //! computes the derivative <D> of the function
-  //! for the variable <X>.
-  //! Returns True if the calculation were successfully done,
-  //! False otherwise.
-  Standard_EXPORT bool Derivative(const double X, double& D) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
   //! computes the value <F> and the derivative <D> of the
   //! function for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT bool Values(const double X, double& F, double& D) override;
+  Standard_EXPORT bool Values(const double X, double& F, double& D);
 
 private:
   occ::handle<Geom_Curve> myC1;

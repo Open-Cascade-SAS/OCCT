@@ -1283,8 +1283,8 @@ static int OCC369(Draw_Interpretor& di, int argc, const char** argv)
   return 0;
 }
 
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <GeomPlate_BuildPlateSurface.hxx>
 
@@ -4892,7 +4892,7 @@ namespace
 struct Task
 {
   Message_ProgressRange Range;
-  math_Matrix           Mat1, Mat2, Mat3;
+  MathUtils_Matrix      Mat1, Mat2, Mat3;
 
   Task(const Message_ProgressRange& thePR, int theSize)
       : Range(thePR),

@@ -16,6 +16,8 @@
 
 #include <MathPoly_Utils.hxx>
 
+#include <array>
+
 //! Polynomial root finding algorithms.
 namespace MathPoly
 {
@@ -24,18 +26,11 @@ namespace MathPoly
 //! @param theA coefficient of x
 //! @param theB constant term
 //! @return result containing 0 or 1 root, or infinite solutions flag
-#ifdef _MSC_VER
-  #pragma warning(push)
-  #pragma warning(disable : 4723) // potential divide by 0 - guarded by IsZero() check
-#endif
 inline PolyResult Linear(double theA, double theB)
 {
-  const double aCoefficients[2] = {theB, theA};
+  const std::array<double, LowDegree::THE_MAX_DEGREE + 1> aCoefficients = {theB, theA};
   return Utils::SolveDirect(aCoefficients, 1);
 }
-#ifdef _MSC_VER
-  #pragma warning(pop)
-#endif
 
 //! Solve quadratic equation: a*x^2 + b*x + c = 0
 //! Coefficients are scaled by an exact power of two. The discriminant is evaluated with
@@ -44,11 +39,16 @@ inline PolyResult Linear(double theA, double theB)
 //! @param theA coefficient of x^2
 //! @param theB coefficient of x
 //! @param theC constant term
+//! @param theCriterion decides when nearly equal roots are one double root; pass
+//! RootCriterion::WithinCoefficientRounding to report a tangency of rounded coefficients
 //! @return result containing 0, 1, or 2 real roots (sorted in ascending order)
-inline PolyResult Quadratic(double theA, double theB, double theC)
+inline PolyResult Quadratic(double        theA,
+                            double        theB,
+                            double        theC,
+                            RootCriterion theCriterion = RootCriterion::Exact)
 {
-  const double aCoefficients[3] = {theC, theB, theA};
-  return Utils::SolveDirect(aCoefficients, 2);
+  const std::array<double, LowDegree::THE_MAX_DEGREE + 1> aCoefficients = {theC, theB, theA};
+  return Utils::SolveDirect(aCoefficients, 2, theCriterion);
 }
 
 } // namespace MathPoly

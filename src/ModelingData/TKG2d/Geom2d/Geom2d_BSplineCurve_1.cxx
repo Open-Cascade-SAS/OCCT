@@ -615,14 +615,7 @@ double Geom2d_BSplineCurve::Weight(const int Index) const
 {
   Standard_OutOfRange_Raise_if(Index < 1 || Index > myPoles.Length(),
                                "Geom2d_BSplineCurve::Weight");
-  if (IsRational())
-  {
-    return myWeights.Value(Index);
-  }
-  else
-  {
-    return 1.;
-  }
+  return myWeights.Value(Index);
 }
 
 //=================================================================================================
@@ -630,7 +623,7 @@ double Geom2d_BSplineCurve::Weight(const int Index) const
 void Geom2d_BSplineCurve::Weights(NCollection_Array1<double>& W) const
 {
   Standard_DimensionError_Raise_if(W.Length() != myPoles.Length(), "Geom2d_BSplineCurve::Weights");
-  if (IsRational())
+  if (myRational)
   {
     W = myWeights;
   }

@@ -71,12 +71,8 @@ static constexpr double XYZ_TO_RGB_Z_B = 1.0572252;
 
 namespace
 {
-// Returns a reference to the epsilon value.
-inline double& getEpsilonRef() noexcept
-{
-  static double theEpsilon = 0.0001;
-  return theEpsilon;
-}
+// CIELab chroma units; hue is undefined below this value.
+constexpr double THE_LAB_ACHROMATIC_CHROMA = 1.0e-4;
 
 // Validate RGB values are in range [0, 1].
 inline void validateRgbRange(double theR, double theG, double theB)
@@ -150,20 +146,6 @@ struct Quantity_StandardColor
 static constexpr Quantity_StandardColor THE_COLORS[] = {
 #include "Quantity_ColorTable.pxx"
 };
-
-//=================================================================================================
-
-double Quantity_Color::Epsilon() noexcept
-{
-  return getEpsilonRef();
-}
-
-//=================================================================================================
-
-void Quantity_Color::SetEpsilon(const double theEpsilon) noexcept
-{
-  getEpsilonRef() = theEpsilon;
-}
 
 //=================================================================================================
 
@@ -417,8 +399,8 @@ double Quantity_Color::DeltaE2000(const Quantity_Color& theOther) const
   double aCx_mean     = 0.5 * (aC1x + aC2x);
 
   // mean H
-  double ah1x = (aC1x > Epsilon() ? std::atan2(ab1, aa1x) * RAD_TO_DEG : 270.);
-  double ah2x = (aC2x > Epsilon() ? std::atan2(ab2, aa2x) * RAD_TO_DEG : 270.);
+  double ah1x = (aC1x > THE_LAB_ACHROMATIC_CHROMA ? std::atan2(ab1, aa1x) * RAD_TO_DEG : 270.);
+  double ah2x = (aC2x > THE_LAB_ACHROMATIC_CHROMA ? std::atan2(ab2, aa2x) * RAD_TO_DEG : 270.);
   if (ah1x < 0.)
   {
     ah1x += 360.;
@@ -747,7 +729,7 @@ NCollection_Vec3<float> Quantity_Color::Convert_Lab_To_Lch(
   double ab = theLab[2];
 
   double aC = std::sqrt(aa * aa + ab * ab);
-  double aH = (aC > Epsilon() ? std::atan2(ab, aa) * RAD_TO_DEG : 0.);
+  double aH = (aC > THE_LAB_ACHROMATIC_CHROMA ? std::atan2(ab, aa) * RAD_TO_DEG : 0.);
 
   if (aH < 0.)
   {

@@ -66,8 +66,6 @@ public:
 
   Standard_EXPORT bool GBound() const;
 
-  Standard_EXPORT void SetGBound(const bool b);
-
   DEFINE_STANDARD_RTTIEXT(TopOpeBRepDS_ShapeShapeInterference, TopOpeBRepDS_Interference)
 
 private:

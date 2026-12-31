@@ -60,8 +60,6 @@ public:
 
   ~IntPolyh_SectionLine() { Destroy(); }
 
-  Standard_EXPORT void Dump() const;
-
   Standard_EXPORT void Prepend(const IntPolyh_StartPoint& SP);
 
 private:

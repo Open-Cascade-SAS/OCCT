@@ -20,182 +20,18 @@
 #include <gp_Vec2d.hxx>
 #include <AppParCurves_Constraint.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
+#include <AppParCurves_GradientSettings.pxx>
 #include <NCollection_HArray1.hxx>
 #include <AppParCurves_MultiPoint.hxx>
 #include <Precision.hxx>
-#include <math_IntegerVector.hxx>
-#include <math_Gauss.hxx>
-#include <math_Uzawa.hxx>
+#include <StdFail_NotDone.hxx>
 #include Approx_BSpParLeastSquareOfMyBSplGradient_hxx
-
-#include <stdio.h>
-
-#if defined(OCCT_DEBUG) && defined(DRAW) && !defined(WNT)
-
-static bool mydebug = false;
-
-  #include <Draw.hxx>
-  #include <Draw_Appli.hxx>
-  #include <DrawTrSurf.hxx>
-  #include <Draw_Text2D.hxx>
-  #include <Draw_Text3D.hxx>
-  #include <Standard_Integer.hxx>
-  #include <Geom_BSplineCurve.hxx>
-  #include <Geom2d_BSplineCurve.hxx>
-  #include <Geom_Line.hxx>
-  #include <Geom2d_Line.hxx>
-  #include <Geom_TrimmedCurve.hxx>
-  #include <Geom2d_TrimmedCurve.hxx>
-
-static void DUMP(const MultiLine& Line)
-{
-  int i, j, nbP2d, nbP3d, firstP, lastP;
-  firstP = LineTool::FirstPoint(Line);
-  lastP  = LineTool::LastPoint(Line);
-
-  nbP3d       = LineTool::NbP3d(Line);
-  nbP2d       = LineTool::NbP2d(Line);
-  int mynbP3d = nbP3d, mynbP2d = nbP2d;
-  if (nbP3d == 0)
-    mynbP3d = 1;
-  if (nbP2d == 0)
-    mynbP2d = 1;
-
-  NCollection_Array1<gp_Pnt>       tabP(1, mynbP3d);
-  NCollection_Array1<gp_Pnt2d>     tabP2d(1, mynbP2d);
-  NCollection_Array1<gp_Vec>       TabV(1, mynbP3d);
-  NCollection_Array1<gp_Vec2d>     TabV2d(1, mynbP2d);
-  bool                             Ok;
-  occ::handle<Geom_Line>           L3d;
-  occ::handle<Geom2d_Line>         L2d;
-  occ::handle<Geom_TrimmedCurve>   L3dt;
-  occ::handle<Geom2d_TrimmedCurve> L2dt;
-  occ::handle<Draw_Text2D>         T2D;
-  occ::handle<Draw_Text3D>         T3D;
-
-  char solname[100];
-  char mytext[10];
-
-  for (i = firstP; i <= lastP; i++)
-  {
-    if (nbP3d != 0 && nbP2d != 0)
-      LineTool::Value(Line, i, tabP, tabP2d);
-    else if (nbP2d != 0)
-      LineTool::Value(Line, i, tabP2d);
-    else if (nbP3d != 0)
-      LineTool::Value(Line, i, tabP);
-
-    for (j = 1; j <= nbP3d; j++)
-    {
-      Sprintf(solname, "%s%i%s_%i", "p", j, "3d", i);
-      char* Temp = solname;
-      DrawTrSurf::Set(Temp, tabP(j));
-      //      DrawTrSurf::Set(solname, tabP(j));
-      if (i == firstP || i == lastP)
-      {
-        Sprintf(mytext, "%s%i", " ", i);
-        T3D = new Draw_Text3D(tabP(j), mytext, Draw_vert);
-        dout << T3D;
-      }
-    }
-    for (j = 1; j <= nbP2d; j++)
-    {
-      Sprintf(solname, "%s%i%s_%i", "p", j, "2d", i);
-      char* Temp = solname;
-      DrawTrSurf::Set(Temp, tabP2d(j));
-      //      DrawTrSurf::Set(solname, tabP2d(j));
-      if (i == firstP || i == lastP)
-      {
-        Sprintf(mytext, "%s%i", " ", i);
-        T2D = new Draw_Text2D(tabP2d(j), mytext, Draw_vert);
-        dout << T2D;
-      }
-    }
-
-    // The case of tangents at extremities:
-    if (i == firstP || i == lastP)
-    {
-      if (nbP3d != 0 && nbP2d != 0)
-        Ok = LineTool::Tangency(Line, i, TabV, TabV2d);
-      else if (nbP2d != 0)
-        Ok = LineTool::Tangency(Line, i, TabV2d);
-      else if (nbP3d != 0)
-        Ok = LineTool::Tangency(Line, i, TabV);
-
-      if (Ok)
-      {
-        for (j = 1; j <= nbP3d; j++)
-        {
-          Sprintf(solname, "%s%i%s_%i", "t", j, "3d", i);
-          L3d        = new Geom_Line(tabP(j), gp_Dir(TabV(j)));
-          L3dt       = new Geom_TrimmedCurve(L3d, 0.0, 0.3);
-          char* Temp = solname;
-          DrawTrSurf::Set(Temp, L3dt);
-          //	  DrawTrSurf::Set(solname, L3dt);
-        }
-        for (j = 1; j <= nbP2d; j++)
-        {
-          Sprintf(solname, "%s%i%s_%i", "t", j, "2d", i);
-          L2d        = new Geom2d_Line(tabP2d(j), gp_Dir2d(TabV2d(j)));
-          L2dt       = new Geom2d_TrimmedCurve(L2d, 0.0, 0.3);
-          char* Temp = solname;
-          DrawTrSurf::Set(Temp, L2dt);
-          //	  DrawTrSurf::Set(solname, L2dt);
-        }
-      }
-    }
-  }
-  dout.Flush();
-}
-
-static void DUMP(const AppParCurves_MultiBSpCurve& C)
-{
-  static int                        nbappel = 0;
-  int                               i, j, nbP2d, nbP3d;
-  int                               nbpoles = C.NbPoles();
-  int                               deg     = C.Degree();
-  const NCollection_Array1<double>& Knots   = C.Knots();
-  const NCollection_Array1<int>&    Mults   = C.Multiplicities();
-
-  occ::handle<Geom_BSplineCurve>   BSp;
-  occ::handle<Geom2d_BSplineCurve> BSp2d;
-
-  NCollection_Array1<gp_Pnt>   tabPoles(1, nbpoles);
-  NCollection_Array1<gp_Pnt2d> tabPoles2d(1, nbpoles);
-  char                         solname[100];
-
-  nbappel++;
-  for (i = 1; i <= C.NbCurves(); i++)
-  {
-    if (C.Dimension(i) == 3)
-    {
-      C.Curve(i, tabPoles);
-      BSp = new Geom_BSplineCurve(tabPoles, Knots, Mults, deg);
-      Sprintf(solname, "%s%i%s_%i", "c", i, "3d", nbappel);
-      char* Temp = solname;
-      DrawTrSurf::Set(Temp, BSp);
-      //      DrawTrSurf::Set(solname, BSp);
-    }
-    else
-    {
-      C.Curve(i, tabPoles2d);
-      BSp2d = new Geom2d_BSplineCurve(tabPoles2d, Knots, Mults, deg);
-      Sprintf(solname, "%s%i%s_%i", "c", i, "2d", nbappel);
-      char* Temp = solname;
-      DrawTrSurf::Set(Temp, BSp2d);
-      //      DrawTrSurf::Set(solname, BSp2d);
-    }
-  }
-  dout.Flush();
-}
-
-#endif
 
 //=================================================================================================
 
-void Approx_BSplComputeLine::FirstTangencyVector(const MultiLine& Line,
-                                                 const int        index,
-                                                 math_Vector&     V) const
+void Approx_BSplComputeLine::FirstTangencyVector(const MultiLine&  Line,
+                                                 const int         index,
+                                                 MathUtils_Vector& V) const
 {
 
   int i, j, nbP2d, nbP3d;
@@ -246,9 +82,9 @@ void Approx_BSplComputeLine::FirstTangencyVector(const MultiLine& Line,
 
     // Search for a tangent vector by construction of a parabola:
     AppParCurves_Constraint firstC, lastC;
-    firstC = lastC      = AppParCurves_PassPoint;
-    int         nbpoles = 3;
-    math_Vector mypar(index, index + 2);
+    firstC = lastC           = AppParCurves_PassPoint;
+    int              nbpoles = 3;
+    MathUtils_Vector mypar(index, index + 2);
     Parameters(Line, index, index + 2, mypar);
     Approx_BSpParLeastSquareOfMyBSplGradient
                             LSQ(Line, index, index + 2, firstC, lastC, mypar, nbpoles);
@@ -280,9 +116,9 @@ void Approx_BSplComputeLine::FirstTangencyVector(const MultiLine& Line,
 
 //=================================================================================================
 
-void Approx_BSplComputeLine::LastTangencyVector(const MultiLine& Line,
-                                                const int        index,
-                                                math_Vector&     V) const
+void Approx_BSplComputeLine::LastTangencyVector(const MultiLine&  Line,
+                                                const int         index,
+                                                MathUtils_Vector& V) const
 {
   int i, j, nbP2d, nbP3d;
   nbP3d       = LineTool::NbP3d(Line);
@@ -332,9 +168,9 @@ void Approx_BSplComputeLine::LastTangencyVector(const MultiLine& Line,
 
     // Search for a tangent vector by construction of a parabola:
     AppParCurves_Constraint firstC, lastC;
-    firstC = lastC      = AppParCurves_PassPoint;
-    int         nbpoles = 3;
-    math_Vector mypar(index - 2, index);
+    firstC = lastC           = AppParCurves_PassPoint;
+    int              nbpoles = 3;
+    MathUtils_Vector mypar(index - 2, index);
     Parameters(Line, index - 2, index, mypar);
     Approx_BSpParLeastSquareOfMyBSplGradient
                             LSQ(Line, index - 2, index, firstC, lastC, mypar, nbpoles);
@@ -367,9 +203,9 @@ void Approx_BSplComputeLine::LastTangencyVector(const MultiLine& Line,
 //=================================================================================================
 
 double Approx_BSplComputeLine::SearchFirstLambda(const MultiLine&                  Line,
-                                                 const math_Vector&                aPar,
+                                                 const MathUtils_Vector&           aPar,
                                                  const NCollection_Array1<double>& Theknots,
-                                                 const math_Vector&                V,
+                                                 const MathUtils_Vector&           V,
                                                  const int                         index) const
 {
 
@@ -431,9 +267,9 @@ double Approx_BSplComputeLine::SearchFirstLambda(const MultiLine&               
 //=================================================================================================
 
 double Approx_BSplComputeLine::SearchLastLambda(const MultiLine&                  Line,
-                                                const math_Vector&                aPar,
+                                                const MathUtils_Vector&           aPar,
                                                 const NCollection_Array1<double>& Theknots,
-                                                const math_Vector&                V,
+                                                const MathUtils_Vector&           V,
                                                 const int                         index) const
 
 {
@@ -495,15 +331,15 @@ double Approx_BSplComputeLine::SearchLastLambda(const MultiLine&                
 
 //=================================================================================================
 
-Approx_BSplComputeLine::Approx_BSplComputeLine(const MultiLine&   Line,
-                                               const math_Vector& Parameters,
-                                               const int          degreemin,
-                                               const int          degreemax,
-                                               const double       Tolerance3d,
-                                               const double       Tolerance2d,
-                                               const int          NbIterations,
-                                               const bool         cutting,
-                                               const bool         Squares)
+Approx_BSplComputeLine::Approx_BSplComputeLine(const MultiLine&                  Line,
+                                               const NCollection_Array1<double>& Parameters,
+                                               const int                         degreemin,
+                                               const int                         degreemax,
+                                               const double                      Tolerance3d,
+                                               const double                      Tolerance2d,
+                                               const int                         NbIterations,
+                                               const bool                        cutting,
+                                               const bool                        Squares)
 {
   myfirstParam = new NCollection_HArray1<double>(Parameters.Lower(), Parameters.Upper());
   for (int i = Parameters.Lower(); i <= Parameters.Upper(); i++)
@@ -520,27 +356,25 @@ Approx_BSplComputeLine::Approx_BSplComputeLine(const MultiLine&   Line,
   mysquares     = Squares;
   mycut         = cutting;
   myitermax     = NbIterations;
-  alldone       = false;
   mycont        = -1;
   myfirstC      = AppParCurves_TangencyPoint;
   mylastC       = AppParCurves_TangencyPoint;
   myhasknots    = false;
   myhasmults    = false;
   currenttol3d = currenttol2d = RealLast();
-  tolreached                  = false;
   Perform(Line);
 }
 
 //=================================================================================================
 
-Approx_BSplComputeLine::Approx_BSplComputeLine(const math_Vector& Parameters,
-                                               const int          degreemin,
-                                               const int          degreemax,
-                                               const double       Tolerance3d,
-                                               const double       Tolerance2d,
-                                               const int          NbIterations,
-                                               const bool         cutting,
-                                               const bool         Squares)
+Approx_BSplComputeLine::Approx_BSplComputeLine(const NCollection_Array1<double>& Parameters,
+                                               const int                         degreemin,
+                                               const int                         degreemax,
+                                               const double                      Tolerance3d,
+                                               const double                      Tolerance2d,
+                                               const int                         NbIterations,
+                                               const bool                        cutting,
+                                               const bool                        Squares)
 {
   myfirstParam = new NCollection_HArray1<double>(Parameters.Lower(), Parameters.Upper());
   for (int i = Parameters.Lower(); i <= Parameters.Upper(); i++)
@@ -559,12 +393,10 @@ Approx_BSplComputeLine::Approx_BSplComputeLine(const math_Vector& Parameters,
   mysquares     = Squares;
   mycut         = cutting;
   myitermax     = NbIterations;
-  alldone       = false;
   myhasknots    = false;
   myhasmults    = false;
   mycont        = -1;
   currenttol3d = currenttol2d = RealLast();
-  tolreached                  = false;
 }
 
 //=================================================================================================
@@ -590,12 +422,10 @@ Approx_BSplComputeLine::Approx_BSplComputeLine(const int                        
   myitermax     = NbIterations;
   myfirstC      = AppParCurves_TangencyPoint;
   mylastC       = AppParCurves_TangencyPoint;
-  alldone       = false;
   myhasknots    = false;
   myhasmults    = false;
   mycont        = -1;
   currenttol3d = currenttol2d = RealLast();
-  tolreached                  = false;
 }
 
 //=================================================================================================
@@ -611,7 +441,6 @@ Approx_BSplComputeLine::Approx_BSplComputeLine(const MultiLine&                 
                                                const bool                       Squares)
 {
   myConstraints = new NCollection_HArray1<AppParCurves_ConstraintCouple>(1, 2);
-  alldone       = false;
   mydegremin    = degreemin;
   mydegremax    = degreemax;
   mytol3d       = Tolerance3d;
@@ -627,7 +456,6 @@ Approx_BSplComputeLine::Approx_BSplComputeLine(const MultiLine&                 
   myhasmults    = false;
   mycont        = -1;
   currenttol3d = currenttol2d = RealLast();
-  tolreached                  = false;
   Perform(Line);
 }
 
@@ -635,19 +463,19 @@ Approx_BSplComputeLine::Approx_BSplComputeLine(const MultiLine&                 
 
 void Approx_BSplComputeLine::Perform(const MultiLine& Line)
 {
-  alldone = tolreached = false;
-  TheMultiBSpCurve     = AppParCurves_MultiBSpCurve();
+  TheMultiBSpCurve = AppParCurves_MultiBSpCurve();
   mylambda1 = mylambda2 = 0.0;
   currenttol3d = currenttol2d = RealLast();
-
-#if defined(OCCT_DEBUG) && defined(DRAW) && !defined(WNT)
-  if (mydebug)
-    DUMP(Line);
-#endif
+  myParameters.Nullify();
 
   int  i, Thefirstpt, Thelastpt;
   bool Finish = false, begin = true, aCanRefine = true;
 
+  if (LineTool::LastPoint(Line) <= LineTool::FirstPoint(Line) || mydegremin < 1
+      || mydegremax < mydegremin)
+  {
+    return;
+  }
   // Search for the actual constraints given by the Line:
   FindRealConstraints(Line);
 
@@ -661,19 +489,30 @@ void Approx_BSplComputeLine::Perform(const MultiLine& Line)
   myConstraints->SetValue(1, myCouple1);
   myConstraints->SetValue(2, myCouple2);
 
-  math_Vector TheParam(Thefirstpt, Thelastpt, 0.0);
+  MathUtils_Vector TheParam(Thefirstpt, Thelastpt, 0.0);
   if (myfirstParam.IsNull())
   {
     Parameters(Line, Thefirstpt, Thelastpt, TheParam);
   }
   else
   {
+    if (myfirstParam->Length() != TheParam.Length())
+    {
+      return;
+    }
     for (i = myfirstParam->Lower(); i <= myfirstParam->Upper(); i++)
     {
-      TheParam(i + Thefirstpt - 1) = myfirstParam->Value(i);
+      TheParam(i - myfirstParam->Lower() + Thefirstpt) = myfirstParam->Value(i);
     }
   }
 
+  for (int aPoint = Thefirstpt + 1; aPoint <= Thelastpt; ++aPoint)
+  {
+    if (TheParam(aPoint) < TheParam(aPoint - 1))
+    {
+      return;
+    }
+  }
   myParameters = new NCollection_HArray1<double>(TheParam.Lower(), TheParam.Upper());
   for (i = TheParam.Lower(); i <= TheParam.Upper(); i++)
   {
@@ -681,7 +520,8 @@ void Approx_BSplComputeLine::Perform(const MultiLine& Line)
   }
   int    nbknots = 2;
   double l;
-  alldone = false;
+  // True when last knot set gave fit within tolerances.
+  bool isFitted = false;
 
   if (!mycut)
   {
@@ -695,25 +535,33 @@ void Approx_BSplComputeLine::Perform(const MultiLine& Line)
       NCollection_Array1<int>    themults(1, 2);
       theknots(1) = 0.0;
       theknots(2) = 1.0;
-      alldone     = Compute(Line, myfirstpt, mylastpt, TheParam, theknots, themults, aCanRefine);
+      isFitted =
+        Compute(Line, myfirstpt, mylastpt, TheParam, theknots, themults, false, aCanRefine);
     }
     else
     {
       if (!myhasmults)
       {
         NCollection_Array1<int> themults(1, myknots->Length());
-        alldone =
-          Compute(Line, myfirstpt, mylastpt, TheParam, myknots->Array1(), themults, aCanRefine);
+        isFitted = Compute(Line,
+                           myfirstpt,
+                           mylastpt,
+                           TheParam,
+                           myknots->Array1(),
+                           themults,
+                           false,
+                           aCanRefine);
       }
       else
       {
-        alldone = Compute(Line,
-                          myfirstpt,
-                          mylastpt,
-                          TheParam,
-                          myknots->Array1(),
-                          mymults->ChangeArray1(),
-                          aCanRefine);
+        isFitted = Compute(Line,
+                           myfirstpt,
+                           mylastpt,
+                           TheParam,
+                           myknots->Array1(),
+                           mymults->ChangeArray1(),
+                           true,
+                           aCanRefine);
       }
     }
   }
@@ -727,7 +575,16 @@ void Approx_BSplComputeLine::Perform(const MultiLine& Line)
     while (!Finish)
     {
 
-      currenttol3d = currenttol2d = RealLast();
+      // Stop when next knot set needs more poles than data can determine.
+      const int aFirstOrder   = std::max(0, static_cast<int>(realfirstC) - 1);
+      const int aLastOrder    = std::max(0, static_cast<int>(reallastC) - 1);
+      const int aMaxPoles     = Thelastpt - Thefirstpt + 1 + aFirstOrder + aLastOrder;
+      const int aMultiplicity = mycont < 0 ? 1 : std::max(1, mydegremin - mycont);
+      if (nbknots > 2 && !(myhasknots && begin)
+          && mydegremin + 1 + (nbknots - 2) * aMultiplicity > aMaxPoles)
+      {
+        break;
+      }
 
       if (myhasknots && begin)
       {
@@ -741,8 +598,14 @@ void Approx_BSplComputeLine::Perform(const MultiLine& Line)
           // ========================================================
 
           NCollection_Array1<int> TheMults(1, myknots->Length());
-          alldone =
-            Compute(Line, myfirstpt, mylastpt, TheParam, myknots->Array1(), TheMults, aCanRefine);
+          isFitted = Compute(Line,
+                             myfirstpt,
+                             mylastpt,
+                             TheParam,
+                             myknots->Array1(),
+                             TheMults,
+                             false,
+                             aCanRefine);
         }
         else
         {
@@ -751,13 +614,14 @@ void Approx_BSplComputeLine::Perform(const MultiLine& Line)
           // with their multiplicities.
           // ===================================================
 
-          alldone = Compute(Line,
-                            myfirstpt,
-                            mylastpt,
-                            TheParam,
-                            myknots->Array1(),
-                            mymults->ChangeArray1(),
-                            aCanRefine);
+          isFitted = Compute(Line,
+                             myfirstpt,
+                             mylastpt,
+                             TheParam,
+                             myknots->Array1(),
+                             mymults->ChangeArray1(),
+                             true,
+                             aCanRefine);
         }
         begin = false;
       }
@@ -783,26 +647,26 @@ void Approx_BSplComputeLine::Perform(const MultiLine& Line)
           Theknots(i) = (1. - a) * p1 + a * p2;
         }
 
-        alldone = Compute(Line, myfirstpt, mylastpt, TheParam, Theknots, TheMults, aCanRefine);
+        isFitted =
+          Compute(Line, myfirstpt, mylastpt, TheParam, Theknots, TheMults, false, aCanRefine);
       }
 
-      if (!alldone && aCanRefine)
+      if (!isFitted && aCanRefine)
         nbknots++;
       else
         Finish = true;
     }
   }
-
-#if defined(OCCT_DEBUG) && defined(DRAW) && !defined(WNT)
-  if (mydebug && TheMultiBSpCurve.NbCurves() != 0)
-    DUMP(TheMultiBSpCurve);
-#endif
 }
 
 //=================================================================================================
 
 const NCollection_Array1<double>& Approx_BSplComputeLine::Parameters() const
 {
+  if (myParameters.IsNull())
+  {
+    throw StdFail_NotDone();
+  }
   return myParameters->Array1();
 }
 
@@ -822,10 +686,10 @@ AppParCurves_MultiBSpCurve& Approx_BSplComputeLine::ChangeValue()
 
 //=================================================================================================
 
-void Approx_BSplComputeLine::Parameters(const MultiLine& Line,
-                                        const int        firstP,
-                                        const int        lastP,
-                                        math_Vector&     TheParameters) const
+void Approx_BSplComputeLine::Parameters(const MultiLine&  Line,
+                                        const int         firstP,
+                                        const int         lastP,
+                                        MathUtils_Vector& TheParameters) const
 {
   int       i, j, nbP2d, nbP3d;
   double    dist;
@@ -910,9 +774,10 @@ void Approx_BSplComputeLine::Parameters(const MultiLine& Line,
 bool Approx_BSplComputeLine::Compute(const MultiLine&                  Line,
                                      const int                         fpt,
                                      const int                         lpt,
-                                     math_Vector&                      Para,
+                                     MathUtils_Vector&                 Para,
                                      const NCollection_Array1<double>& Knots,
                                      NCollection_Array1<int>&          Mults,
+                                     const bool                        theHasMultiplicities,
                                      bool&                             theCanRefine)
 {
   theCanRefine = true;
@@ -922,15 +787,81 @@ bool Approx_BSplComputeLine::Compute(const MultiLine&                  Line,
   int    nbp = lpt - fpt + 1;
   mylambda1  = 0.0;
   mylambda2  = 0.0;
+  // True if least squares fit which gives tangent lengths has a reversed end tangent.
+  bool isReversed = false;
 
-  math_Vector aParams(Para.Lower(), Para.Upper());
+  const auto isForward = [&](const AppParCurves_MultiCurve& theCurve) {
+    return AppParCurves_IsForwardFit<LineTool>(Line,
+                                               theCurve,
+                                               realfirstC,
+                                               reallastC,
+                                               fpt,
+                                               lpt,
+                                               mytol3d,
+                                               mytol2d);
+  };
+
+  MathUtils_Vector aParams(Para.Lower(), Para.Upper());
+
+  // Coincident points can give equal knots, for which no curve is defined.
+  bool hasEqualKnots = false;
+  for (i = Knots.Lower() + 1; i <= Knots.Upper(); i++)
+  {
+    hasEqualKnots = hasEqualKnots || Knots(i) <= Knots(i - 1);
+  }
+
+  const bool hasCurvature =
+    realfirstC == AppParCurves_CurvaturePoint || reallastC == AppParCurves_CurvaturePoint;
+  const int aNbRows =
+    nbp - (realfirstC != AppParCurves_NoConstraint) - (reallastC != AppParCurves_NoConstraint);
+
+  // Stores fit as result; parameters are stored only if all of them are within range.
+  const auto keep =
+    [&](const AppParCurves_MultiBSpCurve& theCurve, const double theTol3d, const double theTol2d) {
+      TheMultiBSpCurve = theCurve;
+      currenttol3d     = theTol3d;
+      currenttol2d     = theTol2d;
+      for (int aPoint = aParams.Lower(); aPoint <= aParams.Upper(); ++aPoint)
+      {
+        if (aParams(aPoint) <= -0.000001 || aParams(aPoint) >= 1.000001)
+        {
+          return;
+        }
+      }
+      for (int aPoint = aParams.Lower(); aPoint <= aParams.Upper(); ++aPoint)
+      {
+        myParameters->SetValue(aPoint, aParams(aPoint));
+      }
+    };
+  // Fit with forward ends replaces fit with reversed end. Else smaller tolerances decide.
+  const auto keepIfBest =
+    [&](const AppParCurves_MultiBSpCurve& theCurve, const double theTol3d, const double theTol2d) {
+      const bool hasBest        = currenttol3d < RealLast() && TheMultiBSpCurve.NbCurves() > 0;
+      const bool isBestForward  = hasBest && isForward(TheMultiBSpCurve);
+      const bool isCurveForward = isForward(theCurve);
+      if (hasBest && isBestForward != isCurveForward
+            ? isCurveForward
+            : theTol3d <= currenttol3d && theTol2d <= currenttol2d)
+      {
+        keep(theCurve, theTol3d, theTol2d);
+      }
+    };
 
   for (deg = mydegremin; deg <= mydegremax; deg++)
   {
 
     aParams = Para;
+    if (hasCurvature && deg < 2)
+    {
+      continue;
+    }
+    if (theHasMultiplicities
+        && (Mults(Mults.Lower()) != deg + 1 || Mults(Mults.Upper()) != deg + 1))
+    {
+      continue;
+    }
 
-    if (!myhasmults)
+    if (!theHasMultiplicities)
     {
       Mults(Mults.Lower()) = deg + 1;
       Mults(Mults.Upper()) = deg + 1;
@@ -954,36 +885,47 @@ bool Approx_BSplComputeLine::Compute(const MultiLine&                  Line,
       }
     }
 
-    int nbpolestocompare = nbpoles;
-    if (realfirstC == AppParCurves_TangencyPoint)
-      nbpolestocompare++;
-    if (reallastC == AppParCurves_TangencyPoint)
-      nbpolestocompare++;
-    if (realfirstC == AppParCurves_CurvaturePoint)
-      nbpolestocompare++;
-    if (reallastC == AppParCurves_CurvaturePoint)
-      nbpolestocompare++;
-    if (nbpolestocompare > nbp)
+    const int aNbFree = nbpoles - static_cast<int>(realfirstC) - static_cast<int>(reallastC);
+    if (aNbFree < 0 || aNbFree > aNbRows)
     {
-      Interpol(Line);
-      theCanRefine = false;
-      return alldone;
+      if (aNbFree > aNbRows && !hasCurvature)
+      {
+        AppParCurves_MultiBSpCurve               aCurve;
+        occ::handle<NCollection_HArray1<double>> aCurveParams;
+        double                                   aTol3d = 0.0;
+        double                                   aTol2d = 0.0;
+        // Fit with almost as many poles as points can have loops between points,
+        // so interpolation is preferred if errors differ only by rounding.
+        if (interpolate(Line, aCurve, aCurveParams, aTol3d, aTol2d)
+            && aTol3d <= std::max(currenttol3d, Precision::Confusion())
+            && aTol2d <= std::max(currenttol2d, Precision::PConfusion()))
+        {
+          TheMultiBSpCurve = aCurve;
+          myParameters     = aCurveParams;
+          currenttol3d     = aTol3d;
+          currenttol2d     = aTol2d;
+        }
+        theCanRefine = false;
+        return IsToleranceReached();
+      }
+      continue;
     }
+
+    if (hasEqualKnots)
+      continue;
 
     AppParCurves_MultiBSpCurve mySCU(nbpoles);
 
-    if (mysquares)
+    // Tangent scales are not optimized with a curvature constraint.
+    if (mysquares || hasCurvature)
     {
       Approx_BSpParLeastSquareOfMyBSplGradient
         SQ(Line, Knots, Mults, fpt, lpt, realfirstC, reallastC, aParams, nbpoles);
-      mydone = SQ.IsDone();
-      if (mydone)
-      {
-        mySCU = SQ.BSplineValue();
-        SQ.Error(Fv, TheTol3d, TheTol2d);
-      }
-      else
+      if (!SQ.IsDone())
         continue;
+      mySCU = SQ.BSplineValue();
+      SQ.Error(Fv, TheTol3d, TheTol2d);
+      mydone = !mycut || isForward(mySCU);
     }
     else
     {
@@ -1000,8 +942,19 @@ bool Approx_BSplComputeLine::Compute(const MultiLine&                  Line,
           {
             continue;
           }
-          mylambda1 = thefitt.FirstLambda() * deg;
-          mylambda2 = thefitt.LastLambda() * deg;
+          mylambda1  = thefitt.FirstLambda() * deg;
+          mylambda2  = thefitt.LastLambda() * deg;
+          isReversed = !isForward(thefitt.BSplineValue());
+          if (mycut && isReversed)
+          {
+            thefitt.Error(Fv, TheTol3d, TheTol2d);
+            keepIfBest(thefitt.BSplineValue(), TheTol3d, TheTol2d);
+          }
+        }
+        // Tangent lengths do not depend on degree: only other knots can correct a reversed tangent.
+        if (mycut && isReversed)
+        {
+          continue;
         }
         l1 = mylambda1 / deg;
         l2 = mylambda2 / deg;
@@ -1042,55 +995,19 @@ bool Approx_BSplComputeLine::Compute(const MultiLine&                  Line,
           mySCU    = AppParCurves_MultiBSpCurve(GRAD2.Value(), Knots, Mults);
           TheTol3d = GRAD2.MaxError3d();
           TheTol2d = GRAD2.MaxError2d();
+          // A fit with a reversed end is kept only as best one so far.
+          mydone = !mycut || isForward(mySCU);
         }
         else
           continue;
       }
     }
-    bool save = true;
-
-    for (i = aParams.Lower(); i <= aParams.Upper(); i++)
+    if (mydone && TheTol3d <= mytol3d && TheTol2d <= mytol2d)
     {
-      if (aParams(i) <= -0.000001 || aParams(i) >= 1.000001)
-      {
-        save = false;
-        break;
-      }
+      keep(mySCU, TheTol3d, TheTol2d);
+      return true;
     }
-
-    if (mydone)
-    {
-      if (TheTol3d <= mytol3d && TheTol2d <= mytol2d)
-      {
-        // Stockage de la multicurve approximee.
-        tolreached       = true;
-        TheMultiBSpCurve = mySCU;
-        currenttol3d     = TheTol3d;
-        currenttol2d     = TheTol2d;
-        if (save)
-        {
-          for (i = aParams.Lower(); i <= aParams.Upper(); i++)
-          {
-            myParameters->SetValue(i, aParams(i));
-          }
-        }
-        return true;
-      }
-    }
-
-    if (TheTol3d <= currenttol3d && TheTol2d <= currenttol2d)
-    {
-      TheMultiBSpCurve = mySCU;
-      currenttol3d     = TheTol3d;
-      currenttol2d     = TheTol2d;
-      if (save)
-      {
-        for (i = aParams.Lower(); i <= aParams.Upper(); i++)
-        {
-          myParameters->SetValue(i, aParams(i));
-        }
-      }
-    }
+    keepIfBest(mySCU, TheTol3d, TheTol2d);
   }
 
   return false;
@@ -1098,7 +1015,7 @@ bool Approx_BSplComputeLine::Compute(const MultiLine&                  Line,
 
 //=================================================================================================
 
-void Approx_BSplComputeLine::SetParameters(const math_Vector& ThePar)
+void Approx_BSplComputeLine::SetParameters(const NCollection_Array1<double>& ThePar)
 {
   myfirstParam = new NCollection_HArray1<double>(ThePar.Lower(), ThePar.Upper());
   for (int i = ThePar.Lower(); i <= ThePar.Upper(); i++)
@@ -1112,6 +1029,7 @@ void Approx_BSplComputeLine::SetParameters(const math_Vector& ThePar)
 void Approx_BSplComputeLine::SetKnots(const NCollection_Array1<double>& Knots)
 {
   myhasknots = true;
+  myhasmults = false;
   myknots    = new NCollection_HArray1<double>(Knots.Lower(), Knots.Upper());
   for (int i = Knots.Lower(); i <= Knots.Upper(); i++)
   {
@@ -1196,14 +1114,14 @@ void Approx_BSplComputeLine::SetPeriodic(const bool thePeriodic)
 
 bool Approx_BSplComputeLine::IsAllApproximated() const
 {
-  return alldone;
+  return TheMultiBSpCurve.NbCurves() != 0;
 }
 
 //=================================================================================================
 
 bool Approx_BSplComputeLine::IsToleranceReached() const
 {
-  return tolreached;
+  return currenttol3d <= mytol3d && currenttol2d <= mytol2d;
 }
 
 //=================================================================================================
@@ -1253,11 +1171,11 @@ void Approx_BSplComputeLine::FindRealConstraints(const MultiLine& Line)
       if (myfirstC == AppParCurves_CurvaturePoint)
       {
         if (nbP3d != 0 && nbP2d != 0)
-          Ok = LineTool::Tangency(Line, Thefirstpt, TabV, TabV2d);
+          Ok = LineTool::Curvature(Line, Thefirstpt, TabV, TabV2d);
         else if (nbP2d != 0)
-          Ok = LineTool::Tangency(Line, Thefirstpt, TabV2d);
+          Ok = LineTool::Curvature(Line, Thefirstpt, TabV2d);
         else if (nbP3d != 0)
-          Ok = LineTool::Tangency(Line, Thefirstpt, TabV);
+          Ok = LineTool::Curvature(Line, Thefirstpt, TabV);
         if (Ok)
         {
           realfirstC = AppParCurves_CurvaturePoint;
@@ -1283,11 +1201,11 @@ void Approx_BSplComputeLine::FindRealConstraints(const MultiLine& Line)
       if (mylastC == AppParCurves_CurvaturePoint)
       {
         if (nbP3d != 0 && nbP2d != 0)
-          Ok = LineTool::Tangency(Line, Thelastpt, TabV, TabV2d);
+          Ok = LineTool::Curvature(Line, Thelastpt, TabV, TabV2d);
         else if (nbP2d != 0)
-          Ok = LineTool::Tangency(Line, Thelastpt, TabV2d);
+          Ok = LineTool::Curvature(Line, Thelastpt, TabV2d);
         else if (nbP3d != 0)
-          Ok = LineTool::Tangency(Line, Thelastpt, TabV);
+          Ok = LineTool::Curvature(Line, Thelastpt, TabV);
         if (Ok)
         {
           reallastC = AppParCurves_CurvaturePoint;
@@ -1301,14 +1219,31 @@ void Approx_BSplComputeLine::FindRealConstraints(const MultiLine& Line)
 
 void Approx_BSplComputeLine::Interpol(const MultiLine& Line)
 {
-  alldone = tolreached = false;
-  TheMultiBSpCurve     = AppParCurves_MultiBSpCurve();
-  currenttol3d = currenttol2d = RealLast();
+  mycont = 2;
+  AppParCurves_MultiBSpCurve               aCurve;
+  occ::handle<NCollection_HArray1<double>> aCurveParams;
+  double                                   aTol3d = RealLast();
+  double                                   aTol2d = RealLast();
+  // Outputs keep their initial values if interpolation fails.
+  interpolate(Line, aCurve, aCurveParams, aTol3d, aTol2d);
+  TheMultiBSpCurve = aCurve;
+  myParameters     = aCurveParams;
+  currenttol3d     = aTol3d;
+  currenttol2d     = aTol2d;
+}
+
+//==================================================================================================
+
+bool Approx_BSplComputeLine::interpolate(const MultiLine&                          Line,
+                                         AppParCurves_MultiBSpCurve&               theCurve,
+                                         occ::handle<NCollection_HArray1<double>>& theParameters,
+                                         double&                                   theTol3d,
+                                         double&                                   theTol2d) const
+{
   int i, Thefirstpt, Thelastpt, deg = 3;
-  mycont     = 2;
   Thefirstpt = LineTool::FirstPoint(Line);
   Thelastpt  = LineTool::LastPoint(Line);
-  math_Vector TheParam(Thefirstpt, Thelastpt, 0.0);
+  MathUtils_Vector TheParam(Thefirstpt, Thelastpt, 0.0);
   // Par = Approx_ChordLength;
   if (myfirstParam.IsNull())
   {
@@ -1316,9 +1251,24 @@ void Approx_BSplComputeLine::Interpol(const MultiLine& Line)
   }
   else
   {
+    if (myfirstParam->Length() != TheParam.Length())
+    {
+      return false;
+    }
     for (i = myfirstParam->Lower(); i <= myfirstParam->Upper(); i++)
     {
-      TheParam(i + Thefirstpt - 1) = myfirstParam->Value(i);
+      TheParam(i - myfirstParam->Lower() + Thefirstpt) = myfirstParam->Value(i);
+    }
+  }
+  if (Thelastpt <= Thefirstpt)
+  {
+    return false;
+  }
+  for (int aPoint = Thefirstpt + 1; aPoint <= Thelastpt; ++aPoint)
+  {
+    if (TheParam(aPoint) <= TheParam(aPoint - 1))
+    {
+      return false;
     }
   }
   AppParCurves_Constraint Cons = AppParCurves_TangencyPoint;
@@ -1335,20 +1285,17 @@ void Approx_BSplComputeLine::Interpol(const MultiLine& Line)
     int mydeg = 1;
     Approx_BSpParLeastSquareOfMyBSplGradient
       LSQ(Line, Thefirstpt, Thelastpt, Cons, Cons, TheParam, mydeg + 1);
-    alldone = LSQ.IsDone();
-    if (!alldone)
+    if (!LSQ.IsDone())
     {
-      tolreached = false;
-      return;
+      return false;
     }
     NCollection_Array1<double> TheKnots(1, 2);
     NCollection_Array1<int>    TheMults(1, 2);
     TheKnots(1) = TheParam(Thefirstpt);
     TheKnots(2) = TheParam(Thelastpt);
     TheMults(1) = TheMults(2) = mydeg + 1;
-    TheMultiBSpCurve          = AppParCurves_MultiBSpCurve(LSQ.BezierValue(), TheKnots, TheMults);
-    LSQ.Error(Fv, currenttol3d, currenttol2d);
-    tolreached = true;
+    theCurve                  = AppParCurves_MultiBSpCurve(LSQ.BezierValue(), TheKnots, TheMults);
+    LSQ.Error(Fv, theTol3d, theTol2d);
   }
   else
   {
@@ -1369,9 +1316,17 @@ void Approx_BSplComputeLine::Interpol(const MultiLine& Line)
       Theknots(i) = TheParam(i + low - 1);
       TheMults(i) = 1;
     }
+    // Points at one parameter cannot be interpolated.
+    for (i = 2; i <= nbknots; i++)
+    {
+      if (!(Theknots(i) > Theknots(i - 1)))
+      {
+        return false;
+      }
+    }
 
-    int         nbP = 3 * LineTool::NbP3d(Line) + 2 * LineTool::NbP2d(Line);
-    math_Vector V1(1, nbP), V2(1, nbP);
+    int              nbP = 3 * LineTool::NbP3d(Line) + 2 * LineTool::NbP2d(Line);
+    MathUtils_Vector V1(1, nbP), V2(1, nbP);
 
     if (nbpoints == 3 || nbpoints == 4)
     {
@@ -1392,18 +1347,31 @@ void Approx_BSplComputeLine::Interpol(const MultiLine& Line)
       double                                   U;
       Approx_BSpParLeastSquareOfMyBSplGradient SQ1(Line, Thefirstpt, lastp, Cons, Cons, nnpol);
 
-      math_Vector P1(Thefirstpt, lastp);
+      // A Bezier fit with end constraints needs parameters from 0 to 1.
+      const double     aFirstRange = TheParam(lastp) - TheParam(Thefirstpt);
+      MathUtils_Vector P1(Thefirstpt, lastp);
       for (i = Thefirstpt; i <= lastp; i++)
-        P1(i) = TheParam(i);
+        P1(i) = (TheParam(i) - TheParam(Thefirstpt)) / aFirstRange;
       SQ1.Perform(P1);
       if (!SQ1.IsDone())
       {
-        alldone = tolreached = false;
-        return;
+        return false;
       }
       const AppParCurves_MultiCurve& C1 = SQ1.BezierValue();
       U                                 = 0.0;
       TangencyVector(Line, C1, U, V1);
+      // Tangent vector is reversed if end fit goes against data.
+      const auto isForwardEnd =
+        [&](const AppParCurves_MultiCurve& theFit, const int theEnd, const int theOtherEnd) {
+          return AppParCurves_IsForwardEnd<LineTool>(Line,
+                                                     theFit,
+                                                     Cons,
+                                                     theEnd,
+                                                     theOtherEnd,
+                                                     mytol3d,
+                                                     mytol2d);
+        };
+      V1 /= isForwardEnd(C1, Thefirstpt, Thelastpt) ? aFirstRange : -aFirstRange;
 
       int firstp = std::max(Thefirstpt, Thelastpt - nnp + 1);
 
@@ -1411,23 +1379,25 @@ void Approx_BSplComputeLine::Interpol(const MultiLine& Line)
       {
         U = 1.0;
         TangencyVector(Line, C1, U, V2);
+        V2 /= isForwardEnd(C1, Thelastpt, Thefirstpt) ? aFirstRange : -aFirstRange;
       }
       else
       {
         Approx_BSpParLeastSquareOfMyBSplGradient SQ2(Line, firstp, Thelastpt, Cons, Cons, nnpol);
 
-        math_Vector P2(firstp, Thelastpt);
+        const double     aLastRange = TheParam(Thelastpt) - TheParam(firstp);
+        MathUtils_Vector P2(firstp, Thelastpt);
         for (i = firstp; i <= Thelastpt; i++)
-          P2(i) = TheParam(i);
+          P2(i) = (TheParam(i) - TheParam(firstp)) / aLastRange;
         SQ2.Perform(P2);
         if (!SQ2.IsDone())
         {
-          alldone = tolreached = false;
-          return;
+          return false;
         }
         const AppParCurves_MultiCurve& C2 = SQ2.BezierValue();
         U                                 = 1.0;
         TangencyVector(Line, C2, U, V2);
+        V2 /= isForwardEnd(C2, Thelastpt, Thefirstpt) ? aLastRange : -aLastRange;
       }
 
       lambda1 = 1. / deg;
@@ -1447,21 +1417,19 @@ void Approx_BSplComputeLine::Interpol(const MultiLine& Line)
       SQ(Line, Theknots, TheMults, Thefirstpt, Thelastpt, Cons, Cons, nbpoles);
 
     SQ.Perform(TheParam, V1, V2, lambda1, lambda2);
-    alldone = SQ.IsDone();
-    if (!alldone)
+    if (!SQ.IsDone())
     {
-      tolreached = false;
-      return;
+      return false;
     }
-    TheMultiBSpCurve = SQ.BSplineValue();
-    SQ.Error(Fv, currenttol3d, currenttol2d);
-    tolreached = true;
+    theCurve = SQ.BSplineValue();
+    SQ.Error(Fv, theTol3d, theTol2d);
   }
-  myParameters = new NCollection_HArray1<double>(TheParam.Lower(), TheParam.Upper());
+  theParameters = new NCollection_HArray1<double>(TheParam.Lower(), TheParam.Upper());
   for (i = TheParam.Lower(); i <= TheParam.Upper(); i++)
   {
-    myParameters->SetValue(i, TheParam(i));
+    theParameters->SetValue(i, TheParam(i));
   }
+  return true;
 }
 
 //=================================================================================================
@@ -1469,7 +1437,7 @@ void Approx_BSplComputeLine::Interpol(const MultiLine& Line)
 void Approx_BSplComputeLine::TangencyVector(const MultiLine&               Line,
                                             const AppParCurves_MultiCurve& C,
                                             const double                   U,
-                                            math_Vector&                   V) const
+                                            MathUtils_Vector&              V) const
 {
 
   int i, j, nbP2d, nbP3d;

@@ -221,6 +221,11 @@ public:
   //! Tells the current position for get/put
   int Position() const;
 
+  //! Returns true if the data after the current position can hold theNbItems items of at
+  //! least theItemSize bytes each; theItemSize is positive. Use it to check a count read
+  //! from the data before memory is allocated for the items.
+  Standard_EXPORT bool HasItems(const int theNbItems, const int theItemSize) const;
+
   //! Sets the current position for get/put.
   //! Resets an error state depending on the validity of thePos.
   //! Returns the new state (value of IsOK())

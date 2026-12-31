@@ -37,8 +37,6 @@ public:
   Standard_EXPORT TopOpeBRepDS_Filter(const occ::handle<TopOpeBRepDS_HDataStructure>& HDS,
                                       TopOpeBRepTool_ShapeClassifier* const& pClassif = nullptr);
 
-  Standard_EXPORT void ProcessInterferences();
-
   Standard_EXPORT void ProcessFaceInterferences(
     const NCollection_DataMap<TopoDS_Shape,
                               TopOpeBRepDS_ListOfShapeOn1State,
@@ -49,14 +47,6 @@ public:
     const NCollection_DataMap<TopoDS_Shape,
                               TopOpeBRepDS_ListOfShapeOn1State,
                               TopTools_ShapeMapHasher>& MEsp);
-
-  Standard_EXPORT void ProcessEdgeInterferences();
-
-  Standard_EXPORT void ProcessEdgeInterferences(const int I);
-
-  Standard_EXPORT void ProcessCurveInterferences();
-
-  Standard_EXPORT void ProcessCurveInterferences(const int I);
 
 private:
   occ::handle<TopOpeBRepDS_HDataStructure> myHDS;

@@ -19,8 +19,14 @@
 #include <MathInteg_Multiple.hxx>
 #include <MathInteg_Set.hxx>
 #include <MathUtils_Core.hxx>
+#include <MathUtils_FunctorScalar.hxx>
+#include <MathUtils_Gauss.hxx>
+#include <MathUtils_GaussKronrodWeights.hxx>
+
+#include <NCollection_Array1.hxx>
 
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 
 namespace
@@ -95,20 +101,6 @@ public:
   bool Value(double theX, double& theF) const
   {
     theF = std::exp(theX);
-    return true;
-  }
-};
-
-//! Polynomial: f(x) = x^5 - 3x^3 + 2x
-//! Gauss quadrature should be exact for polynomials up to degree 2n-1
-class PolynomialFunc
-{
-public:
-  bool Value(double theX, double& theF) const
-  {
-    const double aX2 = theX * theX;
-    const double aX3 = aX2 * theX;
-    theF             = aX2 * aX3 - 3.0 * aX3 + 2.0 * theX;
     return true;
   }
 };
@@ -256,6 +248,48 @@ public:
     theF = std::sqrt(theX) * std::log1p(theX);
     return true;
   }
+};
+
+//! Power function: f(x) = x^n
+class PowerFunc
+{
+public:
+  explicit PowerFunc(int thePower)
+      : myPower(thePower)
+  {
+  }
+
+  bool Value(double theX, double& theF) const
+  {
+    theF = std::pow(theX, myPower);
+    return true;
+  }
+
+private:
+  int myPower; //!< exponent
+};
+
+//! Polynomial: f(x) = a*x^2 + b*x + c
+class SecondDegreeFunc
+{
+public:
+  SecondDegreeFunc(double theA, double theB, double theC)
+      : myA(theA),
+        myB(theB),
+        myC(theC)
+  {
+  }
+
+  bool Value(double theX, double& theF) const
+  {
+    theF = myA * theX * theX + myB * theX + myC;
+    return true;
+  }
+
+private:
+  double myA; //!< coefficient of x^2
+  double myB; //!< coefficient of x
+  double myC; //!< constant term
 };
 } // namespace
 
@@ -406,21 +440,26 @@ TEST(MathInteg_GaussTest, InvalidOrderNonPositive)
 
 TEST(MathInteg_GaussTest, PolynomialExactness_Order3)
 {
-  // 3-point Gauss should be exact for polynomials up to degree 5
-  PolynomialFunc aFunc;
-  // Integral of (x^5 - 3x^3 + 2x) from -1 to 1 = 0 (odd function)
-  MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, -1.0, 1.0, 3);
+  // Three points are exact up to degree 5. Integral of x^4 over [-1, 1] is 2/5.
+  auto                         aFunc   = MathUtils::MakeScalar([](double theX, double& theF) {
+    theF = theX * theX * theX * theX;
+    return true;
+  });
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, -1.0, 1.0, 3);
   ASSERT_TRUE(aResult.IsDone());
-  EXPECT_NEAR(*aResult.Value, 0.0, THE_TOLERANCE);
+  EXPECT_NEAR(*aResult.Value, 2.0 / 5.0, THE_TOLERANCE);
 }
 
 TEST(MathInteg_GaussTest, PolynomialExactness_Order7)
 {
-  // 7-point Gauss should be exact for polynomials up to degree 13
-  PolynomialFunc         aFunc;
-  MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, -1.0, 1.0, 7);
+  // Seven points are exact up to degree 13. Integral of x^12 over [-1, 1] is 2/13.
+  auto                         aFunc   = MathUtils::MakeScalar([](double theX, double& theF) {
+    theF = std::pow(theX, 12);
+    return true;
+  });
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, -1.0, 1.0, 7);
   ASSERT_TRUE(aResult.IsDone());
-  EXPECT_NEAR(*aResult.Value, 0.0, THE_TOLERANCE);
+  EXPECT_NEAR(*aResult.Value, 2.0 / 13.0, THE_TOLERANCE);
 }
 
 // ============================================================================
@@ -429,8 +468,8 @@ TEST(MathInteg_GaussTest, PolynomialExactness_Order7)
 
 TEST(MathInteg_GaussAdaptiveTest, SineFunction)
 {
-  SinFunc                aFunc;
-  MathInteg::IntegConfig aConfig;
+  SinFunc                        aFunc;
+  MathInteg::GaussAdaptiveConfig aConfig;
   aConfig.Tolerance = 1.0e-12;
 
   MathInteg::IntegResult aResult = MathInteg::GaussAdaptive(aFunc, 0.0, MathUtils::THE_PI, aConfig);
@@ -440,8 +479,8 @@ TEST(MathInteg_GaussAdaptiveTest, SineFunction)
 
 TEST(MathInteg_GaussAdaptiveTest, ExponentialFunction)
 {
-  ExpFunc                aFunc;
-  MathInteg::IntegConfig aConfig;
+  ExpFunc                        aFunc;
+  MathInteg::GaussAdaptiveConfig aConfig;
   aConfig.Tolerance = 1.0e-12;
 
   MathInteg::IntegResult aResult = MathInteg::GaussAdaptive(aFunc, 0.0, 1.0, aConfig);
@@ -451,8 +490,8 @@ TEST(MathInteg_GaussAdaptiveTest, ExponentialFunction)
 
 TEST(MathInteg_GaussAdaptiveTest, OscillatoryFunction)
 {
-  OscillatoryFunc        aFunc;
-  MathInteg::IntegConfig aConfig;
+  OscillatoryFunc                aFunc;
+  MathInteg::GaussAdaptiveConfig aConfig;
   aConfig.Tolerance     = 1.0e-8;
   aConfig.MaxIterations = 20;
 
@@ -464,25 +503,22 @@ TEST(MathInteg_GaussAdaptiveTest, OscillatoryFunction)
 
 TEST(MathInteg_GaussAdaptiveTest, ProvidesErrorEstimate)
 {
-  SinFunc                aFunc;
-  MathInteg::IntegConfig aConfig;
+  SinFunc                        aFunc;
+  MathInteg::GaussAdaptiveConfig aConfig;
   aConfig.Tolerance = 1.0e-8;
 
   MathInteg::IntegResult aResult = MathInteg::GaussAdaptive(aFunc, 0.0, MathUtils::THE_PI, aConfig);
   ASSERT_TRUE(aResult.IsDone());
   ASSERT_TRUE(aResult.AbsoluteError.has_value());
-  ASSERT_TRUE(aResult.RelativeError.has_value());
   EXPECT_TRUE(std::isfinite(*aResult.AbsoluteError));
-  EXPECT_TRUE(std::isfinite(*aResult.RelativeError));
   EXPECT_GE(*aResult.AbsoluteError, 0.0);
-  EXPECT_GE(*aResult.RelativeError, 0.0);
   EXPECT_LT(*aResult.AbsoluteError, 1.0e-6);
 }
 
 TEST(MathInteg_GaussAdaptiveTest, UsesConfiguredOrders)
 {
-  QuadraticFunc          aFunc;
-  MathInteg::IntegConfig aConfig;
+  QuadraticFunc                  aFunc;
+  MathInteg::GaussAdaptiveConfig aConfig;
   aConfig.InitialOrder  = 9;
   aConfig.MaxOrder      = 18;
   aConfig.Tolerance     = 1.0e-12;
@@ -692,8 +728,8 @@ TEST(MathInteg_CorrectnessTest, AdaptiveRulesPreserveChildCallbackStatus)
     size_t myCalls = 0;
   };
 
-  DelayedFailure         aGaussFunc(3);
-  MathInteg::IntegConfig aGaussConfig;
+  DelayedFailure                 aGaussFunc(3);
+  MathInteg::GaussAdaptiveConfig aGaussConfig;
   aGaussConfig.InitialOrder  = 1;
   aGaussConfig.MaxOrder      = 2;
   aGaussConfig.MaxIterations = 10;
@@ -767,18 +803,22 @@ TEST(MathInteg_CorrectnessTest, FiniteRulesHandleZeroWidthAndRejectNonFiniteInte
   FailingFunc      aFunc;
   constexpr double anInf = std::numeric_limits<double>::infinity();
 
-  for (const MathInteg::IntegResult& aResult : {MathInteg::Gauss(aFunc, 1.0, 1.0, 100),
-                                                MathInteg::GaussAdaptive(aFunc, 1.0, 1.0),
-                                                MathInteg::GaussComposite(aFunc, 1.0, 1.0, 4, 100),
-                                                MathInteg::KronrodRule(aFunc, 1.0, 1.0),
-                                                MathInteg::Kronrod(aFunc, 1.0, 1.0),
-                                                MathInteg::KronrodAuto(aFunc, 1.0, 1.0),
-                                                MathInteg::TanhSinh(aFunc, 1.0, 1.0),
-                                                MathInteg::DoubleExponential(aFunc, 1.0, 1.0)})
+  for (const MathInteg::IntegResult& aResult : std::initializer_list<MathInteg::IntegResult>{
+         MathInteg::Gauss(aFunc, 1.0, 1.0, 100),
+         MathInteg::GaussAdaptive(aFunc, 1.0, 1.0),
+         MathInteg::GaussComposite(aFunc, 1.0, 1.0, 4, 100),
+         MathInteg::KronrodRule(aFunc, 1.0, 1.0),
+         MathInteg::Kronrod(aFunc, 1.0, 1.0),
+         MathInteg::KronrodAuto(aFunc, 1.0, 1.0),
+         MathInteg::TanhSinh(aFunc, 1.0, 1.0),
+         MathInteg::DoubleExponential(aFunc, 1.0, 1.0),
+         MathInteg::TanhSinhWithSingularity(aFunc, 1.0, 1.0, 1.0)})
   {
     ASSERT_TRUE(aResult.IsDone());
     ASSERT_TRUE(aResult.Value.has_value());
     EXPECT_DOUBLE_EQ(*aResult.Value, 0.0);
+    ASSERT_TRUE(aResult.AbsoluteError.has_value());
+    EXPECT_DOUBLE_EQ(*aResult.AbsoluteError, 0.0);
     EXPECT_EQ(aResult.NbPoints, 0u);
   }
 
@@ -787,7 +827,7 @@ TEST(MathInteg_CorrectnessTest, FiniteRulesHandleZeroWidthAndRejectNonFiniteInte
   EXPECT_EQ(MathInteg::TanhSinh(aFunc, 0.0, anInf).Status, MathInteg::Status::InvalidInput);
 }
 
-TEST(MathInteg_GaussTest, OrderAboveLegacyLimitIsClamped)
+TEST(MathInteg_GaussTest, OrderAbove61IsClamped)
 {
   ConstantFunc                 aFunc;
   const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 0.0, 1.0, 100);
@@ -799,8 +839,8 @@ TEST(MathInteg_GaussTest, OrderAboveLegacyLimitIsClamped)
 
 TEST(MathInteg_GaussAdaptiveTest, WorkBudgetExhaustionRetainsEstimateAndError)
 {
-  KinkFunc               aFunc;
-  MathInteg::IntegConfig aConfig;
+  KinkFunc                       aFunc;
+  MathInteg::GaussAdaptiveConfig aConfig;
   aConfig.InitialOrder  = 1;
   aConfig.MaxOrder      = 2;
   aConfig.MaxIterations = 1;
@@ -844,7 +884,7 @@ TEST(MathInteg_DoubleExpTest, CallbackFailureAndLevelExhaustionAreReported)
   FailingFunc                aFailingFunc;
   KinkFunc                   aKinkFunc;
   MathInteg::DoubleExpConfig aConfig;
-  aConfig.NbLevels = 1;
+  aConfig.MaxIterations = 1;
 
   MathInteg::IntegResult aFailure     = MathInteg::TanhSinh(aFailingFunc, 0.0, 1.0, aConfig);
   MathInteg::IntegResult anExhausted  = MathInteg::TanhSinh(aKinkFunc, 0.0, 1.0, aConfig);
@@ -879,13 +919,14 @@ TEST(MathInteg_MultipleTest, ValidatesDimensionsAndPropagatesCallbackFailure)
   class MultipleFunc
   {
   public:
-    bool Value(const math_Vector&, double&) const { return false; }
+    bool Value(const MathUtils_Vector&, double&) const { return false; }
   };
 
-  MultipleFunc           aFunc;
-  math_Vector            aLower(3, 4, 0.0);
-  math_Vector            anUpper(5, 6, 1.0);
-  math_IntegerVector     anOrders(7, 8, 2);
+  MultipleFunc               aFunc;
+  MathUtils_Vector           aLower(3, 4, 0.0);
+  MathUtils_Vector           anUpper(5, 6, 1.0);
+  NCollection_Array1<size_t> anOrders(7, 8);
+  anOrders.Init(2);
   MathInteg::IntegResult aResult = MathInteg::GaussMultiple(aFunc, 2, aLower, anUpper, anOrders);
   EXPECT_EQ(aResult.Status, MathInteg::Status::CallbackError);
   EXPECT_EQ(aResult.NbPoints, 1u);
@@ -905,7 +946,7 @@ TEST(MathInteg_SetTest, UsesArbitraryBoundsAndRejectsNonFiniteComponents)
   public:
     int NbEquations() const { return 2; }
 
-    bool Value(const math_Vector&, math_Vector& theValues) const
+    bool Value(const MathUtils_Vector&, MathUtils_Vector& theValues) const
     {
       theValues.ChangeAt(0) = 1.0;
       theValues.ChangeAt(1) = std::numeric_limits<double>::infinity();
@@ -926,7 +967,7 @@ TEST(MathInteg_SetTest, CallbackFailureIsDistinctFromNonFiniteComponents)
   public:
     int NbEquations() const { return 1; }
 
-    bool Value(const math_Vector&, math_Vector&) const { return false; }
+    bool Value(const MathUtils_Vector&, MathUtils_Vector&) const { return false; }
   };
 
   FailingSetFunc       aFunc;
@@ -946,7 +987,7 @@ TEST(MathInteg_BoundsTest, FiniteRulesPreserveIntervalOrientation)
   class MultipleConstantFunc
   {
   public:
-    bool Value(const math_Vector&, double& theF) const
+    bool Value(const MathUtils_Vector&, double& theF) const
     {
       theF = 1.0;
       return true;
@@ -958,20 +999,21 @@ TEST(MathInteg_BoundsTest, FiniteRulesPreserveIntervalOrientation)
   public:
     int NbEquations() const { return 1; }
 
-    bool Value(const math_Vector&, math_Vector& theF) const
+    bool Value(const MathUtils_Vector&, MathUtils_Vector& theF) const
     {
       theF.ChangeAt(0) = 1.0;
       return true;
     }
   };
 
-  SinFunc                aSinFunc;
-  MathInteg::IntegResult aKronrod  = MathInteg::KronrodRule(aSinFunc, MathUtils::THE_PI, 0.0, 7);
-  MathInteg::IntegResult aTanhSinh = MathInteg::TanhSinh(aSinFunc, MathUtils::THE_PI, 0.0);
-  MultipleConstantFunc   aMultipleFunc;
-  math_Vector            aLower(2);
-  math_Vector            anUpper(2);
-  math_IntegerVector     anOrders(size_t{2}, 2);
+  SinFunc                    aSinFunc;
+  MathInteg::IntegResult     aKronrod = MathInteg::KronrodRule(aSinFunc, MathUtils::THE_PI, 0.0, 7);
+  MathInteg::IntegResult     aTanhSinh = MathInteg::TanhSinh(aSinFunc, MathUtils::THE_PI, 0.0);
+  MultipleConstantFunc       aMultipleFunc;
+  MathUtils_Vector           aLower(2);
+  MathUtils_Vector           anUpper(2);
+  NCollection_Array1<size_t> anOrders(size_t{2});
+  anOrders.Init(2);
   aLower.ChangeAt(0)  = 1.0;
   aLower.ChangeAt(1)  = 0.0;
   anUpper.ChangeAt(0) = 0.0;
@@ -1046,8 +1088,8 @@ TEST(MathInteg_CorrectnessTest, SmallIntegralsUseRelativeTolerance)
     size_t NbCalls = 0;
   };
 
-  ScaledKinkFunc         aGaussFunc;
-  MathInteg::IntegConfig aGaussConfig;
+  ScaledKinkFunc                 aGaussFunc;
+  MathInteg::GaussAdaptiveConfig aGaussConfig;
   aGaussConfig.InitialOrder  = 1;
   aGaussConfig.MaxOrder      = 2;
   aGaussConfig.MaxIterations = 1;
@@ -1064,8 +1106,8 @@ TEST(MathInteg_CorrectnessTest, SmallIntegralsUseRelativeTolerance)
 
   ScaledKinkFunc             aDoubleExpFunc;
   MathInteg::DoubleExpConfig aDoubleExpConfig;
-  aDoubleExpConfig.NbLevels  = 2;
-  aDoubleExpConfig.Tolerance = 1.0e-10;
+  aDoubleExpConfig.MaxIterations = 2;
+  aDoubleExpConfig.Tolerance     = 1.0e-10;
   MathInteg::IntegResult aDoubleExpResult =
     MathInteg::TanhSinh(aDoubleExpFunc, 0.0, 1.0, aDoubleExpConfig);
 
@@ -1079,7 +1121,7 @@ TEST(MathInteg_CorrectnessTest, SmallIntegralsUseRelativeTolerance)
   EXPECT_GT(aAutoResult.NbPoints, 15u);
 }
 
-TEST(MathInteg_KronrodTest, NearZeroResultHasNoRelativeErrorEstimate)
+TEST(MathInteg_KronrodTest, RuleOnOddFunctionGivesZero)
 {
   SinFunc                aFunc;
   MathInteg::IntegResult aResult =
@@ -1087,7 +1129,6 @@ TEST(MathInteg_KronrodTest, NearZeroResultHasNoRelativeErrorEstimate)
 
   ASSERT_TRUE(aResult.IsDone());
   EXPECT_NEAR(*aResult.Value, 0.0, THE_TOLERANCE);
-  EXPECT_FALSE(aResult.RelativeError.has_value());
 }
 
 TEST(MathInteg_SetTest, RejectsNegativeEquationCountBeforeAllocation)
@@ -1097,7 +1138,7 @@ TEST(MathInteg_SetTest, RejectsNegativeEquationCountBeforeAllocation)
   public:
     int NbEquations() const { return -1; }
 
-    bool Value(const math_Vector&, math_Vector&) const { return true; }
+    bool Value(const MathUtils_Vector&, MathUtils_Vector&) const { return true; }
   };
 
   NegativeSizeFunc     aFunc;
@@ -1161,11 +1202,720 @@ TEST(MathInteg_KronrodTest, LogCosineOnAsymmetricInterval)
 TEST(MathInteg_DoubleExpTest, ReversedSquareRootLogInterval)
 {
   SquareRootLogFunc          aFunc;
-  MathInteg::DoubleExpConfig aConfig(1.0e-11, 100);
-  aConfig.NbLevels               = 12;
-  MathInteg::IntegResult aResult = MathInteg::TanhSinh(aFunc, 2.0, 0.0, aConfig);
+  MathInteg::DoubleExpConfig aConfig(1.0e-11, 12);
+  MathInteg::IntegResult     aResult = MathInteg::TanhSinh(aFunc, 2.0, 0.0, aConfig);
 
   ASSERT_TRUE(aResult.IsDone());
   ASSERT_TRUE(aResult.Value.has_value());
   EXPECT_NEAR(*aResult.Value, -1.4263470681209449, 2.0e-9);
+}
+
+// ============================================================================
+// Integrals of polynomials and elementary functions with known values
+// ============================================================================
+
+TEST(MathInteg_GaussTest, ConstantExactToRounding)
+{
+  SecondDegreeFunc             aFunc(0.0, 0.0, 5.0);
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 0.0, 2.0, 4);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 10.0, 1.0e-12);
+}
+
+TEST(MathInteg_GaussTest, TwoPointRuleOnLinear)
+{
+  SecondDegreeFunc             aFunc(0.0, 2.0, 3.0);
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 1.0, 4.0, 2);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 24.0, 1.0e-12);
+}
+
+TEST(MathInteg_GaussTest, ShiftedSquare)
+{
+  // Integral of (x - 1)^2 from 0 to 2 = 2/3
+  SecondDegreeFunc             aFunc(1.0, -2.0, 1.0);
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 0.0, 2.0, 3);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 2.0 / 3.0, 1.0e-12);
+}
+
+TEST(MathInteg_GaussTest, TenPointRuleOnSine)
+{
+  SinFunc                      aFunc;
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 0.0, MathUtils::THE_PI, 10);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 2.0, THE_TOLERANCE);
+}
+
+TEST(MathInteg_GaussTest, SquareWithSeveralOrders)
+{
+  // A rule of two or more points is exact for x^2.
+  QuadraticFunc aFunc;
+  for (const size_t anOrder : {2, 3, 5, 10, 20})
+  {
+    const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 0.0, 1.0, anOrder);
+    ASSERT_TRUE(aResult.IsDone()) << anOrder;
+    EXPECT_NEAR(*aResult.Value, 1.0 / 3.0, 1.0e-12) << anOrder;
+  }
+}
+
+TEST(MathInteg_GaussTest, OddFunctionOnSymmetricInterval)
+{
+  SecondDegreeFunc             aFunc(0.0, 1.0, 0.0);
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, -2.0, 2.0, 3);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 0.0, 1.0e-12);
+}
+
+TEST(MathInteg_GaussTest, ShiftedLinear)
+{
+  SecondDegreeFunc             aFunc(0.0, 1.0, 2.0);
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 0.0, 3.0, 5);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 10.5, 1.0e-12);
+}
+
+TEST(MathInteg_GaussTest, ReversedLinear)
+{
+  SecondDegreeFunc             aFunc(0.0, 1.0, 0.0);
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 2.0, 0.0, 5);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, -2.0, 1.0e-12);
+}
+
+TEST(MathInteg_GaussTest, TenthPowerWithThirtyPoints)
+{
+  PowerFunc                    aFunc(10);
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 0.0, 1.0, 30);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 1.0 / 11.0, 1.0e-12);
+}
+
+TEST(MathInteg_GaussAdaptiveTest, SquareWithRequestedTolerance)
+{
+  QuadraticFunc                  aFunc;
+  MathInteg::GaussAdaptiveConfig aConfig;
+  aConfig.InitialOrder = 5;
+  aConfig.Tolerance    = 1.0e-10;
+
+  const MathInteg::IntegResult aResult = MathInteg::GaussAdaptive(aFunc, 0.0, 1.0, aConfig);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 1.0 / 3.0, 1.0e-9);
+}
+
+TEST(MathInteg_KronrodTest, ConstantOnShiftedInterval)
+{
+  SecondDegreeFunc             aFunc(0.0, 0.0, 3.0);
+  const MathInteg::IntegResult aResult = MathInteg::KronrodRule(aFunc, 1.0, 5.0, 7);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 12.0, 1.0e-12);
+}
+
+TEST(MathInteg_KronrodTest, SecondDegreePolynomial)
+{
+  SecondDegreeFunc             aFunc(2.0, -1.0, 3.0);
+  const MathInteg::IntegResult aResult = MathInteg::KronrodRule(aFunc, 0.0, 1.0, 7);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 19.0 / 6.0, THE_TOLERANCE);
+}
+
+TEST(MathInteg_KronrodTest, SineOnQuarterPeriod)
+{
+  SinFunc                      aFunc;
+  const MathInteg::IntegResult aResult =
+    MathInteg::KronrodRule(aFunc, 0.0, MathUtils::THE_PI / 2.0, 10);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 1.0, 1.0e-12);
+}
+
+TEST(MathInteg_KronrodTest, FourthPowerAgreesWithGauss)
+{
+  // Integral of x^4 from 0 to 2 = 32/5
+  PowerFunc                    aFunc(4);
+  const MathInteg::IntegResult aGauss   = MathInteg::Gauss(aFunc, 0.0, 2.0, 10);
+  const MathInteg::IntegResult aKronrod = MathInteg::KronrodRule(aFunc, 0.0, 2.0, 10);
+  ASSERT_TRUE(aGauss.IsDone());
+  ASSERT_TRUE(aKronrod.IsDone());
+  EXPECT_NEAR(*aGauss.Value, 32.0 / 5.0, THE_TOLERANCE);
+  EXPECT_NEAR(*aKronrod.Value, 32.0 / 5.0, THE_TOLERANCE);
+  EXPECT_NEAR(*aGauss.Value, *aKronrod.Value, 1.0e-8);
+}
+
+TEST(MathInteg_KronrodTest, OCC33048_PointsAndWeightsOfOrder125)
+{
+  constexpr size_t THE_NB_GAUSS = 125;
+  MathUtils_Vector aPoints(size_t{2 * THE_NB_GAUSS + 1});
+  MathUtils_Vector aWeights(size_t{2 * THE_NB_GAUSS + 1});
+
+  ASSERT_TRUE(MathUtils::ComputeKronrodPointsAndWeights(THE_NB_GAUSS, aPoints, aWeights));
+
+  double aSum = 0.0;
+  for (size_t anIndex = 0; anIndex < aWeights.Size(); ++anIndex)
+  {
+    aSum += aWeights.At(anIndex);
+  }
+  EXPECT_NEAR(aSum, 2.0, 1.0e-12);
+}
+
+TEST(MathInteg_DoubleExpTest, TanhSinh_ResolvesSingularEndPoints)
+{
+  // Both integrals are 2 and need points very close to singular end.
+  struct LowerSingular
+  {
+    bool Value(const double theX, double& theF)
+    {
+      theF = 1.0 / std::sqrt(theX);
+      return true;
+    }
+  } aLower;
+
+  struct UpperSingular
+  {
+    bool Value(const double theX, double& theF)
+    {
+      theF = 1.0 / std::sqrt(-theX);
+      return true;
+    }
+  } anUpper;
+
+  const MathInteg::DoubleExpConfig aConfig;
+  for (const MathInteg::IntegResult& aResult : {MathInteg::TanhSinh(aLower, 0.0, 1.0, aConfig),
+                                                MathInteg::TanhSinh(anUpper, -1.0, 0.0, aConfig)})
+  {
+    ASSERT_TRUE(aResult.IsDone());
+    EXPECT_NEAR(*aResult.Value, 2.0, 2.0 * aConfig.Tolerance);
+  }
+}
+
+TEST(MathInteg_DoubleExpTest, ExpSinh_KeepsTheSingularEndOfTheInterval)
+{
+  // Integral of exp(-x) / sqrt(x) over [0, infinity) is sqrt(pi).
+  struct Singular
+  {
+    bool Value(const double theX, double& theF)
+    {
+      theF = std::exp(-theX) / std::sqrt(theX);
+      return true;
+    }
+  } aFunc;
+
+  const MathInteg::DoubleExpConfig aConfig(1.0e-10);
+  const MathInteg::IntegResult     aResult = MathInteg::ExpSinh(aFunc, 0.0, aConfig);
+  const double                     anExact = std::sqrt(MathUtils::THE_PI);
+
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, anExact, anExact * aConfig.Tolerance);
+}
+
+// ============================================================================
+// Closed forms of single Gauss-Legendre rules
+// ============================================================================
+
+TEST(MathInteg_GaussTest, ShiftedReciprocal)
+{
+  class UnitShiftReciprocalFunc
+  {
+  public:
+    bool Value(double theX, double& theF) const
+    {
+      theF = 1.0 / (1.0 + theX);
+      return true;
+    }
+  };
+
+  UnitShiftReciprocalFunc      aFunc;
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 0.0, 1.0, 15);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, std::log(2.0), THE_TOLERANCE);
+}
+
+TEST(MathInteg_GaussTest, ThreePointRuleValueOnSine)
+{
+  // 3-point rule for sin on [0, PI]: nodes 0 and +-sqrt(3/5), weights 8/9 and 5/9.
+  SinFunc                      aFunc;
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 0.0, MathUtils::THE_PI, 3);
+  const double                 aHalfPi = MathUtils::THE_PI / 2.0;
+  const double anExpected = aHalfPi * (8.0 / 9.0 + 10.0 / 9.0 * std::cos(aHalfPi * std::sqrt(0.6)));
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, anExpected, THE_TOLERANCE);
+}
+
+TEST(MathInteg_GaussTest, FivePointRuleValueOnSine)
+{
+  SinFunc                      aFunc;
+  const MathInteg::IntegResult aResult    = MathInteg::Gauss(aFunc, 0.0, MathUtils::THE_PI, 5);
+  const double                 aHalfPi    = MathUtils::THE_PI / 2.0;
+  const double                 aInner     = std::sqrt(5.0 - 2.0 * std::sqrt(10.0 / 7.0)) / 3.0;
+  const double                 aOuter     = std::sqrt(5.0 + 2.0 * std::sqrt(10.0 / 7.0)) / 3.0;
+  const double                 aInnerW    = (322.0 + 13.0 * std::sqrt(70.0)) / 900.0;
+  const double                 aOuterW    = (322.0 - 13.0 * std::sqrt(70.0)) / 900.0;
+  const double                 anExpected = aHalfPi
+                            * (128.0 / 225.0 + 2.0 * aInnerW * std::cos(aHalfPi * aInner)
+                               + 2.0 * aOuterW * std::cos(aHalfPi * aOuter));
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, anExpected, THE_TOLERANCE);
+}
+
+TEST(MathInteg_GaussTest, SevenAndFortyOnePointRulesOnSine)
+{
+  // Truncation error of 7-point rule for sin on [0, PI] is of order 1e-12.
+  SinFunc aFunc;
+  for (const size_t aNbPoints : {size_t(7), size_t(41)})
+  {
+    const MathInteg::IntegResult aResult =
+      MathInteg::Gauss(aFunc, 0.0, MathUtils::THE_PI, aNbPoints);
+    ASSERT_TRUE(aResult.IsDone());
+    EXPECT_NEAR(*aResult.Value, 2.0, THE_TOLERANCE) << aNbPoints;
+  }
+}
+
+TEST(MathInteg_GaussTest, ExponentialOnLongInterval)
+{
+  ExpFunc                      aFunc;
+  const MathInteg::IntegResult aResult = MathInteg::Gauss(aFunc, 0.0, 10.0, 21);
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, std::exp(10.0) - 1.0, 1.0e-6);
+}
+
+// ============================================================================
+// Gauss-Kronrod rules on smooth integrands
+// ============================================================================
+
+TEST(MathInteg_KronrodTest, RuleOnSineReportsError)
+{
+  SinFunc                      aFunc;
+  const MathInteg::IntegResult aResult = MathInteg::KronrodRule(aFunc, 0.0, MathUtils::THE_PI, 7);
+
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 2.0, 1.0e-8);
+  ASSERT_TRUE(aResult.AbsoluteError.has_value());
+  EXPECT_LT(*aResult.AbsoluteError, 1.0e-10);
+}
+
+TEST(MathInteg_KronrodTest, RuleOnSquareWithSeveralOrders)
+{
+  QuadraticFunc aFunc;
+  for (const size_t anOrder : {size_t(3), size_t(5), size_t(7), size_t(10), size_t(15)})
+  {
+    const MathInteg::IntegResult aResult = MathInteg::KronrodRule(aFunc, 0.0, 1.0, anOrder);
+    ASSERT_TRUE(aResult.IsDone()) << anOrder;
+    EXPECT_NEAR(*aResult.Value, 1.0 / 3.0, 1.0e-8) << anOrder;
+  }
+}
+
+TEST(MathInteg_KronrodTest, AdaptiveOnSine)
+{
+  SinFunc                  aFunc;
+  MathInteg::KronrodConfig aConfig;
+  aConfig.Tolerance = 1.0e-10;
+
+  const MathInteg::IntegResult aResult = MathInteg::Kronrod(aFunc, 0.0, MathUtils::THE_PI, aConfig);
+
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 2.0, 1.0e-8);
+}
+
+TEST(MathInteg_KronrodTest, AdaptiveOnOscillatoryCosine)
+{
+  class CosineOfTenX
+  {
+  public:
+    bool Value(double theX, double& theF) const
+    {
+      theF = std::cos(10.0 * theX);
+      return true;
+    }
+  };
+
+  CosineOfTenX             aFunc;
+  MathInteg::KronrodConfig aConfig;
+  aConfig.Tolerance = 1.0e-10;
+
+  const MathInteg::IntegResult aResult = MathInteg::Kronrod(aFunc, 0.0, MathUtils::THE_PI, aConfig);
+
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 0.0, 1.0e-6);
+}
+
+TEST(MathInteg_KronrodTest, AutoOnSineOverPeriod)
+{
+  SinFunc                      aFunc;
+  const MathInteg::IntegResult aResult =
+    MathInteg::KronrodAuto(aFunc, 0.0, 2.0 * MathUtils::THE_PI);
+
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 0.0, 1.0e-8);
+}
+
+// ============================================================================
+// Double exponential quadrature
+// ============================================================================
+
+TEST(MathInteg_DoubleExpTest, TanhSinh_SmoothIntegrands)
+{
+  QuadraticFunc aSquare;
+  SinFunc       aSine;
+
+  const MathInteg::IntegResult aSquareResult = MathInteg::TanhSinh(aSquare, 0.0, 1.0);
+  const MathInteg::IntegResult aSineResult   = MathInteg::TanhSinh(aSine, 0.0, MathUtils::THE_PI);
+
+  ASSERT_TRUE(aSquareResult.IsDone());
+  ASSERT_TRUE(aSineResult.IsDone());
+  EXPECT_NEAR(*aSquareResult.Value, 1.0 / 3.0, 1.0e-10);
+  EXPECT_NEAR(*aSineResult.Value, 2.0, 1.0e-10);
+}
+
+TEST(MathInteg_DoubleExpTest, TanhSinh_LogarithmicEndPoint)
+{
+  class NegatedLogFunc
+  {
+  public:
+    bool Value(double theX, double& theF) const
+    {
+      theF = -std::log(theX);
+      return theX > 0.0;
+    }
+  };
+
+  NegatedLogFunc             aLog;
+  MathInteg::DoubleExpConfig aConfig;
+  aConfig.MaxIterations = 8;
+
+  const MathInteg::IntegResult aLogResult = MathInteg::TanhSinh(aLog, 0.0, 1.0, aConfig);
+
+  ASSERT_TRUE(aLogResult.IsDone());
+  EXPECT_NEAR(*aLogResult.Value, 1.0, 1.0e-8);
+}
+
+TEST(MathInteg_DoubleExpTest, InfiniteIntervals)
+{
+  class DecayFunc
+  {
+  public:
+    bool Value(double theX, double& theF) const
+    {
+      theF = std::exp(-theX);
+      return true;
+    }
+  };
+
+  DecayFunc    aDecay;
+  GaussianFunc aGaussian;
+
+  const MathInteg::IntegResult aSemiInfinite = MathInteg::ExpSinh(aDecay, 0.0);
+  const MathInteg::IntegResult anInfinite    = MathInteg::SinhSinh(aGaussian);
+
+  ASSERT_TRUE(aSemiInfinite.IsDone());
+  ASSERT_TRUE(anInfinite.IsDone());
+  EXPECT_NEAR(*aSemiInfinite.Value, 1.0, 1.0e-10);
+  EXPECT_NEAR(*anInfinite.Value, std::sqrt(MathUtils::THE_PI), 1.0e-10);
+}
+
+TEST(MathInteg_DoubleExpTest, DoubleExponential_FiniteInterval)
+{
+  SinFunc                      aFunc;
+  const MathInteg::IntegResult aResult =
+    MathInteg::DoubleExponential(aFunc, 0.0, MathUtils::THE_PI);
+
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, 2.0, 1.0e-10);
+}
+
+TEST(MathInteg_DoubleExpTest, TanhSinhWithSingularity_InteriorPoint)
+{
+  class SingularAtHalfFunc
+  {
+  public:
+    bool Value(double theX, double& theF) const
+    {
+      const double aDist = std::abs(theX - 0.5);
+      theF               = 1.0 / std::sqrt(aDist);
+      return aDist != 0.0;
+    }
+  };
+
+  SingularAtHalfFunc           aFunc;
+  const MathInteg::IntegResult aResult = MathInteg::TanhSinhWithSingularity(aFunc, 0.0, 1.0, 0.5);
+
+  ASSERT_TRUE(aResult.IsDone());
+  ASSERT_TRUE(aResult.AbsoluteError.has_value());
+  EXPECT_NEAR(*aResult.Value, 2.0 * std::sqrt(2.0), 1.0e-6);
+  EXPECT_GT(aResult.NbPoints, 0u);
+  EXPECT_GT(aResult.NbIterations, 0u);
+}
+
+//=================================================================================================
+
+TEST(MathInteg_DoubleExpTest, TanhSinhWithSingularity_FailedPartKeepsTheWholeValue)
+{
+  // |x - 0.5|^(-3/4) on [0, 1]: integral of each half is 4 * 0.5^(1/4).
+  class Func
+  {
+  public:
+    bool Value(double theX, double& theF) const
+    {
+      theF = std::pow(std::abs(theX - 0.5), -0.75);
+      return true;
+    }
+  } aFunc;
+
+  MathInteg::DoubleExpConfig aConfig;
+  aConfig.Tolerance = 1.0e-10;
+  const MathInteg::IntegResult aResult =
+    MathInteg::TanhSinhWithSingularity(aFunc, 0.0, 1.0, 0.5, aConfig);
+
+  EXPECT_FALSE(aResult.IsDone());
+  ASSERT_TRUE(aResult.Value.has_value());
+  EXPECT_NEAR(*aResult.Value, 8.0 * std::pow(0.5, 0.25), 1.0e-2);
+}
+
+//==================================================================================================
+
+TEST(MathInteg_KronrodTest, Kronrod_ZeroIntegral_StopsAtRoundoff)
+{
+  // Integral of x^3 - 1.25 on [-1, 2] is zero, so that no error meets relative tolerance.
+  size_t aNbCalls = 0;
+  auto   aCubic   = [&aNbCalls](const double theX, double& theF) {
+    ++aNbCalls;
+    theF = theX * theX * theX - 1.25;
+    return true;
+  };
+  MathUtils::ScalarLambda      aFunc(aCubic);
+  MathInteg::KronrodConfig     aConfig(1.0e-6, 1000);
+  const MathInteg::IntegResult aResult = MathInteg::Kronrod(aFunc, -1.0, 2.0, aConfig);
+
+  ASSERT_TRUE(aResult.Value.has_value());
+  EXPECT_NEAR(*aResult.Value, 0.0, 1.0e-13);
+  EXPECT_LT(aNbCalls, 200u);
+}
+
+//==================================================================================================
+
+TEST(MathInteg_KronrodTest, RuleAboveTheTableIsExact)
+{
+  // 63 points are exact for polynomials of degree 94 at least.
+  constexpr size_t THE_NB_POINTS = MathUtils::THE_KRONROD_TABLE_MAX_NB_POINTS + 2;
+  MathUtils_Vector aPoints(THE_NB_POINTS);
+  MathUtils_Vector aWeights(THE_NB_POINTS);
+  ASSERT_TRUE(MathUtils::GetKronrodPointsAndWeights(THE_NB_POINTS, aPoints, aWeights));
+
+  for (const int aDegree : {0, 2, 30, 94})
+  {
+    double aSum = 0.0;
+    for (size_t anIndex = 0; anIndex < aPoints.Size(); ++anIndex)
+    {
+      aSum += aWeights.At(anIndex) * std::pow(aPoints.At(anIndex), aDegree);
+    }
+    EXPECT_NEAR(aSum, 2.0 / (aDegree + 1), 1.0e-13 / (aDegree + 1)) << "degree " << aDegree;
+  }
+}
+
+//==================================================================================================
+
+TEST(MathInteg_KronrodTest, TabulatedWeightsAreAccurateToDoublePrecision)
+{
+  // Reference values from a computation with 70 decimal digits.
+  MathUtils_Vector aPoints(size_t{61});
+  MathUtils_Vector aWeights(size_t{61});
+  ASSERT_TRUE(MathUtils::GetGaussPointsAndWeights(61, aPoints, aWeights));
+  EXPECT_DOUBLE_EQ(aWeights.At(3), 9.7254618303561340e-03);
+
+  MathUtils_Vector aKronrodPoints(size_t{41});
+  MathUtils_Vector aKronrodWeights(size_t{41});
+  ASSERT_TRUE(MathUtils::GetKronrodPointsAndWeights(41, aKronrodPoints, aKronrodWeights));
+  EXPECT_DOUBLE_EQ(aKronrodWeights.At(0), 3.0735837185205317e-03);
+}
+
+//==================================================================================================
+
+TEST(MathInteg_GaussTest, SymmetricRuleAgreesWithTheAscendingRule)
+{
+  // Order 61 is last tabulated one; both odd and even orders are checked.
+  for (const size_t anOrder : {1, 8, 9, 62, 63})
+  {
+    MathUtils_Vector aPoints(anOrder), aWeights(anOrder), aSymPoints(anOrder), aSymWeights(anOrder);
+    ASSERT_TRUE(MathUtils::GetGaussPointsAndWeights(anOrder, aPoints, aWeights));
+    ASSERT_TRUE(MathUtils::GetSymmetricGaussPointsAndWeights(anOrder, aSymPoints, aSymWeights));
+    const size_t aNbHalf = (anOrder + 1) / 2;
+    for (size_t i = 0; i < aNbHalf; ++i)
+    {
+      EXPECT_EQ(aSymPoints.At(i), std::abs(aPoints.At(i))) << anOrder << " " << i;
+      EXPECT_EQ(aSymWeights.At(i), aWeights.At(i)) << anOrder << " " << i;
+      if (i + aNbHalf < anOrder)
+      {
+        EXPECT_EQ(aSymPoints.At(i + aNbHalf), -aSymPoints.At(i));
+        EXPECT_EQ(aSymWeights.At(i + aNbHalf), aSymWeights.At(i));
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+namespace
+{
+//! Scale * sqrt(|x - 0.3|), with a kink inside [0, 1].
+struct ScaledRootKinkFunc
+{
+  double Scale = 1.0;
+
+  bool Value(const double theX, double& theF)
+  {
+    theF = Scale * std::sqrt(std::abs(theX - 0.3));
+    return true;
+  }
+};
+
+//! Scale * exp(x).
+struct ScaledExpFunc
+{
+  double Scale = 1.0;
+
+  bool Value(const double theX, double& theF)
+  {
+    theF = Scale * std::exp(theX);
+    return true;
+  }
+};
+} // namespace
+
+TEST(MathInteg_ConvergenceTest, ToleranceIsRelativeForSmallValues)
+{
+  constexpr double   THE_SCALE = 1.0e-18;
+  ScaledRootKinkFunc aKink{THE_SCALE};
+  const double       anExact = THE_SCALE * 2.0 / 3.0 * (std::pow(0.3, 1.5) + std::pow(0.7, 1.5));
+
+  MathInteg::KronrodConfig aKronrodConfig(1.0e-8, 1000);
+  const auto               aKronrod = MathInteg::Kronrod(aKink, 0.0, 1.0, aKronrodConfig);
+  ASSERT_TRUE(aKronrod.IsDone());
+  EXPECT_NEAR(*aKronrod.Value, anExact, 1.0e-6 * anExact);
+
+  MathInteg::GaussAdaptiveConfig aConfig;
+  aConfig.Tolerance     = 1.0e-8;
+  aConfig.MaxIterations = 1000;
+  const auto aGauss     = MathInteg::GaussAdaptive(aKink, 0.0, 1.0, aConfig);
+  ASSERT_TRUE(aGauss.IsDone());
+  EXPECT_NEAR(*aGauss.Value, anExact, 1.0e-6 * anExact);
+
+  ScaledExpFunc anExp{THE_SCALE};
+  const double  anExpExact = THE_SCALE * (std::exp(1.0) - 1.0);
+  const auto aTanhSinh = MathInteg::TanhSinh(anExp, 0.0, 1.0, MathInteg::DoubleExpConfig(1.0e-10));
+  ASSERT_TRUE(aTanhSinh.IsDone());
+  EXPECT_NEAR(*aTanhSinh.Value, anExpExact, 1.0e-8 * anExpExact);
+}
+
+//==================================================================================================
+
+TEST(MathInteg_ConvergenceTest, ZeroIntegralIsMeasuredAgainstTheIntegralOfTheModulus)
+{
+  struct LargeOddFunc
+  {
+    bool Value(const double theX, double& theF)
+    {
+      theF = 1.0e6 * std::sin(2.0 * MathUtils::THE_PI * theX) * std::sqrt(theX * (1.0 - theX));
+      return true;
+    }
+  } aFunc;
+
+  const auto aGauss = MathInteg::GaussAdaptive(aFunc, 0.0, 1.0);
+  ASSERT_TRUE(aGauss.IsDone());
+  EXPECT_NEAR(*aGauss.Value, 0.0, 1.0e-3);
+  EXPECT_LT(aGauss.NbPoints, 500u);
+
+  const auto aKronrod = MathInteg::Kronrod(aFunc, 0.0, 1.0);
+  ASSERT_TRUE(aKronrod.IsDone());
+  EXPECT_NEAR(*aKronrod.Value, 0.0, 1.0e-3);
+}
+
+//==================================================================================================
+
+TEST(MathInteg_DoubleExpTest, PointLimitAfterFirstLevel_ReportsError)
+{
+  // First two levels stay below limit and give an error estimate, third one exceeds it.
+  ConstantFunc               aFunc;
+  MathInteg::DoubleExpConfig aConfig(1.0e-15);
+  aConfig.MaxPointsPerLevel = 30;
+
+  const MathInteg::IntegResult aResult = MathInteg::TanhSinh(aFunc, 0.0, 1.0, aConfig);
+
+  ASSERT_EQ(aResult.Status, MathInteg::Status::MaxIterations);
+  ASSERT_TRUE(aResult.Value.has_value());
+  ASSERT_TRUE(aResult.AbsoluteError.has_value());
+}
+
+//==================================================================================================
+
+TEST(MathInteg_KronrodTest, UnresolvedOscillation_IsRefinedUntilConverged)
+{
+  // First intervals hold many periods, so bisections do not reduce error at once.
+  auto         aFunc   = MathUtils::MakeScalar([](const double theX, double& theF) {
+    theF = 1.0 + std::sin(2000.0 * theX);
+    return true;
+  });
+  const double anExact = 1.0 + (1.0 - std::cos(2000.0)) / 2000.0;
+
+  const MathInteg::IntegResult aResult =
+    MathInteg::Kronrod(aFunc, 0.0, 1.0, MathInteg::KronrodConfig(1.0e-8, 100000));
+
+  ASSERT_TRUE(aResult.IsDone());
+  EXPECT_NEAR(*aResult.Value, anExact, 1.0e-8 * anExact);
+
+  MathInteg::KronrodConfig aStopConfig(1.0e-8, 100000);
+  aStopConfig.StopIfUnresolved          = true;
+  const MathInteg::IntegResult aStopped = MathInteg::Kronrod(aFunc, 0.0, 1.0, aStopConfig);
+  EXPECT_EQ(aStopped.Status, MathInteg::Status::NotConverged);
+  EXPECT_LT(aStopped.NbIterations, 100u);
+}
+
+//==================================================================================================
+
+TEST(MathInteg_KronrodTest, NoiseAboveTolerance_EndsRefinementEarly)
+{
+  // Noise of relative size 1e-6, which depends only on argument.
+  auto aFunc = MathUtils::MakeScalar([](const double theX, double& theF) {
+    const double aHash = std::sin(theX * 12345.678) * 43758.5453;
+    theF               = std::exp(theX) * (1.0 + 1.0e-6 * (aHash - std::floor(aHash) - 0.5));
+    return true;
+  });
+
+  const MathInteg::IntegResult aResult =
+    MathInteg::Kronrod(aFunc, 0.0, 1.0, MathInteg::KronrodConfig(1.0e-12, 100000));
+
+  EXPECT_EQ(aResult.Status, MathInteg::Status::NotConverged);
+  EXPECT_LT(aResult.NbIterations, 100u);
+  EXPECT_NEAR(aResult.Value.value_or(0.0), std::exp(1.0) - 1.0, 1.0e-5);
+}
+
+TEST(MathInteg_KronrodTest, KronrodAuto_IterationLimit_IsAnArgument)
+{
+  auto                         aFunc  = MathUtils::MakeScalar([](const double theX, double& theF) {
+    theF = 1.0 + std::sin(500.0 * theX);
+    return true;
+  });
+  const MathInteg::IntegResult aShort = MathInteg::KronrodAuto(aFunc, 0.0, 1.0, 1.0e-8);
+  EXPECT_EQ(aShort.Status, MathInteg::Status::MaxIterations);
+
+  const MathInteg::IntegResult aLong =
+    MathInteg::KronrodAuto(aFunc, 0.0, 1.0, 1.0e-8, MathInteg::THE_KRONROD_MAX_GAUSS_ORDER, 200);
+  ASSERT_TRUE(aLong.IsDone());
+  EXPECT_NEAR(*aLong.Value, 1.0 + (1.0 - std::cos(500.0)) / 500.0, 1.0e-8);
+  EXPECT_EQ(MathInteg::KronrodAuto(aFunc, 0.0, 1.0, 1.0e-8, 7, 0).Status,
+            MathInteg::Status::InvalidInput);
+}
+
+TEST(MathInteg_DoubleExpTest, MaxIterationsIsTheNumberOfLevels)
+{
+  auto aNoise = MathUtils::MakeScalar([](const double theX, double& theF) {
+    theF = theX < 1.0 / 3.0 ? 0.0 : 1.0;
+    return true;
+  });
+  for (const uint32_t aNbLevels : {3u, 7u})
+  {
+    const MathInteg::IntegResult aResult =
+      MathInteg::TanhSinh(aNoise, 0.0, 1.0, MathInteg::DoubleExpConfig(1.0e-14, aNbLevels));
+    EXPECT_EQ(aResult.Status, MathInteg::Status::MaxIterations);
+    EXPECT_EQ(aResult.NbIterations, aNbLevels);
+  }
+  EXPECT_EQ(MathInteg::DoubleExpConfig().MaxIterations,
+            MathInteg::DoubleExpConfig(1.0e-8).MaxIterations);
 }

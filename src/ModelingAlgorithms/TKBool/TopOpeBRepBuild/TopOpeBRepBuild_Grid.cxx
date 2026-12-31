@@ -27,7 +27,6 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopOpeBRepBuild_define.hxx>
-#include <TopOpeBRepBuild_GTopo.hxx>
 #include <TopOpeBRepDS_HDataStructure.hxx>
 
 //=================================================================================================
@@ -39,22 +38,6 @@ bool TopOpeBRepBuild_Builder::GToSplit(const TopoDS_Shape& S, const TopAbs_State
   bool hasgeom = myDataStructure->HasGeometry(S);
   bool hassame = myDataStructure->HasSameDomain(S);
   bool tosplit = (!issplit) && (facshap || hasgeom || hassame);
-
-#ifdef OCCT_DEBUG
-  int  iS;
-  bool tSPS = GtraceSPS(S, iS);
-  if (tSPS)
-  {
-    std::cout << "GToSplit ";
-    GdumpSHA(S);
-    std::cout << " ";
-    TopAbs::Print(TB, std::cout);
-    std::cout << " " << tosplit << " : !issplit " << (!issplit);
-    std::cout << " && (facshap || hasgeom || hassame) ";
-    std::cout << "(" << facshap << " || " << hasgeom << " || " << hassame << ")" << std::endl;
-    std::cout.flush();
-  }
-#endif
 
   return tosplit;
 } // GToSplit
@@ -69,79 +52,8 @@ bool TopOpeBRepBuild_Builder::GToMerge(const TopoDS_Shape& S) const
   bool hassame  = myDataStructure->HasSameDomain(S);
   bool tomerge  = (!ismerged && hassame);
 
-#ifdef OCCT_DEBUG
-  int  iS;
-  bool tSPS = GtraceSPS(S, iS);
-  if (tSPS)
-  {
-    std::cout << "GToMerge ";
-    GdumpSHA(S);
-    std::cout << " ";
-    TopAbs::Print(TB, std::cout);
-  }
-  if (tSPS)
-  {
-    std::cout << " " << tomerge << " : !ismerged " << (!ismerged) << " && hassame " << hassame
-              << std::endl;
-  }
-#endif
-
   return tomerge;
 } // GToMerge
-
-//=================================================================================================
-
-bool TopOpeBRepBuild_Builder::GTakeCommonOfSame(const TopOpeBRepBuild_GTopo& G)
-{
-  TopAbs_State t1, t2;
-  G.StatesON(t1, t2);
-  bool sam = false;
-  if (t1 == TopAbs_OUT && t2 == TopAbs_OUT)
-  {
-    sam = true;
-  }
-  else if (t1 == TopAbs_OUT && t2 == TopAbs_IN)
-  {
-    sam = false;
-  }
-  else if (t1 == TopAbs_IN && t2 == TopAbs_OUT)
-  {
-    sam = false;
-  }
-  else if (t1 == TopAbs_IN && t2 == TopAbs_IN)
-  {
-    sam = true;
-  }
-
-  return sam;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepBuild_Builder::GTakeCommonOfDiff(const TopOpeBRepBuild_GTopo& G)
-{
-  TopAbs_State t1, t2;
-  G.StatesON(t1, t2);
-  bool dif = false;
-  if (t1 == TopAbs_OUT && t2 == TopAbs_OUT)
-  {
-    dif = false;
-  }
-  else if (t1 == TopAbs_OUT && t2 == TopAbs_IN)
-  {
-    dif = true;
-  }
-  else if (t1 == TopAbs_IN && t2 == TopAbs_OUT)
-  {
-    dif = true;
-  }
-  else if (t1 == TopAbs_IN && t2 == TopAbs_IN)
-  {
-    dif = false;
-  }
-
-  return dif;
-}
 
 //=======================================================================
 // function : GFindSamDom
@@ -254,19 +166,6 @@ void TopOpeBRepBuild_Builder::GFindSamDomSODO(NCollection_List<TopoDS_Shape>& LS
   TopOpeBRepDS_Config oref = myDataStructure->SameDomainOrientation(sref);
 
   GFindSamDom(LSO, LDO);
-
-#ifdef OCCT_DEBUG
-  int  iS;
-  bool tSPS = GtraceSPS(sref, iS);
-  if (tSPS)
-  {
-    TCollection_AsciiString ss("GFindSamDom result on ");
-    GdumpSHA(sref, (void*)ss.ToCString());
-    std::cout << std::endl;
-    GdumpSAMDOM(LSO, (char*)"L1 : ");
-    GdumpSAMDOM(LDO, (char*)"L2 : ");
-  }
-#endif
 
   NCollection_List<TopoDS_Shape> LLSO, LLDO;
 

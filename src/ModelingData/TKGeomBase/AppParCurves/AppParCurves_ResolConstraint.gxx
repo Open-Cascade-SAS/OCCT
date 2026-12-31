@@ -21,14 +21,15 @@
 #define No_Standard_RangeError
 #define No_Standard_OutOfRange
 
-#include <math_Vector.hxx>
-#include <math_Matrix.hxx>
+#include <MathLin_Utils.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <AppParCurves_Constraint.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
 #include <AppParCurves_MultiPoint.hxx>
 #include <AppParCurves.hxx>
 #include <Standard_DimensionError.hxx>
-#include <math_Uzawa.hxx>
+#include <MathOpt_Uzawa.hxx>
 #include <Standard_Integer.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
@@ -43,9 +44,9 @@ AppParCurves_ResolConstraint::AppParCurves_ResolConstraint(
   const int                                                              FirstPoint,
   const int                                                              LastPoint,
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-  const math_Matrix&                                                     Bern,
-  const math_Matrix&                                                     DerivativeBern,
-  const double                                                           Tolerance)
+  const MathUtils_Matrix&                                                Bern,
+  const MathUtils_Matrix&                                                DerivativeBern,
+  const double /*Tolerance*/)
     : Cont(1,
            NbConstraints(SSP, FirstPoint, LastPoint, TheConstraints),
            1,
@@ -63,8 +64,7 @@ AppParCurves_ResolConstraint::AppParCurves_ResolConstraint(
              NbConstraints(SSP, FirstPoint, LastPoint, TheConstraints)),
       Vardua(1, NbConstraints(SSP, FirstPoint, LastPoint, TheConstraints)),
       IPas(1, LastPoint - FirstPoint + 1),
-      ITan(1, LastPoint - FirstPoint + 1),
-      ICurv(1, LastPoint - FirstPoint + 1)
+      ITan(1, LastPoint - FirstPoint + 1)
 {
   int                           i, j, k, NbCu = SCurv.NbCurves();
   int                           Npt;
@@ -83,7 +83,6 @@ AppParCurves_ResolConstraint::AppParCurves_ResolConstraint(
   // les matrices.
   IncPass = 0;
   IncTan  = 0;
-  IncCurv = 0;
   for (i = TheConstraints->Lower(); i <= TheConstraints->Upper(); i++)
   {
     mycouple = TheConstraints->Value(i);
@@ -103,11 +102,6 @@ AppParCurves_ResolConstraint::AppParCurves_ResolConstraint(
       IncTan++; // IncTan= nbre de points de tangence.
       ITan(IncTan) = myindex;
     }
-    if (Cons == 3)
-    {
-      IncCurv++; // IncCurv = nbre de pts de courbure.
-      ICurv(IncCurv) = myindex;
-    }
   }
 
   if (IncPass == 0)
@@ -126,8 +120,8 @@ AppParCurves_ResolConstraint::AppParCurves_ResolConstraint(
   CCol = nb3d * 3 + nb2d * 2;
 
   // Declaration et initialisation des matrices et vecteurs de contraintes:
-  math_Matrix             ContInit(1, IncPass, 1, Npol);
-  math_Vector             Start(1, CCol * Npol);
+  MathUtils_Matrix        ContInit(1, IncPass, 1, Npol);
+  MathUtils_Vector        Start(1, CCol * Npol);
   NCollection_Array2<int> Ibont(1, NbCu, 1, IncTan);
 
   // Filling Cont for the passing points:
@@ -405,71 +399,21 @@ AppParCurves_ResolConstraint::AppParCurves_ResolConstraint(
     }
   }
 
-  // Equations concernant la courbure:
-
-  /*  Inc3 = Inc3 +1;
-    IncCol = 0;
-    for (k = 1; k <= NbCu; k++) {
-      for (i = 1; i <= IncCurv; i++) {
-        Npt = ICurv(i);
-        AppDef_MultiPointConstraint MP = SSP.Value(Npt);
-        DDA = SecondDerivativeBern(Parameters(Npt));
-        if (SSP.Value(1).Dimension(k) == 3) {
-      C1 = MP.Curv(k).X();
-      C2 = MP.Curv(k).Y();
-      C3 = MP.Curv(k).Z();
-      for (j = 1; j <= Npol; j++) {
-        Daij = DerivativeBern(Npt, j);
-        D2Aij = DDA(j);
-        Cont(Inc3, j + IncCol) = D2Aij;
-        Cont(Inc3, j + Npol2 + IncCol) = -C2*Daij;
-        Cont(Inc3, j + Npol + IncCol) = C3*Daij;
-
-        Cont(Inc3+1, j + Npol + IncCol) = D2Aij;
-        Cont(Inc3+1, j +IncCol) = -C3*Daij;
-        Cont(Inc3+1, j + Npol2 + IncCol) = C1*Daij;
-
-        Cont(Inc3+2, j + Npol2+IncCol) = D2Aij;
-        Cont(Inc3+2, j + Npol+IncCol) = -C1*Daij;
-        Cont(Inc3+2, j + IncCol) = C2*Daij;
-      }
-      Inc3 = Inc3 + 3;
-        }
-        else {        // Dimension 2:
-      C1 = MP.Curv2d(k).X();
-      C2 = MP.Curv2d(k).Y();
-      for (j = 1; j <= Npol; j++) {
-        Daij = DerivativeBern(Npt, j);
-        D2Aij = DDA(j);
-        Cont(Inc3, j + IncCol) = D2Aij*C1;
-        Cont(Inc3+1, j + Npol + IncCol) = D2Aij*C2;
-      }
-      Inc3 = Inc3 + 2;
-        }
-      }
-    }
-
-  */
   // Resolution par Uzawa:
 
-  math_Uzawa UzaResol(Cont, Secont, Start, Tolerance);
-  if (!(UzaResol.IsDone()))
+  MathOpt::UzawaConfig aConfig;
+  // C * C^T of constraints can be badly scaled, so only rounding limit is used.
+  aConfig.MinPivot                   = 0.0;
+  const MathOpt::UzawaResult aResult = MathOpt::Uzawa(Cont, Secont, Start, Cont.RowSize(), aConfig);
+  if (!aResult.IsDone())
   {
     Done = false;
     return;
   }
-  CTCinv = UzaResol.InverseCont();
-  UzaResol.Duale(Vardua);
-  for (i = 1; i <= CTCinv.RowNumber(); i++)
-  {
-    for (j = i; j <= CTCinv.RowNumber(); j++)
-    {
-      CTCinv(i, j) = CTCinv(j, i);
-    }
-  }
-  Done = true;
-  math_Vector VecPoles(1, CCol * Npol);
-  VecPoles = UzaResol.Value();
+  Vardua = *aResult.Dual;
+  CTCinv = *aResult.InverseCCT;
+  Done   = true;
+  const NCollection_Array1<double> VecPoles(aResult.Solution->At(0), 1, CCol * Npol);
 
   int polinit = 1, polfin = Npol;
   if (FC >= 1)
@@ -555,25 +499,26 @@ int AppParCurves_ResolConstraint::NbColumns(const MultiLine& SSP, const int Deg)
   return CCol * (Deg + 1);
 }
 
-const math_Matrix& AppParCurves_ResolConstraint::ConstraintMatrix() const
+const MathUtils_Matrix& AppParCurves_ResolConstraint::ConstraintMatrix() const
 {
   return Cont;
 }
 
-const math_Matrix& AppParCurves_ResolConstraint::InverseMatrix() const
+const MathUtils_Matrix& AppParCurves_ResolConstraint::InverseMatrix() const
 {
   return CTCinv;
 }
 
-const math_Vector& AppParCurves_ResolConstraint::Duale() const
+const MathUtils_Vector& AppParCurves_ResolConstraint::Duale() const
 {
   return Vardua;
 }
 
-const math_Matrix& AppParCurves_ResolConstraint::ConstraintDerivative(const MultiLine&   SSP,
-                                                                      const math_Vector& Parameters,
-                                                                      const int          Deg,
-                                                                      const math_Matrix& DA)
+const MathUtils_Matrix& AppParCurves_ResolConstraint::ConstraintDerivative(
+  const MultiLine&        SSP,
+  const MathUtils_Vector& Parameters,
+  const int               Deg,
+  const MathUtils_Matrix& DA)
 {
   int    i, j, k, nb2d, nb3d, CCol, Inc3, IncCol, Npt;
   int    Npol, Npol2, NbCu = ToolLine::NbP3d(SSP) + ToolLine::NbP2d(SSP);
@@ -582,8 +527,8 @@ const math_Matrix& AppParCurves_ResolConstraint::ConstraintDerivative(const Mult
   Npol  = Deg + 1;
   Npol2 = 2 * Npol;
   NCollection_Array2<int> Ibont(1, NbCu, 1, IncTan);
-  math_Matrix             DeCInit(1, IncPass, 1, Npol);
-  math_Vector             DDA(1, Npol);
+  MathUtils_Matrix        DeCInit(1, IncPass, 1, Npol);
+  MathUtils_Vector        DDA(1, Npol);
   gp_Vec                  V;
   gp_Vec2d                V2d;
   double                  T1, T2, T3, Tmax, DDaij;
@@ -648,7 +593,7 @@ const math_Matrix& AppParCurves_ResolConstraint::ConstraintDerivative(const Mult
           Tmax        = std::abs(T3);
           Ibont(k, i) = 3;
         }
-        AppParCurves::SecondDerivativeBernstein(Parameters(Npt), DDA);
+        AppParCurves::SecondDerivativeBernstein(Parameters(Npt), DDA.ChangeArray1());
         if (Ibont(k, i) == 3)
         {
           for (j = 1; j <= Npol; j++)
@@ -691,7 +636,7 @@ const math_Matrix& AppParCurves_ResolConstraint::ConstraintDerivative(const Mult
       for (i = 1; i <= IncTan; i++)
       {
         Npt = ITan(i);
-        AppParCurves::SecondDerivativeBernstein(Parameters(Npt), DDA);
+        AppParCurves::SecondDerivativeBernstein(Parameters(Npt), DDA.ChangeArray1());
         ToolLine::Tangency(SSP, Npt, tabV2d);
         V2d = tabV2d(k);
         V2d.Coord(T1, T2);
@@ -721,7 +666,7 @@ const math_Matrix& AppParCurves_ResolConstraint::ConstraintDerivative(const Mult
   {
     IncCol = 0;
     Npt    = ITan(i);
-    AppParCurves::SecondDerivativeBernstein(Parameters(Npt), DDA);
+    AppParCurves::SecondDerivativeBernstein(Parameters(Npt), DDA.ChangeArray1());
     //    MultiPoint MP = ToolLine::Value(SSP, Npt);
     for (k = 1; k <= NbCu - 1; k++)
     {

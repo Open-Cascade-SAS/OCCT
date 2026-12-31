@@ -31,6 +31,8 @@
 #include <GeomAbs_Shape.hxx>
 #include <GeomAbs_CurveType.hxx>
 
+#include <optional>
+
 class gp_Pnt2d;
 class gp_Vec2d;
 
@@ -118,6 +120,9 @@ public:
 
   //! returns the number of continuous part of the projected curve
   Standard_EXPORT int NbCurves() const;
+
+  //! Keeps Bounds() of base adaptor visible.
+  using Adaptor2d_Curve2d::Bounds;
 
   //! returns the bounds of the continuous part corresponding to Index
   Standard_EXPORT void Bounds(const int Index, double& Udeb, double& Ufin) const;
@@ -262,9 +267,10 @@ private:
   int                                                                            myMaxSeg;
   bool                                                                           myProj2d;
   bool                                                                           myProj3d;
-  double                                                                         myMaxDist;
-  double                                                                         myTolU;
-  double                                                                         myTolV;
+  //! Largest distance of a point to its projection, without a value if it is not limited.
+  std::optional<double> myMaxDist;
+  double                myTolU;
+  double                myTolV;
 
   occ::handle<NCollection_HArray1<bool>>                      myResultIsPoint;
   occ::handle<NCollection_HArray1<double>>                    myResult2dUApproxError;

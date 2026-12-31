@@ -20,12 +20,11 @@
 #include <gp.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_FunctionWithDerivative.hxx>
 
 //! Function used to find the inflection points of a 2D curve.
 //! Computes the tangent angle derivative in the normalized parameter interval.
 //! The roots of F correspond to inflection points.
-class GeomLProp_FuncCurNul2d : public math_FunctionWithDerivative
+class GeomLProp_FuncCurNul2d
 {
 public:
   //! Initializes the function with the curve to analyze.
@@ -42,7 +41,7 @@ public:
   //! @param theU [in] the curve parameter
   //! @param theF [out] the function value
   //! @return true on success
-  bool Value(const double theU, double& theF) override
+  bool Value(const double theU, double& theF)
   {
     double aD;
     return Values(theU, theF, aD);
@@ -52,7 +51,7 @@ public:
   //! @param theU [in] the curve parameter
   //! @param theD [out] the derivative value
   //! @return true on success
-  bool Derivative(const double theU, double& theD) override
+  bool Derivative(const double theU, double& theD)
   {
     double aF;
     return Values(theU, aF, theD);
@@ -64,7 +63,7 @@ public:
   //! @param theF [out] the function value
   //! @param theD [out] the derivative value
   //! @return false if the tangent is degenerate
-  bool Values(const double theU, double& theF, double& theD) override
+  bool Values(const double theU, double& theF, double& theD)
   {
     const auto [aPnt, aDeriv1, aDeriv2, aDeriv3] = myCurve.EvalD3(theU);
     const double aSpeed                          = aDeriv1.Magnitude();

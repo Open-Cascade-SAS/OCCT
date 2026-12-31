@@ -1,0 +1,112 @@
+// Copyright (c) 2025 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _FairCurve_Minimization_HeaderFile
+#define _FairCurve_Minimization_HeaderFile
+
+#include <FairCurve_Energy.hxx>
+#include <MathOpt_Newton.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <GeomLib_SolverSettings.hxx>
+
+//! Convergence test of energy minimization of fair curves.
+//! An iteration is converged if its full step is below SpatialTolerance / 100. It is also converged
+//! if step is below SpatialTolerance and relative change of energy over two iterations is at most
+//! CriteriumTolerance: this detects infinite sliding, where energy varies very slowly.
+//! Minimization stops after two converged iterations in a row.
+struct FairCurve_Convergence
+{
+  double SpatialTolerance;   //!< bound of step length
+  double CriteriumTolerance; //!< bound of relative progress of energy
+  //! Length of step of last iteration before line search.
+  double   StepNorm      = std::numeric_limits<double>::max();
+  double   Value         = 0.0; //!< energy after last iteration
+  double   Reference     = 0.0; //!< energy two iterations back
+  double   PreviousValue = 0.0; //!< energy before last iteration
+  uint32_t NbConverged   = 0;   //!< number of converged iterations in a row
+
+  //! Returns true if last iteration is converged.
+  bool IsConverged() const
+  {
+    return StepNorm <= 0.01 * SpatialTolerance
+           || (StepNorm <= SpatialTolerance
+               && std::abs(Value - Reference) <= CriteriumTolerance * std::abs(Reference));
+  }
+
+  //! Records an iteration and returns true if minimization has to stop.
+  bool Update(const MathOpt::IterationState& theState)
+  {
+    Reference     = theState.Iteration == 1 ? theState.PreviousValue : PreviousValue;
+    PreviousValue = theState.PreviousValue;
+    Value         = theState.Value;
+    StepNorm      = theState.FullStepNorm;
+    NbConverged   = IsConverged() ? NbConverged + 1 : 0;
+    return NbConverged >= 2;
+  }
+};
+
+//! Minimizes energy of a fair curve by Newton method, see FairCurve_Convergence for tolerances.
+//! @param[in] theEnergy energy; its last evaluation is at returned point
+//! @param[in,out] theVariables starting point, replaced by solution on success
+//! @param[in] theConvexity smallest eigenvalue of Hessian for which it counts as convex
+//! @param[out] theIsConverged true if last iteration is converged
+//! @return false if there is no solution or energy cannot be evaluated there
+inline bool FairCurve_Minimize(FairCurve_Energy& theEnergy,
+                               MathUtils_Vector& theVariables,
+                               const double      theSpatialTolerance,
+                               const double      theCriteriumTolerance,
+                               const int         theNbIterations,
+                               const double      theConvexity,
+                               bool&             theIsConverged)
+{
+  MathOpt::NewtonConfig aConfig;
+  aConfig.MaxIterations = static_cast<uint32_t>(std::max(theNbIterations, 1));
+  GeomLib_SolverSettings::StopByCallbackOnly(aConfig);
+  aConfig.Regularization    = std::numeric_limits<double>::epsilon();
+  aConfig.CurvatureFloor    = std::max(theConvexity, 0.0);
+  aConfig.NonConvex         = MathOpt::NonConvexHessian::ShiftEigenvalues;
+  aConfig.LeaveSaddlePoints = false;
+
+  FairCurve_Convergence       aConvergence{theSpatialTolerance, theCriteriumTolerance};
+  const MathOpt::NewtonResult aResult =
+    MathOpt::Newton(theEnergy,
+                    theVariables,
+                    aConfig,
+                    [&aConvergence](const MathOpt::IterationState& theState) {
+                      return aConvergence.Update(theState);
+                    });
+  if (!aResult.Solution || aResult.Status == MathUtils::Status::CallbackError)
+  {
+    theIsConverged = false;
+    return false;
+  }
+
+  // Energy keeps poles and status of its last evaluation.
+  double anEnergyValue = 0.0;
+  if (!theEnergy.Value(*aResult.Solution, anEnergyValue))
+  {
+    theIsConverged = false;
+    return false;
+  }
+  theVariables = *aResult.Solution;
+
+  // If solver stopped by its own tolerances, its last step is negligible.
+  theIsConverged = (aResult.Status == MathUtils::Status::OK && aConvergence.NbConverged < 2)
+                   || aConvergence.IsConverged();
+  return true;
+}
+
+#endif // _FairCurve_Minimization_HeaderFile

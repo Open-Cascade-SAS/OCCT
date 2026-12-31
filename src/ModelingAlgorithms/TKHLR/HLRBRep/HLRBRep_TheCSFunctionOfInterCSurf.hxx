@@ -23,32 +23,29 @@
 
 #include <gp_Lin.hxx>
 #include <gp_Pnt.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
 #include <Standard_Boolean.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 class HLRBRep_Surface;
 class HLRBRep_SurfaceTool;
 class gp_Lin;
 class HLRBRep_LineTool;
-class math_Matrix;
+class MathUtils_Matrix;
 class gp_Pnt;
 
-class HLRBRep_TheCSFunctionOfInterCSurf : public math_FunctionSetWithDerivatives
+class HLRBRep_TheCSFunctionOfInterCSurf
 {
 public:
   DEFINE_STANDARD_ALLOC
 
   Standard_EXPORT HLRBRep_TheCSFunctionOfInterCSurf(HLRBRep_Surface* const& S, const gp_Lin& C);
 
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
-
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D);
 
   Standard_EXPORT const gp_Pnt& Point() const;
 

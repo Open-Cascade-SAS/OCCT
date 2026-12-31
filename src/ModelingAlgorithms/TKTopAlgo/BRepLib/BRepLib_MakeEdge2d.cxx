@@ -25,11 +25,10 @@
 
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
-#include <BRepLib.hxx>
 #include <BRepLib_MakeEdge2d.hxx>
 #include <ElCLib.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_ExtPC2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <Geom2d_Circle.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Ellipse.hxx>
@@ -52,25 +51,34 @@
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Vertex.hxx>
 
+//=================================================================================================
+
+// Shared XOY plane: surfaces of edges are matched by handle.
+static const occ::handle<Geom_Plane>& XOYPlane()
+{
+  static const occ::handle<Geom_Plane> THE_XOY_PLANE = new Geom_Plane(gp::XOY());
+  return THE_XOY_PLANE;
+}
+
 //=======================================================================
 // function : Point
-// purpose  : make a 3d point on the current plane
+// purpose  : make a 3d point on the XOY plane
 //=======================================================================
 static gp_Pnt Point(const gp_Pnt2d& P)
 {
-  return BRepLib::Plane()->Value(P.X(), P.Y());
+  return XOYPlane()->Value(P.X(), P.Y());
 }
 
 //=======================================================================
 // function : Project
-// purpose  : project a vertex on the current plane
+// purpose  : project a vertex on the XOY plane
 //=======================================================================
 
 static gp_Pnt2d Project(const TopoDS_Vertex& Ve)
 {
   gp_Pnt P = BRep_Tool::Pnt(Ve);
   double U, V;
-  ElSLib::Parameters(BRepLib::Plane()->Pln(), P, U, V);
+  ElSLib::Parameters(XOYPlane()->Pln(), P, U, V);
   return gp_Pnt2d(U, V);
 }
 
@@ -90,27 +98,15 @@ static bool Project(const occ::handle<Geom2d_Curve>& C, const TopoDS_Vertex& V, 
   }
   else
   {
-    Extrema_ExtPC2d extrema(P, AC);
-    if (extrema.IsDone())
-    {
-      int i, n = extrema.NbExt();
-
-      double d2 = RealLast();
-      for (i = 1; i <= n; i++)
-      {
-        // OCC16852:if (extrema.IsMin(i)) {
-        const double dd2 = extrema.SquareDistance(i);
-        if (dd2 < d2)
-        {
-          d2 = dd2;
-          p  = extrema.Point(i).Parameter();
-        }
-        // OCC16852:}
-      }
-    }
-    else
+    const ExtremaPC2d_Solver   anExtrema(AC);
+    const ExtremaPC2d::Result& aResult = anExtrema.Perform(P);
+    if (!aResult.IsDone() && !aResult.IsInfinite())
     {
       return false;
+    }
+    if (const std::optional<size_t> aNearest = aResult.MinIndex())
+    {
+      p = aResult[*aNearest].Parameter;
     }
   }
   return true;
@@ -627,7 +623,7 @@ void BRepLib_MakeEdge2d::Init(const occ::handle<Geom2d_Curve>& CC,
 
   TopoDS_Edge& E = TopoDS::Edge(myShape);
   B.MakeEdge(E);
-  B.UpdateEdge(E, C, BRepLib::Plane(), TopLoc_Location(), preci);
+  B.UpdateEdge(E, C, XOYPlane(), TopLoc_Location(), preci);
   if (!V1.IsNull())
   {
     B.Add(E, V1);

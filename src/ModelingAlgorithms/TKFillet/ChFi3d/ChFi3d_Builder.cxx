@@ -659,23 +659,6 @@ void ChFi3d_Builder::PerformFilletOnVertex(const int Index)
   }
 
   // calcul du nombre de faces = nombre d'aretes
-  /*  NCollection_List<TopoDS_Shape>::Iterator ItF,JtF,ItE;
-    int nbf = 0, jf = 0;
-    for (ItF.Initialize(myVFMap(Vtx)); ItF.More(); ItF.Next()){
-      jf++;
-      int kf = 1;
-      const TopoDS_Shape& cur = ItF.Value();
-      for (JtF.Initialize(myVFMap(Vtx)); JtF.More() && (kf < jf); JtF.Next(), kf++){
-        if(cur.IsSame(JtF.Value())) break;
-      }
-      if(kf == jf) nbf++;
-    }
-    int nba=myVEMap(Vtx).Extent();
-    for (ItE.Initialize(myVEMap(Vtx)); ItE.More(); ItE.Next()){
-      const TopoDS_Edge& cur = TopoDS::Edge(ItE.Value());
-      if (BRep_Tool::Degenerated(cur)) nba--;
-    }
-    nba=nba/2;*/
   int nba = ChFi3d_NumberOfSharpEdges(Vtx, myVEMap, myEFMap);
 
   if (nondegenere)

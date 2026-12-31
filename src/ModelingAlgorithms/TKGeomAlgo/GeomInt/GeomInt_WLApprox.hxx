@@ -17,6 +17,7 @@
 #ifndef _GeomInt_WLApprox_HeaderFile
 #define _GeomInt_WLApprox_HeaderFile
 
+#include <NCollection_Array1.hxx>
 #include <Adaptor3d_Surface.hxx>
 #include <NCollection_DynamicArray.hxx>
 #include <GeomInt_TheComputeLineOfWLApprox.hxx>
@@ -36,7 +37,7 @@ class GeomInt_TheMultiLineOfWLApprox;
 class GeomInt_TheMultiLineToolOfWLApprox;
 class GeomInt_TheComputeLineOfWLApprox;
 class GeomInt_MyBSplGradientOfTheComputeLineOfWLApprox;
-class GeomInt_MyGradientbisOfTheComputeLineOfWLApprox;
+class GeomInt_MyGradientOfTheComputeLineBezierOfWLApprox;
 class GeomInt_TheComputeLineBezierOfWLApprox;
 class GeomInt_MyGradientOfTheComputeLineBezierOfWLApprox;
 class AppParCurves_MultiBSpCurve;
@@ -118,7 +119,7 @@ public:
                                          const int                             firstP,
                                          const int                             lastP,
                                          const Approx_ParametrizationType      Par,
-                                         math_Vector&                          TheParameters);
+                                         NCollection_Array1<double>&           TheParameters);
 
 private:
   Standard_EXPORT void Perform(const IntSurf_Quadric&                Surf1,
@@ -154,7 +155,6 @@ private:
   GeomInt_TheComputeLineOfWLApprox       myComputeLine;
   GeomInt_TheComputeLineBezierOfWLApprox myComputeLineBezier;
   Approx_MCurvesToBSpCurve               myBezToBSpl;
-  bool                                   myWithTangency;
   double                                 myTol3d;
   double                                 myTol2d;
   int                                    myDegMin;

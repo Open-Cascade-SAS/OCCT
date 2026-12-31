@@ -857,7 +857,8 @@ void BRepFeat_MakeDPrism::PerformUntilHeight(const TopoDS_Shape& Until, const do
   occ::handle<Geom_Curve> C    = TestCurve(myPbase);
   int                     sens = SensOfPrism(C, mySUntil);
 
-  LocOpe_DPrism       theDPrism(myPbase, sens * Height, myAngle);
+  // LocOpe_DPrism measures height along inclined side.
+  LocOpe_DPrism       theDPrism(myPbase, sens * Height / std::cos(myAngle), myAngle);
   const TopoDS_Shape& VraiDPrism = theDPrism.Shape();
 
   if (!Trf)

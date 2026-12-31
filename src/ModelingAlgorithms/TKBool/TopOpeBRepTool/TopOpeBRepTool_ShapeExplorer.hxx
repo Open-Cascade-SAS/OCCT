@@ -65,22 +65,6 @@ public:
     TopExp_Explorer::Next();
   }
 
-  //! Index of current sub-shape
-  int Index() const { return myIndex; }
-
-  //! Dump info on current shape to stream
-  Standard_OStream& DumpCurrent(Standard_OStream& OS) const
-  {
-    if (More())
-    {
-      TopAbs::Print(Current().ShapeType(), OS);
-      OS << "(" << Index() << ",";
-      TopAbs::Print(Current().Orientation(), OS);
-      OS << ") ";
-    }
-    return OS;
-  }
-
 private:
   int myIndex;
 };

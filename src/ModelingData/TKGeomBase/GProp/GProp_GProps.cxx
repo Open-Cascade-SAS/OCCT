@@ -29,8 +29,9 @@
 #include <GProp.hxx>
 #include <GProp_GProps.hxx>
 #include <GProp_PrincipalProps.hxx>
-#include <math_Jacobi.hxx>
+#include <MathLin_Jacobi.hxx>
 #include <Standard_DomainError.hxx>
+#include <StdFail_NotDone.hxx>
 
 GProp_GProps::GProp_GProps()
     : g(gp::Origin()),
@@ -135,8 +136,8 @@ void GProp_GProps::StaticMoments(double& Ix, double& Iy, double& Iz) const
 double GProp_GProps::MomentOfInertia(const gp_Ax1& A) const
 {
   // Moment of inertia / axis A
-  // 1] computes the math_Matrix of inertia / A.location()
-  // 2] applies this math_Matrix to A.Direction()
+  // 1] computes the matrix of inertia / A.location()
+  // 2] applies this matrix to A.Direction()
   // 3] then computes the scalar product between this vector and
   //    A.Direction()
 
@@ -163,24 +164,29 @@ double GProp_GProps::RadiusOfGyration(const gp_Ax1& A) const
 GProp_PrincipalProps GProp_GProps::PrincipalProperties() const
 {
 
-  math_Matrix DiagMat(1, 3, 1, 3);
-  int         i, j;
-  gp_Mat      AxisInertia = MatrixOfInertia();
+  MathUtils_Matrix DiagMat(1, 3, 1, 3);
+  int              i, j;
+  gp_Mat           AxisInertia = MatrixOfInertia();
+  // Only upper triangle of inertia matrix is used.
   for (j = 1; j <= 3; j++)
   {
     for (i = 1; i <= 3; i++)
     {
-      DiagMat(i, j) = AxisInertia.Value(i, j);
+      DiagMat(i, j) = AxisInertia.Value(std::min(i, j), std::max(i, j));
     }
   }
-  math_Jacobi J(DiagMat);
-  double      Ixx = J.Value(1);
-  double      Iyy = J.Value(2);
-  double      Izz = J.Value(3);
-  DiagMat         = J.Vectors();
-  gp_Vec Vxx(DiagMat(1, 1), DiagMat(2, 1), DiagMat(3, 1));
-  gp_Vec Vyy(DiagMat(1, 2), DiagMat(2, 2), DiagMat(3, 2));
-  gp_Vec Vzz(DiagMat(1, 3), DiagMat(2, 3), DiagMat(3, 3));
+  const MathUtils::EigenResult anEigen = MathLin::Jacobi(DiagMat);
+  if (!anEigen.IsDone())
+  {
+    throw StdFail_NotDone("GProp: eigenvalue computation failed");
+  }
+  const double            Ixx      = anEigen.EigenValues->At(0);
+  const double            Iyy      = anEigen.EigenValues->At(1);
+  const double            Izz      = anEigen.EigenValues->At(2);
+  const MathUtils_Matrix& aVectors = *anEigen.EigenVectors;
+  gp_Vec                  Vxx(aVectors.At(0, 0), aVectors.At(1, 0), aVectors.At(2, 0));
+  gp_Vec                  Vyy(aVectors.At(0, 1), aVectors.At(1, 1), aVectors.At(2, 1));
+  gp_Vec                  Vzz(aVectors.At(0, 2), aVectors.At(1, 2), aVectors.At(2, 2));
   //
   // Protection against dim == 0.0e0 in case only a single point was provided
   //

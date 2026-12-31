@@ -13,7 +13,13 @@
 
 #include <gtest/gtest.h>
 
+#include <Adaptor3d_Curve.hxx>
+#include <Adaptor3d_IsoCurve.hxx>
+#include <Bnd_Box.hxx>
+#include <Geom_BezierCurve.hxx>
 #include <GeomAdaptor_Curve.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <NCollection_Array1.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_TrimmedCurve.hxx>
@@ -22,6 +28,8 @@
 #include <gp_Pnt.hxx>
 #include <Precision.hxx>
 #include <Standard_ConstructionError.hxx>
+
+#include <cmath>
 
 //=================================================================================================
 // Test fixture for GeomAdaptor_Curve degenerated curve handling
@@ -285,4 +293,199 @@ TEST_F(GeomAdaptor_Curve_Test, Constructor_WithValidRange_Success)
   EXPECT_DOUBLE_EQ(anAdaptor.FirstParameter(), aFirst);
   EXPECT_DOUBLE_EQ(anAdaptor.LastParameter(), aLast);
   EXPECT_EQ(anAdaptor.GetType(), GeomAbs_Circle);
+}
+
+//==================================================================================================
+
+namespace
+{
+constexpr double THE_EVAL_TOLERANCE = 1.0e-10;
+
+//==================================================================================================
+
+// Cubic curve with knots 0, 1 ... 5. Last spans of a periodic curve also use its first poles.
+occ::handle<Geom_BSplineCurve> createSpline(const bool theIsRational, const bool theIsPeriodic)
+{
+  const int                  aNbPoles = theIsPeriodic ? 5 : 8;
+  NCollection_Array1<gp_Pnt> aPoles(1, aNbPoles);
+  NCollection_Array1<double> aWeights(1, aNbPoles);
+  for (int i = 1; i <= aNbPoles; ++i)
+  {
+    aPoles(i)   = gp_Pnt(std::cos(1.2 * i) * i, std::sin(1.2 * i), 0.3 * i);
+    aWeights(i) = theIsRational ? 1.0 + 0.1 * i : 1.0;
+  }
+  NCollection_Array1<double> aKnots(1, 6);
+  NCollection_Array1<int>    aMults(1, 6);
+  aMults.Init(1);
+  for (int i = 1; i <= 6; ++i)
+  {
+    aKnots(i) = i - 1.0;
+  }
+  if (!theIsPeriodic)
+  {
+    aMults.ChangeFirst() = 4;
+    aMults.ChangeLast()  = 4;
+  }
+  return new Geom_BSplineCurve(aPoles, aWeights, aKnots, aMults, 3, theIsPeriodic);
+}
+
+//==================================================================================================
+
+// Compares an adaptor with its curve in all spans. First span goes last to test a step back.
+void checkSpans(const Adaptor3d_Curve& theAdaptor, const Geom_BSplineCurve& theCurve)
+{
+  for (const double aParam : {1.4, 2.4, 3.4, 4.4, 0.4})
+  {
+    EXPECT_LE(theAdaptor.EvalD0(aParam).Distance(theCurve.EvalD0(aParam)), THE_EVAL_TOLERANCE)
+      << "parameter " << aParam;
+  }
+}
+
+//==================================================================================================
+
+// Checks that box is bounded and holds curve points sampled on [theFirst, theLast].
+void checkBoxHoldsRange(const Bnd_Box&         theBox,
+                        const Adaptor3d_Curve& theAdaptor,
+                        const double           theFirst,
+                        const double           theLast)
+{
+  ASSERT_FALSE(theBox.IsVoid());
+  ASSERT_FALSE(theBox.IsWhole());
+  const auto [aXMin, aXMax, aYMin, aYMax, aZMin, aZMax] = theBox.Get();
+  constexpr int THE_NB_SAMPLES                          = 32;
+  for (int i = 0; i <= THE_NB_SAMPLES; ++i)
+  {
+    const double aParam = theFirst + (theLast - theFirst) * i / THE_NB_SAMPLES;
+    const gp_Pnt aPoint = theAdaptor.EvalD0(aParam);
+    EXPECT_GE(aPoint.X(), aXMin - THE_EVAL_TOLERANCE) << "Parameter " << aParam;
+    EXPECT_LE(aPoint.X(), aXMax + THE_EVAL_TOLERANCE) << "Parameter " << aParam;
+    EXPECT_GE(aPoint.Y(), aYMin - THE_EVAL_TOLERANCE) << "Parameter " << aParam;
+    EXPECT_LE(aPoint.Y(), aYMax + THE_EVAL_TOLERANCE) << "Parameter " << aParam;
+    EXPECT_GE(aPoint.Z(), aZMin - THE_EVAL_TOLERANCE) << "Parameter " << aParam;
+    EXPECT_LE(aPoint.Z(), aZMax + THE_EVAL_TOLERANCE) << "Parameter " << aParam;
+  }
+}
+} // namespace
+
+//==================================================================================================
+
+TEST_F(GeomAdaptor_Curve_Test, EvalD0_CurveChangedAfterLoad_OtherSpansFollowTheCurve)
+{
+  for (const bool isRational : {false, true})
+  {
+    for (const bool isPeriodic : {false, true})
+    {
+      SCOPED_TRACE(testing::Message() << "rational " << isRational << " periodic " << isPeriodic);
+      const occ::handle<Geom_BSplineCurve> aCurve = createSpline(isRational, isPeriodic);
+      const GeomAdaptor_Curve              anAdaptor(aCurve);
+      checkSpans(anAdaptor, *aCurve);
+      checkSpans(anAdaptor, *aCurve);
+
+      for (int i = 1; i <= aCurve->NbPoles(); ++i)
+      {
+        aCurve->SetPole(i, gp_Pnt(i, 7.0 - i, 2.0 * i));
+      }
+      checkSpans(anAdaptor, *aCurve);
+
+      if (isRational)
+      {
+        aCurve->SetWeight(3, 4.0);
+        checkSpans(anAdaptor, *aCurve);
+      }
+
+      aCurve->SetKnot(3, 2.2);
+      checkSpans(anAdaptor, *aCurve);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST_F(GeomAdaptor_Curve_Test, EvalD0_ShallowCopy_KeepsItsOwnSpans)
+{
+  const occ::handle<Geom_BSplineCurve> aCurve = createSpline(true, false);
+  GeomAdaptor_Curve                    anAdaptor(aCurve);
+  checkSpans(anAdaptor, *aCurve);
+
+  const occ::handle<Adaptor3d_Curve>   aCopy   = anAdaptor.ShallowCopy();
+  const occ::handle<Geom_BSplineCurve> anOther = createSpline(false, true);
+  anAdaptor.Load(anOther);
+  checkSpans(anAdaptor, *anOther);
+  checkSpans(*aCopy, *aCurve);
+}
+
+//==================================================================================================
+
+TEST_F(GeomAdaptor_Curve_Test, Bounds_BSplineRange_HoldsPointsWithActivePolesOnly)
+{
+  for (const bool isRational : {false, true})
+  {
+    const occ::handle<Geom_BSplineCurve> aCurve = createSpline(isRational, false);
+    const GeomAdaptor_Curve              anAdaptor(aCurve);
+
+    const Bnd_Box aFull = anAdaptor.Bounds(0.0, 5.0);
+    checkBoxHoldsRange(aFull, anAdaptor, 0.0, 5.0);
+
+    const Bnd_Box aSpan = anAdaptor.Bounds(0.2, 0.8);
+    checkBoxHoldsRange(aSpan, anAdaptor, 0.2, 0.8);
+    // Last pole has least X and greatest Z and is not active in first span.
+    EXPECT_GT(aSpan.Get().Xmin, aFull.Get().Xmin);
+    EXPECT_LT(aSpan.Get().Zmax, aFull.Get().Zmax);
+
+    const Bnd_Box aTwoSpans = anAdaptor.Bounds(1.4, 2.6);
+    checkBoxHoldsRange(aTwoSpans, anAdaptor, 1.4, 2.6);
+  }
+}
+
+//==================================================================================================
+
+TEST_F(GeomAdaptor_Curve_Test, Bounds_TrimmedBSpline_HoldsPoints)
+{
+  const occ::handle<Geom_BSplineCurve> aCurve = createSpline(false, false);
+  const GeomAdaptor_Curve              anAdaptor(aCurve, 1.5, 3.5);
+
+  checkBoxHoldsRange(anAdaptor.Bounds(1.5, 3.5), anAdaptor, 1.5, 3.5);
+  checkBoxHoldsRange(anAdaptor.Bounds(2.0, 2.0), anAdaptor, 2.0, 2.0);
+}
+
+//==================================================================================================
+
+TEST_F(GeomAdaptor_Curve_Test, Bounds_Bezier_HoldsPoints)
+{
+  NCollection_Array1<gp_Pnt> aPoles(1, 4);
+  aPoles(1) = gp_Pnt(0.0, 0.0, 1.0);
+  aPoles(2) = gp_Pnt(1.0, 3.0, -1.0);
+  aPoles(3) = gp_Pnt(4.0, -2.0, 6.0);
+  aPoles(4) = gp_Pnt(5.0, 1.0, 2.0);
+  const GeomAdaptor_Curve anAdaptor(new Geom_BezierCurve(aPoles));
+
+  const Bnd_Box aBox = anAdaptor.Bounds(0.25, 0.75);
+
+  checkBoxHoldsRange(aBox, anAdaptor, 0.0, 1.0);
+  const auto [aXMin, aXMax, aYMin, aYMax, aZMin, aZMax] = aBox.Get();
+  EXPECT_EQ(aXMin, 0.0);
+  EXPECT_EQ(aXMax, 5.0);
+  EXPECT_EQ(aYMin, -2.0);
+  EXPECT_EQ(aYMax, 3.0);
+  EXPECT_EQ(aZMin, -1.0);
+  EXPECT_EQ(aZMax, 6.0);
+}
+
+//==================================================================================================
+
+TEST_F(GeomAdaptor_Curve_Test, Bounds_NoKnownBound_ReturnsWhole)
+{
+  const GeomAdaptor_Curve aPeriodic(createSpline(false, true));
+  EXPECT_TRUE(aPeriodic.Bounds(0.5, 1.5).IsWhole());
+  const GeomAdaptor_Curve aSpline(createSpline(false, false));
+  EXPECT_TRUE(aSpline.Bounds(-1.0, 2.0).IsWhole());
+  EXPECT_TRUE(aSpline.Bounds(2.0, 6.0).IsWhole());
+
+  const GeomAdaptor_Curve aLine(myLine, 0.0, 1.0);
+  EXPECT_TRUE(aLine.Bounds(0.0, 1.0).IsWhole());
+  const GeomAdaptor_Curve aCircle(myCircle);
+  EXPECT_TRUE(aCircle.Bounds(0.0, 1.0).IsWhole());
+
+  const Adaptor3d_IsoCurve aBaseDefault;
+  EXPECT_TRUE(aBaseDefault.Bounds(0.0, 1.0).IsWhole());
 }

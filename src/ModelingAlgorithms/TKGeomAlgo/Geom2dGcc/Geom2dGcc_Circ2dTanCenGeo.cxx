@@ -21,11 +21,11 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
-#include <Extrema_ExtPC2d.hxx>
-#include <Extrema_POnCurv2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <GccEnt_BadQualifier.hxx>
 #include <Geom2dGcc_Circ2dTanCenGeo.hxx>
 #include <Geom2dGcc_CurveTool.hxx>
+#include <Geom2dGcc_Position.pxx>
 #include <Geom2dGcc_QCurve.hxx>
 #include <gp.hxx>
 #include <gp_Ax2d.hxx>
@@ -71,36 +71,36 @@ Geom2dGcc_Circ2dTanCenGeo::Geom2dGcc_Circ2dTanCenGeo(const Geom2dGcc_QCurve& Qua
   gp_Dir2d            dirx(gp_Dir2d::D::X);
   double              thePar;
   Geom2dAdaptor_Curve curve = Qualified1.Qualified();
-  Extrema_ExtPC2d     distmin(Pcenter,
-                          curve,
-                          Geom2dGcc_CurveTool::FirstParameter(curve),
-                          Geom2dGcc_CurveTool::LastParameter(curve),
-                          Tol);
-  if (!distmin.IsDone())
+  ExtremaPC2d_Solver  aSolver(curve,
+                             Geom2dGcc_CurveTool::FirstParameter(curve),
+                             Geom2dGcc_CurveTool::LastParameter(curve));
+  aSolver.SetConfig(ExtremaPC2d::Config::FromTolerance(Tol));
+  const ExtremaPC2d::Result& distmin = aSolver.Perform(Pcenter);
+  if (!distmin.IsDone() && !distmin.IsInfinite())
   {
     throw Standard_Failure();
   }
-  int nbext = distmin.NbExt();
+  int nbext = static_cast<int>(distmin.NbExt());
   if (nbext == 0)
   {
     throw Standard_Failure();
   }
   while (i <= nbext)
   {
-    thePar                       = distmin.Point(i).Parameter();
-    const double aSquareDistance = distmin.SquareDistance(i);
+    thePar                       = distmin[i - 1].Parameter;
+    const double aSquareDistance = distmin[i - 1].SquareDistance;
     if (Index(1) == 0 || aSquareDistance < theDist2(1))
     {
       theDist2(1) = aSquareDistance;
       theParam(1) = thePar;
-      pTan(1)     = distmin.Point(i).Value();
+      pTan(1)     = distmin[i - 1].Point;
       Index(1)    = i;
     }
     if (Index(2) == 0 || aSquareDistance > theDist2(2))
     {
       theDist2(2) = aSquareDistance;
       theParam(2) = thePar;
-      pTan(2)     = distmin.Point(i).Value();
+      pTan(2)     = distmin[i - 1].Point;
       Index(2)    = i;
     }
     i++;
@@ -133,12 +133,15 @@ Geom2dGcc_Circ2dTanCenGeo::Geom2dGcc_Circ2dTanCenGeo(const Geom2dGcc_QCurve& Qua
     Tol = 1.e-12;
     if (dot1 <= Tol)
     {
-      double Angle1 = Vec1.Angle(Tan1);
-      if (Qualified1.IsUnqualified() || (Qualified1.IsEnclosing() && Angle1 <= 0.)
-          || (Qualified1.IsOutside() && Angle1 >= 0.) || (Qualified1.IsEnclosed() && Angle1 <= 0.))
+      const gp_Circ2d aCircle(gp_Ax2d(Pcenter, dirx), std::sqrt(theDist2(i)));
+      if (Geom2dGcc_Position::Find(Qualified1.Qualifier(),
+                                   curve,
+                                   theParam(i),
+                                   aCircle,
+                                   std::abs(Tolerance)))
       {
         NbrSol++;
-        cirsol(NbrSol)     = gp_Circ2d(gp_Ax2d(Pcenter, dirx), sqrt(theDist2(i)));
+        cirsol(NbrSol)     = aCircle;
         qualifier1(NbrSol) = Qualified1.Qualifier();
         pararg1(NbrSol)    = theParam(i);
         par1sol(NbrSol)    = 0.;

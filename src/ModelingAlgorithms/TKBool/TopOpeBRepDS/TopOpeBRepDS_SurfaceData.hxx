@@ -28,8 +28,6 @@ class TopOpeBRepDS_SurfaceData : public TopOpeBRepDS_GeometryData
 public:
   DEFINE_STANDARD_ALLOC
 
-  Standard_EXPORT TopOpeBRepDS_SurfaceData();
-
   Standard_EXPORT TopOpeBRepDS_SurfaceData(const TopOpeBRepDS_Surface& S);
 
   friend class TopOpeBRepDS_DataStructure;

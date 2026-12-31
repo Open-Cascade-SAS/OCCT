@@ -25,7 +25,6 @@
 
 #include <IntImpParGen.hxx>
 
-#include <IntImpParGen_Tool.hxx>
 #include <IntRes2d_Domain.hxx>
 #include <IntRes2d_Position.hxx>
 #include <IntRes2d_Transition.hxx>
@@ -56,25 +55,37 @@ bool normalizedDirection(const gp_Vec2d& theVector, gp_Vec2d& theDirection)
 
 #define TOLERANCE_ANGULAIRE 0.00000001
 
-//----------------------------------------------------------------------
-double IntImpParGen::NormalizeOnDomain(double& Param, const IntRes2d_Domain& TheDomain)
+//=================================================================================================
+
+double IntImpParGen::NormalizeOnDomain(double& theParameter, const IntRes2d_Domain& theDomain)
 {
-  double modParam = Param;
-  if (TheDomain.IsClosed())
+  return theDomain.IsClosed() ? NormalizeOnDomain(theParameter,
+                                                  theDomain,
+                                                  theDomain.FirstParameter(),
+                                                  theDomain.LastParameter())
+                              : theParameter;
+}
+
+//=================================================================================================
+
+double IntImpParGen::NormalizeOnDomain(const double           theParameter,
+                                       const IntRes2d_Domain& theDomain,
+                                       const double           theFirst,
+                                       const double           theLast)
+{
+  double aPeriodFirst, aPeriodLast;
+  theDomain.EquivalentParameters(aPeriodFirst, aPeriodLast);
+  const double aPeriod    = aPeriodLast - aPeriodFirst;
+  double       aParameter = theParameter;
+  while (aParameter < theFirst && aParameter + aPeriod < theLast)
   {
-    double Periode, t;
-    TheDomain.EquivalentParameters(t, Periode);
-    Periode -= t;
-    while (modParam < TheDomain.FirstParameter() && modParam + Periode < TheDomain.LastParameter())
-    {
-      modParam += Periode;
-    }
-    while (modParam > TheDomain.LastParameter() && modParam - Periode > TheDomain.FirstParameter())
-    {
-      modParam -= Periode;
-    }
+    aParameter += aPeriod;
   }
-  return (modParam);
+  while (aParameter > theLast && aParameter - aPeriod > theFirst)
+  {
+    aParameter -= aPeriod;
+  }
+  return aParameter;
 }
 
 //----------------------------------------------------------------------

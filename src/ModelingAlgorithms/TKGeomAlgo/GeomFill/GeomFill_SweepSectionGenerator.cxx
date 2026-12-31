@@ -285,11 +285,6 @@ void GeomFill_SweepSectionGenerator::Perform(const bool Polynomial)
   // corresponding to the path parameter uniformly reparted.
   double                     DeltaU = (U2 - U1) / (double)(myNbSections - 1);
   NCollection_Array1<double> Parameters(1, myNbSections);
-  //  Parameters(1) = U1;
-  //  for (int i = 2; i < myNbSections; i++) {
-  //    Parameters(i) = U1 + (i-1) * DeltaU;
-  //  }
-  //  Parameters(myNbSections) = U2;
 
   Parameters(1) = 0.;
   for (int i = 2; i < myNbSections; i++)
@@ -311,15 +306,7 @@ void GeomFill_SweepSectionGenerator::Perform(const bool Polynomial)
     // point <PRef> ). This circle is, after transform to BSpline curve,
     // put in <myFirstSect>.
 
-    gp_Ax2 CircleAxis(PRef, D1Ref);
-    /*
-        occ::handle<Geom_Circle> Circ = new Geom_Circle( CircleAxis, myRadius);
-
-        myFirstSect = GeomConvert::CurveToBSplineCurve(Circ);
-        // le cercle est segmente car AppBlend_AppSurf ne gere
-        // pas les courbes periodiques.
-        myFirstSect->Segment(0., 2.*M_PI);
-    */
+    gp_Ax2                         CircleAxis(PRef, D1Ref);
     occ::handle<Geom_TrimmedCurve> Circ =
       new Geom_TrimmedCurve(new Geom_Circle(CircleAxis, myRadius), 0., 2. * M_PI);
 
@@ -387,14 +374,6 @@ void GeomFill_SweepSectionGenerator::GetShape(int& NbPoles,
                                               int& Degree,
                                               int& NbPoles2d) const
 {
-  /*
-   if ( myType == 1) {
-      NbPoles   = 7;
-      NbKnots   = 4;
-      Degree    = 2;
-    }
-    else {
-  */
   if (myType != 0)
   {
     NbPoles = myFirstSect->NbPoles();
@@ -414,14 +393,6 @@ void GeomFill_SweepSectionGenerator::GetShape(int& NbPoles,
 
 void GeomFill_SweepSectionGenerator::Knots(NCollection_Array1<double>& TKnots) const
 {
-  /*
-    if (myType == 1) {
-      double U = 2.*M_PI/3.;
-      for ( int i = 1; i <= 4; i++)
-        TKnots(i) = ( i-1) * U;
-    }
-    else {
-  */
   if (myType != 0)
   {
     TKnots = myFirstSect->Knots();
@@ -438,13 +409,6 @@ void GeomFill_SweepSectionGenerator::Knots(NCollection_Array1<double>& TKnots) c
 
 void GeomFill_SweepSectionGenerator::Mults(NCollection_Array1<int>& TMults) const
 {
-  /*
-    if ( myType == 1) {
-      TMults( 1) = TMults( 4) = 3;
-      TMults( 2) = TMults( 3) = 2;
-    }
-    else {
-  */
   if (myType != 0)
   {
     TMults = myFirstSect->Multiplicities();

@@ -44,8 +44,6 @@ public:
 
   Standard_EXPORT NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& ChangeInterferences();
 
-  Standard_EXPORT void AddInterference(const occ::handle<TopOpeBRepDS_Interference>& I);
-
 private:
   NCollection_List<occ::handle<TopOpeBRepDS_Interference>> myInterferences;
 };

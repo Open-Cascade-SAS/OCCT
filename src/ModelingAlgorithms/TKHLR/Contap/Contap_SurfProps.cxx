@@ -89,15 +89,6 @@ void Contap_SurfProps::Normale(const occ::handle<Adaptor3d_Surface>& S,
       double Vcalc = V;
       if (std::abs(V * Sina + Rad) <= 1e-12)
       { // on est a l`apex
-        /*
-        double Vfi = Adaptor3d_HSurfaceTool::FirstVParameter(S);
-        if (Vfi < -Rad/Sina) { // partie valide pour V < Vapex
-        Vcalc = V - 1;
-        }
-        else {
-        Vcalc = V + 1.;
-        }
-        */
         Norm.SetCoord(0, 0, 0);
         return;
       }

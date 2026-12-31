@@ -144,14 +144,13 @@ occ::handle<Adaptor2d_Curve2d> BRepTopAdaptor_TopolTool::Value()
 // modified by NIZNHY-PKV Tue Mar 27 14:23:40 2001 f
 //=================================================================================================
 
-void* BRepTopAdaptor_TopolTool::Edge() const
+bool BRepTopAdaptor_TopolTool::HasBoundaryContinuity(
+  const occ::handle<Adaptor2d_Curve2d>& theCurve) const
 {
-  occ::handle<BRepAdaptor_Curve2d> aHCurve =
-    occ::down_cast<BRepAdaptor_Curve2d>(myCIterator.Value());
-  return (void*)(&aHCurve->Edge());
+  const occ::handle<BRepAdaptor_Curve2d> aCurve = occ::down_cast<BRepAdaptor_Curve2d>(theCurve);
+  return !aCurve.IsNull() && BRep_Tool::HasContinuity(aCurve->Edge());
 }
 
-// modified by NIZNHY-PKV Tue Mar 27 14:23:43 2001 t
 //=================================================================================================
 
 void BRepTopAdaptor_TopolTool::InitVertexIterator()

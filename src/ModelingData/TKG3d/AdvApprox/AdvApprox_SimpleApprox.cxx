@@ -26,7 +26,7 @@
 
 #include <AdvApprox_EvaluatorFunction.hxx>
 #include <AdvApprox_SimpleApprox.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <PLib.hxx>
 #include <PLib_JacobiPolynomial.hxx>
 #include <Standard_ConstructionError.hxx>
@@ -114,11 +114,11 @@ void AdvApprox_SimpleApprox::Perform(const NCollection_Array1<int>&    LocalDime
   FirstLast[0] = First;
   FirstLast[1] = Last;
 
-  math_Vector Result(1, myTotalDimension);
-  int         ErrorCode, derive, i_idim;
-  double      Fact    = (Last - First) / 2;
-  double*     pResult = (double*)&Result.Value(1);
-  double      param;
+  MathUtils_Vector Result(1, myTotalDimension);
+  int              ErrorCode, derive, i_idim;
+  double           Fact    = (Last - First) / 2;
+  double*          pResult = (double*)&Result.Value(1);
+  double           param;
 
   for (param = First, derive = myNivConstr; derive >= 0; derive--)
   {
@@ -173,11 +173,11 @@ void AdvApprox_SimpleApprox::Perform(const NCollection_Array1<int>&    LocalDime
 
   // ===== the computation of the coefficients of Qq(t) (the second part of Pp) ======
 
-  math_Vector Fti(1, myTotalDimension);
-  math_Vector Rpti(1, myTotalDimension);
-  math_Vector Rmti(1, myTotalDimension);
-  double*     pFti  = (double*)&Fti.Value(1);
-  double*     Coef1 = (double*)&(myCoeff->ChangeArray1().Value(0));
+  MathUtils_Vector Fti(1, myTotalDimension);
+  MathUtils_Vector Rpti(1, myTotalDimension);
+  MathUtils_Vector Rmti(1, myTotalDimension);
+  double*          pFti  = (double*)&Fti.Value(1);
+  double*          Coef1 = (double*)&(myCoeff->ChangeArray1().Value(0));
 
   derive = 0;
   double ti, tip, tin, alin = (Last - First) / 2, blin = (Last + First) / 2.;

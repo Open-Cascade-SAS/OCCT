@@ -21,18 +21,17 @@
 #include <Standard_DefineAlloc.hxx>
 
 #include <GeomAbs_CurveType.hxx>
-#include <math_FunctionWithDerivative.hxx>
 #include <Precision.hxx>
 #include <Standard_TypeMismatch.hxx>
+#include <Standard_Real.hxx>
 #include <Standard_Integer.hxx>
-#include <NCollection_Sequence.hxx>
 
 #include <cmath>
 
 //! Template class for computing extremal distance function between a point and a curve.
 //! Searches for a parameter value u such that dist(P, C(u)) passes through an extremum.
-//! Inherits from math_FunctionWithDerivative and is used by math_FunctionRoot and
-//! math_FunctionRoots algorithms.
+//! Provides Value(), Values() and Derivative() as used by MathRoot::NewtonInBounds() and
+//! MathRoot::FindAllRootsWithDerivative().
 //!
 //! If D1c and D2c are the first and second derivatives:
 //! F(u) = (C(u)-P).D1c(u) / ||D1c||
@@ -43,14 +42,12 @@
 //! @tparam ThePOnC     Point on curve type
 //! @tparam ThePoint    Point type (e.g., gp_Pnt, gp_Pnt2d)
 //! @tparam TheVector   Vector type (e.g., gp_Vec, gp_Vec2d)
-//! @tparam TheSeqPOnC  Sequence of points on curve type
 template <typename TheCurve,
           typename TheCurveTool,
           typename ThePOnC,
           typename ThePoint,
-          typename TheVector,
-          typename TheSeqPOnC>
-class Extrema_GFuncExtPC : public math_FunctionWithDerivative
+          typename TheVector>
+class Extrema_GFuncExtPC
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -59,10 +56,8 @@ public:
   Extrema_GFuncExtPC()
       : myC(nullptr),
         myU(0.0),
-        myD1f(0.0),
         myPinit(false),
         myCinit(false),
-        myD1Init(false),
         myTol(MinTol),
         myMaxDerivOrder(0),
         myUinfium(0.0),
@@ -77,10 +72,8 @@ public:
       : myP(theP),
         myC(const_cast<TheCurve*>(&theC)),
         myU(0.0),
-        myD1f(0.0),
         myPinit(true),
-        myCinit(true),
-        myD1Init(false)
+        myCinit(true)
   {
     SubIntervalInitialize(TheCurveTool::FirstParameter(theC), TheCurveTool::LastParameter(theC));
 
@@ -106,9 +99,6 @@ public:
   {
     myC     = const_cast<TheCurve*>(&theC);
     myCinit = true;
-    myPoint.Clear();
-    mySqDist.Clear();
-    myIsMin.Clear();
 
     SubIntervalInitialize(TheCurveTool::FirstParameter(theC), TheCurveTool::LastParameter(theC));
 
@@ -134,16 +124,13 @@ public:
   {
     myP     = theP;
     myPinit = true;
-    myPoint.Clear();
-    mySqDist.Clear();
-    myIsMin.Clear();
   }
 
   //! Calculation of F(u).
   //! @param theU Parameter value
   //! @param theF Output function value
   //! @return True if computation succeeded
-  bool Value(const double theU, double& theF) override
+  bool Value(const double theU, double& theF)
   {
     if (!myPinit || !myCinit)
     {
@@ -153,7 +140,13 @@ public:
     myU = theU;
     TheVector D1c;
     TheCurveTool::D1(*myC, myU, myPc, D1c);
+    return residual(D1c, theF);
+  }
 
+private:
+  //! Calculates F at myU and myPc from first derivative D1c of curve.
+  bool residual(TheVector D1c, double& theF)
+  {
     if (Precision::IsInfinite(D1c.X()) || Precision::IsInfinite(D1c.Y()))
     {
       theF = Precision::Infinite();
@@ -252,11 +245,12 @@ public:
     return true;
   }
 
+public:
   //! Calculation of F'(u).
   //! @param theU Parameter value
   //! @param theDF Output derivative value
   //! @return True if computation succeeded
-  bool Derivative(const double theU, double& theDF) override
+  bool Derivative(const double theU, double& theDF)
   {
     if (!myPinit || !myCinit)
     {
@@ -271,31 +265,29 @@ public:
   //! @param theF Output function value
   //! @param theDF Output derivative value
   //! @return True if computation succeeded
-  bool Values(const double theU, double& theF, double& theDF) override
+  bool Values(const double theU, double& theF, double& theDF)
   {
     if (!myPinit || !myCinit)
     {
       throw Standard_TypeMismatch("No init");
     }
 
-    ThePoint myPc_old = myPc, myP_old = myP;
-
-    if (Value(theU, theF) == false)
-    {
-      myD1Init = false;
-      return false;
-    }
-
-    myU  = theU;
-    myPc = myPc_old;
-    myP  = myP_old;
-
+    myU = theU;
     TheVector D1c, D2c;
     TheCurveTool::D2(*myC, myU, myPc, D1c, D2c);
+    if (!residual(D1c, theF))
+    {
+      return false;
+    }
 
     double Ndu = D1c.Magnitude();
     if (Ndu <= myTol) // Singular case
     {
+      const ThePoint aPoint   = myPc;
+      const auto     aRestore = [&]() {
+        myU  = theU;
+        myPc = aPoint;
+      };
       // Derivative is approximated by three points
       const double DivisionFactor = 0.01;
       double       du;
@@ -316,7 +308,7 @@ public:
 
         if (!((Value(U2, F2)) && (Value(U3, F3))))
         {
-          myD1Init = false;
+          aRestore();
           return false;
         }
 
@@ -330,15 +322,13 @@ public:
 
         if (!((Value(U2, F2)) && (Value(U1, F1))))
         {
-          myD1Init = false;
+          aRestore();
           return false;
         }
 
         theDF = (F1 - 4 * F2 + 3 * F3) / (2.0 * aDelta);
       }
-      myU  = theU;
-      myPc = myPc_old;
-      myP  = myP_old;
+      aRestore();
     }
     else
     {
@@ -346,73 +336,14 @@ public:
       theDF = Ndu + (PPc.Dot(D2c) / Ndu) - theF * (D1c.Dot(D2c)) / (Ndu * Ndu);
     }
 
-    myD1f = theDF;
-
-    myD1Init = true;
     return true;
   }
 
-  //! Save the found extremum.
-  //! @return State number
-  int GetStateNumber() override
-  {
-    if (!myPinit || !myCinit)
-    {
-      throw Standard_TypeMismatch();
-    }
-    mySqDist.Append(myPc.SquareDistance(myP));
+  //! Returns curve point of last evaluation.
+  ThePOnC Point() const { return ThePOnC(myU, myPc); }
 
-    // It is necessary to always compute myD1f.
-    myD1Init = true;
-    double FF, DD;
-    Values(myU, FF, DD);
-
-    int IntVal = 0;
-    if (myD1f > 0.0)
-    {
-      IntVal = 1;
-    }
-
-    myIsMin.Append(IntVal);
-    myPoint.Append(ThePOnC(myU, myPc));
-    return 0;
-  }
-
-  //! Return the number of found extrema.
-  int NbExt() const { return mySqDist.Length(); }
-
-  //! Returns the Nth square distance.
-  //! @param theN Index of extremum
-  double SquareDistance(const int theN) const
-  {
-    if (!myPinit || !myCinit)
-    {
-      throw Standard_TypeMismatch();
-    }
-    return mySqDist.Value(theN);
-  }
-
-  //! Shows if the Nth distance is a minimum.
-  //! @param theN Index of extremum
-  bool IsMin(const int theN) const
-  {
-    if (!myPinit || !myCinit)
-    {
-      throw Standard_TypeMismatch();
-    }
-    return (myIsMin.Value(theN) == 1);
-  }
-
-  //! Returns the Nth extremum point.
-  //! @param theN Index of extremum
-  const ThePOnC& Point(const int theN) const
-  {
-    if (!myPinit || !myCinit)
-    {
-      throw Standard_TypeMismatch();
-    }
-    return myPoint.Value(theN);
-  }
+  //! Returns square distance of last evaluation.
+  double SquareDistance() const { return myPc.SquareDistance(myP); }
 
   //! Determines boundaries of subinterval for root finding.
   //! @param theUfirst First parameter bound
@@ -462,21 +393,16 @@ private:
   static constexpr double MinStep   = 1.e-7;
   static constexpr int    MaxOrder  = 3;
 
-  ThePoint                     myP;
-  TheCurve*                    myC;
-  double                       myU;
-  ThePoint                     myPc;
-  double                       myD1f;
-  NCollection_Sequence<double> mySqDist;
-  NCollection_Sequence<int>    myIsMin;
-  TheSeqPOnC                   myPoint;
-  bool                         myPinit;
-  bool                         myCinit;
-  bool                         myD1Init;
-  double                       myTol;
-  int                          myMaxDerivOrder;
-  double                       myUinfium;
-  double                       myUsupremum;
+  ThePoint  myP;
+  TheCurve* myC;
+  double    myU;
+  ThePoint  myPc;
+  bool      myPinit;
+  bool      myCinit;
+  double    myTol;
+  int       myMaxDerivOrder;
+  double    myUinfium;
+  double    myUsupremum;
 };
 
 #endif // _Extrema_GFuncExtPC_HeaderFile

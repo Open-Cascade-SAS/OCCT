@@ -77,16 +77,6 @@ void TopOpeBRepBuild_Builder::GFillFacesWESK(const NCollection_List<TopoDS_Shape
   int                iref = BDS.SameDomainRef(F1);
   TopAbs_Orientation oref = BDS.Shape(iref).Orientation();
 
-#ifdef OCCT_DEBUG
-  bool tSPS = GtraceSPS(F1, iF1);
-  if (tSPS)
-    std::cout << "\n%%%%%%%%%%%%% K = " << Kfill << " %%%%%%%%%%%%% ";
-  if (tSPS)
-    GdumpSHASTA(iF1, TB1, WES, "GFillFacesWESK", "myFaceReference");
-  if (tSPS)
-    debffwesk(iF1);
-#endif
-
   TopAbs_State                             TB;
   TopOpeBRepBuild_GTopo                    G;
   NCollection_List<TopoDS_Shape>::Iterator it;
@@ -96,24 +86,6 @@ void TopOpeBRepBuild_Builder::GFillFacesWESK(const NCollection_List<TopoDS_Shape
   gistoreverse1 = G.IsToReverse1();
   TB            = TB1;
   it.Initialize(LS1);
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    std::cout << "\n^^^^^^^^ GFillFacesWESK : traitement de 1/2";
-    TopAbs_State TB11, TB21;
-    G.StatesON(TB11, TB21);
-    std::cout << " TB = ";
-    TopAbs::Print(TB, std::cout);
-    std::cout << " ";
-    std::cout << "(TB1 = ";
-    TopAbs::Print(TB11, std::cout);
-    std::cout << ",";
-    std::cout << " TB2 = ";
-    TopAbs::Print(TB21, std::cout);
-    std::cout << ")\n\n";
-  }
-#endif
 
   for (; it.More(); it.Next())
   {
@@ -164,18 +136,10 @@ void TopOpeBRepBuild_Builder::GFillFacesWESK(const NCollection_List<TopoDS_Shape
     }
     else if (Kfill == 2)
     {
-#ifdef OCCT_DEBUG
-      if (tSPS)
-        debfctwesmess(iF1);
-#endif
       GFillCurveTopologyWES(S, G, WES);
     }
     else if (Kfill == 3)
     {
-#ifdef OCCT_DEBUG
-      if (tSPS)
-        debffwesON(iF1);
-#endif
       GFillONPartsWES(S, G, LS2, WES);
     }
     else
@@ -188,24 +152,6 @@ void TopOpeBRepBuild_Builder::GFillFacesWESK(const NCollection_List<TopoDS_Shape
   gistoreverse1 = G.IsToReverse1();
   TB            = TB2;
   it.Initialize(LS2);
-
-#ifdef OCCT_DEBUG
-  if (tSPS)
-  {
-    std::cout << "\n^^^^^^^^ GFillFacesWESK : traitement de 2/1";
-    TopAbs_State TB12, TB22;
-    G.StatesON(TB12, TB22);
-    std::cout << " TB = ";
-    TopAbs::Print(TB, std::cout);
-    std::cout << " ";
-    std::cout << "(TB1 = ";
-    TopAbs::Print(TB12, std::cout);
-    std::cout << ",";
-    std::cout << " TB2 = ";
-    TopAbs::Print(TB22, std::cout);
-    std::cout << ")\n\n";
-  }
-#endif
 
   for (; it.More(); it.Next())
   {
@@ -252,10 +198,6 @@ void TopOpeBRepBuild_Builder::GFillFacesWESK(const NCollection_List<TopoDS_Shape
     }
     else if (Kfill == 3)
     {
-#ifdef OCCT_DEBUG
-      if (tSPS)
-        debffwesON(iF1);
-#endif
       GFillONPartsWES(S, G, LS1, WES);
     }
     else

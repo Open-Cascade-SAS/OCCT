@@ -294,6 +294,8 @@ public: //! @name public methods
 
   //! Sets if OCCT threads should be used instead of auxiliary threads library.
   //! Has no effect if OCCT has been built with no auxiliary threads library.
+  //! Intended to be called during application initialization. Loops that already started
+  //! keep their backend.
   Standard_EXPORT static void SetUseOcctThreads(bool theToUseOcct);
 
   //! Returns number of logical processors.

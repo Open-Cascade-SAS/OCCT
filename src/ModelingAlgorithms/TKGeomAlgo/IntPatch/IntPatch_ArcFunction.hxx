@@ -17,14 +17,13 @@
 #ifndef _IntPatch_ArcFunction_HeaderFile
 #define _IntPatch_ArcFunction_HeaderFile
 
+#include <Standard_DefineAlloc.hxx>
 #include <Adaptor2d_Curve2d.hxx>
 #include <Adaptor3d_Surface.hxx>
 #include <IntSurf_Quadric.hxx>
 #include <gp_Pnt.hxx>
-#include <NCollection_Sequence.hxx>
-#include <math_FunctionWithDerivative.hxx>
 
-class IntPatch_ArcFunction : public math_FunctionWithDerivative
+class IntPatch_ArcFunction
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -37,17 +36,13 @@ public:
 
   void Set(const occ::handle<Adaptor3d_Surface>& S);
 
-  Standard_EXPORT bool Value(const double X, double& F) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
-  Standard_EXPORT bool Derivative(const double X, double& D) override;
+  Standard_EXPORT bool Derivative(const double X, double& D);
 
-  Standard_EXPORT bool Values(const double X, double& F, double& D) override;
+  Standard_EXPORT bool Values(const double X, double& F, double& D);
 
   Standard_EXPORT int NbSamples() const;
-
-  Standard_EXPORT int GetStateNumber() override;
-
-  const gp_Pnt& Valpoint(const int Index) const;
 
   const IntSurf_Quadric& Quadric() const;
 
@@ -64,7 +59,6 @@ private:
   occ::handle<Adaptor3d_Surface> mySurf;
   IntSurf_Quadric                myQuad;
   gp_Pnt                         ptsol;
-  NCollection_Sequence<gp_Pnt>   seqpt;
 };
 
 #include <IntPatch_ArcFunction.lxx>

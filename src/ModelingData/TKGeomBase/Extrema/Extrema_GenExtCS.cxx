@@ -32,22 +32,362 @@
 #include <Extrema_POnSurf.hxx>
 #include <Geom_Hyperbola.hxx>
 #include <GeomGridEval_Surface.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_PSO.hxx>
-#include <math_PSOParticlesPool.hxx>
-#include <math_Vector.hxx>
+#include <GeomLib_SystemSolver.hxx>
+#include <MathOpt_BFGS.hxx>
+#include <MathOpt_PSO.hxx>
+#include <MathOpt_SampledBrent.hxx>
+#include <MathUtils_FunctorScalar.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Precision.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <StdFail_NotDone.hxx>
 #include <gp_Pnt.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <NCollection_Array1.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <ElCLib.hxx>
 #include <Extrema_GenLocateExtPS.hxx>
 
-const double MaxParamVal    = 1.0e+10;
-const double aBorderDivisor = 1.0e+4;
-const double HyperbolaLimit = 23.; // ln(MaxParamVal)
+#include <algorithm>
+#include <array>
+#include <optional>
+
+namespace
+{
+//! Bound which replaces an infinite parameter of a curve or a surface.
+constexpr double THE_MAX_PARAMETER = 1.0e+10;
+
+//! Bound for a parameter of a hyperbola, ln(THE_MAX_PARAMETER): coordinates grow as exp(parameter).
+constexpr double THE_MAX_HYPERBOLA_PARAMETER = 23.0;
+
+//! Search leaves out this part (1 / divisor) of range at both ends of each parameter.
+constexpr double THE_BORDER_DIVISOR = 1.0e+4;
+
+//! Largest number of local minima of grid which are refined.
+constexpr size_t THE_MAX_NB_STARTS = 64;
+
+//! Limits of local refinement. Extrema equations are solved afterwards, so it can be rough.
+constexpr uint32_t THE_MAX_REFINEMENT_ITERATIONS = 20;
+constexpr double   THE_REFINEMENT_TOLERANCE = 1.0e-8; //!< Stops at this relative change of value.
+
+//! Limits for a nearest point on a bound, where result of refinement is used directly.
+constexpr uint32_t THE_MAX_RESULT_ITERATIONS = 200;
+constexpr double   THE_RESULT_TOLERANCE      = 1.0e-15; //!< Stops at this relative change of value.
+
+//! Largest slope of distance along a direction which is accepted as zero at a minimum.
+constexpr double THE_MINIMUM_SLOPE = 1.0e-6;
+
+//! Largest number of evaluations per variable for refinement without a gradient.
+constexpr uint32_t THE_POLISH_BUDGET_PER_VARIABLE = 50;
+
+//! Square distances on a regular grid. Each local minimum of grid is a start of local minimization.
+//! Variables are (t, U, V), or (U, V) if parameter t of curve is not a variable.
+class Extrema_GenExtCS_Grid
+{
+public:
+  //! @param[in] theFirst variables of first grid point
+  //! @param[in] theStep grid step of each variable
+  //! @param[in] theNbCurve number of samples of curve, 1 if its parameter is not a variable
+  Extrema_GenExtCS_Grid(const MathUtils_Vector& theFirst,
+                        const MathUtils_Vector& theStep,
+                        const size_t            theNbCurve,
+                        const size_t            theNbU,
+                        const size_t            theNbV);
+
+  //! Adds value of next grid point. Parameter of curve changes fastest, then V.
+  void Append(const double theValue);
+
+  //! Runs theRefine from best local minima of grid. A small border of bounds is left out.
+  //! @param[in] theRefine local minimization: bool(theLower, theUpper, theStart, theValue), which
+  //!            updates start and gives its value
+  //! @return variables of smallest value, or no value if every minimization fails
+  template <typename Refinement>
+  std::optional<MathUtils_Vector> Minimize(const Refinement&       theRefine,
+                                           const MathUtils_Vector& theInf,
+                                           const MathUtils_Vector& theSup) const;
+
+private:
+  //! Returns true if no neighbour along a variable is smaller. Of equal points only first counts.
+  bool isLocalMinimum(const size_t theU, const size_t theV, const size_t theCurve) const;
+
+private:
+  MathUtils_Vector                 myFirst;  //!< Variables of first grid point.
+  MathUtils_Vector                 myStep;   //!< Grid step of each variable.
+  std::array<size_t, 3>            mySizes;  //!< Number of samples along U, V and curve.
+  NCollection_LinearVector<double> myValues; //!< Square distances: curve index is fastest, then V.
+};
+
+//! Minimizes by gradient and updates theStart. Returns false if no value is found.
+template <typename Function>
+bool refineByGradient(Function&               theFunc,
+                      const MathUtils_Vector& theLower,
+                      const MathUtils_Vector& theUpper,
+                      MathUtils_Vector&       theStart,
+                      double&                 theValue,
+                      const uint32_t          theMaxIterations,
+                      const double            theTolerance);
+
+//! Minimizes conic-surface distance. Search is by coordinates if function has no gradient.
+bool refineConicStart(Extrema_GlobOptFuncConicS& theFunc,
+                      const MathUtils_Vector&    theLower,
+                      const MathUtils_Vector&    theUpper,
+                      MathUtils_Vector&          theStart,
+                      double&                    theValue);
+
+//! Returns square distance between points of curve and surface for variables (t, U, V).
+double squareDistance(const Adaptor3d_Curve&   theCurve,
+                      const Adaptor3d_Surface& theSurface,
+                      const MathUtils_Vector&  theVariables);
+
+//! Returns true if segment between points is perpendicular to curve and surface.
+bool isPerpendicular(const Adaptor3d_Curve&   theCurve,
+                     const Adaptor3d_Surface& theSurface,
+                     const MathUtils_Vector&  theVariables);
+
+//! Returns true if no small move inside bounds decreases distance.
+bool isMinimumInBounds(const Adaptor3d_Curve&   theCurve,
+                       const Adaptor3d_Surface& theSurface,
+                       const MathUtils_Vector&  theLower,
+                       const MathUtils_Vector&  theUpper,
+                       const MathUtils_Vector&  theVariables);
+
+//==================================================================================================
+
+Extrema_GenExtCS_Grid::Extrema_GenExtCS_Grid(const MathUtils_Vector& theFirst,
+                                             const MathUtils_Vector& theStep,
+                                             const size_t            theNbCurve,
+                                             const size_t            theNbU,
+                                             const size_t            theNbV)
+    : myFirst(theFirst),
+      myStep(theStep),
+      mySizes{theNbU, theNbV, theNbCurve}
+{
+  myValues.Reserve(mySizes[0] * mySizes[1] * mySizes[2]);
+}
+
+//==================================================================================================
+
+void Extrema_GenExtCS_Grid::Append(const double theValue)
+{
+  myValues.Append(theValue);
+}
+
+//==================================================================================================
+
+bool Extrema_GenExtCS_Grid::isLocalMinimum(const size_t theU,
+                                           const size_t theV,
+                                           const size_t theCurve) const
+{
+  const size_t anOffset = (theU * mySizes[1] + theV) * mySizes[2] + theCurve;
+  const double aValue   = myValues.Value(anOffset);
+  if (Precision::IsInfinite(aValue))
+  {
+    return false;
+  }
+  // Diagonal neighbours are not tested: they would hide a second minimum in a narrow valley.
+  const std::array<size_t, 3> anIndices{theU, theV, theCurve};
+  const std::array<size_t, 3> aStrides{mySizes[1] * mySizes[2], mySizes[2], 1};
+  for (size_t i = 0; i < anIndices.size(); ++i)
+  {
+    if ((anIndices[i] > 0 && myValues.Value(anOffset - aStrides[i]) <= aValue)
+        || (anIndices[i] + 1 < mySizes[i] && myValues.Value(anOffset + aStrides[i]) < aValue))
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+//==================================================================================================
+
+template <typename Function>
+bool refineByGradient(Function&               theFunc,
+                      const MathUtils_Vector& theLower,
+                      const MathUtils_Vector& theUpper,
+                      MathUtils_Vector&       theStart,
+                      double&                 theValue,
+                      const uint32_t          theMaxIterations,
+                      const double            theTolerance)
+{
+  MathOpt::BFGSConfig aConfig;
+  aConfig.MaxIterations  = theMaxIterations;
+  aConfig.ValueTolerance = theTolerance;
+  const MathOpt::VectorResult aResult =
+    MathOpt::BFGSBounded(theFunc, theStart, theLower, theUpper, aConfig);
+  if (!aResult.Solution.has_value() || !aResult.Value.has_value())
+  {
+    return false;
+  }
+  theStart = *aResult.Solution;
+  theValue = *aResult.Value;
+  return true;
+}
+
+//==================================================================================================
+
+bool refineConicStart(Extrema_GlobOptFuncConicS& theFunc,
+                      const MathUtils_Vector&    theLower,
+                      const MathUtils_Vector&    theUpper,
+                      MathUtils_Vector&          theStart,
+                      double&                    theValue)
+{
+  if (theFunc.HasGradient())
+  {
+    return refineByGradient(theFunc,
+                            theLower,
+                            theUpper,
+                            theStart,
+                            theValue,
+                            THE_MAX_REFINEMENT_ITERATIONS,
+                            THE_REFINEMENT_TOLERANCE);
+  }
+  size_t aNbEvaluations = 0;
+  if (!theFunc.Value(theStart, theValue))
+  {
+    return false;
+  }
+  MathOpt::PolishCoordinateWise(theFunc,
+                                theStart,
+                                theValue,
+                                theLower,
+                                theUpper,
+                                Precision::PConfusion(),
+                                THE_POLISH_BUDGET_PER_VARIABLE * theStart.Size(),
+                                aNbEvaluations);
+  return true;
+}
+
+//==================================================================================================
+
+template <typename Refinement>
+std::optional<MathUtils_Vector> Extrema_GenExtCS_Grid::Minimize(
+  const Refinement&       theRefine,
+  const MathUtils_Vector& theInf,
+  const MathUtils_Vector& theSup) const
+{
+  // Best local minima, sorted by value.
+  struct Start
+  {
+    double                Value;   // square distance at grid point
+    std::array<size_t, 3> Indices; // along U, V and curve
+  };
+
+  std::array<Start, THE_MAX_NB_STARTS> aStarts;
+  size_t                               aNbStarts = 0;
+  size_t                               anOffset  = 0;
+  for (size_t i = 0; i < mySizes[0]; ++i)
+  {
+    for (size_t j = 0; j < mySizes[1]; ++j)
+    {
+      for (size_t k = 0; k < mySizes[2]; ++k)
+      {
+        const Start aStart{myValues.Value(anOffset++), {i, j, k}};
+        if ((aNbStarts == aStarts.size() && !(aStart.Value < aStarts.back().Value))
+            || !isLocalMinimum(i, j, k))
+        {
+          continue;
+        }
+        aNbStarts     = std::min(aNbStarts + 1, aStarts.size());
+        size_t aPlace = aNbStarts - 1;
+        for (; aPlace > 0 && aStart.Value < aStarts[aPlace - 1].Value; --aPlace)
+        {
+          aStarts[aPlace] = aStarts[aPlace - 1];
+        }
+        aStarts[aPlace] = aStart;
+      }
+    }
+  }
+
+  const size_t     aNbVar = theInf.Size();
+  MathUtils_Vector aLower(aNbVar), anUpper(aNbVar), aPosition(aNbVar);
+  for (size_t i = 0; i < aNbVar; ++i)
+  {
+    const double aBorder = (theSup.At(i) - theInf.At(i)) / THE_BORDER_DIVISOR;
+    aLower.ChangeAt(i)   = theInf.At(i) + aBorder;
+    anUpper.ChangeAt(i)  = theSup.At(i) - aBorder;
+  }
+
+  std::optional<MathUtils_Vector> aSolution;
+  double                          aBest = 0.0;
+  for (size_t aStart = 0; aStart < aNbStarts; ++aStart)
+  {
+    const std::array<size_t, 3>& anIndices = aStarts[aStart].Indices;
+    for (size_t i = 0; i < aNbVar; ++i)
+    {
+      // Grid indices are (U, V, t), variables are (t, U, V).
+      const size_t anIndex = anIndices[aNbVar == 2 ? i : (i + 2) % 3];
+      aPosition.ChangeAt(i) =
+        std::clamp(myFirst.At(i) + static_cast<double>(anIndex) * myStep.At(i),
+                   aLower.At(i),
+                   anUpper.At(i));
+    }
+    double aValue = 0.0;
+    if (theRefine(aLower, anUpper, aPosition, aValue) && (!aSolution.has_value() || aValue < aBest))
+    {
+      aSolution = aPosition;
+      aBest     = aValue;
+    }
+  }
+  return aSolution;
+}
+
+//==================================================================================================
+
+double squareDistance(const Adaptor3d_Curve&   theCurve,
+                      const Adaptor3d_Surface& theSurface,
+                      const MathUtils_Vector&  theVariables)
+{
+  return theCurve.EvalD0(theVariables.At(0))
+    .SquareDistance(theSurface.EvalD0(theVariables.At(1), theVariables.At(2)));
+}
+
+//==================================================================================================
+
+bool isPerpendicular(const Adaptor3d_Curve&   theCurve,
+                     const Adaptor3d_Surface& theSurface,
+                     const MathUtils_Vector&  theVariables)
+{
+  const Geom_Curve::ResD1   aCurve   = theCurve.EvalD1(theVariables.At(0));
+  const Geom_Surface::ResD1 aSurface = theSurface.EvalD1(theVariables.At(1), theVariables.At(2));
+  const gp_Vec              aSegment(aSurface.Point, aCurve.Point);
+  const double aTolerance = Precision::Confusion() * std::max(1.0, aSegment.Magnitude());
+  for (const gp_Vec& aDerivative : {aCurve.D1, aSurface.D1U, aSurface.D1V})
+  {
+    if (std::abs(aSegment.Dot(aDerivative)) > aTolerance * aDerivative.Magnitude())
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+//==================================================================================================
+
+bool isMinimumInBounds(const Adaptor3d_Curve&   theCurve,
+                       const Adaptor3d_Surface& theSurface,
+                       const MathUtils_Vector&  theLower,
+                       const MathUtils_Vector&  theUpper,
+                       const MathUtils_Vector&  theVariables)
+{
+  const Geom_Curve::ResD1     aCurve   = theCurve.EvalD1(theVariables.At(0));
+  const Geom_Surface::ResD1   aSurface = theSurface.EvalD1(theVariables.At(1), theVariables.At(2));
+  const gp_Vec                aSegment(aSurface.Point, aCurve.Point);
+  const std::array<gp_Vec, 3> aMoves = {aCurve.D1, -aSurface.D1U, -aSurface.D1V};
+  for (size_t i = 0; i < aMoves.size(); ++i)
+  {
+    const double aSlope = aSegment.Dot(aMoves[i]);
+    const double aTolerance =
+      THE_MINIMUM_SLOPE * std::max(1.0, aSegment.Magnitude()) * aMoves[i].Magnitude();
+    const bool isAtLower = theVariables.At(i) - theLower.At(i) <= Precision::PConfusion();
+    const bool isAtUpper = theUpper.At(i) - theVariables.At(i) <= Precision::PConfusion();
+    if ((aSlope > aTolerance && !isAtLower) || (aSlope < -aTolerance && !isAtUpper))
+    {
+      return false;
+    }
+  }
+  return true;
+}
+} // namespace
 
 static bool IsQuadric(const GeomAbs_SurfaceType theSType)
 {
@@ -104,7 +444,7 @@ static double GetCurvMaxParamVal(const Adaptor3d_Curve& theC)
 {
   if (theC.GetType() == GeomAbs_Hyperbola)
   {
-    return HyperbolaLimit;
+    return THE_MAX_HYPERBOLA_PARAMETER;
   }
   if (theC.GetType() == GeomAbs_OffsetCurve)
   {
@@ -116,16 +456,16 @@ static double GetCurvMaxParamVal(const Adaptor3d_Curve& theC)
     }
     if (aBC->IsKind(STANDARD_TYPE(Geom_Hyperbola)))
     {
-      return HyperbolaLimit;
+      return THE_MAX_HYPERBOLA_PARAMETER;
     }
   }
-  return MaxParamVal;
+  return THE_MAX_PARAMETER;
 }
 
 // restrict maximal parameter on surfaces based on hyperbola to avoid FPE
 static void GetSurfMaxParamVals(const Adaptor3d_Surface& theS, double& theUmax, double& theVmax)
 {
-  theUmax = theVmax = MaxParamVal;
+  theUmax = theVmax = THE_MAX_PARAMETER;
 
   if (theS.GetType() == GeomAbs_SurfaceOfExtrusion)
   {
@@ -226,11 +566,12 @@ void Extrema_GenExtCS::Initialize(const Adaptor3d_Surface& S,
   myS       = &S;
   myusample = NbU;
   myvsample = NbV;
-  myumin    = Umin;
-  myusup    = Usup;
-  myvmin    = Vmin;
-  myvsup    = Vsup;
-  mytol2    = Tol2;
+  // Bounds can be given in reversed order.
+  myumin = std::min(Umin, Usup);
+  myusup = std::max(Umin, Usup);
+  myvmin = std::min(Vmin, Vsup);
+  myvsup = std::max(Vmin, Vsup);
+  mytol2 = Tol2;
 
   double umaxpar, vmaxpar;
   GetSurfMaxParamVals(*myS, umaxpar, vmaxpar);
@@ -252,29 +593,31 @@ void Extrema_GenExtCS::Initialize(const Adaptor3d_Surface& S,
     myvmin = -vmaxpar;
   }
 
-  double       du    = (myusup - myumin) / aBorderDivisor;
-  double       dv    = (myvsup - myvmin) / aBorderDivisor;
+  double       du    = (myusup - myumin) / THE_BORDER_DIVISOR;
+  double       dv    = (myvsup - myvmin) / THE_BORDER_DIVISOR;
   const double aMinU = myumin + du;
   const double aMinV = myvmin + dv;
   const double aMaxU = myusup - du;
   const double aMaxV = myvsup - dv;
 
-  const double aStepSU = (aMaxU - aMinU) / myusample;
-  const double aStepSV = (aMaxV - aMinV) / myvsample;
+  // Grid is finer than requested, because global search starts only at its local minima.
+  const int aNbSamplesU = 2 * myusample;
+  const int aNbSamplesV = 2 * myvsample;
 
-  mySurfPnts = new NCollection_HArray2<gp_Pnt>(0, myusample, 0, myvsample);
+  const double aStepSU = (aMaxU - aMinU) / aNbSamplesU;
+  const double aStepSV = (aMaxV - aMinV) / aNbSamplesV;
 
   // Build UV parameter arrays for batch evaluation
-  NCollection_Array1<double> aUParams(0, myusample);
-  NCollection_Array1<double> aVParams(0, myvsample);
+  NCollection_Array1<double> aUParams(0, aNbSamplesU);
+  NCollection_Array1<double> aVParams(0, aNbSamplesV);
 
   double aSU = aMinU;
-  for (int aSUI = 0; aSUI <= myusample; aSUI++, aSU += aStepSU)
+  for (int aSUI = 0; aSUI <= aNbSamplesU; aSUI++, aSU += aStepSU)
   {
     aUParams.SetValue(aSUI, aSU);
   }
   double aSV = aMinV;
-  for (int aSVI = 0; aSVI <= myvsample; aSVI++, aSV += aStepSV)
+  for (int aSVI = 0; aSVI <= aNbSamplesV; aSVI++, aSV += aStepSV)
   {
     aVParams.SetValue(aSVI, aSV);
   }
@@ -282,16 +625,7 @@ void Extrema_GenExtCS::Initialize(const Adaptor3d_Surface& S,
   // Use batch grid evaluation for optimized surface point computation
   GeomGridEval_Surface anEvaluator(*myS);
 
-  const NCollection_Array2<gp_Pnt> aGrid = anEvaluator.EvaluateGrid(aUParams, aVParams);
-
-  // aGrid is 1-based, mySurfPnts is 0-based - adjust indexing
-  for (int aSUI = 0; aSUI <= myusample; aSUI++)
-  {
-    for (int aSVI = 0; aSVI <= myvsample; aSVI++)
-    {
-      mySurfPnts->ChangeValue(aSUI, aSVI) = aGrid.Value(aSUI + 1, aSVI + 1);
-    }
-  }
+  mySurfPnts = anEvaluator.EvaluateGrid(aUParams, aVParams);
 }
 
 //=================================================================================================
@@ -313,10 +647,12 @@ void Extrema_GenExtCS::Perform(const Adaptor3d_Curve& C,
 {
   myDone = false;
   myF.Initialize(C, *myS);
-  mytmin    = tmin;
-  mytsup    = tsup;
+  myExtrema.Clear();
+  // Bounds can be given in reversed order.
+  mytmin    = std::min(tmin, tsup);
+  mytsup    = std::max(tmin, tsup);
   mytol1    = Tol1;
-  mytsample = NbT;
+  mytsample = std::max(NbT, 1);
   // Modification by lvt to trim the surface not to infinity but to +/- 10000
 
   double trimusup = myusup, trimumin = myumin, trimvsup = myvsup, trimvmin = myvmin;
@@ -345,15 +681,12 @@ void Extrema_GenExtCS::Perform(const Adaptor3d_Curve& C,
     }
   }
 
-  math_Vector Tol(1, 3), TUV(1, 3), TUVinf(1, 3), TUVsup(1, 3);
+  MathUtils_Vector Tol(1, 3), TUV(1, 3), TUVinf(1, 3), TUVsup(1, 3);
   //
   Tol(1) = mytol1;
   Tol(2) = mytol2;
   Tol(3) = mytol2;
   //
-  // Number of particles used in PSO algorithm (particle swarm optimization).
-  const int aNbParticles = 48;
-
   int aNbIntC = 1;
   if (C.IsClosed() || C.IsPeriodic())
   {
@@ -378,54 +711,80 @@ void Extrema_GenExtCS::Perform(const Adaptor3d_Curve& C,
     //
     if (aNbVar == 3)
     {
-      GlobMinGenCS(C, aNbParticles, TUVinf, TUVsup, TUV);
+      GlobMinGenCS(C, TUVinf, TUVsup, TUV);
     }
     else if (aNbVar == 2)
     {
-      GlobMinConicS(C, aNbParticles, TUVinf, TUVsup, TUV);
+      GlobMinConicS(C, TUVinf, TUVsup, TUV);
     }
     else
     {
-      GlobMinCQuadric(C, aNbParticles, TUVinf, TUVsup, TUV);
+      GlobMinCQuadric(C, TUVinf, TUVsup, TUV);
     }
 
-    // Find min approximation
-    math_FunctionSetRoot anA(myF, Tol);
-    anA.Perform(myF, TUV, TUVinf, TUVsup);
+    for (size_t i = 0; i < TUV.Size(); ++i)
+    {
+      TUV.ChangeAt(i) = std::clamp(TUV.At(i), TUVinf.At(i), TUVsup.At(i));
+    }
+    const MathSys::SystemResult aResult =
+      GeomLib_SystemSolver::SolveStep(myF, TUV, Tol, TUVinf, TUVsup);
+    if (!aResult.Solution.has_value())
+    {
+      continue;
+    }
+    // Nearest point can be on a bound, where it is not a root of equations.
+    // Residual is missing if evaluation at solution failed.
+    bool       isEvaluated = aResult.Residual.has_value();
+    const bool isExtremum  = isEvaluated && isPerpendicular(C, *myS, *aResult.Solution);
+    const bool isFarther   = !isEvaluated
+                           || std::sqrt(squareDistance(C, *myS, *aResult.Solution))
+                                > std::sqrt(squareDistance(C, *myS, TUV)) + Precision::Confusion();
+    if (isFarther || !isExtremum)
+    {
+      Extrema_GlobOptFuncCS aFunc(&C, myS);
+      MathUtils_Vector      aNearest = isFarther ? TUV : *aResult.Solution;
+      double                aSqDist  = 0.0;
+      if (refineByGradient(aFunc,
+                           TUVinf,
+                           TUVsup,
+                           aNearest,
+                           aSqDist,
+                           THE_MAX_RESULT_ITERATIONS,
+                           THE_RESULT_TOLERANCE)
+          && isMinimumInBounds(C, *myS, TUVinf, TUVsup, aNearest))
+      {
+        if (isExtremum)
+        {
+          addExtremum();
+        }
+        MathUtils_Vector aValues(1, 3);
+        isEvaluated = myF.Value(aNearest, aValues);
+      }
+    }
+    if (isEvaluated)
+    {
+      addExtremum();
+    }
   }
-  if (aNbIntC > 1 && myF.NbExt() > 1)
+  if (aNbIntC > 1 && myExtrema.Size() > 1)
   {
-    // Try to remove "false" extrema caused by dividing curve interval
-    NCollection_Sequence<double>&          aSqDists    = myF.SquareDistances();
-    NCollection_Sequence<Extrema_POnCurv>& aPntsOnCrv  = myF.PointsOnCurve();
-    NCollection_Sequence<Extrema_POnSurf>& aPntsOnSurf = myF.PointsOnSurf();
-    NCollection_Sequence<double>           aSqDists1(aSqDists);
-    NCollection_Sequence<Extrema_POnCurv>  aPntsOnCrv1(aPntsOnCrv);
-    NCollection_Sequence<Extrema_POnSurf>  aPntsOnSurf1(aPntsOnSurf);
-
-    double aMinDist = aSqDists(1);
-    int    i;
-    for (i = 2; i <= aSqDists.Length(); ++i)
+    // Remove "false" extrema caused by division of curve interval.
+    double aMinDist = myExtrema.Value(0).SquareDistance;
+    for (const Extremum& anExtremum : myExtrema)
     {
-      double aDist = aSqDists(i);
-      if (aDist < aMinDist)
+      aMinDist = std::min(aMinDist, anExtremum.SquareDistance);
+    }
+    size_t aNbKept = 0;
+    for (size_t i = 0; i < myExtrema.Size(); ++i)
+    {
+      if (std::abs(myExtrema.Value(i).SquareDistance - aMinDist) <= Precision::SquareConfusion())
       {
-        aMinDist = aDist;
+        myExtrema.ChangeValue(aNbKept++) = myExtrema.Value(i);
       }
     }
-    aSqDists.Clear();
-    aPntsOnCrv.Clear();
-    aPntsOnSurf.Clear();
-    constexpr double aTol = Precision::SquareConfusion();
-    for (i = 1; i <= aSqDists1.Length(); ++i)
+    while (myExtrema.Size() > aNbKept)
     {
-      double aDist = aSqDists1(i);
-      if (std::abs(aDist - aMinDist) <= aTol)
-      {
-        aSqDists.Append(aDist);
-        aPntsOnCrv.Append(aPntsOnCrv1(i));
-        aPntsOnSurf.Append(aPntsOnSurf1(i));
-      }
+      myExtrema.EraseLast();
     }
   }
   myDone = true;
@@ -433,23 +792,39 @@ void Extrema_GenExtCS::Perform(const Adaptor3d_Curve& C,
 
 //=================================================================================================
 
-void Extrema_GenExtCS::GlobMinGenCS(const Adaptor3d_Curve& theC,
-                                    const int              theNbParticles,
-                                    const math_Vector&     theTUVinf,
-                                    const math_Vector&     theTUVsup,
-                                    math_Vector&           theTUV)
+void Extrema_GenExtCS::addExtremum()
 {
-  math_PSOParticlesPool aParticles(theNbParticles, 3);
+  const Extrema_POnCurv aPoint = myF.PointOnCurve();
+  for (const Extremum& anExtremum : myExtrema)
+  {
+    const double aDelta = anExtremum.PointOnCurve.Parameter() - aPoint.Parameter();
+    if (aDelta * aDelta <= Precision::SquarePConfusion())
+    {
+      return;
+    }
+  }
+  myExtrema.Append({aPoint, myF.PointOnSurface(), myF.SquareDistance()});
+}
 
-  math_Vector aMinTUV(1, 3);
-  aMinTUV = theTUVinf + (theTUVsup - theTUVinf) / aBorderDivisor;
+//=================================================================================================
 
-  math_Vector aMaxTUV(1, 3);
-  aMaxTUV = theTUVsup - (theTUVsup - theTUVinf) / aBorderDivisor;
+void Extrema_GenExtCS::GlobMinGenCS(const Adaptor3d_Curve&  theC,
+                                    const MathUtils_Vector& theTUVinf,
+                                    const MathUtils_Vector& theTUVsup,
+                                    MathUtils_Vector&       theTUV)
+{
+  MathUtils_Vector aMinTUV(1, 3);
+  aMinTUV = theTUVinf + (theTUVsup - theTUVinf) / THE_BORDER_DIVISOR;
+
+  MathUtils_Vector aMaxTUV(1, 3);
+  aMaxTUV = theTUVsup - (theTUVsup - theTUVinf) / THE_BORDER_DIVISOR;
+
+  const int aNbSamplesU = mySurfPnts.NbRows() - 1;
+  const int aNbSamplesV = mySurfPnts.NbColumns() - 1;
 
   double aStepCU = (aMaxTUV(1) - aMinTUV(1)) / mytsample;
-  double aStepSU = (aMaxTUV(2) - aMinTUV(2)) / myusample;
-  double aStepSV = (aMaxTUV(3) - aMinTUV(3)) / myvsample;
+  double aStepSU = (aMaxTUV(2) - aMinTUV(2)) / aNbSamplesU;
+  double aStepSV = (aMaxTUV(3) - aMinTUV(3)) / aNbSamplesV;
 
   // Correct number of curve samples in case of low resolution
   int    aNewCsample   = mytsample;
@@ -482,61 +857,52 @@ void Extrema_GenExtCS::GlobMinGenCS(const Adaptor3d_Curve& theC,
     aCurvPnts.SetValue(aCUI, theC.Value(aCU1));
   }
 
-  PSO_Particle* aParticle = aParticles.GetWorstParticle();
-  // Select specified number of particles from pre-computed set of samples
-  double aSU = aMinTUV(2);
-  for (int aSUI = 0; aSUI <= myusample; aSUI++, aSU += aStepSU)
-  {
-    double aSV = aMinTUV(3);
-    for (int aSVI = 0; aSVI <= myvsample; aSVI++, aSV += aStepSV)
-    {
-      double aCU2 = aMinTUV(1);
-      for (int aCUI = 0; aCUI <= aNewCsample; aCUI++, aCU2 += aStepCU)
-      {
-        double aSqDist = mySurfPnts->Value(aSUI, aSVI).SquareDistance(aCurvPnts.Value(aCUI));
-
-        if (aSqDist < aParticle->Distance)
-        {
-          aParticle->Position[0] = aCU2;
-          aParticle->Position[1] = aSU;
-          aParticle->Position[2] = aSV;
-
-          aParticle->BestPosition[0] = aCU2;
-          aParticle->BestPosition[1] = aSU;
-          aParticle->BestPosition[2] = aSV;
-
-          aParticle->Distance     = aSqDist;
-          aParticle->BestDistance = aSqDist;
-
-          aParticle = aParticles.GetWorstParticle();
-        }
-      }
-    }
-  }
-
-  math_Vector aStep(1, 3);
+  MathUtils_Vector aStep(1, 3);
   aStep(1) = aStepCU;
   aStep(2) = aStepSU;
   aStep(3) = aStepSV;
 
+  Extrema_GenExtCS_Grid aGrid(aMinTUV,
+                              aStep,
+                              aCurvPnts.Size(),
+                              mySurfPnts.RowSize(),
+                              mySurfPnts.ColSize());
+  for (const gp_Pnt& aSurfPnt : mySurfPnts)
+  {
+    for (const gp_Pnt& aCurvPnt : aCurvPnts)
+    {
+      aGrid.Append(aSurfPnt.SquareDistance(aCurvPnt));
+    }
+  }
+
   // Find min approximation
-  double                aValue;
   Extrema_GlobOptFuncCS aFunc(&theC, myS);
-  math_PSO              aPSO(&aFunc, theTUVinf, theTUVsup, aStep);
-  aPSO.Perform(aParticles, theNbParticles, aValue, theTUV);
+  const auto            aRefine = [&aFunc](const MathUtils_Vector& theLower,
+                                const MathUtils_Vector& theUpper,
+                                MathUtils_Vector&       theStart,
+                                double&                 theValue) {
+    return refineByGradient(aFunc,
+                            theLower,
+                            theUpper,
+                            theStart,
+                            theValue,
+                            THE_MAX_REFINEMENT_ITERATIONS,
+                            THE_REFINEMENT_TOLERANCE);
+  };
+  const std::optional<MathUtils_Vector> aSolution = aGrid.Minimize(aRefine, theTUVinf, theTUVsup);
+  theTUV = aSolution.has_value() ? *aSolution : (theTUVinf + theTUVsup) * 0.5;
 }
 
 //=================================================================================================
 
-void Extrema_GenExtCS::GlobMinConicS(const Adaptor3d_Curve& theC,
-                                     const int              theNbParticles,
-                                     const math_Vector&     theTUVinf,
-                                     const math_Vector&     theTUVsup,
-                                     math_Vector&           theTUV)
+void Extrema_GenExtCS::GlobMinConicS(const Adaptor3d_Curve&  theC,
+                                     const MathUtils_Vector& theTUVinf,
+                                     const MathUtils_Vector& theTUVsup,
+                                     MathUtils_Vector&       theTUV)
 {
-  int         aNbVar = 2;
-  math_Vector anUVinf(1, aNbVar), anUVsup(1, aNbVar), anUV(1, aNbVar);
-  int         i;
+  int              aNbVar = 2;
+  MathUtils_Vector anUVinf(1, aNbVar), anUVsup(1, aNbVar), anUV(1, aNbVar);
+  int              i;
   for (i = 1; i <= aNbVar; ++i)
   {
     anUVinf(i) = theTUVinf(i + 1);
@@ -544,18 +910,14 @@ void Extrema_GenExtCS::GlobMinConicS(const Adaptor3d_Curve& theC,
   }
   //
   //
-  math_PSOParticlesPool aParticles(theNbParticles, aNbVar);
+  MathUtils_Vector aMinUV(1, aNbVar);
+  aMinUV = anUVinf + (anUVsup - anUVinf) / THE_BORDER_DIVISOR;
 
-  math_Vector aMinUV(1, aNbVar);
-  aMinUV = anUVinf + (anUVsup - anUVinf) / aBorderDivisor;
+  MathUtils_Vector aMaxUV(1, aNbVar);
+  aMaxUV = anUVsup - (anUVsup - anUVinf) / THE_BORDER_DIVISOR;
 
-  math_Vector aMaxUV(1, aNbVar);
-  aMaxUV = anUVsup - (anUVsup - anUVinf) / aBorderDivisor;
-
-  // Increase numbers of UV samples to improve searching global minimum
-  int anAddsample = std::max(mytsample / 2, 3);
-  int anUsample   = myusample + anAddsample;
-  int aVsample    = myvsample + anAddsample;
+  const int anUsample = mySurfPnts.NbRows() - 1;
+  const int aVsample  = mySurfPnts.NbColumns() - 1;
   //
   double aStepSU = (aMaxUV(1) - aMinUV(1)) / anUsample;
   double aStepSV = (aMaxUV(2) - aMinUV(2)) / aVsample;
@@ -563,47 +925,25 @@ void Extrema_GenExtCS::GlobMinConicS(const Adaptor3d_Curve& theC,
   Extrema_GlobOptFuncConicS aFunc(myS, anUVinf(1), anUVsup(1), anUVinf(2), anUVsup(2));
   aFunc.LoadConic(&theC, theTUVinf(1), theTUVsup(1));
 
-  PSO_Particle* aParticle = aParticles.GetWorstParticle();
-  // Select specified number of particles from pre-computed set of samples
-  double aSU = aMinUV(1);
-
-  for (int aSUI = 0; aSUI <= anUsample; aSUI++, aSU += aStepSU)
-  {
-    anUV(1)    = aSU;
-    double aSV = aMinUV(2);
-    for (int aSVI = 0; aSVI <= aVsample; aSVI++, aSV += aStepSV)
-    {
-      anUV(2) = aSV;
-      double aSqDist;
-      if (!aFunc.Value(anUV, aSqDist))
-      {
-        aSqDist = Precision::Infinite();
-      }
-
-      if (aSqDist < aParticle->Distance)
-      {
-        aParticle->Position[0] = aSU;
-        aParticle->Position[1] = aSV;
-
-        aParticle->BestPosition[0] = aSU;
-        aParticle->BestPosition[1] = aSV;
-
-        aParticle->Distance     = aSqDist;
-        aParticle->BestDistance = aSqDist;
-
-        aParticle = aParticles.GetWorstParticle();
-      }
-    }
-  }
-
-  math_Vector aStep(1, aNbVar);
+  MathUtils_Vector aStep(1, aNbVar);
   aStep(1) = aStepSU;
   aStep(2) = aStepSV;
 
+  Extrema_GenExtCS_Grid aGrid(aMinUV, aStep, 1, mySurfPnts.RowSize(), mySurfPnts.ColSize());
+  for (const gp_Pnt& aSurfPnt : mySurfPnts)
+  {
+    aGrid.Append(aFunc.SquareDistance(aSurfPnt));
+  }
+
   // Find min approximation
-  double   aValue;
-  math_PSO aPSO(&aFunc, anUVinf, anUVsup, aStep);
-  aPSO.Perform(aParticles, theNbParticles, aValue, anUV);
+  const auto aRefine = [&aFunc](const MathUtils_Vector& theLower,
+                                const MathUtils_Vector& theUpper,
+                                MathUtils_Vector&       theStart,
+                                double&                 theValue) {
+    return refineConicStart(aFunc, theLower, theUpper, theStart, theValue);
+  };
+  const std::optional<MathUtils_Vector> aSolution = aGrid.Minimize(aRefine, anUVinf, anUVsup);
+  anUV = aSolution.has_value() ? *aSolution : (anUVinf + anUVsup) * 0.5;
   //
   double aCT = aFunc.ConicParameter(anUV);
   if (theC.IsPeriodic())
@@ -618,6 +958,28 @@ void Extrema_GenExtCS::GlobMinConicS(const Adaptor3d_Curve& theC,
   theTUV(1) = aCT;
   theTUV(2) = anUV(1);
   theTUV(3) = anUV(2);
+
+  if (!aFunc.HasGradient())
+  {
+    // A search by coordinates can stop in a diagonal valley, so refine its result by gradient.
+    Extrema_GlobOptFuncCS aFuncCS(&theC, myS);
+    MathUtils_Vector      aTUV    = theTUV;
+    double                aSqDist = 0.0;
+    if (refineByGradient(aFuncCS,
+                         theTUVinf,
+                         theTUVsup,
+                         aTUV,
+                         aSqDist,
+                         THE_MAX_REFINEMENT_ITERATIONS,
+                         THE_REFINEMENT_TOLERANCE)
+        && aSqDist < squareDistance(theC, *myS, theTUV))
+    {
+      theTUV  = aTUV;
+      aCT     = aTUV(1);
+      anUV(1) = aTUV(2);
+      anUV(2) = aTUV(3);
+    }
+  }
 
   bool   isBadSol = false;
   gp_Vec aDU, aDV, aDT;
@@ -689,7 +1051,7 @@ void Extrema_GenExtCS::GlobMinConicS(const Adaptor3d_Curve& theC,
   {
     // Try to precise solution with help of Extrema PS
 
-    math_Vector aF(1, 3);
+    MathUtils_Vector aF(1, 3);
     aF(1)      = PcPs.Dot(aDT);
     aF(2)      = PcPs.Dot(aDU);
     aF(3)      = PcPs.Dot(aDV);
@@ -701,9 +1063,9 @@ void Extrema_GenExtCS::GlobMinConicS(const Adaptor3d_Curve& theC,
     {
       const Extrema_POnSurf& aPmin = anExtPS.Point();
       aPmin.Parameter(anUV(1), anUV(2));
-      math_Vector aTUV = theTUV;
-      aTUV(2)          = anUV(1);
-      aTUV(3)          = anUV(2);
+      MathUtils_Vector aTUV = theTUV;
+      aTUV(2)               = anUV(1);
+      aTUV(3)               = anUV(2);
       myF.Value(aTUV, aF);
       double aFF1 = aF.Norm2();
 
@@ -718,24 +1080,21 @@ void Extrema_GenExtCS::GlobMinConicS(const Adaptor3d_Curve& theC,
 
 //=================================================================================================
 
-void Extrema_GenExtCS::GlobMinCQuadric(const Adaptor3d_Curve& theC,
-                                       const int              theNbParticles,
-                                       const math_Vector&     theTUVinf,
-                                       const math_Vector&     theTUVsup,
-                                       math_Vector&           theTUV)
+void Extrema_GenExtCS::GlobMinCQuadric(const Adaptor3d_Curve&  theC,
+                                       const MathUtils_Vector& theTUVinf,
+                                       const MathUtils_Vector& theTUVsup,
+                                       MathUtils_Vector&       theTUV)
 {
-  int         aNbVar = 1;
-  math_Vector aTinf(1, aNbVar), aTsup(1, aNbVar), aT(1, aNbVar);
+  int              aNbVar = 1;
+  MathUtils_Vector aTinf(1, aNbVar), aTsup(1, aNbVar), aT(1, aNbVar);
   aTinf(1) = theTUVinf(1);
   aTsup(1) = theTUVsup(1);
   //
-  math_PSOParticlesPool aParticles(theNbParticles, aNbVar);
+  MathUtils_Vector aMinT(1, aNbVar);
+  aMinT = aTinf + (aTsup - aTinf) / THE_BORDER_DIVISOR;
 
-  math_Vector aMinT(1, aNbVar);
-  aMinT = aTinf + (aTsup - aTinf) / aBorderDivisor;
-
-  math_Vector aMaxT(1, aNbVar);
-  aMaxT = aTsup - (aTsup - aTinf) / aBorderDivisor;
+  MathUtils_Vector aMaxT(1, aNbVar);
+  aMaxT = aTsup - (aTsup - aTinf) / THE_BORDER_DIVISOR;
   //
 
   // Increase numbers of curve samples to improve searching global minimum
@@ -773,40 +1132,21 @@ void Extrema_GenExtCS::GlobMinCQuadric(const Adaptor3d_Curve& theC,
   Extrema_GlobOptFuncCQuadric aFunc(&theC, aTinf(1), aTsup(1));
   aFunc.LoadQuad(myS, theTUVinf(2), theTUVsup(2), theTUVinf(3), theTUVsup(3));
 
-  PSO_Particle* aParticle = aParticles.GetWorstParticle();
-  // Select specified number of particles from pre-computed set of samples
-  double aCT = aMinT(1);
-  for (int aCUI = 0; aCUI <= aNewCsample; aCUI++, aCT += aStepCT)
-  {
-    aT(1) = aCT;
-    double aSqDist;
-    if (!aFunc.Value(aT, aSqDist))
-    {
-      aSqDist = Precision::Infinite();
-    }
-
-    if (aSqDist < aParticle->Distance)
-    {
-      aParticle->Position[0] = aCT;
-
-      aParticle->BestPosition[0] = aCT;
-
-      aParticle->Distance     = aSqDist;
-      aParticle->BestDistance = aSqDist;
-
-      aParticle = aParticles.GetWorstParticle();
-    }
-  }
+  // Find min approximation.
+  auto              aDistance = MathUtils::MakeScalar([&](const double theT, double& theValue) {
+    aT.ChangeAt(0) = theT;
+    return aFunc.Value(aT, theValue);
+  });
+  MathUtils::Config aConfig;
+  aConfig.XTolerance                     = Precision::PConfusion();
+  const MathUtils::ScalarResult aMinimum = MathOpt::SampledBrent(aDistance,
+                                                                 aMinT.At(0),
+                                                                 aMaxT.At(0),
+                                                                 static_cast<size_t>(aNewCsample),
+                                                                 aConfig);
+  aT.ChangeAt(0) = aMinimum.IsDone() ? *aMinimum.Root : 0.5 * (aTinf.At(0) + aTsup.At(0));
   //
-  math_Vector aStep(1, aNbVar);
-  aStep(1) = aStepCT;
-
-  // Find min approximation
-  double   aValue;
-  math_PSO aPSO(&aFunc, aTinf, aTsup, aStep);
-  aPSO.Perform(aParticles, theNbParticles, aValue, aT);
-  //
-  math_Vector anUV(1, 2);
+  MathUtils_Vector anUV(1, 2);
   aFunc.QuadricParameters(aT, anUV);
   if (myS->IsUPeriodic())
   {
@@ -846,7 +1186,7 @@ int Extrema_GenExtCS::NbExt() const
   {
     throw StdFail_NotDone();
   }
-  return myF.NbExt();
+  return static_cast<int>(myExtrema.Size());
 }
 
 //=================================================================================================
@@ -858,7 +1198,7 @@ double Extrema_GenExtCS::SquareDistance(const int N) const
     throw Standard_OutOfRange();
   }
 
-  return myF.SquareDistance(N);
+  return myExtrema.Value(static_cast<size_t>(N - 1)).SquareDistance;
 }
 
 //=================================================================================================
@@ -870,7 +1210,7 @@ const Extrema_POnCurv& Extrema_GenExtCS::PointOnCurve(const int N) const
     throw Standard_OutOfRange();
   }
 
-  return myF.PointOnCurve(N);
+  return myExtrema.Value(static_cast<size_t>(N - 1)).PointOnCurve;
 }
 
 //=================================================================================================
@@ -882,5 +1222,5 @@ const Extrema_POnSurf& Extrema_GenExtCS::PointOnSurface(const int N) const
     throw Standard_OutOfRange();
   }
 
-  return myF.PointOnSurface(N);
+  return myExtrema.Value(static_cast<size_t>(N - 1)).PointOnSurface;
 }

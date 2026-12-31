@@ -52,16 +52,18 @@ public:
   //! Empty constructor
   Standard_EXPORT ShapeAnalysis_CanonicalRecognition();
 
-  //! constructor with shape initialisation
+  //! Constructor with shape initialisation, see SetShape().
   Standard_EXPORT ShapeAnalysis_CanonicalRecognition(const TopoDS_Shape& theShape);
 
-  //! Sets shape
+  //! Sets shape and forgets results of previous one. Status is 0 for a shell, face, wire or edge,
+  //! -1 for a null shape and 1 for any other shape, which is not stored.
   Standard_EXPORT void SetShape(const TopoDS_Shape& theShape);
 
-  //! Returns input shape
+  //! Returns accepted input shape or a null shape.
   const TopoDS_Shape& GetShape() const { return myShape; }
 
-  //! Returns deviation between input geometry entity and analytical entity
+  //! Returns deviation between input geometry entity and analytical entity,
+  //! -1 if last query has not reached any.
   double GetGap() const { return myGap; }
 
   //! Returns status of operation.
@@ -73,6 +75,7 @@ public:
   //! when current staue is equal 0.
   //! If after any operation status != 0, it is necessary to set it 0 by method ClearStatus()
   //! before calling other operation.
+  //! Without it queries return false, except fits of a surface to an edge or a wire.
   int GetStatus() const { return myStatus; }
 
   //! Returns status to be equal 0.

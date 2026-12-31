@@ -106,23 +106,6 @@ bool TopOpeBRepTool_CLASSI::Add2d(const TopoDS_Shape& S)
 
 //=================================================================================================
 
-bool TopOpeBRepTool_CLASSI::GetBox2d(const TopoDS_Shape& S, Bnd_Box2d& B2d)
-{
-  bool isb = mymapsbox2d.Contains(S);
-  if (!isb)
-  {
-    isb = Add2d(S);
-  }
-  if (!isb)
-  {
-    return false;
-  }
-  B2d = mymapsbox2d.FindFromKey(S);
-  return true;
-}
-
-//=================================================================================================
-
 int TopOpeBRepTool_CLASSI::ClassiBnd2d(const TopoDS_Shape& S1,
                                        const TopoDS_Shape& S2,
                                        const double        tol,
@@ -472,19 +455,6 @@ int TopOpeBRepTool_CLASSI::Classip2d(const TopoDS_Shape& S1,
     return twoINone;
   }
   return UNKNOWN;
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_CLASSI::Getface(const TopoDS_Shape& S, TopOpeBRepTool_face& fa) const
-{
-  bool isb = mymapsface.IsBound(S);
-  if (!isb)
-  {
-    return false;
-  }
-  fa = mymapsface.Find(S);
-  return true;
 }
 
 //=================================================================================================

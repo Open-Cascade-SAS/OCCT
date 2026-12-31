@@ -78,23 +78,6 @@ void TopOpeBRepBuild_Builder::GFillCurveTopologyWES(const TopoDS_Shape&         
   G1.Type(t1, t2);
   ShapeInterf = t1;
 
-#ifdef OCCT_DEBUG
-  int  iF;
-  bool tSPS = GtraceSPS(F1, iF);
-  if (tSPS)
-    GdumpSHASTA(iF, TB1, WES, "--- GFillCurveTopologyWES");
-  if (tSPS)
-  {
-    std::cout << " ShapeInterf ";
-    TopAbs::Print(ShapeInterf, std::cout);
-    std::cout << std::endl;
-  }
-  if (tSPS)
-  {
-    debfctwesmess(iF);
-  }
-#endif
-
   TopOpeBRepDS_CurveIterator FCit(myDataStructure->FaceCurves(F1));
   myFaceReference = TopoDS::Face(F1);
   myFaceToFill    = TopoDS::Face(F1);
@@ -189,19 +172,6 @@ void TopOpeBRepBuild_Builder::GFillCurveTopologyWES(const TopOpeBRepDS_CurveIter
     neworiE = TopAbs::Complement(neworiE);
   }
 
-#ifdef OCCT_DEBUG
-  bool tSPS = GtraceSPS(iWESF);
-  if (tSPS)
-  {
-    std::cout << "ifil : " << ifil << " iref : " << iref << " iwes : " << iWESF << std::endl;
-    std::cout << "face " << ifil << " is ";
-    TopOpeBRepDS::Print(Conf, std::cout);
-    std::cout << std::endl;
-    std::cout << "ComOfCut " << ComOfCut << std::endl;
-    debfctwesmess(iWESF);
-  }
-#endif
-
   if (ComOfCut)
   {
     return;
@@ -294,18 +264,6 @@ void TopOpeBRepBuild_Builder::GFillCurveTopologyWES(const TopOpeBRepDS_CurveIter
                   << std::endl;
 #endif
     }
-
-#ifdef OCCT_DEBUG
-    if (tSPS)
-      debaddpwes(iWESF,
-                 TB,
-                 iG,
-                 neworiE,
-                 (TopOpeBRepBuild_Builder* const)this,
-                 &WES,
-                 "GFillCurveTopology ",
-                 "WES+ EofC ");
-#endif
 
     WES.AddStartElement(E);
   }

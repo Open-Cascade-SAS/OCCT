@@ -55,12 +55,6 @@ public:
 
   Standard_EXPORT TopOpeBRepBuild_AreaBuilder();
 
-  //! Creates a AreaBuilder to build the areas on
-  //! the shapes described by <LS> using the classifier <LC>.
-  Standard_EXPORT TopOpeBRepBuild_AreaBuilder(TopOpeBRepBuild_LoopSet&        LS,
-                                              TopOpeBRepBuild_LoopClassifier& LC,
-                                              const bool                      ForceClass = false);
-
   Standard_EXPORT virtual ~TopOpeBRepBuild_AreaBuilder();
 
   //! Sets a AreaBuilder to find the areas on

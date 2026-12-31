@@ -271,7 +271,7 @@ GeomLib_IsPlanarSurface::GeomLib_IsPlanarSurface(const occ::handle<Geom_Surface>
         for (jj = 0; jj < NbV; jj++, kk++)
         {
           V = Vmin + dv * jj;
-          S->D0(U, V, Pnts(kk));
+          AS.D0(U, V, Pnts(kk));
         }
       }
 

@@ -32,19 +32,12 @@
 #include <Adaptor2d_Curve2d.hxx>
 #include <IntPatch_HCurve2dTool.hxx>
 #include <IntPatch_CSFunction.hxx>
-#include <math_FunctionSetRoot.hxx>
 #include <gp_Pnt.hxx>
 
 #define ThePSurface occ::handle<Adaptor3d_Surface>
-#define ThePSurface_hxx <Adaptor3d_Surface.hxx>
 #define ThePSurfaceTool Adaptor3d_HSurfaceTool
-#define ThePSurfaceTool_hxx <Adaptor3d_HSurfaceTool.hxx>
 #define TheCurve occ::handle<Adaptor2d_Curve2d>
-#define TheCurve_hxx <Adaptor2d_Curve2d.hxx>
 #define TheCurveTool IntPatch_HCurve2dTool
-#define TheCurveTool_hxx <IntPatch_HCurve2dTool.hxx>
 #define TheFunction IntPatch_CSFunction
-#define TheFunction_hxx <IntPatch_CSFunction.hxx>
 #define IntImp_IntCS IntPatch_CurvIntSurf
-#define IntImp_IntCS_hxx <IntPatch_CurvIntSurf.hxx>
 #include <IntImp_IntCS.gxx>

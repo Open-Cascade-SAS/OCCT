@@ -54,7 +54,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <Law_S.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Precision.hxx>
 #include <Standard_NotImplemented.hxx>
 #include <Standard_Integer.hxx>
@@ -747,7 +747,7 @@ void ChFi3d_FilBuilder::PerformThreeCorner(const int Jndex)
       // The fillet is calculated - from beginning to end
       //                       - from the face to the surface
       //
-      math_Vector Soldep(1, 4);
+      MathUtils_Vector Soldep(1, 4);
       Soldep(1) = pfac1.X();
       Soldep(2) = pfac1.Y();
       Soldep(3) = psurf1.X();
@@ -787,7 +787,7 @@ void ChFi3d_FilBuilder::PerformThreeCorner(const int Jndex)
                            false,
                            false,
                            true,
-                           Soldep,
+                           Soldep.Array1(),
                            intf,
                            intl,
                            Gd1,
@@ -836,7 +836,7 @@ void ChFi3d_FilBuilder::PerformThreeCorner(const int Jndex)
                            false,
                            false,
                            true,
-                           Soldep,
+                           Soldep.Array1(),
                            intf,
                            intl,
                            Gd1,

@@ -25,7 +25,6 @@
 #include <NCollection_HArray1.hxx>
 #include <FEmTool_SparseMatrix.hxx>
 #include <Standard_Real.hxx>
-#include <math_Vector.hxx>
 
 //! Symmetric Sparse ProfileMatrix useful for 1D Finite
 //! Element methods
@@ -43,22 +42,25 @@ public:
   Standard_EXPORT bool Decompose() override;
 
   //! Direct Solve of AX = B
-  Standard_EXPORT void Solve(const math_Vector& B, math_Vector& X) const override;
+  //! Arrays have one element for each row, with any bounds.
+  Standard_EXPORT void Solve(const NCollection_Array1<double>& B,
+                             NCollection_Array1<double>&       X) const override;
 
   //! Make Preparation to iterative solve
   Standard_EXPORT bool Prepare() override;
 
   //! Iterative solve of AX = B
-  Standard_EXPORT void Solve(const math_Vector& B,
-                             const math_Vector& Init,
-                             math_Vector&       X,
-                             math_Vector&       Residual,
-                             const double       Tolerance    = 1.0e-8,
-                             const int          NbIterations = 50) const override;
+  Standard_EXPORT void Solve(const NCollection_Array1<double>& B,
+                             const NCollection_Array1<double>& Init,
+                             NCollection_Array1<double>&       X,
+                             NCollection_Array1<double>&       Residual,
+                             const double                      Tolerance    = 1.0e-8,
+                             const int                         NbIterations = 50) const override;
 
   //! returns the product of a SparseMatrix by a vector.
-  //! An exception is raised if the dimensions are different
-  Standard_EXPORT void Multiplied(const math_Vector& X, math_Vector& MX) const override;
+  //! X needs ColNumber() elements and MX RowNumber() elements, with any bounds.
+  Standard_EXPORT void Multiplied(const NCollection_Array1<double>& X,
+                                  NCollection_Array1<double>&       MX) const override;
 
   //! returns the row range of a matrix.
   Standard_EXPORT int RowNumber() const override;

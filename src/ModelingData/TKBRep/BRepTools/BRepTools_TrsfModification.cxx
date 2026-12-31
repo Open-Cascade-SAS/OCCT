@@ -166,8 +166,8 @@ bool BRepTools_TrsfModification::NewTriangulation(const TopoDS_Face&            
       theTriangulation->SetUVNode(anInd, aP2d);
     }
   }
-  // modify triangles orientation in case of mirror transformation
-  if (myTrsf.ScaleFactor() < 0.0)
+  // Face without surface needs triangle winding reversed here.
+  if (myTrsf.IsNegative() && aSurf.IsNull())
   {
     for (int anInd = 1; anInd <= theTriangulation->NbTriangles(); ++anInd)
     {
@@ -185,6 +185,10 @@ bool BRepTools_TrsfModification::NewTriangulation(const TopoDS_Face&            
     {
       gp_Dir aNormal = theTriangulation->Normal(anInd);
       aNormal.Transform(aTrsf);
+      if (myTrsf.IsNegative() && !aSurf.IsNull())
+      {
+        aNormal.Reverse();
+      }
       theTriangulation->SetNormal(anInd, aNormal);
     }
   }

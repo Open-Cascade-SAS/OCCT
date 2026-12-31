@@ -105,7 +105,8 @@ static bool Perform(NCollection_Array1<double>& theParameters,
                     const double                theU2,
                     const double                theTotalLength,
                     int&                        theNbPoints,
-                    const double                theEPSILON)
+                    const double                theParameterTolerance,
+                    const double                theLengthTolerance)
 {
   bool   isLocalDone = true;
   double aUU1 = std::min(theU1, theU2), aUU2 = std::max(theU1, theU2);
@@ -121,22 +122,18 @@ static bool Perform(NCollection_Array1<double>& theParameters,
     if (aUi > aUU2)
     {
       // MSV 21.04.2004: OCC5739 (GCPnts_UniformAbscissa gives incorrect distribution of points)
-      // if (aUU2 - theParameters.Value (anIndex) > 0.01 * aDelta) { Index += 1; }
-      // theParameters.SetValue (anIndex, aUU2);
-      // isNotDone = false;
-      // break;
       aUi = aUU2;
     }
     GCPnts_AbscissaPoint anAbscissaFinder(theC,
                                           theAbscissa,
                                           theParameters.Value(anIndex),
                                           aUi,
-                                          theEPSILON);
+                                          theLengthTolerance);
     if (anAbscissaFinder.IsDone())
     {
       anIndex += 1;
       aUi = anAbscissaFinder.Parameter();
-      if (std::abs(aUi - aUU2) <= theEPSILON)
+      if (std::abs(aUi - aUU2) <= theParameterTolerance)
       {
         theParameters.SetValue(anIndex, aUU2);
         isNotDone = false;
@@ -395,8 +392,9 @@ void GCPnts_UniformAbscissa::initialize(const TheCurve& theC,
   myNbPoints = 0;
   myDone     = false;
 
-  const double anEPSILON = theC.Resolution(std::max(theTol, Precision::Confusion()));
-  const double aL        = GCPnts_AbscissaPoint::Length(theC, theU1, theU2, anEPSILON);
+  const double aLengthTolerance = std::max(theTol, Precision::Confusion());
+  const double anEPSILON        = theC.Resolution(aLengthTolerance);
+  const double aL = GCPnts_AbscissaPoint::Length(theC, theU1, theU2, aLengthTolerance);
   if (aL <= Precision::Confusion())
   {
     return;
@@ -448,7 +446,8 @@ void GCPnts_UniformAbscissa::initialize(const TheCurve& theC,
                        theU2,
                        aL,
                        myNbPoints,
-                       anEPSILON);
+                       anEPSILON,
+                       aLengthTolerance);
       break;
     }
   }
@@ -509,10 +508,11 @@ void GCPnts_UniformAbscissa::initialize(const TheCurve& theC,
   myNbPoints = 0;
   myDone     = false;
 
-  const double anEPSILON = theC.Resolution(std::max(theTol, Precision::Confusion()));
+  const double aLengthTolerance = std::max(theTol, Precision::Confusion());
+  const double anEPSILON        = theC.Resolution(aLengthTolerance);
   // although very similar to Initialize with Abscissa this avoid
   // the computation of the total length of the curve twice
-  const double aL = GCPnts_AbscissaPoint::Length(theC, theU1, theU2, anEPSILON);
+  const double aL = GCPnts_AbscissaPoint::Length(theC, theU1, theU2, aLengthTolerance);
   if (aL <= Precision::Confusion())
   {
     return;
@@ -561,7 +561,8 @@ void GCPnts_UniformAbscissa::initialize(const TheCurve& theC,
                        theU2,
                        aL,
                        myNbPoints,
-                       anEPSILON);
+                       anEPSILON,
+                       aLengthTolerance);
       break;
     }
   }

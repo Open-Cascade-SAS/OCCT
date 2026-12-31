@@ -107,39 +107,9 @@ void TopOpeBRepDS_Transition::ShapeAfter(const TopAbs_ShapeEnum SE)
 
 //=================================================================================================
 
-void TopOpeBRepDS_Transition::Before(const TopAbs_State S, const TopAbs_ShapeEnum ONB)
-{
-  myStateBefore = S;
-  myShapeBefore = ONB;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_Transition::After(const TopAbs_State S, const TopAbs_ShapeEnum ONA)
-{
-  myStateAfter = S;
-  myShapeAfter = ONA;
-}
-
-//=================================================================================================
-
 void TopOpeBRepDS_Transition::Index(const int I)
 {
   myIndexBefore = myIndexAfter = I;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_Transition::IndexBefore(const int I)
-{
-  myIndexBefore = I;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_Transition::IndexAfter(const int I)
-{
-  myIndexAfter = I;
 }
 
 //=================================================================================================
@@ -151,23 +121,9 @@ TopAbs_State TopOpeBRepDS_Transition::Before() const
 
 //=================================================================================================
 
-TopAbs_ShapeEnum TopOpeBRepDS_Transition::ONBefore() const
-{
-  return myShapeBefore;
-}
-
-//=================================================================================================
-
 TopAbs_State TopOpeBRepDS_Transition::After() const
 {
   return myStateAfter;
-}
-
-//=================================================================================================
-
-TopAbs_ShapeEnum TopOpeBRepDS_Transition::ONAfter() const
-{
-  return myShapeAfter;
 }
 
 //=================================================================================================
@@ -319,50 +275,6 @@ TopAbs_Orientation TopOpeBRepDS_Transition::OrientationON(const TopAbs_State S,
   }
 
   return result;
-}
-
-//=================================================================================================
-
-TopOpeBRepDS_Transition TopOpeBRepDS_Transition::Complement() const
-{
-  TopOpeBRepDS_Transition T;
-  T.myIndexBefore = myIndexBefore;
-  T.myIndexAfter  = myIndexAfter;
-
-  // xpu : 14-01-98
-  if (myStateBefore == TopAbs_UNKNOWN && myStateAfter == TopAbs_UNKNOWN)
-  {
-    T.Set(myStateAfter, myStateBefore, myShapeAfter, myShapeBefore);
-    return T;
-  }
-  // xpu : 14-01-98
-
-  if (myStateBefore == TopAbs_ON || myStateAfter == TopAbs_ON)
-  {
-    T.Set(myStateAfter, myStateBefore, myShapeAfter, myShapeBefore);
-  }
-  else
-  {
-    TopAbs_Orientation o = Orientation(TopAbs_IN);
-    if (o == TopAbs_FORWARD)
-    { // (OUT,IN) --> (IN,OUT)
-      T.Set(TopAbs_IN, TopAbs_OUT, myShapeBefore, myShapeAfter);
-    }
-    else if (o == TopAbs_REVERSED)
-    { // (IN,OUT) --> (OUT,IN)
-      T.Set(TopAbs_OUT, TopAbs_IN, myShapeBefore, myShapeAfter);
-    }
-    else if (o == TopAbs_EXTERNAL)
-    { // (OUT,OUT) --> (IN,IN)
-      T.Set(TopAbs_IN, TopAbs_IN, myShapeBefore, myShapeAfter);
-    }
-    else if (o == TopAbs_INTERNAL)
-    { // (IN,IN) --> (OUT,OUT)
-      T.Set(TopAbs_OUT, TopAbs_OUT, myShapeBefore, myShapeAfter);
-    }
-  }
-
-  return T;
 }
 
 //=================================================================================================

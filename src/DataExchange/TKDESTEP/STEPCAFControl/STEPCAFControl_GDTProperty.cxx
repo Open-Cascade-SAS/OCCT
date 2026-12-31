@@ -902,6 +902,7 @@ occ::handle<TCollection_HAsciiString> STEPCAFControl_GDTProperty::GetDimTypeName
     case XCAFDimTolObjects_DimensionType_Location_CurvedDistance:
       aName = new TCollection_HAsciiString("curved distance");
       break;
+    case XCAFDimTolObjects_DimensionType_Location_Oriented:
     case XCAFDimTolObjects_DimensionType_Location_LinearDistance:
       aName = new TCollection_HAsciiString("linear distance");
       break;
@@ -1101,7 +1102,8 @@ occ::handle<StepShape_LimitsAndFits> STEPCAFControl_GDTProperty::GetLimitsAndFit
   }
   else
   {
-    aGradeStr = new TCollection_HAsciiString((int)theGrade + 1);
+    // Grade IT n has enumeration value n + 1.
+    aGradeStr = new TCollection_HAsciiString((int)theGrade - 1);
   }
 
   switch (theFormVariance)

@@ -21,21 +21,16 @@
 #include <Standard_DefineAlloc.hxx>
 
 #include <gp_Pnt.hxx>
-#include <NCollection_Sequence.hxx>
 #include <Extrema_POnSurf.hxx>
-#include <Standard_Boolean.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 class Adaptor3d_Surface;
-class math_Matrix;
-class Extrema_POnSurf;
+class MathUtils_Matrix;
 
 //! Functional for search of extremum of the distance between point P and
 //! surface S, starting from approximate solution (u0, v0).
 //!
-//! The class inherits math_FunctionSetWithDerivatives and thus is intended
-//! for use in math_FunctionSetRoot algorithm .
+//! Equations are solved for (u, v) by GeomLib_SystemSolver.
 //!
 //! Denoting derivatives of the surface S(u,v) by u and v, respectively, as
 //! Su and Sv, the two functions to be nullified are:
@@ -51,7 +46,7 @@ class Extrema_POnSurf;
 //! Dvf2(u,v) = Sv^2    + (S-P) * Svv
 //!
 //! Here * denotes scalar product, and ^2 is square power.
-class Extrema_FuncPSNorm : public math_FunctionSetWithDerivatives
+class Extrema_FuncPSNorm
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -66,40 +61,32 @@ public:
   //! sets the field mysurf of the function.
   Standard_EXPORT void SetPoint(const gp_Pnt& P);
 
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
   //! Calculate Fi(U,V).
-  Standard_EXPORT bool Value(const math_Vector& UV, math_Vector& F) override;
-
-  //! Calculate Fi'(U,V).
-  Standard_EXPORT bool Derivatives(const math_Vector& UV, math_Matrix& DF) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& UV, MathUtils_Vector& F);
 
   //! Calculate Fi(U,V) and Fi'(U,V).
-  Standard_EXPORT bool Values(const math_Vector& UV, math_Vector& F, math_Matrix& DF) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& UV,
+                              MathUtils_Vector&       F,
+                              MathUtils_Matrix&       DF);
 
-  //! Save the found extremum.
-  Standard_EXPORT int GetStateNumber() override;
+  //! Returns surface point of last evaluation.
+  Extrema_POnSurf Point() const { return Extrema_POnSurf(myU, myV, myPs); }
 
-  //! Return the number of found extrema.
-  Standard_EXPORT int NbExt() const;
-
-  //! Return the value of the Nth distance.
-  Standard_EXPORT double SquareDistance(const int N) const;
-
-  //! Returns the Nth extremum.
-  Standard_EXPORT const Extrema_POnSurf& Point(const int N) const;
+  //! Returns square distance of last evaluation.
+  double SquareDistance() const { return myPs.SquareDistance(myP); }
 
 private:
-  gp_Pnt                                myP;
-  const Adaptor3d_Surface*              myS;
-  double                                myU;
-  double                                myV;
-  gp_Pnt                                myPs;
-  NCollection_Sequence<double>          mySqDist;
-  NCollection_Sequence<Extrema_POnSurf> myPoint;
-  bool                                  myPinit;
-  bool                                  mySinit;
+  gp_Pnt                   myP;
+  const Adaptor3d_Surface* myS;
+  double                   myU;
+  double                   myV;
+  gp_Pnt                   myPs;
+  bool                     myPinit;
+  bool                     mySinit;
 };
+
 #endif // _Extrema_FunctPSNorm_HeaderFile

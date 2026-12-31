@@ -45,23 +45,6 @@
 #define M_INTERNAL(ori) (ori == TopAbs_INTERNAL)
 #define M_EXTERNAL(ori) (ori == TopAbs_EXTERNAL)
 
-void FUN_tool_Add(
-  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>& map,
-  const TopoDS_Shape&                                                                         key,
-  const TopoDS_Shape& subitem)
-{
-  if (map.IsBound(key))
-  {
-    map.ChangeFind(key).Append(subitem);
-  }
-  else
-  {
-    NCollection_List<TopoDS_Shape> los;
-    los.Append(subitem);
-    map.Bind(key, los);
-  }
-}
-
 //=================================================================================================
 
 TopOpeBRepTool_REGUW::TopOpeBRepTool_REGUW(const TopoDS_Face& Fref)

@@ -109,19 +109,16 @@ public:
   //! Returns current new edge of current new wire.
   Standard_EXPORT const TopoDS_Shape& Edge() const;
 
-  Standard_EXPORT int EdgeConnexity(const TopoDS_Shape& E) const;
-
   Standard_EXPORT int AddEdgeWire(const TopoDS_Shape& E, TopoDS_Shape& W) const;
 
 private:
   Standard_EXPORT void MakeLoops(TopOpeBRepBuild_ShapeSet& SS);
 
-  TopoDS_Face                                                     myFace;
-  TopOpeBRepBuild_LoopSet                                         myLoopSet;
-  TopOpeBRepBuild_BlockIterator                                   myBlockIterator;
-  TopOpeBRepBuild_BlockBuilder                                    myBlockBuilder;
-  TopOpeBRepBuild_FaceAreaBuilder                                 myFaceAreaBuilder;
-  NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> myMOSI;
+  TopoDS_Face                     myFace;
+  TopOpeBRepBuild_LoopSet         myLoopSet;
+  TopOpeBRepBuild_BlockIterator   myBlockIterator;
+  TopOpeBRepBuild_BlockBuilder    myBlockBuilder;
+  TopOpeBRepBuild_FaceAreaBuilder myFaceAreaBuilder;
 };
 
 #endif // _TopOpeBRepBuild_FaceBuilder_HeaderFile

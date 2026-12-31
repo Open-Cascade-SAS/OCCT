@@ -25,15 +25,15 @@
 #include <Standard_Integer.hxx>
 #include <AppParCurves_ConstraintCouple.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
 #include <NCollection_HArray1.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <AppParCurves_MultiBSpCurve.hxx>
 #include <Standard_OStream.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <AppParCurves_Constraint.hxx>
 #include <PLib_HermitJacobi.hxx>
 class AppDef_SmoothCriterion;
-class math_Matrix;
 class FEmTool_Curve;
 class FEmTool_Assembly;
 
@@ -106,7 +106,9 @@ public:
 
   //! returns the distances between the points of the
   //! multiline and the approximation curves.
-  Standard_EXPORT void Distance(math_Matrix& mat);
+  //! @param[out] mat distances: one row for each curve, 3D curves first, with bounds 1..n; one
+  //!   column for each point of multiline, with any lower bound
+  Standard_EXPORT void Distance(NCollection_Array2<double>& mat);
 
   //! returns the average error between
   //! the MultiLine from AppDef and the approximation.
@@ -266,13 +268,13 @@ private:
                                                 double&      J2,
                                                 double&      J3) const;
 
-  Standard_EXPORT void EstTangent(const int ipnt, math_Vector& VTang) const;
+  Standard_EXPORT void EstTangent(const int ipnt, MathUtils_Vector& VTang) const;
 
-  Standard_EXPORT void EstSecnd(const int          ipnt,
-                                const math_Vector& VTang1,
-                                const math_Vector& VTang2,
-                                const double       Length,
-                                math_Vector&       VScnd) const;
+  Standard_EXPORT void EstSecnd(const int               ipnt,
+                                const MathUtils_Vector& VTang1,
+                                const MathUtils_Vector& VTang2,
+                                const double            Length,
+                                MathUtils_Vector&       VScnd) const;
 
   Standard_EXPORT void InitCutting(const PLib_HermitJacobi&    aBase,
                                    const double                CurvTol,

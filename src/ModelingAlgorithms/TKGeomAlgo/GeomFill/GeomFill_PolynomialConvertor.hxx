@@ -20,7 +20,7 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
 #include <gp_Vec.hxx>
@@ -74,9 +74,9 @@ public:
                                NCollection_Array1<gp_Vec>& D2Poles) const;
 
 private:
-  int         Ordre;
-  bool        myinit;
-  math_Matrix BH;
+  int              Ordre;
+  bool             myinit;
+  MathUtils_Matrix BH;
 };
 
 #endif // _GeomFill_PolynomialConvertor_HeaderFile

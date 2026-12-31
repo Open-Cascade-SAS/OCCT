@@ -18,14 +18,14 @@
 #define _GeomFill_FunctionDraft_HeaderFile
 
 #include <Adaptor3d_Surface.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
+#include <Standard_DefineAlloc.hxx>
 
-class math_Matrix;
+class MathUtils_Matrix;
 class gp_Vec;
 class GeomFill_Tensor;
 
-class GeomFill_FunctionDraft : public math_FunctionSetWithDerivatives
+class GeomFill_FunctionDraft
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -34,54 +34,58 @@ public:
                                          const occ::handle<Adaptor3d_Curve>&   C);
 
   //! returns the number of variables of the function.
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
   //! returns the number of equations of the function.
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
   //! computes the values <F> of the Functions for the
   //! variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
-
-  //! returns the values <D> of the derivatives for the
-  //! variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
   //! returns the values <F> of the functions and the derivatives
   //! <D> for the variable <X>.
   //! Returns True if the computation was done successfully,
   //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D);
 
-  //! returns the values <F> of the T derivatives for
-  //! the parameter Param.
+  //! Computes derivatives of functions by parameter of section curve.
+  //! @param[in]  C     section curve
+  //! @param[in]  Param parameter of section curve
+  //! @param[in]  W     parameter on generatrix
+  //! @param[in]  dD    derivative of direction of generatrix
+  //! @param[out] F     derivatives of functions
+  //! @return true
   Standard_EXPORT bool DerivT(const occ::handle<Adaptor3d_Curve>& C,
                               const double                        Param,
                               const double                        W,
-                              const gp_Vec&                       dN,
-                              const double                        teta,
-                              math_Vector&                        F);
+                              const gp_Vec&                       dD,
+                              MathUtils_Vector&                   F);
 
-  //! returns the values <F> of the T2 derivatives for
-  //! the parameter Param.
+  //! Computes second derivatives of functions by parameter of section curve.
+  //! @param[in]  C     section curve
+  //! @param[in]  Param parameter of section curve
+  //! @param[in]  W     parameter on generatrix
+  //! @param[in]  d2D   second derivative of direction of generatrix
+  //! @param[out] F     second derivatives of functions
+  //! @return true
   Standard_EXPORT bool Deriv2T(const occ::handle<Adaptor3d_Curve>& C,
                                const double                        Param,
                                const double                        W,
-                               const gp_Vec&                       d2N,
-                               const double                        teta,
-                               math_Vector&                        F);
+                               const gp_Vec&                       d2D,
+                               MathUtils_Vector&                   F);
 
-  //! returns the values <D> of the TX derivatives for
-  //! the parameter Param.
-  Standard_EXPORT bool DerivTX(const gp_Vec& dN, const double teta, math_Matrix& D);
+  //! Computes mixed derivatives by parameter of section curve and variables.
+  //! @param[in]  dD derivative of direction of generatrix
+  //! @param[out] D  mixed derivatives
+  //! @return true
+  Standard_EXPORT bool DerivTX(const gp_Vec& dD, MathUtils_Matrix& D);
 
   //! returns the values <T> of the X2 derivatives for
   //! the parameter Param.
-  Standard_EXPORT bool Deriv2X(const math_Vector& X, GeomFill_Tensor& T);
+  Standard_EXPORT bool Deriv2X(const MathUtils_Vector& X, GeomFill_Tensor& T);
 
 private:
   occ::handle<Adaptor3d_Curve>   TheCurve;

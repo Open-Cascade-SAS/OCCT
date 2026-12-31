@@ -143,6 +143,30 @@ public:
   DEFINE_STANDARD_RTTIEXT(BSplSLib_Cache, Standard_Transient)
 
 private:
+  //! Evaluates point and derivatives by local parameters up to theOrder (0, 1 or 2).
+  template <int theOrder>
+  void evaluate(double theLocalU,
+                double theLocalV,
+                double (&theResult)[3 * (theOrder + 1) * (theOrder + 1)]) const;
+
+  //! Calculates point and first derivatives by local parameters.
+  void evaluateD1(double  theLocalU,
+                  double  theLocalV,
+                  gp_Pnt& thePoint,
+                  gp_Vec& theTangentU,
+                  gp_Vec& theTangentV) const;
+
+  //! Calculates point and derivatives till second order by local parameters.
+  void evaluateD2(double  theLocalU,
+                  double  theLocalV,
+                  gp_Pnt& thePoint,
+                  gp_Vec& theTangentU,
+                  gp_Vec& theTangentV,
+                  gp_Vec& theCurvatureU,
+                  gp_Vec& theCurvatureV,
+                  gp_Vec& theCurvatureUV) const;
+
+private:
   // copying is prohibited
   BSplSLib_Cache(const BSplSLib_Cache&) = delete;
   void operator=(const BSplSLib_Cache&) = delete;
@@ -151,6 +175,12 @@ private:
   // clang-format off
   bool myIsRational;                //!< identifies the rationality of Bezier/B-spline surface
   BSplCLib_CacheParams myParamsU, myParamsV;    //!< cache parameters by U and V directions
+  double myMiddleU            = 0.0; //!< middle of span along U
+  double myMiddleV            = 0.0; //!< middle of span along V
+  double myHalfLengthU        = 0.0; //!< half of length of span along U
+  double myHalfLengthV        = 0.0; //!< half of length of span along V
+  double myInverseHalfLengthU = 0.0; //!< 1 / myHalfLengthU
+  double myInverseHalfLengthV = 0.0; //!< 1 / myHalfLengthV
   occ::handle<NCollection_HArray2<double>> myPolesWeights; //!< array of poles and weights of calculated cache
                                                 // the array has following structure:
                                                 //       x11 y11 z11 [w11] x12 y12 z12 [w12] ...

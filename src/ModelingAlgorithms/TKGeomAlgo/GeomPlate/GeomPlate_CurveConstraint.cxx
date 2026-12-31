@@ -104,10 +104,6 @@ GeomPlate_CurveConstraint ::GeomPlate_CurveConstraint(const occ::handle<Adaptor3
     }
     else
     {
-      //      occ::handle<BRepAdaptor_Surface> BS1;
-      //      BS1=occ::down_cast<BRepAdaptor_Surface>(myFrontiere->
-      //                                            ChangeCurve().GetSurface());
-      //      Surf = BRep_Tool::Surface(BS1->ChangeSurface().Face());
       throw Standard_Failure("GeomPlate_CurveConstraint : Surface must be GeomAdaptor_Surface");
     }
 

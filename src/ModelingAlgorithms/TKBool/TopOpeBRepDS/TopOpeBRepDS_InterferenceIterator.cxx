@@ -27,16 +27,6 @@
 
 //=================================================================================================
 
-TopOpeBRepDS_InterferenceIterator::TopOpeBRepDS_InterferenceIterator()
-    : myGKDef(false),
-      myGDef(false),
-      mySKDef(false),
-      mySDef(false)
-{
-}
-
-//=================================================================================================
-
 TopOpeBRepDS_InterferenceIterator::TopOpeBRepDS_InterferenceIterator(
   const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& L)
     : myGKDef(false),
@@ -62,30 +52,6 @@ void TopOpeBRepDS_InterferenceIterator::GeometryKind(const TopOpeBRepDS_Kind GK)
 {
   myGKDef = true;
   myGK    = GK;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_InterferenceIterator::Geometry(const int G)
-{
-  myGDef = true;
-  myG    = G;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_InterferenceIterator::SupportKind(const TopOpeBRepDS_Kind ST)
-{
-  mySKDef = true;
-  mySK    = ST;
-}
-
-//=================================================================================================
-
-void TopOpeBRepDS_InterferenceIterator::Support(const int S)
-{
-  mySDef = true;
-  myS    = S;
 }
 
 //=================================================================================================
@@ -142,12 +108,4 @@ void TopOpeBRepDS_InterferenceIterator::Next()
 const occ::handle<TopOpeBRepDS_Interference>& TopOpeBRepDS_InterferenceIterator::Value() const
 {
   return myIterator.Value();
-}
-
-//=================================================================================================
-
-NCollection_List<occ::handle<TopOpeBRepDS_Interference>>::Iterator&
-  TopOpeBRepDS_InterferenceIterator::ChangeIterator()
-{
-  return myIterator;
 }

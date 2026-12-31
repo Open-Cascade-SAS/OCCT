@@ -41,16 +41,6 @@ TopOpeBRepBuild_AreaBuilder::TopOpeBRepBuild_AreaBuilder()
 {
 }
 
-//=================================================================================================
-
-TopOpeBRepBuild_AreaBuilder::TopOpeBRepBuild_AreaBuilder(TopOpeBRepBuild_LoopSet&        LS,
-                                                         TopOpeBRepBuild_LoopClassifier& LC,
-                                                         const bool                      ForceClass)
-    : myUNKNOWNRaise(false) // no raise if UNKNOWN state found
-{
-  InitAreaBuilder(LS, LC, ForceClass);
-}
-
 TopOpeBRepBuild_AreaBuilder::~TopOpeBRepBuild_AreaBuilder() = default;
 
 //=======================================================================

@@ -16,7 +16,8 @@
 
 //=================================================================================================
 
-inline const Extrema_ExtPS& GeomAPI_ProjectPointOnSurf::Extrema() const
+inline const ExtremaPS::Result& GeomAPI_ProjectPointOnSurf::Extrema() const
 {
-  return myExtPS;
+  static const ExtremaPS::Result THE_EMPTY;
+  return myResult != nullptr ? *myResult : THE_EMPTY;
 }

@@ -988,3 +988,69 @@ TEST(Bisector_BisecCCTest, TangentArcNormalSegmentIsStableAtLargeRadii)
     }
   }
 }
+
+//==================================================================================================
+
+// Root is outside interval of two neighbouring points of polygon.
+TEST(Bisector_BisecCCTest, ParameterOnSecondCurveTurnsBack_PointIsNormalToBothCurves)
+{
+  const gp_Pnt2d aPoles[2][2][4] = {
+    {{gp_Pnt2d(0.0, 0.0), gp_Pnt2d(1.0, 0.6), gp_Pnt2d(2.0, -0.9), gp_Pnt2d(3.0, -0.7)},
+     {gp_Pnt2d(0.0, 0.0), gp_Pnt2d(0.05, 1.4), gp_Pnt2d(1.1, 1.8), gp_Pnt2d(1.7, 3.15)}},
+    {{gp_Pnt2d(0.0, 0.0), gp_Pnt2d(1.0, 0.9), gp_Pnt2d(2.0, -0.8), gp_Pnt2d(3.0, -0.7)},
+     {gp_Pnt2d(0.0, 0.0), gp_Pnt2d(0.8, 0.65), gp_Pnt2d(0.8, 2.1), gp_Pnt2d(1.4, 3.1)}}};
+  for (const auto& aPair : aPoles)
+  {
+    const occ::handle<Geom2d_Curve> aFirst =
+      new Geom2d_BezierCurve(NCollection_Array1<gp_Pnt2d>(aPair[0][0], 1, 4));
+    const occ::handle<Geom2d_Curve> aSecond =
+      new Geom2d_BezierCurve(NCollection_Array1<gp_Pnt2d>(aPair[1][0], 1, 4));
+    const Bisector_BisecCC aBisector(aFirst, aSecond, 1.0, -1.0, gp_Pnt2d(0.0, 0.0));
+    ASSERT_FALSE(aBisector.IsEmpty());
+    // Last point is end of polygon and is not computed.
+    constexpr int THE_NB_POINTS = 400;
+    for (int i = THE_NB_POINTS / 2; i < THE_NB_POINTS; ++i)
+    {
+      const double aParameter = aBisector.LastParameter() * i / THE_NB_POINTS;
+      SCOPED_TRACE(aParameter);
+      double         aU1 = 0.0, aU2 = 0.0, aSquareDistance = 0.0;
+      const gp_Pnt2d aPoint = aBisector.ValueAndDist(aParameter, aU1, aU2, aSquareDistance);
+      const auto [aPoint1, aTangent1] = aFirst->EvalD1(aU1);
+      const auto [aPoint2, aTangent2] = aSecond->EvalD1(aU2);
+      const gp_Vec2d aRadius1(aPoint, aPoint1);
+      const gp_Vec2d aRadius2(aPoint, aPoint2);
+      EXPECT_NEAR(aRadius1.Magnitude(), aRadius2.Magnitude(), 1.0e-9);
+      EXPECT_NEAR(aRadius1.Normalized() * aTangent1.Normalized(), 0.0, 1.0e-9);
+      EXPECT_NEAR(aRadius2.Normalized() * aTangent2.Normalized(), 0.0, 1.0e-9);
+    }
+  }
+}
+
+// Second curve ends where normals of both curves become parallel.
+TEST(Bisector_BisecCCTest, LastPoint_EndOfSecondCurve_GoesAway)
+{
+  const gp_Pnt2d             aPoles[4] = {gp_Pnt2d(-56.185848715697901, -316.58395710798902),
+                                          gp_Pnt2d(-56.143197377766697, -316.61934074016102),
+                                          gp_Pnt2d(-56.101353830695999, -316.65463045547898),
+                                          gp_Pnt2d(-56.0602155648657, -316.69000292850598)};
+  NCollection_Array1<double> aKnots(1, 2);
+  aKnots(1) = 275.822751094696;
+  aKnots(2) = 276.05669443341998;
+  NCollection_Array1<int> aMults(1, 2);
+  aMults.Init(4);
+  const occ::handle<Geom2d_Curve> aFirst =
+    new Geom2d_BSplineCurve(NCollection_Array1<gp_Pnt2d>(aPoles[0], 1, 4), aKnots, aMults, 3);
+  const occ::handle<Geom2d_Curve> aSecond =
+    new Geom2d_TrimmedCurve(new Geom2d_Line(gp_Pnt2d(-179.47361482984405, -213.14562145943245),
+                                            gp_Dir2d(0.76608233119060931, -0.64274245373832428)),
+                            0.0,
+                            160.93278893736928);
+
+  const Bisector_BisecCC aBisector(aFirst, aSecond, 1.0, 1.0, aPoles[0], 500.0);
+  ASSERT_FALSE(aBisector.IsEmpty());
+
+  const double aLast     = aBisector.LastParameter();
+  const double aPrevious = aLast - 0.01 * (aLast - aBisector.FirstParameter());
+  EXPECT_GT(aBisector.EvalD0(aLast).Distance(aPoles[0]),
+            aBisector.EvalD0(aPrevious).Distance(aPoles[0]));
+}

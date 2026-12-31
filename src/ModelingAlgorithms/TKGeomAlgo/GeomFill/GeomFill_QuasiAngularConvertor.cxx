@@ -86,7 +86,7 @@ void GeomFill_QuasiAngularConvertor::Init()
 
   // B is the monomial-to-BSpline conversion matrix on [-1,1], degree 6.
   // It is a mathematical constant computed once.
-  static const math_Matrix THE_BASIS = []() {
+  static const MathUtils_Matrix THE_BASIS = []() {
     constexpr int              anOrdre = 7;
     NCollection_Array1<double> aCoeffs(1, anOrdre * anOrdre);
     NCollection_Array1<double> anInter(1, 2), aTrueInter(1, 2);
@@ -107,7 +107,7 @@ void GeomFill_QuasiAngularConvertor::Init()
                                              anInter,
                                              aTrueInter);
     const NCollection_Array2<double>& aPoles = aConverter.Poles();
-    math_Matrix                       aResult(1, anOrdre, 1, anOrdre);
+    MathUtils_Matrix                  aResult(1, anOrdre, 1, anOrdre);
     for (int jj = 1; jj <= anOrdre; jj++)
     {
       for (int ii = 1; ii <= anOrdre; ii++)
@@ -237,8 +237,8 @@ void GeomFill_QuasiAngularConvertor::Section(const gp_Pnt&               FirstPn
                                              NCollection_Array1<double>& Weights,
                                              NCollection_Array1<double>& DWeights)
 {
-  int         Ordre = 7;
-  math_Vector DVx(1, Ordre), DVy(1, Ordre), DVw(1, Ordre), DPx(1, Ordre), DPy(1, Ordre),
+  int              Ordre = 7;
+  MathUtils_Vector DVx(1, Ordre), DVy(1, Ordre), DVw(1, Ordre), DPx(1, Ordre), DPy(1, Ordre),
     DW(1, Ordre);
   double b, b2, c, c2, tan_b;
   double bpr, dtan_b;
@@ -392,10 +392,10 @@ void GeomFill_QuasiAngularConvertor::Section(const gp_Pnt&               FirstPn
                                              NCollection_Array1<double>& DWeights,
                                              NCollection_Array1<double>& D2Weights)
 {
-  int         Ordre = 7;
-  math_Vector DVx(1, Ordre), DVy(1, Ordre), DVw(1, Ordre), D2Vx(1, Ordre), D2Vy(1, Ordre),
+  int              Ordre = 7;
+  MathUtils_Vector DVx(1, Ordre), DVy(1, Ordre), DVw(1, Ordre), D2Vx(1, Ordre), D2Vy(1, Ordre),
     D2Vw(1, Ordre);
-  math_Vector DPx(1, Ordre), DPy(1, Ordre), DW(1, Ordre), D2Px(1, Ordre), D2Py(1, Ordre),
+  MathUtils_Vector DPx(1, Ordre), DPy(1, Ordre), DW(1, Ordre), D2Px(1, Ordre), D2Py(1, Ordre),
     D2W(1, Ordre);
 
   int    ii;

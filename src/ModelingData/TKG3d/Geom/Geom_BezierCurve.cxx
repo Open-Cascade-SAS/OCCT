@@ -66,14 +66,16 @@ void Geom_BezierCurve::SetEvalRepresentation(
 
 //=================================================================================================
 
-static bool Rational(const NCollection_Array1<double>& theWeights)
+// Returns true if weights differ. Equal weights are replaced by shared unit weights.
+static bool Rational(NCollection_Array1<double>& theWeights)
 {
-  for (size_t anIndex = 1; anIndex < theWeights.Size(); ++anIndex)
+  if (BSplCLib::IsRational(theWeights, theWeights.Lower(), theWeights.Upper()))
   {
-    if (std::abs(theWeights.At(anIndex - 1) - theWeights.At(anIndex)) > gp::Resolution())
-    {
-      return true;
-    }
+    return true;
+  }
+  if (theWeights.IsDeletable())
+  {
+    theWeights = BSplCLib::UnitWeights(theWeights.Length());
   }
   return false;
 }
@@ -131,15 +133,7 @@ Geom_BezierCurve::Geom_BezierCurve(const NCollection_Array1<gp_Pnt>& Poles,
     }
   }
 
-  // check really rational
-  if (Rational(Weights))
-  {
-    init(Poles, &Weights);
-  }
-  else
-  {
-    init(Poles, nullptr);
-  }
+  init(Poles, &Weights);
 }
 
 //=================================================================================================
@@ -246,36 +240,22 @@ void Geom_BezierCurve::InsertPoleAfter(const int Index, const gp_Pnt& P, const d
   }
 
   // Insert the weight
-  bool rat = IsRational() || std::abs(Weight - 1.) > gp::Resolution();
+  const bool aRational = myRational || Weight != 1.0;
 
-  if (rat)
+  if (aRational)
   {
     NCollection_Array1<double> nweights(1, nbpoles + 1);
 
     for (i = 1; i <= Index; i++)
     {
-      if (IsRational())
-      {
-        nweights(i) = myWeights(i);
-      }
-      else
-      {
-        nweights(i) = 1.;
-      }
+      nweights(i) = myWeights(i);
     }
 
     nweights(Index + 1) = Weight;
 
     for (i = Index + 1; i <= nbpoles; i++)
     {
-      if (IsRational())
-      {
-        nweights(i + 1) = myWeights(i);
-      }
-      else
-      {
-        nweights(i + 1) = 1.;
-      }
+      nweights(i + 1) = myWeights(i);
     }
 
     init(npoles, &nweights);
@@ -332,7 +312,7 @@ void Geom_BezierCurve::RemovePole(const int Index)
   }
 
   // Remove the weight
-  if (IsRational())
+  if (myRational)
   {
     NCollection_Array1<double> nweights(1, nbpoles - 1);
 
@@ -394,6 +374,11 @@ double Geom_BezierCurve::ReversedParameter(const double U) const
 
 void Geom_BezierCurve::Segment(const double U1, const double U2)
 {
+  // Identity parameter map: poles and weights stay unchanged.
+  if (U1 == 0 && U2 == 1)
+  {
+    return;
+  }
   myClosed = (std::abs(Value(U1).Distance(Value(U2))) <= Precision::Confusion());
 
   const int aDeg = myPoles.Length() - 1;
@@ -472,33 +457,14 @@ void Geom_BezierCurve::SetWeight(const int Index, const double Weight)
     throw Standard_ConstructionError("Geom_BezierCurve::SetWeight");
   }
 
-  // compute new rationality
-  bool wasrat = IsRational();
-  if (!wasrat)
+  if (!myWeights.IsDeletable())
   {
-    // a weight of 1. does not turn to rational
-    if (std::abs(Weight - 1.) <= gp::Resolution())
-    {
-      return;
-    }
-
-    // Becoming rational: copy non-owning view to owned array.
     myWeights = NCollection_Array1<double>(myWeights);
   }
-
   myWeights(Index) = Weight;
-
-  // is it turning into non rational
-  if (wasrat && !Rational(myWeights))
-  {
-    myRational = false;
-    myWeights  = BSplCLib::UnitWeights(nbpoles);
-  }
-  else
-  {
-    myRational = true;
-  }
-  myMaxDerivInvOk = false;
+  myRational       = Rational(myWeights);
+  myMaxDerivInvOk  = false;
+  ClearEvalRepresentation();
 }
 
 //=================================================================================================
@@ -698,14 +664,7 @@ double Geom_BezierCurve::Weight(const int Index) const
   {
     throw Standard_OutOfRange("Geom_BezierCurve::Weight");
   }
-  if (IsRational())
-  {
-    return myWeights(Index);
-  }
-  else
-  {
-    return 1.;
-  }
+  return myWeights(Index);
 }
 
 //=================================================================================================
@@ -718,17 +677,7 @@ void Geom_BezierCurve::Weights(NCollection_Array1<double>& W) const
   {
     throw Standard_DimensionError("Geom_BezierCurve::Weights");
   }
-  if (IsRational())
-  {
-    W = myWeights;
-  }
-  else
-  {
-    for (int i = 1; i <= nbpoles; i++)
-    {
-      W(i) = 1.;
-    }
-  }
+  W.CopyValues(myWeights);
 }
 
 //=================================================================================================
@@ -787,13 +736,9 @@ void Geom_BezierCurve::init(const NCollection_Array1<gp_Pnt>& thePoles,
 
   if (theWeights != nullptr)
   {
-    myWeights.Resize(1, nbpoles, false);
+    myWeights = NCollection_Array1<double>(1, nbpoles);
     myWeights.CopyValues(*theWeights);
     myRational = Rational(myWeights);
-    if (!myRational)
-    {
-      myWeights = BSplCLib::UnitWeights(nbpoles);
-    }
   }
   else
   {
@@ -819,7 +764,9 @@ void Geom_BezierCurve::DumpJson(Standard_OStream& theOStream, int theDepth) cons
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myPoles.Length())
 
   if (myRational)
+  {
     OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myWeights.Length())
+  }
 
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myMaxDerivInv)
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myMaxDerivInvOk)

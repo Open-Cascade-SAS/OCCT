@@ -20,9 +20,12 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 
-#include <math_FunctionRoots.hxx>
+#include <MathRoot_Multiple.hxx>
+#include <NCollection_LinearVector.hxx>
 #include <StdFail_NotDone.hxx>
 #include <Standard_OutOfRange.hxx>
+
+#include <algorithm>
 
 //! Generic class for finding extremal distances between a point and a curve.
 //!
@@ -43,7 +46,6 @@ public:
   //! Default constructor.
   Extrema_GGenExtPC()
       : myDone(false),
-        myInit(false),
         mynbsample(0),
         myumin(0.0),
         myusup(0.0),
@@ -100,7 +102,6 @@ public:
                   const double    theTolU,
                   const double    theTolF)
   {
-    myInit     = true;
     mynbsample = theNbU;
     mytolu     = theTolU;
     mytolF     = theTolF;
@@ -123,11 +124,11 @@ public:
                   const double    theTolU,
                   const double    theTolF)
   {
-    myInit     = true;
     mynbsample = theNbU;
     mytolu     = theTolU;
     mytolF     = theTolF;
     myF.Initialize(theC);
+    myExtrema.Clear();
     myumin = theUmin;
     myusup = theUsup;
   }
@@ -153,7 +154,11 @@ public:
 
   //! Initializes the curve for the function.
   //! @param theC The curve
-  void Initialize(const TheCurve& theC) { myF.Initialize(theC); }
+  void Initialize(const TheCurve& theC)
+  {
+    myF.Initialize(theC);
+    myExtrema.Clear();
+  }
 
   //! Performs the extremum search for the given point.
   //! @param theP The point to find extrema from
@@ -161,14 +166,30 @@ public:
   {
     myF.SetPoint(theP);
     myF.SubIntervalInitialize(myumin, myusup);
+    myExtrema.Clear();
     myDone = false;
 
-    math_FunctionRoots S(myF, myumin, myusup, mynbsample, mytolu, mytolF, mytolF);
-    if (!S.IsDone() || S.IsAllNull())
+    MathRoot::MultipleConfig aConfig;
+    aConfig.NbSamples     = static_cast<size_t>(std::max(mynbsample, 10));
+    aConfig.XTolerance    = std::max(mytolu, 0.0);
+    aConfig.FTolerance    = std::max(mytolF, 0.0);
+    aConfig.NullTolerance = std::max(mytolF, 0.0);
+    const MathRoot::MultipleResult aResult =
+      MathRoot::FindAllRootsWithDerivative(myF,
+                                           std::min(myumin, myusup),
+                                           std::max(myumin, myusup),
+                                           aConfig);
+    if (!aResult.IsDone() || aResult.IsAllNull)
     {
       return;
     }
 
+    for (const double aRoot : aResult.Roots)
+    {
+      double     aValue = 0.0, aDerivative = 0.0;
+      const bool isMin = myF.Values(aRoot, aValue, aDerivative) && aDerivative > 0.0;
+      myExtrema.Append({myF.Point(), myF.SquareDistance(), isMin});
+    }
     myDone = true;
   }
 
@@ -183,7 +204,7 @@ public:
     {
       throw StdFail_NotDone();
     }
-    return myF.NbExt();
+    return static_cast<int>(myExtrema.Size());
   }
 
   //! Returns the Nth extremum square distance.
@@ -195,7 +216,7 @@ public:
     {
       throw Standard_OutOfRange();
     }
-    return myF.SquareDistance(theN);
+    return myExtrema.Value(static_cast<size_t>(theN - 1)).SquareDistance;
   }
 
   //! Returns true if the Nth extremum distance is a minimum.
@@ -207,7 +228,7 @@ public:
     {
       throw Standard_OutOfRange();
     }
-    return myF.IsMin(theN);
+    return myExtrema.Value(static_cast<size_t>(theN - 1)).IsMin;
   }
 
   //! Returns the point of the Nth extremum distance.
@@ -219,18 +240,26 @@ public:
     {
       throw Standard_OutOfRange();
     }
-    return myF.Point(theN);
+    return myExtrema.Value(static_cast<size_t>(theN - 1)).Point;
   }
 
 private:
-  bool   myDone;
-  bool   myInit;
-  int    mynbsample;
-  double myumin;
-  double myusup;
-  double mytolu;
-  double mytolF;
-  ThePCF myF;
+  //! Found extremum.
+  struct Extremum
+  {
+    ThePOnC Point;          //!< point on curve with its parameter
+    double  SquareDistance; //!< square distance to given point
+    bool    IsMin;          //!< true for a minimum of distance
+  };
+
+  bool                               myDone;
+  int                                mynbsample;
+  double                             myumin;
+  double                             myusup;
+  double                             mytolu;
+  double                             mytolF;
+  ThePCF                             myF;
+  NCollection_LinearVector<Extremum> myExtrema; //!< Found extrema, sorted by parameter.
 };
 
 #endif // _Extrema_GGenExtPC_HeaderFile

@@ -20,7 +20,7 @@
 #include <Standard.hxx>
 #include <Standard_Type.hxx>
 
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Blend_Point.hxx>
 #include <gp_Pnt.hxx>
 #include <Approx_SweepFunction.hxx>
@@ -31,11 +31,8 @@
 #include <Standard_Integer.hxx>
 #include <GeomAbs_Shape.hxx>
 
-#include <memory>
-
 class BRepBlend_Line;
 class Blend_AppFunction;
-class math_FunctionSetRoot;
 
 //! Function to approximate by AppSurface
 class BRepBlend_AppFuncRoot : public Approx_SweepFunction
@@ -147,12 +144,13 @@ public:
   //! perform well conditioned rational approximation.
   Standard_EXPORT void GetMinimalWeight(NCollection_Array1<double>& Weigths) const override;
 
-  Standard_EXPORT virtual void Point(const Blend_AppFunction& Func,
-                                     const double             Param,
-                                     const math_Vector&       Sol,
-                                     Blend_Point&             Pnt) const = 0;
+  Standard_EXPORT virtual void Point(const Blend_AppFunction&          Func,
+                                     const double                      Param,
+                                     const NCollection_Array1<double>& Sol,
+                                     Blend_Point&                      Pnt) const = 0;
 
-  Standard_EXPORT virtual void Vec(math_Vector& Sol, const Blend_Point& Pnt) const = 0;
+  Standard_EXPORT virtual void Vec(NCollection_Array1<double>& Sol,
+                                   const Blend_Point&          Pnt) const = 0;
 
   DEFINE_STANDARD_RTTIEXT(BRepBlend_AppFuncRoot, Approx_SweepFunction)
 
@@ -172,16 +170,15 @@ private:
                       const int    LastIndex,
                       int&         ParamIndex) const;
 
-  occ::handle<BRepBlend_Line>           myLine;
-  void*                                 myFunc;
-  math_Vector                           myTolerance;
-  Blend_Point                           myPnt;
-  gp_Pnt                                myBary;
-  math_Vector                           X1;
-  math_Vector                           X2;
-  math_Vector                           XInit;
-  math_Vector                           Sol;
-  std::unique_ptr<math_FunctionSetRoot> mySolver;
+  occ::handle<BRepBlend_Line> myLine;
+  void*                       myFunc;
+  MathUtils_Vector            myTolerance;
+  Blend_Point                 myPnt;
+  gp_Pnt                      myBary;
+  MathUtils_Vector            X1;
+  MathUtils_Vector            X2;
+  MathUtils_Vector            XInit;
+  MathUtils_Vector            Sol;
 };
 
 #endif // _BRepBlend_AppFuncRoot_HeaderFile

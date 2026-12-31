@@ -1,0 +1,80 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _Extrema_DistanceMinimizer_HeaderFile
+#define _Extrema_DistanceMinimizer_HeaderFile
+
+#include <GeomLib_SolverSettings.hxx>
+#include <MathOpt_BFGS.hxx>
+#include <MathUtils_Vector.hxx>
+
+#include <optional>
+
+//! Minimization of a square distance, shared by extrema searches.
+namespace Extrema_DistanceMinimizer
+{
+constexpr uint32_t THE_MAX_ITERATIONS = 200;
+
+//! Minimum of a square distance.
+struct Minimum
+{
+  MathUtils_Vector Point;          //!< variables at minimum
+  double           SquareDistance; //!< value of function at this point
+};
+
+//! Returns BFGS settings: nearly exact line searches, stop at a small relative change of value.
+inline MathOpt::BFGSConfig MakeBFGSConfig()
+{
+  MathOpt::BFGSConfig aConfig;
+  aConfig.MaxIterations  = THE_MAX_ITERATIONS;
+  aConfig.ValueTolerance = 1.0e-8;
+  GeomLib_SolverSettings::UseExactLineSearch(aConfig);
+  return aConfig;
+}
+
+//! Returns minimum, or nothing if solver failed. NotConverged is accepted, because solver then
+//! found no further decrease.
+inline std::optional<Minimum> ToMinimum(const MathUtils::VectorResult& theResult)
+{
+  if (!theResult.Solution || !theResult.Value
+      || (theResult.Status != MathUtils::Status::OK
+          && theResult.Status != MathUtils::Status::NotConverged))
+  {
+    return std::nullopt;
+  }
+  return Minimum{*theResult.Solution, *theResult.Value};
+}
+
+//! Minimizes function by BFGS inside bounds.
+//! @param[in] theFunction square distance with Value(), Gradient() and Values()
+//! @param[in] theStart start point inside bounds
+//! @return minimum, or nothing if solver failed
+template <typename Function>
+std::optional<Minimum> Minimize(Function&               theFunction,
+                                const MathUtils_Vector& theStart,
+                                const MathUtils_Vector& theLower,
+                                const MathUtils_Vector& theUpper)
+{
+  return ToMinimum(
+    MathOpt::BFGSBounded(theFunction, theStart, theLower, theUpper, MakeBFGSConfig()));
+}
+
+//! Minimizes function by BFGS without bounds.
+template <typename Function>
+std::optional<Minimum> Minimize(Function& theFunction, const MathUtils_Vector& theStart)
+{
+  return ToMinimum(MathOpt::BFGS(theFunction, theStart, MakeBFGSConfig()));
+}
+} // namespace Extrema_DistanceMinimizer
+
+#endif // _Extrema_DistanceMinimizer_HeaderFile

@@ -15,6 +15,16 @@
 #include <gtest/gtest.h>
 
 #include <Geom_BSplineSurface.hxx>
+#include <GeomAdaptor_Surface.hxx>
+#include <Geom_Plane.hxx>
+#include <Geom_SphericalSurface.hxx>
+#include <IntPatch_SpecialPoints.hxx>
+#include <IntSurf_PntOn2S.hxx>
+#include <IntSurf_Quadric.hxx>
+#include <GeomInt_TheImpPrmSvSurfacesOfWLApprox.hxx>
+#include <ElSLib.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Sphere.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_ConicalSurface.hxx>
 #include <Geom_CylindricalSurface.hxx>
@@ -27,6 +37,8 @@
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Dir.hxx>
+#include <gp_Lin.hxx>
+#include <gp_Vec.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
@@ -3584,7 +3596,7 @@ TEST(GeomAPI_IntSSTest, OCC26675_IntersectionCurveRangeNonDegenerate)
 //! and that sampled points on each intersection curve lie on both conical surfaces.
 TEST(GeomAPI_IntSSTest, OCC23972_TwoConesIntersection)
 {
-  // Specific cone parameters that previously triggered an exception in math_FunctionRoots.
+  // Cone parameters for which root search is sensitive to rounding.
   // Cannot read these from files: slight rounding would hide the bug.
   const occ::handle<Geom_ConicalSurface> aCone1 =
     new Geom_ConicalSurface(gp_Ax3(gp_Pnt(123.694345356663, 789.9, 68.15),
@@ -3748,5 +3760,257 @@ TEST(GeomAPI_IntSSTest, OCC24418_2_AnalyticalSurfaceIntersection)
     ASSERT_GT(aConeProjection.NbPoints(), 0);
     EXPECT_LE(aConeProjection.LowerDistance(), 2.0e-7)
       << "Intersection curve is off the cone at sample " << anIndex;
+  }
+}
+
+// A torus and a cylinder which touch: every point of a line has to lie on both surfaces.
+TEST(GeomAPI_IntSSTest, TorusTouchingCylinder_CurvesLieOnBothSurfaces)
+{
+  const gp_Ax3 aTorusAxes(gp_Pnt(-2.9315231588640502, 1.7630457604557721, 2.5809552055470082),
+                          gp_Dir(-0.50958541269887925, -0.051123229797660923, 0.8588999490857876),
+                          gp_Dir(0.86002455786234511, 0.0, 0.51025264318147134));
+  const gp_Ax3 aCylinderAxes(
+    gp_Pnt(-6.7317892702232225, 0.22100939639335149, -0.63074577053668412),
+    gp_Dir(0.648073916812274, -0.40355466729646539, 0.64586672684915192),
+    gp_Dir(-0.00054199475768418326, 0.84781980441068872, 0.53028415542113283));
+  const double                    aMajorRadius    = 4.8188790098230569;
+  const double                    aMinorRadius    = 1.8017525244163251;
+  const double                    aCylinderRadius = 1.2146446312342161;
+  const occ::handle<Geom_Surface> aTorus =
+    new Geom_ToroidalSurface(aTorusAxes, aMajorRadius, aMinorRadius);
+  const occ::handle<Geom_Surface> aCylinder =
+    new Geom_RectangularTrimmedSurface(new Geom_CylindricalSurface(aCylinderAxes, aCylinderRadius),
+                                       0.0,
+                                       2.0 * M_PI,
+                                       -8.0,
+                                       8.0);
+
+  const GeomAPI_IntSS anIntersection(aTorus, aCylinder, Precision::Confusion());
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_GT(anIntersection.NbLines(), 0);
+  for (int aLine = 1; aLine <= anIntersection.NbLines(); ++aLine)
+  {
+    const occ::handle<Geom_Curve>& aCurve = anIntersection.Line(aLine);
+    const double                   aFirst = aCurve->FirstParameter();
+    const double                   aStep  = (aCurve->LastParameter() - aFirst) / 100.0;
+    for (int aSample = 0; aSample <= 100; ++aSample)
+    {
+      const gp_Pnt aPoint  = aCurve->EvalD0(aFirst + aSample * aStep);
+      const double aRho    = gp_Lin(aTorusAxes.Axis()).Distance(aPoint);
+      const double aHeight = gp_Vec(aTorusAxes.Location(), aPoint).Dot(aTorusAxes.Direction());
+      EXPECT_NEAR(std::hypot(aRho - aMajorRadius, aHeight), aMinorRadius, 1.0e-5)
+        << "line " << aLine << ", sample " << aSample;
+      EXPECT_NEAR(gp_Lin(aCylinderAxes.Axis()).Distance(aPoint), aCylinderRadius, 1.0e-5)
+        << "line " << aLine << ", sample " << aSample;
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(IntPatch_SpecialPointsTest, NonzeroIsolinesRetainBothSurfaceParameters)
+{
+  const gp_Sphere                        aSphere(gp_Ax3(), 2.0);
+  const occ::handle<GeomAdaptor_Surface> aQuadric =
+    new GeomAdaptor_Surface(new Geom_SphericalSurface(aSphere));
+  for (const bool isU : {false, true})
+  {
+    const gp_Pln aPlane = isU ? gp_Pln(gp_Ax3(gp_Pnt(0, 0, .5), gp_Dir(0, 0, 1)))
+                              : gp_Pln(gp_Ax3(gp_Pnt(.5, 0, 0), gp_Dir(1, 0, 0)));
+    const occ::handle<GeomAdaptor_Surface> aSurface =
+      new GeomAdaptor_Surface(new Geom_Plane(aPlane));
+    const double aU     = isU ? .7 : std::acos(.5 / (2.0 * std::cos(.4)));
+    const double aV     = isU ? std::asin(.25) : .4;
+    const gp_Pnt aPoint = ElSLib::Value(aU, aV, aSphere);
+    double       aS, aT;
+    ElSLib::Parameters(aPlane, aPoint, aS, aT);
+    NCollection_Array1<double> aTolerance(1, 3), aStart(1, 3), aLower(1, 3), anUpper(1, 3);
+    aTolerance.Init(1.e-9);
+    aStart(1) = aS + .01;
+    aStart(2) = aT + .01;
+    aStart(3) = (isU ? aV : aU) + .01;
+    aLower.Init(-3.0);
+    anUpper.Init(3.0);
+    aLower(3)  = isU ? -M_PI_2 : 0.0;
+    anUpper(3) = isU ? M_PI_2 : 2.0 * M_PI;
+    for (const bool isReversed : {false, true})
+    {
+      SCOPED_TRACE(::testing::Message() << "U=" << isU << ", reversed=" << isReversed);
+      IntSurf_PntOn2S aReference, aResult;
+      if (isReversed)
+      {
+        aReference.SetValue(aPoint, aS, aT, aU, aV);
+      }
+      else
+      {
+        aReference.SetValue(aPoint, aU, aV, aS, aT);
+      }
+      ASSERT_TRUE(IntPatch_SpecialPoints::AddPointOnUorVIso(aQuadric,
+                                                            aSurface,
+                                                            aReference,
+                                                            1.e-7,
+                                                            isU,
+                                                            isU ? aU : aV,
+                                                            aTolerance,
+                                                            aStart,
+                                                            aLower,
+                                                            anUpper,
+                                                            aResult,
+                                                            isReversed));
+      double aUResult, aVResult, aSResult, aTResult;
+      if (isReversed)
+      {
+        aResult.Parameters(aSResult, aTResult, aUResult, aVResult);
+      }
+      else
+      {
+        aResult.Parameters(aUResult, aVResult, aSResult, aTResult);
+      }
+      EXPECT_NEAR(aUResult, aU, 1.e-8);
+      EXPECT_NEAR(aVResult, aV, 1.e-8);
+      EXPECT_NEAR(aSResult, aS, 1.e-8);
+      EXPECT_NEAR(aTResult, aT, 1.e-8);
+      EXPECT_NEAR(aResult.Value().Distance(aPoint), 0.0, 1.e-8);
+      EXPECT_NEAR(
+        aQuadric->EvalD0(aUResult, aVResult).Distance(aSurface->EvalD0(aSResult, aTResult)),
+        0.0,
+        1.e-8);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(IntPatch_SpecialPointsTest, SeparatedSeamLeavesOutputUnchanged)
+{
+  const occ::handle<GeomAdaptor_Surface> aQuadric = new GeomAdaptor_Surface(
+    new Geom_SphericalSurface(gp_Sphere(gp_Ax3(gp_Pnt(0, 1.e-4, 0), gp_Dir(0, 0, 1)), 25.0)));
+  const occ::handle<GeomAdaptor_Surface> aSurface = new GeomAdaptor_Surface(
+    new Geom_Plane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, -1, 0), gp_Dir(1, 0, 0)))));
+  NCollection_Array1<double> aTolerance(1, 3), aStart(1, 3), aLower(1, 3), anUpper(1, 3);
+  aTolerance.Init(1.e-8);
+  aStart(1) = 0.0;
+  aStart(2) = 25.0;
+  aStart(3) = M_PI_2;
+  aLower.Init(-50.0);
+  anUpper.Init(50.0);
+  aLower(3)  = -M_PI_2;
+  anUpper(3) = M_PI_2;
+  IntSurf_PntOn2S aReference, aResult;
+  aReference.SetValue(gp_Pnt(0, 0, 25), 0.0, M_PI_2, 0.0, 25.0);
+  aResult.SetValue(gp_Pnt(1, 2, 3), 4.0, 5.0, 6.0, 7.0);
+  EXPECT_FALSE(IntPatch_SpecialPoints::AddPointOnUorVIso(aQuadric,
+                                                         aSurface,
+                                                         aReference,
+                                                         1.e-7,
+                                                         true,
+                                                         0.0,
+                                                         aTolerance,
+                                                         aStart,
+                                                         aLower,
+                                                         anUpper,
+                                                         aResult));
+  double aU1, aV1, aU2, aV2;
+  aResult.Parameters(aU1, aV1, aU2, aV2);
+  EXPECT_EQ(aU1, 4.0);
+  EXPECT_EQ(aV1, 5.0);
+  EXPECT_EQ(aU2, 6.0);
+  EXPECT_EQ(aV2, 7.0);
+  EXPECT_TRUE(aResult.Value().IsEqual(gp_Pnt(1, 2, 3), 0.0));
+}
+
+//==================================================================================================
+
+TEST(GeomAPI_IntSS, ImplicitApproximationRestoresCachedOutputs)
+{
+  const IntSurf_Quadric                aSphere(gp_Sphere(gp_Ax3(), 2.0));
+  const occ::handle<Adaptor3d_Surface> aPlane =
+    new GeomAdaptor_Surface(new Geom_Plane(gp_Pln(gp_Ax3())));
+  for (const bool isImplicitFirst : {false, true})
+  {
+    SCOPED_TRACE(isImplicitFirst);
+    GeomInt_TheImpPrmSvSurfacesOfWLApprox anApprox =
+      isImplicitFirst ? GeomInt_TheImpPrmSvSurfacesOfWLApprox(aSphere, aPlane)
+                      : GeomInt_TheImpPrmSvSurfacesOfWLApprox(aPlane, aSphere);
+    anApprox.SetUseSolver(false);
+    for (const double anAngle : {0.4, 0.7, 0.4, 0.4})
+    {
+      const double aX = 2.0 * std::cos(anAngle), aY = 2.0 * std::sin(anAngle);
+      double       aU1 = isImplicitFirst ? anAngle : aX;
+      double       aV1 = isImplicitFirst ? 0.0 : aY;
+      double       aU2 = isImplicitFirst ? aX : anAngle;
+      double       aV2 = isImplicitFirst ? aY : 0.0;
+      gp_Pnt       aPoint(100.0, 100.0, 100.0);
+      gp_Vec       aTangent;
+      gp_Vec2d     aTangent1, aTangent2;
+      ASSERT_TRUE(anApprox.Compute(aU1, aV1, aU2, aV2, aPoint, aTangent, aTangent1, aTangent2));
+      EXPECT_LT(aPoint.Distance(gp_Pnt(aX, aY, 0.0)), 1.e-12);
+      EXPECT_NEAR(aTangent.Magnitude(), 1.0, 1.e-12);
+      const gp_Vec2d& aPlaneTangent  = isImplicitFirst ? aTangent2 : aTangent1;
+      const gp_Vec2d& aSphereTangent = isImplicitFirst ? aTangent1 : aTangent2;
+      EXPECT_NEAR(aPlaneTangent.X(), aTangent.X(), 1.e-12);
+      EXPECT_NEAR(aPlaneTangent.Y(), aTangent.Y(), 1.e-12);
+      EXPECT_NEAR(std::abs(aSphereTangent.X()), 0.5, 1.e-12);
+      EXPECT_NEAR(aSphereTangent.Y(), 0.0, 1.e-12);
+      IntSurf_PntOn2S aFound;
+      const double    aSeekAngle = 0.9;
+      const double    aSeekX     = 2.0 * std::cos(aSeekAngle);
+      const double    aSeekY     = 2.0 * std::sin(aSeekAngle);
+      ASSERT_TRUE(anApprox.SeekPoint(isImplicitFirst ? aSeekAngle : aSeekX,
+                                     isImplicitFirst ? 0.0 : aSeekY,
+                                     isImplicitFirst ? aSeekX : aSeekAngle,
+                                     isImplicitFirst ? aSeekY : 0.0,
+                                     aFound));
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(GeomAPI_IntSS, ImplicitApproximationRefinesBothSurfaceParameters)
+{
+  const gp_Sphere                      aSphere(gp_Ax3(), 2.0);
+  const IntSurf_Quadric                aQuadric(aSphere);
+  const occ::handle<Adaptor3d_Surface> aPlane =
+    new GeomAdaptor_Surface(new Geom_Plane(gp_Pln(gp_Ax3())));
+  for (const bool isImplicitFirst : {false, true})
+  {
+    SCOPED_TRACE(isImplicitFirst);
+    GeomInt_TheImpPrmSvSurfacesOfWLApprox anApprox =
+      isImplicitFirst ? GeomInt_TheImpPrmSvSurfacesOfWLApprox(aQuadric, aPlane)
+                      : GeomInt_TheImpPrmSvSurfacesOfWLApprox(aPlane, aQuadric);
+    anApprox.SetUseSolver(true);
+    const double anAngle = 0.4;
+    const double aX = 2.0 * std::cos(anAngle), aY = 2.0 * std::sin(anAngle);
+    double       aU1 = isImplicitFirst ? anAngle + 0.01 : aX;
+    double       aV1 = isImplicitFirst ? 0.0 : aY;
+    double       aU2 = isImplicitFirst ? aX : anAngle + 0.01;
+    double       aV2 = isImplicitFirst ? aY : 0.0;
+    gp_Pnt       aPoint;
+    gp_Vec       aTangent;
+    gp_Vec2d     aTangent1, aTangent2;
+    anApprox.SetUseSolver(false);
+    ASSERT_TRUE(anApprox.Compute(aU1, aV1, aU2, aV2, aPoint, aTangent, aTangent1, aTangent2));
+    EXPECT_DOUBLE_EQ(isImplicitFirst ? aU1 : aU2, anAngle + 0.01);
+    anApprox.SetUseSolver(true);
+    for (int anIteration = 0; anIteration < 2; ++anIteration)
+    {
+      if (isImplicitFirst)
+      {
+        aU1 = anAngle + 0.01;
+      }
+      else
+      {
+        aU2 = anAngle + 0.01;
+      }
+      aPoint.SetCoord(100.0, 100.0, 100.0);
+      ASSERT_TRUE(anApprox.Compute(aU1, aV1, aU2, aV2, aPoint, aTangent, aTangent1, aTangent2));
+      const gp_Pnt aQuadricPoint =
+        ElSLib::Value(isImplicitFirst ? aU1 : aU2, isImplicitFirst ? aV1 : aV2, aSphere);
+      const gp_Pnt aPlanePoint =
+        aPlane->EvalD0(isImplicitFirst ? aU2 : aU1, isImplicitFirst ? aV2 : aV1);
+      EXPECT_LT(aQuadricPoint.Distance(aPlanePoint), 1.e-12);
+      EXPECT_LT(aPoint.Distance(aPlanePoint), 1.e-12);
+    }
   }
 }

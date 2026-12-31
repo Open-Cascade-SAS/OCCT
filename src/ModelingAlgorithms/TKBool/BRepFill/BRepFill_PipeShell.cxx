@@ -237,6 +237,7 @@ BRepFill_PipeShell::BRepFill_PipeShell(const TopoDS_Wire& Spine)
       myTrihedron(GeomFill_IsCorrectedFrenet),
       myTransition(BRepFill_Modified),
       myStatus(GeomFill_PipeOk),
+      myErrorOnSurf(0.0),
       myIsBuildHistory(true)
 {
   myLocation.Nullify();

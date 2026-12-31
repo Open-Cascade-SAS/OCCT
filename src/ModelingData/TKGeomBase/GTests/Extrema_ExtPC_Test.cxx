@@ -12,6 +12,9 @@
 // commercial license or contractual agreement.
 
 #include <Extrema_ExtPC.hxx>
+#include <Extrema_PCFOfEPCOfExtPC.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <NCollection_Array1.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <Geom_Circle.hxx>
 #include <ElSLib.hxx>
@@ -58,4 +61,25 @@ TEST(Extrema_ExtPC_Test, Bug24945_CylinderParameterNormalization)
   // but the improved normalization now consistently returns 0.0 for the seam
   EXPECT_NEAR(aU, 0.0, 1.0e-4);
   EXPECT_NEAR(aV, 1260.613, 1.0e-2);
+}
+
+//==================================================================================================
+
+TEST(Extrema_GFuncExtPCTest, Values_SingularPoint_KeepsEvaluatedPoint)
+{
+  // Derivative at start of curve is zero.
+  NCollection_Array1<gp_Pnt> aPoles(1, 3);
+  aPoles(1) = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles(2) = gp_Pnt(0.0, 0.0, 0.0);
+  aPoles(3) = gp_Pnt(4.0, 2.0, 0.0);
+  const GeomAdaptor_Curve aCurve(new Geom_BezierCurve(aPoles));
+
+  Extrema_PCFOfEPCOfExtPC aFunction(gp_Pnt(1.0, 3.0, 0.0), aCurve);
+  double                  aValue = 0.0, aDerivative = 0.0;
+  ASSERT_TRUE(aFunction.Value(1.0, aValue));
+  ASSERT_TRUE(aFunction.Values(0.0, aValue, aDerivative));
+
+  EXPECT_EQ(aFunction.Point().Parameter(), 0.0);
+  EXPECT_NEAR(aFunction.Point().Value().Distance(aPoles(1)), 0.0, 1.0e-15);
+  EXPECT_NEAR(aFunction.SquareDistance(), 10.0, 1.0e-14);
 }

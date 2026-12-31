@@ -22,8 +22,7 @@
 #include <Standard_Handle.hxx>
 
 #include <Standard_Integer.hxx>
-#include <math_FunctionSet.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <PLib_HermitJacobi.hxx>
 
 //! this class describes the functions needed for calculating
@@ -33,19 +32,15 @@
 //! Pi(u)''*Pj(u)'' or Pi(u)'''*Pj(u)''' for each i and j,
 //! where Pi(u) is i-th basis function of expansion and
 //! (') means derivative.
-class FEmTool_ElementsOfRefMatrix : public math_FunctionSet
+class FEmTool_ElementsOfRefMatrix
 {
 public:
   DEFINE_STANDARD_ALLOC
 
   Standard_EXPORT FEmTool_ElementsOfRefMatrix(const PLib_HermitJacobi& TheBase, const int DerOrder);
 
-  //! returns the number of variables of the function.
-  //! It is supposed that NbVariables = 1.
-  Standard_EXPORT int NbVariables() const override;
-
   //! returns the number of equations of the function.
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
   //! computes the values <F> of the functions for the
   //! variable <X>.
@@ -54,7 +49,7 @@ public:
   //! F contains results only for i<=j in following order:
   //! P0*P0, P0*P1, P0*P2... P1*P1, P1*P2,... (upper triangle of
   //! matrix {PiPj})
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
 private:
   PLib_HermitJacobi myBase;

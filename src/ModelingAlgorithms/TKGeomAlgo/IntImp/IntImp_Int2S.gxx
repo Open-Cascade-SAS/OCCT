@@ -17,12 +17,18 @@
   #define No_Standard_OutOfRange
 #endif
 
+#include <GeomLib_SystemSolver.hxx>
 #include <IntImp_ComputeTangence.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <IntImp_ConstIsoparametric.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Precision.hxx>
+
+namespace
+{
+//! Largest number of solver steps in constructor which computes point.
+constexpr uint32_t THE_CONSTRUCTOR_MAX_ITERATIONS = 15;
+} // namespace
 
 IntImp_Int2S::IntImp_Int2S(const ThePSurface& surf1,
                            const ThePSurface& surf2,
@@ -59,7 +65,6 @@ IntImp_Int2S::IntImp_Int2S(const NCollection_Array1<double>& Param,
       myZerParFunc(surf1, surf2),
       tol(TolTangency * TolTangency)
 {
-  math_FunctionSetRoot Rsnld(myZerParFunc, 15);  //-- Modif lbr 18 MAI ?????????????
   ua0 = ThePSurfaceTool::FirstUParameter(surf1); //-- ThePSurfaceTool::UIntervalFirst(surf1);
   va0 = ThePSurfaceTool::FirstVParameter(surf1); //-- ThePSurfaceTool::VIntervalFirst(surf1);
   ua1 = ThePSurfaceTool::LastUParameter(surf1);  //-- ThePSurfaceTool::UIntervalLast(surf1);
@@ -75,24 +80,22 @@ IntImp_Int2S::IntImp_Int2S(const NCollection_Array1<double>& Param,
 
   ures2 = ThePSurfaceTool::UResolution(surf2, Precision::Confusion());
   vres2 = ThePSurfaceTool::VResolution(surf2, Precision::Confusion());
-  Perform(Param, Rsnld);
+  Perform(Param, THE_CONSTRUCTOR_MAX_ITERATIONS);
 }
 
 IntImp_ConstIsoparametric IntImp_Int2S::Perform(const NCollection_Array1<double>& Param,
-                                                math_FunctionSetRoot&             Rsnld,
-                                                const IntImp_ConstIsoparametric   ChoixIso)
+                                                const IntImp_ConstIsoparametric   ChoixIso,
+                                                const uint32_t                    theMaxIterations)
 {
-  double      BornInfBuf[3] = {}, BornSupBuf[3] = {}, ToleranceBuf[3] = {}, UVapBuf[3] = {};
-  double      UvresBuf[4] = {};
-  math_Vector BornInf(BornInfBuf, 1, 3), BornSup(BornSupBuf, 1, 3), Tolerance(ToleranceBuf, 1, 3),
-    UVap(UVapBuf, 1, 3);
+  double           UvresBuf[4] = {};
+  MathUtils_Vector BornInf(1, 3, 0.0), BornSup(1, 3, 0.0), Tolerance(1, 3, 0.0), UVap(1, 3, 0.0);
   NCollection_Array1<double> Uvres(UvresBuf[0], 1, 4);
 
   IntImp_ConstIsoparametric BestChoix;
 
   myZerParFunc.ComputeParameters(ChoixIso, Param, UVap, BornInf, BornSup, Tolerance);
   // Preserve valid tangent seeds; a singular solve can move them along the curve.
-  math_Vector aResidual(1, 3);
+  MathUtils_Vector aResidual(1, 3);
   BestChoix             = ChoixIso;
   const bool isInDomain = BornInf(1) <= UVap(1) && UVap(1) <= BornSup(1) && BornInf(2) <= UVap(2)
                           && UVap(2) <= BornSup(2) && BornInf(3) <= UVap(3)
@@ -107,15 +110,21 @@ IntImp_ConstIsoparametric IntImp_Int2S::Perform(const NCollection_Array1<double>
   }
   // Restore the fixed coordinate after IsTangent() may have changed it.
   myZerParFunc.ComputeParameters(ChoixIso, Param, UVap, BornInf, BornSup, Tolerance);
-  Rsnld.SetTolerance(Tolerance);
-  Rsnld.Perform(myZerParFunc, UVap, BornInf, BornSup);
+  const MathSys::SystemResult aResult =
+    GeomLib_SystemSolver::SolveStep(myZerParFunc,
+                                    UVap,
+                                    Tolerance,
+                                    BornInf,
+                                    BornSup,
+                                    theMaxIterations,
+                                    MathSys::StepRule::LineMinimization);
   BestChoix = ChoixIso;
-  if (Rsnld.IsDone())
+  if (aResult.IsDone())
   {
     if (std::abs(myZerParFunc.Root()) <= tol)
     { // distance des 2 points
       // dans la tolerance
-      Rsnld.Root(UVap);
+      UVap    = *aResult.Solution;
       empty   = false;
       tangent = myZerParFunc.IsTangent(UVap, Uvres, BestChoix);
       pint.SetValue(myZerParFunc.Point(), Uvres(1), Uvres(2), Uvres(3), Uvres(4));
@@ -139,7 +148,7 @@ IntImp_ConstIsoparametric IntImp_Int2S::Perform(const NCollection_Array1<double>
 }
 
 IntImp_ConstIsoparametric IntImp_Int2S::Perform(const NCollection_Array1<double>& Param,
-                                                math_FunctionSetRoot&             Rsnld)
+                                                const uint32_t                    theMaxIterations)
 {
   gp_Vec                     DPUV[4];
   gp_Pnt                     P1, P2;
@@ -175,7 +184,7 @@ IntImp_ConstIsoparametric IntImp_Int2S::Perform(const NCollection_Array1<double>
 
   while (empty && i <= 3)
   {
-    CurrentChoix = Perform(Param, Rsnld, ChoixIso[i]);
+    CurrentChoix = Perform(Param, ChoixIso[i], theMaxIterations);
     if (!empty)
     {
       BestChoix = CurrentChoix;
@@ -249,7 +258,7 @@ IntImp_ConstIsoparametric IntImp_Int2S::Perform(const NCollection_Array1<double>
       return BestChoix; // on a gagne
     empty     = true;
     BestChoix = ChoixRef(Iiso); // en attendant
-    BestChoix = Perform(Duv, Rsnld, BestChoix);
+    BestChoix = Perform(Duv, BestChoix, theMaxIterations);
     if (!empty)
     { // verification si l on ne deborde pas sur le carreau
       // reciproque
@@ -277,7 +286,7 @@ IntImp_ConstIsoparametric IntImp_Int2S::Perform(const NCollection_Array1<double>
         Nc = 0;
 
       BestChoix = ChoixRef(Nc); // en attendant
-      BestChoix = Perform(Duv, Rsnld, BestChoix);
+      BestChoix = Perform(Duv, BestChoix, theMaxIterations);
     }
   }
   return BestChoix;

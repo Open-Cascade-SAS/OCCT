@@ -125,7 +125,7 @@ void MeshVS_ElementalColorPrsBuilder::Build(const occ::handle<Prs3d_Presentation
     MeshVS_TwoColors aValue = anIter.Value();
     Quantity_Color   aCol1, aCol2;
     ExtractColors(aValue, aCol1, aCol2);
-    if (aCol1 == aCol2)
+    if (aCol1.IsEqual(aCol2))
     {
       aColorOne.Append(aKey);
       anElemColorMap->Bind(aKey, aCol1);
@@ -150,7 +150,7 @@ void MeshVS_ElementalColorPrsBuilder::Build(const occ::handle<Prs3d_Presentation
          anIterC.More() && !IsExist;
          anIterC.Next())
     {
-      if (anIterC.Key() == anIterM.Value())
+      if (anIterC.Key().IsEqual(anIterM.Value()))
       {
         NCollection_Map<int>& aChangeValue = (NCollection_Map<int>&)anIterC.Value();
         aChangeValue.Add(aMKey);

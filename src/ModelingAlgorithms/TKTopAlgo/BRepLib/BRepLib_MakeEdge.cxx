@@ -29,10 +29,9 @@
 #include <Adaptor3d_CurveOnSurface.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
-#include <BRepLib.hxx>
 #include <BRepLib_MakeEdge.hxx>
 #include <ElCLib.hxx>
-#include <Extrema_ExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
@@ -89,30 +88,14 @@ static bool Project(const occ::handle<Geom_Curve>& C, const TopoDS_Vertex& V, do
 
   // Sinon, on calcule les extremas.
 
-  Extrema_ExtPC extrema(P, GAC);
-  if (extrema.IsDone())
+  const ExtremaPC_Solver      anExtrema(GAC);
+  const ExtremaPC::Result&    aResult = anExtrema.Perform(P);
+  const std::optional<size_t> aNearest =
+    (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+  if (aNearest && aResult[*aNearest].SquareDistance <= Eps2)
   {
-    int    i, index = 0, n = extrema.NbExt();
-    double Dist2 = RealLast(), dist2min;
-
-    for (i = 1; i <= n; i++)
-    {
-      dist2min = extrema.SquareDistance(i);
-      if (dist2min < Dist2)
-      {
-        index = i;
-        Dist2 = dist2min;
-      }
-    }
-
-    if (index != 0)
-    {
-      if (Dist2 <= Eps2)
-      {
-        p = (extrema.Point(index)).Parameter();
-        return true;
-      }
-    }
+    p = aResult[*aNearest].Parameter;
+    return true;
   }
   return false;
 }
@@ -152,32 +135,14 @@ static bool Project(const occ::handle<Geom2d_Curve>& C,
     return true;
   }
 
-  Extrema_ExtPC extrema(P, ACOS);
-
-  if (extrema.IsDone())
+  const ExtremaPC_Solver      anExtrema(ACOS);
+  const ExtremaPC::Result&    aResult = anExtrema.Perform(P);
+  const std::optional<size_t> aNearest =
+    (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+  if (aNearest && P.SquareDistance(aResult[*aNearest].Point) <= Precision::SquareConfusion())
   {
-    int    i, index = 0, n = extrema.NbExt();
-    double Dist2 = RealLast(), dist2min;
-
-    for (i = 1; i <= n; i++)
-    {
-      dist2min = extrema.SquareDistance(i);
-      if (dist2min < Dist2)
-      {
-        index = i;
-        Dist2 = dist2min;
-      }
-    }
-
-    if (index != 0)
-    {
-      Extrema_POnCurv POC = extrema.Point(index);
-      if (P.SquareDistance(POC.Value()) <= Precision::SquareConfusion())
-      {
-        p = POC.Parameter();
-        return true;
-      }
-    }
+    p = aResult[*aNearest].Parameter;
+    return true;
   }
   return false;
 }
@@ -530,7 +495,7 @@ void BRepLib_MakeEdge::Init(const occ::handle<Geom_Curve>& C, const double p1, c
 
 void BRepLib_MakeEdge::Init(const occ::handle<Geom_Curve>& C, const gp_Pnt& P1, const gp_Pnt& P2)
 {
-  double Tol = BRepLib::Precision();
+  constexpr double Tol = Precision::Confusion();
 
   BRep_Builder  B;
   TopoDS_Vertex V1, V2;
@@ -587,8 +552,8 @@ void BRepLib_MakeEdge::Init(const occ::handle<Geom_Curve>& C,
                             const double                   p1,
                             const double                   p2)
 {
-  double       Tol = BRepLib::Precision();
-  BRep_Builder B;
+  constexpr double Tol = Precision::Confusion();
+  BRep_Builder     B;
 
   TopoDS_Vertex V1, V2;
   B.MakeVertex(V1, P1, Tol);
@@ -686,8 +651,8 @@ void BRepLib_MakeEdge::Init(const occ::handle<Geom_Curve>& CC,
     P2 = aCA.Value(p2);
   }
 
-  double       preci = BRepLib::Precision();
-  BRep_Builder B;
+  constexpr double preci = Precision::Confusion();
+  BRep_Builder     B;
 
   // check for closed curve
   bool closed      = false;
@@ -832,7 +797,7 @@ void BRepLib_MakeEdge::Init(const occ::handle<Geom2d_Curve>& C,
                             const gp_Pnt&                    P1,
                             const gp_Pnt&                    P2)
 {
-  double Tol = BRepLib::Precision();
+  constexpr double Tol = Precision::Confusion();
 
   BRep_Builder  B;
   TopoDS_Vertex V1, V2;
@@ -891,8 +856,8 @@ void BRepLib_MakeEdge::Init(const occ::handle<Geom2d_Curve>& C,
                             const double                     p1,
                             const double                     p2)
 {
-  double       Tol = BRepLib::Precision();
-  BRep_Builder B;
+  constexpr double Tol = Precision::Confusion();
+  BRep_Builder     B;
 
   TopoDS_Vertex V1, V2;
   B.MakeVertex(V1, P1, Tol);
@@ -989,8 +954,8 @@ void BRepLib_MakeEdge::Init(const occ::handle<Geom2d_Curve>& CC,
     P2   = S->Value(P2d2.X(), P2d2.Y());
   }
 
-  double       preci = BRepLib::Precision();
-  BRep_Builder B;
+  constexpr double preci = Precision::Confusion();
+  BRep_Builder     B;
 
   // check for closed curve
   bool closed = false;

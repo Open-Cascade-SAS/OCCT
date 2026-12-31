@@ -14,29 +14,28 @@
 #ifndef _MathInteg_Set_HeaderFile
 #define _MathInteg_Set_HeaderFile
 
-#include <MathUtils_Types.hxx>
-#include <MathUtils_Config.hxx>
-#include <math_Vector.hxx>
-#include <MathUtils_GaussKronrodWeights.hxx>
+#include <MathInteg_Utils.hxx>
+#include <MathUtils_Vector.hxx>
+#include <MathUtils_Gauss.hxx>
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <type_traits>
+#include <utility>
 
 namespace MathInteg
 {
-using namespace MathUtils;
-
-//! Largest order supported by vector-valued Gauss integration.
-constexpr size_t THE_SET_GAUSS_MAX_ORDER = 61;
+using MathUtils::QuadratureHalfRule;
+using MathUtils::Status;
 
 //! Result for vector function integration.
+//! Assignment requires results of equal dimensions.
 struct SetResult
 {
-  MathUtils::Status          Status = MathUtils::Status::NotConverged;
-  std::optional<math_Vector> Values; //!< Integral of each component
-  size_t                     NbEquations = 0;
-  size_t                     NbPoints    = 0; //!< Number of callback evaluations
+  MathUtils::Status               Status = MathUtils::Status::NotConverged;
+  std::optional<MathUtils_Vector> Values;       //!< Integral of each component
+  size_t                          NbPoints = 0; //!< Number of callback evaluations
 
   bool IsDone() const { return Status == MathUtils::Status::OK; }
 
@@ -50,12 +49,11 @@ struct SetResult
 //!
 //! Uses Gauss-Legendre quadrature applied to each component.
 //!
-//! Note: Only 1D input is supported (M=1). Multi-dimensional input
-//! is not implemented in the legacy API.
+//! Function gets a vector with one element.
 //!
 //! @tparam Func function type with:
 //!   - integral NbEquations() - positive number of output components
-//!   - bool Value(const math_Vector& theX, math_Vector& theF)
+//!   - bool Value(const MathUtils_Vector& theX, MathUtils_Vector& theF)
 //! @param theFunc vector-valued function to integrate
 //! @param theLower lower bound
 //! @param theUpper upper bound
@@ -73,53 +71,35 @@ SetResult GaussSet(Func& theFunc, double theLower, double theUpper, size_t theOr
     return aResult;
   }
 
-  // Get function dimensions
   using NbEquationsType = decltype(theFunc.NbEquations());
   static_assert(std::is_integral_v<NbEquationsType>, "NbEquations() must return an integral type");
   const NbEquationsType aNbEquaValue = theFunc.NbEquations();
-  if constexpr (std::is_signed_v<NbEquationsType>)
-  {
-    if (aNbEquaValue <= 0)
-    {
-      aResult.Status = Status::InvalidInput;
-      return aResult;
-    }
-  }
-  else if (aNbEquaValue == 0)
+  if (!(aNbEquaValue > 0))
   {
     aResult.Status = Status::InvalidInput;
     return aResult;
   }
   const size_t aNbEqua = static_cast<size_t>(aNbEquaValue);
 
-  aResult.NbEquations = aNbEqua;
-
   if (theLower == theUpper)
   {
-    aResult.Values = math_Vector(aNbEqua, 0.0);
+    aResult.Values = MathUtils_Vector(aNbEqua, 0.0);
     aResult.Status = Status::OK;
     return aResult;
   }
 
-  theOrder = std::min(theOrder, THE_SET_GAUSS_MAX_ORDER);
+  theOrder = std::min(theOrder, THE_GAUSS_MAX_ORDER);
 
-  math_Vector aPoints(theOrder);
-  math_Vector aWeights(theOrder);
-  if (!GetOrderedGaussPointsAndWeights(static_cast<int>(theOrder), aPoints, aWeights))
-  {
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
+  // Rule exists for every order up to THE_GAUSS_MAX_ORDER.
+  const QuadratureHalfRule aRule = MathUtils::GetGaussHalfRule(theOrder);
 
-  // Coordinate transformation
   const double aXr = 0.5 * (theUpper - theLower);
   const double aXm = theLower + aXr;
 
-  // Initialize result vector
-  math_Vector aVal(aNbEqua, 0.0);
-  math_Vector aTval(size_t{1}); // Input vector (1D)
-  math_Vector aFVal1(aNbEqua);
-  math_Vector aFVal2(aNbEqua);
+  MathUtils_Vector aVal(aNbEqua, 0.0);
+  MathUtils_Vector aTval(size_t{1});
+  MathUtils_Vector aFVal1(aNbEqua);
+  MathUtils_Vector aFVal2(aNbEqua);
 
   const size_t aInd  = theOrder / 2;
   const size_t aInd1 = (theOrder + 1) / 2;
@@ -142,14 +122,14 @@ SetResult GaussSet(Func& theFunc, double theLower, double theUpper, size_t theOr
         aResult.Status = Status::NumericalError;
         return aResult;
       }
-      aVal.ChangeAt(j) *= aWeights.At(aInd1 - 1);
+      aVal.ChangeAt(j) *= aRule.HalfWeight(aInd1 - 1);
     }
   }
 
   // Symmetric Gauss quadrature
   for (size_t i = 0; i < aInd; ++i)
   {
-    aTval.ChangeAt(0) = aXm + aXr * aPoints.At(i);
+    aTval.ChangeAt(0) = aXm - aXr * aRule.HalfPoint(i);
     aFVal1.Init(0.0);
     ++aResult.NbPoints;
     if (!theFunc.Value(aTval, aFVal1))
@@ -158,7 +138,7 @@ SetResult GaussSet(Func& theFunc, double theLower, double theUpper, size_t theOr
       return aResult;
     }
 
-    aTval.ChangeAt(0) = aXm - aXr * aPoints.At(i);
+    aTval.ChangeAt(0) = aXm + aXr * aRule.HalfPoint(i);
     aFVal2.Init(0.0);
     ++aResult.NbPoints;
     if (!theFunc.Value(aTval, aFVal2))
@@ -174,7 +154,7 @@ SetResult GaussSet(Func& theFunc, double theLower, double theUpper, size_t theOr
         aResult.Status = Status::NumericalError;
         return aResult;
       }
-      aVal.ChangeAt(j) += (aFVal1.At(j) + aFVal2.At(j)) * aWeights.At(i);
+      aVal.ChangeAt(j) += (aFVal1.At(j) + aFVal2.At(j)) * aRule.HalfWeight(i);
       if (!std::isfinite(aVal.At(j)))
       {
         aResult.Status = Status::NumericalError;
@@ -183,7 +163,6 @@ SetResult GaussSet(Func& theFunc, double theLower, double theUpper, size_t theOr
     }
   }
 
-  // Scale by half-width
   for (size_t j = 0; j < aNbEqua; ++j)
   {
     aVal.ChangeAt(j) *= aXr;
@@ -194,34 +173,9 @@ SetResult GaussSet(Func& theFunc, double theLower, double theUpper, size_t theOr
     }
   }
 
-  aResult.Values = aVal;
+  aResult.Values = std::move(aVal);
   aResult.Status = Status::OK;
   return aResult;
-}
-
-//! Gauss-Legendre integration of vector function using math_Vector bounds.
-//!
-//! Convenience overload that extracts scalar bounds from math_Vector.
-//!
-//! @tparam Func function type
-//! @param theFunc vector-valued function
-//! @param theLower lower bound vector (only first element used)
-//! @param theUpper upper bound vector (only first element used)
-//! @param theOrder integration order
-//! @return SetResult containing vector of integrals
-template <typename Func>
-SetResult GaussSet(Func&              theFunc,
-                   const math_Vector& theLower,
-                   const math_Vector& theUpper,
-                   size_t             theOrder)
-{
-  if (theLower.Size() < 1 || theUpper.Size() < 1)
-  {
-    SetResult aResult;
-    aResult.Status = Status::InvalidInput;
-    return aResult;
-  }
-  return GaussSet(theFunc, theLower.At(0), theUpper.At(0), theOrder);
 }
 
 } // namespace MathInteg

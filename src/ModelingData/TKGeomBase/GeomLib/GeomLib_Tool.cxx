@@ -25,13 +25,13 @@
 #include <GeomLib_Tool.hxx>
 
 #include <ElCLib.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <Extrema_ExtPC2d.hxx>
-#include <Extrema_ExtPS.hxx>
+#include <ExtremaPC2d_Solver.hxx>
+#include <ExtremaPC_Solver.hxx>
+#include <ExtremaPS_Solver.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomAdaptor_Surface.hxx>
-#include <math_PSO.hxx>
+#include <MathOpt_SampledBrent.hxx>
 
 // The functions Parameter(s) are used to compute parameter(s) of point
 // on curves and surfaces. The main rule is that tested point must lied
@@ -56,38 +56,16 @@ bool GeomLib_Tool::Parameter(const occ::handle<Geom_Curve>& Curve,
   U           = 0.;
   double aTol = MaxDist * MaxDist;
   //
-  GeomAdaptor_Curve aGAC(Curve);
-  Extrema_ExtPC     extrema(Point, aGAC);
-  //
-  if (!extrema.IsDone())
+  GeomAdaptor_Curve           aGAC(Curve);
+  const ExtremaPC_Solver      anExtrema(aGAC);
+  const ExtremaPC::Result&    aResult = anExtrema.Perform(Point);
+  const std::optional<size_t> aNearest =
+    (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+  if (!aNearest || aResult[*aNearest].SquareDistance > aTol)
   {
     return false;
   }
-  //
-  int n = extrema.NbExt();
-  if (n <= 0)
-  {
-    return false;
-  }
-  //
-  int    i = 0, iMin = 0;
-  double Dist2Min = RealLast();
-  for (i = 1; i <= n; i++)
-  {
-    if (extrema.SquareDistance(i) < Dist2Min)
-    {
-      iMin     = i;
-      Dist2Min = extrema.SquareDistance(i);
-    }
-  }
-  if (iMin != 0 && Dist2Min <= aTol)
-  {
-    U = (extrema.Point(iMin)).Parameter();
-  }
-  else
-  {
-    return false;
-  }
+  U = aResult[*aNearest].Parameter;
 
   return true;
 }
@@ -112,37 +90,18 @@ bool GeomLib_Tool::Parameters(const occ::handle<Geom_Surface>& Surface,
   GeomAdaptor_Surface aGAS(Surface);
   double              aTolU = PARTOLERANCE, aTolV = PARTOLERANCE;
   //
-  Extrema_ExtPS extrema(Point, aGAS, aTolU, aTolV, Extrema_ExtFlag_MIN);
-  //
-  if (!extrema.IsDone())
+  ExtremaPS_Solver anExtrema(aGAS);
+  anExtrema.SetConfig(ExtremaPS::Config::FromTolerances(aTolU, aTolV));
+  const ExtremaPS::Result& aResult =
+    anExtrema.Perform(Point, Precision::Confusion(), ExtremaPS::MinimumSearchMode(aGAS));
+  const std::optional<size_t> aNearest =
+    (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+  if (!aNearest || aResult[*aNearest].SquareDistance > aTol)
   {
     return false;
   }
-  //
-  int n = extrema.NbExt();
-  if (n <= 0)
-  {
-    return false;
-  }
-  //
-  double Dist2Min = RealLast();
-  int    i = 0, iMin = 0;
-  for (i = 1; i <= n; i++)
-  {
-    if (extrema.SquareDistance(i) < Dist2Min)
-    {
-      Dist2Min = extrema.SquareDistance(i);
-      iMin     = i;
-    }
-  }
-  if (iMin != 0 && Dist2Min <= aTol)
-  {
-    extrema.Point(iMin).Parameter(U, V);
-  }
-  else
-  {
-    return false;
-  }
+  U = aResult[*aNearest].U;
+  V = aResult[*aNearest].V;
 
   return true;
 }
@@ -162,35 +121,16 @@ bool GeomLib_Tool::Parameter(const occ::handle<Geom2d_Curve>& Curve,
   U           = 0.;
   double aTol = MaxDist * MaxDist;
   //
-  Geom2dAdaptor_Curve aGAC(Curve);
-  Extrema_ExtPC2d     extrema(Point, aGAC);
-  if (!extrema.IsDone())
+  Geom2dAdaptor_Curve         aGAC(Curve);
+  const ExtremaPC2d_Solver    anExtrema(aGAC);
+  const ExtremaPC2d::Result&  aResult = anExtrema.Perform(Point);
+  const std::optional<size_t> aNearest =
+    (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+  if (!aNearest || aResult[*aNearest].SquareDistance > aTol)
   {
     return false;
   }
-  int n = extrema.NbExt();
-  if (n <= 0)
-  {
-    return false;
-  }
-  int    i = 0, iMin = 0;
-  double Dist2Min = RealLast();
-  for (i = 1; i <= n; i++)
-  {
-    if (extrema.SquareDistance(i) < Dist2Min)
-    {
-      Dist2Min = extrema.SquareDistance(i);
-      iMin     = i;
-    }
-  }
-  if (iMin != 0 && Dist2Min <= aTol)
-  {
-    U = (extrema.Point(iMin)).Parameter();
-  }
-  else
-  {
-    return false;
-  }
+  U = aResult[*aNearest].Parameter;
 
   return true;
 }
@@ -201,7 +141,7 @@ namespace
 //! It is one-variate function. Its parameter is a parameter
 //! on the curve. Deviation is a maximal distance between
 //! any point in the curve and the given line.
-class FuncSolveDeviation : public math_MultipleVarFunction
+class FuncSolveDeviation
 {
 public:
   //! Constructor. Initializes the curve and the line
@@ -242,9 +182,6 @@ public:
   //! Returns TRUE if the function has been initializes correctly.
   bool IsValid() const { return myIsValid; }
 
-  //! Returns number of variables
-  int NbVariables() const override { return 1; }
-
   //! Returns last computed Point in the given curve.
   //! Its value will be recomputed after calling UpdateFields(...) method,
   //! which sets this point correspond to the input parameter.
@@ -267,18 +204,15 @@ public:
     theLine->SetLocation(myPRef);
   }
 
-  //! Returns value of *this (square deviation)
-  bool Value(const math_Vector& thePrm, double& theVal) override
+  //! Returns negated square deviation, to be minimized.
+  bool Value(const double theParam, double& theVal)
   {
     double aD1;
     double aD2;
-    ValueAndDerives(thePrm.Value(thePrm.Lower()), theVal, aD1, aD2);
+    ValueAndDerives(theParam, theVal, aD1, aD2);
     theVal = -theVal;
     return true;
   }
-
-  //! Always returns 0. It is used for compatibility with the parent class.
-  int GetStateNumber() override { return 0; }
 
 private:
   //! The curve
@@ -414,22 +348,22 @@ double GeomLib_Tool::ComputeDeviation(const Geom2dAdaptor_Curve& theCurve,
   {
     return -1.0;
   }
-  const math_Vector aFPar(1, 1, theFPar);
-  const math_Vector aLPar(1, 1, theLPar);
-  const math_Vector aStep(1, 1, (theLPar - theFPar) / (10.0 * theNbSubIntervals));
-  math_Vector       anOutputPnt(1, 1, theFPar);
-  math_PSO          aMPSO(&aFunc, aFPar, aLPar, aStep, theNbSubIntervals, theNbIters);
-
-  double aSqDefl = RealLast();
-  aMPSO.Perform(aStep, aSqDefl, anOutputPnt, theNbIters);
-
-  if (aSqDefl == RealLast())
+  constexpr int THE_SAMPLES_PER_INTERVAL = 4;
+  constexpr int THE_MIN_SAMPLES          = 16;
+  const int aNbSamples = std::max(THE_MIN_SAMPLES, THE_SAMPLES_PER_INTERVAL * theNbSubIntervals);
+  MathUtils::Config aConfig;
+  aConfig.MaxIterations = static_cast<uint32_t>(std::max(theNbIters, 1));
+  aConfig.XTolerance    = Precision::PConfusion();
+  const MathUtils::ScalarResult aMinimum =
+    MathOpt::SampledBrent(aFunc, theFPar, theLPar, static_cast<size_t>(aNbSamples), aConfig);
+  if (!aMinimum.IsDone())
   {
     return -1.0;
   }
+  const double aSqDefl = *aMinimum.Value;
   if (thePrmOnCurve)
   {
-    *thePrmOnCurve = anOutputPnt(1);
+    *thePrmOnCurve = *aMinimum.Root;
   }
   return std::sqrt(std::abs(aSqDefl));
 }

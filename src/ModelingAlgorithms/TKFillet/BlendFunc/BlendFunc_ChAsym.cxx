@@ -26,14 +26,13 @@
 #include <Blend_Point.hxx>
 #include <BlendFunc.hxx>
 #include <BlendFunc_ChAsym.hxx>
+#include <BlendFunc_LinearSystem.pxx>
 #include <ElCLib.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Gauss.hxx>
-#include <math_Matrix.hxx>
-#include <math_SVD.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Precision.hxx>
 #include <Standard_NotImplemented.hxx>
 
@@ -85,44 +84,44 @@ void BlendFunc_ChAsym::Set(const double First, const double Last)
 
 //=================================================================================================
 
-void BlendFunc_ChAsym::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BlendFunc_ChAsym::GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const
 {
-  Tolerance(1) = surf1->UResolution(Tol);
-  Tolerance(2) = surf1->VResolution(Tol);
-  Tolerance(3) = surf2->UResolution(Tol);
-  Tolerance(4) = surf2->VResolution(Tol);
+  Tolerance.ChangeAt(0) = surf1->UResolution(Tol);
+  Tolerance.ChangeAt(1) = surf1->VResolution(Tol);
+  Tolerance.ChangeAt(2) = surf2->UResolution(Tol);
+  Tolerance.ChangeAt(3) = surf2->VResolution(Tol);
 }
 
 //=================================================================================================
 
-void BlendFunc_ChAsym::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BlendFunc_ChAsym::GetBounds(MathUtils_Vector& InfBound, MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = surf1->FirstUParameter();
-  InfBound(2) = surf1->FirstVParameter();
-  InfBound(3) = surf2->FirstUParameter();
-  InfBound(4) = surf2->FirstVParameter();
-  SupBound(1) = surf1->LastUParameter();
-  SupBound(2) = surf1->LastVParameter();
-  SupBound(3) = surf2->LastUParameter();
-  SupBound(4) = surf2->LastVParameter();
+  InfBound.ChangeAt(0) = surf1->FirstUParameter();
+  InfBound.ChangeAt(1) = surf1->FirstVParameter();
+  InfBound.ChangeAt(2) = surf2->FirstUParameter();
+  InfBound.ChangeAt(3) = surf2->FirstVParameter();
+  SupBound.ChangeAt(0) = surf1->LastUParameter();
+  SupBound.ChangeAt(1) = surf1->LastVParameter();
+  SupBound.ChangeAt(2) = surf2->LastUParameter();
+  SupBound.ChangeAt(3) = surf2->LastVParameter();
 
   for (int i = 1; i <= 4; i++)
   {
-    if (!Precision::IsInfinite(InfBound(i)) && !Precision::IsInfinite(SupBound(i)))
+    if (!Precision::IsInfinite(InfBound.At(i - 1)) && !Precision::IsInfinite(SupBound.At(i - 1)))
     {
-      const double range = (SupBound(i) - InfBound(i));
-      InfBound(i) -= range;
-      SupBound(i) += range;
+      const double range = (SupBound.At(i - 1) - InfBound.At(i - 1));
+      InfBound.ChangeAt(i - 1) -= range;
+      SupBound.ChangeAt(i - 1) += range;
     }
   }
 }
 
 //=================================================================================================
 
-bool BlendFunc_ChAsym::IsSolution(const math_Vector& Sol, const double Tol)
+bool BlendFunc_ChAsym::IsSolution(const MathUtils_Vector& Sol, const double Tol)
 {
-  math_Vector valsol(1, 4), secmember(1, 4);
-  math_Matrix gradsol(1, 4, 1, 4);
+  MathUtils_Vector valsol(1, 4), secmember(1, 4);
+  MathUtils_Matrix gradsol(1, 4, 1, 4);
 
   gp_Pnt ptgui;
   gp_Vec np, dnp, d1gui, d2gui, Nsurf1, dwtsurf1;
@@ -141,17 +140,16 @@ bool BlendFunc_ChAsym::IsSolution(const math_Vector& Sol, const double Tol)
     Normg = -Normg;
   }
 
-  surf1->D1(Sol(1), Sol(2), pt1, d1u1, d1v1);
+  surf1->D1(Sol.At(0), Sol.At(1), pt1, d1u1, d1v1);
   Nsurf1   = d1u1.Crossed(d1v1);
   tsurf1   = Nsurf1.Crossed(np);
   dwtsurf1 = Nsurf1.Crossed(dnp);
 
-  surf2->D1(Sol(3), Sol(4), pt2, d1u2, d1v2);
+  surf2->D1(Sol.At(2), Sol.At(3), pt2, d1u2, d1v2);
 
   gp_Vec pguis1(ptgui, pt1), pguis2(ptgui, pt2);
   gp_Vec CrossVec, s1s2(pt1, pt2);
   double PScaInv = 1. / tsurf1.Dot(s1s2), F4, temp;
-  double maxpiv  = 1.e-9;
   double Nordu1 = d1u1.Magnitude(), Nordv1 = d1v1.Magnitude();
 
   temp = 2. * (Nordu1 + Nordv1) * s1s2.Magnitude() + 2. * Nordu1 * Nordv1;
@@ -174,28 +172,8 @@ bool BlendFunc_ChAsym::IsSolution(const math_Vector& Sol, const double Tol)
     temp -= F4 * dwtsurf1.Dot(s1s2);
     secmember(4) = PScaInv * temp;
 
-    math_Gauss Resol(gradsol, maxpiv);
-
-    if (Resol.IsDone())
-    {
-      Resol.Solve(secmember);
-      istangent = false;
-    }
-    else
-    {
-      math_SVD SingRS(gradsol);
-      if (SingRS.IsDone())
-      {
-        math_Vector DEDT(1, 4);
-        DEDT = secmember;
-        SingRS.Solve(DEDT, secmember, 1.e-6);
-        istangent = false;
-      }
-      else
-      {
-        istangent = true;
-      }
-    }
+    const BlendFunc_LinearSystem aSystem(gradsol, BlendFunc_LinearSystem::THE_MIN_PIVOT);
+    istangent = !aSystem.Solve(secmember);
 
     if (!istangent)
     {
@@ -223,7 +201,7 @@ double BlendFunc_ChAsym::GetMinimalDistance() const
 
 //=================================================================================================
 
-bool BlendFunc_ChAsym::ComputeValues(const math_Vector& X, const int DegF, const int DegL)
+bool BlendFunc_ChAsym::ComputeValues(const MathUtils_Vector& X, const int DegF, const int DegL)
 {
   if (DegF > DegL)
   {
@@ -245,13 +223,13 @@ bool BlendFunc_ChAsym::ComputeValues(const math_Vector& X, const int DegF, const
 
   if ((DegF == 0) && (DegL == 0))
   {
-    surf1->D1(X(1), X(2), pt1, d1u1, d1v1);
-    pt2 = surf2->Value(X(3), X(4));
+    surf1->D1(X.At(0), X.At(1), pt1, d1u1, d1v1);
+    pt2 = surf2->Value(X.At(2), X.At(3));
   }
   else
   {
-    surf1->D2(X(1), X(2), pt1, d1u1, d1v1, d2u1, d2v1, d2uv1);
-    surf2->D1(X(3), X(4), pt2, d1u2, d1v2);
+    surf1->D2(X.At(0), X.At(1), pt1, d1u1, d1v1, d2u1, d2v1, d2uv1);
+    surf2->D1(X.At(2), X.At(3), pt2, d1u2, d1v2);
   }
 
   Nsurf1 = d1u1.Crossed(d1v1);
@@ -316,7 +294,7 @@ bool BlendFunc_ChAsym::ComputeValues(const math_Vector& X, const int DegF, const
 
 //=================================================================================================
 
-bool BlendFunc_ChAsym::Value(const math_Vector& X, math_Vector& F)
+bool BlendFunc_ChAsym::Value(const MathUtils_Vector& X, MathUtils_Vector& F)
 {
   const bool Error = ComputeValues(X, 0, 0);
   F                = FX;
@@ -325,16 +303,7 @@ bool BlendFunc_ChAsym::Value(const math_Vector& X, math_Vector& F)
 
 //=================================================================================================
 
-bool BlendFunc_ChAsym::Derivatives(const math_Vector& X, math_Matrix& D)
-{
-  const bool Error = ComputeValues(X, 1, 1);
-  D                = DX;
-  return Error;
-}
-
-//=================================================================================================
-
-bool BlendFunc_ChAsym::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
+bool BlendFunc_ChAsym::Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D)
 {
   const bool Error = ComputeValues(X, 0, 1);
   F                = FX;
@@ -562,8 +531,8 @@ void BlendFunc_ChAsym::GetShape(int& NbPoles, int& NbKnots, int& Degree, int& Nb
 void BlendFunc_ChAsym::GetTolerance(const double BoundTol,
                                     const double,
                                     const double,
-                                    math_Vector& Tol3d,
-                                    math_Vector&) const
+                                    MathUtils_Vector& Tol3d,
+                                    MathUtils_Vector&) const
 {
   Tol3d.Init(BoundTol);
 }
@@ -591,10 +560,10 @@ void BlendFunc_ChAsym::Section(const Blend_Point&            P,
                                NCollection_Array1<gp_Pnt2d>& Poles2d,
                                NCollection_Array1<double>&   Weights)
 {
-  double      u1, v1, u2, v2, prm = P.Parameter();
-  int         low = Poles.Lower();
-  int         upp = Poles.Upper();
-  math_Vector X(1, 4), F(1, 4);
+  double           u1, v1, u2, v2, prm = P.Parameter();
+  int              low = Poles.Lower();
+  int              upp = Poles.Upper();
+  MathUtils_Vector X(1, 4), F(1, 4);
 
   P.ParametersOnS1(u1, v1);
   P.ParametersOnS2(u2, v2);
@@ -623,11 +592,11 @@ bool BlendFunc_ChAsym::Section(const Blend_Point&            P,
                                NCollection_Array1<double>&   Weights,
                                NCollection_Array1<double>&   DWeights)
 {
-  math_Vector Sol(1, 4), valsol(1, 4), secmember(1, 4);
-  math_Matrix gradsol(1, 4, 1, 4);
-  double      prm = P.Parameter();
-  int         low = Poles.Lower();
-  int         upp = Poles.Upper();
+  MathUtils_Vector Sol(1, 4), valsol(1, 4), secmember(1, 4);
+  MathUtils_Matrix gradsol(1, 4, 1, 4);
+  double           prm = P.Parameter();
+  int              low = Poles.Lower();
+  int              upp = Poles.Upper();
 
   P.ParametersOnS1(Sol(1), Sol(2));
   P.ParametersOnS2(Sol(3), Sol(4));
@@ -667,7 +636,6 @@ bool BlendFunc_ChAsym::Section(const Blend_Point&            P,
   gp_Vec pguis1(ptgui, pt1), pguis2(ptgui, pt2);
   gp_Vec CrossVec, s1s2(pt1, pt2);
   double PScaInv = 1. / tsurf1.Dot(s1s2), F4, temp;
-  double maxpiv  = 1.e-9;
   double Nordu1 = d1u1.Magnitude(), Nordv1 = d1v1.Magnitude();
 
   temp = 2. * (Nordu1 + Nordv1) * s1s2.Magnitude() + 2. * Nordu1 * Nordv1;
@@ -684,28 +652,8 @@ bool BlendFunc_ChAsym::Section(const Blend_Point&            P,
   temp -= F4 * dwtsurf1.Dot(s1s2);
   secmember(4) = PScaInv * temp;
 
-  math_Gauss Resol(gradsol, maxpiv);
-
-  if (Resol.IsDone())
-  {
-    Resol.Solve(secmember);
-    istangent = false;
-  }
-  else
-  {
-    math_SVD SingRS(gradsol);
-    if (SingRS.IsDone())
-    {
-      math_Vector DEDT(1, 4);
-      DEDT = secmember;
-      SingRS.Solve(DEDT, secmember, 1.e-6);
-      istangent = false;
-    }
-    else
-    {
-      istangent = true;
-    }
-  }
+  const BlendFunc_LinearSystem aSystem(gradsol, BlendFunc_LinearSystem::THE_MIN_PIVOT);
+  istangent = !aSystem.Solve(secmember);
 
   if (!istangent)
   {

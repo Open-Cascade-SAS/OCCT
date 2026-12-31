@@ -17,6 +17,7 @@
 #ifndef ChFi3d_Builder_0_HeaderFile
 #define ChFi3d_Builder_0_HeaderFile
 
+#include <ExtremaPC.hxx>
 #include <TopOpeBRepDS_SurfaceCurveInterference.hxx>
 #include <TopOpeBRepDS_CurvePointInterference.hxx>
 #include <TopOpeBRepDS_DataStructure.hxx>
@@ -388,9 +389,16 @@ void ChFi3d_StripeEdgeInter(const occ::handle<ChFiDS_Stripe>& theStripe1,
                             const double                      tol2d);
 
 //! Checks whether a 2D intersection contains a transversal crossing.
+//! A point at an end of both curves is a joint, not a crossing.
 //! @param[in] theIntersector intersection result to examine
-//! @return true if at least one intersection point crosses either curve
-bool ChFi3d_HasTransversalIntersection(const Geom2dInt_GInter& theIntersector);
+//! @param[in] theFirstCurve first intersected curve
+//! @param[in] theSecondCurve second intersected curve
+//! @param[in] theTolerance parameter tolerance used to recognize curve ends
+//! @return true if at least one intersection point inside either curve crosses either curve
+bool ChFi3d_HasTransversalIntersection(const Geom2dInt_GInter&    theIntersector,
+                                       const Geom2dAdaptor_Curve& theFirstCurve,
+                                       const Geom2dAdaptor_Curve& theSecondCurve,
+                                       const double               theTolerance);
 
 //! Checks whether a non-transversal contact joins two curve ends.
 //! @param[in] theIntersector intersection result to examine
@@ -417,17 +425,17 @@ TopoDS_Edge ChFi3d_EdgeFromV1(const TopoDS_Vertex&              V1,
 
 double ChFi3d_ConvTol2dToTol3d(const occ::handle<Adaptor3d_Surface>& S, const double tol2d);
 
-bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
-                          const occ::handle<Adaptor3d_Surface>& S2,
-                          const NCollection_Array1<double>&     Pardeb,
-                          const NCollection_Array1<double>&     Parfin,
-                          occ::handle<Geom_Curve>&              C3d,
-                          occ::handle<Geom2d_Curve>&            Pc1,
-                          occ::handle<Geom2d_Curve>&            Pc2,
-                          const double                          tol3d,
-                          const double                          tol2d,
-                          double&                               tolreached,
-                          const bool                            wholeCurv = true);
+Standard_EXPORT bool ChFi3d_ComputeCurves(const occ::handle<Adaptor3d_Surface>& S1,
+                                          const occ::handle<Adaptor3d_Surface>& S2,
+                                          const NCollection_Array1<double>&     Pardeb,
+                                          const NCollection_Array1<double>&     Parfin,
+                                          occ::handle<Geom_Curve>&              C3d,
+                                          occ::handle<Geom2d_Curve>&            Pc1,
+                                          occ::handle<Geom2d_Curve>&            Pc2,
+                                          const double                          tol3d,
+                                          const double                          tol2d,
+                                          double&                               tolreached,
+                                          const bool                            wholeCurv = true);
 
 bool ChFi3d_IntCS(const occ::handle<Adaptor3d_Surface>& S,
                   const occ::handle<Adaptor3d_Curve>&   C,
@@ -473,6 +481,11 @@ bool ChFi3d_SearchFD(TopOpeBRepDS_DataStructure&       DStr,
                      int&                              jf2);
 
 void ChFi3d_Parameters(const occ::handle<Geom_Surface>& S, const gp_Pnt& p3d, double& u, double& v);
+
+//! Returns curve parameter of nearest extremum, first one if several are equally near.
+//! @param[in] theExtrema point-curve extrema, at least one has to exist
+//! @return curve parameter of extremum
+double ChFi3d_NearestParameter(const ExtremaPC::Result& theExtrema);
 
 void ChFi3d_TrimCurve(const occ::handle<Geom_Curve>&  gc,
                       const gp_Pnt&                   FirstP,

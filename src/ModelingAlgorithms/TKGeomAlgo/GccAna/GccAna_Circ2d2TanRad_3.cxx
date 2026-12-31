@@ -196,11 +196,11 @@ GccAna_Circ2d2TanRad::GccAna_Circ2d2TanRad(const GccEnt_QualifiedLin& Qualified1
           }
           else if (cote(jcote) > 0.0)
           {
-            qualifier1(NbrSol) = GccEnt_outside;
+            qualifier1(NbrSol) = GccEnt_enclosed;
           }
           else
           {
-            qualifier1(NbrSol) = GccEnt_enclosed;
+            qualifier1(NbrSol) = GccEnt_outside;
           }
           TheSame1(NbrSol)  = 0;
           TheSame2(NbrSol)  = 0;

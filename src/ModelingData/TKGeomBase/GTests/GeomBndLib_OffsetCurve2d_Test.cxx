@@ -279,3 +279,34 @@ TEST(GeomBndLib_OffsetCurve2dTest, OffCenterCircle_CompareWithBndLib)
   ExpectNoLarger2d(aNewBox, anOldBox, Precision::Confusion());
   ExpectContainsCurve2d(aNewBox, anOff, 0.0, 2.0 * M_PI, 100);
 }
+
+//==================================================================================================
+
+TEST(GeomBndLib_OffsetCurve2dTest, AddOptimal_NarrowExtremum_ContainsCurve)
+{
+  const double                 aCoords[7][2] = {{4.0, 11.0},
+                                                {-11.0, -4.0},
+                                                {-3.0, 11.0},
+                                                {-10.0, 6.0},
+                                                {20.0, 19.0},
+                                                {13.0, 14.0},
+                                                {10.0, 21.0}};
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 7);
+  for (size_t i = 0; i < 7; ++i)
+  {
+    aPoles.ChangeAt(i) = gp_Pnt2d(aCoords[i][0], aCoords[i][1]);
+  }
+  NCollection_Array1<double> aKnots(1, 5);
+  NCollection_Array1<int>    aMults(1, 5);
+  for (int i = 1; i <= 5; ++i)
+  {
+    aKnots(i) = i - 1.0;
+    aMults(i) = i == 1 || i == 5 ? 4 : 1;
+  }
+  const occ::handle<Geom2d_OffsetCurve> anOffset =
+    new Geom2d_OffsetCurve(new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 3), 3.0);
+
+  Bnd_Box2d aBox;
+  BndLib_Add2dCurve::AddOptimal(anOffset, 0.0, 4.0, Precision::Confusion(), aBox);
+  ExpectContainsCurve2d(aBox, anOffset, 0.0, 4.0, 4000);
+}

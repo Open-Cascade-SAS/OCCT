@@ -34,6 +34,7 @@
 #include <GeomFill_LocationLaw.hxx>
 #include <GeomFill_Tensor.hxx>
 #include <GeomFill_TrihedronLaw.hxx>
+#include <GeomLib_SystemSolver.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Mat.hxx>
 #include <gp_Pnt.hxx>
@@ -41,15 +42,64 @@
 #include <IntCurveSurface_HInter.hxx>
 #include <IntCurveSurface_Intersection.hxx>
 #include <IntCurveSurface_IntersectionPoint.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Gauss.hxx>
-#include <math_Matrix.hxx>
-#include <math_NewtonFunctionSetRoot.hxx>
-#include <math_Vector.hxx>
+#include <MathLin_Gauss.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Standard_NotImplemented.hxx>
 #include <Standard_Type.hxx>
 
+#include <optional>
+
 IMPLEMENT_STANDARD_RTTIEXT(GeomFill_LocationDraft, GeomFill_LocationLaw)
+
+namespace
+{
+//! Common point of generatrix and stop surface.
+struct Intersection
+{
+  MathUtils_Vector Root;     //!< parameters W, U, V; indices start from 1
+  MathUtils_Matrix Jacobian; //!< derivatives of difference of points at root
+};
+
+//! Finds common point of generatrix and stop surface.
+//! @param[in] theW         guess of parameter on generatrix
+//! @param[in] theU         guess of first parameter on surface
+//! @param[in] theV         guess of second parameter on surface
+//! @param[in] theTolerance tolerance of parameters
+//! @param[in] theResidual  tolerance of distance along each axis
+//! @return no value if there is no common point
+std::optional<Intersection> findIntersection(GeomFill_FunctionDraft& theFunction,
+                                             const double            theW,
+                                             const double            theU,
+                                             const double            theV,
+                                             const double            theTolerance,
+                                             const double            theResidual,
+                                             const uint32_t          theMaxNbSteps)
+{
+  MathUtils_Vector aStart(1, 3);
+  aStart(1) = theW;
+  aStart(2) = theU;
+  aStart(3) = theV;
+  const MathUtils_Vector aTolerance(1, 3, theTolerance);
+  const MathUtils_Vector aLower(1, 3, RealFirst());
+  const MathUtils_Vector anUpper(1, 3, RealLast());
+
+  const MathSys::SystemResult aResult = GeomLib_SystemSolver::SolveResidual(theFunction,
+                                                                            aStart,
+                                                                            aTolerance,
+                                                                            theResidual,
+                                                                            aLower,
+                                                                            anUpper,
+                                                                            theMaxNbSteps);
+  if (!aResult.IsDone())
+  {
+    return std::nullopt;
+  }
+  Intersection anIntersection{MathUtils_Vector(1, 3), *aResult.Jacobian};
+  anIntersection.Root = *aResult.Solution;
+  return anIntersection;
+}
+} // namespace
 
 //=================================================================================================
 
@@ -309,31 +359,15 @@ bool GeomFill_LocationDraft::D0(const double                  Param,
     } // else if
 
     // recherche de la solution (pt d'intersection generatrice / surface)
-    // point initial
-    math_Vector X(1, 3);
-    X(1) = W0;
-    X(2) = U0;
-    X(3) = V0;
-
-    // tolerance sur X
-    math_Vector XTol(1, 3);
-    XTol.Init(0.00001);
-
-    // tolerance sur F
-    double FTol = 0.0000001;
-    int    Iter = 100;
-
     // fonction dont il faut trouver la racine : G(W)-S(U,V)=0
     GeomFill_FunctionDraft E(mySurf, G);
 
-    // resolution
-    math_NewtonFunctionSetRoot Result(E, XTol, FTol, Iter);
-    Result.Perform(E, X);
+    const std::optional<Intersection> anIntersection =
+      findIntersection(E, W0, U0, V0, 1.e-5, 1.e-7, 100);
 
-    if (Result.IsDone())
+    if (anIntersection.has_value())
     {
-      math_Vector R(1, 3);
-      Result.Root(R); // solution
+      const MathUtils_Vector& R = anIntersection->Root;
 
       gp_Pnt2d p(R(2), R(3));  // point sur la surface
       gp_Pnt2d q(R(1), Param); // point de la courbe
@@ -387,7 +421,8 @@ bool GeomFill_LocationDraft::D1(const double                  Param,
   if (Intersec)
   { // la generatrice intersecte la surface d'arret
     // la generatrice
-    D = std::cos(myAngle) * B + std::sin(myAngle) * N;
+    D                = std::cos(myAngle) * B + std::sin(myAngle) * N;
+    const gp_Vec aDD = std::cos(myAngle) * DB + std::sin(myAngle) * DN;
 
     occ::handle<Geom_Line>         L = new (Geom_Line)(P, D);
     occ::handle<GeomAdaptor_Curve> G = new (GeomAdaptor_Curve)(L);
@@ -427,31 +462,15 @@ bool GeomFill_LocationDraft::D1(const double                  Param,
       V0 = myPoles2d->Value(ii + 1).Coord(2);
     } // else if
 
-    // germe
-    math_Vector X(1, 3);
-    X(1) = W0;
-    X(2) = U0;
-    X(3) = V0;
-
-    // tolerance sur X
-    math_Vector XTol(1, 3);
-    XTol.Init(0.0001);
-
-    // tolerance sur F
-    double FTol = 0.000001;
-    int    Iter = 100;
-
     // fonction dont il faut trouver la racine : G(W)-S(U,V)=0
     GeomFill_FunctionDraft E(mySurf, G);
 
-    // resolution
-    math_NewtonFunctionSetRoot Result(E, XTol, FTol, Iter);
-    Result.Perform(E, X);
+    const std::optional<Intersection> anIntersection =
+      findIntersection(E, W0, U0, V0, 1.e-4, 1.e-6, 100);
 
-    if (Result.IsDone())
+    if (anIntersection.has_value())
     {
-      math_Vector R(1, 3);
-      Result.Root(R); // solution
+      const MathUtils_Vector& R = anIntersection->Root;
 
       gp_Pnt2d p(R(2), R(3));  // point sur la surface
       gp_Pnt2d q(R(1), Param); // point de la courbe
@@ -459,18 +478,19 @@ bool GeomFill_LocationDraft::D1(const double                  Param,
       Poles2d.SetValue(2, q);
 
       // derivee de la fonction par rapport a Param
-      math_Vector DEDT(1, 3, 0);
-      E.DerivT(myTrimmed, Param, R(1), DN, myAngle, DEDT); // dE/dt => DEDT
+      MathUtils_Vector DEDT(1, 3, 0);
+      E.DerivT(myTrimmed, Param, R(1), aDD, DEDT); // dE/dt => DEDT
 
-      math_Vector DSDT(1, 3, 0);
-      math_Matrix DEDX(1, 3, 1, 3, 0);
-      E.Derivatives(R, DEDX); // dE/dx au point R => DEDX
+      MathUtils_Vector        DSDT(1, 3, 0);
+      const MathUtils_Matrix& DEDX = anIntersection->Jacobian; // dE/dx
 
       // resolution du syst. lin. : DEDX*DSDT = -DEDT
-      math_Gauss Ga(DEDX);
+      const MathLin::LUResult Ga =
+        MathLin::LU(DEDX, MathLin::THE_ABSOLUTE_MIN_PIVOT, MathLin::PivotCriterion::Absolute);
       if (Ga.IsDone())
       {
-        Ga.Solve(DEDT.Opposite(), DSDT); // resolution du syst. lin.
+        DSDT = -DEDT;
+        MathLin::SolveInPlace(Ga, DSDT); // resolution du syst. lin.
         gp_Vec2d dp(DSDT(2), DSDT(3));   // surface
         gp_Vec2d dq(DSDT(1), 1);         //  courbe
         DPoles2d.SetValue(1, dp);
@@ -528,7 +548,9 @@ bool GeomFill_LocationDraft::D2(const double                  Param,
   { // la generatrice intersecte la surface d'arret
 
     // la generatrice
-    D = std::cos(myAngle) * B + std::sin(myAngle) * N;
+    D                 = std::cos(myAngle) * B + std::sin(myAngle) * N;
+    const gp_Vec aDD  = std::cos(myAngle) * DB + std::sin(myAngle) * DN;
+    const gp_Vec aD2D = std::cos(myAngle) * D2B + std::sin(myAngle) * D2N;
 
     occ::handle<Geom_Line>         L = new (Geom_Line)(P, D);
     occ::handle<GeomAdaptor_Curve> G = new (GeomAdaptor_Curve)(L);
@@ -568,31 +590,15 @@ bool GeomFill_LocationDraft::D2(const double                  Param,
     } // else if
 
     // recherche de la solution (pt d'intersection generatrice / surface)
-    // germe
-    math_Vector X(1, 3);
-    X(1) = W0;
-    X(2) = U0;
-    X(3) = V0;
-
-    // tolerance sur X
-    math_Vector XTol(1, 3);
-    XTol.Init(0.0001);
-
-    // tolerance sur F
-    double FTol = 0.000001;
-    int    Iter = 150;
-
     // fonction dont il faut trouver la racine : G(W)-S(U,V)=0
     GeomFill_FunctionDraft E(mySurf, G);
 
-    // resolution
-    math_NewtonFunctionSetRoot Result(E, XTol, FTol, Iter);
-    Result.Perform(E, X);
+    const std::optional<Intersection> anIntersection =
+      findIntersection(E, W0, U0, V0, 1.e-4, 1.e-6, 150);
 
-    if (Result.IsDone())
+    if (anIntersection.has_value())
     {
-      math_Vector R(1, 3);
-      Result.Root(R); // solution
+      const MathUtils_Vector& R = anIntersection->Root;
 
       // solution
       gp_Pnt2d p(R(2), R(3));  // point sur la surface
@@ -601,18 +607,19 @@ bool GeomFill_LocationDraft::D2(const double                  Param,
       Poles2d.SetValue(2, q);
 
       // premiere derivee de la fonction
-      math_Vector DEDT(1, 3, 0);
-      E.DerivT(myTrimmed, Param, R(1), DN, myAngle, DEDT); // dE/dt => DEDT
+      MathUtils_Vector DEDT(1, 3, 0);
+      E.DerivT(myTrimmed, Param, R(1), aDD, DEDT); // dE/dt => DEDT
 
-      math_Vector DSDT(1, 3, 0);
-      math_Matrix DEDX(1, 3, 1, 3, 0);
-      E.Derivatives(R, DEDX); // dE/dx => DEDX
+      MathUtils_Vector        DSDT(1, 3, 0);
+      const MathUtils_Matrix& DEDX = anIntersection->Jacobian; // dE/dx
 
       // resolution du syst. lin.
-      math_Gauss Ga(DEDX);
+      const MathLin::LUResult Ga =
+        MathLin::LU(DEDX, MathLin::THE_ABSOLUTE_MIN_PIVOT, MathLin::PivotCriterion::Absolute);
       if (Ga.IsDone())
       {
-        Ga.Solve(DEDT.Opposite(), DSDT);
+        DSDT = -DEDT;
+        MathLin::SolveInPlace(Ga, DSDT);
         gp_Vec2d dp(DSDT(2), DSDT(3)); // surface
         gp_Vec2d dq(DSDT(1), 1);       //  courbe
         DPoles2d.SetValue(1, dp);
@@ -623,21 +630,21 @@ bool GeomFill_LocationDraft::D2(const double                  Param,
       GeomFill_Tensor D2EDX2(3, 3, 3);
       E.Deriv2X(R, D2EDX2); // d2E/dx2
 
-      math_Vector D2EDT2(1, 3, 0);
-      E.Deriv2T(myTrimmed, Param, R(1), D2N, myAngle, D2EDT2); // d2E/dt2
+      MathUtils_Vector D2EDT2(1, 3, 0);
+      E.Deriv2T(myTrimmed, Param, R(1), aD2D, D2EDT2); // d2E/dt2
 
-      math_Matrix D2EDTDX(1, 3, 1, 3, 0);
-      E.DerivTX(DN, myAngle, D2EDTDX); // d2E/dtdx
+      MathUtils_Matrix D2EDTDX(1, 3, 1, 3, 0);
+      E.DerivTX(aDD, D2EDTDX); // d2E/dtdx
 
-      math_Vector D2SDT2(1, 3, 0); // d2s/dt2
-      math_Matrix aT(1, 3, 1, 3, 0);
-      D2EDX2.Multiply(DSDT, aT);
+      MathUtils_Vector D2SDT2(1, 3, 0); // d2s/dt2
+      MathUtils_Matrix aT(1, 3, 1, 3, 0);
+      D2EDX2.Multiply(DSDT.Array1(), aT.ChangeArray2());
 
       // resolution du syst. lin.
-      math_Gauss Ga1(DEDX);
-      if (Ga1.IsDone())
+      if (Ga.IsDone())
       {
-        Ga1.Solve(-aT * DSDT - 2 * D2EDTDX * DSDT - D2EDT2, D2SDT2);
+        D2SDT2 = -aT * DSDT - 2 * D2EDTDX * DSDT - D2EDT2;
+        MathLin::SolveInPlace(Ga, D2SDT2);
         gp_Vec2d d2p(D2SDT2(2), D2SDT2(3)); // surface
         gp_Vec2d d2q(D2SDT2(1), 0);         // courbe
         D2Poles2d.SetValue(1, d2p);

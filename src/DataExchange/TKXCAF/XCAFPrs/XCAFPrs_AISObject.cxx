@@ -255,7 +255,7 @@ void XCAFPrs_AISObject::Compute(
 
   AIS_ColoredShape::Compute(thePresentationManager, thePrs, theMode);
 
-  if (XCAFPrs::GetViewNameMode())
+  if (ToDisplayNames())
   {
     // Displaying Name attributes
     thePrs->SetDisplayPriority(Graphic3d_DisplayPriority_Topmost);

@@ -1583,6 +1583,7 @@ bool BRepFeat_MakeRevolutionForm::Propagate(NCollection_List<TopoDS_Shape>& SliL
   while (!FirstOK)
   {
     // find edge connected to v1:
+    FirstEdge.Nullify();
     gp_Pnt pt;
     if (!v1.IsNull())
     {
@@ -1633,6 +1634,13 @@ bool BRepFeat_MakeRevolutionForm::Propagate(NCollection_List<TopoDS_Shape>& SliL
           }
         }
       }
+    }
+
+    // Section ends inside face, not on its edge.
+    if (FirstEdge.IsNull())
+    {
+      falseside = false;
+      return false;
     }
 
     const NCollection_List<TopoDS_Shape>&    L = mapedges.FindFromKey(FirstEdge);
@@ -1718,6 +1726,7 @@ bool BRepFeat_MakeRevolutionForm::Propagate(NCollection_List<TopoDS_Shape>& SliL
   while (!LastOK)
   {
     // find edge connected to v2:
+    FirstEdge.Nullify();
     gp_Pnt pt;
     if (!v2.IsNull())
     {
@@ -1767,6 +1776,13 @@ bool BRepFeat_MakeRevolutionForm::Propagate(NCollection_List<TopoDS_Shape>& SliL
           }
         }
       }
+    }
+
+    // Section ends inside face, not on its edge.
+    if (FirstEdge.IsNull())
+    {
+      falseside = false;
+      return false;
     }
 
     const NCollection_List<TopoDS_Shape>&    L = mapedges.FindFromKey(FirstEdge);

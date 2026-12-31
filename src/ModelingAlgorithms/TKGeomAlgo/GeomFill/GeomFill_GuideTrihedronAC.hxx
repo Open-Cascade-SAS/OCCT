@@ -110,7 +110,6 @@ private:
   double                          L;
   occ::handle<Adaptor3d_Curve>    myCurve;
   double                          UTol;
-  double                          STol;
   double                          Orig1;
   double                          Orig2;
 };

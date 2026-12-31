@@ -40,36 +40,17 @@ class TopOpeBRepBuild_CorrectFace2d
 public:
   DEFINE_STANDARD_ALLOC
 
-  Standard_EXPORT TopOpeBRepBuild_CorrectFace2d();
-
   Standard_EXPORT TopOpeBRepBuild_CorrectFace2d(
     const TopoDS_Face&                                                               aFace,
     const NCollection_IndexedMap<TopoDS_Shape>&                                      anAvoidMap,
     NCollection_IndexedDataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& aMap);
 
-  Standard_EXPORT const TopoDS_Face& Face() const;
-
   Standard_EXPORT void Perform();
-
-  Standard_EXPORT bool IsDone() const;
-
-  Standard_EXPORT int ErrorStatus() const;
-
-  Standard_EXPORT const TopoDS_Face& CorrectedFace() const;
-
-  Standard_EXPORT void SetMapOfTrans2dInfo(
-    NCollection_IndexedDataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& aMap);
-
-  Standard_EXPORT NCollection_IndexedDataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&
-                  MapOfTrans2dInfo();
 
   Standard_EXPORT static void GetP2dFL(const TopoDS_Face& aFace,
                                        const TopoDS_Edge& anEdge,
                                        gp_Pnt2d&          P2dF,
                                        gp_Pnt2d&          P2dL);
-
-  Standard_EXPORT static void CheckList(const TopoDS_Face&              aFace,
-                                        NCollection_List<TopoDS_Shape>& aHeadList);
 
 private:
   Standard_EXPORT void CheckFace();

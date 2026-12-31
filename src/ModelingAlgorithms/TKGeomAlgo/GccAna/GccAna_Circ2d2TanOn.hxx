@@ -31,6 +31,11 @@ class GccEnt_QualifiedLin;
 class gp_Pnt2d;
 class gp_Circ2d;
 
+namespace GccAna_Circ2dTangency
+{
+class SolutionList;
+}
+
 //! Describes functions for building a 2D circle
 //! -   tangential to 2 curves, or
 //! -   tangential to a curve and passing through a point, or
@@ -241,21 +246,67 @@ public:
   Standard_EXPORT bool IsTheSame2(const int Index) const;
 
 private:
-  bool                                WellDone;
-  int                                 NbrSol;
-  NCollection_Array1<gp_Circ2d>       cirsol;
-  NCollection_Array1<GccEnt_Position> qualifier1;
-  NCollection_Array1<GccEnt_Position> qualifier2;
-  NCollection_Array1<int>             TheSame1;
-  NCollection_Array1<int>             TheSame2;
-  NCollection_Array1<gp_Pnt2d>        pnttg1sol;
-  NCollection_Array1<gp_Pnt2d>        pnttg2sol;
-  NCollection_Array1<gp_Pnt2d>        pntcen;
-  NCollection_Array1<double>          par1sol;
-  NCollection_Array1<double>          par2sol;
-  NCollection_Array1<double>          pararg1;
-  NCollection_Array1<double>          pararg2;
-  NCollection_Array1<double>          parcen3;
+  //! Constructs circles tangent to two circles. All overloads place centres on line or circle
+  //! theOn, whose Geom2d class is OnGeometry.
+  template <class OnGeometry, class OnCurve>
+  void perform(const GccEnt_QualifiedCirc& Qualified1,
+               const GccEnt_QualifiedCirc& Qualified2,
+               const OnCurve&              theOn,
+               const double                Tolerance);
+
+  //! Constructs circles tangent to a circle and a line.
+  template <class OnGeometry, class OnCurve>
+  void perform(const GccEnt_QualifiedCirc& Qualified1,
+               const GccEnt_QualifiedLin&  Qualified2,
+               const OnCurve&              theOn,
+               const double                Tolerance);
+
+  //! Constructs circles tangent to two lines.
+  template <class OnGeometry, class OnCurve>
+  void perform(const GccEnt_QualifiedLin& Qualified1,
+               const GccEnt_QualifiedLin& Qualified2,
+               const OnCurve&             theOn,
+               const double               Tolerance);
+
+  //! Constructs circles tangent to a circle and a point.
+  template <class OnGeometry, class OnCurve>
+  void perform(const GccEnt_QualifiedCirc& Qualified1,
+               const gp_Pnt2d&             Point2,
+               const OnCurve&              theOn,
+               const double                Tolerance);
+
+  //! Constructs circles tangent to a line and a point.
+  template <class OnGeometry, class OnCurve>
+  void perform(const GccEnt_QualifiedLin& Qualified1,
+               const gp_Pnt2d&            Point2,
+               const OnCurve&             theOn,
+               const double               Tolerance);
+
+  //! Constructs circles tangent to two points.
+  template <class OnGeometry, class OnCurve>
+  void perform(const gp_Pnt2d& Point1,
+               const gp_Pnt2d& Point2,
+               const OnCurve&  theOn,
+               const double    Tolerance);
+
+  //! Fills fields below from collected circles.
+  void store(const GccAna_Circ2dTangency::SolutionList& theSolutions);
+
+  bool                                WellDone = false; //!< True if construction succeeded.
+  int                                 NbrSol   = 0;     //!< Size of arrays below if not zero.
+  NCollection_Array1<gp_Circ2d>       cirsol;           //!< Solutions, indices start from 1.
+  NCollection_Array1<GccEnt_Position> qualifier1;       //!< Position relative to 1st argument.
+  NCollection_Array1<GccEnt_Position> qualifier2;       //!< Position relative to 2nd argument.
+  NCollection_Array1<int>             TheSame1;         //!< 1 if solution is 1st argument itself.
+  NCollection_Array1<int>             TheSame2;         //!< 1 if solution is 2nd argument itself.
+  NCollection_Array1<gp_Pnt2d>        pnttg1sol;        //!< 1st tangency, set if TheSame1 is 0.
+  NCollection_Array1<gp_Pnt2d>        pnttg2sol;        //!< 2nd tangency, set if TheSame2 is 0.
+  NCollection_Array1<gp_Pnt2d>        pntcen;           //!< Centres of solutions.
+  NCollection_Array1<double>          par1sol;          //!< Parameter of pnttg1sol on solution.
+  NCollection_Array1<double>          par2sol;          //!< Parameter of pnttg2sol on solution.
+  NCollection_Array1<double>          pararg1;          //!< Parameter of pnttg1sol on argument.
+  NCollection_Array1<double>          pararg2;          //!< Parameter of pnttg2sol on argument.
+  NCollection_Array1<double>          parcen3;          //!< Parameter of pntcen on its curve.
 };
 
 #endif // _GccAna_Circ2d2TanOn_HeaderFile

@@ -170,14 +170,20 @@ public:
   //! the curve; performs more appropriate tolerance management;
   //! to use this method in right way it is necessary to call
   //! empty constructor. then call method Init with
-  //! Tolerance = Resolution, then call AdvPermorm.
+  //! Tolerance = theLengthTolerance, then call AdvPermorm.
   //! U0 is the parameter of the point from which the distance
   //! is measured and Ui is the starting value for the iterative
   //! process (should be close to the final solution).
+  //! @param[in] Abscissa distance along curve
+  //! @param[in] U0 parameter from which distance is measured
+  //! @param[in] Ui start value of iteration
+  //! @param[in] theParameterTolerance stop tolerance of parameter iteration
+  //! @param[in] theLengthTolerance precision of arc length
   Standard_EXPORT void AdvPerform(const double Abscissa,
                                   const double U0,
                                   const double Ui,
-                                  const double Resolution);
+                                  const double theParameterTolerance,
+                                  const double theLengthTolerance);
 
   //! True if the computation was successful, False otherwise.
   bool IsDone() const;

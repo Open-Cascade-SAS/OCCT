@@ -9,11 +9,14 @@ infinite intervals, including double-exponential rules for endpoint singularitie
 
 ## Components
 
+### MathInteg_Utils.hxx
+`THE_GAUSS_MAX_ORDER` and the convergence test shared by the adaptive rules.
+
 ### MathInteg_Gauss.hxx
 Gauss-Legendre quadrature methods:
 - `Gauss` - Fixed-order Gauss-Legendre integration (order 0 is invalid; orders above 61 are
   clamped to 61)
-- `GaussAdaptive` - Adaptive subdivision with error control using `IntegConfig.InitialOrder/MaxOrder`
+- `GaussAdaptive` - Adaptive subdivision with error control using `GaussAdaptiveConfig::InitialOrder` and `MaxOrder`
 - `GaussComposite` - Composite rule over multiple subintervals
 
 ### MathInteg_Kronrod.hxx
@@ -30,13 +33,11 @@ Double exponential (tanh-sinh) quadrature:
 - `ExpSinh` - Semi-infinite interval [a, +infinity)
 - `SinhSinh` - Infinite interval (-infinity, +infinity)
 - `DoubleExponential` - Automatic interval type detection
-- `TanhSinhSingular` - Optimized for singular integrands
 - `TanhSinhWithSingularity` - Known interior singularity
 
 ### MathInteg_Multiple.hxx
 Multi-dimensional integration:
 - `GaussMultiple` - N-dimensional Gauss-Legendre quadrature
-- `GaussMultipleUniform` - Uniform order for all dimensions
 
 ### MathInteg_Set.hxx
 Vector-valued function integration:
@@ -49,16 +50,13 @@ All functions are template-based and accept functor types with appropriate `Valu
 
 Finite integrations use oriented intervals: reversing the lower and upper bounds negates the
 integral, while equal finite bounds return exactly zero without evaluating the function. Non-finite
-endpoints are invalid for finite-interval overloads. Adaptive methods interpret `Tolerance` as a
-relative error tolerance when the integral magnitude exceeds machine epsilon.
-For a near-zero integral, `Tolerance` is the absolute error tolerance and `RelativeError` is not
-set because a meaningful relative estimate is unavailable.
+endpoints are invalid for finite-interval overloads. `Tolerance` of the adaptive methods is relative
+to the magnitude of the integral. For a near-zero integral it is relative to the integral of |f|.
 
 Double-exponential rules limit each refinement level to
 `DoubleExpConfig::MaxPointsPerLevel` callback evaluations (10,000 by default). Reaching that bound
 returns `Status::MaxIterations`; this prevents tiny but finite transformed-coordinate steps from
-creating unbounded sampling loops. `NbLevels` and `MaxIterations` independently bound refinement
-levels; `NbLevels` defaults to 10 so endpoint-singular intervals have enough refinement depth.
+creating unbounded sampling loops. `MaxIterations` is the number of refinement levels, 10 by default.
 
 ```cpp
 #include <MathInteg_Gauss.hxx>
@@ -84,6 +82,6 @@ if (aResult.IsDone())
 ## Dependencies
 
 - MathUtils package for core types, configuration, and helper functions
-- math_Vector, math_IntegerVector, math_Matrix for multi-dimensional integration
+- MathUtils_Vector for multi-dimensional integration
 
 Iteration counters use `uint32_t`; quadrature point and callback evaluation counts use `size_t`.

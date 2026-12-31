@@ -39,9 +39,9 @@
 #include <Geom_Surface.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Vec.hxx>
-#include <math_Jacobi.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathLin_Jacobi.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Precision.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <gp_Pnt.hxx>
@@ -438,9 +438,9 @@ void BRepLib_FindSurface::Init(const TopoDS_Shape& S,
 
   // ======================= Step #2
   myLocation.Identity();
-  int         iPoint;
-  math_Matrix aMat(1, 3, 1, 3, 0.);
-  math_Vector aVec(1, 3, 0.);
+  int              iPoint;
+  MathUtils_Matrix aMat(1, 3, 1, 3, 0.);
+  MathUtils_Vector aVec(1, 3, 0.);
   // Find the barycenter and normalize weights
   double dfMaxWeight = 0.;
   gp_XYZ aBaryCenter(0., 0., 0.);
@@ -475,19 +475,26 @@ void BRepLib_FindSurface::Init(const TopoDS_Shape& S,
   aMat(3, 1) = aMat(1, 3);
   aMat(3, 2) = aMat(2, 3);
   //
-  math_Jacobi anEignval(aMat);
-  math_Vector anEVals(1, 3);
-  bool        isSolved = anEignval.IsDone();
-  int         isol     = 0;
+  const MathUtils::EigenResult anEigen  = MathLin::Jacobi(aMat);
+  bool                         isSolved = anEigen.IsDone();
+  int                          isol     = 0;
   if (isSolved)
   {
-    anEVals = anEignval.Values();
+    const MathUtils_Vector& anEVals = *anEigen.EigenValues;
+    // Copies eigenvector of 1-based number theNumber.
+    const auto aGetVector = [&anEigen](const int theNumber, MathUtils_Vector& theVector) {
+      for (size_t aRow = 0; aRow < theVector.Size(); ++aRow)
+      {
+        theVector.ChangeAt(aRow) =
+          anEigen.EigenVectors->At(aRow, static_cast<size_t>(theNumber - 1));
+      }
+    };
     // We need vector with eigenvalue ~ 0.
     double anEMin = RealLast();
     double anEMax = -anEMin;
     for (i = 1; i <= 3; ++i)
     {
-      double anE = std::abs(anEVals(i));
+      double anE = std::abs(anEVals.At(static_cast<size_t>(i - 1)));
       if (anEMin > anE)
       {
         anEMin = anE;
@@ -508,7 +515,7 @@ void BRepLib_FindSurface::Init(const TopoDS_Shape& S,
       double eps = Epsilon(anEMax);
       if (anEMin <= eps)
       {
-        anEignval.Vector(isol, aVec);
+        aGetVector(isol, aVec);
       }
       else
       {
@@ -531,9 +538,9 @@ void BRepLib_FindSurface::Init(const TopoDS_Shape& S,
             continue;
           }
         }
-        math_Vector aVec1(1, 3, 0.), aVec2(1, 3, 0.);
-        anEignval.Vector(ind[0], aVec1);
-        anEignval.Vector(ind[1], aVec2);
+        MathUtils_Vector aVec1(1, 3, 0.), aVec2(1, 3, 0.);
+        aGetVector(ind[0], aVec1);
+        aGetVector(ind[1], aVec2);
         gp_Vec aV1(aVec1(1), aVec1(2), aVec1(3));
         gp_Vec aV2(aVec2(1), aVec2(2), aVec2(3));
         gp_Vec aN = aV1 ^ aV2;

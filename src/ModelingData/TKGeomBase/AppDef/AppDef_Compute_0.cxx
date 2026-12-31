@@ -31,32 +31,12 @@
 #include <AppDef_ParLeastSquareOfMyGradientOfCompute.hxx>
 #include <AppDef_ResConstraintOfMyGradientOfCompute.hxx>
 #include <AppDef_ParFunctionOfMyGradientOfCompute.hxx>
-#include <AppDef_Gradient_BFGSOfMyGradientOfCompute.hxx>
 #include <AppParCurves_MultiCurve.hxx>
 #include <AppParCurves_MultiBSpCurve.hxx>
 
 #define MultiLine AppDef_MultiLine
-#define MultiLine_hxx <AppDef_MultiLine.hxx>
 #define LineTool AppDef_MyLineTool
-#define LineTool_hxx <AppDef_MyLineTool.hxx>
 #define Approx_MyGradient AppDef_MyGradientOfCompute
-#define Approx_MyGradient_hxx <AppDef_MyGradientOfCompute.hxx>
 #define Approx_ParLeastSquareOfMyGradient AppDef_ParLeastSquareOfMyGradientOfCompute
-#define Approx_ParLeastSquareOfMyGradient_hxx <AppDef_ParLeastSquareOfMyGradientOfCompute.hxx>
-#define Approx_ResConstraintOfMyGradient AppDef_ResConstraintOfMyGradientOfCompute
-#define Approx_ResConstraintOfMyGradient_hxx <AppDef_ResConstraintOfMyGradientOfCompute.hxx>
-#define Approx_ParFunctionOfMyGradient AppDef_ParFunctionOfMyGradientOfCompute
-#define Approx_ParFunctionOfMyGradient_hxx <AppDef_ParFunctionOfMyGradientOfCompute.hxx>
-#define Approx_Gradient_BFGSOfMyGradient AppDef_Gradient_BFGSOfMyGradientOfCompute
-#define Approx_Gradient_BFGSOfMyGradient_hxx <AppDef_Gradient_BFGSOfMyGradientOfCompute.hxx>
-#define Approx_ParLeastSquareOfMyGradient AppDef_ParLeastSquareOfMyGradientOfCompute
-#define Approx_ParLeastSquareOfMyGradient_hxx <AppDef_ParLeastSquareOfMyGradientOfCompute.hxx>
-#define Approx_ResConstraintOfMyGradient AppDef_ResConstraintOfMyGradientOfCompute
-#define Approx_ResConstraintOfMyGradient_hxx <AppDef_ResConstraintOfMyGradientOfCompute.hxx>
-#define Approx_ParFunctionOfMyGradient AppDef_ParFunctionOfMyGradientOfCompute
-#define Approx_ParFunctionOfMyGradient_hxx <AppDef_ParFunctionOfMyGradientOfCompute.hxx>
-#define Approx_Gradient_BFGSOfMyGradient AppDef_Gradient_BFGSOfMyGradientOfCompute
-#define Approx_Gradient_BFGSOfMyGradient_hxx <AppDef_Gradient_BFGSOfMyGradientOfCompute.hxx>
 #define Approx_ComputeLine AppDef_Compute
-#define Approx_ComputeLine_hxx <AppDef_Compute.hxx>
 #include <Approx_ComputeLine.gxx>

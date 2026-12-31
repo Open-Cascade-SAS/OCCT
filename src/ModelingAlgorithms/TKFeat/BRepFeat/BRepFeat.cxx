@@ -33,7 +33,7 @@
 #include <BRepTools.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <ElSLib.hxx>
-#include <Extrema_ExtPC.hxx>
+#include <ExtremaPC_Solver.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
@@ -134,8 +134,8 @@ double BRepFeat::ParametricBarycenter(const TopoDS_Shape& S, const occ::handle<G
   double                                                 f, l, prm;
   int                                                    i, nbp = 0;
   GeomAdaptor_Curve                                      TheCurve(CC);
-  Extrema_ExtPC                                          extpc;
-  extpc.Initialize(TheCurve, CC->FirstParameter(), CC->LastParameter());
+  ExtremaPC_Solver                                       extpc(TheCurve);
+  extpc.SetDomain(CC->FirstParameter(), CC->LastParameter());
   double parbar = 0;
 
   for (; exp.More(); exp.Next())
@@ -154,14 +154,15 @@ double BRepFeat::ParametricBarycenter(const TopoDS_Shape& S, const occ::handle<G
         prm         = ((NECHANTBARYC - i) * f + i * l) / NECHANTBARYC;
         gp_Pnt pone = C->Value(prm);
         // On projette sur CC
-        extpc.Perform(pone);
-        if (extpc.IsDone() && extpc.NbExt() >= 1)
+        const ExtremaPC::Result& aResult = extpc.Perform(pone);
+        const int                aNbExt  = static_cast<int>(aResult.NbExt());
+        if ((aResult.IsDone() || aResult.IsInfinite()) && aNbExt >= 1)
         {
-          double Dist2Min = extpc.SquareDistance(1);
+          double Dist2Min = aResult[0].SquareDistance;
           int    kmin     = 1;
-          for (int k = 2; k <= extpc.NbExt(); k++)
+          for (int k = 2; k <= aNbExt; k++)
           {
-            double Dist2 = extpc.SquareDistance(k);
+            double Dist2 = aResult[k - 1].SquareDistance;
             if (Dist2 < Dist2Min)
             {
               Dist2Min = Dist2;
@@ -169,7 +170,7 @@ double BRepFeat::ParametricBarycenter(const TopoDS_Shape& S, const occ::handle<G
             }
           }
           nbp++;
-          double prmp = extpc.Point(kmin).Parameter();
+          double prmp = aResult[kmin - 1].Parameter;
           parbar += prmp;
         }
       }
@@ -182,13 +183,14 @@ double BRepFeat::ParametricBarycenter(const TopoDS_Shape& S, const occ::handle<G
     {
       gp_Pnt pone = BRep_Tool::Pnt(TopoDS::Vertex(exp.Current()));
       // On projette sur CC
-      extpc.Perform(pone);
-      if (extpc.IsDone() && extpc.NbExt() >= 1)
+      const ExtremaPC::Result& aResult = extpc.Perform(pone);
+      const int                aNbExt  = static_cast<int>(aResult.NbExt());
+      if ((aResult.IsDone() || aResult.IsInfinite()) && aNbExt >= 1)
       {
-        double Dist2Min = extpc.SquareDistance(1);
-        for (int k = 2; k <= extpc.NbExt(); k++)
+        double Dist2Min = aResult[0].SquareDistance;
+        for (int k = 2; k <= aNbExt; k++)
         {
-          double Dist2 = extpc.SquareDistance(k);
+          double Dist2 = aResult[k - 1].SquareDistance;
           if (Dist2 < Dist2Min)
           {
             Dist2Min = Dist2;
@@ -259,8 +261,8 @@ void BRepFeat::ParametricMinMax(const TopoDS_Shape&            S,
   //  int i, nbp= 0;
   int               i;
   GeomAdaptor_Curve TheCurve(CC);
-  Extrema_ExtPC     extpc;
-  extpc.Initialize(TheCurve, CC->FirstParameter(), CC->LastParameter());
+  ExtremaPC_Solver  extpc(TheCurve);
+  extpc.SetDomain(CC->FirstParameter(), CC->LastParameter());
   prbmin = RealLast();
   prbmax = RealFirst();
   for (; exp.More(); exp.Next())
@@ -279,21 +281,22 @@ void BRepFeat::ParametricMinMax(const TopoDS_Shape&            S,
         prm         = ((NECHANTBARYC - i) * f + i * l) / NECHANTBARYC;
         gp_Pnt pone = C->Value(prm);
         // On projette sur CC
-        extpc.Perform(pone);
-        if (extpc.IsDone() && extpc.NbExt() >= 1)
+        const ExtremaPC::Result& aResult = extpc.Perform(pone);
+        const int                aNbExt  = static_cast<int>(aResult.NbExt());
+        if ((aResult.IsDone() || aResult.IsInfinite()) && aNbExt >= 1)
         {
-          double Dist2Min = extpc.SquareDistance(1);
+          double Dist2Min = aResult[0].SquareDistance;
           int    kmin     = 1;
-          for (int k = 2; k <= extpc.NbExt(); k++)
+          for (int k = 2; k <= aNbExt; k++)
           {
-            double Dist2 = extpc.SquareDistance(k);
+            double Dist2 = aResult[k - 1].SquareDistance;
             if (Dist2 < Dist2Min)
             {
               Dist2Min = Dist2;
               kmin     = k;
             }
           }
-          double prmp = extpc.Point(kmin).Parameter();
+          double prmp = aResult[kmin - 1].Parameter;
           if (prmp <= prbmin)
           {
             prbmin = prmp;
@@ -313,21 +316,22 @@ void BRepFeat::ParametricMinMax(const TopoDS_Shape&            S,
     {
       gp_Pnt pone = BRep_Tool::Pnt(TopoDS::Vertex(exp.Current()));
       // On projette sur CC
-      extpc.Perform(pone);
-      if (extpc.IsDone() && extpc.NbExt() >= 1)
+      const ExtremaPC::Result& aResult = extpc.Perform(pone);
+      const int                aNbExt  = static_cast<int>(aResult.NbExt());
+      if ((aResult.IsDone() || aResult.IsInfinite()) && aNbExt >= 1)
       {
-        double Dist2Min = extpc.SquareDistance(1);
+        double Dist2Min = aResult[0].SquareDistance;
         int    kmin     = 1;
-        for (int k = 2; k <= extpc.NbExt(); k++)
+        for (int k = 2; k <= aNbExt; k++)
         {
-          double Dist2 = extpc.SquareDistance(k);
+          double Dist2 = aResult[k - 1].SquareDistance;
           if (Dist2 < Dist2Min)
           {
             Dist2Min = Dist2;
             kmin     = k;
           }
         }
-        double prmp = extpc.Point(kmin).Parameter();
+        double prmp = aResult[kmin - 1].Parameter;
         if (prmp <= prbmin)
         {
           prbmin = prmp;

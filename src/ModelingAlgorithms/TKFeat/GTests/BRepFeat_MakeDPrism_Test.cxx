@@ -88,6 +88,25 @@ TEST(BRepFeat_MakeDPrism, SeparateFeatureTerminationModes)
   }
 }
 
+//==================================================================================================
+
+// Limit is out of reach.
+TEST(BRepFeat_MakeDPrism, UntilHeightBeforeLimitKeepsNormalHeight)
+{
+  for (const double anAngle : {0.05, 0.3})
+  {
+    SCOPED_TRACE(anAngle);
+    const TopoDS_Shape aStock = BRepPrimAPI_MakeBox(20, 20, 10).Shape();
+    const TopoDS_Face  aProfile =
+      BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, 10), gp_Dir(0, 0, 1)), 3, 9, 3, 9).Face();
+    BRepFeat_MakeDPrism aFeature(aStock, aProfile, TopoDS_Face(), anAngle, 2, false);
+    aFeature.PerformUntilHeight(planeAt(15.0), 3.0);
+    ASSERT_TRUE(aFeature.IsDone());
+    EXPECT_TRUE(BRepCheck_Analyzer(aFeature.Shape()).IsValid());
+    EXPECT_NEAR(volume(aFeature.Shape()), draftVolume(3.0, anAngle), 1.e-6);
+  }
+}
+
 TEST(BRepFeat_MakeDPrism, FuseAndCutModes)
 {
   for (const int aMode : {0, 1})

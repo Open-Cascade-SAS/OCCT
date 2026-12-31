@@ -46,7 +46,9 @@
 #include <Precision.hxx>
 #include <TopoDS_Face.hxx>
 #include <BRep_Tool.hxx>
+#include <TopExp.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 
 IMPLEMENT_STANDARD_RTTIEXT(IntCurvesFace_Intersector, Standard_Transient)
@@ -239,6 +241,7 @@ void IntCurvesFace_Intersector::internalCall(const IntCurveSurface_HInter& HICS,
                                              const double                  parinf,
                                              const double                  parsup)
 {
+  done = HICS.IsDone();
   if (HICS.IsDone() && HICS.NbPoints() > 0)
   {
     // Calculate tolerance for 2d classifier
@@ -278,9 +281,21 @@ void IntCurvesFace_Intersector::internalCall(const IntCurveSurface_HInter& HICS,
           anExp.Init(face, TopAbs_EDGE);
           for (; anExp.More(); anExp.Next())
           {
-            TopoDS_Edge                 anE = TopoDS::Edge(anExp.Current());
-            double                      f, l;
-            occ::handle<Geom_Curve>     aPC = BRep_Tool::Curve(anE, f, l);
+            TopoDS_Edge             anE = TopoDS::Edge(anExp.Current());
+            double                  f, l;
+            occ::handle<Geom_Curve> aPC = BRep_Tool::Curve(anE, f, l);
+            if (aPC.IsNull())
+            {
+              // Degenerated edge has no 3D curve, its vertex is tested.
+              if (BRep_Tool::Degenerated(anE)
+                  && HICSPointindex.Pnt().Distance(BRep_Tool::Pnt(TopExp::FirstVertex(anE)))
+                       <= maxtol3d)
+              {
+                currentstate = TopAbs_ON;
+                break;
+              }
+              continue;
+            }
             GeomAPI_ProjectPointOnCurve aProj(HICSPointindex.Pnt(), aPC, f, l);
             if (aProj.NbPoints() > 0)
             {
@@ -375,7 +390,8 @@ void IntCurvesFace_Intersector::internalCall(const IntCurveSurface_HInter& HICS,
 
 void IntCurvesFace_Intersector::Perform(const gp_Lin& L, const double ParMin, const double ParMax)
 {
-  done = false;
+  done         = false;
+  myIsParallel = false;
   if (!myReady)
   {
     return;
@@ -478,7 +494,8 @@ void IntCurvesFace_Intersector::Perform(const occ::handle<Adaptor3d_Curve>& HCu,
                                         const double                        ParMin,
                                         const double                        ParMax)
 {
-  done = false;
+  done         = false;
+  myIsParallel = false;
   if (!myReady)
   {
     return;

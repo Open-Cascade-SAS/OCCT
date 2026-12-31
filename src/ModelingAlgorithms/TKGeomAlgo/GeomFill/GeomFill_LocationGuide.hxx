@@ -25,7 +25,7 @@
 #include <Standard_Integer.hxx>
 #include <Standard_Real.hxx>
 #include <gp_Mat.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <GeomFill_LocationLaw.hxx>
 #include <NCollection_Array1.hxx>
 #include <gp_Vec2d.hxx>
@@ -210,11 +210,11 @@ private:
   double                                   ratio;
   bool                                     WithTrans;
   gp_Mat                                   Trans;
-  math_Vector                              TolRes;
-  math_Vector                              Inf;
-  math_Vector                              Sup;
-  math_Vector                              X;
-  math_Vector                              R;
+  MathUtils_Vector                         TolRes;
+  MathUtils_Vector                         Inf;
+  MathUtils_Vector                         Sup;
+  MathUtils_Vector                         X;
+  MathUtils_Vector                         R;
   GeomFill_PipeError                       myStatus;
 };
 

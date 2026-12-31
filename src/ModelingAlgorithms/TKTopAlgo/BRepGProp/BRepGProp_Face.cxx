@@ -36,7 +36,7 @@
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
-#include <math.hxx>
+#include <MathUtils_Gauss.hxx>
 #include <Precision.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -256,15 +256,16 @@ int surfaceKnotSpans(const BRepAdaptor_Surface&  theSurface,
 
 // Span bounds of a B-spline inside [theMin, theMax], ignoring knots closer than
 // Precision::Confusion() to the range ends. The result has at least two values.
-occ::handle<NCollection_HArray1<double>> knotSpanBounds(const NCollection_Array1<double>& theKnots,
-                                                        const NCollection_Array1<int>&    theMults,
-                                                        const int                         theDegree,
-                                                        const bool   isPeriodic,
-                                                        const double theMin,
-                                                        const double theMax)
+void knotSpanBounds(const NCollection_Array1<double>& theKnots,
+                    const NCollection_Array1<int>&    theMults,
+                    const int                         theDegree,
+                    const bool                        isPeriodic,
+                    const double                      theMin,
+                    const double                      theMax,
+                    NCollection_Array1<double>&       theBounds)
 {
-  occ::handle<NCollection_HArray1<double>> aBounds = new NCollection_HArray1<double>();
   // An empty output array is allocated by Intervals with bounds [1, count + 1].
+  theBounds.Resize(1, 0, false);
   const int aNbSpans = BSplCLib::Intervals(theKnots,
                                            theMults,
                                            theDegree,
@@ -273,14 +274,13 @@ occ::handle<NCollection_HArray1<double>> knotSpanBounds(const NCollection_Array1
                                            theMin,
                                            theMax,
                                            Precision::Confusion(),
-                                           &aBounds->ChangeArray1());
+                                           &theBounds);
   if (aNbSpans == 0)
   {
-    aBounds->ChangeArray1().Resize(1, 2, false);
-    aBounds->SetValue(1, theMin);
-    aBounds->SetValue(2, theMax);
+    theBounds.Resize(1, 2, false);
+    theBounds(1) = theMin;
+    theBounds(2) = theMax;
   }
-  return aBounds;
 }
 } // namespace
 
@@ -335,7 +335,7 @@ int BRepGProp_Face::SIntOrder(const double Eps) const
       break;
   }
   return std::min(RealToInt(std::ceil(SCoeff(Eps) * std::max((Nu + 1), (Nv + 1)))),
-                  math::GaussPointsMax());
+                  MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
 }
 
 //=================================================================================================
@@ -527,7 +527,7 @@ int BRepGProp_Face::LIntOrder(const double Eps) const
 
   int nn = RealToInt(aLSubs <= 4 ? std::ceil(LCoeff(Eps) * (NL + 1)) : NL + 1);
 
-  return std::min(nn, math::GaussPointsMax());
+  return std::min(nn, MathUtils::THE_GAUSS_TABLE_MAX_ORDER);
 }
 
 //=================================================================================================
@@ -621,26 +621,27 @@ void BRepGProp_Face::Load(const bool IsFirstParam, const GeomAbs_IsoType theIsoT
 
 //=================================================================================================
 
-static void GetCurveKnots(const double                              theMin,
-                          const double                              theMax,
-                          const Geom2dAdaptor_Curve&                theCurve,
-                          occ::handle<NCollection_HArray1<double>>& theKnots)
+static void GetCurveKnots(const double                theMin,
+                          const double                theMax,
+                          const Geom2dAdaptor_Curve&  theCurve,
+                          NCollection_Array1<double>& theKnots)
 {
   if (theCurve.GetType() == GeomAbs_BSplineCurve)
   {
     const occ::handle<Geom2d_BSplineCurve> aCurve = theCurve.BSpline();
-    theKnots                                      = knotSpanBounds(aCurve->Knots(),
-                              aCurve->Multiplicities(),
-                              aCurve->Degree(),
-                              aCurve->IsPeriodic(),
-                              theMin,
-                              theMax);
+    knotSpanBounds(aCurve->Knots(),
+                   aCurve->Multiplicities(),
+                   aCurve->Degree(),
+                   aCurve->IsPeriodic(),
+                   theMin,
+                   theMax,
+                   theKnots);
   }
   else
   {
-    theKnots = new NCollection_HArray1<double>(1, 2);
-    theKnots->SetValue(1, theMin);
-    theKnots->SetValue(2, theMax);
+    theKnots.Resize(1, 2, false);
+    theKnots(1) = theMin;
+    theKnots(2) = theMax;
   }
 }
 
@@ -649,7 +650,8 @@ static void GetCurveKnots(const double                              theMin,
 occ::handle<NCollection_HArray1<double>> BRepGProp_Face::GetUKnots(const double theUMin,
                                                                    const double theUMax) const
 {
-  occ::handle<NCollection_HArray1<double>> theUKnots;
+  occ::handle<NCollection_HArray1<double>> aKnots = new NCollection_HArray1<double>();
+
   bool isSBSpline = mySurface.GetType() == GeomAbs_BSplineSurface;
   bool isCBSpline = false;
 
@@ -669,32 +671,34 @@ occ::handle<NCollection_HArray1<double>> BRepGProp_Face::GetUKnots(const double 
   {
     const occ::handle<Geom_BSplineSurface> aSurface =
       occ::down_cast<Geom_BSplineSurface>(mySurface.GeomSurfaceOriginal());
-    theUKnots = knotSpanBounds(aSurface->UKnots(),
-                               aSurface->UMultiplicities(),
-                               aSurface->UDegree(),
-                               aSurface->IsUPeriodic(),
-                               theUMin,
-                               theUMax);
+    knotSpanBounds(aSurface->UKnots(),
+                   aSurface->UMultiplicities(),
+                   aSurface->UDegree(),
+                   aSurface->IsUPeriodic(),
+                   theUMin,
+                   theUMax,
+                   aKnots->ChangeArray1());
   }
   else if (myIsUseSpan && isCBSpline)
   {
     GeomAdaptor_Curve aCurve(
       occ::down_cast<Geom_SurfaceOfLinearExtrusion>(mySurface.GeomSurfaceOriginal())->BasisCurve());
     const occ::handle<Geom_BSplineCurve> aBasis = aCurve.BSpline();
-    theUKnots                                   = knotSpanBounds(aBasis->Knots(),
-                               aBasis->Multiplicities(),
-                               aBasis->Degree(),
-                               aBasis->IsPeriodic(),
-                               theUMin,
-                               theUMax);
+    knotSpanBounds(aBasis->Knots(),
+                   aBasis->Multiplicities(),
+                   aBasis->Degree(),
+                   aBasis->IsPeriodic(),
+                   theUMin,
+                   theUMax,
+                   aKnots->ChangeArray1());
   }
   else
   {
-    theUKnots = new NCollection_HArray1<double>(1, 2);
-    theUKnots->SetValue(1, theUMin);
-    theUKnots->SetValue(2, theUMax);
+    aKnots->Resize(1, 2, false);
+    aKnots->SetValue(1, theUMin);
+    aKnots->SetValue(2, theUMax);
   }
-  return theUKnots;
+  return aKnots;
 }
 
 //=================================================================================================
@@ -711,26 +715,18 @@ void BRepGProp_Face::GetUKnots(const double                              theUMin
 occ::handle<NCollection_HArray1<double>> BRepGProp_Face::GetTKnots(const double theTMin,
                                                                    const double theTMax) const
 {
-  occ::handle<NCollection_HArray1<double>> theTKnots;
-  bool isBSpline = mySurface.GetType() == GeomAbs_BSplineSurface;
-
-  if (myIsUseSpan && isBSpline)
+  occ::handle<NCollection_HArray1<double>> aKnots = new NCollection_HArray1<double>();
+  if (myIsUseSpan && mySurface.GetType() == GeomAbs_BSplineSurface)
   {
-    occ::handle<NCollection_HArray1<double>> aSurfKnots;
-    occ::handle<Geom_Surface>                aSurf = mySurface.GeomSurfaceOriginal();
-    occ::handle<Geom_BSplineSurface>         aBSplSurf;
-
-    aBSplSurf  = occ::down_cast<Geom_BSplineSurface>(aSurf);
-    aSurfKnots = new NCollection_HArray1<double>(aBSplSurf->VKnots());
-    GetCurveKnots(theTMin, theTMax, myCurve, theTKnots);
+    GetCurveKnots(theTMin, theTMax, myCurve, aKnots->ChangeArray1());
   }
   else
   {
-    theTKnots = new NCollection_HArray1<double>(1, 2);
-    theTKnots->SetValue(1, theTMin);
-    theTKnots->SetValue(2, theTMax);
+    aKnots->ChangeArray1().Resize(1, 2, false);
+    aKnots->SetValue(1, theTMin);
+    aKnots->SetValue(2, theTMax);
   }
-  return theTKnots;
+  return aKnots;
 }
 
 //=================================================================================================

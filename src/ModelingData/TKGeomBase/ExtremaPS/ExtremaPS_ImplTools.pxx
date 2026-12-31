@@ -1,0 +1,184 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _ExtremaPS_ImplTools_HeaderFile
+#define _ExtremaPS_ImplTools_HeaderFile
+
+#include <ExtremaPC_ImplTools.pxx>
+#include <ExtremaPS.hxx>
+#include <ElCLib.hxx>
+#include <Extrema_ExtPC.hxx>
+#include <Extrema_ExtPS.hxx>
+
+#include <array>
+#include <type_traits>
+
+// Helpers of default curve-surface and surface-surface implementations.
+namespace ExtremaPS_ImplTools
+{
+
+//! Brings a parameter into a range, across a period if it is positive.
+inline double Clamp(const double               theParam,
+                    const MathUtils::Domain1D& theDomain,
+                    const double               thePeriod)
+{
+  double aParam = theParam;
+  if (thePeriod > 0.0 && !Precision::IsInfinite(theDomain.Min))
+  {
+    aParam = ElCLib::InPeriod(theParam, theDomain.Min, theDomain.Min + thePeriod);
+    if (aParam > theDomain.Max)
+    {
+      return aParam - theDomain.Max < theDomain.Min + thePeriod - aParam ? theDomain.Max
+                                                                         : theDomain.Min;
+    }
+  }
+  return std::max(theDomain.Min, std::min(theDomain.Max, aParam));
+}
+
+//! Passes a curve with its whole range to a projector.
+inline void Prepare(Extrema_ExtPC& theProjector, const Adaptor3d_Curve& theCurve)
+{
+  theProjector.Initialize(theCurve,
+                          theCurve.FirstParameter(),
+                          theCurve.LastParameter(),
+                          ExtremaPS::THE_EXTREMA_TOLERANCE);
+}
+
+//! Passes a surface with its whole ranges to a projector.
+inline void Prepare(Extrema_ExtPS& theProjector, const Adaptor3d_Surface& theSurface)
+{
+  theProjector.Initialize(theSurface,
+                          theSurface.FirstUParameter(),
+                          theSurface.LastUParameter(),
+                          theSurface.FirstVParameter(),
+                          theSurface.LastVParameter(),
+                          Precision::PConfusion(),
+                          Precision::PConfusion());
+}
+
+//! Moves a curve parameter to nearest point of a range. Keeps it if projection fails.
+inline void Project(Extrema_ExtPC&                            theProjector,
+                    const Adaptor3d_Curve&                    theCurve,
+                    const std::array<MathUtils::Domain1D, 1>& theDomain,
+                    const gp_Pnt&                             thePoint,
+                    double*                                   theParams)
+{
+  theProjector.Perform(thePoint);
+  double aBest = Precision::Infinite();
+  for (int anIndex = 1; theProjector.IsDone() && anIndex <= theProjector.NbExt(); ++anIndex)
+  {
+    if (theProjector.SquareDistance(anIndex) < aBest)
+    {
+      aBest        = theProjector.SquareDistance(anIndex);
+      theParams[0] = Clamp(theProjector.Point(anIndex).Parameter(),
+                           theDomain[0],
+                           theCurve.IsPeriodic() ? theCurve.Period() : 0.0);
+    }
+  }
+}
+
+//! Moves surface parameters to nearest point of ranges. Keeps them if projection fails.
+inline void Project(Extrema_ExtPS&                            theProjector,
+                    const Adaptor3d_Surface&                  theSurface,
+                    const std::array<MathUtils::Domain1D, 2>& theDomain,
+                    const gp_Pnt&                             thePoint,
+                    double*                                   theParams)
+{
+  theProjector.Perform(thePoint);
+  double aBest = Precision::Infinite();
+  for (int anIndex = 1; theProjector.IsDone() && anIndex <= theProjector.NbExt(); ++anIndex)
+  {
+    if (theProjector.SquareDistance(anIndex) < aBest)
+    {
+      aBest     = theProjector.SquareDistance(anIndex);
+      double aU = 0.0;
+      double aV = 0.0;
+      theProjector.Point(anIndex).Parameter(aU, aV);
+      theParams[0] = Clamp(aU, theDomain[0], theSurface.IsUPeriodic() ? theSurface.UPeriod() : 0.0);
+      theParams[1] = Clamp(aV, theDomain[1], theSurface.IsVPeriodic() ? theSurface.VPeriod() : 0.0);
+    }
+  }
+}
+
+//! Finds a pair of points at constant distance of parallel geometry inside of ranges.
+//! @param[in] theGeometry1 curve or surface
+//! @param[in] theDomain1 ranges of its parameters
+//! @param[in] theGeometry2 surface
+//! @param[in] theDomain2 ranges of its parameters
+//! @param[in] theSquareDistance constant squared distance
+//! @param[out] theParams parameters of first side followed by those of second side
+//! @return false if ranges have no such pair
+template <class Geometry1, size_t N1, class Geometry2, size_t N2>
+bool FindPair(const Geometry1&                           theGeometry1,
+              const std::array<MathUtils::Domain1D, N1>& theDomain1,
+              const Geometry2&                           theGeometry2,
+              const std::array<MathUtils::Domain1D, N2>& theDomain2,
+              const double                               theSquareDistance,
+              std::array<double, 4>&                     theParams)
+{
+  // Limit of alternating projections from one start.
+  constexpr size_t THE_NB_STEPS = 100;
+
+  // Projectors are reused by all steps.
+  std::conditional_t<N1 == 1, Extrema_ExtPC, Extrema_ExtPS> aProjector1;
+  std::conditional_t<N2 == 1, Extrema_ExtPC, Extrema_ExtPS> aProjector2;
+  Prepare(aProjector1, theGeometry1);
+  Prepare(aProjector2, theGeometry2);
+
+  size_t aNbStarts = 1;
+  for (size_t anIndex = 0; anIndex < N2; ++anIndex)
+  {
+    aNbStarts *= 3;
+  }
+  for (size_t aStart = 0; aStart < aNbStarts; ++aStart)
+  {
+    size_t aDigits = aStart;
+    for (size_t anIndex = 0; anIndex < N2; ++anIndex, aDigits /= 3)
+    {
+      theParams[N1 + anIndex] =
+        ExtremaPC_ImplTools::Samples(theDomain2[anIndex])[(aDigits + 1) % 3];
+    }
+    for (size_t anIndex = 0; anIndex < N1; ++anIndex)
+    {
+      theParams[anIndex] = ExtremaPC_ImplTools::Samples(theDomain1[anIndex])[1];
+    }
+    for (size_t aStep = 0; aStep < THE_NB_STEPS; ++aStep)
+    {
+      const std::array<double, 4> aPrevious = theParams;
+      const gp_Pnt aPoint2 = ExtremaPC_ImplTools::Value(theGeometry2, theParams.data() + N1);
+      Project(aProjector1, theGeometry1, theDomain1, aPoint2, theParams.data());
+      const gp_Pnt aPoint1 = ExtremaPC_ImplTools::Value(theGeometry1, theParams.data());
+      if (ExtremaPC_ImplTools::IsSameDistance(aPoint1.SquareDistance(aPoint2), theSquareDistance))
+      {
+        return true;
+      }
+      Project(aProjector2, theGeometry2, theDomain2, aPoint1, theParams.data() + N1);
+      if (ExtremaPC_ImplTools::IsSameDistance(
+            aPoint1.SquareDistance(ExtremaPC_ImplTools::Value(theGeometry2, theParams.data() + N1)),
+            theSquareDistance))
+      {
+        return true;
+      }
+      // No progress from this start.
+      if (theParams == aPrevious)
+      {
+        break;
+      }
+    }
+  }
+  return false;
+}
+
+} // namespace ExtremaPS_ImplTools
+
+#endif // _ExtremaPS_ImplTools_HeaderFile

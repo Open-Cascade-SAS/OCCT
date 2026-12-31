@@ -53,6 +53,9 @@ public:
                             const double aTaperAngle,
                             const bool   aIsCW);
 
+  //! Returns a copy of this curve.
+  Standard_EXPORT occ::handle<Adaptor3d_Curve> ShallowCopy() const override;
+
   //! Gets first parameter
   Standard_EXPORT double FirstParameter() const override;
 

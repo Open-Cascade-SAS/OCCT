@@ -164,8 +164,8 @@ public:
   bool IsEqual(const gp_XYZ& theOther, const double theTolerance) const
 
   {
-    return (std::abs(x - theOther.x) < theTolerance) && (std::abs(y - theOther.y) < theTolerance)
-           && (std::abs(z - theOther.z) < theTolerance);
+    return (std::abs(x - theOther.x) <= theTolerance) && (std::abs(y - theOther.y) <= theTolerance)
+           && (std::abs(z - theOther.z) <= theTolerance);
   }
 
   //! @code

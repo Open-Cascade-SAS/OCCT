@@ -1,0 +1,53 @@
+// Copyright (c) 2026 OPEN CASCADE SAS
+//
+// This file is part of Open CASCADE Technology software library.
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License version 2.1 as published
+// by the Free Software Foundation, with special exception defined in the file
+// OCCT_LGPL_EXCEPTION.txt. Consult the file LICENSE_LGPL_21.txt included in OCCT
+// distribution for complete text of the license and disclaimer of any warranty.
+//
+// Alternatively, this file may be used under the terms of Open CASCADE
+// commercial license or contractual agreement.
+
+#ifndef _BRepGProp_Kronrod_HeaderFile
+#define _BRepGProp_Kronrod_HeaderFile
+
+#include <MathInteg_Kronrod.hxx>
+
+#include <cstddef>
+#include <cstdint>
+
+//! Adds integral of theFunc on [theLower, theUpper] and its absolute error to sums.
+//! @param[in] theNbPoints  smallest number of points of rule
+//! @param[in] theTolerance relative tolerance; it is not a failure if it is not reached
+//! @return false if function cannot be evaluated
+template <class TheFunction>
+bool BRepGProp_AddKronrodIntegral(TheFunction&   theFunc,
+                                  const double   theLower,
+                                  const double   theUpper,
+                                  const int      theNbPoints,
+                                  const double   theTolerance,
+                                  const uint32_t theMaxIterations,
+                                  double&        theSum,
+                                  double&        theError)
+{
+  MathInteg::KronrodConfig aConfig(theTolerance, theMaxIterations);
+  aConfig.NbGaussPoints = static_cast<size_t>(theNbPoints / 2);
+  // A zero integral cannot reach relative tolerance: stop when only noise is left.
+  aConfig.StopIfUnresolved = true;
+  const MathUtils::IntegResult anIntegral =
+    MathInteg::Kronrod(theFunc, theLower, theUpper, aConfig);
+  if (!anIntegral.Value.has_value()
+      || (!anIntegral.IsDone() && anIntegral.Status != MathUtils::Status::MaxIterations
+          && anIntegral.Status != MathUtils::Status::NotConverged))
+  {
+    return false;
+  }
+  theSum += *anIntegral.Value;
+  theError += anIntegral.AbsoluteError.value_or(0.0);
+  return true;
+}
+
+#endif // _BRepGProp_Kronrod_HeaderFile

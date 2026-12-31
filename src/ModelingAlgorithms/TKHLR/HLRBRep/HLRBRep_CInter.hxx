@@ -33,7 +33,6 @@ class HLRBRep_CurveTool;
 class HLRBRep_TheProjPCurOfCInter;
 class HLRBRep_TheIntConicCurveOfCInter;
 class HLRBRep_TheIntersectorOfTheIntConicCurveOfCInter;
-class HLRBRep_IntConicCurveOfCInter;
 class HLRBRep_TheIntPCurvePCurveOfCInter;
 class HLRBRep_ThePolygon2dOfTheIntPCurvePCurveOfCInter;
 class HLRBRep_TheDistBetweenPCurvesOfTheIntPCurvePCurveOfCInter;
@@ -140,34 +139,15 @@ private:
                                        const double            Tol,
                                        const bool              Composite);
 
-  //! Part of InternalCompositePerform function
-  Standard_EXPORT void InternalCompositePerform_noRecurs(const int               NbInterC1,
-                                                         const HLRBRep_CurvePtr& C1,
-                                                         const int               NumInterC1,
-                                                         const NCollection_Array1<double>& Tab1,
-                                                         const IntRes2d_Domain&            D1,
-                                                         const int               NbInterC2,
-                                                         const HLRBRep_CurvePtr& C2,
-                                                         const int               NumInterC2,
-                                                         const NCollection_Array1<double>& Tab2,
-                                                         const IntRes2d_Domain&            D2,
-                                                         const double                      TolConf,
-                                                         const double                      Tol);
-
-  //! Intersection between 2 curves.
+  //! Intersects continuity intervals with cached domains and conservative bounds.
   Standard_EXPORT void InternalCompositePerform(const HLRBRep_CurvePtr&           C1,
                                                 const IntRes2d_Domain&            D1,
-                                                const int                         N1,
-                                                const int                         NB1,
                                                 const NCollection_Array1<double>& Tab1,
                                                 const HLRBRep_CurvePtr&           C2,
                                                 const IntRes2d_Domain&            D2,
-                                                const int                         N2,
-                                                const int                         NB2,
                                                 const NCollection_Array1<double>& Tab2,
                                                 const double                      TolConf,
-                                                const double                      Tol,
-                                                const bool                        Composite);
+                                                const double                      Tol);
 
   double                             param1inf;
   double                             param1sup;
@@ -202,8 +182,6 @@ private:
 #define IntCurve_TheIntersectorOfTheIntConicCurve HLRBRep_TheIntersectorOfTheIntConicCurveOfCInter
 #define IntCurve_TheIntersectorOfTheIntConicCurve_hxx                                              \
   <HLRBRep_TheIntersectorOfTheIntConicCurveOfCInter.hxx>
-#define IntCurve_IntConicCurve HLRBRep_IntConicCurveOfCInter
-#define IntCurve_IntConicCurve_hxx <HLRBRep_IntConicCurveOfCInter.hxx>
 #define IntCurve_TheIntPCurvePCurve HLRBRep_TheIntPCurvePCurveOfCInter
 #define IntCurve_TheIntPCurvePCurve_hxx <HLRBRep_TheIntPCurvePCurveOfCInter.hxx>
 #define IntCurve_ThePolygon2dOfTheIntPCurvePCurve HLRBRep_ThePolygon2dOfTheIntPCurvePCurveOfCInter
@@ -253,8 +231,6 @@ private:
 #undef IntCurve_TheIntersectorOfTheIntConicCurve_hxx
 #undef IntCurve_TheIntersectorOfTheIntConicCurve
 #undef IntCurve_TheIntersectorOfTheIntConicCurve_hxx
-#undef IntCurve_IntConicCurve
-#undef IntCurve_IntConicCurve_hxx
 #undef IntCurve_TheIntPCurvePCurve
 #undef IntCurve_TheIntPCurvePCurve_hxx
 #undef IntCurve_ThePolygon2dOfTheIntPCurvePCurve

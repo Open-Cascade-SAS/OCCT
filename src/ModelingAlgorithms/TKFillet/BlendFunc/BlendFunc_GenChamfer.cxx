@@ -29,7 +29,7 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Precision.hxx>
 #include <Standard_NotImplemented.hxx>
 
@@ -60,34 +60,34 @@ void BlendFunc_GenChamfer::Set(const double, const double) {}
 
 //=================================================================================================
 
-void BlendFunc_GenChamfer::GetTolerance(math_Vector& Tolerance, const double Tol) const
+void BlendFunc_GenChamfer::GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const
 {
-  Tolerance(1) = surf1->UResolution(Tol);
-  Tolerance(2) = surf1->VResolution(Tol);
-  Tolerance(3) = surf2->UResolution(Tol);
-  Tolerance(4) = surf2->VResolution(Tol);
+  Tolerance.ChangeAt(0) = surf1->UResolution(Tol);
+  Tolerance.ChangeAt(1) = surf1->VResolution(Tol);
+  Tolerance.ChangeAt(2) = surf2->UResolution(Tol);
+  Tolerance.ChangeAt(3) = surf2->VResolution(Tol);
 }
 
 //=================================================================================================
 
-void BlendFunc_GenChamfer::GetBounds(math_Vector& InfBound, math_Vector& SupBound) const
+void BlendFunc_GenChamfer::GetBounds(MathUtils_Vector& InfBound, MathUtils_Vector& SupBound) const
 {
-  InfBound(1) = surf1->FirstUParameter();
-  InfBound(2) = surf1->FirstVParameter();
-  InfBound(3) = surf2->FirstUParameter();
-  InfBound(4) = surf2->FirstVParameter();
-  SupBound(1) = surf1->LastUParameter();
-  SupBound(2) = surf1->LastVParameter();
-  SupBound(3) = surf2->LastUParameter();
-  SupBound(4) = surf2->LastVParameter();
+  InfBound.ChangeAt(0) = surf1->FirstUParameter();
+  InfBound.ChangeAt(1) = surf1->FirstVParameter();
+  InfBound.ChangeAt(2) = surf2->FirstUParameter();
+  InfBound.ChangeAt(3) = surf2->FirstVParameter();
+  SupBound.ChangeAt(0) = surf1->LastUParameter();
+  SupBound.ChangeAt(1) = surf1->LastVParameter();
+  SupBound.ChangeAt(2) = surf2->LastUParameter();
+  SupBound.ChangeAt(3) = surf2->LastVParameter();
 
   for (int i = 1; i <= 4; i++)
   {
-    if (!Precision::IsInfinite(InfBound(i)) && !Precision::IsInfinite(SupBound(i)))
+    if (!Precision::IsInfinite(InfBound.At(i - 1)) && !Precision::IsInfinite(SupBound.At(i - 1)))
     {
-      const double range = (SupBound(i) - InfBound(i));
-      InfBound(i) -= range;
-      SupBound(i) += range;
+      const double range = (SupBound.At(i - 1) - InfBound.At(i - 1));
+      InfBound.ChangeAt(i - 1) -= range;
+      SupBound.ChangeAt(i - 1) += range;
     }
   }
 }
@@ -97,14 +97,6 @@ void BlendFunc_GenChamfer::GetBounds(math_Vector& InfBound, math_Vector& SupBoun
 double BlendFunc_GenChamfer::GetMinimalDistance() const
 {
   return distmin;
-}
-
-//=================================================================================================
-
-bool BlendFunc_GenChamfer::Values(const math_Vector& X, math_Vector& F, math_Matrix& D)
-{
-  bool val = Value(X, F);
-  return (val && Derivatives(X, D));
 }
 
 //=================================================================================================
@@ -174,8 +166,8 @@ void BlendFunc_GenChamfer::GetShape(int& NbPoles, int& NbKnots, int& Degree, int
 void BlendFunc_GenChamfer::GetTolerance(const double BoundTol,
                                         const double,
                                         const double,
-                                        math_Vector& Tol3d,
-                                        math_Vector&) const
+                                        MathUtils_Vector& Tol3d,
+                                        MathUtils_Vector&) const
 {
   Tol3d.Init(BoundTol);
 }
@@ -222,8 +214,8 @@ bool BlendFunc_GenChamfer::Section(const Blend_Point&            P,
                                    NCollection_Array1<double>&   Weights,
                                    NCollection_Array1<double>&   DWeights)
 {
-  math_Vector sol(1, 4), valsol(1, 4), secmember(1, 4);
-  math_Matrix gradsol(1, 4, 1, 4);
+  MathUtils_Vector sol(1, 4), valsol(1, 4), secmember(1, 4);
+  MathUtils_Matrix gradsol(1, 4, 1, 4);
 
   double prm = P.Parameter();
   int    low = Poles.Lower();
@@ -269,10 +261,10 @@ void BlendFunc_GenChamfer::Section(const Blend_Point&            P,
                                    NCollection_Array1<gp_Pnt2d>& Poles2d,
                                    NCollection_Array1<double>&   Weights)
 {
-  double      u1, v1, u2, v2, prm = P.Parameter();
-  int         low = Poles.Lower();
-  int         upp = Poles.Upper();
-  math_Vector X(1, 4), F(1, 4);
+  double           u1, v1, u2, v2, prm = P.Parameter();
+  int              low = Poles.Lower();
+  int              upp = Poles.Upper();
+  MathUtils_Vector X(1, 4), F(1, 4);
 
   P.ParametersOnS1(u1, v1);
   P.ParametersOnS2(u2, v2);

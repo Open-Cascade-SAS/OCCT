@@ -29,14 +29,15 @@
 #include <Extrema_FuncPSDist.hxx>
 #include <Extrema_POnSurf.hxx>
 #include <ElCLib.hxx>
+#include <GeomLib_SystemSolver.hxx>
 #include <gp_Pnt.hxx>
-#include <math_FunctionSetRoot.hxx>
-#include <math_NewtonFunctionSetRoot.hxx>
-#include <math_BFGS.hxx>
-#include <math_FRPR.hxx>
 #include <StdFail_NotDone.hxx>
+#include <Extrema_DistanceMinimizer.pxx>
 
-static void CorrectTol(const double theU0, const double theV0, math_Vector& theTol)
+#include <cmath>
+#include <optional>
+
+static void CorrectTol(const double theU0, const double theV0, MathUtils_Vector& theTol)
 {
   // Correct tolerance for large values of UV parameters
   constexpr double aTolRef  = Precision::PConfusion();
@@ -67,6 +68,29 @@ static void CorrectTol(const double theU0, const double theV0, math_Vector& theT
     theTol(2) = std::max(theTol(2), tol);
   }
 }
+
+namespace
+{
+//==================================================================================================
+
+// Minimizes square distance from theStart. Bounds are used only if theStart is inside them.
+std::optional<Extrema_DistanceMinimizer::Minimum> minimizeSquareDistance(
+  Extrema_FuncPSDist&     theFunction,
+  const MathUtils_Vector& theStart,
+  const MathUtils_Vector& theLower,
+  const MathUtils_Vector& theUpper)
+{
+  // Bounds keep search inside of surface, because function has no value outside.
+  bool isInside = true;
+  for (size_t anIdx = 0; anIdx < theStart.Size(); ++anIdx)
+  {
+    isInside = isInside && theStart.At(anIdx) >= theLower.At(anIdx)
+               && theStart.At(anIdx) <= theUpper.At(anIdx);
+  }
+  return isInside ? Extrema_DistanceMinimizer::Minimize(theFunction, theStart, theLower, theUpper)
+                  : Extrema_DistanceMinimizer::Minimize(theFunction, theStart);
+}
+} // namespace
 
 //=================================================================================================
 
@@ -137,7 +161,7 @@ void Extrema_GenLocateExtPS::Perform(const gp_Pnt& theP,
   myDone = false;
 
   // Prepare initial data structures.
-  math_Vector aTol(1, 2), aStart(1, 2), aBoundInf(1, 2), aBoundSup(1, 2);
+  MathUtils_Vector aTol(1, 2), aStart(1, 2), aBoundInf(1, 2), aBoundSup(1, 2);
 
   // Tolerance.
   aTol(1) = myTolU;
@@ -166,33 +190,18 @@ void Extrema_GenLocateExtPS::Perform(const gp_Pnt& theP,
   if (isDistanceCriteria)
   {
     // Distance criteria.
-    double      aRelTol = 1.e-8;
-    math_Vector aResPnt(1, 2);
-
     Extrema_FuncPSDist F(mySurf, theP);
 
-    math_BFGS aSolver(2, aRelTol);
-    aSolver.Perform(F, aStart);
-
-    if (!aSolver.IsDone())
+    const std::optional<Extrema_DistanceMinimizer::Minimum> aMinimum =
+      minimizeSquareDistance(F, aStart, aBoundInf, aBoundSup);
+    if (!aMinimum)
     {
-      // Try another method
-      math_FRPR aSolver1(F, aRelTol);
-      aSolver1.Perform(F, aStart);
-      if (!aSolver1.IsDone())
-      {
-        return;
-      }
-      aSolver1.Location(aResPnt);
-      mySqDist = aSolver1.Minimum();
+      return;
     }
-    else
-    {
-      aSolver.Location(aResPnt);
-      mySqDist = aSolver.Minimum();
-    }
-
-    myPoint.SetParameters(aResPnt(1), aResPnt(2), mySurf.Value(aResPnt(1), aResPnt(2)));
+    const double aU = aMinimum->Point.At(0);
+    const double aV = aMinimum->Point.At(1);
+    mySqDist        = aMinimum->SquareDistance;
+    myPoint.SetParameters(aU, aV, mySurf.Value(aU, aV));
     myDone = true;
   }
   else
@@ -210,37 +219,52 @@ void Extrema_GenLocateExtPS::Perform(const gp_Pnt& theP,
     bool isCorrectTol = (std::abs(aTol(1) - myTolU) > Precision::PConfusion()
                          || std::abs(aTol(2) - myTolV) > Precision::PConfusion());
 
-    math_FunctionSetRoot aSR(F, aTol);
-    aSR.Perform(F, aStart, aBoundInf, aBoundSup);
+    const MathSys::SystemResult aStepResult =
+      GeomLib_SystemSolver::SolveStep(F, aStart, aTol, aBoundInf, aBoundSup);
+    mySqDist = F.SquareDistance();
+    myPoint  = F.Point();
 
-    if (!aSR.IsDone() || isCorrectTol)
+    if (!aStepResult.IsDone() || isCorrectTol)
     {
       if (isCorrectTol)
       {
         aTol(1) = myTolU;
         aTol(2) = myTolV;
       }
-      math_NewtonFunctionSetRoot aNSR(F, aTol, Precision::Confusion());
-      aNSR.Perform(F, aStart, aBoundInf, aBoundSup);
-      if (!aSR.IsDone() && !aNSR.IsDone())
+      const MathSys::SystemResult aNewtonResult =
+        GeomLib_SystemSolver::SolveResidual(F,
+                                            aStart,
+                                            aTol,
+                                            Precision::Confusion(),
+                                            aBoundInf,
+                                            aBoundSup);
+      const bool isNewtonDone = aNewtonResult.IsDone();
+      // Point of an unfinished search is valid if its residual meets limit used above.
+      const bool isStepValid =
+        aStepResult.IsDone()
+        || (aStepResult.ResidualNorm && *aStepResult.ResidualNorm <= Precision::Confusion());
+      if (!isStepValid && !isNewtonDone)
       {
         return;
       }
-    }
-
-    double aNbExt = F.NbExt();
-    mySqDist      = F.SquareDistance(1);
-    myPoint       = F.Point(1);
-    int i;
-    for (i = 2; i <= aNbExt; ++i)
-    {
-      if (F.SquareDistance(i) < mySqDist)
+      if (isNewtonDone)
       {
-        mySqDist = F.SquareDistance(i);
-        myPoint  = F.Point(i);
+        double aStepU = 0.0, aStepV = 0.0, aU = 0.0, aV = 0.0;
+        myPoint.Parameter(aStepU, aStepV);
+        const Extrema_POnSurf aPoint = F.Point();
+        aPoint.Parameter(aU, aV);
+        const bool isSame = (aU - aStepU) * (aU - aStepU) + (aV - aStepV) * (aV - aStepV)
+                            <= Precision::SquarePConfusion();
+        if (!isStepValid || !std::isfinite(mySqDist) || (!isSame && F.SquareDistance() < mySqDist))
+        {
+          mySqDist = F.SquareDistance();
+          myPoint  = aPoint;
+        }
       }
     }
-    myDone = true;
+
+    // Square distance can overflow.
+    myDone = std::isfinite(mySqDist);
   }
 }
 

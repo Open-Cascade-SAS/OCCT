@@ -22,6 +22,7 @@
 #define No_Standard_RangeError
 #define No_Standard_OutOfRange
 
+#include <AppParCurves_GradientSettings.pxx>
 #include <AppParCurves_MultiCurve.hxx>
 #include <AppParCurves_MultiPoint.hxx>
 #include <Standard_Integer.hxx>
@@ -38,7 +39,7 @@ AppParCurves_Function::AppParCurves_Function(
   const int                                                              FirstPoint,
   const int                                                              LastPoint,
   const occ::handle<NCollection_HArray1<AppParCurves_ConstraintCouple>>& TheConstraints,
-  const math_Vector&                                                     Parameters,
+  const MathUtils_Vector&                                                Parameters,
   const int                                                              Deg)
     : Done(false),
       MyMultiLine(SSP),
@@ -64,7 +65,6 @@ AppParCurves_Function::AppParCurves_Function(
   FirstP        = FirstPoint;
   LastP         = LastPoint;
   myConstraints = TheConstraints;
-  NbP           = LastP - FirstP + 1;
   Adeb          = FirstP;
   Afin          = LastP;
   Degre         = Deg;
@@ -187,7 +187,7 @@ AppParCurves_Constraint AppParCurves_Function::LastConstraint(
   return Cons;
 }
 
-bool AppParCurves_Function::Value(const math_Vector& X, double& F)
+bool AppParCurves_Function::Value(const MathUtils_Vector& X, double& F)
 {
   Done = false;
 
@@ -213,9 +213,9 @@ bool AppParCurves_Function::Value(const math_Vector& X, double& F)
   {
     int Npol = Degre + 1;
     //    bool Ext = true;
-    int         Ci, i, j, dimen;
-    double      AA, BB, CC, AIJ, FX, FY, FZ, Fi;
-    math_Vector PTCXCI(1, Npol), PTCYCI(1, Npol), PTCZCI(1, Npol);
+    int              Ci, i, j, dimen;
+    double           AA, BB, CC, AIJ, FX, FY, FZ, Fi;
+    MathUtils_Vector PTCXCI(1, Npol), PTCYCI(1, Npol), PTCZCI(1, Npol);
     ERR3d = ERR2d = 0.0;
 
     MyMultiCurve = MyLeastSquare.BezierValue();
@@ -296,7 +296,7 @@ bool AppParCurves_Function::Value(const math_Vector& X, double& F)
   return true;
 }
 
-void AppParCurves_Function::Perform(const math_Vector& X)
+void AppParCurves_Function::Perform(const MathUtils_Vector& X)
 {
   Done = false;
   int j;
@@ -328,15 +328,15 @@ void AppParCurves_Function::Perform(const math_Vector& X)
     double                  Scal, AA, BB, CC, DAA, DBB, DCC;
     double                  FX, FY, FZ, AIJ, DAIJ, px, py, pz, Fi;
     AppParCurves_Constraint Cons = AppParCurves_NoConstraint;
-    math_Matrix             Grad_F(FirstP, LastP, 1, NbCu, 0.0);
-    math_Vector             PTCXCI(1, Npol), PTCYCI(1, Npol), PTCZCI(1, Npol);
-    math_Vector             PTCOXCI(1, Npol), PTCOYCI(1, Npol), PTCOZCI(1, Npol);
+    MathUtils_Matrix        Grad_F(FirstP, LastP, 1, NbCu, 0.0);
+    MathUtils_Vector        PTCXCI(1, Npol), PTCYCI(1, Npol), PTCZCI(1, Npol);
+    MathUtils_Vector        PTCOXCI(1, Npol), PTCOYCI(1, Npol), PTCOZCI(1, Npol);
     //    bool Ext = true;
     ERR3d = ERR2d = 0.0;
 
-    math_Matrix PTCOX(1, Npol, 1, NbCu), PTCOY(1, Npol, 1, NbCu), PTCOZ(1, Npol, 1, NbCu);
-    math_Matrix PTCX(1, Npol, 1, NbCu), PTCY(1, Npol, 1, NbCu), PTCZ(1, Npol, 1, NbCu);
-    int         Inc;
+    MathUtils_Matrix PTCOX(1, Npol, 1, NbCu), PTCOY(1, Npol, 1, NbCu), PTCOZ(1, Npol, 1, NbCu);
+    MathUtils_Matrix PTCX(1, Npol, 1, NbCu), PTCY(1, Npol, 1, NbCu), PTCZ(1, Npol, 1, NbCu);
+    int              Inc;
 
     MyMultiCurve = MyLeastSquare.BezierValue();
 
@@ -379,26 +379,26 @@ void AppParCurves_Function::Perform(const math_Vector& X)
       ValGrad_F(j) = 0.0;
     }
 
-    math_Matrix TrA(A.LowerCol(), A.UpperCol(), A.LowerRow(), A.UpperRow());
-    math_Matrix TrDA(DA.LowerCol(), DA.UpperCol(), DA.LowerRow(), DA.UpperRow());
-    math_Matrix RESTM(A.LowerCol(), A.UpperCol(), A.LowerCol(), A.UpperCol());
+    MathUtils_Matrix TrA(A.LowerCol(), A.UpperCol(), A.LowerRow(), A.UpperRow());
+    MathUtils_Matrix TrDA(DA.LowerCol(), DA.UpperCol(), DA.LowerRow(), DA.UpperRow());
+    MathUtils_Matrix RESTM(A.LowerCol(), A.UpperCol(), A.LowerCol(), A.UpperCol());
 
-    const math_Matrix& K  = Resol.ConstraintMatrix();
-    const math_Matrix& DK = Resol.ConstraintDerivative(MyMultiLine, X, Degre, DA);
-    math_Matrix        TK(K.LowerCol(), K.UpperCol(), K.LowerRow(), K.UpperRow());
-    TK                        = K.Transposed();
-    const math_Vector& Vardua = Resol.Duale();
-    math_Matrix        KK(K.LowerCol(), K.UpperCol(), Vardua.Lower(), Vardua.Upper());
+    const MathUtils_Matrix& K  = Resol.ConstraintMatrix();
+    const MathUtils_Matrix& DK = Resol.ConstraintDerivative(MyMultiLine, myParameters, Degre, DA);
+    MathUtils_Matrix        TK(K.LowerCol(), K.UpperCol(), K.LowerRow(), K.UpperRow());
+    TK                             = K.Transposed();
+    const MathUtils_Vector& Vardua = Resol.Duale();
+    MathUtils_Matrix        KK(K.LowerCol(), K.UpperCol(), Vardua.Lower(), Vardua.Upper());
     KK = (K.Transposed()) * (Resol.InverseMatrix());
-    math_Matrix DTK(DK.LowerCol(), DK.UpperCol(), DK.LowerRow(), DK.UpperRow());
+    MathUtils_Matrix DTK(DK.LowerCol(), DK.UpperCol(), DK.LowerRow(), DK.UpperRow());
     DTK   = DK.Transposed();
     TrA   = A.Transposed();
     TrDA  = DA.Transposed();
     RESTM = ((A.Transposed() * A).Inverse());
 
-    math_Vector DPTCO(1, K.ColNumber());
-    math_Matrix DPTCO1(FirstP, LastP, 1, K.ColNumber());
-    math_Vector DKPTC(1, K.RowNumber());
+    MathUtils_Vector DPTCO(1, K.ColNumber());
+    MathUtils_Matrix DPTCO1(FirstP, LastP, 1, K.ColNumber());
+    MathUtils_Vector DKPTC(1, K.RowNumber());
 
     FVal = 0.0;
     for (Ci = 1; Ci <= NbCu; Ci++)
@@ -497,7 +497,7 @@ void AppParCurves_Function::Perform(const math_Vector& X)
       }
     }
 
-    math_Vector DERR(DTK.LowerRow(), DTK.UpperRow());
+    MathUtils_Vector DERR(DTK.LowerRow(), DTK.UpperRow());
     DERR = (DTK)*Vardua - KK * ((DKPTC) + K * (DTK)*Vardua);
 
     // rajout du gradient avec contraintes:
@@ -506,17 +506,17 @@ void AppParCurves_Function::Perform(const math_Vector& X)
 
     Inc = 0;
 
-    math_Vector Errx(A.LowerRow(), A.UpperRow());
-    math_Vector Erry(A.LowerRow(), A.UpperRow());
-    math_Vector Errz(A.LowerRow(), A.UpperRow());
-    math_Vector Scalx(DA.LowerRow(), DA.UpperRow());
-    math_Vector Scaly(DA.LowerRow(), DA.UpperRow());
-    math_Vector Scalz(DA.LowerRow(), DA.UpperRow());
-    math_Vector Erruzax(PTCXCI.Lower(), PTCXCI.Upper());
-    math_Vector Erruzay(PTCYCI.Lower(), PTCYCI.Upper());
-    math_Vector Erruzaz(PTCZCI.Lower(), PTCZCI.Upper());
-    math_Vector TrDAPI(TrDA.LowerRow(), TrDA.UpperRow());
-    math_Vector TrAPI(TrA.LowerRow(), TrA.UpperRow());
+    MathUtils_Vector Errx(A.LowerRow(), A.UpperRow());
+    MathUtils_Vector Erry(A.LowerRow(), A.UpperRow());
+    MathUtils_Vector Errz(A.LowerRow(), A.UpperRow());
+    MathUtils_Vector Scalx(DA.LowerRow(), DA.UpperRow());
+    MathUtils_Vector Scaly(DA.LowerRow(), DA.UpperRow());
+    MathUtils_Vector Scalz(DA.LowerRow(), DA.UpperRow());
+    MathUtils_Vector Erruzax(PTCXCI.Lower(), PTCXCI.Upper());
+    MathUtils_Vector Erruzay(PTCYCI.Lower(), PTCYCI.Upper());
+    MathUtils_Vector Erruzaz(PTCZCI.Lower(), PTCZCI.Upper());
+    MathUtils_Vector TrDAPI(TrDA.LowerRow(), TrDA.UpperRow());
+    MathUtils_Vector TrAPI(TrA.LowerRow(), TrA.UpperRow());
 
     for (Ci = 1; Ci <= NbCu; Ci++)
     {
@@ -650,12 +650,7 @@ void AppParCurves_Function::Perform(const math_Vector& X)
   Done = true;
 }
 
-int AppParCurves_Function::NbVariables() const
-{
-  return NbP;
-}
-
-bool AppParCurves_Function::Gradient(const math_Vector& X, math_Vector& G)
+bool AppParCurves_Function::Gradient(const MathUtils_Vector& X, MathUtils_Vector& G)
 {
 
   Perform(X);
@@ -668,7 +663,7 @@ bool AppParCurves_Function::Gradient(const math_Vector& X, math_Vector& G)
   return true;
 }
 
-bool AppParCurves_Function::Values(const math_Vector& X, double& F, math_Vector& G)
+bool AppParCurves_Function::Values(const MathUtils_Vector& X, double& F, MathUtils_Vector& G)
 {
 
   Perform(X);
@@ -703,7 +698,25 @@ double AppParCurves_Function::MaxError2d() const
   return ERR2d;
 }
 
-const math_Vector& AppParCurves_Function::NewParameters() const
+const MathUtils_Vector& AppParCurves_Function::NewParameters() const
 {
   return myParameters;
+}
+
+//==================================================================================================
+
+bool AppParCurves_Function::InitialInverseHessian(const MathUtils_Vector&,
+                                                  MathUtils_Vector& theDiagonal)
+{
+  if (!Done)
+  {
+    return false;
+  }
+  const AppParCurves_MultiCurve aCurve = Contraintes ? MyMultiCurve : MyLeastSquare.BezierValue();
+  return AppParCurves_InverseHessianDiagonal(aCurve,
+                                             MyLeastSquare.DerivativeFunctionMatrix(),
+                                             MyLeastSquare.KIndex(),
+                                             Degre,
+                                             FirstP,
+                                             theDiagonal);
 }

@@ -24,7 +24,7 @@
 #include <HLRBRep_TypeDef.hxx>
 #include <Standard_Boolean.hxx>
 #include <HLRBRep_TheDistBetweenPCurvesOfTheIntPCurvePCurveOfCInter.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 class HLRBRep_CurveTool;
 class HLRBRep_TheProjPCurOfCInter;
 class HLRBRep_TheIntPCurvePCurveOfCInter;
@@ -68,11 +68,11 @@ private:
   int                                                       nbroots;
   double                                                    myTol;
   HLRBRep_TheDistBetweenPCurvesOfTheIntPCurvePCurveOfCInter FctDist;
-  math_Vector                                               ToleranceVector;
-  math_Vector                                               BInfVector;
-  math_Vector                                               BSupVector;
-  math_Vector                                               StartingPoint;
-  math_Vector                                               Root;
+  MathUtils_Vector                                          ToleranceVector;
+  MathUtils_Vector                                          BInfVector;
+  MathUtils_Vector                                          BSupVector;
+  MathUtils_Vector                                          StartingPoint;
+  MathUtils_Vector                                          Root;
   bool                                                      anErrorOccurred;
 };
 

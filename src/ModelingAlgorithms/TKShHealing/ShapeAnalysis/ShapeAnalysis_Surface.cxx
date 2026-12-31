@@ -1119,10 +1119,6 @@ int ShapeAnalysis_Surface::SurfaceNewton(const gp_Pnt2d& p2dPrev,
     {
       break;
     }
-    // check that iterations do not diverge
-    // pdn    double rs2 = rs.SquareMagnitude();
-    //    if ( rs2 > 4.*rs2p ) break;
-    //    rs2p = rs2;
 
     // test the step by uv and deviation from the solution
     double aResolution = std::max(1e-12, (U + V) * 10e-16);
@@ -1350,27 +1346,30 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
               dv = std::min(myVDelt, SurfAdapt.VResolution(preci));
             }
             constexpr double Tol = Precision::PConfusion();
-            myExtPS.SetFlag(Extrema_ExtFlag_MIN);
-            myExtPS.Initialize(SurfAdapt, uf - du, ul + du, vf - dv, vl + dv, Tol, Tol);
+            myExtPS.Initialize(SurfAdapt, ExtremaPS::Domain2D{uf - du, ul + du, vf - dv, vl + dv});
+            myExtPS.SetConfig(ExtremaPS::Config::FromTolerances(Tol, Tol));
             myExtOK = true;
           }
-          myExtPS.Perform(P3D);
-          int nPSurf = (myExtPS.IsDone() ? myExtPS.NbExt() : 0);
+          const ExtremaPS::Result& aResult =
+            myExtPS.Perform(P3D, Precision::Confusion(), ExtremaPS::MinimumSearchMode(SurfAdapt));
+          const int nPSurf =
+            aResult.IsDone() || aResult.IsInfinite() ? static_cast<int>(aResult.NbExt()) : 0;
 
           if (nPSurf > 0)
           {
-            double dist2Min = myExtPS.SquareDistance(1);
+            double dist2Min = aResult[0].SquareDistance;
             int    indMin   = 1;
             for (int sol = 2; sol <= nPSurf; sol++)
             {
-              double dist2 = myExtPS.SquareDistance(sol);
+              double dist2 = aResult[sol - 1].SquareDistance;
               if (dist2Min > dist2)
               {
                 dist2Min = dist2;
                 indMin   = sol;
               }
             }
-            myExtPS.Point(indMin).Parameter(S, T);
+            S = aResult[indMin - 1].U;
+            T = aResult[indMin - 1].V;
             // PTV 26.06.2002 WORKAROUND protect OCC486. Remove after fix bug.
             // file CEA_cuve-V5.igs Entityes 244, 259, 847, 925
             // if project point3D on SurfaceOfRevolution Extreme recompute 2d point, but
@@ -1443,16 +1442,6 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
             {
               myGap = disSurf;
             }
-
-            // On essaie Intersection Droite Passant par P3D / Surface
-            //	if ((myGap > preci)&&(!possLockal) ) {
-            //	  double SS, TT;
-            //	  disCurv = FindUV(P3D, mySurf, S, T, SS, TT);
-            //	  if (disCurv < preci || disCurv < myGap) {
-            //	    S = SS;
-            //	    T = TT;
-            //	  }
-            //	}
           }
           else
           {
@@ -1465,17 +1454,8 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
                    VV = T; //, DistMinOnIso;
                            //	ForgetNewton(P3D, mySurf, preci, UU, VV, DistMinOnIso);
             myGap = UVFromIso(P3D, preci, UU, VV);
-            //	if (DistMinOnIso > preci) {
-            //	  double SS, TT;
-            //	  double disCurv = FindUV(P3D, mySurf, UU, VV, SS, TT);
-            //	  if (disCurv < preci) {
-            //	    S = SS;
-            //	    T = TT;
-            //	  }
-            //	}
-            //	else {
-            S = UU;
-            T = VV;
+            S     = UU;
+            T     = VV;
             //	}
           }
         }

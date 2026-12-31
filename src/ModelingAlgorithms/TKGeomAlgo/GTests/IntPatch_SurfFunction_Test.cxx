@@ -22,8 +22,8 @@
 #include <gp_Pln.hxx>
 #include <gp_Sphere.hxx>
 #include <gp.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <IntWalk_TheFunctionOfTheInt2S.hxx>
 #include <Geom_SphericalSurface.hxx>
 #include <gtest/gtest.h>
@@ -36,7 +36,7 @@ TEST(IntPatch_SurfFunctionTest, TangentAfterValueUsesCurrentImplicitGradient)
     new GeomAdaptor_Surface(new Geom_Plane(gp_Pln(gp::Origin(), gp::DZ())));
   const IntSurf_Quadric    aSphere(gp_Sphere(gp_Ax3(), 1.0));
   IntPatch_TheSurfFunction aFunction(aSurface, aSphere);
-  math_Vector              aParameters(1, 2), aValue(1, 1);
+  MathUtils_Vector         aParameters(1, 2), aValue(1, 1);
   aParameters(1) = 1.0;
   aParameters(2) = 0.0;
   ASSERT_TRUE(aFunction.Value(aParameters, aValue));
@@ -49,8 +49,8 @@ TEST(IntPatch_SurfFunctionTest, DirectionAfterValueDoesNotUsePreviousGradient)
     new GeomAdaptor_Surface(new Geom_Plane(gp_Pln(gp::Origin(), gp::DZ())));
   const IntSurf_Quadric    aSphere(gp_Sphere(gp_Ax3(), 1.0));
   IntPatch_TheSurfFunction aFunction(aSurface, aSphere);
-  math_Vector              aParameters(1, 2), aValue(1, 1);
-  math_Matrix              aDerivatives(1, 1, 1, 2);
+  MathUtils_Vector         aParameters(1, 2), aValue(1, 1);
+  MathUtils_Matrix         aDerivatives(1, 1, 1, 2);
   aParameters(1) = 1.0;
   aParameters(2) = 0.0;
   ASSERT_TRUE(aFunction.Values(aParameters, aValue, aDerivatives));
@@ -77,8 +77,8 @@ TEST(IntWalk_SurfaceFunctionTest, TangencyAfterValueUsesCurrentDerivatives)
   aParameters.ChangeAt(1) = 0.0;
   aParameters.ChangeAt(2) = 0.0;
   aParameters.ChangeAt(3) = 0.0;
-  math_Vector aUV(1, 3), aLower(1, 3), anUpper(1, 3), aTolerance(1, 3), aValue(1, 3);
-  math_Matrix aDerivatives(1, 3, 1, 3);
+  MathUtils_Vector aUV(1, 3), aLower(1, 3), anUpper(1, 3), aTolerance(1, 3), aValue(1, 3);
+  MathUtils_Matrix aDerivatives(1, 3, 1, 3);
   aFunction
     .ComputeParameters(IntImp_VIsoparametricOnCaro1, aParameters, aUV, aLower, anUpper, aTolerance);
   aUV.ChangeAt(0) = 0.0;
@@ -103,7 +103,7 @@ TEST(IntPatch_SurfFunctionTest, TangencyUsesDoublePrecisionAngularThreshold)
     const occ::handle<Adaptor3d_Surface> aSurface = new GeomAdaptor_Surface(
       new Geom_Plane(gp_Pln(gp::Origin(), gp_Dir(aFactor * aRoundoffAngle, 0.0, 1.0))));
     IntPatch_TheSurfFunction aFunction(aSurface, aPlane);
-    math_Vector              aParameters(1, 2), aValue(1, 1);
+    MathUtils_Vector         aParameters(1, 2), aValue(1, 1);
     aParameters.Init(0.0);
     ASSERT_TRUE(aFunction.Value(aParameters, aValue));
     EXPECT_EQ(aFunction.IsTangent(), aFactor < 1.0) << "Angular factor " << aFactor;

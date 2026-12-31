@@ -23,16 +23,16 @@
 #include <gp_Pnt.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Vec.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
+#include <Standard_DefineAlloc.hxx>
 
-class math_Matrix;
+class MathUtils_Matrix;
 
 //! This class describes the function on a parametric surface.
 //! the form of the function is F(u,v) = 0 where u and v are
 //! the parametric coordinates of a point on the surface,
 //! to compute the contours of the surface.
-class Contap_SurfFunction : public math_FunctionSetWithDerivatives
+class Contap_SurfFunction
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -52,18 +52,18 @@ public:
   void Set(const double Tolerance);
 
   //! This method has to return 2.
-  Standard_EXPORT int NbVariables() const override;
+  Standard_EXPORT int NbVariables() const;
 
   //! This method has to return 1.
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
   //! The dimension of F is 1.
-  Standard_EXPORT bool Value(const math_Vector& X, math_Vector& F) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& X, MathUtils_Vector& F);
 
   //! The dimension of D is (1,2).
-  Standard_EXPORT bool Derivatives(const math_Vector& X, math_Matrix& D) override;
+  Standard_EXPORT bool Derivatives(const MathUtils_Vector& X, MathUtils_Matrix& D);
 
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
+  Standard_EXPORT bool Values(const MathUtils_Vector& X, MathUtils_Vector& F, MathUtils_Matrix& D);
 
   //! Root is the value of the function at the solution.
   //! It is a vector of dimension 1, i-e a real.

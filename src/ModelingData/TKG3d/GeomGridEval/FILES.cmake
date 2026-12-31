@@ -3,6 +3,8 @@ set(OCCT_GeomGridEval_FILES_LOCATION "${CMAKE_CURRENT_LIST_DIR}")
 set(OCCT_GeomGridEval_FILES
   # Common result structures
   GeomGridEval.hxx
+  # Shared evaluation of spline curves and surfaces
+  GeomGridEval_SplineRows.pxx
   # Curve evaluators
   GeomGridEval_Line.hxx
   GeomGridEval_Circle.hxx

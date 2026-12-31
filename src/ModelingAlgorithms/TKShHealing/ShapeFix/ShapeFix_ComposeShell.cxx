@@ -32,7 +32,7 @@
 #include <BRep_Tool.hxx>
 #include <BRepTools.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
-#include <Extrema_ExtPC2d.hxx>
+#include <ExtremaPC2d_Solver.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
@@ -214,6 +214,11 @@ void ShapeFix_ComposeShell::Init(const occ::handle<ShapeExtend_CompositeSurface>
 
 bool ShapeFix_ComposeShell::Perform()
 {
+  if (Context().IsNull())
+  {
+    SetContext(new ShapeBuild_ReShape);
+  }
+
   myStatus           = ShapeExtend::EncodeStatus(ShapeExtend_OK);
   myInvertEdgeStatus = false;
 
@@ -267,6 +272,11 @@ bool ShapeFix_ComposeShell::Perform()
 
 void ShapeFix_ComposeShell::SplitEdges()
 {
+  if (Context().IsNull())
+  {
+    SetContext(new ShapeBuild_ReShape);
+  }
+
   myStatus = ShapeExtend::EncodeStatus(ShapeExtend_OK);
 
   NCollection_Sequence<ShapeFix_WireSegment> seqw; // working data: wire segments
@@ -1056,8 +1066,9 @@ ShapeFix_WireSegment ShapeFix_ComposeShell::SplitWire(ShapeFix_WireSegment&     
     NCollection_Sequence<double> aNMVertParams;
     if (nbNMVert)
     {
-      Geom2dAdaptor_Curve adc(C2d);
-      int                 n = 1;
+      Geom2dAdaptor_Curve               adc(C2d);
+      std::optional<ExtremaPC2d_Solver> aProjector;
+      int                               n = 1;
       for (; n <= nbNMVert; n++)
       {
         gp_Pnt apV    = BRep_Tool::Pnt(TopoDS::Vertex(aNMVertices.Value(n)));
@@ -1072,23 +1083,18 @@ ShapeFix_WireSegment ShapeFix_ComposeShell::SplitWire(ShapeFix_WireSegment&     
         }
         else
         {
-          gp_Pnt2d        aP2d = aSurfTool->ValueOfUV(apV, Precision::Confusion());
-          Extrema_ExtPC2d aExtr(aP2d, adc);
-          if (aExtr.IsDone() && aExtr.NbExt())
+          gp_Pnt2d aP2d = aSurfTool->ValueOfUV(apV, Precision::Confusion());
+          if (!aProjector)
           {
-            adist2    = aExtr.SquareDistance(1);
-            int index = 1;
-            int k     = 2;
-            for (; k <= aExtr.NbExt(); k++)
-            {
-              double ad2 = aExtr.SquareDistance(k);
-              if (ad2 < adist2)
-              {
-                adist2 = ad2;
-                index  = k;
-              }
-            }
-            apar = aExtr.Point(index).Parameter();
+            aProjector.emplace(adc);
+          }
+          const ExtremaPC2d::Result&  aResult = aProjector->Perform(aP2d);
+          const std::optional<size_t> aNearest =
+            (aResult.IsDone() || aResult.IsInfinite()) ? aResult.MinIndex() : std::nullopt;
+          if (aNearest)
+          {
+            adist2 = aResult[*aNearest].SquareDistance;
+            apar   = aResult[*aNearest].Parameter;
           }
         }
         aNMVertParams.Append(apar);

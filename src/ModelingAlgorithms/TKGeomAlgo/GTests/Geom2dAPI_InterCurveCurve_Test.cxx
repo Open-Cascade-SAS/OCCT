@@ -12,8 +12,11 @@
 // commercial license or contractual agreement.
 
 #include <Geom2dAPI_InterCurveCurve.hxx>
-#include <Geom2d_BSplineCurve.hxx>
+#include <Adaptor2d_Line2d.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
+#include <Geom2dInt_GInter.hxx>
 #include <Geom2d_BezierCurve.hxx>
+#include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Ellipse.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
@@ -22,8 +25,7 @@
 #include <gp_Ax2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Dir2d.hxx>
-#include <math_NewtonFunctionRoot.hxx>
-#include <math_TrigonometricEquationFunction.hxx>
+#include <MathRoot_Newton.hxx>
 #include <Standard_NullObject.hxx>
 #include <Standard_OutOfRange.hxx>
 #include <Precision.hxx>
@@ -191,6 +193,25 @@ occ::handle<Geom2d_BSplineCurve> createOCC23706Curve2(const bool thePerturbed)
   }
   return new Geom2d_BSplineCurve(aPoles, aWeights, aKnots, aMultiplicities, 2);
 }
+
+//! Trigonometric equation A*cos(x)^2 + 2*B*cos(x)*sin(x) + C*cos(x) + D*sin(x) + E = 0.
+struct TrigonometricEquation
+{
+  double A; //!< coefficient of cos(x)^2
+  double B; //!< half of coefficient of cos(x)*sin(x)
+  double C; //!< coefficient of cos(x)
+  double D; //!< coefficient of sin(x)
+  double E; //!< constant term
+
+  bool Values(const double theX, double& theF, double& theDF) const
+  {
+    const double aCos = std::cos(theX);
+    const double aSin = std::sin(theX);
+    theF              = aCos * (A * aCos + 2.0 * B * aSin + C) + D * aSin + E;
+    theDF = 2.0 * (B * (aCos * aCos - aSin * aSin) - A * aCos * aSin) - C * aSin + D * aCos;
+    return true;
+  }
+};
 } // namespace
 
 TEST(Geom2dAPI_InterCurveCurve_Test, OCC29289_EllipseIntersectionNewtonRoot)
@@ -213,7 +234,7 @@ TEST(Geom2dAPI_InterCurveCurve_Test, OCC29289_EllipseIntersectionNewtonRoot)
   C = -.5;
   D = -.25;
   E = -.25;
-  math_TrigonometricEquationFunction MyF(A, B, C, D, E);
+  const TrigonometricEquation MyF{A, B, C, D, E};
 
   double Tol1  = 1.e-15;
   double Eps   = 1.5e-12;
@@ -228,10 +249,15 @@ TEST(Geom2dAPI_InterCurveCurve_Test, OCC29289_EllipseIntersectionNewtonRoot)
     double X    = Teta - 0.1 * (Teta - TetaPrev);
     TetaPrev    = Teta;
 
-    math_NewtonFunctionRoot Resol(MyF, X, Tol1, Eps, Nit[i - 1]);
+    MathRoot::NewtonInBoundsConfig aConfig;
+    aConfig.XTolerance        = Tol1;
+    aConfig.ResidualTolerance = Eps;
+    aConfig.MaxIterations     = static_cast<uint32_t>(Nit[i - 1]);
+    const MathUtils::ScalarResult Resol =
+      MathRoot::NewtonInBounds(MyF, X, RealFirst(), RealLast(), aConfig);
     ASSERT_TRUE(Resol.IsDone()) << "Error: Newton is not done for " << Teta;
 
-    double TetaNewton = Resol.Root();
+    const double TetaNewton = *Resol.Root;
     EXPECT_LE(std::abs(Teta - TetaNewton), 1.e-7) << "Error: Newton root is wrong for " << Teta;
   }
 }
@@ -333,4 +359,55 @@ TEST(Geom2dAPI_InterCurveCurve_Test, OCC29162_TrimmedEllipseLineIntersection)
   const gp_Pnt2d aPoint = anIntersector.Point(1);
   EXPECT_NEAR(aPoint.X(), -625.35188801291508, 1.e-7);
   EXPECT_NEAR(aPoint.Y(), -710.72104765746838, 1.e-7);
+}
+
+//=================================================================================================
+
+TEST(Geom2dAPI_InterCurveCurveTest, HalfLineRejectsDisjointCollinearBezier)
+{
+  // Overlap on excluded side of half-line, missing domain bounds.
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 3);
+  Geom2dInt_GInter             anIntersector;
+  for (const double aSign : {-1.0, 1.0})
+  {
+    aPoles(1)                                    = gp_Pnt2d(aSign * 1, 0);
+    aPoles(2)                                    = gp_Pnt2d(aSign * 2, 0);
+    aPoles(3)                                    = gp_Pnt2d(aSign * 3, 0);
+    const occ::handle<Geom2d_BezierCurve> aCurve = new Geom2d_BezierCurve(aPoles);
+    const Geom2dAdaptor_Curve             anArc(aCurve);
+    const Adaptor2d_Line2d                aRay(gp_Pnt2d(0, 0),
+                                gp_Dir2d(1, 0),
+                                aSign < 0 ? 0 : -RealLast(),
+                                aSign < 0 ? RealLast() : 0);
+    anIntersector.Perform(aRay, anArc, 1.e-9, 1.e-9);
+    ASSERT_TRUE(anIntersector.IsDone());
+    EXPECT_EQ(anIntersector.NbPoints(), 0);
+    EXPECT_EQ(anIntersector.NbSegments(), 0);
+  }
+}
+
+//==================================================================================================
+
+TEST(Geom2dAPI_InterCurveCurveTest, CubicSelfIntersectionPreservesBothParameters)
+{
+  // x=t*t, y=t*t*t-t, with t=4*u-2, crosses at t=-1 and t=1.
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 4);
+  aPoles(1)                                    = gp_Pnt2d(4.0, -6.0);
+  aPoles(2)                                    = gp_Pnt2d(-4.0 / 3.0, 26.0 / 3.0);
+  aPoles(3)                                    = gp_Pnt2d(-4.0 / 3.0, -26.0 / 3.0);
+  aPoles(4)                                    = gp_Pnt2d(4.0, 6.0);
+  const occ::handle<Geom2d_BezierCurve> aCurve = new Geom2d_BezierCurve(aPoles);
+  const Geom2dAPI_InterCurveCurve       anIntersection(aCurve, 1.0e-7);
+  ASSERT_TRUE(anIntersection.Intersector().IsDone());
+  ASSERT_EQ(anIntersection.NbPoints(), 1);
+  EXPECT_EQ(anIntersection.NbSegments(), 0);
+  const IntRes2d_IntersectionPoint& aPoint = anIntersection.Intersector().Point(1);
+  EXPECT_NEAR(aPoint.ParamOnFirst(), 0.25, 1.0e-7);
+  EXPECT_NEAR(aPoint.ParamOnSecond(), 0.75, 1.0e-7);
+  EXPECT_NEAR(aPoint.Value().X(), 1.0, 1.0e-7);
+  EXPECT_NEAR(aPoint.Value().Y(), 0.0, 1.0e-7);
+  EXPECT_NEAR(
+    aCurve->EvalD0(aPoint.ParamOnFirst()).Distance(aCurve->EvalD0(aPoint.ParamOnSecond())),
+    0.0,
+    1.0e-7);
 }

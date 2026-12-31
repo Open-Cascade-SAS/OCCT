@@ -17,7 +17,7 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <Blend_Function.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 #include <NCollection_Array1.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <Standard_Integer.hxx>
@@ -26,7 +26,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
 
-class math_Matrix;
+class MathUtils_Matrix;
 class gp_Lin;
 class Blend_Point;
 
@@ -43,12 +43,6 @@ public:
   //! returns the number of equations of the function.
   Standard_EXPORT int NbEquations() const override;
 
-  //! returns the values <F> of the functions and the derivatives
-  //! <D> for the variable <X>.
-  //! Returns True if the computation was done successfully,
-  //! False otherwise.
-  Standard_EXPORT bool Values(const math_Vector& X, math_Vector& F, math_Matrix& D) override;
-
   //! Sets the value of the parameter along the guide line.
   //! This determines the plane in which the solution has
   //! to be found.
@@ -60,9 +54,10 @@ public:
   //! function is not Cn.
   Standard_EXPORT void Set(const double First, const double Last) override;
 
-  Standard_EXPORT void GetTolerance(math_Vector& Tolerance, const double Tol) const override;
+  Standard_EXPORT void GetTolerance(MathUtils_Vector& Tolerance, const double Tol) const override;
 
-  Standard_EXPORT void GetBounds(math_Vector& InfBound, math_Vector& SupBound) const override;
+  Standard_EXPORT void GetBounds(MathUtils_Vector& InfBound,
+                                 MathUtils_Vector& SupBound) const override;
 
   //! Returns the minimal Distance between two
   //! extremities of calculated sections.
@@ -99,11 +94,11 @@ public:
   //! BoundTol error at the Boundary
   //! AngleTol tangent error at the Boundary
   //! SurfTol error inside the surface.
-  Standard_EXPORT void GetTolerance(const double BoundTol,
-                                    const double SurfTol,
-                                    const double AngleTol,
-                                    math_Vector& Tol3d,
-                                    math_Vector& Tol1D) const override;
+  Standard_EXPORT void GetTolerance(const double      BoundTol,
+                                    const double      SurfTol,
+                                    const double      AngleTol,
+                                    MathUtils_Vector& Tol3d,
+                                    MathUtils_Vector& Tol1D) const override;
 
   Standard_EXPORT void Knots(NCollection_Array1<double>& TKnots) override;
 

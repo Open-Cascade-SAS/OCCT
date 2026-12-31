@@ -31,8 +31,8 @@
 #include <FairCurve_DistributionOfSagging.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_XY.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 
 FairCurve_DistributionOfSagging::FairCurve_DistributionOfSagging(
   const int                                         BSplOrder,
@@ -46,7 +46,8 @@ FairCurve_DistributionOfSagging::FairCurve_DistributionOfSagging(
 {
 }
 
-bool FairCurve_DistributionOfSagging::Value(const math_Vector& TParam, math_Vector& Flexion)
+bool FairCurve_DistributionOfSagging::Value(const MathUtils_Vector& TParam,
+                                            MathUtils_Vector&       Flexion)
 {
   bool  Ok = true;
   int   ier, ii, jj, kk;
@@ -55,19 +56,19 @@ bool FairCurve_DistributionOfSagging::Value(const math_Vector& TParam, math_Vect
 
   // (0.0) initialisations generales
   Flexion.Init(0.0);
-  math_Matrix Base(1,
-                   4,
-                   1,
-                   MyBSplOrder); // On shouhaite utiliser la derive premieres
-                                 // Dans EvalBsplineBasis C" <=> DerivOrder = 3
-                                 // et il faut ajouter 1 rang dans la matrice Base => 4 rang
+  MathUtils_Matrix Base(1,
+                        4,
+                        1,
+                        MyBSplOrder); // On shouhaite utiliser la derive premieres
+                                      // Dans EvalBsplineBasis C" <=> DerivOrder = 3
+                                      // et il faut ajouter 1 rang dans la matrice Base => 4 rang
 
   ier = BSplCLib::EvalBsplineBasis(2,
                                    MyBSplOrder,
                                    MyFlatKnots->Array1(),
                                    TParam(TParam.Lower()),
                                    FirstNonZero,
-                                   Base);
+                                   Base.ChangeArray2());
   if (ier != 0)
   {
     return false;
@@ -103,8 +104,9 @@ bool FairCurve_DistributionOfSagging::Value(const math_Vector& TParam, math_Vect
   {
     // (2) Evaluation du gradient de la flexion locale.
 
-    math_Vector WGrad(1, 2 * MyBSplOrder + MyNbValAux), NumGrad(1, 2 * MyBSplOrder + MyNbValAux),
-      GradNormeCPrim(1, 2 * MyBSplOrder + MyNbValAux), NumduGrad(1, 2 * MyBSplOrder + MyNbValAux);
+    MathUtils_Vector WGrad(1, 2 * MyBSplOrder + MyNbValAux),
+      NumGrad(1, 2 * MyBSplOrder + MyNbValAux), GradNormeCPrim(1, 2 * MyBSplOrder + MyNbValAux),
+      NumduGrad(1, 2 * MyBSplOrder + MyNbValAux);
     double Facteur;
     double XPrim           = CPrim.X();
     double YPrim           = CPrim.Y();

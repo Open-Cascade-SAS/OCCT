@@ -36,11 +36,63 @@
 #include <TDF_Label.hxx>
 #include <OSD_File.hxx>
 #include <OSD_Path.hxx>
+#include <RWObj_CafReader.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
+#include <XCAFDoc_ShapeTool.hxx>
+#include <UnitsMethods_LengthUnit.hxx>
 
 #include <gtest/gtest.h>
 
 #include <sstream>
 #include <cstring>
+#include <istream>
+
+namespace
+{
+const char    THE_MODEL[]    = "mtllib ../materials/paint.mtl\n"
+                               "o Triangle\nusemtl Red\n"
+                               "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                               "vt 0 0\nvt 1 0\nvt 0 1\n"
+                               "f 1/1 2/2 3/3\n";
+const char    THE_MATERIAL[] = "newmtl Red\nKa 0.1 0.2 0.3\nKd 1 0 0\nKs 0.4 0.5 0.6\n"
+                               "Ns 250\nd 0.75\nmap_Kd ../images/paint red.png\n";
+const uint8_t THE_IMAGE[] = {0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+                             0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+                             0x08, 0x04, 0x00, 0x00, 0x00, 0xb5, 0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00,
+                             0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64, 0x00, 0x01, 0x00,
+                             0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00,
+                             0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+
+//==================================================================================================
+
+occ::handle<DEOBJ_ConfigurationNode> configuration()
+{
+  occ::handle<DEOBJ_ConfigurationNode> aNode = new DEOBJ_ConfigurationNode();
+  aNode->InternalParameters.FileLengthUnit   = 0.001;
+  aNode->InternalParameters.FileCS           = RWMesh_CoordinateSystem_Zup;
+  aNode->InternalParameters.SystemCS         = RWMesh_CoordinateSystem_Zup;
+  return aNode;
+}
+
+//==================================================================================================
+
+int triangleCount(const TopoDS_Shape& theShape)
+{
+  int aCount = 0;
+  for (TopExp_Explorer anExp(theShape, TopAbs_FACE); anExp.More(); anExp.Next())
+  {
+    TopLoc_Location                       aLocation;
+    const occ::handle<Poly_Triangulation> aMesh =
+      BRep_Tool::Triangulation(TopoDS::Face(anExp.Current()), aLocation);
+    if (!aMesh.IsNull())
+    {
+      aCount += aMesh->NbTriangles();
+    }
+  }
+  return aCount;
+}
+} // namespace
 
 TEST(DEOBJ_ProviderTest, ReadsMainStreamShapeAndSession)
 {
@@ -318,4 +370,233 @@ TEST(DEOBJ_ProviderTest, FileReadPreservesMaterialLookupAndMissingFileHandling)
   }
   EXPECT_TRUE(hasRed);
   EXPECT_TRUE(hasBlue);
+}
+
+//==================================================================================================
+
+TEST(DEOBJ_Provider_Test, NamedStreamsRetainMaterialAndTexture)
+{
+  const occ::handle<TDocStd_Document> aDocument = new TDocStd_Document("BinXCAF");
+  {
+    Standard_ArrayStreamBuffer  aModelBuffer(THE_MODEL, sizeof(THE_MODEL) - 1);
+    Standard_ArrayStreamBuffer  aMaterialBuffer(THE_MATERIAL, sizeof(THE_MATERIAL) - 1);
+    Standard_ArrayStreamBuffer  anImageBuffer(reinterpret_cast<const char*>(THE_IMAGE),
+                                             sizeof(THE_IMAGE));
+    std::istream                aModelStream(&aModelBuffer);
+    std::istream                aMaterialStream(&aMaterialBuffer);
+    std::istream                anImageStream(&anImageBuffer);
+    DE_Provider::ReadStreamList aStreams;
+    aStreams.Append(DE_Provider::ReadStreamNode("models/triangle.obj", aModelStream));
+    aStreams.Append(DE_Provider::ReadStreamNode("images/paint red.png", anImageStream));
+    aStreams.Append(DE_Provider::ReadStreamNode("materials/paint.mtl", aMaterialStream));
+    const occ::handle<DE_Provider> aProvider = new DEOBJ_Provider(configuration());
+    ASSERT_TRUE(aProvider->Read(aStreams, aDocument));
+  }
+  NCollection_Sequence<TDF_Label>      aRoots;
+  const occ::handle<XCAFDoc_ShapeTool> aShapes = XCAFDoc_DocumentTool::ShapeTool(aDocument->Main());
+  aShapes->GetFreeShapes(aRoots);
+  ASSERT_EQ(aRoots.Length(), 1);
+  EXPECT_EQ(triangleCount(aShapes->GetShape(aRoots.First())), 1);
+  NCollection_Sequence<TDF_Label>            aLabels;
+  const occ::handle<XCAFDoc_VisMaterialTool> aMaterials =
+    XCAFDoc_DocumentTool::VisMaterialTool(aDocument->Main());
+  aMaterials->GetMaterials(aLabels);
+  ASSERT_EQ(aLabels.Length(), 1);
+  const occ::handle<XCAFDoc_VisMaterial> aMaterial = aMaterials->GetMaterial(aLabels.First());
+  ASSERT_FALSE(aMaterial.IsNull());
+  const XCAFDoc_VisMaterialCommon& aCommon = aMaterial->CommonMaterial();
+  EXPECT_DOUBLE_EQ(aCommon.DiffuseColor.Red(), 1.0);
+  EXPECT_DOUBLE_EQ(aCommon.DiffuseColor.Green(), 0.0);
+  EXPECT_FLOAT_EQ(aCommon.Shininess, 0.25f);
+  EXPECT_FLOAT_EQ(aCommon.Transparency, 0.25f);
+  ASSERT_FALSE(aCommon.DiffuseTexture.IsNull());
+  EXPECT_TRUE(aCommon.DiffuseTexture->FilePath().IsEmpty());
+  ASSERT_FALSE(aCommon.DiffuseTexture->DataBuffer().IsNull());
+  ASSERT_EQ(aCommon.DiffuseTexture->DataBuffer()->Size(), sizeof(THE_IMAGE));
+  EXPECT_EQ(std::memcmp(aCommon.DiffuseTexture->DataBuffer()->Data(), THE_IMAGE, sizeof(THE_IMAGE)),
+            0);
+  double aUnit = 0;
+  ASSERT_TRUE(
+    XCAFDoc_DocumentTool::GetLengthUnit(aDocument, aUnit, UnitsMethods_LengthUnit_Millimeter));
+  EXPECT_DOUBLE_EQ(aUnit, 1.0);
+}
+
+//==================================================================================================
+
+TEST(DEOBJ_Provider_Test, WrapperSelectsNamedObjStreams)
+{
+  const char aText[] = "o One\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\ng Two\nf 1 3 2\n";
+  Standard_ArrayStreamBuffer  aBuffer(aText, sizeof(aText) - 1);
+  std::istream                aStream(&aBuffer);
+  DE_Provider::ReadStreamList aStreams;
+  aStreams.Append(DE_Provider::ReadStreamNode("models/groups.obj", aStream));
+  DE_Wrapper aWrapper;
+  ASSERT_TRUE(aWrapper.Bind(configuration()));
+  TopoDS_Shape aShape;
+  ASSERT_TRUE(aWrapper.Read(aStreams, aShape));
+  EXPECT_EQ(triangleCount(aShape), 2);
+}
+
+//==================================================================================================
+
+TEST(DEOBJ_Provider_Test, RejectsMissingCompanionsWithoutReplacingShape)
+{
+  for (const bool hasMaterial : {false, true})
+  {
+    Standard_ArrayStreamBuffer  aModelBuffer(THE_MODEL, sizeof(THE_MODEL) - 1);
+    Standard_ArrayStreamBuffer  aMaterialBuffer(THE_MATERIAL, sizeof(THE_MATERIAL) - 1);
+    std::istream                aModelStream(&aModelBuffer);
+    std::istream                aMaterialStream(&aMaterialBuffer);
+    DE_Provider::ReadStreamList aStreams;
+    aStreams.Append(DE_Provider::ReadStreamNode("models/triangle.obj", aModelStream));
+    std::istringstream anUnused;
+    aStreams.Append(DE_Provider::ReadStreamNode("unused.txt", anUnused));
+    if (hasMaterial)
+    {
+      aStreams.Append(DE_Provider::ReadStreamNode("materials/paint.mtl", aMaterialStream));
+    }
+    const occ::handle<DE_Provider> aProvider = new DEOBJ_Provider(configuration());
+    TopoDS_Compound                aSentinel;
+    BRep_Builder().MakeCompound(aSentinel);
+    TopoDS_Shape aShape = aSentinel;
+    EXPECT_FALSE(aProvider->Read(aStreams, aShape));
+    EXPECT_TRUE(aShape.IsSame(aSentinel));
+  }
+}
+
+//==================================================================================================
+
+TEST(DEOBJ_Provider_Test, StreamShapeHonorsGroupingAndMemoryUnit)
+{
+  const char aText[] = "o One\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\ng Two\nf 1 3 2\n";
+  const occ::handle<DEOBJ_ConfigurationNode> aNode = configuration();
+  aNode->InternalParameters.ReadMemoryLimitMiB     = 1;
+  DEOBJ_Provider              aProvider(aNode);
+  Standard_ArrayStreamBuffer  aBuffer(aText, sizeof(aText) - 1);
+  std::istream                aStream(&aBuffer);
+  DE_Provider::ReadStreamList aStreams;
+  aStreams.Append(DE_Provider::ReadStreamNode("groups.obj", aStream));
+  for (const bool isGrouped : {false, true})
+  {
+    aNode->InternalParameters.ReadCreateShapes = isGrouped;
+    aStream.clear();
+    aStream.seekg(0);
+    TopoDS_Shape                       aShape;
+    occ::handle<XSControl_WorkSession> aSession;
+    ASSERT_TRUE(aProvider.Read(aStreams, aShape, aSession));
+    EXPECT_TRUE(aSession.IsNull());
+    EXPECT_EQ(triangleCount(aShape), 2);
+    EXPECT_EQ(aShape.ShapeType(), isGrouped ? TopAbs_COMPOUND : TopAbs_FACE);
+  }
+  aNode->InternalParameters.ReadMemoryLimitMiB = -2;
+  aStream.clear();
+  aStream.seekg(0);
+  TopoDS_Shape aShape;
+  EXPECT_FALSE(aProvider.Read(aStreams, aShape));
+}
+
+//==================================================================================================
+
+TEST(DEOBJ_Provider_Test, ReadsLongMaterialAndImageNames)
+{
+  TCollection_AsciiString aName(300, 'x');
+  TCollection_AsciiString aImageName = aName + ".png";
+  TCollection_AsciiString aMaterial  = TCollection_AsciiString("newmtl ") + aName
+                                      + "\nKd 0 1 0\nmap_Kd ../images/" + aImageName + "\n";
+  TCollection_AsciiString aModel = TCollection_AsciiString("mtllib ../materials/paint.mtl\nusemtl ")
+                                   + aName + "\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+  Standard_ArrayStreamBuffer  aModelBuffer(aModel.ToCString(), aModel.Length());
+  Standard_ArrayStreamBuffer  aMaterialBuffer(aMaterial.ToCString(), aMaterial.Length());
+  Standard_ArrayStreamBuffer  anImageBuffer(reinterpret_cast<const char*>(THE_IMAGE),
+                                           sizeof(THE_IMAGE));
+  std::istream                aModelStream(&aModelBuffer);
+  std::istream                aMaterialStream(&aMaterialBuffer);
+  std::istream                anImageStream(&anImageBuffer);
+  DE_Provider::ReadStreamList aStreams;
+  aStreams.Append(DE_Provider::ReadStreamNode("models/triangle.obj", aModelStream));
+  aStreams.Append(DE_Provider::ReadStreamNode("materials/paint.mtl", aMaterialStream));
+  aStreams.Append(
+    DE_Provider::ReadStreamNode(TCollection_AsciiString("images/") + aImageName, anImageStream));
+  const occ::handle<DE_Provider> aProvider = new DEOBJ_Provider(configuration());
+  ASSERT_TRUE(aProvider->Read(aStreams, new TDocStd_Document("BinXCAF")));
+}
+
+//==================================================================================================
+
+TEST(DEOBJ_Provider_Test, MissingMaterialAfterCompletedGeometryCannotFillPartialDocument)
+{
+  TCollection_AsciiString aModel("o Completed\nv 0 0 0\nv 1 0 0\nv 0 1 0\n");
+  for (int anIndex = 0; anIndex < 200; ++anIndex)
+  {
+    aModel += "f 1 2 3\n";
+  }
+  aModel += "o Second\nmtllib missing.mtl\n";
+  Standard_ArrayStreamBuffer  aBuffer(aModel.ToCString(), aModel.Length());
+  std::istream                aStream(&aBuffer);
+  DE_Provider::ReadStreamList aStreams;
+  aStreams.Append(DE_Provider::ReadStreamNode("partial.obj", aStream));
+  std::istringstream anUnused;
+  aStreams.Append(DE_Provider::ReadStreamNode("unused.txt", anUnused));
+  const occ::handle<DEOBJ_ConfigurationNode> aNode = configuration();
+  aNode->InternalParameters.ReadFillIncomplete     = true;
+  const occ::handle<DE_Provider>      aProvider    = new DEOBJ_Provider(aNode);
+  const occ::handle<TDocStd_Document> aDocument    = new TDocStd_Document("BinXCAF");
+  EXPECT_FALSE(aProvider->Read(aStreams, aDocument));
+  NCollection_Sequence<TDF_Label> aRoots;
+  XCAFDoc_DocumentTool::ShapeTool(aDocument->Main())->GetFreeShapes(aRoots);
+  EXPECT_TRUE(aRoots.IsEmpty());
+}
+
+//==================================================================================================
+
+TEST(DEOBJ_Provider_Test, RejectsEmptyInvalidAndDuplicateStreams)
+{
+  DEOBJ_Provider              aProvider(configuration());
+  DE_Provider::ReadStreamList aStreams;
+  TopoDS_Shape                aShape;
+  EXPECT_FALSE(aProvider.Read(aStreams, aShape));
+  const char                 aText[] = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+  Standard_ArrayStreamBuffer aBuffer(aText, sizeof(aText) - 1);
+  std::istream               aStream(&aBuffer);
+  aStreams.Append(DE_Provider::ReadStreamNode("triangle.obj", aStream));
+  aStreams.Append(DE_Provider::ReadStreamNode("./triangle.obj", aStream));
+  EXPECT_FALSE(aProvider.Read(aStreams, aShape));
+  aStreams.Clear();
+  aStreams.Append(DE_Provider::ReadStreamNode("triangle.obj", aStream));
+  EXPECT_FALSE(aProvider.Read(aStreams, occ::handle<TDocStd_Document>()));
+  aStream.setstate(std::ios::badbit);
+  EXPECT_FALSE(aProvider.Read(aStreams, aShape));
+}
+
+//==================================================================================================
+
+TEST(DEOBJ_Provider_Test, ReusedReaderDoesNotReuseRootsOrDocumentMaterials)
+{
+  const char      aModel[] = "mtllib color.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Color\nf 1 2 3\n";
+  RWObj_CafReader aReader;
+  for (const char* aMaterial : {"newmtl Color\nKd 1 0 0\n", "newmtl Color\nKd 0 1 0\n"})
+  {
+    Standard_ArrayStreamBuffer aRootBuffer(aModel, sizeof(aModel) - 1),
+      aMaterialBuffer(aMaterial, std::strlen(aMaterial));
+    std::istream                aRootInput(&aRootBuffer), aMaterialInput(&aMaterialBuffer);
+    DE_Provider::ReadStreamList aStreams;
+    aStreams.Append(DE_Provider::ReadStreamNode("main.obj", aRootInput));
+    aStreams.Append(DE_Provider::ReadStreamNode("color.mtl", aMaterialInput));
+    aReader.SetResourceStreams(aStreams);
+    const occ::handle<TDocStd_Document> aDocument = new TDocStd_Document("BinXCAF");
+    aReader.SetDocument(aDocument);
+    ASSERT_TRUE(aReader.Perform(aRootInput, Message_ProgressRange(), "main.obj"));
+    NCollection_Sequence<TDF_Label> aRoots, aMaterials;
+    XCAFDoc_DocumentTool::ShapeTool(aDocument->Main())->GetFreeShapes(aRoots);
+    ASSERT_EQ(aRoots.Length(), 1);
+    const occ::handle<XCAFDoc_VisMaterialTool> aTool =
+      XCAFDoc_DocumentTool::VisMaterialTool(aDocument->Main());
+    aTool->GetMaterials(aMaterials);
+    ASSERT_EQ(aMaterials.Length(), 1);
+    const XCAFDoc_VisMaterialCommon& aCommon =
+      aTool->GetMaterial(aMaterials.First())->CommonMaterial();
+    EXPECT_NEAR(aCommon.DiffuseColor.Green(),
+                std::strstr(aMaterial, "0 1 0") != nullptr ? 1.0 : 0.0,
+                1.0e-7);
+  }
 }

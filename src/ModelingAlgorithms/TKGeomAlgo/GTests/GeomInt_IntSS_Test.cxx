@@ -19,6 +19,7 @@
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_Surface.hxx>
+#include <Geom_ToroidalSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Precision.hxx>
 #include <gp_Ax3.hxx>
@@ -99,5 +100,50 @@ TEST(GeomInt_IntSSTest, OffsetCylinderPlaneAtRoundedBoundary)
         }
       }
     }
+  }
+}
+
+TEST(GeomInt_IntSSTest, CoaxialTubeTori_EveryLineStaysOnBothSurfaces)
+{
+  constexpr double THE_TUBE_RADIUS = 2.0;
+  constexpr int    THE_NB_SAMPLES  = 2000;
+
+  gp_Ax3 aPosition1(gp_Pnt(0.0, -146.0, 0.0), gp_Dir(0.0, -1.0, 0.0), gp_Dir(0.0, 0.0, 1.0));
+  aPosition1.YReverse();
+  gp_Ax3 aPosition2(gp_Pnt(-18.6794919243112, -146.0, -102.0),
+                    gp_Dir(0.0, -1.0, 0.0),
+                    gp_Dir(-0.618589574131742, 0.0, 0.785714285714286));
+  aPosition2.YReverse();
+  const occ::handle<Geom_ToroidalSurface> aTorus1 =
+    new Geom_ToroidalSurface(aPosition1, 84.0346051310434, THE_TUBE_RADIUS);
+  const occ::handle<Geom_ToroidalSurface> aTorus2 =
+    new Geom_ToroidalSurface(aPosition2, 24.0650634947337, THE_TUBE_RADIUS);
+
+  const auto aDistance = [](const occ::handle<Geom_ToroidalSurface>& theTorus,
+                            const gp_Pnt&                            thePoint) {
+    const gp_Ax3 aPos = theTorus->Position();
+    const gp_Vec aDelta(aPos.Location(), thePoint);
+    const double aHeight = aDelta.Dot(gp_Vec(aPos.Direction()));
+    const double aRadial = std::sqrt(std::max(0.0, aDelta.SquareMagnitude() - aHeight * aHeight));
+    return std::abs(std::hypot(aRadial - theTorus->MajorRadius(), aHeight)
+                    - theTorus->MinorRadius());
+  };
+
+  const GeomInt_IntSS anIntersection(aTorus1, aTorus2, 1.0e-7);
+  ASSERT_TRUE(anIntersection.IsDone());
+  ASSERT_GT(anIntersection.NbLines(), 0);
+  for (int i = 1; i <= anIntersection.NbLines(); ++i)
+  {
+    const occ::handle<Geom_Curve>& aLine = anIntersection.Line(i);
+    double                         aMax  = 0.0;
+    for (int j = 0; j <= THE_NB_SAMPLES; ++j)
+    {
+      const double aT = aLine->FirstParameter()
+                        + (aLine->LastParameter() - aLine->FirstParameter()) * j / THE_NB_SAMPLES;
+      const gp_Pnt aPoint = aLine->Value(aT);
+      aMax = std::max({aMax, aDistance(aTorus1, aPoint), aDistance(aTorus2, aPoint)});
+    }
+    // Error between approximated points depends on rounding.
+    EXPECT_LT(aMax, 1.0e-5) << "line " << i;
   }
 }

@@ -13,9 +13,11 @@
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRep_Tool.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <NCollection_List.hxx>
 #include <TopAbs_ShapeEnum.hxx>
@@ -147,5 +149,46 @@ TEST(BRepOffsetAPI_ThruSectionsTest, SplitSectionEdgesGenerateTheirOwnFaces)
     ASSERT_EQ(anEdges.Extent(), 1);
     ASSERT_EQ(anEdges.First().ShapeType(), TopAbs_EDGE);
     EXPECT_LT(distance(anEdges.First(), anExp.Current()), 1.e-7);
+  }
+}
+
+//==================================================================================================
+
+TEST(BRepOffsetAPI_ThruSectionsTest, RuledCirclesBetweenTips_VertexGeneratesChainOfSideEdges)
+{
+  const gp_Pnt        aStart(0.0, 0.0, -20.0);
+  const gp_Pnt        anEnd(0.0, 0.0, 40.0);
+  const TopoDS_Vertex aStartTip = BRepBuilderAPI_MakeVertex(aStart);
+  const TopoDS_Vertex anEndTip  = BRepBuilderAPI_MakeVertex(anEnd);
+  const TopoDS_Wire   aLower =
+    BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(gp::XOY(), 10.0)).Edge());
+  const TopoDS_Wire anUpper = BRepBuilderAPI_MakeWire(
+    BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(gp_Pnt(0.0, 0.0, 15.0), gp::DZ()), 5.0)).Edge());
+
+  BRepOffsetAPI_ThruSections aLoft(true, true);
+  aLoft.AddVertex(aStartTip);
+  aLoft.AddWire(aLower);
+  aLoft.AddWire(anUpper);
+  aLoft.AddVertex(anEndTip);
+  aLoft.Build();
+
+  ASSERT_TRUE(aLoft.IsDone());
+  for (const TopoDS_Wire& aSection : {aLower, anUpper})
+  {
+    const TopExp_Explorer aVertex(aSection, TopAbs_VERTEX);
+    ASSERT_TRUE(aVertex.More());
+    const NCollection_List<TopoDS_Shape>& anEdges = aLoft.Generated(aVertex.Current());
+    ASSERT_EQ(anEdges.Extent(), 3);
+    // Each side edge starts where previous one ends.
+    gp_Pnt aReached = aStart;
+    for (const TopoDS_Shape& anEdge : anEdges)
+    {
+      ASSERT_EQ(anEdge.ShapeType(), TopAbs_EDGE);
+      TopoDS_Vertex aFirst, aLast;
+      TopExp::Vertices(TopoDS::Edge(anEdge), aFirst, aLast);
+      EXPECT_LT(BRep_Tool::Pnt(aFirst).Distance(aReached), 1.e-7);
+      aReached = BRep_Tool::Pnt(aLast);
+    }
+    EXPECT_LT(aReached.Distance(anEnd), 1.e-7);
   }
 }

@@ -28,17 +28,12 @@
 #include <BRepLProp_CLProps.hxx>
 #include <BRepTools.hxx>
 #include <ElCLib.hxx>
-#include <Geom2d_Curve.hxx>
-#include <Geom2d_Line.hxx>
-#include <Geom_Curve.hxx>
 #include <Geom_Surface.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <gp_Dir.hxx>
-#include <gp_Dir2d.hxx>
 #include <gp_Pnt.hxx>
 #include <Precision.hxx>
 #include <Standard_ProgramError.hxx>
-#include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -77,54 +72,8 @@ double TopOpeBRepTool_ShapeTool::Tolerance(const TopoDS_Shape& S)
   return tol;
 }
 
-//=================================================================================================
-
-gp_Pnt TopOpeBRepTool_ShapeTool::Pnt(const TopoDS_Shape& S)
-{
-  if (S.ShapeType() != TopAbs_VERTEX)
-  {
-    throw Standard_ProgramError("TopOpeBRepTool_ShapeTool::Pnt");
-  }
-  return BRep_Tool::Pnt(TopoDS::Vertex(S));
-}
-
-#include <Geom_OffsetCurve.hxx>
-#include <Geom_TrimmedCurve.hxx>
-
-//=================================================================================================
-
-occ::handle<Geom_Curve> TopOpeBRepTool_ShapeTool::BASISCURVE(const occ::handle<Geom_Curve>& C)
-{
-  occ::handle<Standard_Type> T = C->DynamicType();
-  if (T == STANDARD_TYPE(Geom_OffsetCurve))
-  {
-    return BASISCURVE(occ::down_cast<Geom_OffsetCurve>(C)->BasisCurve());
-  }
-  else if (T == STANDARD_TYPE(Geom_TrimmedCurve))
-  {
-    return BASISCURVE(occ::down_cast<Geom_TrimmedCurve>(C)->BasisCurve());
-  }
-  else
-  {
-    return C;
-  }
-}
-
-occ::handle<Geom_Curve> TopOpeBRepTool_ShapeTool::BASISCURVE(const TopoDS_Edge& E)
-{
-  double                  f, l;
-  occ::handle<Geom_Curve> C = BRep_Tool::Curve(E, f, l);
-  if (C.IsNull())
-  {
-    return C;
-  }
-  return BASISCURVE(C);
-}
-
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
-#include <Geom_SurfaceOfRevolution.hxx>
-#include <Geom_SurfaceOfLinearExtrusion.hxx>
 
 //=================================================================================================
 
@@ -150,65 +99,6 @@ occ::handle<Geom_Surface> TopOpeBRepTool_ShapeTool::BASISSURFACE(const TopoDS_Fa
   TopLoc_Location           L;
   occ::handle<Geom_Surface> S = BRep_Tool::Surface(F, L);
   return BASISSURFACE(S);
-}
-
-//=================================================================================================
-
-void TopOpeBRepTool_ShapeTool::UVBOUNDS(const occ::handle<Geom_Surface>& S,
-                                        bool&                            UPeriodic,
-                                        bool&                            VPeriodic,
-                                        double&                          Umin,
-                                        double&                          Umax,
-                                        double&                          Vmin,
-                                        double&                          Vmax)
-{
-  const occ::handle<Geom_Surface> BS = BASISSURFACE(S);
-  occ::handle<Standard_Type>      T  = BS->DynamicType();
-
-  if (T == STANDARD_TYPE(Geom_SurfaceOfRevolution))
-  {
-    occ::handle<Geom_SurfaceOfRevolution> SR = occ::down_cast<Geom_SurfaceOfRevolution>(BS);
-    occ::handle<Geom_Curve>               C  = BASISCURVE(SR->BasisCurve());
-    if (C->IsPeriodic())
-    {
-      UPeriodic = false;
-      VPeriodic = true;
-      Vmin      = C->FirstParameter();
-      Vmax      = C->LastParameter();
-    }
-  }
-  else if (T == STANDARD_TYPE(Geom_SurfaceOfLinearExtrusion))
-  {
-    occ::handle<Geom_SurfaceOfLinearExtrusion> SE =
-      occ::down_cast<Geom_SurfaceOfLinearExtrusion>(BS);
-    occ::handle<Geom_Curve> C = BASISCURVE(SE->BasisCurve());
-    if (C->IsPeriodic())
-    {
-      UPeriodic = true;
-      Umin      = C->FirstParameter();
-      Umax      = C->LastParameter();
-      VPeriodic = false;
-    }
-  }
-  else
-  {
-    UPeriodic = BS->IsUPeriodic();
-    VPeriodic = BS->IsVPeriodic();
-    BS->Bounds(Umin, Umax, Vmin, Vmax);
-  }
-}
-
-void TopOpeBRepTool_ShapeTool::UVBOUNDS(const TopoDS_Face& F,
-                                        bool&              UPeriodic,
-                                        bool&              VPeriodic,
-                                        double&            Umin,
-                                        double&            Umax,
-                                        double&            Vmin,
-                                        double&            Vmax)
-{
-  TopLoc_Location           L;
-  occ::handle<Geom_Surface> S = BRep_Tool::Surface(F, L);
-  UVBOUNDS(S, UPeriodic, VPeriodic, Umin, Umax, Vmin, Vmax);
 }
 
 //=================================================================================================
@@ -259,124 +149,6 @@ void TopOpeBRepTool_ShapeTool::AdjustOnPeriodic(const TopoDS_Shape& F, double& u
       v = ElCLib::InPeriod(v, VFfirst, VFfirst + Vperiod);
     }
   }
-}
-
-//=================================================================================================
-
-bool TopOpeBRepTool_ShapeTool::Closed(const TopoDS_Shape& S1, const TopoDS_Shape& S2)
-{
-  const TopoDS_Edge& E          = TopoDS::Edge(S1);
-  const TopoDS_Face& F          = TopoDS::Face(S2);
-  bool               brepclosed = BRep_Tool::IsClosed(E, F);
-  if (brepclosed)
-  {
-    int n = 0;
-    for (TopExp_Explorer x(F, TopAbs_EDGE); x.More(); x.Next())
-    {
-      if (x.Current().IsSame(E))
-      {
-        n++;
-      }
-    }
-    return n >= 2;
-  }
-  return false;
-}
-
-inline bool PARINBOUNDS(const double par, const double first, const double last, const double tol)
-{
-  bool b = (((first + tol) <= par) && (par <= (last - tol)));
-  return b;
-}
-
-inline bool PARONBOUND(const double par, const double bound, const double tol)
-{
-  bool b = (((bound - tol) <= par) && (par <= (bound + tol)));
-  return b;
-}
-
-double ADJUST(const double par, const double first, const double last, const double tol)
-{
-  double period = last - first, periopar = par;
-
-  if (PARINBOUNDS(par, first, last, tol))
-  {
-    periopar = par + period;
-  }
-  else if (PARONBOUND(par, first, tol))
-  {
-    periopar = par + period;
-  }
-  else if (PARONBOUND(par, last, tol))
-  {
-    periopar = par - period;
-  }
-  return periopar;
-}
-
-//=================================================================================================
-
-double TopOpeBRepTool_ShapeTool::PeriodizeParameter(const double        par,
-                                                    const TopoDS_Shape& EE,
-                                                    const TopoDS_Shape& FF)
-{
-  double periopar = par;
-  if (!TopOpeBRepTool_ShapeTool::Closed(EE, FF))
-  {
-    return periopar;
-  }
-
-  TopoDS_Edge E = TopoDS::Edge(EE);
-  TopoDS_Face F = TopoDS::Face(FF);
-
-  TopLoc_Location                 Loc;
-  const occ::handle<Geom_Surface> Surf     = BRep_Tool::Surface(F, Loc);
-  bool                            isUperio = Surf->IsUPeriodic();
-  bool                            isVperio = Surf->IsVPeriodic();
-  if (!isUperio && !isVperio)
-  {
-    return periopar;
-  }
-
-  double Ufirst, Ulast, Vfirst, Vlast;
-  Surf->Bounds(Ufirst, Ulast, Vfirst, Vlast);
-
-  double                          first, last, tolpc;
-  const occ::handle<Geom2d_Curve> PC = FC2D_CurveOnSurface(E, F, first, last, tolpc);
-  if (PC.IsNull())
-  {
-    throw Standard_ProgramError("ShapeTool::PeriodizeParameter : no 2d curve");
-  }
-
-  occ::handle<Standard_Type> TheType = PC->DynamicType();
-  if (TheType == STANDARD_TYPE(Geom2d_Line))
-  {
-
-    occ::handle<Geom2d_Line> HL(occ::down_cast<Geom2d_Line>(PC));
-    const gp_Dir2d&          D = HL->Direction();
-
-    double tol  = Precision::Angular();
-    bool   isoU = false, isoV = false;
-    if (D.IsParallel(gp_Dir2d(gp_Dir2d::D::Y), tol))
-    {
-      isoU = true;
-    }
-    else if (D.IsParallel(gp_Dir2d(gp_Dir2d::D::X), tol))
-    {
-      isoV = true;
-    }
-    if (isoU)
-    {
-      periopar = ADJUST(par, Ufirst, Ulast, tol);
-    }
-    else if (isoV)
-    {
-      periopar = ADJUST(par, Vfirst, Vlast, tol);
-    }
-  }
-  // NYI : BSpline ...
-
-  return periopar;
 }
 
 //=================================================================================================
@@ -609,19 +381,6 @@ double TopOpeBRepTool_ShapeTool::EdgeData(const BRepAdaptor_Curve& BAC,
     BL.Normal(N);
   }
   return tol;
-}
-
-//=================================================================================================
-
-double TopOpeBRepTool_ShapeTool::EdgeData(const TopoDS_Shape& E,
-                                          const double        P,
-                                          gp_Dir&             T,
-                                          gp_Dir&             N,
-                                          double&             C)
-{
-  BRepAdaptor_Curve BAC(TopoDS::Edge(E));
-  double            d = EdgeData(BAC, P, T, N, C);
-  return d;
 }
 
 //=================================================================================================

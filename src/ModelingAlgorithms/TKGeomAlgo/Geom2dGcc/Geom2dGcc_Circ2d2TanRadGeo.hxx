@@ -52,6 +52,12 @@ class gp_Circ2d;
 //! With Tolerance we will get a solution if the
 //! lowest distance between C1 and Cu2 is lower than or
 //! equal Tolerance.
+//!
+//! Interior of a circle argument is its disk. Interior of a curve is on its left side.
+//! Position relative to a curve is defined at tangency point only. Solution is enclosing if its
+//! centre is on side to which curve turns and its radius is not smaller than radius of curvature.
+//! Otherwise it is enclosed on left side of curve and outside on right side.
+//! A solution equal to a circle given as a curve argument is not found.
 class Geom2dGcc_Circ2d2TanRadGeo
 {
 public:

@@ -201,16 +201,15 @@ public:
   bool StatusPinEdges(const ShapeExtend_Status status) const;
 
 private:
-  TopoDS_Shape myComp;
-  int          myStatus;
-  int          myStatusSpot;
-  int          myStatusStrip;
-  int          myStatusPin;
-  int          myStatusTwisted;
-  int          myStatusSplitVert;
-  int          myStatusPinFace;
-  int          myStatusPinEdges;
-  double       myPrecision;
+  int    myStatus;
+  int    myStatusSpot;
+  int    myStatusStrip;
+  int    myStatusPin;
+  int    myStatusTwisted;
+  int    myStatusSplitVert;
+  int    myStatusPinFace;
+  int    myStatusPinEdges;
+  double myPrecision;
 };
 
 #include <ShapeAnalysis_CheckSmallFace.lxx>

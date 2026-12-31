@@ -297,7 +297,6 @@ double BOPAlgo_Tools::ComputeToleranceOfCB(const occ::handle<BOPDS_CommonBlock>&
   {
     // compute max distance between edges
     NCollection_List<occ::handle<BOPDS_PaveBlock>>::Iterator aItPB;
-    GeomAPI_ProjectPointOnCurve                              aProjPC;
     //
     aItPB.Initialize(aLPB);
     for (; aItPB.More(); aItPB.Next())
@@ -312,7 +311,7 @@ double BOPAlgo_Tools::ComputeToleranceOfCB(const occ::handle<BOPDS_CommonBlock>&
       const TopoDS_Edge& aE = *(TopoDS_Edge*)&theDS->Shape(nE);
       aTol                  = BRep_Tool::Tolerance(aE);
       //
-      aProjPC = aCtx->ProjPC(aE);
+      GeomAPI_ProjectPointOnCurve& aProjPC = aCtx->ProjPC(aE);
       //
       aT = aT1;
       for (int i = 1; i <= aNbPnt; i++)

@@ -8,6 +8,8 @@ set(OCCT_Extrema_FILES
   Extrema_Curve2dTool.hxx
   Extrema_CurveTool.cxx
   Extrema_CurveTool.hxx
+  Extrema_ConicMinimum.pxx
+  Extrema_DistanceMinimizer.pxx
   Extrema_ECC.hxx
   Extrema_ECC2d.hxx
   Extrema_ElementType.hxx

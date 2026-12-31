@@ -24,8 +24,11 @@
 
 #include <ElCLib.hxx>
 #include <gp_Parab2d.hxx>
+#include <gp_XY.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
+
+#include <algorithm>
 
 //=================================================================================================
 
@@ -87,9 +90,19 @@ Bnd_Box2d GeomBndLib_Parabola2d::Box(const gp_Parab2d& theParab,
     else
     {
       aBox.Add(ElCLib::Value(theU2, theParab));
-      if (theU1 * theU2 < 0)
+      // Tangent of parabola is normal to an axis: U * X / (2 * Focal) + Y = 0
+      const gp_XY aXDir = theParab.Axis().XDirection().XY();
+      const gp_XY aYDir = theParab.Axis().YDirection().XY();
+      for (int i = 1; i <= 2; i++)
       {
-        aBox.Add(ElCLib::Value(0., theParab));
+        if (aXDir.Coord(i) != 0.0)
+        {
+          const double aParameter = -2.0 * theParab.Focal() * aYDir.Coord(i) / aXDir.Coord(i);
+          if (aParameter > std::min(theU1, theU2) && aParameter < std::max(theU1, theU2))
+          {
+            aBox.Add(ElCLib::Value(aParameter, theParab));
+          }
+        }
       }
     }
   }

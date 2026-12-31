@@ -45,6 +45,100 @@ TEST_F(OSD_PathTest, DosAbsolutePaths)
   EXPECT_TRUE(OSD_Path::IsDosPath("c:\\file.png"));
 }
 
+#ifdef _WIN32
+
+//==================================================================================================
+
+TEST_F(OSD_PathTest, DosDriveRelativePathRoundTrip)
+{
+  OSD_Path aPath("C:folder\\file.txt", OSD_WindowsNT);
+
+  EXPECT_STREQ("C:", aPath.Disk().ToCString());
+  EXPECT_STREQ("folder|", aPath.Trek().ToCString());
+  TCollection_AsciiString aSystemName;
+  aPath.SystemName(aSystemName, OSD_WindowsNT);
+  EXPECT_STREQ("C:folder/file.txt", aSystemName.ToCString());
+}
+
+//==================================================================================================
+
+TEST_F(OSD_PathTest, DosDriveRelativePath_NoFolder_StaysRelative)
+{
+  const OSD_Path aPath("C:file.txt", OSD_WindowsNT);
+
+  EXPECT_STREQ("C:", aPath.Disk().ToCString());
+  EXPECT_TRUE(aPath.Trek().IsEmpty());
+  TCollection_AsciiString aSystemName;
+  aPath.SystemName(aSystemName, OSD_WindowsNT);
+  EXPECT_STREQ("C:file.txt", aSystemName.ToCString());
+}
+
+//==================================================================================================
+
+TEST_F(OSD_PathTest, DosRootPath_RoundTrip)
+{
+  const OSD_Path aPath("C:\\file.txt", OSD_WindowsNT);
+
+  EXPECT_STREQ("|", aPath.Trek().ToCString());
+  TCollection_AsciiString aSystemName;
+  aPath.SystemName(aSystemName, OSD_WindowsNT);
+  EXPECT_STREQ("C:/file.txt", aSystemName.ToCString());
+}
+
+//==================================================================================================
+
+TEST_F(OSD_PathTest, UncPath_RoundTrip)
+{
+  for (const char* aName : {"//Server", "//Server/file.txt", "//Server/Share/folder/file.txt"})
+  {
+    TCollection_AsciiString aSystemName;
+    OSD_Path(aName, OSD_WindowsNT).SystemName(aSystemName, OSD_WindowsNT);
+    EXPECT_STREQ(aName, aSystemName.ToCString());
+  }
+}
+
+//==================================================================================================
+
+TEST_F(OSD_PathTest, UncPath_UpTrek_KeepsRoot)
+{
+  OSD_Path aPath("\\\\Server\\Share\\file.txt", OSD_WindowsNT);
+  aPath.UpTrek();
+  EXPECT_STREQ("||Server|", aPath.Trek().ToCString());
+  aPath.UpTrek();
+  EXPECT_STREQ("||", aPath.Trek().ToCString());
+  aPath.UpTrek();
+  EXPECT_STREQ("||", aPath.Trek().ToCString());
+}
+
+//==================================================================================================
+
+TEST_F(OSD_PathTest, EmptyTrek_InsertAndValue)
+{
+  OSD_Path aPath("file.txt", OSD_WindowsNT);
+  EXPECT_TRUE(aPath.TrekValue(1).IsEmpty());
+  aPath.InsertATrek("", 1);
+  EXPECT_TRUE(aPath.Trek().IsEmpty());
+  aPath.InsertATrek("folder", 1);
+  EXPECT_STREQ("folder|", aPath.Trek().ToCString());
+}
+
+//==================================================================================================
+
+TEST_F(OSD_PathTest, DosPathLongerThanMaxPath_RoundTrip)
+{
+  TCollection_AsciiString aFullName("C:/");
+  for (int i = 0; i < 40; ++i)
+  {
+    aFullName += "long_folder/";
+  }
+  aFullName += "file.txt";
+
+  TCollection_AsciiString aSystemName;
+  OSD_Path(aFullName, OSD_WindowsNT).SystemName(aSystemName, OSD_WindowsNT);
+  EXPECT_STREQ(aFullName.ToCString(), aSystemName.ToCString());
+}
+#endif
+
 TEST_F(OSD_PathTest, UncPaths)
 {
   // Test UNC paths
@@ -298,6 +392,20 @@ TEST_F(OSD_PathTest, OCC309_CurrentDirectoryAndUpTrek)
   EXPECT_FALSE(aSystemName2.IsEmpty());
   EXPECT_NE(aSystemName1, aSystemName2);
   EXPECT_LT(aSystemName2.Length(), aSystemName1.Length());
+}
+
+//==================================================================================================
+
+TEST_F(OSD_PathTest, EmptyInput_DoesNotThrow)
+{
+  OSD_Path aPath;
+  aPath.DownTrek("");
+  EXPECT_TRUE(aPath.Trek().IsEmpty());
+  aPath.RemoveATrek("bin");
+  EXPECT_TRUE(aPath.Trek().IsEmpty());
+  EXPECT_TRUE(OSD_Path::RelativePath("", "/usr/file.txt").IsEmpty());
+  EXPECT_TRUE(OSD_Path::RelativePath("/usr", "").IsEmpty());
+  EXPECT_STREQ("/usr/", OSD_Path::AbsolutePath("/usr", "").ToCString());
 }
 
 TEST_F(OSD_PathTest, FClassesBuc_60944_DotDotPathSystemName)

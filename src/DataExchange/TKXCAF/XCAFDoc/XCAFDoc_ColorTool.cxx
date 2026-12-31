@@ -39,22 +39,6 @@
 
 IMPLEMENT_DERIVED_ATTRIBUTE_WITH_TYPE(XCAFDoc_ColorTool, TDataStd_GenericEmpty, "xcaf", "ColorTool")
 
-static bool XCAFDoc_ColorTool_AutoNaming = true;
-
-//=================================================================================================
-
-void XCAFDoc_ColorTool::SetAutoNaming(bool theIsAutoNaming)
-{
-  XCAFDoc_ColorTool_AutoNaming = theIsAutoNaming;
-}
-
-//=================================================================================================
-
-bool XCAFDoc_ColorTool::AutoNaming()
-{
-  return XCAFDoc_ColorTool_AutoNaming;
-}
-
 //=================================================================================================
 
 TDF_Label XCAFDoc_ColorTool::BaseLabel() const
@@ -182,7 +166,7 @@ TDF_Label XCAFDoc_ColorTool::AddColor(const Quantity_ColorRGBA& theColor) const
   aLab = TDF_TagSource::NewChild(Label());
   XCAFDoc_Color::Set(aLab, theColor);
 
-  if (XCAFDoc_ColorTool_AutoNaming)
+  if (AutoNaming())
   {
     // set name according to color value
     const TCollection_AsciiString aName =

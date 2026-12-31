@@ -44,17 +44,18 @@
 #include <Standard_Real.hxx>
 #include <ElCLib.hxx>
 #include <gp_Pnt.hxx>
-#include <math_Matrix.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <NCollection_LocalArray.hxx>
 #include <PLib.hxx>
 #include <Precision.hxx>
 #include <Standard_NotImplemented.hxx>
 #include <Standard_DomainError.hxx>
 #include <BSplCLib_CurveComputation.pxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Vector.hxx>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 namespace
@@ -246,30 +247,6 @@ static void locateFlatSpan(const NCollection_Array1<double>& theKnots,
     --theKnotIndex;
   }
 }
-
-//=======================================================================
-// class : BSplCLib_LocalMatrix
-// purpose: Auxiliary class optimizing creation of matrix buffer for
-//         evaluation of bspline (using stack allocation for main matrix)
-//=======================================================================
-
-class BSplCLib_LocalMatrix : public math_Matrix
-{
-public:
-  BSplCLib_LocalMatrix(int DerivativeRequest, int Order)
-      : math_Matrix(myBuffer, 1, DerivativeRequest + 1, 1, Order)
-  {
-    Standard_OutOfRange_Raise_if(DerivativeRequest > BSplCLib::MaxDegree()
-                                   || Order > BSplCLib::MaxDegree() + 1
-                                   || BSplCLib::MaxDegree() > 25,
-                                 "BSplCLib: bspline degree is greater than maximum supported");
-  }
-
-private:
-  // local buffer, to be sufficient for addressing by index [Degree+1][Degree+1]
-  // (see math_Matrix implementation)
-  double myBuffer[27 * 27]{};
-};
 
 //=================================================================================================
 
@@ -744,32 +721,44 @@ void BSplCLib::KnotSequence(const NCollection_Array1<double>& Knots,
   }
   if (Periodic)
   {
-    double period = pkn[KUpper] - pkn[KLower];
-    int    m;
-    m = 1;
-    j = KUpper - 1;
+    // With few poles extension covers more than one period.
+    const double aPeriod = pkn[KUpper] - pkn[KLower];
+    double       aShift  = aPeriod;
+    int          m       = 1;
+    j                    = KUpper - 1;
 
     for (i = M1; i >= 1; i--)
     {
-      KnotSeq(i) = pkn[j] - period;
+      KnotSeq(i) = pkn[j] - aShift;
       m++;
       if (m > pmu[j])
       {
         j--;
         m = 1;
+        if (j < KLower)
+        {
+          j = KUpper - 1;
+          aShift += aPeriod;
+        }
       }
     }
-    m = 1;
-    j = KLower + 1;
+    aShift = aPeriod;
+    m      = 1;
+    j      = KLower + 1;
 
     for (i = index; i <= KnotSeq.Upper(); i++)
     {
-      KnotSeq(i) = pkn[j] + period;
+      KnotSeq(i) = pkn[j] + aShift;
       m++;
       if (m > pmu[j])
       {
         j++;
         m = 1;
+        if (j > KUpper)
+        {
+          j = KLower + 1;
+          aShift += aPeriod;
+        }
       }
     }
   }
@@ -1073,14 +1062,17 @@ bool BSplCLib::IsRational(const NCollection_Array1<double>& Weights,
                           //				       const double Epsi)
                           const double)
 {
-  int           i, f = Weights.Lower(), l = Weights.Length();
-  int           I3 = I2 - f;
-  const double* WG = &Weights(f);
-  WG -= f;
-
-  for (i = I1 - f; i < I3; i++)
+  // Weights are equal when spread <= max * epsilon.
+  const int     f = Weights.Lower(), l = Weights.Length();
+  const double* WG   = &Weights(f);
+  double        aMin = WG[(I1 - f) % l];
+  double        aMax = aMin;
+  for (int i = I1 - f + 1; i <= I2 - f; i++)
   {
-    if (WG[f + (i % l)] != WG[f + ((i + 1) % l)])
+    const double aWeight = WG[i % l];
+    aMin                 = std::min(aMin, aWeight);
+    aMax                 = std::max(aMax, aWeight);
+    if (aMax - aMin > aMax * std::numeric_limits<double>::epsilon())
     {
       return true;
     }
@@ -1422,10 +1414,10 @@ void BSplCLib::Bohm(const double U,
     toUseBasis && !isFirstClamped && !isLastClamped
       ? static_cast<size_t>(aDerivativeOrder + 1) * (Degree + 1)
       : 0);
-  std::optional<math_Matrix> aBasis;
+  std::optional<NCollection_Array2<double>> aBasis;
   if (aBasisData.Size() != 0)
   {
-    aBasis.emplace(aBasisData, aFirstBasisRow, Degree + 1, 1, Degree + 1);
+    aBasis.emplace(aBasisData[0], aFirstBasisRow, Degree + 1, 1, Degree + 1);
     // Derivative control polygons share the basis for every lower degree.
     const NCollection_Array1<double> aFlatKnots(aKnotData[0], 1, 2 * (Degree + 1));
     int                              aFirstBasis = 0;
@@ -1568,9 +1560,9 @@ void BSplCLib::BuildKnots(const int                         Degree,
         getlow = (ilow >= MLower);
         if (Periodic && !getlow)
         {
-          ilow    = MUpper - 1;
-          loffset = dknot;
-          getlow  = true;
+          ilow = MUpper - 1;
+          loffset += dknot;
+          getlow = true;
         }
       }
       if (getlow)
@@ -1588,9 +1580,9 @@ void BSplCLib::BuildKnots(const int                         Degree,
         getupp = (iupp <= MUpper);
         if (Periodic && !getupp)
         {
-          iupp    = MLower + 1;
-          uoffset = dknot;
-          getupp  = true;
+          iupp = MLower + 1;
+          uoffset += dknot;
+          getupp = true;
         }
       }
       if (getupp)
@@ -2309,36 +2301,37 @@ void BSplCLib::IncreaseDegree(const int                         Degree,
   // create the working curve
   //-------------------------
 
-  int i, k, f, l, m, pf, pl, firstknot;
+  int i, k, f, m, pf, pl, firstknot;
 
   pf = 0; // number of null poles added at beginning
   pl = 0; // number of null poles added at end
 
-  int nbwknots = Knots.Length();
-  f            = FirstUKnotIndex(Degree, Mults);
-  l            = LastUKnotIndex(Degree, Mults);
+  int       nbwknots = Knots.Length();
+  const int aNbSpans = Knots.Length() - 1;
+  int       aNbLeft = 0, aNbRight = 0; // knots added to a periodic curve
+  f = Periodic ? 0 : FirstUKnotIndex(Degree, Mults);
 
   if (Periodic)
   {
-    // Periodic curves are transformed in non-periodic curves
+    // With few poles an extension covers more than one period.
 
-    nbwknots += f - Mults.Lower();
+    pf = Mults(Mults.Upper()) - Degree - 1;
 
-    pf = -Degree - 1;
-
-    for (i = Mults.Lower(); i <= f; i++)
+    while (pf < 0)
     {
-      pf += Mults(i);
+      pf += Mults(Mults.Upper() - 1 - aNbLeft % aNbSpans);
+      ++aNbLeft;
     }
 
-    nbwknots += Mults.Upper() - l;
+    pl = Mults(Mults.Lower()) - Degree - 1;
 
-    pl = -Degree - 1;
-
-    for (i = l; i <= Mults.Upper(); i++)
+    while (pl < 0)
     {
-      pl += Mults(i);
+      pl += Mults(Mults.Lower() + 1 + aNbRight % aNbSpans);
+      ++aNbRight;
     }
+
+    nbwknots += aNbLeft + aNbRight;
   }
 
   // copy the knots and multiplicities
@@ -2355,10 +2348,11 @@ void BSplCLib::IncreaseDegree(const int                         Degree,
     double period = Knots(Knots.Upper()) - Knots(Knots.Lower());
     i             = 0;
 
-    for (k = l; k < Knots.Upper(); k++)
+    for (int aStep = aNbLeft - 1; aStep >= 0; --aStep)
     {
       i++;
-      wknots(i) = Knots(k) - period;
+      k         = Knots.Upper() - 1 - aStep % aNbSpans;
+      wknots(i) = Knots(k) - period * (aStep / aNbSpans + 1);
       wmults(i) = Mults(k);
     }
 
@@ -2369,10 +2363,11 @@ void BSplCLib::IncreaseDegree(const int                         Degree,
       wmults(i) = Mults(k);
     }
 
-    for (k = Knots.Lower() + 1; k <= f; k++)
+    for (int aStep = 0; aStep < aNbRight; ++aStep)
     {
       i++;
-      wknots(i) = Knots(k) + period;
+      k         = Knots.Lower() + 1 + aStep % aNbSpans;
+      wknots(i) = Knots(k) + period * (aStep / aNbSpans + 1);
       wmults(i) = Mults(k);
     }
   }
@@ -2533,9 +2528,6 @@ void BSplCLib::IncreaseDegree(const int                         Degree,
         NCollection_Array1<double> aknots(iknots(1), 1, nbknots);
         NCollection_Array1<double> curve(tempc1(1), 1, offset * Dimension);
         NCollection_Array1<double> ncurve(tempc2(1), 1, nbwp * Dimension);
-        //	InsertKnots(curDeg+1,false,Dimension,curve,wknots,wmults,
-        //		    aknots,NoMults(),ncurve,nknots,wmults,Epsilon(1.));
-
         InsertKnots(curDeg + 1,
                     false,
                     Dimension,
@@ -2582,7 +2574,7 @@ void BSplCLib::IncreaseDegree(const int                         Degree,
   // index in new knots of the first knot of the curve
   if (Periodic)
   {
-    firstknot = Mults.Upper() - l + 1;
+    firstknot = aNbLeft + 1;
   }
   else
   {
@@ -2670,7 +2662,7 @@ void BSplCLib::PrepareUnperiodize(const int                      Degree,
   {
     sigma += Mults(k);
     NbPoles += Mults(k);
-    k--;
+    k = k == Mults.Lower() ? Mults.Upper() - 1 : k - 1;
     NbKnots++;
   }
   // We must add exactly until Degree + 1 ->
@@ -2689,7 +2681,7 @@ void BSplCLib::PrepareUnperiodize(const int                      Degree,
   {
     sigma += Mults(k);
     NbPoles += Mults(k);
-    k++;
+    k = k == Mults.Upper() ? Mults.Lower() + 1 : k + 1;
     NbKnots++;
   }
   // We must add exactly until Degree + 1 ->
@@ -2720,7 +2712,7 @@ void BSplCLib::Unperiodize(const int Degree,
   while (sigma < Degree + 1)
   {
     sigma += Mults(k);
-    k--;
+    k = k == Mults.Lower() ? Mults.Upper() - 1 : k - 1;
     index++;
   }
 
@@ -2736,7 +2728,8 @@ void BSplCLib::Unperiodize(const int Degree,
 
   // set the 'starting' knots;
 
-  for (k = 1; k <= index; k++)
+  // Descending: a source can be a starting knot set before.
+  for (k = index; k >= 1; k--)
   {
     NewKnots(k) = NewKnots(k + Knots.Length() - 1) - period;
     NewMults(k) = NewMults(k + Knots.Length() - 1);
@@ -2883,11 +2876,11 @@ void BSplCLib::Trimming(const int                         Degree,
 
 //=================================================================================================
 
-int BSplCLib::SolveBandedSystem(const math_Matrix& Matrix,
-                                const int          UpperBandWidth,
-                                const int          LowerBandWidth,
-                                const int          ArrayDimension,
-                                double&            Array)
+int BSplCLib::SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                                const int                         UpperBandWidth,
+                                const int                         LowerBandWidth,
+                                const int                         ArrayDimension,
+                                double&                           Array)
 {
   if (Matrix.LowerCol() != 1 || Matrix.UpperCol() != UpperBandWidth + LowerBandWidth + 1)
   {
@@ -2896,7 +2889,7 @@ int BSplCLib::SolveBandedSystem(const math_Matrix& Matrix,
 
   double*       PolesArray = &Array;
   const int     aLRow      = Matrix.LowerRow();
-  const int     aNCols     = Matrix.ColNumber();
+  const int     aNCols     = Matrix.NbColumns();
   const double* aMatData   = &Matrix(aLRow, 1);
 
   for (int ii = aLRow + 1; ii <= Matrix.UpperRow(); ii++)
@@ -2951,13 +2944,13 @@ int BSplCLib::SolveBandedSystem(const math_Matrix& Matrix,
 
 //=================================================================================================
 
-int BSplCLib::SolveBandedSystem(const math_Matrix& Matrix,
-                                const int          UpperBandWidth,
-                                const int          LowerBandWidth,
-                                const bool         HomogeneousFlag,
-                                const int          ArrayDimension,
-                                double&            Poles,
-                                double&            Weights)
+int BSplCLib::SolveBandedSystem(const NCollection_Array2<double>& Matrix,
+                                const int                         UpperBandWidth,
+                                const int                         LowerBandWidth,
+                                const bool                        HomogeneousFlag,
+                                const int                         ArrayDimension,
+                                double&                           Poles,
+                                double&                           Weights)
 {
   if (Matrix.LowerCol() != 1 || Matrix.UpperCol() != UpperBandWidth + LowerBandWidth + 1)
   {
@@ -3039,14 +3032,10 @@ void BSplCLib::Interpolate(const int                         Degree,
                            double&                           Poles,
                            int&                              InversionProblem)
 {
-  int           ErrorCode, UpperBandWidth, LowerBandWidth;
-  constexpr int THE_STACK_LIMIT = 2048;
-  const int     aMatSize        = Parameters.Length() * (2 * Degree + 1);
-  double        aStackBuf[THE_STACK_LIMIT];
-  math_Matrix   InterpolationMatrix =
-    (aMatSize <= THE_STACK_LIMIT)
-        ? math_Matrix(aStackBuf, 1, Parameters.Length(), 1, 2 * Degree + 1)
-        : math_Matrix(1, Parameters.Length(), 1, 2 * Degree + 1);
+  int                                  ErrorCode, UpperBandWidth, LowerBandWidth;
+  const int                            aNbColumns = 2 * Degree + 1;
+  NCollection_LocalArray<double, 2048> aValues(Parameters.Size() * static_cast<size_t>(aNbColumns));
+  NCollection_Array2<double> InterpolationMatrix(aValues[0], 1, Parameters.Length(), 1, aNbColumns);
   ErrorCode = BSplCLib::BuildBSpMatrix(Parameters,
                                        ContactOrderArray,
                                        FlatKnots,
@@ -3090,14 +3079,10 @@ void BSplCLib::Interpolate(const int                         Degree,
                            double&                           Weights,
                            int&                              InversionProblem)
 {
-  int           ErrorCode, UpperBandWidth, LowerBandWidth;
-  constexpr int THE_STACK_LIMIT = 2048;
-  const int     aMatSize        = Parameters.Length() * (2 * Degree + 1);
-  double        aStackBuf[THE_STACK_LIMIT];
-  math_Matrix   InterpolationMatrix =
-    (aMatSize <= THE_STACK_LIMIT)
-        ? math_Matrix(aStackBuf, 1, Parameters.Length(), 1, 2 * Degree + 1)
-        : math_Matrix(1, Parameters.Length(), 1, 2 * Degree + 1);
+  int                                  ErrorCode, UpperBandWidth, LowerBandWidth;
+  const int                            aNbColumns = 2 * Degree + 1;
+  NCollection_LocalArray<double, 2048> aValues(Parameters.Size() * static_cast<size_t>(aNbColumns));
+  NCollection_Array2<double> InterpolationMatrix(aValues[0], 1, Parameters.Length(), 1, aNbColumns);
   ErrorCode = BSplCLib::BuildBSpMatrix(Parameters,
                                        ContactOrderArray,
                                        FlatKnots,
@@ -3203,7 +3188,9 @@ void BSplCLib::Eval(const double                      Parameter,
     Modulus = FlatKnots.Length() - Degree;
   }
 
-  BSplCLib_LocalMatrix BsplineBasis(LocalRequest, Order);
+  NCollection_LocalArray<double, (MaxDegree() + 1) * (MaxDegree() + 1)> aBasisData(
+    static_cast<size_t>(LocalRequest + 1) * Order);
+  NCollection_Array2<double> BsplineBasis(aBasisData[0], 1, LocalRequest + 1, 1, Order);
   ErrorCode = BSplCLib::EvalBsplineBasis(LocalRequest,
                                          Order,
                                          FlatKnots,
@@ -3385,7 +3372,9 @@ void BSplCLib::Eval(const double                      Parameter,
     Modulus = FlatKnots.Length() - Degree;
   }
 
-  BSplCLib_LocalMatrix BsplineBasis(LocalRequest, Order);
+  NCollection_LocalArray<double, (MaxDegree() + 1) * (MaxDegree() + 1)> aBasisData(
+    static_cast<size_t>(LocalRequest + 1) * Order);
+  NCollection_Array2<double> BsplineBasis(aBasisData[0], 1, LocalRequest + 1, 1, Order);
 
   ErrorCode = BSplCLib::EvalBsplineBasis(LocalRequest,
                                          Order,
@@ -3505,15 +3494,15 @@ void BSplCLib::TangExtendToConstraint(const NCollection_Array1<double>& FlatKnot
   ////////////////////////////////////////////////////////////////////////
 
   //  Hermite matrix
-  int         Csize = Continuity + 2;
-  math_Matrix MatCoefs(1, Csize, 1, Csize);
+  int              Csize = Continuity + 2;
+  MathUtils_Matrix MatCoefs(1, Csize, 1, Csize);
   if (After)
   {
     PLib::HermiteCoefficients(0,
                               1, // Limits
                               Continuity,
                               0, // Orders of constraints
-                              MatCoefs);
+                              MatCoefs.ChangeArray2());
   }
   else
   {
@@ -3521,7 +3510,7 @@ void BSplCLib::TangExtendToConstraint(const NCollection_Array1<double>& FlatKnot
                               1, // Limits
                               0,
                               Continuity, // Orders of constraints
-                              MatCoefs);
+                              MatCoefs.ChangeArray2());
   }
 
   //  position at the node of connection
@@ -3537,9 +3526,8 @@ void BSplCLib::TangExtendToConstraint(const NCollection_Array1<double>& FlatKnot
   bool periodic_flag = false;
   int  ipos, extrap_mode[2], derivative_request = std::max(Continuity, 1);
   extrap_mode[0] = extrap_mode[1] = CDegree;
-  // Use math_Vector for stack allocation
-  math_Vector EvalBS(1, CDimension * (derivative_request + 1));
-  double*     Eadr = &EvalBS(1);
+  MathUtils_Vector EvalBS(1, CDimension * (derivative_request + 1));
+  double*          Eadr = &EvalBS(1);
   BSplCLib::Eval(Tbord,
                  periodic_flag,
                  derivative_request,
@@ -3551,7 +3539,7 @@ void BSplCLib::TangExtendToConstraint(const NCollection_Array1<double>& FlatKnot
                  *Eadr);
 
   //  norm of the tangent at the node of connection
-  math_Vector Tgte(1, CDimension);
+  MathUtils_Vector Tgte(1, CDimension);
 
   for (ipos = 1; ipos <= CDimension; ipos++)
   {
@@ -3560,7 +3548,7 @@ void BSplCLib::TangExtendToConstraint(const NCollection_Array1<double>& FlatKnot
   double L1 = Tgte.Norm();
 
   //  matrix of constraints
-  math_Matrix Contraintes(1, Csize, 1, CDimension);
+  MathUtils_Matrix Contraintes(1, Csize, 1, CDimension);
   // Precompute powers of C1Coefficient for efficiency (avoid std::pow overhead)
   const double C1Coeff2 = C1Coefficient * C1Coefficient;
   const double C1Coeff3 = C1Coeff2 * C1Coefficient;

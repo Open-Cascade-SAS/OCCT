@@ -22,191 +22,45 @@
 
 #include <GeomGridEval_BSplineCurve.hxx>
 
-#include <BSplCLib.hxx>
-#include <BSplCLib_Cache.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomGridEval_OtherCurve.hxx>
-#include <gp_Pnt.hxx>
-#include <NCollection_Array1.hxx>
+#include <GeomGridEval_SplineRows.pxx>
 
-#include <type_traits>
+#include <array>
+#include <optional>
 
 namespace
 {
 
-//! Threshold for using cache vs direct evaluation.
-constexpr size_t THE_CACHE_THRESHOLD = 2;
-
-//! Helper structure holding extracted B-spline curve data.
-struct CurveData
+GeomGridEval_SplineRows::CurveData curveData(const Geom_BSplineCurve& theCurve)
 {
-  const NCollection_Array1<double>* FlatKnots;
-  const NCollection_Array1<gp_Pnt>* Poles;
-  const NCollection_Array1<double>* Weights;
-  const NCollection_Array1<double>* Knots;
-  const NCollection_Array1<int>*    Mults;
-  int                               Degree;
-  bool                              IsPeriodic;
-};
-
-//! Extract curve data from geometry. Returns false if data is invalid.
-bool extractCurveData(const occ::handle<Geom_BSplineCurve>& theGeom, CurveData& theData)
-{
-  if (theGeom.IsNull())
-  {
-    return false;
-  }
-
-  theData.FlatKnots  = &theGeom->KnotSequence();
-  theData.Poles      = &theGeom->Poles();
-  theData.Weights    = theGeom->Weights();
-  theData.Knots      = &theGeom->Knots();
-  theData.Mults      = &theGeom->Multiplicities();
-  theData.Degree     = theGeom->Degree();
-  theData.IsPeriodic = theGeom->IsPeriodic();
-  return true;
+  const int  aClampedMultiplicity = theCurve.Degree() + 1;
+  const bool isPeriodic           = theCurve.IsPeriodic();
+  return {theCurve.Poles(),
+          theCurve.Weights(),
+          theCurve.KnotSequence(),
+          theCurve.Degree(),
+          isPeriodic,
+          !isPeriodic && theCurve.Multiplicities().First() == aClampedMultiplicity,
+          !isPeriodic && theCurve.Multiplicities().Last() == aClampedMultiplicity};
 }
 
-//! Locate parameter and compute span index.
-inline void locateSpan(double                            theParam,
-                       const NCollection_Array1<double>& theFlatKnots,
-                       int                               theDegree,
-                       bool                              theIsPeriodic,
-                       double&                           theAdjustedParam,
-                       int&                              theSpanIdx)
+//==================================================================================================
+
+// Returns spans of trim bounds, or nothing for curve without trim.
+std::optional<GeomGridEval_SplineRows::TrimBounds> trimBounds(
+  const Geom_BSplineCurve&                    theCurve,
+  const std::optional<std::array<double, 2>>& theTrim)
 {
-  // LocateParameter keeps a valid input index as a hint; start a full search.
-  theSpanIdx       = 0;
-  theAdjustedParam = theParam;
-  BSplCLib::LocateParameter(theDegree,
-                            theFlatKnots,
-                            BSplCLib::NoMults(),
-                            theParam,
-                            theIsPeriodic,
-                            theSpanIdx,
-                            theAdjustedParam);
-}
-
-//! Template helper for cached grid evaluation.
-//! @tparam ResultT result type (gp_Pnt, CurveD1, CurveD2, CurveD3)
-//! @tparam CacheEvalF functor: (cache, localParam, result) -> void
-//! @tparam DirectEvalF functor: (data, param, spanIdx, result) -> void
-template <typename ResultT, typename CacheEvalF, typename DirectEvalF>
-NCollection_Array1<ResultT> evaluateGridCached(const CurveData&                  theData,
-                                               const NCollection_Array1<double>& theParams,
-                                               CacheEvalF                        theCacheEval,
-                                               DirectEvalF                       theDirectEval)
-{
-  const size_t aNbParams = theParams.Size();
-  const double aFirstParameter =
-    theData.FlatKnots->Value(theData.FlatKnots->Lower() + theData.Degree);
-  const double aLastParameter =
-    theData.FlatKnots->Value(theData.FlatKnots->Upper() - theData.Degree);
-  const int     aClampedMultiplicity = theData.Degree + 1;
-  const gp_Pnt* aFirstPole = !theData.IsPeriodic && theData.Mults->First() == aClampedMultiplicity
-                               ? &theData.Poles->First()
-                               : nullptr;
-  const gp_Pnt* aLastPole  = !theData.IsPeriodic && theData.Mults->Last() == aClampedMultiplicity
-                               ? &theData.Poles->Last()
-                               : nullptr;
-
-  NCollection_Array1<ResultT> aResults(1, theParams.Length());
-  BSplCLib_Cache              aCache(theData.Degree,
-                        theData.IsPeriodic,
-                        *theData.FlatKnots,
-                        *theData.Poles,
-                        theData.Weights);
-
-  int    aPrevSpan  = -1;
-  double aSpanStart = 0.0;
-  double aSpanEnd   = 0.0;
-  double aSpanLen   = 0.0;
-  bool   aUseCache  = false;
-
-  for (size_t anIndex = 0; anIndex < aNbParams; ++anIndex)
+  if (!theTrim)
   {
-    const double  aParam         = theParams.At(anIndex);
-    double        aAdjusted      = aParam;
-    int           aSpan          = aPrevSpan;
-    bool          isBoundary     = false;
-    const gp_Pnt* anEndpointPole = nullptr;
-    // A parameter strictly inside the located span needs no periodic adjustment.
-    if (!(aParam > aSpanStart && aParam < aSpanEnd))
-    {
-      locateSpan(aParam, *theData.FlatKnots, theData.Degree, theData.IsPeriodic, aAdjusted, aSpan);
-      if (aAdjusted == aFirstParameter)
-      {
-        isBoundary     = true;
-        anEndpointPole = aFirstPole;
-      }
-      else if (aAdjusted == aLastParameter)
-      {
-        isBoundary     = true;
-        anEndpointPole = aLastPole;
-      }
-    }
-
-    if (aSpan != aPrevSpan)
-    {
-      aPrevSpan  = aSpan;
-      aSpanStart = theData.FlatKnots->Value(aSpan);
-      aSpanEnd   = theData.FlatKnots->Value(aSpan + 1);
-      aSpanLen   = aSpanEnd - aSpanStart;
-
-      // Build the cache only if the next THE_CACHE_THRESHOLD - 1 samples stay in this span.
-      aUseCache = aNbParams - anIndex >= THE_CACHE_THRESHOLD;
-      for (size_t aNext = 1; aUseCache && aNext < THE_CACHE_THRESHOLD; ++aNext)
-      {
-        const double aNextParam = theParams.At(anIndex + aNext);
-        if (!(aNextParam >= aSpanStart && aNextParam < aSpanEnd))
-        {
-          double anAdjustedNext;
-          int    aNextSpan;
-          locateSpan(aNextParam,
-                     *theData.FlatKnots,
-                     theData.Degree,
-                     theData.IsPeriodic,
-                     anAdjustedNext,
-                     aNextSpan);
-          aUseCache = aNextSpan == aSpan;
-        }
-      }
-      if (aUseCache)
-      {
-        aCache.BuildCache(aAdjusted, *theData.FlatKnots, *theData.Poles, theData.Weights);
-      }
-    }
-
-    ResultT& aResult = aResults.ChangeAt(anIndex);
-    if constexpr (std::is_same_v<ResultT, gp_Pnt>)
-    {
-      if (anEndpointPole != nullptr)
-      {
-        aResult = *anEndpointPole;
-        continue;
-      }
-    }
-
-    // At a domain boundary, evaluate the spline basis to avoid cancellation.
-    if (aUseCache && !isBoundary)
-    {
-      const double aLocalParam = (aSpanLen > 0.0) ? (aAdjusted - aSpanStart) / aSpanLen : 0.0;
-      theCacheEval(aCache, aLocalParam, aResult);
-    }
-    else
-    {
-      theDirectEval(theData, aAdjusted, aSpan, aResult);
-      if constexpr (!std::is_same_v<ResultT, gp_Pnt>)
-      {
-        if (anEndpointPole != nullptr)
-        {
-          aResult.Point = *anEndpointPole;
-        }
-      }
-    }
+    return std::nullopt;
   }
-
-  return aResults;
+  return GeomGridEval_SplineRows::locateTrimBounds(theCurve.KnotSequence(),
+                                                   theCurve.Degree(),
+                                                   theCurve.IsPeriodic(),
+                                                   (*theTrim)[0],
+                                                   (*theTrim)[1]);
 }
 
 } // namespace
@@ -216,8 +70,7 @@ NCollection_Array1<ResultT> evaluateGridCached(const CurveData&                 
 NCollection_Array1<gp_Pnt> GeomGridEval_BSplineCurve::EvaluateGrid(
   const NCollection_Array1<double>& theParams) const
 {
-  CurveData aData;
-  if (theParams.IsEmpty() || !extractCurveData(myGeom, aData))
+  if (myGeom.IsNull() || theParams.IsEmpty())
   {
     return NCollection_Array1<gp_Pnt>();
   }
@@ -227,24 +80,7 @@ NCollection_Array1<gp_Pnt> GeomGridEval_BSplineCurve::EvaluateGrid(
     const GeomAdaptor_Curve anAdaptor(myGeom);
     return GeomGridEval_OtherCurve(anAdaptor).EvaluateGrid(theParams);
   }
-
-  return evaluateGridCached<gp_Pnt>(
-    aData,
-    theParams,
-    [](const BSplCLib_Cache& theCache, double theLocalParam, gp_Pnt& theResult) {
-      theCache.D0Local(theLocalParam, theResult);
-    },
-    [](const CurveData& theData, double theParam, int theSpanIdx, gp_Pnt& theResult) {
-      BSplCLib::D0(theParam,
-                   theSpanIdx,
-                   theData.Degree,
-                   theData.IsPeriodic,
-                   *theData.Poles,
-                   theData.Weights,
-                   *theData.FlatKnots,
-                   nullptr,
-                   theResult);
-    });
+  return GeomGridEval_SplineRows::evaluateCurveGrid<0, gp_Pnt>(curveData(*myGeom), theParams);
 }
 
 //=================================================================================================
@@ -252,8 +88,7 @@ NCollection_Array1<gp_Pnt> GeomGridEval_BSplineCurve::EvaluateGrid(
 NCollection_Array1<GeomGridEval::CurveD1> GeomGridEval_BSplineCurve::EvaluateGridD1(
   const NCollection_Array1<double>& theParams) const
 {
-  CurveData aData;
-  if (theParams.IsEmpty() || !extractCurveData(myGeom, aData))
+  if (myGeom.IsNull() || theParams.IsEmpty())
   {
     return NCollection_Array1<GeomGridEval::CurveD1>();
   }
@@ -263,28 +98,10 @@ NCollection_Array1<GeomGridEval::CurveD1> GeomGridEval_BSplineCurve::EvaluateGri
     const GeomAdaptor_Curve anAdaptor(myGeom);
     return GeomGridEval_OtherCurve(anAdaptor).EvaluateGridD1(theParams);
   }
-
-  return evaluateGridCached<GeomGridEval::CurveD1>(
-    aData,
+  return GeomGridEval_SplineRows::evaluateCurveGrid<1, GeomGridEval::CurveD1>(
+    curveData(*myGeom),
     theParams,
-    [](const BSplCLib_Cache& theCache, double theLocalParam, GeomGridEval::CurveD1& theResult) {
-      theCache.D1Local(theLocalParam, theResult.Point, theResult.D1);
-    },
-    [](const CurveData&       theData,
-       double                 theParam,
-       int                    theSpanIdx,
-       GeomGridEval::CurveD1& theResult) {
-      BSplCLib::D1(theParam,
-                   theSpanIdx,
-                   theData.Degree,
-                   theData.IsPeriodic,
-                   *theData.Poles,
-                   theData.Weights,
-                   *theData.FlatKnots,
-                   nullptr,
-                   theResult.Point,
-                   theResult.D1);
-    });
+    trimBounds(*myGeom, myTrim));
 }
 
 //=================================================================================================
@@ -292,8 +109,7 @@ NCollection_Array1<GeomGridEval::CurveD1> GeomGridEval_BSplineCurve::EvaluateGri
 NCollection_Array1<GeomGridEval::CurveD2> GeomGridEval_BSplineCurve::EvaluateGridD2(
   const NCollection_Array1<double>& theParams) const
 {
-  CurveData aData;
-  if (theParams.IsEmpty() || !extractCurveData(myGeom, aData))
+  if (myGeom.IsNull() || theParams.IsEmpty())
   {
     return NCollection_Array1<GeomGridEval::CurveD2>();
   }
@@ -303,29 +119,10 @@ NCollection_Array1<GeomGridEval::CurveD2> GeomGridEval_BSplineCurve::EvaluateGri
     const GeomAdaptor_Curve anAdaptor(myGeom);
     return GeomGridEval_OtherCurve(anAdaptor).EvaluateGridD2(theParams);
   }
-
-  return evaluateGridCached<GeomGridEval::CurveD2>(
-    aData,
+  return GeomGridEval_SplineRows::evaluateCurveGrid<2, GeomGridEval::CurveD2>(
+    curveData(*myGeom),
     theParams,
-    [](const BSplCLib_Cache& theCache, double theLocalParam, GeomGridEval::CurveD2& theResult) {
-      theCache.D2Local(theLocalParam, theResult.Point, theResult.D1, theResult.D2);
-    },
-    [](const CurveData&       theData,
-       double                 theParam,
-       int                    theSpanIdx,
-       GeomGridEval::CurveD2& theResult) {
-      BSplCLib::D2(theParam,
-                   theSpanIdx,
-                   theData.Degree,
-                   theData.IsPeriodic,
-                   *theData.Poles,
-                   theData.Weights,
-                   *theData.FlatKnots,
-                   nullptr,
-                   theResult.Point,
-                   theResult.D1,
-                   theResult.D2);
-    });
+    trimBounds(*myGeom, myTrim));
 }
 
 //=================================================================================================
@@ -333,8 +130,7 @@ NCollection_Array1<GeomGridEval::CurveD2> GeomGridEval_BSplineCurve::EvaluateGri
 NCollection_Array1<GeomGridEval::CurveD3> GeomGridEval_BSplineCurve::EvaluateGridD3(
   const NCollection_Array1<double>& theParams) const
 {
-  CurveData aData;
-  if (theParams.IsEmpty() || !extractCurveData(myGeom, aData))
+  if (myGeom.IsNull() || theParams.IsEmpty())
   {
     return NCollection_Array1<GeomGridEval::CurveD3>();
   }
@@ -344,30 +140,10 @@ NCollection_Array1<GeomGridEval::CurveD3> GeomGridEval_BSplineCurve::EvaluateGri
     const GeomAdaptor_Curve anAdaptor(myGeom);
     return GeomGridEval_OtherCurve(anAdaptor).EvaluateGridD3(theParams);
   }
-
-  return evaluateGridCached<GeomGridEval::CurveD3>(
-    aData,
+  return GeomGridEval_SplineRows::evaluateCurveGrid<3, GeomGridEval::CurveD3>(
+    curveData(*myGeom),
     theParams,
-    [](const BSplCLib_Cache& theCache, double theLocalParam, GeomGridEval::CurveD3& theResult) {
-      theCache.D3Local(theLocalParam, theResult.Point, theResult.D1, theResult.D2, theResult.D3);
-    },
-    [](const CurveData&       theData,
-       double                 theParam,
-       int                    theSpanIdx,
-       GeomGridEval::CurveD3& theResult) {
-      BSplCLib::D3(theParam,
-                   theSpanIdx,
-                   theData.Degree,
-                   theData.IsPeriodic,
-                   *theData.Poles,
-                   theData.Weights,
-                   *theData.FlatKnots,
-                   nullptr,
-                   theResult.Point,
-                   theResult.D1,
-                   theResult.D2,
-                   theResult.D3);
-    });
+    trimBounds(*myGeom, myTrim));
 }
 
 //=================================================================================================
@@ -376,8 +152,7 @@ NCollection_Array1<gp_Vec> GeomGridEval_BSplineCurve::EvaluateGridDN(
   const NCollection_Array1<double>& theParams,
   int                               theN) const
 {
-  CurveData aData;
-  if (theParams.IsEmpty() || theN < 1 || !extractCurveData(myGeom, aData))
+  if (myGeom.IsNull() || theParams.IsEmpty() || theN < 1)
   {
     return NCollection_Array1<gp_Vec>();
   }
@@ -395,24 +170,29 @@ NCollection_Array1<gp_Vec> GeomGridEval_BSplineCurve::EvaluateGridDN(
   const int aNbParams = theParams.Length();
 
   // Derivatives beyond degree are zero
-  if (aData.Weights == nullptr && theN > aData.Degree)
+  if (!myGeom->IsRational() && theN > myGeom->Degree())
   {
     NCollection_Array1<gp_Vec> aResult(1, aNbParams);
     aResult.Init(gp_Vec(0.0, 0.0, 0.0));
     return aResult;
   }
 
-  NCollection_Array1<gp_Vec> aResult(1, aNbParams);
+  const std::optional<GeomGridEval_SplineRows::TrimBounds> aTrim = trimBounds(*myGeom, myTrim);
+  NCollection_Array1<gp_Vec>                               aResult(1, aNbParams);
   for (size_t anIndex = 0; anIndex < theParams.Size(); ++anIndex)
   {
-    BSplCLib::DN(theParams.At(anIndex),
+    // Zero span index starts full search.
+    const double                              aParam = theParams.At(anIndex);
+    const GeomGridEval_SplineRows::TrimBound* aBound =
+      GeomGridEval_SplineRows::trimBound(aTrim, aParam);
+    BSplCLib::DN(aBound != nullptr ? aBound->Param : aParam,
                  theN,
-                 0,
-                 aData.Degree,
-                 aData.IsPeriodic,
-                 *aData.Poles,
-                 aData.Weights,
-                 *aData.FlatKnots,
+                 aBound != nullptr ? aBound->Span : 0,
+                 myGeom->Degree(),
+                 myGeom->IsPeriodic(),
+                 myGeom->Poles(),
+                 myGeom->Weights(),
+                 myGeom->KnotSequence(),
                  BSplCLib::NoMults(),
                  aResult.ChangeAt(anIndex));
   }

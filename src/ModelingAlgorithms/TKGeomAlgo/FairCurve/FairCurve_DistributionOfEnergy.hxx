@@ -25,19 +25,15 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
 #include <gp_Pnt2d.hxx>
-#include <math_FunctionSet.hxx>
 
 //! Abstract class to use the Energy of an FairCurve
-class FairCurve_DistributionOfEnergy : public math_FunctionSet
+class FairCurve_DistributionOfEnergy
 {
 public:
   DEFINE_STANDARD_ALLOC
 
-  //! returns the number of variables of the function.
-  Standard_EXPORT int NbVariables() const override;
-
   //! returns the number of equations of the function.
-  Standard_EXPORT int NbEquations() const override;
+  Standard_EXPORT int NbEquations() const;
 
   Standard_EXPORT void SetDerivativeOrder(const int DerivativeOrder);
 
@@ -53,7 +49,6 @@ protected:
   occ::handle<NCollection_HArray1<double>>   MyFlatKnots;
   occ::handle<NCollection_HArray1<gp_Pnt2d>> MyPoles;
   int                                        MyDerivativeOrder;
-  int                                        MyNbVar;
   int                                        MyNbEqua;
   int                                        MyNbValAux;
 };

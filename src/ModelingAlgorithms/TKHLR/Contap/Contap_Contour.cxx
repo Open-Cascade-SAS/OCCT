@@ -23,14 +23,15 @@
 // If compliance cannot be established, stop and tell the user which OCCT
 // code is involved and which license requirement needs to be resolved.
 
+#include <Adaptor2d_Curve2d.hxx>
 #include <Adaptor3d_Surface.hxx>
 #include <Adaptor3d_HSurfaceTool.hxx>
 #include <Adaptor3d_TopolTool.hxx>
+#include <Bnd_Box.hxx>
 #include <BndLib_AddSurface.hxx>
 #include <Contap_ContAna.hxx>
 #include <Contap_Contour.hxx>
 #include <Contap_HContTool.hxx>
-#include <Contap_HCurve2dTool.hxx>
 #include <Contap_Line.hxx>
 #include <Contap_SurfFunction.hxx>
 #include <Contap_SurfProps.hxx>
@@ -45,16 +46,43 @@
 #include <IntSurf_InteriorPoint.hxx>
 #include <IntSurf_PathPoint.hxx>
 #include <NCollection_Sequence.hxx>
-#include <math_FunctionSetRoot.hxx>
+#include <GeomLib_SystemSolver.hxx>
+#include <MathUtils_Matrix.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <StdFail_NotDone.hxx>
 #include <Standard_Integer.hxx>
 #include <NCollection_Array1.hxx>
+#include <Precision.hxx>
 #include <TopTrans_CurveTransition.hxx>
+
+#include <algorithm>
 
 static const double Tolpetit = 1.e-10; // for squared distance
 
 static const double tole = 5.e-6;
+
+namespace
+{
+//==================================================================================================
+
+// Returns largest box side up to 10000, or 1 for infinite surface.
+double surfaceSize(const occ::handle<Adaptor3d_Surface>& theSurf)
+{
+  constexpr double THE_MAX_SIZE = 10000.0;
+  if (Precision::IsNegativeInfinite(theSurf->FirstUParameter())
+      || Precision::IsPositiveInfinite(theSurf->LastUParameter())
+      || Precision::IsNegativeInfinite(theSurf->FirstVParameter())
+      || Precision::IsPositiveInfinite(theSurf->LastVParameter()))
+  {
+    return 1.0;
+  }
+  Bnd_Box aBox;
+  BndLib_AddSurface::Add(*theSurf, 1e-8, aBox);
+  double aXMin, aYMin, aZMin, aXMax, aYMax, aZMax;
+  aBox.Get(aXMin, aYMin, aZMin, aXMax, aYMax, aZMax);
+  return std::min(std::max({aXMax - aXMin, aYMax - aYMin, aZMax - aZMin}), THE_MAX_SIZE);
+}
+} // namespace
 
 Contap_Contour::Contap_Contour()
     : done(false),
@@ -151,32 +179,61 @@ void Contap_Contour::Init(const gp_Pnt& Eye)
   myAFunc.Set(Eye);
 }
 
-void Contap_Contour::Perform(const occ::handle<Adaptor3d_Surface>&   Surf,
-                             const occ::handle<Adaptor3d_TopolTool>& Domain)
+//==================================================================================================
+
+bool Contap_Contour::setSurface(const occ::handle<Adaptor3d_Surface>& theSurf)
 {
   if (!modeset)
   {
     throw Standard_ConstructionError();
   }
-  mySFunc.Set(Surf);
-  myAFunc.Set(Surf);
+  mySFunc.Set(theSurf);
+  myAFunc.Set(theSurf);
 
-  GeomAbs_SurfaceType typS = Adaptor3d_HSurfaceTool::GetType(Surf);
-  switch (typS)
+  switch (Adaptor3d_HSurfaceTool::GetType(theSurf))
   {
     case GeomAbs_Plane:
     case GeomAbs_Sphere:
     case GeomAbs_Cylinder:
-    case GeomAbs_Cone: {
-      PerformAna(Domain); // Surf,Domain,Direction,0.,gp_Pnt(0.,0.,0.),1);
-    }
-    break;
-
-    default: {
-      Perform(Domain); // Surf,Domain,Direction,0.,gp_Pnt(0.,0.,0.),1);
-    }
-    break;
+    case GeomAbs_Cone:
+      return true;
+    default:
+      return false;
   }
+}
+
+//==================================================================================================
+
+void Contap_Contour::Perform(const occ::handle<Adaptor3d_Surface>&   Surf,
+                             const occ::handle<Adaptor3d_TopolTool>& Domain)
+{
+  if (setSurface(Surf))
+  {
+    PerformAna(Domain);
+    return;
+  }
+  // Default tolerances are relative to surface size.
+  constexpr double THE_RELATIVE_DEFLECTION = 0.01;
+  const double     aSize                   = surfaceSize(Surf);
+  Perform(Domain,
+          Precision::Confusion(),
+          Precision::Confusion() * aSize,
+          THE_RELATIVE_DEFLECTION * aSize);
+}
+
+//==================================================================================================
+
+void Contap_Contour::Perform(const occ::handle<Adaptor3d_Surface>&   theSurf,
+                             const occ::handle<Adaptor3d_TopolTool>& theDomain,
+                             const double                            theTolerance,
+                             const double                            theDeflection)
+{
+  if (setSurface(theSurf))
+  {
+    PerformAna(theDomain);
+    return;
+  }
+  Perform(theDomain, theTolerance, theTolerance, theDeflection);
 }
 
 void Contap_Contour::Perform(const occ::handle<Adaptor3d_Surface>&   Surf,
@@ -578,9 +635,9 @@ static void ComputeTangency(const Contap_TheSearch&                  solrst,
   TopAbs_Orientation arcorien, vtxorien;
   bool               ispassing;
 
-  math_Vector X(1, 2);
-  math_Vector F(1, 1);
-  math_Matrix D(1, 1, 1, 2);
+  MathUtils_Vector X(1, 2);
+  MathUtils_Vector F(1, 1);
+  MathUtils_Matrix D(1, 1, 1, 2);
 
   gp_Vec   normale, vectg, tg3drst, v1, v2;
   gp_Dir2d dirtg;
@@ -599,7 +656,7 @@ static void ComputeTangency(const Contap_TheSearch&                  solrst,
       const Contap_ThePathPointOfTheSearch& PStart = solrst.Point(i);
       const occ::handle<Adaptor2d_Curve2d>& thearc = PStart.Arc();
       theparam                                     = PStart.Parameter();
-      gp_Pnt2d Ptoproj                             = Contap_HCurve2dTool::Value(thearc, theparam);
+      gp_Pnt2d Ptoproj                             = thearc->Value(theparam);
       //-- lbr le 15 mai 97
       //-- On elimine les points qui sont egalement present sur une restriction solution
       bool SurUneRestrictionSolution = false;
@@ -627,7 +684,7 @@ static void ComputeTangency(const Contap_TheSearch&                  solrst,
         arcorien  = Domain->Orientation(thearc);
         ispassing = (arcorien == TopAbs_INTERNAL || arcorien == TopAbs_EXTERNAL);
 
-        Contap_HCurve2dTool::D1(thearc, theparam, pt2d, tg2drst);
+        thearc->D1(theparam, pt2d, tg2drst);
         X(1) = pt2d.X();
         X(2) = pt2d.Y();
         PPoint.SetValue(PStart.Value(), X(1), X(2));
@@ -656,7 +713,7 @@ static void ComputeTangency(const Contap_TheSearch&                  solrst,
                     ispassing =
                       ispassing && (arcorien == TopAbs_INTERNAL || arcorien == TopAbs_EXTERNAL);
 
-                    pt2d = Contap_HCurve2dTool::Value(thearc2, theparam);
+                    pt2d = thearc2->Value(theparam);
                     X(1) = pt2d.X();
                     X(2) = pt2d.Y();
                     PPoint.AddUV(X(1), X(2));
@@ -768,7 +825,7 @@ static void ComputeTangency(const Contap_TheSearch&                  solrst,
                       theparam                                      = PStart2.Parameter();
                       arcorien                                      = Domain->Orientation(thearc2);
 
-                      Contap_HCurve2dTool::D1(thearc2, theparam, pt2d, tg2drst);
+                      thearc2->D1(theparam, pt2d, tg2drst);
                       X(1) = pt2d.X();
                       X(2) = pt2d.Y();
                       PPoint.AddUV(X(1), X(2));
@@ -855,7 +912,7 @@ static void ComputeTangency(const Contap_TheSearch&                  solrst,
 
                     if (arcorien == TopAbs_FORWARD || arcorien == TopAbs_REVERSED)
                     {
-                      Contap_HCurve2dTool::D1(thearc2, theparam, pt2d, tg2drst);
+                      thearc2->D1(theparam, pt2d, tg2drst);
                       tg3drst  = tg2drst.X() * v1 + tg2drst.Y() * v2;
                       vtxorien = Domain->Orientation(solrst.Point(k).Vertex());
                       if ((arcorien == TopAbs_FORWARD && vtxorien == TopAbs_REVERSED)
@@ -935,9 +992,9 @@ IntSurf_TypeTrans ComputeTransitionOnLine(Contap_SurfFunction& SFunc,
   //--  pour le contour apparent                       --
   //-----------------------------------------------------
 
-  double      v1, v2;
-  math_Vector X(1, 2);
-  math_Matrix Df(1, 1, 1, 2);
+  double           v1, v2;
+  MathUtils_Vector X(1, 2);
+  MathUtils_Matrix Df(1, 1, 1, 2);
   X(1) = u;
   X(2) = v;
   SFunc.Derivatives(X, Df);
@@ -1035,7 +1092,7 @@ void ProcessSegments(const Contap_TheSearch&                 solrst,
       U = 0.0;
     }
 
-    Contap_HCurve2dTool::D1(thesegsol.Curve(), U, p2d, d2d);
+    thesegsol.Curve()->D1(U, p2d, d2d);
     Adaptor3d_HSurfaceTool::D1(SFunc.Surface(), p2d.X(), p2d.Y(), valpt, d1u, d1v);
     tgline.SetLinearForm(d2d.X(), d1u, d2d.Y(), d1v);
     IntSurf_TypeTrans tral = ComputeTransitionOnLine(SFunc, p2d.X(), p2d.Y(), tgline);
@@ -1094,7 +1151,7 @@ void ProcessSegments(const Contap_TheSearch&                 solrst,
     if (dofirst)
     {
 
-      p2d = Contap_HCurve2dTool::Value(thesegsol.Curve(), paramf);
+      p2d = thesegsol.Curve()->Value(paramf);
       ptvtx.SetValue(PStartf.Value(), p2d.X(), p2d.Y());
       ptvtx.SetParameter(paramf);
       if (!PStartf.IsNew())
@@ -1105,7 +1162,7 @@ void ProcessSegments(const Contap_TheSearch&                 solrst,
     }
     if (dolast)
     {
-      p2d = Contap_HCurve2dTool::Value(thesegsol.Curve(), paraml);
+      p2d = thesegsol.Curve()->Value(paraml);
       ptvtx.SetValue(PStartl.Value(), p2d.X(), p2d.Y());
       ptvtx.SetParameter(paraml);
       if (!PStartl.IsNew())
@@ -1157,13 +1214,13 @@ void ComputeInternalPointsOnRstr(Contap_Line&         Line,
   int Nbpnts = Contap_HContTool::NbSamplesOnArc(thearc);
   indexinf   = 1;
   vecregard  = SFunc.Direction();
-  toler      = Contap_HCurve2dTool::Resolution(thearc, Precision::Confusion());
+  toler      = thearc->Resolution(Precision::Confusion());
   found      = false;
 
   do
   {
     paraminf = ((Nbpnts - indexinf) * Paramf + (indexinf - 1) * Paraml) / (Nbpnts - 1);
-    Contap_HCurve2dTool::D1(thearc, paraminf, p2d, d2d);
+    thearc->D1(paraminf, p2d, d2d);
     Adaptor3d_HSurfaceTool::D1(Surf, p2d.X(), p2d.Y(), pcour, d1u, d1v);
     tgt.SetLinearForm(d2d.X(), d1u, d2d.Y(), d1v);
 
@@ -1195,7 +1252,7 @@ void ComputeInternalPointsOnRstr(Contap_Line&         Line,
   while (!toutvu)
   {
     paramsup = ((Nbpnts - indexsup) * Paramf + (indexsup - 1) * Paraml) / (Nbpnts - 1);
-    Contap_HCurve2dTool::D1(thearc, paramsup, p2d, d2d);
+    thearc->D1(paramsup, p2d, d2d);
     Adaptor3d_HSurfaceTool::D1(Surf, p2d.X(), p2d.Y(), pcour, d1u, d1v);
     tgt.SetLinearForm(d2d.X(), d1u, d2d.Y(), d1v);
 
@@ -1226,7 +1283,7 @@ void ComputeInternalPointsOnRstr(Contap_Line&         Line,
         while (!solution)
         {
           paramp = (paraminf + paramsup) / 2.;
-          Contap_HCurve2dTool::D1(thearc, paramp, p2d, d2d);
+          thearc->D1(paramp, p2d, d2d);
           Adaptor3d_HSurfaceTool::D1(Surf, p2d.X(), p2d.Y(), pcour, d1u, d1v);
           tgt.SetLinearForm(d2d.X(), d1u, d2d.Y(), d1v);
 
@@ -1309,9 +1366,9 @@ void ComputeInternalPoints(Contap_Line&         Line,
   bool   found, ok = false, toutvu, solution;
   double paramp = 0., U, V;
 
-  math_Vector XInf(1, 2), XSup(1, 2), X(1, 2), F(1, 1);
-  math_Matrix DF(1, 1, 1, 2);
-  math_Vector toler(1, 2), infb(1, 2), supb(1, 2);
+  MathUtils_Vector XInf(1, 2), XSup(1, 2), X(1, 2), F(1, 1);
+  MathUtils_Matrix DF(1, 1, 1, 2);
+  MathUtils_Vector toler(1, 2), infb(1, 2), supb(1, 2);
 
   if (Line.TypeContour() != Contap_Walking)
   {
@@ -1330,8 +1387,6 @@ void ComputeInternalPoints(Contap_Line&         Line,
   infb(2) = Adaptor3d_HSurfaceTool::FirstVParameter(Surf);
   supb(1) = Adaptor3d_HSurfaceTool::LastUParameter(Surf);
   supb(2) = Adaptor3d_HSurfaceTool::LastVParameter(Surf);
-
-  math_FunctionSetRoot rsnld(SFunc, toler, 30);
 
   indexinf  = 1;
   vecregard = SFunc.Direction();
@@ -1405,9 +1460,10 @@ void ComputeInternalPoints(Contap_Line&         Line,
           X(2) = XInf(2) + 0.5 * (XSup(2) - XInf(2));
           // Keep the subdivision parameter fixed during contour projection.
           infb(anAxis) = supb(anAxis) = X(anAxis);
-          rsnld.Perform(SFunc, X, infb, supb);
+          const MathSys::SystemResult aResult =
+            GeomLib_SystemSolver::SolveStep(SFunc, X, toler, infb, supb, 30);
 
-          if (!rsnld.IsDone())
+          if (!aResult.IsDone())
           {
             std::cout << "Echec recherche internal points" << '\n';
             solution = true;
@@ -1416,7 +1472,7 @@ void ComputeInternalPoints(Contap_Line&         Line,
           else
           {
 
-            rsnld.Root(X);
+            X = *aResult.Solution;
             SFunc.Values(X, F, DF);
             if (std::abs(F(1)) <= SFunc.Tolerance())
             {
@@ -1551,7 +1607,10 @@ void ComputeInternalPoints(Contap_Line&         Line,
   }
 }
 
-void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain)
+void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain,
+                             const double                            theTolerance,
+                             const double                            theTolArc,
+                             const double                            theDeflection)
 {
 
   done = false;
@@ -1572,71 +1631,12 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain)
   Contap_Point                   ptdeb, ptfin;
   Contap_ThePathPointOfTheSearch PStartf, PStartl;
 
-  //  double TolArc = 1.e-5;
-  double TolArc = Precision::Confusion();
-
   const occ::handle<Adaptor3d_Surface>& Surf = mySFunc.Surface();
 
-  double EpsU  = Adaptor3d_HSurfaceTool::UResolution(Surf, Precision::Confusion());
-  double EpsV  = Adaptor3d_HSurfaceTool::VResolution(Surf, Precision::Confusion());
-  double Preci = std::min(EpsU, EpsV);
-  //  double Fleche = 5.e-1;
-  //  double Pas    = 5.e-2;
-  double Fleche = 0.01;
-  double Pas    = 0.005;
-  //   lbr: Il y avait Pas 0.2 -> Manque des Inters sur restr ; devrait faire un mini de 5 pts par
-  //   lignes
-  //-- le 23 janvier 98 0.05 -> 0.01
-
-  //-- ******************************************************************************** Janvier 98
-  Bnd_Box B1;
-  bool    Box1OK = true;
-
-  double Uinf = Surf->FirstUParameter();
-  double Vinf = Surf->FirstVParameter();
-  double Usup = Surf->LastUParameter();
-  double Vsup = Surf->LastVParameter();
-
-  bool Uinfinfinite = Precision::IsNegativeInfinite(Uinf);
-  bool Usupinfinite = Precision::IsPositiveInfinite(Usup);
-  bool Vinfinfinite = Precision::IsNegativeInfinite(Vinf);
-  bool Vsupinfinite = Precision::IsPositiveInfinite(Vsup);
-
-  if (Uinfinfinite || Usupinfinite || Vinfinfinite || Vsupinfinite)
-  {
-    Box1OK = false;
-  }
-  else
-  {
-    BndLib_AddSurface::Add(*Surf, 1e-8, B1);
-  }
-  double x0, y0, z0, x1, y1, z1, dx, dy, dz;
-  if (Box1OK)
-  {
-    B1.Get(x0, y0, z0, x1, y1, z1);
-    dx = x1 - x0;
-    dy = y1 - y0;
-    dz = z1 - z0;
-  }
-  else
-  {
-    dx = dy = dz = 1.0;
-  }
-  if (dx < dy)
-  {
-    dx = dy;
-  }
-  if (dx < dz)
-  {
-    dx = dz;
-  }
-  if (dx > 10000.0)
-  {
-    dx = 10000.0;
-  }
-  Fleche *= dx;
-  TolArc *= dx;
-  //-- ********************************************************************************
+  double       EpsU  = Adaptor3d_HSurfaceTool::UResolution(Surf, theTolerance);
+  double       EpsV  = Adaptor3d_HSurfaceTool::VResolution(Surf, theTolerance);
+  double       Preci = std::min(EpsU, EpsV);
+  const double Pas   = 0.005;
 
   // gp_Pnt valpt;
 
@@ -1644,7 +1644,7 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain)
   mySFunc.Set(Precision::Confusion()); // tolerance sur la fonction
 
   bool RecheckOnRegularity = true;
-  solrst.Perform(myAFunc, Domain, TolArc, TolArc, RecheckOnRegularity);
+  solrst.Perform(myAFunc, Domain, theTolArc, theTolArc, RecheckOnRegularity);
 
   if (!solrst.IsDone())
   {
@@ -1661,7 +1661,7 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain)
   }
 
   // jag 940616  solins.Perform(SFunc,Surf,Domain,1.e-6); // 1.e-6 : tolerance dans l espace.
-  solins.Perform(mySFunc, Surf, Domain, Precision::Confusion());
+  solins.Perform(mySFunc, Surf, Domain, theTolerance);
 
   NbPointIns = solins.NbPoints();
   NCollection_Sequence<IntSurf_InteriorPoint> seqpins;
@@ -1709,7 +1709,7 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain)
   {
 
     bool               theToFillHoles = true;
-    Contap_TheIWalking iwalk(Preci, Fleche, Pas, theToFillHoles);
+    Contap_TheIWalking iwalk(Preci, theDeflection, Pas, theToFillHoles, theTolerance);
     iwalk.Perform(seqpdep, seqpins, mySFunc, Surf);
     if (!iwalk.IsDone())
     {
@@ -1755,7 +1755,7 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain)
             if (!iwline->IsTangentAtBegining())
             {
 
-              Contap_HCurve2dTool::D1(currentarc, currentparam, pt2d, d2d);
+              currentarc->D1(currentparam, pt2d, d2d);
               Contap_SurfProps::DerivAndNorm(Surf, pt2d.X(), pt2d.Y(), ptonsurf, d1u, d1v, normale);
               tgtrst = d2d.X() * d1u;
               tgtrst.Add(d2d.Y() * d1v);
@@ -1807,7 +1807,7 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain)
             if (!iwline->IsTangentAtEnd())
             {
 
-              Contap_HCurve2dTool::D1(currentarc, currentparam, pt2d, d2d);
+              currentarc->D1(currentparam, pt2d, d2d);
 
               Contap_SurfProps::DerivAndNorm(Surf, pt2d.X(), pt2d.Y(), ptonsurf, d1u, d1v, normale);
               tgtrst = d2d.X() * d1u;
@@ -1870,7 +1870,7 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain)
               {
                 const gp_Pnt& pttg2 = theli2.Vertex(ivt2).Value();
 
-                if (pttg1.Distance(pttg2) <= TolArc)
+                if (pttg1.Distance(pttg2) <= theTolArc)
                 {
                   theli.Vertex(ivt1).SetMultiple();
                   theli2.Vertex(ivt2).SetMultiple();
@@ -1887,7 +1887,7 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain)
 
   if (solrst.NbSegments() != 0)
   {
-    ProcessSegments(solrst, slin, TolArc, mySFunc, Domain);
+    ProcessSegments(solrst, slin, theTolArc, mySFunc, Domain);
   }
 
   // Ajout crad pour depanner CMA en attendant mieux
@@ -1926,7 +1926,7 @@ void Contap_Contour::Perform(const occ::handle<Adaptor3d_TopolTool>& Domain)
                   {
                     // Calcul de la transition
 
-                    Contap_HCurve2dTool::D1(thearc, paramproj, Ptproj, d2d);
+                    thearc->D1(paramproj, Ptproj, d2d);
                     //		    Adaptor3d_HSurfaceTool::D1(Surf,Ptproj.X(),Ptproj.Y(),
                     //				       ptonsurf,d1u,d1v);
                     //		    normale = d1u.Crossed(d1v);
@@ -2054,7 +2054,7 @@ static void PutPointsOnLine(const Contap_TheSearch&               solrst,
       const occ::handle<Adaptor2d_Curve2d>& thearc = PStart.Arc();
       theparam                                     = PStart.Parameter();
 
-      Contap_HCurve2dTool::D1(thearc, theparam, pt2d, d2d);
+      thearc->D1(theparam, pt2d, d2d);
       goon = FindLine(Line, Surf, pt2d, ptonsurf, paramlin, vectg, normale);
 
       Contap_Point PPoint;
@@ -2338,20 +2338,6 @@ void Contap_Contour::PerformAna(const occ::handle<Adaptor3d_TopolTool>& Domain)
         slin.Append(theline);
         theline.Clear();
       }
-
-      /*
-      if (typS == GeomAbs_Cone) {
-      double u,v;
-      gp_Cone thecone(Adaptor3d_HSurfaceTool::Cone(Surf));
-      ElSLib::Parameters(thecone,thecone.Apex(),u,v);
-      Contap_Point vtxapex(thecone.Apex(),u,v);
-      vtxapex.SetInternal();
-      vtxapex.SetMultiple();
-      for (i=1; i<=nbCont i++) {
-      slin.ChangeValue(i).Add(vtxapex);
-      }
-      }
-      */
     }
   }
 

@@ -16,18 +16,15 @@
 #define _Extrema_GFuncExtCC_HeaderFile
 
 #include <GeomAbs_CurveType.hxx>
-#include <math_FunctionSetWithDerivatives.hxx>
-#include <math_Matrix.hxx>
-#include <math_Vector.hxx>
+#include <MathUtils_Matrix.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Precision.hxx>
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_OutOfRange.hxx>
-#include <NCollection_Sequence.hxx>
 
 //! Template class for function used to find extremal distance between two curves.
-//! This class inherits from math_FunctionSetWithDerivatives and is used by
-//! the algorithm math_FunctionSetRoot.
+//! Two equations are solved for pair of curve parameters by GeomLib_SystemSolver.
 //!
 //! @tparam TheCurve1 Type of the first curve (e.g., Adaptor3d_Curve)
 //! @tparam TheCurveTool1 Tool class for the first curve
@@ -36,16 +33,14 @@
 //! @tparam ThePOnC Point on curve type (e.g., Extrema_POnCurv)
 //! @tparam ThePoint Point type (e.g., gp_Pnt)
 //! @tparam TheVector Vector type (e.g., gp_Vec)
-//! @tparam TheSequenceOfPOnC Sequence of points on curve
 template <typename TheCurve1,
           typename TheCurveTool1,
           typename TheCurve2,
           typename TheCurveTool2,
           typename ThePOnC,
           typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
-class Extrema_GFuncExtCC : public math_FunctionSetWithDerivatives
+          typename TheVector>
+class Extrema_GFuncExtCC
 {
 public:
   DEFINE_STANDARD_ALLOC
@@ -63,31 +58,29 @@ public:
   void SetTolerance(const double theTol) { myTol = theTol; }
 
   //! Returns the number of variables (2).
-  int NbVariables() const override { return 2; }
+  int NbVariables() const { return 2; }
 
   //! Returns the number of equations (2).
-  int NbEquations() const override { return 2; }
+  int NbEquations() const { return 2; }
 
   //! Calculate Fi(U,V).
-  bool Value(const math_Vector& theUV, math_Vector& theF) override;
-
-  //! Calculate Fi'(U,V).
-  bool Derivatives(const math_Vector& theUV, math_Matrix& theDF) override;
+  bool Value(const MathUtils_Vector& theUV, MathUtils_Vector& theF);
 
   //! Calculate Fi(U,V) and Fi'(U,V).
-  bool Values(const math_Vector& theUV, math_Vector& theF, math_Matrix& theDF) override;
+  bool Values(const MathUtils_Vector& theUV, MathUtils_Vector& theF, MathUtils_Matrix& theDF);
 
-  //! Save the found extremum.
-  int GetStateNumber() override;
+  //! Returns true if vector between points of last evaluation is perpendicular to both curves.
+  bool IsPerpendicular() const;
 
-  //! Return the number of found extrema.
-  int NbExt() const { return mySqDist.Length(); }
+  //! Returns square distance of last evaluation.
+  double SquareDistance() const { return myP1.SquareDistance(myP2); }
 
-  //! Return the value of the Nth distance.
-  double SquareDistance(const int theN) const { return mySqDist.Value(theN); }
-
-  //! Return the points of the Nth extreme distance.
-  void Points(const int theN, ThePOnC& theP1, ThePOnC& theP2) const;
+  //! Returns points of last evaluation.
+  void Points(ThePOnC& theP1, ThePOnC& theP2) const
+  {
+    theP1 = ThePOnC(myU, myP1);
+    theP2 = ThePOnC(myV, myP2);
+  }
 
   //! Returns a pointer to the curve specified in the constructor or in SetCurve() method.
   void* CurvePtr(const int theRank) const
@@ -100,10 +93,13 @@ public:
   double Tolerance() const { return myTol; }
 
   //! Determines boundaries of subinterval for find of root.
-  void SubIntervalInitialize(const math_Vector& theUfirst, const math_Vector& theUlast);
+  void SubIntervalInitialize(const MathUtils_Vector& theUfirst, const MathUtils_Vector& theUlast);
 
   //! Computes a Tol value. If 1st derivative of curve |D1|<Tol, it is considered D1=0.
   double SearchOfTolerance(void* const theC);
+
+  //! Calculates Fi from stored parameters, points and derivatives.
+  bool residual(MathUtils_Vector& theF);
 
 private:
   static constexpr double THE_MIN_TOL    = 1.e-20;
@@ -111,25 +107,23 @@ private:
   static constexpr double THE_MIN_STEP   = 1e-7;
   static constexpr int    THE_MAX_ORDER  = 3;
 
-  void*                        myC1;
-  void*                        myC2;
-  double                       myTol;
-  double                       myU;
-  double                       myV;
-  ThePoint                     myP1;
-  ThePoint                     myP2;
-  TheVector                    myDu;
-  TheVector                    myDv;
-  NCollection_Sequence<double> mySqDist;
-  TheSequenceOfPOnC            myPoints;
-  double                       myTolC1;
-  double                       myTolC2;
-  int                          myMaxDerivOrderC1;
-  int                          myMaxDerivOrderC2;
-  double                       myUinfium;
-  double                       myUsupremum;
-  double                       myVinfium;
-  double                       myVsupremum;
+  void*     myC1;
+  void*     myC2;
+  double    myTol;
+  double    myU;
+  double    myV;
+  ThePoint  myP1;
+  ThePoint  myP2;
+  TheVector myDu;
+  TheVector myDv;
+  double    myTolC1;
+  double    myTolC2;
+  int       myMaxDerivOrderC1;
+  int       myMaxDerivOrderC2;
+  double    myUinfium;
+  double    myUsupremum;
+  double    myVinfium;
+  double    myVsupremum;
 };
 
 //=================================================================================================
@@ -144,16 +138,14 @@ template <typename TheCurve1,
           typename TheCurveTool2,
           typename ThePOnC,
           typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
+          typename TheVector>
 double Extrema_GFuncExtCC<TheCurve1,
                           TheCurveTool1,
                           TheCurve2,
                           TheCurveTool2,
                           ThePOnC,
                           ThePoint,
-                          TheVector,
-                          TheSequenceOfPOnC>::SearchOfTolerance(void* const theC)
+                          TheVector>::SearchOfTolerance(void* const theC)
 {
   const int NPoint = 10;
   double    aStartParam, anEndParam;
@@ -203,25 +195,23 @@ template <typename TheCurve1,
           typename TheCurveTool2,
           typename ThePOnC,
           typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
+          typename TheVector>
 Extrema_GFuncExtCC<TheCurve1,
                    TheCurveTool1,
                    TheCurve2,
                    TheCurveTool2,
                    ThePOnC,
                    ThePoint,
-                   TheVector,
-                   TheSequenceOfPOnC>::Extrema_GFuncExtCC(const double theTol)
+                   TheVector>::Extrema_GFuncExtCC(const double theTol)
     : myC1(nullptr),
       myC2(nullptr),
       myTol(theTol)
 {
-  math_Vector V1(1, 2), V2(1, 2);
-  V1(1) = 0.0;
-  V2(1) = 0.0;
-  V1(2) = 0.0;
-  V2(2) = 0.0;
+  MathUtils_Vector V1(1, 2), V2(1, 2);
+  V1.ChangeAt(0) = 0.0;
+  V2.ChangeAt(0) = 0.0;
+  V1.ChangeAt(1) = 0.0;
+  V2.ChangeAt(1) = 0.0;
   SubIntervalInitialize(V1, V2);
   myMaxDerivOrderC1 = 0;
   myTolC1           = THE_MIN_TOL;
@@ -237,27 +227,25 @@ template <typename TheCurve1,
           typename TheCurveTool2,
           typename ThePOnC,
           typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
+          typename TheVector>
 Extrema_GFuncExtCC<TheCurve1,
                    TheCurveTool1,
                    TheCurve2,
                    TheCurveTool2,
                    ThePOnC,
                    ThePoint,
-                   TheVector,
-                   TheSequenceOfPOnC>::Extrema_GFuncExtCC(const TheCurve1& theC1,
-                                                          const TheCurve2& theC2,
-                                                          const double     theTol)
+                   TheVector>::Extrema_GFuncExtCC(const TheCurve1& theC1,
+                                                  const TheCurve2& theC2,
+                                                  const double     theTol)
     : myC1((void*)&theC1),
       myC2((void*)&theC2),
       myTol(theTol)
 {
-  math_Vector V1(1, 2), V2(1, 2);
-  V1(1) = TheCurveTool1::FirstParameter(*((TheCurve1*)myC1));
-  V2(1) = TheCurveTool1::LastParameter(*((TheCurve1*)myC1));
-  V1(2) = TheCurveTool2::FirstParameter(*((TheCurve2*)myC2));
-  V2(2) = TheCurveTool2::LastParameter(*((TheCurve2*)myC2));
+  MathUtils_Vector V1(1, 2), V2(1, 2);
+  V1.ChangeAt(0) = TheCurveTool1::FirstParameter(*((TheCurve1*)myC1));
+  V2.ChangeAt(0) = TheCurveTool1::LastParameter(*((TheCurve1*)myC1));
+  V1.ChangeAt(1) = TheCurveTool2::FirstParameter(*((TheCurve2*)myC2));
+  V2.ChangeAt(1) = TheCurveTool2::LastParameter(*((TheCurve2*)myC2));
   SubIntervalInitialize(V1, V2);
 
   switch (TheCurveTool1::GetType(*((TheCurve1*)myC1)))
@@ -299,16 +287,14 @@ template <typename TheCurve1,
           typename TheCurveTool2,
           typename ThePOnC,
           typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
+          typename TheVector>
 void Extrema_GFuncExtCC<TheCurve1,
                         TheCurveTool1,
                         TheCurve2,
                         TheCurveTool2,
                         ThePOnC,
                         ThePoint,
-                        TheVector,
-                        TheSequenceOfPOnC>::SetCurve(const int theRank, const TheCurve1& theC)
+                        TheVector>::SetCurve(const int theRank, const TheCurve1& theC)
 {
   Standard_OutOfRange_Raise_if(theRank < 1 || theRank > 2, "Extrema_GFuncExtCC::SetCurve()")
 
@@ -358,22 +344,39 @@ template <typename TheCurve1,
           typename TheCurveTool2,
           typename ThePOnC,
           typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
+          typename TheVector>
 bool Extrema_GFuncExtCC<TheCurve1,
                         TheCurveTool1,
                         TheCurve2,
                         TheCurveTool2,
                         ThePOnC,
                         ThePoint,
-                        TheVector,
-                        TheSequenceOfPOnC>::Value(const math_Vector& theUV, math_Vector& theF)
+                        TheVector>::Value(const MathUtils_Vector& theUV, MathUtils_Vector& theF)
 {
-  myU = theUV(1);
-  myV = theUV(2);
+  myU = theUV.At(0);
+  myV = theUV.At(1);
   TheCurveTool1::D1(*((TheCurve1*)myC1), myU, myP1, myDu);
   TheCurveTool2::D1(*((TheCurve2*)myC2), myV, myP2, myDv);
+  return residual(theF);
+}
 
+//=================================================================================================
+
+template <typename TheCurve1,
+          typename TheCurveTool1,
+          typename TheCurve2,
+          typename TheCurveTool2,
+          typename ThePOnC,
+          typename ThePoint,
+          typename TheVector>
+bool Extrema_GFuncExtCC<TheCurve1,
+                        TheCurveTool1,
+                        TheCurve2,
+                        TheCurveTool2,
+                        ThePOnC,
+                        ThePoint,
+                        TheVector>::residual(MathUtils_Vector& theF)
+{
   TheVector P1P2(myP1, myP2);
 
   double Ndu = myDu.Magnitude();
@@ -545,8 +548,8 @@ bool Extrema_GFuncExtCC<TheCurve1,
     return false;
   }
 
-  theF(1) = P1P2.Dot(myDu) / Ndu;
-  theF(2) = P1P2.Dot(myDv) / Ndv;
+  theF.ChangeAt(0) = P1P2.Dot(myDu) / Ndu;
+  theF.ChangeAt(1) = P1P2.Dot(myDv) / Ndv;
   return true;
 }
 
@@ -558,54 +561,29 @@ template <typename TheCurve1,
           typename TheCurveTool2,
           typename ThePOnC,
           typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
+          typename TheVector>
 bool Extrema_GFuncExtCC<TheCurve1,
                         TheCurveTool1,
                         TheCurve2,
                         TheCurveTool2,
                         ThePOnC,
                         ThePoint,
-                        TheVector,
-                        TheSequenceOfPOnC>::Derivatives(const math_Vector& theUV,
-                                                        math_Matrix&       theDF)
+                        TheVector>::Values(const MathUtils_Vector& theUV,
+                                           MathUtils_Vector&       theF,
+                                           MathUtils_Matrix&       theDF)
 {
-  math_Vector F(1, 2);
-  return Values(theUV, F, theDF);
-}
-
-//=================================================================================================
-
-template <typename TheCurve1,
-          typename TheCurveTool1,
-          typename TheCurve2,
-          typename TheCurveTool2,
-          typename ThePOnC,
-          typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
-bool Extrema_GFuncExtCC<TheCurve1,
-                        TheCurveTool1,
-                        TheCurve2,
-                        TheCurveTool2,
-                        ThePOnC,
-                        ThePoint,
-                        TheVector,
-                        TheSequenceOfPOnC>::Values(const math_Vector& theUV,
-                                                   math_Vector&       theF,
-                                                   math_Matrix&       theDF)
-{
-  myU = theUV(1);
-  myV = theUV(2);
-
-  if (Value(theUV, theF) == false)
-  {
-    return false;
-  }
+  myU = theUV.At(0);
+  myV = theUV.At(1);
 
   TheVector Du, Dv, Duu, Dvv;
   TheCurveTool1::D2(*((TheCurve1*)myC1), myU, myP1, Du, Duu);
   TheCurveTool2::D2(*((TheCurve2*)myC2), myV, myP2, Dv, Dvv);
+  myDu = Du;
+  myDv = Dv;
+  if (!residual(theF))
+  {
+    return false;
+  }
 
   const double    myU_old = myU, myV_old = myV;
   const ThePoint  myP1_old = myP1, myP2_old = myP2;
@@ -633,45 +611,45 @@ bool Extrema_GFuncExtCC<TheCurve1,
 
   if ((myMaxDerivOrderC1 != 0) && (Du.Magnitude() <= myTolC1))
   {
-    math_Vector FF1(1, 2), FF2(1, 2), FF3(1, 2);
-    double      F1, F2, F3;
+    MathUtils_Vector FF1(1, 2), FF2(1, 2), FF3(1, 2);
+    double           F1, F2, F3;
 
     if (myU - myUinfium < 2 * aDeltaU)
     {
-      F1 = theF(1);
-      math_Vector UV2(1, 2), UV3(1, 2);
-      UV2(1) = myU + aDeltaU;
-      UV2(2) = myV;
-      UV3(1) = myU + 2 * aDeltaU;
-      UV3(2) = myV;
+      F1 = theF.At(0);
+      MathUtils_Vector UV2(1, 2), UV3(1, 2);
+      UV2.ChangeAt(0) = myU + aDeltaU;
+      UV2.ChangeAt(1) = myV;
+      UV3.ChangeAt(0) = myU + 2 * aDeltaU;
+      UV3.ChangeAt(1) = myV;
       if (!((Value(UV2, FF2)) && (Value(UV3, FF3))))
       {
         return false;
       }
 
-      F2 = FF2(1);
-      F3 = FF3(1);
+      F2 = FF2.At(0);
+      F3 = FF3.At(0);
 
-      theDF(1, 1) = (-3 * F1 + 4 * F2 - F3) / (2.0 * aDeltaU);
+      theDF.ChangeAt(0, 0) = (-3 * F1 + 4 * F2 - F3) / (2.0 * aDeltaU);
     }
     else
     {
-      F3 = theF(1);
-      math_Vector UV2(1, 2), UV1(1, 2);
-      UV2(1) = myU - aDeltaU;
-      UV2(2) = myV;
-      UV1(1) = myU - 2 * aDeltaU;
-      UV1(2) = myV;
+      F3 = theF.At(0);
+      MathUtils_Vector UV2(1, 2), UV1(1, 2);
+      UV2.ChangeAt(0) = myU - aDeltaU;
+      UV2.ChangeAt(1) = myV;
+      UV1.ChangeAt(0) = myU - 2 * aDeltaU;
+      UV1.ChangeAt(1) = myV;
 
       if (!((Value(UV2, FF2)) && (Value(UV1, FF1))))
       {
         return false;
       }
 
-      F1 = FF1(1);
-      F2 = FF2(1);
+      F1 = FF1.At(0);
+      F2 = FF2.At(0);
 
-      theDF(1, 1) = (F1 - 4 * F2 + 3 * F3) / (2.0 * aDeltaU);
+      theDF.ChangeAt(0, 0) = (F1 - 4 * F2 + 3 * F3) / (2.0 * aDeltaU);
     }
 
     myU = myU_old;
@@ -679,39 +657,39 @@ bool Extrema_GFuncExtCC<TheCurve1,
 
     if (myV - myVinfium < 2 * aDeltaV)
     {
-      F1 = theF(1);
-      math_Vector UV2(1, 2), UV3(1, 2);
-      UV2(1) = myU;
-      UV2(2) = myV + aDeltaV;
-      UV3(1) = myU;
-      UV3(2) = myV + 2 * aDeltaV;
+      F1 = theF.At(0);
+      MathUtils_Vector UV2(1, 2), UV3(1, 2);
+      UV2.ChangeAt(0) = myU;
+      UV2.ChangeAt(1) = myV + aDeltaV;
+      UV3.ChangeAt(0) = myU;
+      UV3.ChangeAt(1) = myV + 2 * aDeltaV;
 
       if (!((Value(UV2, FF2)) && (Value(UV3, FF3))))
       {
         return false;
       }
-      F2 = FF2(1);
-      F3 = FF3(1);
+      F2 = FF2.At(0);
+      F3 = FF3.At(0);
 
-      theDF(1, 2) = (-3 * F1 + 4 * F2 - F3) / (2.0 * aDeltaV);
+      theDF.ChangeAt(0, 1) = (-3 * F1 + 4 * F2 - F3) / (2.0 * aDeltaV);
     }
     else
     {
-      F3 = theF(1);
-      math_Vector UV2(1, 2), UV1(1, 2);
-      UV2(1) = myU;
-      UV2(2) = myV - aDeltaV;
-      UV1(1) = myU;
-      UV1(2) = myV - 2 * aDeltaV;
+      F3 = theF.At(0);
+      MathUtils_Vector UV2(1, 2), UV1(1, 2);
+      UV2.ChangeAt(0) = myU;
+      UV2.ChangeAt(1) = myV - aDeltaV;
+      UV1.ChangeAt(0) = myU;
+      UV1.ChangeAt(1) = myV - 2 * aDeltaV;
       if (!((Value(UV2, FF2)) && (Value(UV1, FF1))))
       {
         return false;
       }
 
-      F1 = FF1(1);
-      F2 = FF2(1);
+      F1 = FF1.At(0);
+      F2 = FF2.At(0);
 
-      theDF(1, 2) = (F1 - 4 * F2 + 3 * F3) / (2.0 * aDeltaV);
+      theDF.ChangeAt(0, 1) = (F1 - 4 * F2 + 3 * F3) / (2.0 * aDeltaV);
     }
 
     myU  = myU_old;
@@ -722,52 +700,53 @@ bool Extrema_GFuncExtCC<TheCurve1,
   else
   {
     const double Ndu = myDu.Magnitude();
-    theDF(1, 1)      = -Ndu + (P1P2.Dot(Duu) / Ndu) - theF(1) * (myDu.Dot(Duu) / (Ndu * Ndu));
-    theDF(1, 2)      = myDv.Dot(myDu) / Ndu;
+    theDF.ChangeAt(0, 0) =
+      -Ndu + (P1P2.Dot(Duu) / Ndu) - theF.At(0) * (myDu.Dot(Duu) / (Ndu * Ndu));
+    theDF.ChangeAt(0, 1) = myDv.Dot(myDu) / Ndu;
   }
 
   if ((myMaxDerivOrderC2 != 0) && (Dv.Magnitude() <= myTolC2))
   {
-    math_Vector FF1(1, 2), FF2(1, 2), FF3(1, 2);
-    double      F1, F2, F3;
+    MathUtils_Vector FF1(1, 2), FF2(1, 2), FF3(1, 2);
+    double           F1, F2, F3;
 
     if (myV - myVinfium < 2 * aDeltaV)
     {
-      F1 = theF(2);
-      math_Vector UV2(1, 2), UV3(1, 2);
-      UV2(1) = myU;
-      UV2(2) = myV + aDeltaV;
-      UV3(1) = myU;
-      UV3(2) = myV + 2 * aDeltaV;
+      F1 = theF.At(1);
+      MathUtils_Vector UV2(1, 2), UV3(1, 2);
+      UV2.ChangeAt(0) = myU;
+      UV2.ChangeAt(1) = myV + aDeltaV;
+      UV3.ChangeAt(0) = myU;
+      UV3.ChangeAt(1) = myV + 2 * aDeltaV;
 
       if (!((Value(UV2, FF2)) && (Value(UV3, FF3))))
       {
         return false;
       }
 
-      F2 = FF2(2);
-      F3 = FF3(2);
+      F2 = FF2.At(1);
+      F3 = FF3.At(1);
 
-      theDF(2, 2) = (-3 * F1 + 4 * F2 - F3) / (2.0 * aDeltaV);
+      theDF.ChangeAt(1, 1) = (-3 * F1 + 4 * F2 - F3) / (2.0 * aDeltaV);
     }
     else
     {
-      F3 = theF(2);
-      math_Vector UV2(1, 2), UV1(1, 2);
-      UV2(1) = myU;
-      UV2(2) = myV - aDeltaV;
-      UV1(1) = myU;
-      UV1(2) = myV - 2 * aDeltaV;
+      F3 = theF.At(1);
+      MathUtils_Vector UV2(1, 2), UV1(1, 2);
+      UV2.ChangeAt(0) = myU;
+      UV2.ChangeAt(1) = myV - aDeltaV;
+      UV1.ChangeAt(0) = myU;
+      UV1.ChangeAt(1) = myV - 2 * aDeltaV;
 
       if (!((Value(UV2, FF2)) && (Value(UV1, FF1))))
       {
         return false;
       }
 
-      F1 = FF1(2);
-      F2 = FF2(2);
+      F1 = FF1.At(1);
+      F2 = FF2.At(1);
 
-      theDF(2, 2) = (F1 - 4 * F2 + 3 * F3) / (2.0 * aDeltaV);
+      theDF.ChangeAt(1, 1) = (F1 - 4 * F2 + 3 * F3) / (2.0 * aDeltaV);
     }
 
     myU = myU_old;
@@ -775,40 +754,40 @@ bool Extrema_GFuncExtCC<TheCurve1,
 
     if (myU - myUinfium < 2 * aDeltaU)
     {
-      F1 = theF(2);
-      math_Vector UV2(1, 2), UV3(1, 2);
-      UV2(1) = myU + aDeltaU;
-      UV2(2) = myV;
-      UV3(1) = myU + 2 * aDeltaU;
-      UV3(2) = myV;
+      F1 = theF.At(1);
+      MathUtils_Vector UV2(1, 2), UV3(1, 2);
+      UV2.ChangeAt(0) = myU + aDeltaU;
+      UV2.ChangeAt(1) = myV;
+      UV3.ChangeAt(0) = myU + 2 * aDeltaU;
+      UV3.ChangeAt(1) = myV;
       if (!((Value(UV2, FF2)) && (Value(UV3, FF3))))
       {
         return false;
       }
 
-      F2 = FF2(2);
-      F3 = FF3(2);
+      F2 = FF2.At(1);
+      F3 = FF3.At(1);
 
-      theDF(2, 1) = (-3 * F1 + 4 * F2 - F3) / (2.0 * aDeltaU);
+      theDF.ChangeAt(1, 0) = (-3 * F1 + 4 * F2 - F3) / (2.0 * aDeltaU);
     }
     else
     {
-      F3 = theF(2);
-      math_Vector UV2(1, 2), UV1(1, 2);
-      UV2(1) = myU - aDeltaU;
-      UV2(2) = myV;
-      UV1(1) = myU - 2 * aDeltaU;
-      UV1(2) = myV;
+      F3 = theF.At(1);
+      MathUtils_Vector UV2(1, 2), UV1(1, 2);
+      UV2.ChangeAt(0) = myU - aDeltaU;
+      UV2.ChangeAt(1) = myV;
+      UV1.ChangeAt(0) = myU - 2 * aDeltaU;
+      UV1.ChangeAt(1) = myV;
 
       if (!((Value(UV2, FF2)) && (Value(UV1, FF1))))
       {
         return false;
       }
 
-      F1 = FF1(2);
-      F2 = FF2(2);
+      F1 = FF1.At(1);
+      F2 = FF2.At(1);
 
-      theDF(2, 1) = (F1 - 4 * F2 + 3 * F3) / (2.0 * aDeltaU);
+      theDF.ChangeAt(1, 0) = (F1 - 4 * F2 + 3 * F3) / (2.0 * aDeltaU);
     }
 
     myU  = myU_old;
@@ -820,9 +799,9 @@ bool Extrema_GFuncExtCC<TheCurve1,
   }
   else
   {
-    double Ndv  = myDv.Magnitude();
-    theDF(2, 2) = Ndv + (P1P2.Dot(Dvv) / Ndv) - theF(2) * (myDv.Dot(Dvv) / (Ndv * Ndv));
-    theDF(2, 1) = -myDu.Dot(myDv) / Ndv;
+    double Ndv           = myDv.Magnitude();
+    theDF.ChangeAt(1, 1) = Ndv + (P1P2.Dot(Dvv) / Ndv) - theF.At(1) * (myDv.Dot(Dvv) / (Ndv * Ndv));
+    theDF.ChangeAt(1, 0) = -myDu.Dot(myDv) / Ndv;
   }
 
   return true;
@@ -836,16 +815,14 @@ template <typename TheCurve1,
           typename TheCurveTool2,
           typename ThePOnC,
           typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
-int Extrema_GFuncExtCC<TheCurve1,
-                       TheCurveTool1,
-                       TheCurve2,
-                       TheCurveTool2,
-                       ThePOnC,
-                       ThePoint,
-                       TheVector,
-                       TheSequenceOfPOnC>::GetStateNumber()
+          typename TheVector>
+bool Extrema_GFuncExtCC<TheCurve1,
+                        TheCurveTool1,
+                        TheCurve2,
+                        TheCurveTool2,
+                        ThePOnC,
+                        ThePoint,
+                        TheVector>::IsPerpendicular() const
 {
   TheVector Du(myDu), Dv(myDv);
   TheVector P1P2(myP1, myP2);
@@ -861,13 +838,7 @@ int Extrema_GFuncExtCC<TheCurve1,
     Dv /= mod;
   }
 
-  if (std::abs(P1P2.Dot(Du)) <= myTol && std::abs(P1P2.Dot(Dv)) <= myTol)
-  {
-    mySqDist.Append(myP1.SquareDistance(myP2));
-    myPoints.Append(ThePOnC(myU, myP1));
-    myPoints.Append(ThePOnC(myV, myP2));
-  }
-  return 0;
+  return std::abs(P1P2.Dot(Du)) <= myTol && std::abs(P1P2.Dot(Dv)) <= myTol;
 }
 
 //=================================================================================================
@@ -878,47 +849,20 @@ template <typename TheCurve1,
           typename TheCurveTool2,
           typename ThePOnC,
           typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
+          typename TheVector>
 void Extrema_GFuncExtCC<TheCurve1,
                         TheCurveTool1,
                         TheCurve2,
                         TheCurveTool2,
                         ThePOnC,
                         ThePoint,
-                        TheVector,
-                        TheSequenceOfPOnC>::Points(const int theN,
-                                                   ThePOnC&  theP1,
-                                                   ThePOnC&  theP2) const
+                        TheVector>::SubIntervalInitialize(const MathUtils_Vector& theInfBound,
+                                                          const MathUtils_Vector& theSupBound)
 {
-  theP1 = myPoints.Value(2 * theN - 1);
-  theP2 = myPoints.Value(2 * theN);
-}
-
-//=================================================================================================
-
-template <typename TheCurve1,
-          typename TheCurveTool1,
-          typename TheCurve2,
-          typename TheCurveTool2,
-          typename ThePOnC,
-          typename ThePoint,
-          typename TheVector,
-          typename TheSequenceOfPOnC>
-void Extrema_GFuncExtCC<TheCurve1,
-                        TheCurveTool1,
-                        TheCurve2,
-                        TheCurveTool2,
-                        ThePOnC,
-                        ThePoint,
-                        TheVector,
-                        TheSequenceOfPOnC>::SubIntervalInitialize(const math_Vector& theInfBound,
-                                                                  const math_Vector& theSupBound)
-{
-  myUinfium   = theInfBound(1);
-  myUsupremum = theSupBound(1);
-  myVinfium   = theInfBound(2);
-  myVsupremum = theSupBound(2);
+  myUinfium   = theInfBound.At(0);
+  myUsupremum = theSupBound.At(0);
+  myVinfium   = theInfBound.At(1);
+  myVsupremum = theSupBound.At(1);
 }
 
 #endif // _Extrema_GFuncExtCC_HeaderFile

@@ -14,8 +14,9 @@
 #ifndef _Extrema_GlobOptFuncCQuadric_HeaderFile
 #define _Extrema_GlobOptFuncCQuadric_HeaderFile
 
+#include <Standard_DefineAlloc.hxx>
+#include <MathUtils_Vector.hxx>
 #include <Adaptor3d_Surface.hxx>
-#include <math_MultipleVarFunction.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Cylinder.hxx>
@@ -25,9 +26,11 @@
 
 //! This class implements function which calculate square Eucluidean distance
 //! between point on surface and nearest point on Conic.
-class Extrema_GlobOptFuncCQuadric : public math_MultipleVarFunction
+class Extrema_GlobOptFuncCQuadric
 {
 public:
+  DEFINE_STANDARD_ALLOC
+
   //! Curve and surface should exist during all the lifetime of Extrema_GlobOptFuncCQuadric.
   Standard_EXPORT Extrema_GlobOptFuncCQuadric(const Adaptor3d_Curve* C);
 
@@ -43,14 +46,13 @@ public:
                                 const double             theVf,
                                 const double             theVl);
 
-  Standard_EXPORT int NbVariables() const override;
-
-  Standard_EXPORT bool Value(const math_Vector& theX, double& theF) override;
+  Standard_EXPORT bool Value(const MathUtils_Vector& theX, double& theF);
   //! Parameters of quadric for point on curve defined by theCT
-  Standard_EXPORT void QuadricParameters(const math_Vector& theCT, math_Vector& theUV) const;
+  Standard_EXPORT void QuadricParameters(const MathUtils_Vector& theCT,
+                                         MathUtils_Vector&       theUV) const;
 
 private:
-  bool checkInputData(const math_Vector& X, double& ct);
+  bool checkInputData(const MathUtils_Vector& X, double& ct);
 
   void value(double ct, double& F);
 

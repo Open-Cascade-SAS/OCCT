@@ -116,33 +116,13 @@ static void CheckSurfaceData(const NCollection_Array2<gp_Pnt>& SPoles,
 
 //=================================================================================================
 
-static void Rational(const NCollection_Array2<double>& Weights, bool& Urational, bool& Vrational)
+// Computes rational flags. Equal weights are replaced by shared unit weights.
+static void Rational(NCollection_Array2<double>& theWeights, bool& theURational, bool& theVRational)
 {
-  int I, J;
-  J         = Weights.LowerCol();
-  Vrational = false;
-  while (!Vrational && J <= Weights.UpperCol())
+  BSplSLib::IsRational(theWeights, theURational, theVRational);
+  if (!theURational && !theVRational && theWeights.IsDeletable())
   {
-    I = Weights.LowerRow();
-    while (!Vrational && I <= Weights.UpperRow() - 1)
-    {
-      Vrational = (std::abs(Weights(I, J) - Weights(I + 1, J)) > Epsilon(std::abs(Weights(I, J))));
-      I++;
-    }
-    J++;
-  }
-
-  I         = Weights.LowerRow();
-  Urational = false;
-  while (!Urational && I <= Weights.UpperRow())
-  {
-    J = Weights.LowerCol();
-    while (!Urational && J <= Weights.UpperCol() - 1)
-    {
-      Urational = (std::abs(Weights(I, J) - Weights(I, J + 1)) > Epsilon(std::abs(Weights(I, J))));
-      J++;
-    }
-    I++;
+    theWeights = BSplSLib::UnitWeights(theWeights.ColLength(), theWeights.RowLength());
   }
 }
 
@@ -276,10 +256,6 @@ Geom_BSplineSurface::Geom_BSplineSurface(const NCollection_Array2<gp_Pnt>& Poles
     }
   }
 
-  // check really rational
-
-  Rational(Weights, myURational, myVRational);
-
   // check
 
   CheckSurfaceData(Poles, UKnots, VKnots, UMults, VMults, UDegree, VDegree, UPeriodic, VPeriodic);
@@ -295,15 +271,9 @@ Geom_BSplineSurface::Geom_BSplineSurface(const NCollection_Array2<gp_Pnt>& Poles
   myPoles.Resize(1, Poles.ColLength(), 1, Poles.RowLength(), false);
   myPoles.CopyValues(Poles);
 
-  if (myURational || myVRational)
-  {
-    myWeights.Resize(1, Poles.ColLength(), 1, Poles.RowLength(), false);
-    myWeights.CopyValues(Weights);
-  }
-  else
-  {
-    myWeights = BSplSLib::UnitWeights(Poles.ColLength(), Poles.RowLength());
-  }
+  myWeights.Resize(1, Poles.ColLength(), 1, Poles.RowLength(), false);
+  myWeights.CopyValues(Weights);
+  Rational(myWeights, myURational, myVRational);
 
   myUKnots.Resize(1, UKnots.Length(), false);
   myUKnots.CopyValues(UKnots);
@@ -1333,17 +1303,12 @@ void Geom_BSplineSurface::SetWeight(const int UIndex, const int VIndex, const do
     throw Standard_OutOfRange("Geom_BSplineSurface::SetWeight: Index and #pole mismatch");
   }
   ClearEvalRepresentation();
-  if (!myURational && !myVRational)
+  if (!myWeights.IsDeletable())
   {
-    // Make an owned copy of the unit weights view before modifying.
     myWeights = NCollection_Array2<double>(myWeights);
   }
   myWeights(UIndex + myWeights.LowerRow() - 1, VIndex + myWeights.LowerCol() - 1) = Weight;
   Rational(myWeights, myURational, myVRational);
-  if (!myURational && !myVRational)
-  {
-    myWeights = BSplSLib::UnitWeights(myPoles.ColLength(), myPoles.RowLength());
-  }
   myMaxDerivInvOk = false;
 }
 
@@ -1362,9 +1327,8 @@ void Geom_BSplineSurface::SetWeightCol(const int                         VIndex,
     throw Standard_ConstructionError("Geom_BSplineSurface::SetWeightCol: invalid array dimension");
   }
   ClearEvalRepresentation();
-  if (!myURational && !myVRational)
+  if (!myWeights.IsDeletable())
   {
-    // Make an owned copy of the unit weights view before modifying.
     myWeights = NCollection_Array2<double>(myWeights);
   }
   int I = CPoleWeights.Lower();
@@ -1379,10 +1343,6 @@ void Geom_BSplineSurface::SetWeightCol(const int                         VIndex,
   }
   // Check if it is rational
   Rational(myWeights, myURational, myVRational);
-  if (!myURational && !myVRational)
-  {
-    myWeights = BSplSLib::UnitWeights(myPoles.ColLength(), myPoles.RowLength());
-  }
   myMaxDerivInvOk = false;
 }
 
@@ -1402,9 +1362,8 @@ void Geom_BSplineSurface::SetWeightRow(const int                         UIndex,
     throw Standard_ConstructionError("Geom_BSplineSurface::SetWeightRow: invalid array dimension");
   }
   ClearEvalRepresentation();
-  if (!myURational && !myVRational)
+  if (!myWeights.IsDeletable())
   {
-    // Make an owned copy of the unit weights view before modifying.
     myWeights = NCollection_Array2<double>(myWeights);
   }
   int I = CPoleWeights.Lower();
@@ -1420,10 +1379,6 @@ void Geom_BSplineSurface::SetWeightRow(const int                         UIndex,
   }
   // Check if it is rational
   Rational(myWeights, myURational, myVRational);
-  if (!myURational && !myVRational)
-  {
-    myWeights = BSplSLib::UnitWeights(myPoles.ColLength(), myPoles.RowLength());
-  }
   myMaxDerivInvOk = false;
 }
 
@@ -1448,7 +1403,9 @@ void Geom_BSplineSurface::DumpJson(Standard_OStream& theOStream, int theDepth) c
 
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myPoles.Size())
   if (myURational || myVRational)
+  {
     OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myWeights.Size())
+  }
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myUFlatKnots.Size())
   OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, myVFlatKnots.Size())
 

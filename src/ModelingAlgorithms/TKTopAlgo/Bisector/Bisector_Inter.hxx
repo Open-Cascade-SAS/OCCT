@@ -77,8 +77,7 @@ private:
   Standard_EXPORT void NeighbourPerform(const occ::handle<Bisector_BisecCC>& C1,
                                         const IntRes2d_Domain&               D1,
                                         const occ::handle<Bisector_BisecCC>& C2,
-                                        const IntRes2d_Domain&               D2,
-                                        const double                         Tol);
+                                        const IntRes2d_Domain&               D2);
 
   Standard_EXPORT void TestBound(const occ::handle<Geom2d_Line>&  C1,
                                  const IntRes2d_Domain&           D1,

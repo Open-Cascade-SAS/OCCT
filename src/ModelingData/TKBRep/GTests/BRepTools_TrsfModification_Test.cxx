@@ -14,6 +14,10 @@
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepTools_TrsfModification.hxx>
+#include <BRepTools_Modifier.hxx>
+#include <TopoDS.hxx>
+#include <gp_Vec.hxx>
+#include <gp_Ax2.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom_Plane.hxx>
 #include <NCollection_Array1.hxx>
@@ -31,7 +35,6 @@
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Trsf.hxx>
-#include <gp_Vec.hxx>
 
 #include <gtest/gtest.h>
 
@@ -174,4 +177,45 @@ TEST(BRepTools_TrsfModificationTest, NegativeScaleUpdatesWindingNormalsAndDeflec
   EXPECT_EQ(aNode3, 2);
   EXPECT_LT(aResult->Normal(1).Angle(gp_Dir(0.0, 1.0, -1.0)), 1.0e-6);
   EXPECT_DOUBLE_EQ(aResult->Deflection(), 0.5);
+}
+
+TEST(BRepTools_TrsfModificationTest, MirroredGeometryMeshMatchesSurfaceOrientation)
+{
+  BRep_Builder                  aBuilder;
+  TopoDS_Face                   aFace;
+  const occ::handle<Geom_Plane> aPlane = new Geom_Plane(gp_Pln(gp_Pnt(), gp_Dir(0, 0, 1)));
+  aBuilder.MakeFace(aFace, aPlane, 1.e-7);
+  const occ::handle<Poly_Triangulation> aMesh = new Poly_Triangulation(3, 1, false, true);
+  aMesh->SetNode(1, gp_Pnt(0, 0, 0));
+  aMesh->SetNode(2, gp_Pnt(1, 0, 0));
+  aMesh->SetNode(3, gp_Pnt(0, 1, 0));
+  aMesh->SetTriangle(1, Poly_Triangle(1, 2, 3));
+  for (int aI = 1; aI <= 3; ++aI)
+  {
+    aMesh->SetNormal(aI, gp_Dir(0, 0, 1));
+  }
+  aBuilder.UpdateFace(aFace, aMesh);
+  gp_Trsf aTrsf;
+  aTrsf.SetMirror(gp_Ax2(gp_Pnt(), gp_Dir(1, 0, 0)));
+  const occ::handle<BRepTools_TrsfModification> aModification =
+    new BRepTools_TrsfModification(aTrsf);
+  aModification->IsCopyMesh() = true;
+  BRepTools_Modifier aModifier(aFace, aModification);
+  ASSERT_TRUE(aModifier.IsDone());
+  const TopoDS_Face               anOutput = TopoDS::Face(aModifier.ModifiedShape(aFace));
+  TopLoc_Location                 aLocation;
+  const occ::handle<Geom_Surface> aSurface = BRep_Tool::Surface(anOutput, aLocation);
+  ASSERT_FALSE(aSurface.IsNull());
+  const auto [aPoint, aDU, aDV] = aSurface->EvalD1(0., 0.);
+  const gp_Dir                          aNormal(aDU.Crossed(aDV));
+  const occ::handle<Poly_Triangulation> aResult = BRep_Tool::Triangulation(anOutput, aLocation);
+  ASSERT_FALSE(aResult.IsNull());
+  int aN1, aN2, aN3;
+  aResult->Triangle(1).Get(aN1, aN2, aN3);
+  const gp_Dir aMeshNormal(gp_Vec(aResult->Node(aN1), aResult->Node(aN2))
+                             .Crossed(gp_Vec(aResult->Node(aN1), aResult->Node(aN3))));
+  EXPECT_GT(aNormal.Dot(aMeshNormal), 1. - 1.e-12);
+  EXPECT_GT(aNormal.Dot(aResult->Normal(1)), 1. - 1.e-12);
+  EXPECT_EQ(aMesh->Triangle(1).Value(2), 2);
+  EXPECT_EQ(aMesh->Node(2).X(), 1.);
 }

@@ -14,22 +14,21 @@
 #ifndef _GCPnts_DistFunction2d_HeaderFile
 #define _GCPnts_DistFunction2d_HeaderFile
 
-#include <math_Function.hxx>
-#include <math_MultipleVarFunction.hxx>
+#include <gp_Lin2d.hxx>
 #include <Adaptor2d_Curve2d.hxx>
 
 //! Class to define function, which calculates square distance between point on curve
 //! C(u), U1 <= u <= U2 and line passing through points C(U1) and C(U2)
 //! This function is used in any minimisation algorithm to define maximal deviation between curve
-//! and line, which required one variable function without derivative (for ex. math_BrentMinimum)
-class GCPnts_DistFunction2d : public math_Function
+//! and line, which required one variable function without derivative (for ex. MathOpt::Brent)
+class GCPnts_DistFunction2d
 {
 public:
   Standard_EXPORT GCPnts_DistFunction2d(const Adaptor2d_Curve2d& theCurve,
                                         const double             U1,
                                         const double             U2);
 
-  Standard_EXPORT bool Value(const double X, double& F) override;
+  Standard_EXPORT bool Value(const double X, double& F);
 
 private:
   GCPnts_DistFunction2d& operator=(const GCPnts_DistFunction2d& theOther);
@@ -39,25 +38,5 @@ private:
   double                   myU1;
   double                   myU2;
 };
-
-//
-//! The same as class GCPnts_DistFunction2d,
-//! but it can be used in minimization algorithms that
-//! requires multi variable function
-class GCPnts_DistFunction2dMV : public math_MultipleVarFunction
-{
-public:
-  Standard_EXPORT GCPnts_DistFunction2dMV(GCPnts_DistFunction2d& theCurvLinDist);
-
-  Standard_EXPORT bool Value(const math_Vector& X, double& F) override;
-
-  Standard_EXPORT int NbVariables() const override;
-
-private:
-  GCPnts_DistFunction2dMV& operator=(const GCPnts_DistFunction2dMV& theOther) = delete;
-  GCPnts_DistFunction2d&   myMaxCurvLinDist;
-};
-
-//
 
 #endif // _GCPnts_DistFunction2d_HeaderFile

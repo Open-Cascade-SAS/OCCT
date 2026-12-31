@@ -33,6 +33,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 namespace
 {
 
@@ -58,6 +60,26 @@ void ExpectConservativeEnvelope2d(const Bnd_Box2d& theNew,
   EXPECT_GE(aXmaxN, aXmaxO - theTol);
   EXPECT_LE(aYminN, aYminO + theTol);
   EXPECT_GE(aYmaxN, aYmaxO - theTol);
+}
+
+//==================================================================================================
+
+occ::handle<Geom2d_BSplineCurve> sampleBSplineCurve2d()
+{
+  NCollection_Array1<gp_Pnt2d> aPoles(1, 4);
+  aPoles.SetValue(1, gp_Pnt2d(0.0, 0.0));
+  aPoles.SetValue(2, gp_Pnt2d(2.0, 5.0));
+  aPoles.SetValue(3, gp_Pnt2d(8.0, 5.0));
+  aPoles.SetValue(4, gp_Pnt2d(10.0, 0.0));
+  NCollection_Array1<double> aKnots(1, 3);
+  aKnots.SetValue(1, 0.0);
+  aKnots.SetValue(2, 0.5);
+  aKnots.SetValue(3, 1.0);
+  NCollection_Array1<int> aMults(1, 3);
+  aMults.SetValue(1, 3);
+  aMults.SetValue(2, 1);
+  aMults.SetValue(3, 3);
+  return new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 2);
 }
 
 } // namespace
@@ -273,6 +295,22 @@ TEST(GeomBndLib_Curve2dTest, Parabola_FiniteArc)
   EXPECT_GE(aYmax, aU - Precision::Confusion());
 }
 
+TEST(GeomBndLib_Curve2dTest, Parabola_InclinedAxis_BoxContainsExtrema)
+{
+  const occ::handle<Geom2d_Parabola> aParab =
+    new Geom2d_Parabola(gp_Ax2d(gp_Pnt2d(0.0, 0.0), gp_Dir2d(1.0, 1.0)), 1.0);
+  Bnd_Box2d aBox;
+  GeomBndLib_Curve2d(aParab).Add(-6.0, 4.0, 0.0, aBox);
+
+  // Coordinates are (U * U / 4 -+ U) / sqrt(2), they are smallest at U = 2 and U = -2.
+  const double aScale                     = 1.0 / std::sqrt(2.0);
+  const auto [aXmin, aXmax, aYmin, aYmax] = aBox.Get();
+  EXPECT_NEAR(aXmin, -aScale, Precision::Confusion());
+  EXPECT_NEAR(aXmax, 15.0 * aScale, Precision::Confusion());
+  EXPECT_NEAR(aYmin, -aScale, Precision::Confusion());
+  EXPECT_NEAR(aYmax, 8.0 * aScale, Precision::Confusion());
+}
+
 TEST(GeomBndLib_Curve2dTest, Parabola_CompareWithBndLib)
 {
   occ::handle<Geom2d_Parabola> aParab =
@@ -346,23 +384,7 @@ TEST(GeomBndLib_Curve2dTest, BezierCurve_CompareWithBndLib)
 
 TEST(GeomBndLib_Curve2dTest, BSplineCurve_Simple)
 {
-  NCollection_Array1<gp_Pnt2d> aPoles(1, 4);
-  aPoles.SetValue(1, gp_Pnt2d(0.0, 0.0));
-  aPoles.SetValue(2, gp_Pnt2d(2.0, 5.0));
-  aPoles.SetValue(3, gp_Pnt2d(8.0, 5.0));
-  aPoles.SetValue(4, gp_Pnt2d(10.0, 0.0));
-
-  NCollection_Array1<double> aKnots(1, 3);
-  aKnots.SetValue(1, 0.0);
-  aKnots.SetValue(2, 0.5);
-  aKnots.SetValue(3, 1.0);
-
-  NCollection_Array1<int> aMults(1, 3);
-  aMults.SetValue(1, 3);
-  aMults.SetValue(2, 1);
-  aMults.SetValue(3, 3);
-
-  occ::handle<Geom2d_BSplineCurve> aBSpl = new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 2);
+  occ::handle<Geom2d_BSplineCurve> aBSpl = sampleBSplineCurve2d();
   GeomBndLib_Curve2d               aCurve(aBSpl);
   EXPECT_EQ(aCurve.GetType(), GeomAbs_BSplineCurve);
 
@@ -379,23 +401,7 @@ TEST(GeomBndLib_Curve2dTest, BSplineCurve_Simple)
 
 TEST(GeomBndLib_Curve2dTest, BSplineCurve_CompareWithBndLib)
 {
-  NCollection_Array1<gp_Pnt2d> aPoles(1, 4);
-  aPoles.SetValue(1, gp_Pnt2d(0.0, 0.0));
-  aPoles.SetValue(2, gp_Pnt2d(2.0, 5.0));
-  aPoles.SetValue(3, gp_Pnt2d(8.0, 5.0));
-  aPoles.SetValue(4, gp_Pnt2d(10.0, 0.0));
-
-  NCollection_Array1<double> aKnots(1, 3);
-  aKnots.SetValue(1, 0.0);
-  aKnots.SetValue(2, 0.5);
-  aKnots.SetValue(3, 1.0);
-
-  NCollection_Array1<int> aMults(1, 3);
-  aMults.SetValue(1, 3);
-  aMults.SetValue(2, 1);
-  aMults.SetValue(3, 3);
-
-  occ::handle<Geom2d_BSplineCurve> aBSpl = new Geom2d_BSplineCurve(aPoles, aKnots, aMults, 2);
+  occ::handle<Geom2d_BSplineCurve> aBSpl = sampleBSplineCurve2d();
   Geom2dAdaptor_Curve              anAdaptor(aBSpl);
 
   Bnd_Box2d aNewBox;
@@ -405,6 +411,37 @@ TEST(GeomBndLib_Curve2dTest, BSplineCurve_CompareWithBndLib)
   BndLib_Add2dCurve::Add(anAdaptor, Precision::Confusion(), anOldBox);
 
   CompareBoxes2d(aNewBox, anOldBox, Precision::Confusion());
+}
+
+TEST(GeomBndLib_Curve2dTest, BSplineCurve_NarrowParameterRange)
+{
+  const occ::handle<Geom2d_BSplineCurve> aCurve     = sampleBSplineCurve2d();
+  const double                           aHalfWidth = Precision::PConfusion() / 4.0;
+  for (const double aCenter : {0.1, 0.5})
+  {
+    const double aFirst = aCenter - aHalfWidth;
+    const double aLast  = aCenter + aHalfWidth;
+    Bnd_Box2d    aBox;
+    BndLib_Add2dCurve::Add(aCurve, aFirst, aLast, 0.0, aBox);
+    ASSERT_FALSE(aBox.IsVoid());
+    const auto [aXMin, aXMax, aYMin, aYMax] = aBox.Get();
+    for (const double aParameter : {aFirst, aCenter, aLast})
+    {
+      const gp_Pnt2d aPoint = aCurve->EvalD0(aParameter);
+      EXPECT_LE(aXMin, aPoint.X() + 1.e-12);
+      EXPECT_GE(aXMax, aPoint.X() - 1.e-12);
+      EXPECT_LE(aYMin, aPoint.Y() + 1.e-12);
+      EXPECT_GE(aYMax, aPoint.Y() - 1.e-12);
+    }
+    EXPECT_LT(aXMax - aXMin, 1.e-6);
+    EXPECT_LT(aYMax - aYMin, 1.e-6);
+  }
+  const double aFirst = 0.1;
+  const double aLast  = std::nextafter(aFirst, 1.0);
+  Bnd_Box2d    aAdjacentBox;
+  BndLib_Add2dCurve::Add(aCurve, aFirst, aLast, 0.0, aAdjacentBox);
+  EXPECT_FALSE(aAdjacentBox.IsOut(aCurve->EvalD0(aFirst)));
+  EXPECT_FALSE(aAdjacentBox.IsOut(aCurve->EvalD0(aLast)));
 }
 
 // =========================================================================

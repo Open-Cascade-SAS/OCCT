@@ -30,7 +30,6 @@ set(OCCT_TKGeomAlgo_LIST_OF_PACKAGES
   Geom2dAPI
   Geom2dGcc
   FairCurve
-  NLPlate
   IntPolyh
   TopClass
 )

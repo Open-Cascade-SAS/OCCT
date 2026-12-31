@@ -51,7 +51,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
-#include <math_FunctionRoots.hxx>
+#include <MathRoot_Multiple.hxx>
 #include <Precision.hxx>
 #include <Standard_Assert.hxx>
 #include <Standard_DomainError.hxx>
@@ -1020,18 +1020,16 @@ GeomAbs_Shape Adaptor3d_CurveOnSurface::Continuity() const
 // Auxiliary: adds roots of equation to sorted sequence of parameters
 // along curve, keeping it sorted and avoiding repetitions (within tolerance Tol)
 static void AddIntervals(const occ::handle<NCollection_HSequence<double>>& theParameters,
-                         const math_FunctionRoots&                         theRoots,
+                         const MathRoot::MultipleResult&                   theRoots,
                          double                                            theTol)
 {
-  if (!theRoots.IsDone() || theRoots.IsAllNull())
+  if (!theRoots.IsDone() || theRoots.IsAllNull)
   {
     return;
   }
 
-  int nsol = theRoots.NbSolutions();
-  for (int i = 1; i <= nsol; i++)
+  for (const double param : theRoots.Roots)
   {
-    double param = theRoots.Value(i);
     if (param <= theParameters->Value(1) || param - theParameters->Value(1) < theTol)
     { // skip param if equal to or less than theParameters(1)
       continue;
@@ -1072,8 +1070,8 @@ int Adaptor3d_CurveOnSurface::NbIntervals(const GeomAbs_Shape S) const
   NCollection_Array1<double> TabV(TabBuf(nu + 2), 1, nv + 1);
   NCollection_Array1<double> TabC(TabBuf(nu + nv + 3), 1, nc + 1);
 
-  int    NbSample = 20;
-  double U, V, Tdeb, Tfin;
+  constexpr size_t NbSample = 20;
+  double           U, V, Tdeb, Tfin;
   Tdeb = myCurve->FirstParameter();
   Tfin = myCurve->LastParameter();
 
@@ -1089,6 +1087,12 @@ int Adaptor3d_CurveOnSurface::NbIntervals(const GeomAbs_Shape S) const
   {
     aIntervals->Append(TabC(i));
   }
+  MathRoot::MultipleConfig aRootConfig;
+  aRootConfig.NbSamples     = NbSample;
+  aRootConfig.XTolerance    = Tol;
+  aRootConfig.FTolerance    = Tol;
+  aRootConfig.NullTolerance = Tol;
+
   // Every surface knot bounds a polynomial patch in a CN partition.
   const double aMergeTolerance = S == GeomAbs_CN ? 0.0 : Tol;
 
@@ -1098,8 +1102,12 @@ int Adaptor3d_CurveOnSurface::NbIntervals(const GeomAbs_Shape S) const
     for (int iu = 2; iu <= nu; iu++)
     {
       U = TabU.Value(iu);
-      Adaptor3d_InterFunc Func(myCurve, U, 1);
-      math_FunctionRoots  Resol(Func, Tdeb, Tfin, NbSample, Tol, Tol, Tol, 0.);
+      Adaptor3d_InterFunc            Func(myCurve, U, 1);
+      const MathRoot::MultipleResult Resol =
+        MathRoot::FindAllRootsWithDerivative(Func,
+                                             std::min(Tdeb, Tfin),
+                                             std::max(Tdeb, Tfin),
+                                             aRootConfig);
       AddIntervals(aIntervals, Resol, aMergeTolerance);
     }
   }
@@ -1109,8 +1117,12 @@ int Adaptor3d_CurveOnSurface::NbIntervals(const GeomAbs_Shape S) const
     for (int iv = 2; iv <= nv; iv++)
     {
       V = TabV.Value(iv);
-      Adaptor3d_InterFunc Func(myCurve, V, 2);
-      math_FunctionRoots  Resol(Func, Tdeb, Tfin, NbSample, Tol, Tol, Tol, 0.);
+      Adaptor3d_InterFunc            Func(myCurve, V, 2);
+      const MathRoot::MultipleResult Resol =
+        MathRoot::FindAllRootsWithDerivative(Func,
+                                             std::min(Tdeb, Tfin),
+                                             std::max(Tdeb, Tfin),
+                                             aRootConfig);
       AddIntervals(aIntervals, Resol, aMergeTolerance);
     }
   }
@@ -1134,11 +1146,11 @@ void Adaptor3d_CurveOnSurface::Intervals(NCollection_Array1<double>& T, const Ge
 {
   NbIntervals(S);
   Standard_ASSERT_RAISE(
-    T.Length() == myIntervals->Length(),
+    T.Length() >= myIntervals->Length(),
     "Error: Wrong size of array buffer in call to Adaptor3d_CurveOnSurface::Intervals");
-  for (int i = 1; i <= myIntervals->Length(); i++)
+  for (size_t anIndex = 0; anIndex < myIntervals->Size(); ++anIndex)
   {
-    T(i) = myIntervals->Value(i);
+    T.ChangeAt(anIndex) = myIntervals->At(anIndex);
   }
 }
 
@@ -1211,43 +1223,41 @@ gp_Pnt Adaptor3d_CurveOnSurface::EvalD0(const double theU) const
 
 //=================================================================================================
 
+const occ::handle<Adaptor3d_Surface>& Adaptor3d_CurveOnSurface::surfaceForDerivative(
+  const double theParameter) const
+{
+  constexpr double aTolerance = Precision::PConfusion() / 10;
+  if (!myFirstSurf.IsNull() && std::abs(theParameter - myCurve->FirstParameter()) < aTolerance)
+  {
+    return myFirstSurf;
+  }
+  if (!myLastSurf.IsNull() && std::abs(theParameter - myCurve->LastParameter()) < aTolerance)
+  {
+    return myLastSurf;
+  }
+  return mySurface;
+}
+
+//=================================================================================================
+
 Geom_Curve::ResD1 Adaptor3d_CurveOnSurface::EvalD1(const double theU) const
 {
-  gp_Pnt2d Puv;
-  gp_Vec2d Duv;
-  gp_Vec   D1U, D1V;
-
-  Geom_Curve::ResD1 aRes;
-
-  const double     FP  = myCurve->FirstParameter();
-  const double     LP  = myCurve->LastParameter();
-  constexpr double Tol = Precision::PConfusion() / 10;
-
-  if ((std::abs(theU - FP) < Tol) && (!myFirstSurf.IsNull()))
-  {
-    myCurve->D1(theU, Puv, Duv);
-    myFirstSurf->D1(Puv.X(), Puv.Y(), aRes.Point, D1U, D1V);
-    aRes.D1.SetLinearForm(Duv.X(), D1U, Duv.Y(), D1V);
-  }
-  else if ((std::abs(theU - LP) < Tol) && (!myLastSurf.IsNull()))
-  {
-    myCurve->D1(theU, Puv, Duv);
-    myLastSurf->D1(Puv.X(), Puv.Y(), aRes.Point, D1U, D1V);
-    aRes.D1.SetLinearForm(Duv.X(), D1U, Duv.Y(), D1V);
-  }
-  else if (myType == GeomAbs_Line)
+  const occ::handle<Adaptor3d_Surface>& aSurface = surfaceForDerivative(theU);
+  Geom_Curve::ResD1                     aRes;
+  if (&aSurface == &mySurface && myType == GeomAbs_Line)
   {
     ElCLib::D1(theU, myLin, aRes.Point, aRes.D1);
   }
-  else if (myType == GeomAbs_Circle)
+  else if (&aSurface == &mySurface && myType == GeomAbs_Circle)
   {
     ElCLib::D1(theU, myCirc, aRes.Point, aRes.D1);
   }
   else
   {
-    myCurve->D1(theU, Puv, Duv);
-    mySurface->D1(Puv.X(), Puv.Y(), aRes.Point, D1U, D1V);
-    aRes.D1.SetLinearForm(Duv.X(), D1U, Duv.Y(), D1V);
+    const auto [aUV, aD1]           = myCurve->EvalD1(theU);
+    const auto [aPoint, aD1U, aD1V] = aSurface->EvalD1(aUV.X(), aUV.Y());
+    aRes.Point                      = aPoint;
+    aRes.D1.SetLinearForm(aD1.X(), aD1U, aD1.Y(), aD1V);
   }
   return aRes;
 }
@@ -1256,48 +1266,25 @@ Geom_Curve::ResD1 Adaptor3d_CurveOnSurface::EvalD1(const double theU) const
 
 Geom_Curve::ResD2 Adaptor3d_CurveOnSurface::EvalD2(const double theU) const
 {
-  gp_Pnt2d UV;
-  gp_Vec2d DW, D2W;
-  gp_Vec   D1U, D1V, D2U, D2V, D2UV;
-
-  Geom_Curve::ResD2 aRes;
-
-  const double     FP  = myCurve->FirstParameter();
-  const double     LP  = myCurve->LastParameter();
-  constexpr double Tol = Precision::PConfusion() / 10;
-
-  if ((std::abs(theU - FP) < Tol) && (!myFirstSurf.IsNull()))
-  {
-    myCurve->D2(theU, UV, DW, D2W);
-    myFirstSurf->D2(UV.X(), UV.Y(), aRes.Point, D1U, D1V, D2U, D2V, D2UV);
-    aRes.D1.SetLinearForm(DW.X(), D1U, DW.Y(), D1V);
-    aRes.D2.SetLinearForm(D2W.X(), D1U, D2W.Y(), D1V, 2. * DW.X() * DW.Y(), D2UV);
-    aRes.D2.SetLinearForm(DW.X() * DW.X(), D2U, DW.Y() * DW.Y(), D2V, aRes.D2);
-  }
-  else if ((std::abs(theU - LP) < Tol) && (!myLastSurf.IsNull()))
-  {
-    myCurve->D2(theU, UV, DW, D2W);
-    myLastSurf->D2(UV.X(), UV.Y(), aRes.Point, D1U, D1V, D2U, D2V, D2UV);
-    aRes.D1.SetLinearForm(DW.X(), D1U, DW.Y(), D1V);
-    aRes.D2.SetLinearForm(D2W.X(), D1U, D2W.Y(), D1V, 2. * DW.X() * DW.Y(), D2UV);
-    aRes.D2.SetLinearForm(DW.X() * DW.X(), D2U, DW.Y() * DW.Y(), D2V, aRes.D2);
-  }
-  else if (myType == GeomAbs_Line)
+  const occ::handle<Adaptor3d_Surface>& aSurface = surfaceForDerivative(theU);
+  Geom_Curve::ResD2                     aRes;
+  if (&aSurface == &mySurface && myType == GeomAbs_Line)
   {
     ElCLib::D1(theU, myLin, aRes.Point, aRes.D1);
     aRes.D2.SetCoord(0., 0., 0.);
   }
-  else if (myType == GeomAbs_Circle)
+  else if (&aSurface == &mySurface && myType == GeomAbs_Circle)
   {
     ElCLib::D2(theU, myCirc, aRes.Point, aRes.D1, aRes.D2);
   }
   else
   {
-    myCurve->D2(theU, UV, DW, D2W);
-    mySurface->D2(UV.X(), UV.Y(), aRes.Point, D1U, D1V, D2U, D2V, D2UV);
-    aRes.D1.SetLinearForm(DW.X(), D1U, DW.Y(), D1V);
-    aRes.D2.SetLinearForm(D2W.X(), D1U, D2W.Y(), D1V, 2. * DW.X() * DW.Y(), D2UV);
-    aRes.D2.SetLinearForm(DW.X() * DW.X(), D2U, DW.Y() * DW.Y(), D2V, aRes.D2);
+    const auto [aUV, aD1, aD2]                         = myCurve->EvalD2(theU);
+    const auto [aPoint, aD1U, aD1V, aD2U, aD2V, aD2UV] = aSurface->EvalD2(aUV.X(), aUV.Y());
+    aRes.Point                                         = aPoint;
+    aRes.D1.SetLinearForm(aD1.X(), aD1U, aD1.Y(), aD1V);
+    aRes.D2.SetLinearForm(aD2.X(), aD1U, aD2.Y(), aD1V, 2. * aD1.X() * aD1.Y(), aD2UV);
+    aRes.D2.SetLinearForm(aD1.X() * aD1.X(), aD2U, aD1.Y() * aD1.Y(), aD2V, aRes.D2);
   }
   return aRes;
 }
@@ -1306,52 +1293,29 @@ Geom_Curve::ResD2 Adaptor3d_CurveOnSurface::EvalD2(const double theU) const
 
 Geom_Curve::ResD3 Adaptor3d_CurveOnSurface::EvalD3(const double theU) const
 {
-  constexpr double Tol = Precision::PConfusion() / 10;
-  gp_Pnt2d         UV;
-  gp_Vec2d         DW, D2W, D3W;
-  gp_Vec           D1U, D1V, D2U, D2V, D2UV, D3U, D3V, D3UUV, D3UVV;
-
-  Geom_Curve::ResD3 aRes;
-
-  const double FP = myCurve->FirstParameter();
-  const double LP = myCurve->LastParameter();
-
-  if ((std::abs(theU - FP) < Tol) && (!myFirstSurf.IsNull()))
-  {
-    myCurve->D3(theU, UV, DW, D2W, D3W);
-    myFirstSurf->D3(UV.X(), UV.Y(), aRes.Point, D1U, D1V, D2U, D2V, D2UV, D3U, D3V, D3UUV, D3UVV);
-    aRes.D1.SetLinearForm(DW.X(), D1U, DW.Y(), D1V);
-    aRes.D2.SetLinearForm(D2W.X(), D1U, D2W.Y(), D1V, 2. * DW.X() * DW.Y(), D2UV);
-    aRes.D2.SetLinearForm(DW.X() * DW.X(), D2U, DW.Y() * DW.Y(), D2V, aRes.D2);
-    aRes.D3 = SetLinearForm(DW, D2W, D3W, D1U, D1V, D2U, D2V, D2UV, D3U, D3V, D3UUV, D3UVV);
-  }
-  else if ((std::abs(theU - LP) < Tol) && (!myLastSurf.IsNull()))
-  {
-    myCurve->D3(theU, UV, DW, D2W, D3W);
-    myLastSurf->D3(UV.X(), UV.Y(), aRes.Point, D1U, D1V, D2U, D2V, D2UV, D3U, D3V, D3UUV, D3UVV);
-    aRes.D1.SetLinearForm(DW.X(), D1U, DW.Y(), D1V);
-    aRes.D2.SetLinearForm(D2W.X(), D1U, D2W.Y(), D1V, 2. * DW.X() * DW.Y(), D2UV);
-    aRes.D2.SetLinearForm(DW.X() * DW.X(), D2U, DW.Y() * DW.Y(), D2V, aRes.D2);
-    aRes.D3 = SetLinearForm(DW, D2W, D3W, D1U, D1V, D2U, D2V, D2UV, D3U, D3V, D3UUV, D3UVV);
-  }
-  else if (myType == GeomAbs_Line)
+  const occ::handle<Adaptor3d_Surface>& aSurface = surfaceForDerivative(theU);
+  Geom_Curve::ResD3                     aRes;
+  if (&aSurface == &mySurface && myType == GeomAbs_Line)
   {
     ElCLib::D1(theU, myLin, aRes.Point, aRes.D1);
     aRes.D2.SetCoord(0., 0., 0.);
     aRes.D3.SetCoord(0., 0., 0.);
   }
-  else if (myType == GeomAbs_Circle)
+  else if (&aSurface == &mySurface && myType == GeomAbs_Circle)
   {
     ElCLib::D3(theU, myCirc, aRes.Point, aRes.D1, aRes.D2, aRes.D3);
   }
   else
   {
-    myCurve->D3(theU, UV, DW, D2W, D3W);
-    mySurface->D3(UV.X(), UV.Y(), aRes.Point, D1U, D1V, D2U, D2V, D2UV, D3U, D3V, D3UUV, D3UVV);
-    aRes.D1.SetLinearForm(DW.X(), D1U, DW.Y(), D1V);
-    aRes.D2.SetLinearForm(D2W.X(), D1U, D2W.Y(), D1V, 2. * DW.X() * DW.Y(), D2UV);
-    aRes.D2.SetLinearForm(DW.X() * DW.X(), D2U, DW.Y() * DW.Y(), D2V, aRes.D2);
-    aRes.D3 = SetLinearForm(DW, D2W, D3W, D1U, D1V, D2U, D2V, D2UV, D3U, D3V, D3UUV, D3UVV);
+    const auto [aUV, aD1, aD2, aD3] = myCurve->EvalD3(theU);
+    const auto [aPoint, aD1U, aD1V, aD2U, aD2V, aD2UV, aD3U, aD3V, aD3UUV, aD3UVV] =
+      aSurface->EvalD3(aUV.X(), aUV.Y());
+    aRes.Point = aPoint;
+    aRes.D1.SetLinearForm(aD1.X(), aD1U, aD1.Y(), aD1V);
+    aRes.D2.SetLinearForm(aD2.X(), aD1U, aD2.Y(), aD1V, 2. * aD1.X() * aD1.Y(), aD2UV);
+    aRes.D2.SetLinearForm(aD1.X() * aD1.X(), aD2U, aD1.Y() * aD1.Y(), aD2V, aRes.D2);
+    aRes.D3 =
+      SetLinearForm(aD1, aD2, aD3, aD1U, aD1V, aD2U, aD2V, aD2UV, aD3U, aD3V, aD3UUV, aD3UVV);
   }
   return aRes;
 }
