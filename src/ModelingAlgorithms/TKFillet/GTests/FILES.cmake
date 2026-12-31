@@ -6,6 +6,7 @@ set(OCCT_TKFillet_GTests_FILES
   BRepFilletAPI_MakeFillet_Obstacle_Test.cxx
   BRepFilletAPI_MakeFillet_Test.cxx
   ChFi3d_Builder_0_Test.cxx
+  ChFi3d_Builder_C1_Test.cxx
   ChFi3d_Hatching_Test.cxx
   BRepFilletAPI_ShallowLoft_Test.cxx
   BlendFunc_ConstThroat_Test.cxx
