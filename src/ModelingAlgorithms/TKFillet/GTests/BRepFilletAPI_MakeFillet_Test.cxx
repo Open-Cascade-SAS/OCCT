@@ -1593,3 +1593,69 @@ TEST(BRepFilletAPI_MakeFilletTest, ThreeEdgeCorner_TorusSector_KeepsCornerShape)
   BRepGProp::SurfaceProperties(aFillet.Shape(), aProps, 1.e-6);
   EXPECT_NEAR(aProps.Mass(), 101890.0, 1.0);
 }
+
+//==================================================================================================
+
+// The foot of a post on a plate has two arcs and a line. The traces of the arcs' fillets on the
+// plate are circles that intersect just before the start of the second one, across its period.
+TEST(BRepFilletAPI_MakeFilletTest, Build_TwoArcsMeetingAtCorner_DoesNotDependOnEdgeOrder)
+{
+  const gp_Pnt      aStart(-4.0, 4.0, 0.0);
+  const gp_Pnt      aCorner(0.0, 0.0, 0.0);
+  const gp_Pnt      anEnd(1.6, 3.2, 0.0);
+  const gp_Circ     aCircle1(gp_Ax2(gp_Pnt(0.0, 4.0, 0.0), gp::DZ()), 4.0);
+  const gp_Circ     aCircle2(gp_Ax2(gp_Pnt(-2.4, 3.2, 0.0), gp::DZ()), 4.0);
+  const TopoDS_Edge anOutline[3] = {BRepBuilderAPI_MakeEdge(aCircle1, aStart, aCorner).Edge(),
+                                    BRepBuilderAPI_MakeEdge(aCircle2, aCorner, anEnd).Edge(),
+                                    BRepBuilderAPI_MakeEdge(anEnd, aStart).Edge()};
+  const TopoDS_Wire aWire =
+    BRepBuilderAPI_MakeWire(anOutline[0], anOutline[1], anOutline[2]).Wire();
+  const TopoDS_Shape aPost =
+    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aWire).Face(), gp_Vec(0.0, 0.0, 5.0)).Shape();
+  const TopoDS_Shape aPlate =
+    BRepPrimAPI_MakeBox(gp_Pnt(-10.0, -10.0, -3.0), gp_Pnt(10.0, 10.0, 0.0)).Shape();
+  BRepAlgoAPI_Fuse aFuse(aPost, aPlate);
+  ASSERT_TRUE(aFuse.IsDone());
+
+  const auto aMiddle = [](const TopoDS_Edge& theEdge) {
+    const BRepAdaptor_Curve aCurve(theEdge);
+    return aCurve.EvalD0(0.5 * (aCurve.FirstParameter() + aCurve.LastParameter()));
+  };
+  TopoDS_Edge aFoot[3];
+  for (TopExp_Explorer anExp(aFuse.Shape(), TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Edge& anEdge = TopoDS::Edge(anExp.Current());
+    for (int anIndex = 0; anIndex < 3; ++anIndex)
+    {
+      if (aMiddle(anEdge).IsEqual(aMiddle(anOutline[anIndex]), Precision::Confusion()))
+      {
+        aFoot[anIndex] = anEdge;
+      }
+    }
+  }
+  for (const TopoDS_Edge& anEdge : aFoot)
+  {
+    ASSERT_FALSE(anEdge.IsNull());
+  }
+
+  constexpr int THE_ORDERS[6][3] =
+    {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+  for (const auto& anOrder : THE_ORDERS)
+  {
+    SCOPED_TRACE(testing::Message()
+                 << "Order of edges: " << anOrder[0] << ", " << anOrder[1] << ", " << anOrder[2]);
+    BRepFilletAPI_MakeFillet aFillet(aFuse.Shape());
+    for (const int anIndex : anOrder)
+    {
+      aFillet.Add(0.8, aFoot[anIndex]);
+    }
+    aFillet.Build();
+    ASSERT_TRUE(aFillet.IsDone());
+    EXPECT_TRUE(BRepCheck_Analyzer(aFillet.Shape()).IsValid());
+
+    GProp_GProps aProps;
+    BRepGProp::VolumeProperties(aFillet.Shape(), aProps, 1.0e-6);
+    // The relative error of the integration is 1.0e-6, about 1.3e-3 here.
+    EXPECT_NEAR(aProps.Mass(), 1278.248, 1.0e-2);
+  }
+}
