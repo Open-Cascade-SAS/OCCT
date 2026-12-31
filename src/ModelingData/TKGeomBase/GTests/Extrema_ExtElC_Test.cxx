@@ -15,11 +15,15 @@
 #include <gp_Ax2.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Elips.hxx>
+#include <gp_Hypr.hxx>
+#include <Extrema_POnCurv.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
+#include <Precision.hxx>
 
 #include <gtest/gtest.h>
+#include <utility>
 
 #include <cmath>
 
@@ -52,4 +56,56 @@ TEST(Extrema_ExtElCTest, CylinderAxisAndSection_AnySize_IsParallel)
       }
     }
   }
+}
+
+//==================================================================================================
+
+TEST(Extrema_ExtElCTest, LineParallelToHyperbolaAsymptote_HasNoExtremum)
+{
+  const gp_Ax2  anAxes(gp_Pnt(1.0, 2.0, 3.0), gp_Dir(1.0, 1.0, 2.0), gp_Dir(1.0, -1.0, 0.0));
+  const gp_Hypr aHypr(anAxes, 3.0, 4.0);
+  const gp_Vec  aX(anAxes.XDirection()), aY(anAxes.YDirection()), aZ(anAxes.Direction());
+  for (const double aSide : {1.0, -1.0})
+  {
+    const gp_Dir aDirection(aX * 3.0 + aY * (4.0 * aSide));
+    // Line on the asymptote, over it, and beside it. Beside, it may cross the branch once.
+    for (const auto& [anOffset, aNbExpected] : {std::pair{gp_Vec(), 0},
+                                                std::pair{aZ * 5.0, 0},
+                                                std::pair{aY * 5.0, aSide < 0.0 ? 1 : 0},
+                                                std::pair{aY * -5.0, aSide > 0.0 ? 1 : 0}})
+    {
+      const gp_Lin         aLine(anAxes.Location().Translated(anOffset), aDirection);
+      const Extrema_ExtElC anExtrema(aLine, aHypr);
+      ASSERT_TRUE(anExtrema.IsDone());
+      ASSERT_EQ(anExtrema.NbExt(), aNbExpected) << aSide << " " << anOffset.X();
+      if (aNbExpected == 1)
+      {
+        EXPECT_NEAR(anExtrema.SquareDistance(1), 0.0, Precision::SquareConfusion());
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(Extrema_ExtElCTest, LineNearHyperbolaAsymptote_FindsExtremum)
+{
+  const double  aMajor = 3.0, aMinor = 4.0;
+  const gp_Hypr aHypr(gp_Ax2(gp_Pnt(), gp_Dir(0.0, 0.0, 1.0), gp_Dir(1.0, 0.0, 0.0)),
+                      aMajor,
+                      aMinor);
+  const double  anAngle = std::atan2(aMinor, aMajor) + 1.0e-8;
+  const gp_Lin  aLine(gp_Pnt(0.0, 5.0, 0.0), gp_Dir(std::cos(anAngle), std::sin(anAngle), 0.0));
+
+  // Signed distance to line is P * exp(U) + Q * exp(-U) + const; it is stationary at one U.
+  const double aDx = aLine.Direction().X(), aDy = aLine.Direction().Y();
+  const double aP = aDx * aMinor - aDy * aMajor;
+  const double aQ = -aDx * aMinor - aDy * aMajor;
+
+  const Extrema_ExtElC anExtrema(aLine, aHypr);
+  ASSERT_TRUE(anExtrema.IsDone());
+  ASSERT_EQ(anExtrema.NbExt(), 1);
+  Extrema_POnCurv aPointOnLine, aPointOnHypr;
+  anExtrema.Points(1, aPointOnLine, aPointOnHypr);
+  EXPECT_NEAR(aPointOnHypr.Parameter(), 0.5 * std::log(aQ / aP), 1.0e-6);
 }

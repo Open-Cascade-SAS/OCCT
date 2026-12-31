@@ -225,13 +225,38 @@ std::optional<Parameters> stationaryParameters(const gp_Pnt&   thePoint,
     else if constexpr (std::is_same_v<TheConic, gp_Hypr>)
     {
       // Polynomial in exp(U).
-      const gp_Vec aSum                 = aX * theConic.MajorRadius() + aY * theConic.MinorRadius();
-      const gp_Vec aDifference          = aX * theConic.MajorRadius() - aY * theConic.MinorRadius();
-      const MathPoly::PolyResult aRoots = MathPoly::General({0.5 * aSum.SquareMagnitude(),
-                                                             -aW.Dot(aSum),
-                                                             0.0,
-                                                             aW.Dot(aDifference),
-                                                             -0.5 * aDifference.SquareMagnitude()});
+      const double aMajor      = theConic.MajorRadius();
+      const double aMinor      = theConic.MinorRadius();
+      const gp_Vec aSum        = aX * aMajor + aY * aMinor;
+      const gp_Vec aDifference = aX * aMajor - aY * aMinor;
+      double       aCoeff4     = 0.5 * aSum.SquareMagnitude();
+      double       aCoeff3     = -aW.Dot(aSum);
+      double       aCoeff1     = aW.Dot(aDifference);
+      double       aCoeff0     = -0.5 * aDifference.SquareMagnitude();
+
+      // For direction parallel to an asymptote, one of these vectors is zero. The term of the other
+      // one with the point is zero too if the point projects onto that asymptote.
+      const double aParallelLimit =
+        Precision::Angular() * Precision::Angular() * (aMajor * aMajor + aMinor * aMinor);
+      if (aSum.SquareMagnitude() <= aParallelLimit)
+      {
+        aCoeff4 = aCoeff3 = 0.0;
+        if (std::abs(aCoeff1) <= Precision::Confusion() * aDifference.Magnitude())
+        {
+          aCoeff1 = 0.0;
+        }
+      }
+      if (aDifference.SquareMagnitude() <= aParallelLimit)
+      {
+        aCoeff1 = aCoeff0 = 0.0;
+        if (std::abs(aCoeff3) <= Precision::Confusion() * aSum.Magnitude())
+        {
+          aCoeff3 = 0.0;
+        }
+      }
+
+      const MathPoly::PolyResult aRoots =
+        MathPoly::General({aCoeff4, aCoeff3, 0.0, aCoeff1, aCoeff0});
       if (!aRoots.IsSolved())
       {
         return std::nullopt;

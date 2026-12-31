@@ -124,6 +124,11 @@ inline Meridian Conical(const double theRadius,
   const double aNodes[3]   = {-aNode, 0.0, aNode};
   const double aWeights[3] = {5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0};
 
+  // Section of a solid is a segment of radius from 0 to r, so its moments are scaled.
+  // Keep one factor per moment: MSVC 19.51 miscompiles a conditional expression per moment.
+  const double aFirstRatio  = theIsSolid ? 2.0 / 3.0 : 1.0;
+  const double aSecondRatio = theIsSolid ? 0.5 : 1.0;
+
   Meridian aMeridian;
   for (const auto& [aLower, anUpper] : {std::pair(theV1, aSplit), std::pair(aSplit, theV2)})
   {
@@ -133,11 +138,10 @@ inline Meridian Conical(const double theRadius,
       const double aR    = theRadius + aV * aSin;
       const double aZ    = aV * aCos;
       const double aStep = (anUpper - aLower) / 2.0 * aWeights[i];
-      // Measure and its first and second radial moments over section at v.
+      // Measure of section at v and its radial moments.
       const double aM0 = aStep * (theIsSolid ? aR * aR / 2.0 * aCos : std::abs(aR));
-      const double aM1 = aStep * (theIsSolid ? aR * aR * aR / 3.0 * aCos : aR * std::abs(aR));
-      const double aM2 =
-        aStep * (theIsSolid ? aR * aR * aR * aR / 4.0 * aCos : aR * aR * std::abs(aR));
+      const double aM1 = aM0 * aR * aFirstRatio;
+      const double aM2 = aM0 * aR * aR * aSecondRatio;
       aMeridian.M += aM0;
       aMeridian.R += aM1;
       aMeridian.Z += aM0 * aZ;
