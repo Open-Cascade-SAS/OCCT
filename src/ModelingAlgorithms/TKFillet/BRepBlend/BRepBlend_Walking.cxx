@@ -1961,6 +1961,24 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
   Func.GetTolerance(tolerance, tolpoint3d);
   Func.GetBounds(infbound, supbound);
 
+  // Tells whether the section at a boundary crossing has collapsed to a point. A crossing holds the
+  // parameter on the arc, the guide parameter and the contact on the other surface
+  const auto isCollapsedCrossing =
+    [&](const bool theIsOnFirst, const int theArcIndex, const MathUtils_Vector& theCrossing) {
+      const occ::handle<Adaptor3d_TopolTool>& aDomain = theIsOnFirst ? recdomain1 : recdomain2;
+      aDomain->Init();
+      for (int anIndex = 1; anIndex < theArcIndex; ++anIndex)
+      {
+        aDomain->Next();
+      }
+      const gp_Pnt2d anArcUV = aDomain->Value()->Value(theCrossing(1));
+      const gp_Pnt   anArcPoint =
+        Adaptor3d_HSurfaceTool::Value(theIsOnFirst ? surf1 : surf2, anArcUV.X(), anArcUV.Y());
+      const gp_Pnt aContact =
+        Adaptor3d_HSurfaceTool::Value(theIsOnFirst ? surf2 : surf1, theCrossing(3), theCrossing(4));
+      return anArcPoint.IsEqual(aContact, tolpoint3d);
+    };
+
   parinit = sol;
 
   Arrive = false;
@@ -2138,6 +2156,20 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
           // Enlarging it can skip the patch between two distinct boundary crossings.
           // No further classification is needed for simultaneous crossings (blend10).
           control = false;
+          // Where the section has collapsed, the two crossings lie apart along the edge by noise.
+          // A section through both would open again, so it ends on the first one alone
+          if (!Isvtx1 && !Isvtx2 && isCollapsedCrossing(true, Index1, solrst1)
+              && isCollapsedCrossing(false, Index2, solrst2))
+          {
+            if (sens * (w1 - w2) <= 0.)
+            {
+              recad2 = false;
+            }
+            else
+            {
+              recad1 = false;
+            }
+          }
         }
         else if (sens * (w1 - w2) < 0.)
         {
