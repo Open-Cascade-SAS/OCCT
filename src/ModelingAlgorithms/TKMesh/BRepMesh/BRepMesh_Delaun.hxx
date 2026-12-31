@@ -172,6 +172,11 @@ private:
   //! Adjust the mesh on the frontier.
   void frontierAdjust();
 
+  //! Replaces each free link that violates Delaunay criterion by another diagonal of two
+  //! adjacent triangles. Area covered by triangles does not change.
+  //! It is necessary after frontier recovery, which divides polygons without this criterion.
+  void restoreDelaunayProperty();
+
   //! Find left polygon of the given edge and call meshPolygon.
   bool meshLeftPolygonOf(const int                       theEdgeIndex,
                          const bool                      isForward,

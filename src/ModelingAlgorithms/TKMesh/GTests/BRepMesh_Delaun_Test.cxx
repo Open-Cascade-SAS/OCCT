@@ -58,7 +58,47 @@ struct FrontierLoopsMesh
   double MeshArea      = 0.0;  //!< sum of signed triangle areas
   bool   IsFrontierMet = true; //!< every loop link has exactly one triangle
   bool   IsOriented    = true; //!< every triangle has positive area
+  bool   IsDelaunay    = true; //!< no free link can be replaced by a better diagonal
 };
+
+//==================================================================================================
+
+//! Checks the Delaunay property of a free link shared by two triangles: the sum of the angles
+//! opposite to the link does not exceed PI. A link that is the only diagonal is accepted.
+bool isDelaunayLink(const occ::handle<BRepMesh_DataStructureOfDelaun>& theMesh, const int theLink)
+{
+  const BRepMesh_PairOfIndex& aPair = theMesh->ElementsConnectedTo(theLink);
+  const BRepMesh_Edge&        aLink = theMesh->GetLink(theLink);
+  if (aLink.Movability() != BRepMesh_Free || aPair.Extent() != 2)
+  {
+    return true;
+  }
+
+  const gp_XY& aFirst = theMesh->GetNode(aLink.FirstNode()).Coord();
+  const gp_XY& aLast  = theMesh->GetNode(aLink.LastNode()).Coord();
+  gp_XY        anOpposite[2];
+  double       anAngleSum = 0.0;
+  for (int aTriIt = 0; aTriIt < 2; ++aTriIt)
+  {
+    int aNodes[3];
+    theMesh->ElementNodes(theMesh->GetElement(aPair.Index(aTriIt + 1)), aNodes);
+    for (const int aNode : aNodes)
+    {
+      if (aNode != aLink.FirstNode() && aNode != aLink.LastNode())
+      {
+        anOpposite[aTriIt] = theMesh->GetNode(aNode).Coord();
+      }
+    }
+    const gp_XY aDir1 = aFirst - anOpposite[aTriIt];
+    const gp_XY aDir2 = aLast - anOpposite[aTriIt];
+    anAngleSum += std::atan2(std::abs(aDir1.Crossed(aDir2)), aDir1.Dot(aDir2));
+  }
+
+  const gp_XY aDiagonal = anOpposite[1] - anOpposite[0];
+  const bool  isConvex =
+    aDiagonal.Crossed(aFirst - anOpposite[0]) * aDiagonal.Crossed(aLast - anOpposite[0]) < 0.0;
+  return !isConvex || anAngleSum < M_PI + Precision::Angular();
+}
 
 //==================================================================================================
 
@@ -107,6 +147,10 @@ FrontierLoopsMesh meshFrontierLoops(const NCollection_Array1<gp_XY>* const theLo
     const double anArea = 0.5 * (aP1 - aP0).Crossed(aP2 - aP0);
     aResult.IsOriented  = aResult.IsOriented && anArea > 0.0;
     aResult.MeshArea += anArea;
+  }
+  for (int aLinkIt = 1; aLinkIt <= aMesh->NbLinks(); ++aLinkIt)
+  {
+    aResult.IsDelaunay = aResult.IsDelaunay && isDelaunayLink(aMesh, aLinkIt);
   }
   return aResult;
 }
@@ -791,5 +835,49 @@ TEST(BRepMesh_DelaunTest, HoleWithFreeChords_RemovesTrianglesInsideHole)
   EXPECT_TRUE(aMesh.IsFrontierMet);
   EXPECT_TRUE(aMesh.IsOriented);
   // Triangle areas sum to the polygon area up to rounding.
+  EXPECT_NEAR(aMesh.MeshArea, aMesh.PolygonArea, 1.0e-12 * aMesh.PolygonArea);
+}
+
+TEST(BRepMesh_DelaunTest, FrontierRecovery_ParallelSides_SelectsNearestPoints)
+{
+  // Part of the UV contour of a slotted cylinder. The strip between V = 6.9 and V = 26 is
+  // filled by the frontier recovery. Points of one side have the same distance to the links
+  // of the other side up to rounding, so the distance does not show which point is the nearest.
+  const gp_XY                            aPoints[] = {gp_XY(490.47417591978979, 26.0),
+                                                      gp_XY(653.96556789305248, 16.800000000000001),
+                                                      gp_XY(572.21987190642085, 16.800000000000001),
+                                                      gp_XY(490.47417591978979, 6.8999999999999986),
+                                                      gp_XY(572.21987190642142, 6.8999999999999986),
+                                                      gp_XY(2608.0729065142505, 116.90000000000001),
+                                                      gp_XY(611.47878915844103, 50.032667150107805),
+                                                      gp_XY(548.74758501870224, 49.12785639993875)};
+  const NCollection_Array1<gp_XY>        anOuter(aPoints[0], 1, 8);
+  const NCollection_Array1<gp_XY>* const aLoops[] = {&anOuter};
+
+  const FrontierLoopsMesh aMesh = meshFrontierLoops(aLoops, 1);
+
+  EXPECT_TRUE(aMesh.IsFrontierMet);
+  EXPECT_TRUE(aMesh.IsOriented);
+  EXPECT_TRUE(aMesh.IsDelaunay);
+  EXPECT_NEAR(aMesh.MeshArea, aMesh.PolygonArea, 1.0e-12 * aMesh.PolygonArea);
+}
+
+TEST(BRepMesh_DelaunTest, FrontierRecovery_NonParallelSides_KeepsDelaunayProperty)
+{
+  // The point nearest to the line of a link is far from the link itself.
+  const gp_XY                            aPoints[] = {gp_XY(326.0, 16.8),
+                                                      gp_XY(326.0, 6.9),
+                                                      gp_XY(733.0, 6.9),
+                                                      gp_XY(3499.0, 116.9),
+                                                      gp_XY(377.0, 50.1),
+                                                      gp_XY(1710.0, 46.9)};
+  const NCollection_Array1<gp_XY>        anOuter(aPoints[0], 1, 6);
+  const NCollection_Array1<gp_XY>* const aLoops[] = {&anOuter};
+
+  const FrontierLoopsMesh aMesh = meshFrontierLoops(aLoops, 1);
+
+  EXPECT_TRUE(aMesh.IsFrontierMet);
+  EXPECT_TRUE(aMesh.IsOriented);
+  EXPECT_TRUE(aMesh.IsDelaunay);
   EXPECT_NEAR(aMesh.MeshArea, aMesh.PolygonArea, 1.0e-12 * aMesh.PolygonArea);
 }
