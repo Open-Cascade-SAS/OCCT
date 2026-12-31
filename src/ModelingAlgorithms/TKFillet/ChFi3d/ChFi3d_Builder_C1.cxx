@@ -37,6 +37,10 @@
 #include <ChFi3d.hxx>
 #include <ChFi3d_Builder.hxx>
 #include <ChFi3d_Builder_0.hxx>
+#include <ChFiDS_ChamfSpine.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <gp_Lin.hxx>
+#include <cmath>
 #include <ChFiDS_CommonPoint.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_SurfData.hxx>
@@ -109,6 +113,153 @@
 #include <IntRes2d_IntersectionSegment.hxx>
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BoundedSurface.hxx>
+
+// A convex chamfer can run past a short straight edge onto the spine of
+// another chamfer. If the second chamfer moves that end even farther out,
+// both ends belong on the extension of the short edge. Trim it once, between
+// the two new points, instead of closing each corner on the original shape.
+static bool FindSharedExtension(const ChFiDS_StripeMap&     theCorners,
+                                const ChFiDS_Map&           theVE,
+                                const ChFiDS_Map&           theEF,
+                                TopOpeBRepDS_DataStructure& theDS,
+                                const int                   theIndex,
+                                int&                        thePeerPoint)
+{
+  const auto& aVertex = theCorners.FindKey(theIndex);
+  const auto& aStripe = theCorners(theIndex).First();
+  const auto& aSpine  = aStripe->Spine();
+  const bool  isFirst = aSpine->FirstVertex().IsSame(aVertex);
+  const auto  aState  = aSpine->Status(isFirst);
+  if (!aSpine->IsKind(STANDARD_TYPE(ChFiDS_ChamfSpine)) || aSpine->NbEdges() != 1
+      || (aState != ChFiDS_AllSame && aState != ChFiDS_OnSame)
+      || aStripe->SetOfSurfData()->Length() != 1)
+  {
+    return false;
+  }
+
+  for (int i = 1; i <= theCorners.Extent(); ++i)
+  {
+    const auto& aPeer = theCorners(i).First();
+    if (aPeer == aStripe)
+    {
+      continue;
+    }
+    const auto& aPeerVertex = theCorners.FindKey(i);
+    const auto& aPeerSpine  = aPeer->Spine();
+    const bool  isPeerFirst = aPeerSpine->FirstVertex().IsSame(aPeerVertex);
+    const auto  aPeerState  = aPeerSpine->Status(isPeerFirst);
+    if (aPeerState != (aState == ChFiDS_OnSame ? ChFiDS_AllSame : ChFiDS_OnSame)
+        || aPeerSpine->NbEdges() != 1 || aPeer->SetOfSurfData()->Length() != 1
+        || !aPeerSpine->IsKind(STANDARD_TYPE(ChFiDS_ChamfSpine)))
+    {
+      continue;
+    }
+
+    for (const auto& aShape : theVE(aVertex))
+    {
+      const auto& anEdge = TopoDS::Edge(aShape);
+      if (!TopExp::FirstVertex(anEdge).IsSame(aPeerVertex)
+          && !TopExp::LastVertex(anEdge).IsSame(aPeerVertex))
+      {
+        continue;
+      }
+      if (BRepAdaptor_Curve(anEdge).GetType() != GeomAbs_Line || theEF(anEdge).Extent() != 2
+          || ChFi3d_NumberOfSharpEdges(aPeerVertex, theVE, theEF) != 3)
+      {
+        return false;
+      }
+      const auto& aData     = aStripe->SetOfSurfData()->Value(1);
+      const auto& aPeerData = aPeer->SetOfSurfData()->Value(1);
+      int         aSide = 0, aPeerSide = 0;
+      for (const auto& aFace : theEF(anEdge))
+      {
+        if (BRepAdaptor_Surface(TopoDS::Face(aFace)).GetType() != GeomAbs_Plane)
+        {
+          return false;
+        }
+        for (int j = 1; j <= 2; ++j)
+        {
+          if (aData->Index(j) > 0 && theDS.Shape(aData->Index(j)).IsSame(aFace))
+          {
+            aSide = j;
+          }
+          if (aPeerData->Index(j) > 0 && theDS.Shape(aPeerData->Index(j)).IsSame(aFace))
+          {
+            aPeerSide = j;
+          }
+        }
+      }
+      if (!aSide || !aPeerSide || aData->Index(aSide) != aPeerData->Index(aPeerSide))
+      {
+        return false;
+      }
+
+      // Only handle the case where the convex trace actually hit the
+      // other spine. Once that corner has run, the point is off the arc.
+      const bool isConvex = aState == ChFiDS_AllSame;
+      if (isConvex || i > theIndex)
+      {
+        const auto& aHit =
+          isConvex ? aData->Vertex(isFirst, aSide) : aPeerData->Vertex(isPeerFirst, aPeerSide);
+        const auto& aTarget = isConvex ? aPeerSpine : aSpine;
+        if (!aHit.IsOnArc() || !aHit.Arc().IsSame(aTarget->Edges(1)))
+        {
+          return false;
+        }
+      }
+
+      // Measure both trace intersections from the convex end of the edge.
+      const gp_Pnt anOrigin = BRep_Tool::Pnt(isConvex ? aVertex : aPeerVertex);
+      const gp_Vec aSpan(anOrigin, BRep_Tool::Pnt(isConvex ? aPeerVertex : aVertex));
+      const double aLength = aSpan.Magnitude();
+      if (aLength <= Precision::Confusion())
+      {
+        return false;
+      }
+      const gp_Vec aDir      = aSpan / aLength;
+      auto         intersect = [&](const ChFiDS_FaceInterference& theTrace, double& theDistance) {
+        if (theTrace.LineIndex() <= 0)
+        {
+          return false;
+        }
+        const auto& aCurve = theDS.Curve(theTrace.LineIndex()).Curve();
+        if (aCurve.IsNull() || GeomAdaptor_Curve(aCurve).GetType() != GeomAbs_Line)
+        {
+          return false;
+        }
+        const gp_Lin aLine   = GeomAdaptor_Curve(aCurve).Line();
+        const gp_Vec aNormal = aDir.Crossed(aLine.Direction());
+        if (aNormal.SquareMagnitude() <= Precision::SquarePConfusion())
+        {
+          return false;
+        }
+        theDistance = gp_Vec(anOrigin, aLine.Location()).Crossed(aLine.Direction()).Dot(aNormal)
+                      / aNormal.SquareMagnitude();
+        return aLine.Distance(anOrigin.Translated(aDir * theDistance)) <= Precision::Confusion();
+      };
+      double aDist, aPeerDist;
+      if (!intersect(aData->Interference(aSide), aDist)
+          || !intersect(aPeerData->Interference(aPeerSide), aPeerDist))
+      {
+        return false;
+      }
+      const double aNear = isConvex ? aDist : aPeerDist;
+      const double aFar  = isConvex ? aPeerDist : aDist;
+      if (!std::isfinite(aNear) || !std::isfinite(aFar) || aNear <= aLength + Precision::Confusion()
+          || aFar <= aNear + Precision::Confusion())
+      {
+        return false;
+      }
+      thePeerPoint = i < theIndex ? aPeer->IndexPoint(isPeerFirst, aPeerSide) : 0;
+      if (i < theIndex && thePeerPoint <= 0)
+      {
+        throw StdFail_NotDone("Missing chamfer endpoint");
+      }
+      return true;
+    }
+  }
+  return false;
+}
 
 static double recadre(const double p,
                       const double ref,
@@ -656,7 +807,14 @@ void ChFi3d_Builder::PerformOneCorner(const int Index, const bool thePrepareOnSa
   {
     stat = spine->LastStatus();
   }
-  bool        onsame = (stat == ChFiDS_OnSame);
+  bool onsame = (stat == ChFiDS_OnSame);
+  // -1: ordinary corner, 0: first of a pair, positive: peer point in the DS.
+  int aPeerPoint = -1;
+  if (!thePrepareOnSame && myListStripe.Extent() == 2 && myVDataMap.Extent() == 4
+      && FindSharedExtension(myVDataMap, myVEMap, myEFMap, DStr, Index, aPeerPoint))
+  {
+    onsame = true;
+  }
   TopoDS_Face Fv, Fad, Fop;
   TopoDS_Edge Arcpiv, Arcprol, Arcspine;
   if (isfirst)
@@ -1413,7 +1571,14 @@ void ChFi3d_Builder::PerformOneCorner(const int Index, const bool thePrepareOnSa
     occ::handle<TopOpeBRepDS_CurvePointInterference> interfv =
       ChFi3d_FilVertexInDS(OVtx, IArcspine, IVtx, parVtx);
     DStr.ChangeShapeInterferences(IArcspine).Append(interfv);
+  }
 
+  // Defer the common segment until both chamfer endpoints exist.
+  if (onsame && inters && aPeerPoint != 0)
+  {
+    const int          IVtx = DStr.AddShape(Vtx);
+    double             parVtx;
+    TopAbs_Orientation OVtx = TopAbs_FORWARD;
     // Now the missing curves are constructed.
     TopoDS_Vertex V2;
     for (ex.Init(Arcprol.Oriented(TopAbs_FORWARD), TopAbs_VERTEX); ex.More(); ex.Next())
@@ -1431,6 +1596,13 @@ void ChFi3d_Builder::PerformOneCorner(const int Index, const bool thePrepareOnSa
     occ::handle<Geom2d_Curve> Hc;
 #ifdef VARIANT1
     parVtx = BRep_Tool::Parameter(Vtx, Arcprol);
+    if (aPeerPoint > 0)
+    {
+      // The short edge has been consumed. Start at the other chamfer,
+      // not at the original vertex inside the removed material.
+      const gp_Pnt& aPoint = DStr.Point(aPeerPoint).Point();
+      parVtx               = ElCLib::Parameter(BRepAdaptor_Curve(Arcprol).Line(), aPoint);
+    }
 #else
     parVtx = BRep_Tool::Parameter(V2, Arcprol);
 #endif
@@ -1590,7 +1762,8 @@ void ChFi3d_Builder::PerformOneCorner(const int Index, const bool thePrepareOnSa
       DStr.ChangeShapeInterferences(Iop).Append(Interfop);
       occ::handle<TopOpeBRepDS_CurvePointInterference> interfprol;
 #ifdef VARIANT1
-      interfprol = ChFi3d_FilVertexInDS(TopAbs_FORWARD, IZob, IVtx, Udeb);
+      interfprol = aPeerPoint > 0 ? ChFi3d_FilPointInDS(TopAbs_FORWARD, IZob, aPeerPoint, Udeb)
+                                  : ChFi3d_FilVertexInDS(TopAbs_FORWARD, IZob, IVtx, Udeb);
 #else
       {
         int IV2    = DStr.AddShape(V2); // VARIANT 2

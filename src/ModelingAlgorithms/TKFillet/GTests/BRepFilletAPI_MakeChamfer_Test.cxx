@@ -17,7 +17,12 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_NurbsConvert.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <TopoDS_Wire.hxx>
 #include <BRepGProp.hxx>
 #include <ChFiDS_ChamfMode.hxx>
 #include <ChFiDS_CircSection.hxx>
@@ -740,4 +745,93 @@ TEST(BRepFilletAPI_MakeChamferTest, Build_SecondRunOnAllBoxEdges_DoesNotCrash)
   // No Reset() between the two runs.
   ASSERT_NO_THROW(aChamferMaker.Build());
   EXPECT_TRUE(aChamferMaker.IsDone());
+}
+
+namespace
+{
+// Two straight chamfers end on the same 10 mm step. When the first offset
+// exceeds 10, both new endpoints must lie beyond the same end of that step.
+void checkSteppedChamfers(double theLength, double theAngle1, double theAngle2, bool theReverse)
+{
+  const gp_Pnt            aPoints[] = {{51.57, -100, 33},
+                                       {10, -100, 9},
+                                       {0, -100, 9},
+                                       {0, -100, 0},
+                                       {theLength, -100, 0},
+                                       {theLength, -100, 9},
+                                       {theLength - 10, -100, 9},
+                                       {theLength - 51.57, -100, 33}};
+  BRepBuilderAPI_MakeWire aWire;
+  TopoDS_Edge             aEdges[8];
+  for (int i = 0; i < 8; ++i)
+  {
+    aWire.Add(BRepBuilderAPI_MakeEdge(aPoints[i], aPoints[(i + 1) % 8]).Edge());
+    ASSERT_TRUE(aWire.IsDone());
+    aEdges[i] = aWire.Edge();
+  }
+  TopoDS_Wire aBoundary = aWire.Wire();
+  aBoundary.Complement();
+  BRepPrimAPI_MakePrism aPrism(BRepBuilderAPI_MakeFace(aBoundary).Face(), gp_Vec(0, 33.4, 0));
+  ASSERT_TRUE(aPrism.IsDone());
+
+  const double              aDepth    = 33.3;
+  const double              anOffset1 = aDepth * std::tan(theAngle1 * M_PI / 180.0);
+  const double              anOffset2 = aDepth * std::tan(theAngle2 * M_PI / 180.0);
+  BRepFilletAPI_MakeChamfer aMaker(aPrism.Shape());
+  for (int i : {theReverse ? 6 : 4, theReverse ? 4 : 6})
+  {
+    ASSERT_FALSE(aPrism.Generated(aEdges[i]).IsEmpty());
+    const TopoDS_Face aSide = TopoDS::Face(aPrism.Generated(aEdges[i]).First());
+    aMaker.Add(aDepth, i == 4 ? anOffset1 : anOffset2, aEdges[i], aSide);
+  }
+  aMaker.Build();
+  ASSERT_TRUE(aMaker.IsDone());
+  const TopoDS_Shape& aResult = aMaker.Shape();
+  ASSERT_TRUE(BRepCheck_Analyzer(aResult).IsValid());
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aSolids;
+  TopExp::MapShapes(aResult, TopAbs_SOLID, aSolids);
+  EXPECT_EQ(aSolids.Extent(), 1);
+
+  // The sloped edge spans 24 mm vertically. Project the normal offset onto X.
+  const double aSlopeLength = aPoints[6].Distance(aPoints[7]);
+  const gp_Pnt aStart(theLength - anOffset1, -100, 9);
+  const gp_Pnt anEnd(theLength - 10 - anOffset2 * aSlopeLength / 24.0, -100, 9);
+  // A surviving original vertex may split the step into two edges.
+  bool hasStart = false, hasEnd = false;
+  for (TopExp_Explorer anExp(aResult, TopAbs_VERTEX); anExp.More(); anExp.Next())
+  {
+    const gp_Pnt aPoint = BRep_Tool::Pnt(TopoDS::Vertex(anExp.Current()));
+    hasStart |= aPoint.IsEqual(aStart, Precision::Confusion());
+    hasEnd |= aPoint.IsEqual(anEnd, Precision::Confusion());
+  }
+  EXPECT_TRUE(hasStart);
+  EXPECT_TRUE(hasEnd);
+
+  // Each chamfer removes a triangular prism. This also detects a skipped cut.
+  GProp_GProps aBefore, anAfter;
+  BRepGProp::VolumeProperties(aPrism.Shape(), aBefore);
+  BRepGProp::VolumeProperties(aResult, anAfter);
+  const double aRemoved = 0.5 * aDepth * (9.0 * anOffset1 + aSlopeLength * anOffset2);
+  EXPECT_NEAR(aBefore.Mass() - anAfter.Mass(), aRemoved, 1.e-5);
+}
+} // namespace
+
+TEST(BRepFilletAPI_MakeChamferTest, StepWithinEdge)
+{
+  checkSteppedChamfers(2569.21, 8.70, 4.37, false);
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, StepWithinEdgeReversed)
+{
+  checkSteppedChamfers(2569.21, 8.70, 4.37, true);
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, StepBeyondEdge)
+{
+  checkSteppedChamfers(1959.71, 29.25, 15.64, false);
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, StepBeyondEdgeReversed)
+{
+  checkSteppedChamfers(1959.71, 29.25, 15.64, true);
 }
