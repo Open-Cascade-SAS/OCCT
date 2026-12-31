@@ -652,6 +652,67 @@ TEST(BRepFilletAPI_MakeFilletTest, FilletVariableRadius)
   EXPECT_TRUE(anAnalyzer.IsValid());
 }
 
+TEST(BRepFilletAPI_MakeFilletTest, SetRadius_AfterBuild_ContourStaysConstant)
+{
+  const TopoDS_Shape       aBox = BRepPrimAPI_MakeBox(20.0, 20.0, 20.0).Shape();
+  BRepFilletAPI_MakeFillet aMaker(aBox);
+  const TopExp_Explorer    anExp(aBox, TopAbs_EDGE);
+  const TopoDS_Edge        anEdge = TopoDS::Edge(anExp.Current());
+  aMaker.Add(2.0, anEdge);
+  aMaker.Build();
+  ASSERT_TRUE(aMaker.IsDone());
+
+  aMaker.SetRadius(4.0, 1, anEdge);
+  ASSERT_TRUE(aMaker.IsConstant(1));
+  EXPECT_NEAR(aMaker.Radius(1), 4.0, Precision::Confusion());
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, SetRadius_AtEndVerticesAfterReset_ContourStaysConstant)
+{
+  const TopoDS_Shape       aBox = BRepPrimAPI_MakeBox(20.0, 20.0, 20.0).Shape();
+  BRepFilletAPI_MakeFillet aMaker(aBox);
+  const TopExp_Explorer    anExp(aBox, TopAbs_EDGE);
+  const TopoDS_Edge        anEdge = TopoDS::Edge(anExp.Current());
+  TopoDS_Vertex            aFirst, aLast;
+  TopExp::Vertices(anEdge, aFirst, aLast);
+  aMaker.Add(2.0, anEdge);
+  aMaker.Build();
+  ASSERT_TRUE(aMaker.IsDone());
+
+  aMaker.Reset();
+  aMaker.SetRadius(3.0, 1, aFirst);
+  aMaker.SetRadius(3.0, 1, aLast);
+  ASSERT_TRUE(aMaker.IsConstant(1));
+  EXPECT_NEAR(aMaker.Radius(1), 3.0, Precision::Confusion());
+}
+
+TEST(BRepFilletAPI_MakeFilletTest, SetRadius_OnOneEdgeOfChainAfterBuild_ContourStaysConstant)
+{
+  // A line, a quarter circle and a line that are tangent: one contour of three edges.
+  const gp_Pnt            aP1(0.0, 0.0, 0.0), aP2(15.0, 0.0, 0.0), aP3(20.0, 5.0, 0.0);
+  const gp_Pnt            aP4(20.0, 20.0, 0.0), aP5(0.0, 20.0, 0.0);
+  const gp_Pnt            aMid(15.0 + 5.0 / std::sqrt(2.0), 5.0 - 5.0 / std::sqrt(2.0), 0.0);
+  const TopoDS_Edge       aLine = BRepBuilderAPI_MakeEdge(aP1, aP2).Edge();
+  BRepBuilderAPI_MakeWire aWire(aLine);
+  aWire.Add(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(aP2, aMid, aP3).Value()));
+  aWire.Add(BRepBuilderAPI_MakeEdge(aP3, aP4));
+  aWire.Add(BRepBuilderAPI_MakeEdge(aP4, aP5));
+  aWire.Add(BRepBuilderAPI_MakeEdge(aP5, aP1));
+  const TopoDS_Shape aPrism =
+    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aWire.Wire()).Face(), gp_Vec(0.0, 0.0, 10.0))
+      .Shape();
+
+  BRepFilletAPI_MakeFillet aMaker(aPrism);
+  aMaker.Add(2.0, aLine);
+  ASSERT_EQ(aMaker.NbEdges(1), 3);
+  aMaker.Build();
+  ASSERT_TRUE(aMaker.IsDone());
+
+  aMaker.SetRadius(3.0, 1, aLine);
+  ASSERT_TRUE(aMaker.IsConstant(1));
+  EXPECT_NEAR(aMaker.Radius(1), 3.0, Precision::Confusion());
+}
+
 // A contour has no surface data until Build() or Simulate() reaches it, and Reset() clears it.
 TEST(BRepFilletAPI_MakeFilletTest, NbSurf_EdgeAddedNeverRun_ReturnsZero)
 {

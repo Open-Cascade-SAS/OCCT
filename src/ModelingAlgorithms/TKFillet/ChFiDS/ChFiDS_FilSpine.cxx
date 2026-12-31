@@ -63,9 +63,16 @@ void ChFiDS_FilSpine::Reset(const bool AllData)
   if (AllData)
   {
     parandrad.Clear();
+    myCallerValues.Clear();
   }
   else // Complete parandrad
   {
+    // The values added below are for the computation. A setter starts from the values kept here.
+    if (myCallerValues.IsEmpty())
+    {
+      myCallerValues = parandrad;
+    }
+
     double spinedeb = FirstParameter();
     double spinefin = LastParameter();
 
@@ -91,6 +98,17 @@ void ChFiDS_FilSpine::Reset(const bool AllData)
 
 //=================================================================================================
 
+void ChFiDS_FilSpine::restoreCallerValues()
+{
+  if (!myCallerValues.IsEmpty())
+  {
+    parandrad = myCallerValues;
+    myCallerValues.Clear();
+  }
+}
+
+//=================================================================================================
+
 void ChFiDS_FilSpine::SetRadius(const double Radius, const TopoDS_Edge& E)
 {
   splitdone = false;
@@ -106,6 +124,7 @@ void ChFiDS_FilSpine::UnSetRadius(const TopoDS_Edge& E)
 {
   splitdone = false;
   int IE    = Index(E);
+  restoreCallerValues();
 
   double Uf     = FirstParameter(IE);
   double Ul     = LastParameter(IE);
@@ -141,6 +160,7 @@ void ChFiDS_FilSpine::SetRadius(const double Radius, const TopoDS_Vertex& V)
 void ChFiDS_FilSpine::SetRadius(const double Radius)
 {
   parandrad.Clear();
+  myCallerValues.Clear();
   gp_XY FirstUandR(FirstParameter(), Radius);
   gp_XY LastUandR(LastParameter(), Radius);
   SetRadius(FirstUandR, 0);
@@ -151,6 +171,8 @@ void ChFiDS_FilSpine::SetRadius(const double Radius)
 
 void ChFiDS_FilSpine::SetRadius(const gp_XY& UandR, const int IinC)
 {
+  restoreCallerValues();
+
   double W;
   if (IinC == 0)
   {
@@ -229,6 +251,7 @@ void ChFiDS_FilSpine::SetRadius(const gp_XY& UandR, const int IinC)
 void ChFiDS_FilSpine::UnSetRadius(const TopoDS_Vertex& V)
 {
   double npar = Absc(V);
+  restoreCallerValues();
   for (int i = 1; i <= parandrad.Length(); i++)
   {
     if (parandrad.Value(i).X() == npar)
@@ -248,6 +271,7 @@ void ChFiDS_FilSpine::SetRadius(const occ::handle<Law_Function>& C, const int /*
   NCollection_List<occ::handle<Law_Function>>& lst   = prout->ChangeLaws();
   lst.Append(C);
   parandrad.Clear();
+  myCallerValues.Clear();
 }
 
 //=================================================================================================
