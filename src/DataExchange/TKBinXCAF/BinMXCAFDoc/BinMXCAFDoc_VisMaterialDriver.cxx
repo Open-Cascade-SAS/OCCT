@@ -174,21 +174,21 @@ static void writeTexture(BinObjMgt_Persistent&             theTarget,
                          static_cast<int>(theImage->DataBuffer()->Size()));
 }
 
-//! Decode texture path.
-static void readTexture(const BinObjMgt_Persistent& theSource,
+//! Decode texture path. Returns false if the record cannot hold the texture data.
+static bool readTexture(const BinObjMgt_Persistent& theSource,
                         occ::handle<Image_Texture>& theTexture)
 {
   TCollection_AsciiString aStr;
   theSource.GetAsciiString(aStr);
   if (aStr.IsEmpty())
   {
-    return;
+    return true;
   }
   bool anUseBuffer;
   if (!theSource.GetBoolean(anUseBuffer).IsOK())
   {
     theTexture = new Image_Texture(aStr);
-    return;
+    return true;
   }
   int anOffset = -1, aLength = -1;
   if (!anUseBuffer)
@@ -198,18 +198,23 @@ static void readTexture(const BinObjMgt_Persistent& theSource,
     if (isOnlyFilePath)
     {
       theTexture = new Image_Texture(aStr);
-      return;
+      return true;
     }
     theSource.GetInteger(anOffset);
     theSource.GetInteger(aLength);
     theTexture = new Image_Texture(aStr, anOffset, aLength);
-    return;
+    return true;
   }
   theSource.GetInteger(aLength);
+  if (!theSource.HasItems(aLength, 1))
+  {
+    return false;
+  }
   occ::handle<NCollection_Buffer> aBuff =
     new NCollection_Buffer(NCollection_BaseAllocator::CommonBaseAllocator(), aLength);
   theSource.GetByteArray(aBuff->ChangeData(), aLength);
   theTexture = new Image_Texture(aBuff, aStr);
+  return true;
 }
 
 //=================================================================================================
@@ -262,11 +267,14 @@ bool BinMXCAFDoc_VisMaterialDriver::Paste(const BinObjMgt_Persistent&       theS
     readVec3(theSource, aPbrMat.EmissiveFactor);
     theSource.GetShortReal(aPbrMat.Metallic);
     theSource.GetShortReal(aPbrMat.Roughness);
-    readTexture(theSource, aPbrMat.BaseColorTexture);
-    readTexture(theSource, aPbrMat.MetallicRoughnessTexture);
-    readTexture(theSource, aPbrMat.EmissiveTexture);
-    readTexture(theSource, aPbrMat.OcclusionTexture);
-    readTexture(theSource, aPbrMat.NormalTexture);
+    if (!readTexture(theSource, aPbrMat.BaseColorTexture)
+        || !readTexture(theSource, aPbrMat.MetallicRoughnessTexture)
+        || !readTexture(theSource, aPbrMat.EmissiveTexture)
+        || !readTexture(theSource, aPbrMat.OcclusionTexture)
+        || !readTexture(theSource, aPbrMat.NormalTexture))
+    {
+      return false;
+    }
     aMat->SetPbrMaterial(aPbrMat);
   }
 
@@ -282,7 +290,10 @@ bool BinMXCAFDoc_VisMaterialDriver::Paste(const BinObjMgt_Persistent&       theS
     readColor(theSource, aComMat.EmissiveColor);
     theSource.GetShortReal(aComMat.Shininess);
     theSource.GetShortReal(aComMat.Transparency);
-    readTexture(theSource, aComMat.DiffuseTexture);
+    if (!readTexture(theSource, aComMat.DiffuseTexture))
+    {
+      return false;
+    }
     aMat->SetCommonMaterial(aComMat);
   }
 

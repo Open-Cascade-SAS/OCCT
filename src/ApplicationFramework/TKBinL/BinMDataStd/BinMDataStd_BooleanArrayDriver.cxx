@@ -60,7 +60,8 @@ bool BinMDataStd_BooleanArrayDriver::Paste(const BinObjMgt_Persistent&       the
   {
     return false;
   }
-  if (aLastInd < aFirstInd)
+  // One bit for each value.
+  if (aLastInd < aFirstInd || !theSource.HasItems(((aLastInd - aFirstInd + 1) >> 3) + 1, 1))
   {
     return false;
   }
