@@ -639,8 +639,8 @@ TEST(Extrema_ExtPExtSTest, HyperbolaExtrudedAlongAsymptote_NoFarExtremum)
 
   // Planar surface covers one side of asymptote through origin.
   for (const auto& [anOffset, aNbExpected] : {std::pair{aX * 4.0 - aY * 3.0, 1},
-                                             std::pair{aY * 3.0 - aX * 4.0, 0},
-                                             std::pair{aX * 3.0 + aY * 4.0, 0}})
+                                              std::pair{aY * 3.0 - aX * 4.0, 0},
+                                              std::pair{aX * 3.0 + aY * 4.0, 0}})
   {
     const gp_Pnt           aQuery = anAxes.Location().Translated(anOffset + aZ * 2.0);
     const Extrema_ExtPExtS anExtrema(aQuery,

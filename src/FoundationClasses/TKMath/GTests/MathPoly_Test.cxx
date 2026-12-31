@@ -712,9 +712,9 @@ TEST(MathPoly_ReductionTest, QuarticRootsFarApart_AreAllFound)
   EXPECT_NEAR(aLinear.Roots[1], 1.0e3, 1.0e-6);
 
   // (x - 1) * (x - 2) * (x - 3) * (x - 1.0e17): lower terms are cubic.
-  const double               aFar   = 1.0e17;
-  const MathPoly::PolyResult aCubic = MathPoly::General(
-    {1.0, -(aFar + 6.0), 6.0 * aFar + 11.0, -(11.0 * aFar + 6.0), 6.0 * aFar});
+  const double               aFar = 1.0e17;
+  const MathPoly::PolyResult aCubic =
+    MathPoly::General({1.0, -(aFar + 6.0), 6.0 * aFar + 11.0, -(11.0 * aFar + 6.0), 6.0 * aFar});
   ASSERT_EQ(aCubic.NbRoots, 4u);
   EXPECT_NEAR(aCubic.Roots[2], 3.0, THE_TOLERANCE);
   EXPECT_NEAR(aCubic.Roots[3], aFar, 1.0e3);

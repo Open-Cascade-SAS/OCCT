@@ -70,9 +70,9 @@ TEST(Extrema_ExtElCTest, LineParallelToHyperbolaAsymptote_HasNoExtremum)
     const gp_Dir aDirection(aX * 3.0 + aY * (4.0 * aSide));
     // Line on the asymptote, over it, and beside it. Beside, it may cross the branch once.
     for (const auto& [anOffset, aNbExpected] : {std::pair{gp_Vec(), 0},
-                                               std::pair{aZ * 5.0, 0},
-                                               std::pair{aY * 5.0, aSide < 0.0 ? 1 : 0},
-                                               std::pair{aY * -5.0, aSide > 0.0 ? 1 : 0}})
+                                                std::pair{aZ * 5.0, 0},
+                                                std::pair{aY * 5.0, aSide < 0.0 ? 1 : 0},
+                                                std::pair{aY * -5.0, aSide > 0.0 ? 1 : 0}})
     {
       const gp_Lin         aLine(anAxes.Location().Translated(anOffset), aDirection);
       const Extrema_ExtElC anExtrema(aLine, aHypr);
