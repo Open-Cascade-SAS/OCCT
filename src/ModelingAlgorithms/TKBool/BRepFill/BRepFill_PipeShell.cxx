@@ -1267,7 +1267,9 @@ void BRepFill_PipeShell::Place(const BRepFill_Section& Sec,
   // Transform the copy
   W = TopoDS::Wire(BRepBuilderAPI_Transform(TmpWire, aTrsf, true));
   ////////////////////////////////////
-  param = Place.AbscissaOnPath();
+  // The sections are interpolated in the parameter the sweep gives them, which is the abscissa
+  // on the path only where the parameter of the path is proportional to its length.
+  param = Place.ParameterOnSweep();
 }
 
 //=======================================================================
