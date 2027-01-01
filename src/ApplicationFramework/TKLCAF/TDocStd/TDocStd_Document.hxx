@@ -26,6 +26,7 @@
 #include <CDM_Document.hxx>
 #include <TDF_Label.hxx>
 #include <NCollection_Map.hxx>
+#include <Standard_GUID.hxx>
 #include <TDocStd_FormatVersion.hxx>
 class TDF_Data;
 class TDF_Delta;
@@ -239,6 +240,18 @@ public:
 
   //! returns True if changes allowed only inside transactions
   bool ModificationMode() const;
+
+  //! Registers an attribute ID whose attributes can be modified outside of transaction
+  //! even if the modification mode is set to "transaction only" (see SetModificationMode()).
+  //! Modifications are forbidden only outside of a transaction; inside a transaction
+  //! any attribute can be modified anyway.
+  void AddIgnoredAttribute(const Standard_GUID& theID);
+
+  //! Unregisters an attribute ID from the set of ignored attributes.
+  void RemoveIgnoredAttribute(const Standard_GUID& theID);
+
+  //! Clears the set of ignored attributes.
+  void ClearIgnoredAttributes();
 
   //! Prepares document for closing
   Standard_EXPORT virtual void BeforeClose();
