@@ -252,6 +252,59 @@ TEST(ShapeAnalysis_SurfaceTest, ValueOfUV_NearlySingularParametrization_ReachesS
 
 //==================================================================================================
 
+TEST(ShapeAnalysis_SurfaceTest, NextValueOfUV_PointsNearJoinsAndBoundary_MatchesGlobalSearch)
+{
+  constexpr int              aNbSpans   = 12;
+  constexpr double           aStepAngle = M_PI / 6.0;
+  NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, aNbSpans + 1);
+  NCollection_Array1<double> aUKnots(1, 2), aVKnots(1, aNbSpans + 1);
+  NCollection_Array1<int>    aUMults(1, 2), aVMults(1, aNbSpans + 1);
+  for (int i = 1; i <= aNbSpans + 1; ++i)
+  {
+    const double anAngle = (i - 1) * aStepAngle;
+    const double aHeight = 0.25 * (i - 1);
+    aPoles(1, i)         = gp_Pnt(5.0 * std::cos(anAngle), 5.0 * std::sin(anAngle), aHeight);
+    aPoles(2, i)         = gp_Pnt(6.5 * std::cos(anAngle), 6.5 * std::sin(anAngle), aHeight + 0.7);
+    aVKnots(i)           = i - 1;
+  }
+  aUKnots(1) = 0.0;
+  aUKnots(2) = 1.0;
+  aUMults.Init(2);
+  aVMults.Init(1);
+  aVMults(1) = aVMults(aNbSpans + 1) = 2;
+  const occ::handle<Geom_BSplineSurface> aSurface =
+    new Geom_BSplineSurface(aPoles, aUKnots, aVKnots, aUMults, aVMults, 1, 1);
+
+  constexpr double aPrecision = 1.0e-5;
+  constexpr double aMaxGap    = 0.1;
+  for (const double aU : {-0.02, 0.0, 0.4, 1.0, 1.02})
+  {
+    for (const double anOffset : {-0.03, 0.0, 0.03})
+    {
+      SCOPED_TRACE(aU);
+      SCOPED_TRACE(anOffset);
+      ShapeAnalysis_Surface aLocal(aSurface);
+      ShapeAnalysis_Surface aGlobal(aSurface);
+      gp_Pnt2d              aHint(std::clamp(aU, 0.0, 1.0), 0.45);
+      for (double aV = 0.5; aV < aNbSpans - 0.5; aV += 0.0625)
+      {
+        gp_Pnt aPoint;
+        gp_Vec aDU, aDV;
+        aSurface->D1(aU, aV, aPoint, aDU, aDV);
+        aPoint.Translate(anOffset * aDU.Crossed(aDV).Normalized());
+        aHint = aLocal.NextValueOfUV(aHint, aPoint, aPrecision, aMaxGap);
+        aGlobal.ValueOfUV(aPoint, aPrecision);
+        EXPECT_NEAR(aPoint.Distance(aSurface->Value(aHint.X(), aHint.Y())),
+                    aGlobal.Gap(),
+                    aPrecision)
+          << "V=" << aV;
+      }
+    }
+  }
+}
+
+//==================================================================================================
+
 TEST(ShapeAnalysis_SurfaceTest, ProjectSamplesAtSingularEnds)
 {
   const occ::handle<Geom_Surface> aSphere = new Geom_SphericalSurface(gp_Ax3(), 1.0);
