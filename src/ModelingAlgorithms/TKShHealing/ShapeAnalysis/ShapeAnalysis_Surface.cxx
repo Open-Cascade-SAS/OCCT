@@ -41,7 +41,13 @@
 #include <Adaptor3d_Curve.hxx>
 #include <Adaptor3d_IsoCurve.hxx>
 #include <BndLib_Add3dCurve.hxx>
+#include <BSplCLib.hxx>
+#include <BVH_BoxSet.hxx>
+#include <BVH_Distance.hxx>
+#include <BVH_LinearBuilder.hxx>
+#include <BVH_Tools.hxx>
 #include <ElSLib.hxx>
+#include <Extrema_GenLocateExtPS.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Geom_BoundedSurface.hxx>
 #include <Geom_ConicalSurface.hxx>
@@ -67,6 +73,7 @@
 #include <Standard_DimensionMismatch.hxx>
 #include <Standard_Type.hxx>
 
+#include <algorithm>
 #include <cassert>
 
 IMPLEMENT_STANDARD_RTTIEXT(ShapeAnalysis_Surface, Standard_Transient)
@@ -100,6 +107,149 @@ inline void RestrictBounds(double& theUf, double& theUl, double& theVf, double& 
   RestrictBounds(theUf, theUl);
   RestrictBounds(theVf, theVl);
 }
+
+using SpanBvhSet = BVH_BoxSet<double, 3, gp_Pnt2d>;
+
+constexpr int THE_MIN_SPANS_FOR_BVH   = 8;
+constexpr int THE_MAX_CANDIDATE_SPANS = 16;
+
+occ::handle<SpanBvhSet> BuildBSplineSpanBvh(const occ::handle<Geom_BSplineSurface>& theBS,
+                                            const double                            theUF,
+                                            const double                            theUL,
+                                            const double                            theVF,
+                                            const double                            theVL)
+{
+  if (theBS.IsNull())
+  {
+    return {};
+  }
+  const int aFirstUK  = theBS->FirstUKnotIndex();
+  const int aLastUK   = theBS->LastUKnotIndex();
+  const int aFirstVK  = theBS->FirstVKnotIndex();
+  const int aLastVK   = theBS->LastVKnotIndex();
+  const int aNbSpansU = aLastUK - aFirstUK;
+  const int aNbSpansV = aLastVK - aFirstVK;
+  if (aNbSpansU <= 0 || aNbSpansV <= 0)
+  {
+    return {};
+  }
+  const size_t aMaxSpans = static_cast<size_t>(aNbSpansU) * static_cast<size_t>(aNbSpansV);
+  if (aMaxSpans < static_cast<size_t>(THE_MIN_SPANS_FOR_BVH))
+  {
+    return {};
+  }
+
+  const int                         aDegU    = theBS->UDegree();
+  const int                         aDegV    = theBS->VDegree();
+  const int                         aNbU     = theBS->NbUPoles();
+  const int                         aNbV     = theBS->NbVPoles();
+  const bool                        aUPer    = theBS->IsUPeriodic();
+  const bool                        aVPer    = theBS->IsVPeriodic();
+  const NCollection_Array2<gp_Pnt>& aPoles   = theBS->Poles();
+  const NCollection_Array1<double>& aUK      = theBS->UKnots();
+  const NCollection_Array1<int>&    aUMults  = theBS->UMultiplicities();
+  const NCollection_Array1<double>& aVK      = theBS->VKnots();
+  const NCollection_Array1<int>&    aVMults  = theBS->VMultiplicities();
+  const double                      aUPeriod = aUPer ? theBS->UPeriod() : 0.0;
+  const double                      aVPeriod = aVPer ? theBS->VPeriod() : 0.0;
+
+  auto spanMid = [](const double theA,
+                    const double theB,
+                    const double theF,
+                    const double theL,
+                    const bool   thePer,
+                    const double thePeriod) {
+    double aMid =
+      thePer ? 0.5 * (theA + theB) : 0.5 * (std::max(theA, theF) + std::min(theB, theL));
+    if (thePer && thePeriod > Precision::PConfusion())
+    {
+      aMid += ShapeAnalysis::AdjustByPeriod(aMid, 0.5 * (theF + theL), thePeriod);
+    }
+    return aMid;
+  };
+
+  occ::handle<SpanBvhSet> aSet = new SpanBvhSet(new BVH_LinearBuilder<double, 3>(1));
+  aSet->SetSize(aMaxSpans);
+
+  for (int anIU = aFirstUK; anIU < aLastUK; ++anIU)
+  {
+    const double aU0 = aUK.Value(anIU);
+    const double aU1 = aUK.Value(anIU + 1);
+    if (!aUPer && (aU1 < theUF - Precision::PConfusion() || aU0 > theUL + Precision::PConfusion()))
+    {
+      continue;
+    }
+    const int    aUOffset = BSplCLib::PoleIndex(aDegU, anIU, aUPer, aUMults);
+    const double aMidU    = spanMid(aU0, aU1, theUF, theUL, aUPer, aUPeriod);
+    for (int anIV = aFirstVK; anIV < aLastVK; ++anIV)
+    {
+      const double aV0 = aVK.Value(anIV);
+      const double aV1 = aVK.Value(anIV + 1);
+      if (!aVPer
+          && (aV1 < theVF - Precision::PConfusion() || aV0 > theVL + Precision::PConfusion()))
+      {
+        continue;
+      }
+      const int          aVOffset = BSplCLib::PoleIndex(aDegV, anIV, aVPer, aVMults);
+      BVH_Box<double, 3> aBox;
+      for (int aR = 0; aR <= aDegU; ++aR)
+      {
+        const int aPR = aPoles.LowerRow() + (aUOffset + aR) % aNbU;
+        for (int aC = 0; aC <= aDegV; ++aC)
+        {
+          const gp_Pnt& aP = aPoles.Value(aPR, aPoles.LowerCol() + (aVOffset + aC) % aNbV);
+          aBox.Add(BVH_Vec3d(aP.X(), aP.Y(), aP.Z()));
+        }
+      }
+      aSet->Add(gp_Pnt2d(aMidU, spanMid(aV0, aV1, theVF, theVL, aVPer, aVPeriod)), aBox);
+    }
+  }
+  if (aSet->Size() < THE_MIN_SPANS_FOR_BVH)
+  {
+    return {};
+  }
+  aSet->Build();
+  return aSet;
+}
+
+template <typename RefineFn>
+class SpanBvhProjector : public BVH_Distance<double, 3, BVH_Vec3d, SpanBvhSet>
+{
+public:
+  SpanBvhProjector(const gp_Pnt& theP3d, const double theTolSq, RefineFn theRefine)
+      : myRefine(theRefine)
+  {
+    myDistance = theTolSq;
+    SetObject(BVH_Vec3d(theP3d.X(), theP3d.Y(), theP3d.Z()));
+  }
+
+  bool RejectNode(const BVH_Vec3d& theMin, const BVH_Vec3d& theMax, double& theD) const override
+  {
+    theD = BVH_Tools<double, 3>::PointBoxSquareDistance(myObject, theMin, theMax);
+    return RejectMetric(theD);
+  }
+
+  bool Stop() const override { return myFound || myTests >= THE_MAX_CANDIDATE_SPANS; }
+
+  bool Accept(const int theIdx, const double&) override
+  {
+    if (BVH_Tools<double, 3>::PointBoxSquareDistance(myObject, myBVHSet->Box(theIdx)) > myDistance)
+    {
+      return false;
+    }
+    ++myTests;
+    myFound = myRefine(myBVHSet->Element(theIdx), mySol, myDistance);
+    return myFound;
+  }
+
+  gp_Pnt2d Solution() const { return mySol; }
+
+private:
+  RefineFn myRefine;
+  gp_Pnt2d mySol;
+  int      myTests = 0;
+  bool     myFound = false;
+};
 } // namespace
 
 // S4135
@@ -116,7 +266,8 @@ ShapeAnalysis_Surface::ShapeAnalysis_Surface(const occ::handle<Geom_Surface>& S)
       myUDelt(0.01),
       myVDelt(0.01),
       myUCloseVal(-1),
-      myVCloseVal(-1)
+      myVCloseVal(-1),
+      mySpanBvhBuilt(false)
 {
   // Bug 33895: Prevent crash when surface is null
   if (mySurf.IsNull())
@@ -157,6 +308,8 @@ void ShapeAnalysis_Surface::Init(const occ::handle<Geom_Surface>& theSurface)
   myIsoUL.Nullify();
   myIsoVF.Nullify();
   myIsoVL.Nullify();
+  mySpanBvh.Nullify();
+  mySpanBvhBuilt = false;
 }
 
 //=================================================================================================
@@ -1320,6 +1473,63 @@ gp_Pnt2d ShapeAnalysis_Surface::ValueOfUV(const gp_Pnt& P3D, const double preci)
           }
 
           RestrictBounds(uf, ul, vf, vl);
+
+          if (surftype == GeomAbs_BSplineSurface)
+          {
+            if (!mySpanBvhBuilt)
+            {
+              mySpanBvhBuilt = true;
+              mySpanBvh      = BuildBSplineSpanBvh(SurfAdapt.BSpline(), uf, ul, vf, vl);
+            }
+            if (!mySpanBvh.IsNull())
+            {
+              const double aTol =
+                (preci > 0.0) ? std::min(preci, Precision::Confusion()) : Precision::Confusion();
+              const double aTolSq  = aTol * aTol;
+              auto         aRefine = [&](const gp_Pnt2d& theSeed, gp_Pnt2d& theSol, double& theD2) {
+                if (SurfaceNewton(theSeed, P3D, preci, theSol) == 1 && theSol.X() >= uf
+                    && theSol.X() <= ul && theSol.Y() >= vf && theSol.Y() <= vl)
+                {
+                  const double aD2 = P3D.SquareDistance(Value(theSol));
+                  if (aD2 <= aTolSq)
+                  {
+                    theD2 = aD2;
+                    return true;
+                  }
+                }
+                Extrema_GenLocateExtPS aLoc(SurfAdapt);
+                aLoc.Perform(P3D, theSeed.X(), theSeed.Y());
+                if (!aLoc.IsDone() || aLoc.SquareDistance() > aTolSq)
+                {
+                  return false;
+                }
+                double aU = 0.0;
+                double aV = 0.0;
+                aLoc.Point().Parameter(aU, aV);
+                theSol.SetCoord(aU, aV);
+                theD2 = aLoc.SquareDistance();
+                return true;
+              };
+              SpanBvhProjector aProj(P3D, aTolSq, aRefine);
+              aProj.SetBVHSet(static_cast<SpanBvhSet*>(mySpanBvh.get()));
+              aProj.ComputeDistance();
+              if (aProj.IsDone())
+              {
+                S = aProj.Solution().X();
+                T = aProj.Solution().Y();
+                if (SurfAdapt.IsUClosed() && ul - S <= Precision::PConfusion())
+                {
+                  S = uf;
+                }
+                if (SurfAdapt.IsVClosed() && vl - T <= Precision::PConfusion())
+                {
+                  T = vf;
+                }
+                myGap = std::sqrt(aProj.Distance());
+                break;
+              }
+            }
+          }
 
           //: 30 by abv 2.12.97: speed optimization
           // code is taken from GeomAPI_ProjectPointOnSurf
