@@ -16,6 +16,7 @@
 #include <BRep_Builder.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Check.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -33,6 +34,7 @@
 #include <ChFiDS_CircSection.hxx>
 #include <ChFiDS_ErrorStatus.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrim_Direction.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
@@ -1653,4 +1655,144 @@ TEST(BRepFilletAPI_MakeFilletTest, ThreeEdgeCorner_TorusSector_KeepsCornerShape)
   GProp_GProps aProps;
   BRepGProp::SurfaceProperties(aFillet.Shape(), aProps, 1.e-6);
   EXPECT_NEAR(aProps.Mass(), 101890.0, 1.0);
+}
+
+// An oblique slot crosses the fillet rail in the first case. Its end arcs
+// require a split inside a wall in addition to the original vertical edges.
+// Compare with machining the openings after rounding the blank.
+TEST(BRepFilletAPI_MakeFilletTest, ConstantRadiusAcrossMixedOpenings)
+{
+  const gp_Dir       aZ(0., 0., 1.);
+  const TopoDS_Shape aBore =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(45., 6., -1.), aZ), 1.8, 17.).Shape();
+  const TopoDS_Wire aTriangle = BRepBuilderAPI_MakePolygon(gp_Pnt(46., 13., -1.),
+                                                           gp_Pnt(42., 14., -1.),
+                                                           gp_Pnt(43., 10., -1.),
+                                                           true)
+                                  .Wire();
+  const TopoDS_Shape aPrism =
+    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aTriangle).Face(), gp_Vec(0., 0., 17.)).Shape();
+  const TopoDS_Shape aWeb = BRepPrimAPI_MakeBox(gp_Pnt(44.2, 19., -1.), 3.6, 7., 17.).Shape();
+  const TopoDS_Shape anEnd1 =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(46., 19., -1.), aZ), 1.8, 17.).Shape();
+  const TopoDS_Shape anEnd2 =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(46., 26., -1.), aZ), 1.8, 17.).Shape();
+  BRepAlgoAPI_Fuse aSlot(BRepAlgoAPI_Fuse(aWeb, anEnd1).Shape(), anEnd2);
+  ASSERT_TRUE(aSlot.IsDone());
+  aSlot.SimplifyResult();
+  gp_Trsf aRotation;
+  aRotation.SetRotation(gp_Ax1(gp_Pnt(46., 19., 0.), aZ), -0.13);
+  const TopoDS_Shape aTool = BRepBuilderAPI_Transform(aSlot.Shape(), aRotation).Shape();
+  for (double aRadius : {5.8, 12.2})
+  {
+    SCOPED_TRACE(aRadius);
+    BRepPrimAPI_MakeBox aBox(52., 32., 15.);
+    const TopoDS_Edge   anEdge = aBox.Wedge().Edge(BRepPrim_XMax, BRepPrim_ZMax);
+    ASSERT_FALSE(anEdge.IsNull());
+    BRepFilletAPI_MakeFillet aFirst(aBox.Shape());
+    aFirst.Add(aRadius, anEdge);
+    aFirst.Build();
+    ASSERT_TRUE(aFirst.IsDone());
+    TopoDS_Shape aStock = aBox.Shape(), aRef = aFirst.Shape();
+    for (const TopoDS_Shape& aCutter : {aBore, aPrism, aTool})
+    {
+      aStock = BRepAlgoAPI_Cut(aStock, aCutter).Shape();
+      aRef   = BRepAlgoAPI_Cut(aRef, aCutter).Shape();
+    }
+    ASSERT_TRUE(BRepCheck_Analyzer(aRef).IsValid());
+    BRepFilletAPI_MakeFillet aFillet(aStock);
+    aFillet.Add(aRadius, anEdge);
+    aFillet.Build();
+    ASSERT_TRUE(aFillet.IsDone());
+    const TopoDS_Shape& aResult = aFillet.Shape();
+    EXPECT_TRUE(BRepCheck_Analyzer(aResult, true, false, true).IsValid());
+    EXPECT_TRUE(BRepAlgoAPI_Check(aResult).IsValid());
+    ASSERT_EQ(aFillet.Generated(anEdge).Extent(), 1);
+    const TopoDS_Shape aPatch = aFillet.Generated(anEdge).First();
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aFaces, aShells;
+    TopExp::MapShapes(aResult, TopAbs_FACE, aFaces);
+    TopExp::MapShapes(aResult, TopAbs_SHELL, aShells);
+    EXPECT_TRUE(aFaces.Contains(aPatch));
+    ASSERT_EQ(aShells.Extent(), 1);
+    EXPECT_TRUE(BRep_Tool::IsClosed(aShells(1)));
+    GProp_GProps aProps, aRefProps;
+    BRepGProp::VolumeProperties(aResult, aProps, 1.e-9);
+    BRepGProp::VolumeProperties(aRef, aRefProps, 1.e-9);
+    EXPECT_NEAR(aProps.Mass(), aRefProps.Mass(), 1.e-5);
+  }
+}
+
+// At R13 the corner covers the entire bore. The triangular opening interrupts
+// one circular contact rail, so the two surviving arcs share a pcurve.
+TEST(BRepFilletAPI_MakeFilletTest, CircularRailAcrossOpenings)
+{
+  const TopoDS_Shape aBore =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(45., 6., -1.), gp::DZ()), 1.8, 17.).Shape();
+  const TopoDS_Wire aTriangle = BRepBuilderAPI_MakePolygon(gp_Pnt(46., 13.5, -1.),
+                                                           gp_Pnt(42., 14.2, -1.),
+                                                           gp_Pnt(43., 10., -1.),
+                                                           true)
+                                  .Wire();
+  const TopoDS_Shape aPrism =
+    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aTriangle).Face(), gp_Vec(0., 0., 17.)).Shape();
+  const auto aTopEdge = [](const TopoDS_Shape& theShape, const bool theFirst) {
+    for (TopExp_Explorer it(theShape, TopAbs_EDGE); it.More(); it.Next())
+    {
+      const TopoDS_Edge& e = TopoDS::Edge(it.Current());
+      const gp_Pnt       p = BRep_Tool::Pnt(TopExp::FirstVertex(e));
+      const gp_Pnt       q = BRep_Tool::Pnt(TopExp::LastVertex(e));
+      if (p.Z() > 14.9 && q.Z() > 14.9 && p.Distance(q) > 30.
+          && (theFirst ? (p.X() > 51.9 && q.X() > 51.9) : (p.Y() < 0.1 && q.Y() < 0.1)))
+      {
+        return e;
+      }
+    }
+    return TopoDS_Edge();
+  };
+  const auto aDrill = [&](const TopoDS_Shape& theStock) {
+    return TopoDS_Shape(BRepAlgoAPI_Cut(BRepAlgoAPI_Cut(theStock, aBore).Shape(), aPrism).Shape());
+  };
+  for (const double aRadius : {6., 13., 14.})
+  {
+    SCOPED_TRACE(aRadius);
+    double aRef = 0.;
+    for (const bool isDrilledFirst : {false, true})
+    {
+      TopoDS_Shape aStock = BRepPrimAPI_MakeBox(52., 32., 15.).Shape();
+      if (isDrilledFirst)
+      {
+        aStock = aDrill(aStock);
+      }
+      for (const bool isFirst : {true, false})
+      {
+        const TopoDS_Edge anEdge = aTopEdge(aStock, isFirst);
+        ASSERT_FALSE(anEdge.IsNull());
+        BRepFilletAPI_MakeFillet aFillet(aStock);
+        aFillet.Add(isFirst ? 14. : aRadius, anEdge);
+        aFillet.Build();
+        ASSERT_TRUE(aFillet.IsDone());
+        aStock = aFillet.Shape();
+      }
+      if (!isDrilledFirst)
+      {
+        aStock = aDrill(aStock);
+      }
+      ASSERT_TRUE(BRepCheck_Analyzer(aStock, true, false, true).IsValid());
+      EXPECT_TRUE(BRepAlgoAPI_Check(aStock).IsValid());
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aShells;
+      TopExp::MapShapes(aStock, TopAbs_SHELL, aShells);
+      ASSERT_EQ(aShells.Extent(), 1);
+      EXPECT_TRUE(BRep_Tool::IsClosed(aShells(1)));
+      GProp_GProps aProps;
+      BRepGProp::VolumeProperties(aStock, aProps, 1.e-9);
+      if (isDrilledFirst)
+      {
+        EXPECT_NEAR(aProps.Mass(), aRef, 1.e-4);
+      }
+      else
+      {
+        aRef = aProps.Mass();
+      }
+    }
+  }
 }

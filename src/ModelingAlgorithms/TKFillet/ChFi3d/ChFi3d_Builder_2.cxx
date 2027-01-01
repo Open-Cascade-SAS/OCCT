@@ -25,7 +25,15 @@
 
 #include <Adaptor2d_Curve2d.hxx>
 #include <Blend_FuncInv.hxx>
+#include <BOPTools_AlgoTools3D.hxx>
+#include <BRep_Tool.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Common.hxx>
 #include <BRepBlend_Line.hxx>
+#include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
+#include <BRepLib_MakePolygon.hxx>
 #include <BRepLib_MakeFace.hxx>
 #include <BRepLProp_SLProps.hxx>
 #include <BRepTools.hxx>
@@ -39,10 +47,12 @@
 #include <ChFiDS_ElSpine.hxx>
 #include <ChFiDS_ErrorStatus.hxx>
 #include <ChFiDS_FaceInterference.hxx>
+#include <ChFiDS_FilSpine.hxx>
 #include <ChFiDS_SurfData.hxx>
 #include <ElSLib.hxx>
 #include <ExtremaPC_Solver.hxx>
 #include <NCollection_DataMap.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <NCollection_Sequence.hxx>
 #include <NCollection_HSequence.hxx>
 #include <NCollection_List.hxx>
@@ -52,18 +62,24 @@
 #include <ChFiKPart_ComputeData.hxx>
 #include <ElCLib.hxx>
 #include <Geom2d_Curve.hxx>
+#include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Geom_Conic.hxx>
+#include <Geom_Curve.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_Surface.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <GeomFill_ConstrainedFilling.hxx>
+#include <gp.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
 #include <gp_XYZ.hxx>
+#include <IntTools_Context.hxx>
 #include <MathUtils_Vector.hxx>
 #include <Precision.hxx>
+#include <Standard_Failure.hxx>
 #include <Standard_NotImplemented.hxx>
 #include <NCollection_Array1.hxx>
 #include <Standard_Integer.hxx>
@@ -72,14 +88,18 @@
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Vertex.hxx>
+#include <TopoDS_Wire.hxx>
 #include <TopOpeBRepBuild_HBuilder.hxx>
+#include <TopOpeBRepDS_Curve.hxx>
 #include <TopOpeBRepDS_HDataStructure.hxx>
 #include <TopOpeBRepDS_Point.hxx>
+#include <TopOpeBRepDS_Surface.hxx>
 
 #include <algorithm>
 
@@ -3134,6 +3154,356 @@ void ChFi3d_Builder::PerformSetOfSurfOnElSpine(const occ::handle<ChFiDS_ElSpine>
   }
 }
 
+namespace
+{
+// Use the full analytic patch between the two ends of the stripe segment.
+// Intermediate gaps are handled by the intersection with the solid.
+static TopoDS_Face makeBlendPatch(const occ::handle<Geom_Surface>& theSurface,
+                                  const ChFiDS_SurfData&           theFirst,
+                                  const ChFiDS_SurfData&           theLast,
+                                  const bool                       theIsCorner)
+{
+  if (theSurface->IsKind(STANDARD_TYPE(Geom_Plane)))
+  {
+    BRepLib_MakePolygon aBoundary(theFirst.VertexFirstOnS1().Point(),
+                                  theLast.VertexLastOnS1().Point(),
+                                  theLast.VertexLastOnS2().Point(),
+                                  theFirst.VertexFirstOnS2().Point(),
+                                  true);
+    return BRepLib_MakeFace(theSurface, aBoundary.Wire()).Face();
+  }
+
+  // A straight fillet runs along V, a circular fillet along U.
+  const auto uv = [&](const bool theStart, const int theSide) {
+    const ChFiDS_FaceInterference& aRail = (theStart ? theFirst : theLast).Interference(theSide);
+    return aRail.PCurveOnSurf()->Value(aRail.Parameter(theStart));
+  };
+  const int      along = theIsCorner ? 1 : 2, across = 3 - along;
+  const gp_Pnt2d p1 = uv(true, 1), p2 = uv(true, 2), q1 = uv(false, 1), q2 = uv(false, 2);
+  const double   aTol = theIsCorner ? Precision::PConfusion() : Precision::Confusion();
+  if (std::abs(p1.Coord(along) - p2.Coord(along)) > aTol
+      || std::abs(q1.Coord(along) - q2.Coord(along)) > aTol
+      || std::abs(p1.Coord(across) - q1.Coord(across)) > Precision::PConfusion()
+      || std::abs(p2.Coord(across) - q2.Coord(across)) > Precision::PConfusion()
+      || std::abs(p1.Coord(across) - p2.Coord(across)) <= Precision::PConfusion()
+      || p1.Coord(along) >= q1.Coord(along))
+  {
+    return {};
+  }
+  double   uMin, uMax, vMin, vMax;
+  gp_Pnt2d aDiagonal = q1;
+  aDiagonal.SetCoord(across, p2.Coord(across));
+  ChFi3d_Boite(p1, aDiagonal, uMin, uMax, vMin, vMax);
+  return BRepLib_MakeFace(theSurface, uMin, uMax, vMin, vMax, Precision::Confusion()).Face();
+}
+
+// SplitKPart detects gaps on the rails, but has no section curves on the
+// walls of the openings. Use the bounded blend face to find both partial
+// and fully covered openings, then let the usual builder assemble the solid.
+static void trimBlendOpenings(TopOpeBRepDS_DataStructure&                         theDS,
+                              const ChFiDS_Map&                                   theEdgeFaces,
+                              const TopoDS_Shape&                                 theSolid,
+                              NCollection_Sequence<occ::handle<ChFiDS_SurfData>>& theParts,
+                              const bool                                          theIsCorner)
+{
+  ChFiDS_SurfData&                 aFirst     = *theParts.First();
+  const ChFiDS_SurfData&           aLast      = *theParts.Last();
+  const occ::handle<Geom_Surface>& aSurface   = theDS.Surface(aFirst.Surf()).Surface();
+  const bool                       isPlane    = aSurface->IsKind(STANDARD_TYPE(Geom_Plane));
+  const bool                       isCylinder = !isPlane && !theIsCorner;
+  if (theSolid.ShapeType() != TopAbs_SOLID || aFirst.IndexOfS1() <= 0 || aFirst.IndexOfS2() <= 0)
+  {
+    return;
+  }
+  TopoDS_Face aPatch = makeBlendPatch(aSurface, aFirst, aLast, theIsCorner);
+  if (aPatch.IsNull())
+  {
+    return;
+  }
+  using ShapeMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
+  ShapeMap aFaces;
+  TopExp::MapShapes(theSolid, TopAbs_FACE, aFaces);
+  // An interior corner joins its two neighbouring blends tangentially.
+  // Standalone blends must be closed by planar caps at both ends.
+  if (!theIsCorner)
+  {
+    ShapeMap aBounds;
+    aBounds.Add(theDS.Shape(aFirst.IndexOfS1()));
+    aBounds.Add(theDS.Shape(aFirst.IndexOfS2()));
+    for (bool isStart : {true, false})
+    {
+      const ChFiDS_SurfData&    aPart = isStart ? aFirst : aLast;
+      const ChFiDS_CommonPoint& aOne  = aPart.Vertex(isStart, 1);
+      const ChFiDS_CommonPoint& aTwo  = aPart.Vertex(isStart, 2);
+      if (!aOne.IsOnArc() || !aTwo.IsOnArc() || !theEdgeFaces.Contains(aOne.Arc())
+          || !theEdgeFaces.Contains(aTwo.Arc()))
+      {
+        return;
+      }
+      const NCollection_List<TopoDS_Shape>& aEnds = theEdgeFaces(aOne.Arc());
+      const auto aCap = std::find_if(aEnds.begin(), aEnds.end(), [&](const TopoDS_Shape& theFace) {
+        return theEdgeFaces(aTwo.Arc()).Contains(theFace)
+               && BRepAdaptor_Surface(TopoDS::Face(theFace)).GetType() == GeomAbs_Plane;
+      });
+      if (aCap == aEnds.end())
+      {
+        return;
+      }
+      aBounds.Add(*aCap);
+    }
+
+    // An uninterrupted rail can still hide a complete opening. Skip the
+    // Boolean only when every other face is clear of the blend patch.
+    if (theParts.Length() == 1)
+    {
+      Bnd_Box aBox;
+      BRepBndLib::Add(aPatch, aBox, false);
+      if (std::none_of(aFaces.begin(), aFaces.end(), [&](const TopoDS_Shape& theFace) {
+            if (aBounds.Contains(theFace))
+            {
+              return false;
+            }
+            Bnd_Box aFaceBox;
+            BRepBndLib::Add(theFace, aFaceBox, false);
+            return !aBox.IsOut(aFaceBox);
+          }))
+      {
+        return;
+      }
+    }
+  }
+  aPatch.Orientation(TopAbs_FORWARD);
+  BRepAlgoAPI_Common aCommon;
+  aCommon.SetNonDestructive(true);
+  aCommon.SetArguments({theSolid});
+  aCommon.SetTools({aPatch});
+  aCommon.Build();
+  if (!aCommon.IsDone())
+  {
+    throw Standard_Failure("ChFi3d: section failed");
+  }
+  const NCollection_List<TopoDS_Shape>& aModified = aCommon.Modified(aPatch);
+  if (aModified.Extent() != 1)
+  {
+    if (theParts.Length() == 1 && aModified.IsEmpty() && !aCommon.IsDeleted(aPatch))
+    {
+      return;
+    }
+    throw Standard_Failure("ChFi3d: fragmented section");
+  }
+  const TopoDS_Face aTrimmed = TopoDS::Face(aModified.First().Oriented(TopAbs_FORWARD));
+  ShapeMap          aEdges, aVertices, aSourceEdges;
+  TopExp::MapShapes(aTrimmed, TopAbs_EDGE, aEdges);
+  if (aEdges.Extent() == 4 && theParts.Length() == 1)
+  {
+    return;
+  }
+  if (isCylinder
+      && (aFirst.VertexFirstOnS1().IsVertex() || aFirst.VertexFirstOnS2().IsVertex()
+          || aLast.VertexLastOnS1().IsVertex() || aLast.VertexLastOnS2().IsVertex()))
+  {
+    throw Standard_Failure("ChFi3d: a fillet end coincides with a support vertex");
+  }
+  TopExp::MapShapes(aTrimmed, TopAbs_VERTEX, aVertices);
+  TopExp::MapShapes(theSolid, TopAbs_EDGE, aSourceEdges);
+
+  struct PointRef
+  {
+    int                       Id;
+    bool                      IsVertex;
+    const ChFiDS_CommonPoint* Rail = nullptr;
+  };
+
+  NCollection_DataMap<TopoDS_Shape, PointRef, TopTools_ShapeMapHasher> aPoints;
+  const auto addPoint = [&](const TopoDS_Vertex& theVertex) {
+    return theDS.AddPoint(
+      TopOpeBRepDS_Point(BRep_Tool::Pnt(theVertex), BRep_Tool::Tolerance(theVertex)));
+  };
+
+  // SplitKPart already knows the transition at each end of a gap.
+  // A geometric match alone can pick a nearby corner. Require a vertex
+  // generated on that same edge, except for an existing seam vertex.
+  for (int i = 1; i < theParts.Length(); ++i)
+  {
+    int aMatched = 0;
+    for (bool isEntry : {false, true})
+    {
+      const ChFiDS_SurfData& aPart = *theParts(isEntry ? i + 1 : i);
+      for (int aSide : {1, 2})
+      {
+        const ChFiDS_CommonPoint& anEnd = aPart.Vertex(isEntry, aSide);
+        if (!anEnd.IsOnArc())
+        {
+          continue;
+        }
+        for (const TopoDS_Shape& aShape : aVertices)
+        {
+          const TopoDS_Vertex& aV = TopoDS::Vertex(aShape);
+          if (!anEnd.Point().IsEqual(BRep_Tool::Pnt(aV), BRep_Tool::Tolerance(aV))
+              || (!anEnd.IsVertex() && !aCommon.Generated(anEnd.Arc()).Contains(aV)))
+          {
+            continue;
+          }
+          if (aPoints.IsBound(aV) || (anEnd.IsVertex() && !BRep_Tool::IsClosed(anEnd.Arc())))
+          {
+            throw Standard_Failure("ChFi3d: ambiguous rim vertex");
+          }
+          const int aPoint = anEnd.IsVertex() ? theDS.AddShape(anEnd.Vertex()) : addPoint(aV);
+          aPoints.Bind(aV, PointRef{aPoint, anEnd.IsVertex(), &anEnd});
+          const int    aRail = aFirst.Interference(aSide).LineIndex();
+          const double aT    = aPart.Interference(aSide).Parameter(isEntry);
+          theDS.ChangeCurveInterferences(aRail).Append(
+            ChFi3d_FilPointInDS(isEntry ? TopAbs_FORWARD : TopAbs_REVERSED,
+                                aRail,
+                                aPoint,
+                                aT,
+                                anEnd.IsVertex()));
+          ++aMatched;
+          break;
+        }
+      }
+    }
+    if (aMatched != 2)
+    {
+      throw Standard_Failure("ChFi3d: unmatched opening");
+    }
+  }
+
+  // Reuse the rail transition where the surfaces are tangent. Elsewhere
+  // evaluate the normal at the UV returned by the intersection.
+  IntTools_Context aContext;
+  for (const TopoDS_Shape& aShape : aSourceEdges)
+  {
+    const TopoDS_Edge& anEdge = TopoDS::Edge(aShape);
+    for (const TopoDS_Shape& aNew : aCommon.Generated(anEdge))
+    {
+      if (aNew.ShapeType() != TopAbs_VERTEX || !aVertices.Contains(aNew))
+      {
+        continue;
+      }
+      const TopoDS_Vertex& aVertex = TopoDS::Vertex(aNew);
+      double               aT, aTol;
+      if (aContext.ComputeVE(aVertex, anEdge, aT, aTol) != 0)
+      {
+        throw Standard_Failure("ChFi3d: unmatched edge parameter");
+      }
+      const int anId = theDS.AddShape(anEdge);
+      if (const PointRef* aRef = aPoints.Seek(aNew))
+      {
+        if (!aRef->Rail || aRef->IsVertex || !aRef->Rail->Arc().IsSame(anEdge))
+        {
+          throw Standard_Failure("ChFi3d: ambiguous edge intersection");
+        }
+        theDS.ChangeShapeInterferences(anId).Append(
+          ChFi3d_FilPointInDS(aRef->Rail->TransitionOnArc(), anId, aRef->Id, aT));
+        continue;
+      }
+      const gp_Pnt2d aUV = BRep_Tool::Parameters(aVertex, aTrimmed);
+      gp_Dir         aNormal;
+      if (!BOPTools_AlgoTools3D::GetNormalToSurface(aSurface, aUV.X(), aUV.Y(), aNormal))
+      {
+        throw Standard_Failure("ChFi3d: undefined blend normal");
+      }
+      const gp_Vec aTg = BRepAdaptor_Curve(anEdge).DN(aT, 1);
+      if (aTg.Magnitude() <= gp::Resolution()
+          || gp_Dir(aTg).IsNormal(aNormal, Precision::Angular()))
+      {
+        throw Standard_Failure("ChFi3d: non-transverse edge intersection");
+      }
+      const int aPoint = addPoint(aVertex);
+      aPoints.Bind(aNew, PointRef{aPoint, false});
+      const TopAbs_Orientation aTr = aTg.Dot(aNormal) > 0 ? TopAbs_REVERSED : TopAbs_FORWARD;
+      theDS.ChangeShapeInterferences(anId).Append(
+        ChFi3d_FilPointInDS(TopAbs::Compose(aFirst.Orientation(), aTr), anId, aPoint, aT));
+    }
+  }
+
+  // Each generated wall edge must be shared, with opposite orientations
+  // on the blend and the original face in the assembled solid.
+  int aNbSections = 0;
+  for (const TopoDS_Shape& aSource : aFaces)
+  {
+    const TopoDS_Face& aWall = TopoDS::Face(aSource);
+    for (const TopoDS_Shape& aNew : aCommon.Generated(aWall))
+    {
+      if (aNew.ShapeType() != TopAbs_EDGE || !aEdges.Contains(aNew))
+      {
+        continue;
+      }
+      ++aNbSections;
+      const TopoDS_Edge&              anEdge = TopoDS::Edge(aEdges(aEdges.FindIndex(aNew)));
+      double                          aStart, aEnd;
+      const occ::handle<Geom_Curve>   aCurve   = BRep_Tool::Curve(anEdge, aStart, aEnd);
+      const occ::handle<Geom2d_Curve> aPCPatch = getCurveOnSurface(anEdge, aTrimmed);
+      const occ::handle<Geom2d_Curve> aPCWall  = getCurveOnSurface(anEdge, aWall);
+      if (aCurve.IsNull() || aPCPatch.IsNull() || aPCWall.IsNull())
+      {
+        throw Standard_Failure("ChFi3d: missing section geometry");
+      }
+      TopOpeBRepDS_Curve aSection(aCurve, BRep_Tool::Tolerance(anEdge));
+      // Retain both supports for the tolerance pass after SameParameter.
+      if (aCurve->IsKind(STANDARD_TYPE(Geom_BSplineCurve))
+          || aCurve->IsKind(STANDARD_TYPE(Geom_Conic)))
+      {
+        aSection.SetShapes(aTrimmed, aWall);
+      }
+      const int aCurveId = theDS.AddCurve(aSection);
+      for (bool isFirst : {true, false})
+      {
+        const TopoDS_Vertex aV = isFirst ? TopExp::FirstVertex(anEdge) : TopExp::LastVertex(anEdge);
+        // The intersection algorithm may split a curve inside a wall.
+        // Such vertices have no corresponding original edge to split.
+        if (!isPlane && !aPoints.IsBound(aV)
+            && aContext.IsPointInFace(aWall, aPCWall->Value(isFirst ? aStart : aEnd)))
+        {
+          aPoints.Bind(aV, PointRef{addPoint(aV), false});
+        }
+        if (!aPoints.IsBound(aV))
+        {
+          throw Standard_Failure("ChFi3d: missing vertex");
+        }
+        const PointRef& aRef = aPoints(aV);
+        theDS.ChangeCurveInterferences(aCurveId).Append(
+          ChFi3d_FilPointInDS(isFirst ? TopAbs_FORWARD : TopAbs_REVERSED,
+                              aCurveId,
+                              aRef.Id,
+                              isFirst ? aStart : aEnd,
+                              aRef.IsVertex));
+      }
+      const int                aWallId = theDS.AddShape(aWall);
+      const TopAbs_Orientation anOri   = anEdge.Orientation();
+      const TopAbs_Orientation aReversed =
+        TopAbs::Reverse(TopAbs::Compose(anOri, aFirst.Orientation()));
+      theDS.ChangeSurfaceInterferences(aFirst.Surf())
+        .Append(ChFi3d_FilCurveInDS(aCurveId, aFirst.Surf(), aPCPatch, anOri));
+      theDS.ChangeShapeInterferences(aWallId).Append(
+        ChFi3d_FilCurveInDS(aCurveId,
+                            aWallId,
+                            aPCWall,
+                            TopAbs::Compose(aReversed, aWall.Orientation())));
+    }
+  }
+
+  // Each gap adds one extra rail segment to the initial four sides.
+  const int aNbGaps = theParts.Length() - 1;
+  if (aNbSections + 4 + aNbGaps != aEdges.Extent())
+  {
+    throw Standard_Failure("ChFi3d: ambiguous section boundary");
+  }
+  // The gaps are now encoded by the rail interferences. Keep one surface.
+  if (aNbGaps > 0)
+  {
+    aFirst.LastSpineParam(aLast.LastSpineParam());
+    for (int i = 1; i <= 2; ++i)
+    {
+      aFirst.ChangeVertex(false, i) = aLast.Vertex(false, i);
+      aFirst.ChangeInterference(i).SetLastParameter(aLast.Interference(i).LastParameter());
+    }
+    theParts.Remove(2, theParts.Length());
+  }
+}
+} // namespace
+
 //=================================================================================================
 
 void ChFi3d_Builder::PerformSetOfKPart(occ::handle<ChFiDS_Stripe>& Stripe, const bool Simul)
@@ -3202,16 +3572,41 @@ void ChFi3d_Builder::PerformSetOfKPart(occ::handle<ChFiDS_Stripe>& Stripe, const
       occ::handle<ChFiDS_SurfData>                       SD = new ChFiDS_SurfData();
       NCollection_Sequence<occ::handle<ChFiDS_SurfData>> LSD;
 
-      if (!ChFiKPart_ComputeData::Compute(DStr, SD, HS1, HS2, Or1, Or2, Spine, iedge))
+      if (ChFiKPart_ComputeData::Compute(DStr, SD, HS1, HS2, Or1, Or2, Spine, iedge))
       {
-      }
-      else if (!SplitKPart(SD, LSD, Spine, iedge, HS1, It1, HS2, It2, intf, intl))
-      {
-        LSD.Clear();
-      }
-      else
-      {
-        iedgelastkpart = iedge;
+        const bool hasOpenings = !Simul && !Spine->IsPeriodic() && myListStripe.Extent() == 1
+                                 && Spine->GetTypeOfConcavity() == ChFiDS_Convex
+                                 && (HS1->Face().NbChildren() > 1 || HS2->Face().NbChildren() > 1);
+        const GeomAbs_SurfaceType aType =
+          hasOpenings ? GeomAdaptor_Surface(DStr.Surface(SD->Surf()).Surface()).GetType()
+                      : GeomAbs_OtherSurface;
+        const bool isCorner =
+          (aType == GeomAbs_Torus || aType == GeomAbs_Sphere) && iedge > 1
+          && iedge < Spine->NbEdges() && Spine->IsKind(STANDARD_TYPE(ChFiDS_FilSpine))
+          && occ::down_cast<ChFiDS_FilSpine>(Spine)->IsConstant()
+          && ((HS1->GetType() == GeomAbs_Plane && HS2->GetType() == GeomAbs_Cylinder)
+              || (HS2->GetType() == GeomAbs_Plane && HS1->GetType() == GeomAbs_Cylinder));
+        if (!SplitKPart(SD, LSD, Spine, iedge, HS1, It1, HS2, It2, intf, intl))
+        {
+          // A tangent rim can leave the circular rail without a usable domain.
+          // Bridging the gap between the neighbouring blends drops the opening.
+          if (isCorner)
+          {
+            throw Standard_Failure("ChFi3d: unresolved circular contact rail");
+          }
+          LSD.Clear();
+        }
+        else
+        {
+          iedgelastkpart      = iedge;
+          const bool isSingle = (aType == GeomAbs_Plane || aType == GeomAbs_Cylinder) && intf
+                                && intl && Spine->NbEdges() == 1 && HS1->GetType() == GeomAbs_Plane
+                                && HS2->GetType() == GeomAbs_Plane;
+          if (!LSD.IsEmpty() && (isSingle || isCorner))
+          {
+            trimBlendOpenings(DStr, myEFMap, DStr.Shape(Stripe->SolidIndex()), LSD, isCorner);
+          }
+        }
       }
       if (Spine->IsPeriodic())
       { // debug provisory for SD that arrive in disorder.

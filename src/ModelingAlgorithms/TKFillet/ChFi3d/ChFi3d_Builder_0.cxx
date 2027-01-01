@@ -3026,14 +3026,15 @@ void ChFi3d_FilDS(const int                         SolidIndex,
       NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& Li =
         DStr.ChangeCurveInterferences(IcFil1);
 
-      if (!ChFi3d_Contains(Li, IcFil1, Ipoin1))
+      // A rim vertex and a new endpoint can have the same index in different DS tables.
+      if (!ChFi3d_Contains(Li, IcFil1, Ipoin1, isVertex1, true))
       {
 
         Interfp1 =
           ChFi3d_FilPointInDS(TopAbs_FORWARD, IcFil1, Ipoin1, Fi1.FirstParameter(), isVertex1);
         DStr.ChangeCurveInterferences(IcFil1).Append(Interfp1);
       }
-      if (ipoin == Ipoin1 || !ChFi3d_Contains(Li, IcFil1, ipoin))
+      if (ipoin == Ipoin1 || !ChFi3d_Contains(Li, IcFil1, ipoin, isVertex, true))
       {
         Interfp3 =
           ChFi3d_FilPointInDS(TopAbs_REVERSED, IcFil1, ipoin, Fi1.LastParameter(), isVertex);
@@ -3131,13 +3132,13 @@ void ChFi3d_FilDS(const int                         SolidIndex,
       NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& Li =
         DStr.ChangeCurveInterferences(IcFil2);
 
-      if (!ChFi3d_Contains(Li, IcFil2, Ipoin2))
+      if (!ChFi3d_Contains(Li, IcFil2, Ipoin2, isVertex2, true))
       {
         Interfp2 =
           ChFi3d_FilPointInDS(TopAbs_FORWARD, IcFil2, Ipoin2, Fi2.FirstParameter(), isVertex2);
         DStr.ChangeCurveInterferences(IcFil2).Append(Interfp2);
       }
-      if (ipoin == Ipoin2 || !ChFi3d_Contains(Li, IcFil2, ipoin))
+      if (ipoin == Ipoin2 || !ChFi3d_Contains(Li, IcFil2, ipoin, isVertex, true))
       {
         Interfp4 =
           ChFi3d_FilPointInDS(TopAbs_REVERSED, IcFil2, ipoin, Fi2.LastParameter(), isVertex);
