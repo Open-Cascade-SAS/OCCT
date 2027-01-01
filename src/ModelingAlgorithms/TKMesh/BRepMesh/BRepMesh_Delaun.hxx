@@ -141,6 +141,8 @@ private:
     InsertBefore
   };
 
+  class PolygonLinks;
+
   typedef NCollection_DataMap<int, IMeshData::MapOfInteger> DataMapOfMap;
 
   //! Performs initialization of circles cell filter tool.
@@ -186,8 +188,7 @@ private:
                           const int&                             thePivotNode,
                           const BRepMesh_Vertex&                 thePivotVertex,
                           const gp_Vec2d&                        theRefLinkDir,
-                          const IMeshData::SequenceOfBndB2d&     theBoxes,
-                          const IMeshData::SequenceOfInteger&    thePolygon,
+                          const PolygonLinks&                    theLinks,
                           const Handle(IMeshData::MapOfInteger)& theSkipped,
                           const bool&                            isSkipLeprous,
                           IMeshData::MapOfInteger&               theLeprousLinks,
@@ -203,8 +204,13 @@ private:
                          const IMeshData::SequenceOfBndB2d&  thePolyBoxes,
                          const bool                          isConsiderEndPointTouch,
                          const bool                          isConsiderPointOnEdge,
-                         const bool                          isSkipLastEdge,
                          Bnd_B2d&                            theLinkBndBox) const;
+
+  //! Checks if the given links intersect. Two frontier links are never considered as intersected.
+  bool areLinksIntersected(const BRepMesh_Edge& theLink,
+                           const BRepMesh_Edge& thePolyLink,
+                           const bool           isConsiderEndPointTouch,
+                           const bool           isConsiderPointOnEdge) const;
 
   //! Triangulatiion of a closed polygon described by the list
   //! of indexes of its edges in the structure.
