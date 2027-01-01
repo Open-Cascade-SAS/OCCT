@@ -1124,10 +1124,14 @@ void TopOpeBRepDS_BuildTool::PCurve(TopoDS_Shape&                    F,
       }
       else
       {
-        bool                     deca     = (std::abs(Cf - CDSmin) > Precision::PConfusion());
-        occ::handle<Geom2d_Line> line2d   = occ::down_cast<Geom2d_Line>(PCT);
-        bool                     isline2d = !line2d.IsNull();
-        bool                     tran     = (rangedef && deca && C->IsPeriodic() && isline2d);
+        // A subedge of the same periodic curve keeps its original parameters.
+        // Translating the shared pcurve here would also shift the other pieces.
+        const bool isSubRange = rangedef && C == CDS.Curve()
+                                && Cf > CDSmin + Precision::PConfusion()
+                                && Cl <= CDSmax + Precision::PConfusion();
+        const occ::handle<Geom2d_Line> line2d = occ::down_cast<Geom2d_Line>(PCT);
+        const bool tran = rangedef && !isSubRange && C->IsPeriodic() && !line2d.IsNull()
+                          && std::abs(Cf - CDSmin) > Precision::PConfusion();
         if (tran)
         {
           TopLoc_Location                 Loc;
