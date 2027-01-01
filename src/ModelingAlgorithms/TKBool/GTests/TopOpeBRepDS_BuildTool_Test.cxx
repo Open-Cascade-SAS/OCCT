@@ -15,6 +15,7 @@
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
 #include <TopOpeBRepDS_Curve.hxx>
 #include <TopoDS_Face.hxx>
@@ -61,10 +62,11 @@ TEST(TopOpeBRepDS_BuildToolTest, SplitCirclePreservesSharedPCurve)
   TopoDS_Shape                   aRight = BRepBuilderAPI_MakeEdge(aCircle, 0.6, 1.5).Edge();
   aTool.PCurve(aFace, aLeft, aCurve, aLine);
   aTool.PCurve(aFace, aRight, aCurve, aLine);
-  for (const auto& aPiece : {aLeft, aRight})
+  for (const TopoDS_Shape& aPiece : {aLeft, aRight})
   {
-    double     f, l;
-    const auto aPC = BRep_Tool::CurveOnSurface(TopoDS::Edge(aPiece), TopoDS::Face(aFace), f, l);
+    double                          f, l;
+    const occ::handle<Geom2d_Curve> aPC =
+      BRep_Tool::CurveOnSurface(TopoDS::Edge(aPiece), TopoDS::Face(aFace), f, l);
     ASSERT_FALSE(aPC.IsNull());
     EXPECT_NEAR(aPC->Value(f).X(), f, Precision::PConfusion());
     EXPECT_NEAR(aPC->Value(l).X(), l, Precision::PConfusion());

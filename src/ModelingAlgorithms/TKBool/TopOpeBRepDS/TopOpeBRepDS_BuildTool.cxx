@@ -1129,8 +1129,8 @@ void TopOpeBRepDS_BuildTool::PCurve(TopoDS_Shape&                    F,
         const bool isSubRange = rangedef && C == CDS.Curve()
                                 && Cf > CDSmin + Precision::PConfusion()
                                 && Cl <= CDSmax + Precision::PConfusion();
-        const auto line2d = occ::down_cast<Geom2d_Line>(PCT);
-        const bool tran   = rangedef && !isSubRange && C->IsPeriodic() && !line2d.IsNull()
+        const occ::handle<Geom2d_Line> line2d = occ::down_cast<Geom2d_Line>(PCT);
+        const bool tran = rangedef && !isSubRange && C->IsPeriodic() && !line2d.IsNull()
                           && std::abs(Cf - CDSmin) > Precision::PConfusion();
         if (tran)
         {
