@@ -13,6 +13,7 @@
 
 #include <TopoDS_Compound.hxx>
 #include <BRep_Builder.hxx>
+#include <BRepAlgoAPI_Check.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -21,6 +22,7 @@
 #include <BRepGProp.hxx>
 #include <ChFiDS_ChamfMode.hxx>
 #include <ChFiDS_CircSection.hxx>
+#include <gp.hxx>
 #include <gp_Pnt.hxx>
 #include <GProp_GProps.hxx>
 #include <Precision.hxx>
@@ -30,6 +32,8 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrim_Direction.hxx>
+#include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRep_Tool.hxx>
 #include <gp_Ax2.hxx>
@@ -881,4 +885,219 @@ TEST(BRepFilletAPI_MakeChamferTest, Issue1177_OpposingChamfersOverlap_NotJoined)
   {
     checkOpposingChamfersResult(aChamfer, 1000.0 - 10.0 * (18.0 + 18.0 - 1.0));
   }
+}
+
+// FreeCAD #33956. The x=0, z=10 edge runs along Y. The chamfer reaches
+// the hole at 8 mm and covers it completely beyond 16 mm.
+static void checkChamferOverHole(const double  theWidth,
+                                 const gp_Dir& theSeam,
+                                 const int     theNbArcs,
+                                 const bool    theSecondHole = false)
+{
+  SCOPED_TRACE(theWidth);
+  BRepPrimAPI_MakeBox aBox(40., 30., 10.);
+  const gp_Ax2        anAxis(gp_Pnt(12., 15., -1.), gp::DZ(), theSeam);
+  BRepAlgoAPI_Cut     aCut(aBox.Shape(), BRepPrimAPI_MakeCylinder(anAxis, 4., 12.).Shape());
+  ASSERT_TRUE(aCut.IsDone());
+  TopoDS_Shape aStock = aCut.Shape();
+  TopoDS_Face  aWall;
+  for (TopExp_Explorer anExp(aStock, TopAbs_FACE); anExp.More(); anExp.Next())
+  {
+    const TopoDS_Face& aFace = TopoDS::Face(anExp.Current());
+    if (BRepAdaptor_Surface(aFace).GetType() == GeomAbs_Cylinder)
+    {
+      aWall = aFace;
+      break;
+    }
+  }
+  ASSERT_FALSE(aWall.IsNull());
+  if (theSecondHole)
+  {
+    const gp_Ax2    aSecond(gp_Pnt(6., 5., -1.), gp::DZ());
+    BRepAlgoAPI_Cut aDrill(aStock, BRepPrimAPI_MakeCylinder(aSecond, 2., 12.).Shape());
+    ASSERT_TRUE(aDrill.IsDone());
+    aStock = aDrill.Shape();
+  }
+  const TopoDS_Face aSide  = aBox.BackFace();
+  const TopoDS_Edge anEdge = aBox.Wedge().Edge(BRepPrim_XMin, BRepPrim_ZMax);
+  ASSERT_FALSE(anEdge.IsNull());
+  BRepFilletAPI_MakeChamfer aChamfer(aStock);
+  aChamfer.Add(9., theWidth, anEdge, aSide);
+  aChamfer.Build();
+  ASSERT_TRUE(aChamfer.IsDone());
+  const TopoDS_Shape& aResult = aChamfer.Shape();
+  EXPECT_TRUE(BRepCheck_Analyzer(aResult, true, false, true).IsValid());
+  EXPECT_TRUE(BRepAlgoAPI_Check(aResult).IsValid());
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aSolids, aShells;
+  TopExp::MapShapes(aResult, TopAbs_SOLID, aSolids);
+  TopExp::MapShapes(aResult, TopAbs_SHELL, aShells);
+  EXPECT_EQ(aSolids.Extent(), 1);
+  ASSERT_EQ(aShells.Extent(), 1);
+  EXPECT_TRUE(BRep_Tool::IsClosed(aShells(1)));
+
+  // At width 12 the rail bisects the opening. The overlap volume equals
+  // the slope times the first moment of the half disk, 2*r^3/3.
+  double aHoleVolume = 16. * M_PI * 10.;
+  if (theWidth == 12.)
+  {
+    aHoleVolume -= (9. / 12.) * (2. * 64. / 3.);
+  }
+  else if (theWidth > 16.)
+  {
+    aHoleVolume = 16. * M_PI * (1. + 9. * 12. / theWidth);
+  }
+  if (theSecondHole)
+  {
+    aHoleVolume += 4. * M_PI * (1. + 9. * 6. / theWidth);
+  }
+  GProp_GProps aProps;
+  BRepGProp::VolumeProperties(aResult, aProps, 1.e-9);
+  EXPECT_NEAR(aProps.Mass(), 12000. - 30. * 9. * theWidth / 2. - aHoleVolume, 1.e-5);
+  ASSERT_EQ(aChamfer.Modified(aWall).Extent(), theNbArcs ? 1 : 0);
+  if (theNbArcs)
+  {
+    const TopoDS_Shape aNewWall = aChamfer.Modified(aWall).First();
+    ASSERT_EQ(aChamfer.Generated(anEdge).Extent(), 1);
+    const TopoDS_Shape aPatch = aChamfer.Generated(anEdge).First();
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aWallEdges;
+    TopExp::MapShapes(aNewWall, TopAbs_EDGE, aWallEdges);
+    int aShared = 0;
+    for (TopExp_Explorer anExp(aPatch, TopAbs_EDGE); anExp.More(); anExp.Next())
+    {
+      if (aWallEdges.Contains(anExp.Current()))
+      {
+        ++aShared;
+        EXPECT_EQ(BRepAdaptor_Curve(TopoDS::Edge(anExp.Current())).GetType(), GeomAbs_Ellipse);
+        EXPECT_EQ(BRep_Tool::IsClosed(anExp.Current()), theWidth > 16.);
+      }
+    }
+    EXPECT_EQ(aShared, theNbArcs);
+  }
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, PlanarChamferOverCylindricalHole)
+{
+  checkChamferOverHole(7.9, gp::DX(), 0);
+  checkChamferOverHole(19., gp::DX(), 1);
+  checkChamferOverHole(20., gp::DX(), 1); // Sampled SameParameter can miss the maximum deviation.
+  checkChamferOverHole(16.1, gp::DX(), 1);
+  checkChamferOverHole(22., gp::DX(), 1);
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, PlanarChamferAcrossHoleRim)
+{
+  checkChamferOverHole(12., gp::DX(), 1);
+  checkChamferOverHole(12., gp::DX().Reversed(), 2);
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, ChamferRailThroughSeamVertex)
+{
+  checkChamferOverHole(12., gp::DY(), 1);
+  checkChamferOverHole(12., gp::DY().Reversed(), 1);
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, PartiallyAndFullyCoveredHoles)
+{
+  checkChamferOverHole(12., gp::DX(), 1, true);
+}
+
+// A chamfer across several walls must reproduce the result of machining the
+// opening last, including the parts of a pocket floor reached by the plane.
+static void checkChamferAcrossOpening(const TopoDS_Shape& theTool,
+                                      const double        theWidth,
+                                      const int           theNbWalls)
+{
+  SCOPED_TRACE(theWidth);
+  BRepPrimAPI_MakeBox aBox(40., 30., 10.);
+  const TopoDS_Face   aSide  = aBox.BackFace();
+  const TopoDS_Edge   anEdge = aBox.Wedge().Edge(BRepPrim_XMin, BRepPrim_ZMax);
+  ASSERT_FALSE(anEdge.IsNull());
+  BRepAlgoAPI_Cut aStock(aBox.Shape(), theTool);
+  ASSERT_TRUE(aStock.IsDone());
+  BRepFilletAPI_MakeChamfer aChamfer(aStock.Shape());
+  aChamfer.Add(9., theWidth, anEdge, aSide);
+  aChamfer.Build();
+  ASSERT_TRUE(aChamfer.IsDone());
+  const TopoDS_Shape& aResult = aChamfer.Shape();
+  ASSERT_TRUE(BRepCheck_Analyzer(aResult, true, false, true).IsValid());
+  ASSERT_TRUE(BRepAlgoAPI_Check(aResult).IsValid());
+  ASSERT_EQ(aChamfer.Generated(anEdge).Extent(), 1);
+  const TopoDS_Shape aPatch = aChamfer.Generated(anEdge).First();
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aResultFaces, aPatchEdges;
+  TopExp::MapShapes(aResult, TopAbs_FACE, aResultFaces);
+  TopExp::MapShapes(aPatch, TopAbs_EDGE, aPatchEdges);
+  ASSERT_TRUE(aResultFaces.Contains(aPatch));
+
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> aWalls, anOuter;
+  TopExp::MapShapes(aBox.Shape(), TopAbs_FACE, anOuter);
+  for (const TopoDS_Shape& aTop : aStock.Modified(aBox.TopFace()))
+  {
+    anOuter.Add(aTop);
+  }
+  for (TopExp_Explorer it(aStock.Shape(), TopAbs_FACE); it.More(); it.Next())
+  {
+    const TopoDS_Shape& aFace = it.Current();
+    if (anOuter.Contains(aFace))
+    {
+      continue;
+    }
+    for (const TopoDS_Shape& aNewFace : aChamfer.Modified(aFace))
+    {
+      EXPECT_TRUE(aResultFaces.Contains(aNewFace));
+      for (TopExp_Explorer e(aNewFace, TopAbs_EDGE); e.More(); e.Next())
+      {
+        if (aPatchEdges.Contains(e.Current()))
+        {
+          aWalls.Add(aFace);
+          break;
+        }
+      }
+    }
+  }
+  EXPECT_EQ(aWalls.Extent(), theNbWalls);
+  BRepFilletAPI_MakeChamfer aFirst(aBox.Shape());
+  aFirst.Add(9., theWidth, anEdge, aSide);
+  aFirst.Build();
+  ASSERT_TRUE(aFirst.IsDone());
+  BRepAlgoAPI_Cut aReference(aFirst.Shape(), theTool);
+  ASSERT_TRUE(aReference.IsDone());
+  GProp_GProps aProps, aRefProps;
+  BRepGProp::VolumeProperties(aResult, aProps, 1.e-9);
+  BRepGProp::VolumeProperties(aReference.Shape(), aRefProps, 1.e-9);
+  EXPECT_NEAR(aProps.Mass(), aRefProps.Mass(), 1.e-5);
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, RectangularOpening)
+{
+  const TopoDS_Shape aTool = BRepPrimAPI_MakeBox(gp_Pnt(8., 10., -1.), 8., 10., 12.).Shape();
+  checkChamferAcrossOpening(aTool, 12., 3);
+  checkChamferAcrossOpening(aTool, 19., 4);
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, SlotWithTangentWalls)
+{
+  const TopoDS_Shape aBox = BRepPrimAPI_MakeBox(gp_Pnt(9., 10., -1.), 6., 10., 12.).Shape();
+  const TopoDS_Shape anEnd1 =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(12., 10., -1.), gp::DZ()), 3., 12.).Shape();
+  const TopoDS_Shape anEnd2 =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(12., 20., -1.), gp::DZ()), 3., 12.).Shape();
+  BRepAlgoAPI_Fuse aTool(BRepAlgoAPI_Fuse(aBox, anEnd1).Shape(), anEnd2);
+  ASSERT_TRUE(aTool.IsDone());
+  aTool.SimplifyResult();
+  checkChamferAcrossOpening(aTool.Shape(), 12., 3);
+  checkChamferAcrossOpening(aTool.Shape(), 19., 4);
+}
+
+TEST(BRepFilletAPI_MakeChamferTest, CountersinkAndPocketBottom)
+{
+  const TopoDS_Shape aBore =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(12., 15., -1.), gp::DZ()), 2., 13.).Shape();
+  const gp_Ax2     anAxis(gp_Pnt(12., 15., 7.), gp::DZ());
+  BRepAlgoAPI_Fuse aTool(aBore, BRepPrimAPI_MakeCone(anAxis, 2., 6., 4.).Shape());
+  ASSERT_TRUE(aTool.IsDone());
+  checkChamferAcrossOpening(aTool.Shape(), 19., 2);
+  const TopoDS_Shape aPocket =
+    BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(12., 15., 8.), gp::DZ()), 4., 4.).Shape();
+  checkChamferAcrossOpening(aPocket, 19., 2);
+  checkChamferAcrossOpening(aPocket, 24., 0);
 }

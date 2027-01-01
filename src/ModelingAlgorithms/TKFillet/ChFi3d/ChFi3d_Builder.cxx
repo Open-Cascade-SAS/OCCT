@@ -27,6 +27,10 @@
 #include <Blend_FuncInv.hxx>
 #include <BRepBlend_Line.hxx>
 #include <BRepLib.hxx>
+#include <BOPTools_AlgoTools.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
+#include <algorithm>
 #include <BRepTopAdaptor_TopolTool.hxx>
 #include <ChFi3d_Builder.hxx>
 #include <ChFi3d_Builder_0.hxx>
@@ -287,8 +291,9 @@ void ChFi3d_Builder::Compute()
     }
   }
 
-  NCollection_Map<int> MapIndSo;
-  TopExp_Explorer      expso(myShape, TopAbs_SOLID);
+  NCollection_List<int> aWallSections;
+  NCollection_Map<int>  MapIndSo;
+  TopExp_Explorer       expso(myShape, TopAbs_SOLID);
   for (; expso.More(); expso.Next())
   {
     const TopoDS_Shape& cursol    = expso.Current();
@@ -362,7 +367,12 @@ void ChFi3d_Builder::Compute()
         {
           tolc = c.Tolerance();
         }
-        int                        ic = cex.Index();
+        int ic = cex.Index();
+        // Only opening sections carry both supporting faces in the fillet DS.
+        if (!c.Shape1().IsNull() && !c.Shape2().IsNull())
+        {
+          aWallSections.Append(ic);
+        }
         TopOpeBRepDS_PointIterator It(myDS->CurvePoints(ic));
         for (; It.More(); It.Next())
         {
@@ -536,6 +546,33 @@ void ChFi3d_Builder::Compute()
         const TopoDS_Shape& aF = aIt.Value();
         BRepLib::SameParameter(aF, SameParTol, true);
         ShapeFix::SameParameter(aF, false, SameParTol);
+      }
+    }
+
+    // SameParameter samples the pcurves and can underestimate the deviation.
+    for (const int aSection : aWallSections)
+    {
+      const TopOpeBRepDS_Curve& aCurve = DStr.Curve(aSection);
+      for (const TopoDS_Shape& aShape : myCoup->NewEdges(aSection))
+      {
+        const TopoDS_Edge& anEdge   = TopoDS::Edge(aShape);
+        double             aMaxDist = 0.;
+        for (const TopoDS_Shape& aFace : {aCurve.Shape1(), aCurve.Shape2()})
+        {
+          double aDist, aParam;
+          if (!BOPTools_AlgoTools::ComputeTolerance(TopoDS::Face(aFace), anEdge, aDist, aParam)
+              || aDist > std::max(aCurve.Tolerance(), tolapp3d))
+          {
+            done = false;
+            return;
+          }
+          aMaxDist = std::max(aMaxDist, aDist);
+        }
+        if (aMaxDist > BRep_Tool::Tolerance(anEdge))
+        {
+          BRep_Builder().UpdateEdge(anEdge, 1.01 * aMaxDist);
+          BRepLib::UpdateTolerances(anEdge);
+        }
       }
     }
   }
