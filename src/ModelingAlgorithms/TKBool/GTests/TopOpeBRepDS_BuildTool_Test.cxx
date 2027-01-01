@@ -14,6 +14,11 @@
 #include <gtest/gtest.h>
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <Geom2d_Line.hxx>
+#include <TopOpeBRepDS_Curve.hxx>
+#include <TopoDS_Face.hxx>
+#include <gp_Cylinder.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom_Circle.hxx>
 #include <Precision.hxx>
@@ -40,4 +45,28 @@ TEST(TopOpeBRepDS_BuildToolTest, CopyReversedPeriodicEdgePreservesRange)
   BRep_Tool::Range(TopoDS::Edge(aCopy), aFirst, aLast);
   EXPECT_NEAR(aFirst, aCircle->FirstParameter(), Precision::PConfusion());
   EXPECT_NEAR(aLast, aCircle->LastParameter(), Precision::PConfusion());
+}
+
+TEST(TopOpeBRepDS_BuildToolTest, SplitCirclePreservesSharedPCurve)
+{
+  const gp_Ax2                   aFrame(gp::Origin(), gp::DZ());
+  const occ::handle<Geom_Circle> aCircle = new Geom_Circle(aFrame, 14.);
+  TopOpeBRepDS_Curve             aCurve(aCircle, Precision::Confusion());
+  aCurve.SetRange(0., 1.5);
+  TopoDS_Shape aFace =
+    BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(aFrame), 14.), 0., 1.5, 0., 1.).Face();
+  const occ::handle<Geom2d_Line> aLine = new Geom2d_Line(gp_Pnt2d(0., 0.), gp::DX2d());
+  TopOpeBRepDS_BuildTool         aTool;
+  TopoDS_Shape                   aLeft  = BRepBuilderAPI_MakeEdge(aCircle, 0., 0.3).Edge();
+  TopoDS_Shape                   aRight = BRepBuilderAPI_MakeEdge(aCircle, 0.6, 1.5).Edge();
+  aTool.PCurve(aFace, aLeft, aCurve, aLine);
+  aTool.PCurve(aFace, aRight, aCurve, aLine);
+  for (const auto& aPiece : {aLeft, aRight})
+  {
+    double     f, l;
+    const auto aPC = BRep_Tool::CurveOnSurface(TopoDS::Edge(aPiece), TopoDS::Face(aFace), f, l);
+    ASSERT_FALSE(aPC.IsNull());
+    EXPECT_NEAR(aPC->Value(f).X(), f, Precision::PConfusion());
+    EXPECT_NEAR(aPC->Value(l).X(), l, Precision::PConfusion());
+  }
 }
