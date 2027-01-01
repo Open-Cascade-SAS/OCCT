@@ -26,6 +26,24 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
+
+namespace
+{
+constexpr double THE_NaN = std::numeric_limits<double>::quiet_NaN();
+constexpr double THE_Inf = std::numeric_limits<double>::infinity();
+
+//! Builds theCurve trimmed by (theParam1, theParam2).
+void trimCurve(const occ::handle<Geom2d_Curve>& theCurve,
+               const double                     theParam1,
+               const double                     theParam2,
+               const bool                       theSense          = true,
+               const bool                       theAdjustPeriodic = true)
+{
+  const occ::handle<Geom2d_TrimmedCurve> aTrim =
+    new Geom2d_TrimmedCurve(theCurve, theParam1, theParam2, theSense, theAdjustPeriodic);
+}
+} // namespace
 
 class Geom2d_TrimmedCurveTest : public ::testing::Test
 {
@@ -208,4 +226,82 @@ TEST_F(Geom2d_TrimmedCurveTest, CopyPreservesAuthoredPeriodicRange)
   EXPECT_DOUBLE_EQ(aCopy->LastParameter(), -0.2);
   const double aParameter = -0.7;
   EXPECT_NEAR(aCopy->EvalD0(aParameter).Distance(aTrim->EvalD0(aParameter)), 0, 1e-12);
+}
+
+//==================================================================================================
+
+TEST_F(Geom2d_TrimmedCurveTest, Constructor_NonFiniteParameter_PeriodicBasis_Throws)
+{
+  for (const double aBad : {THE_NaN, THE_Inf, -THE_Inf})
+  {
+    for (const bool isAdjusted : {true, false})
+    {
+      SCOPED_TRACE(aBad);
+      SCOPED_TRACE(isAdjusted);
+      EXPECT_THROW(trimCurve(myCircle, aBad, 1.5, true, isAdjusted), Standard_ConstructionError);
+      EXPECT_THROW(trimCurve(myCircle, 0.5, aBad, true, isAdjusted), Standard_ConstructionError);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST_F(Geom2d_TrimmedCurveTest, Constructor_NonFiniteParameter_NonPeriodicBasis_Throws)
+{
+  for (const double aBad : {THE_NaN, THE_Inf, -THE_Inf})
+  {
+    SCOPED_TRACE(aBad);
+    EXPECT_THROW(trimCurve(myLine, aBad, 1.5), Standard_ConstructionError);
+    EXPECT_THROW(trimCurve(myLine, 0.5, aBad), Standard_ConstructionError);
+  }
+}
+
+//==================================================================================================
+
+TEST_F(Geom2d_TrimmedCurveTest, Constructor_NonFiniteParameter_ReversedSense_Throws)
+{
+  EXPECT_THROW(trimCurve(myLine, THE_NaN, 1.5, false), Standard_ConstructionError);
+  EXPECT_THROW(trimCurve(myLine, 0.5, THE_NaN, false), Standard_ConstructionError);
+}
+
+//==================================================================================================
+
+TEST_F(Geom2d_TrimmedCurveTest, SetTrim_NonFiniteParameter_PeriodicBasis_ThrowsAndKeepsTrim)
+{
+  const occ::handle<Geom2d_TrimmedCurve> aCurve = new Geom2d_TrimmedCurve(myCircle, 0.5, 1.5);
+  EXPECT_THROW(aCurve->SetTrim(0.0, THE_NaN), Standard_ConstructionError);
+  EXPECT_THROW(aCurve->SetTrim(THE_Inf, 1.0), Standard_ConstructionError);
+  EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), 0.5);
+  EXPECT_DOUBLE_EQ(aCurve->LastParameter(), 1.5);
+}
+
+//==================================================================================================
+
+TEST_F(Geom2d_TrimmedCurveTest, SetTrim_NonFiniteParameter_NonPeriodicBasis_ThrowsAndKeepsTrim)
+{
+  const occ::handle<Geom2d_TrimmedCurve> aCurve = new Geom2d_TrimmedCurve(myLine, 0.5, 1.5);
+  EXPECT_THROW(aCurve->SetTrim(0.0, THE_NaN), Standard_ConstructionError);
+  EXPECT_THROW(aCurve->SetTrim(THE_NaN, 1.0), Standard_ConstructionError);
+  EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), 0.5);
+  EXPECT_DOUBLE_EQ(aCurve->LastParameter(), 1.5);
+}
+
+//==================================================================================================
+
+TEST_F(Geom2d_TrimmedCurveTest, Constructor_ReversedFiniteParameters_ReversesCurve)
+{
+  const occ::handle<Geom2d_TrimmedCurve> aCurve = new Geom2d_TrimmedCurve(myLine, 1.5, 0.5);
+  EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), -1.5);
+  EXPECT_DOUBLE_EQ(aCurve->LastParameter(), -0.5);
+}
+
+//==================================================================================================
+
+TEST_F(Geom2d_TrimmedCurveTest, Constructor_UnboundedParameters_KeepsUnboundedTrim)
+{
+  // Precision::Infinite() is the finite number that stands for an unbounded end.
+  const occ::handle<Geom2d_TrimmedCurve> aCurve =
+    new Geom2d_TrimmedCurve(myLine, -Precision::Infinite(), Precision::Infinite());
+  EXPECT_DOUBLE_EQ(aCurve->FirstParameter(), -Precision::Infinite());
+  EXPECT_DOUBLE_EQ(aCurve->LastParameter(), Precision::Infinite());
 }
