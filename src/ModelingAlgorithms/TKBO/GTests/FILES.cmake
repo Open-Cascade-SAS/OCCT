@@ -14,6 +14,7 @@ set(OCCT_TKBO_GTests_FILES
   BOPAlgo_BOP_Test.cxx
   BOPAlgo_MakePeriodic_Test.cxx
   BOPAlgo_PaveFiller_Test.cxx
+  BOPAlgo_TangentVertexSection_Test.cxx
   BRepAlgoAPI_Splitter_Test.cxx
   BRepAlgoAPI_Simplify_Test.cxx
   IntTools_FaceFace_Test.cxx
