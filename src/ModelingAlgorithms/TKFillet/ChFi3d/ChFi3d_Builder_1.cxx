@@ -707,20 +707,21 @@ static bool TangentExtremity(const TopoDS_Vertex&                    V,
 // function : TangentOnVertex
 // purpose  : Test if support faces of an edge are tangent at end.
 //=======================================================================
-static bool TangentOnVertex(const TopoDS_Vertex& V,
-                            const TopoDS_Edge&   E,
-                            const ChFiDS_Map&    EFMap,
-                            const double         tang)
+bool ChFi3d_Builder::TangentOnVertex(const TopoDS_Vertex& V,
+                                     const TopoDS_Edge&   E,
+                                     const double         theAngTol) const
 {
   TopoDS_Face ff1, ff2;
-  ChFi3d_conexfaces(E, ff1, ff2, EFMap);
+  ChFi3d_conexfaces(E, ff1, ff2, myEFMap);
   if (ff1.IsNull() || ff2.IsNull())
   {
     return false;
   }
-  occ::handle<BRepAdaptor_Surface> S1 = new (BRepAdaptor_Surface)(ff1);
-  occ::handle<BRepAdaptor_Surface> S2 = new (BRepAdaptor_Surface)(ff2);
-  return TangentExtremity(V, E, S1, S2, tang);
+  occ::handle<BRepAdaptor_Surface> S1 = new BRepAdaptor_Surface();
+  occ::handle<BRepAdaptor_Surface> S2 = new BRepAdaptor_Surface();
+  InitRestrictedSurface(*S1, ff1);
+  InitRestrictedSurface(*S2, ff2);
+  return TangentExtremity(V, E, S1, S2, theAngTol);
 }
 
 //=======================================================================
@@ -1011,7 +1012,7 @@ bool ChFi3d_Builder::PerformElement(const occ::handle<ChFiDS_Spine>& Spine,
     {
       CurSt      = ChFiDS_FreeBoundary;
       Wl         = BRep_Tool::Parameter(LVEc, Ec);
-      degeneOnEc = TangentOnVertex(LVEc, Ec, myEFMap, ta);
+      degeneOnEc = TangentOnVertex(LVEc, Ec, ta);
       CEc.Initialize(Ec);
       CEc.D1(Wl, P2, V1);
       Nb = Spine->NbEdges();
@@ -1047,7 +1048,7 @@ bool ChFi3d_Builder::PerformElement(const occ::handle<ChFiDS_Spine>& Spine,
             // However, the absence of turn-back is checked (PRO9810)
             OnAjoute = ((!rev && av1v2 < M_PI / 2) || (rev && av1v2 > M_PI / 2));
             // mate attention to the single case (cf CTS21610_1)
-            if (OnAjoute && (degeneOnEc || TangentOnVertex(LVEc, Ev, myEFMap, ta)))
+            if (OnAjoute && (degeneOnEc || TangentOnVertex(LVEc, Ev, ta)))
             {
               OnAjoute = ((!rev && av1v2 < ta) || (rev && (M_PI - av1v2) < ta));
             }
@@ -1123,7 +1124,7 @@ bool ChFi3d_Builder::PerformElement(const occ::handle<ChFiDS_Spine>& Spine,
       {
         CurSt      = ChFiDS_FreeBoundary;
         Wl         = BRep_Tool::Parameter(FVEc, Ec);
-        degeneOnEc = TangentOnVertex(FVEc, Ec, myEFMap, ta);
+        degeneOnEc = TangentOnVertex(FVEc, Ec, ta);
         CEc.Initialize(Ec);
         CEc.D1(Wl, P2, V1);
         Nb = Spine->NbEdges();
@@ -1154,7 +1155,7 @@ bool ChFi3d_Builder::PerformElement(const occ::handle<ChFiDS_Spine>& Spine,
             if (FaceTangency(Ec, Ev, LVEv))
             {
               OnAjoute = ((!rev && av1v2 < M_PI / 2) || (rev && av1v2 > M_PI / 2));
-              if (OnAjoute && (degeneOnEc || TangentOnVertex(FVEc, Ev, myEFMap, ta)))
+              if (OnAjoute && (degeneOnEc || TangentOnVertex(FVEc, Ev, ta)))
               {
                 OnAjoute = ((!rev && av1v2 < ta) || (rev && (M_PI - av1v2) < ta));
               }

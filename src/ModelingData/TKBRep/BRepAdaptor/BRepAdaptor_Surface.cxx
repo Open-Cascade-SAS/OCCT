@@ -91,6 +91,29 @@ void BRepAdaptor_Surface::Initialize(const TopoDS_Face& F, const bool Restrictio
 
 //=================================================================================================
 
+void BRepAdaptor_Surface::Initialize(const TopoDS_Face& F,
+                                     const double       theUMin,
+                                     const double       theUMax,
+                                     const double       theVMin,
+                                     const double       theVMax)
+{
+  if (F.IsNull())
+  {
+    return;
+  }
+
+  myFace = F;
+  TopLoc_Location                  L;
+  const occ::handle<Geom_Surface>& aSurface = BRep_Tool::Surface(F, L);
+  if (aSurface.IsNull())
+  {
+    return;
+  }
+  Load(aSurface, theUMin, theUMax, theVMin, theVMax, L.Transformation());
+}
+
+//=================================================================================================
+
 const TopoDS_Face& BRepAdaptor_Surface::Face() const
 {
   return myFace;

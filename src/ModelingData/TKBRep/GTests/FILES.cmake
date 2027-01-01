@@ -5,6 +5,7 @@ set(OCCT_TKBRep_GTests_FILES
   BinTools_Test.cxx
   BRep_Tool_Test.cxx
   BRepAdaptor_CompCurve_Test.cxx
+  BRepAdaptor_Surface_Test.cxx
   BRepTools_ReShape_Test.cxx
   BRepTools_GTrsfModification_Test.cxx
   BRepTools_TrsfModification_Test.cxx
