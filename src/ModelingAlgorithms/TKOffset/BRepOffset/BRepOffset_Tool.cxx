@@ -1431,6 +1431,28 @@ static TopoDS_Edge AssembleEdge(BOPDS_DS* const&                          pDS,
 
 //=================================================================================================
 
+//! Returns true if the faces have a common edge besides the given one
+static bool isSharingOtherEdge(const TopoDS_Face& theFace1,
+                               const TopoDS_Face& theFace2,
+                               const TopoDS_Edge& theEdge)
+{
+  NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> anEdges;
+  for (TopExp_Explorer anExp(theFace1, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    anEdges.Add(anExp.Current());
+  }
+  for (TopExp_Explorer anExp(theFace2, TopAbs_EDGE); anExp.More(); anExp.Next())
+  {
+    if (!anExp.Current().IsSame(theEdge) && anEdges.Contains(anExp.Current()))
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+//=================================================================================================
+
 void BRepOffset_Tool::Inter3D(const TopoDS_Face&              F1,
                               const TopoDS_Face&              F2,
                               NCollection_List<TopoDS_Shape>& L1,
@@ -1619,7 +1641,9 @@ void BRepOffset_Tool::Inter3D(const TopoDS_Face&              F1,
     // remove excess edges that are out of range
     TopoDS_Vertex aV1, aV2;
     TopExp::Vertices(RefEdge, aV1, aV2);
-    if (!aV1.IsSame(aV2)) // only if RefEdge is open
+    // A boundary that the faces share may consist of several edges. The faces are intersected only
+    // once, for the first of these edges, and the other ones need their part of the result too
+    if (!aV1.IsSame(aV2) && !isSharingOtherEdge(theRefFace1, theRefFace2, RefEdge))
     {
       occ::handle<Geom_Surface> aRefSurf1 = BRep_Tool::Surface(theRefFace1);
       occ::handle<Geom_Surface> aRefSurf2 = BRep_Tool::Surface(theRefFace2);
