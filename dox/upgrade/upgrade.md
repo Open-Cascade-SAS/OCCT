@@ -2397,3 +2397,10 @@ The interface of these algorithms is the same, but their results can differ:
   upper one. `math_FunctionRoots` and `math_BracketedRoot` accepted it.
 - The functions of `MathPoly` return the real roots in ascending order and a repeated root once, with
   its multiplicity. `math_DirectPolynomialRoots` had another order and repeated the root.
+
+@subsection upgrade_810_worksession_file_names IFSelect_WorkSession file names
+
+`IFSelect_WorkSession::GiveFileRoot()` and `IFSelect_WorkSession::GiveFileComplete()` return
+`TCollection_AsciiString` by value instead of `const char*`. The previous result pointed into
+a buffer shared by all work sessions and was overwritten by the next call from any thread.
+Store the result in a `TCollection_AsciiString` and use `ToCString()` where a C string is required.
