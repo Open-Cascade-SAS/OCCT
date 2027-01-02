@@ -394,7 +394,8 @@ void ChFi3d_StripeEdgeInter(const occ::handle<ChFiDS_Stripe>& theStripe1,
 //! @param[in] theFirstCurve first intersected curve
 //! @param[in] theSecondCurve second intersected curve
 //! @param[in] theTolerance parameter tolerance used to recognize curve ends
-//! @return true if at least one intersection point inside either curve crosses either curve
+//! @return true if at least one intersection point inside either curve crosses either curve, or
+//! the curves are not tangent where a segment starts that does not join their ends
 bool ChFi3d_HasTransversalIntersection(const Geom2dInt_GInter&    theIntersector,
                                        const Geom2dAdaptor_Curve& theFirstCurve,
                                        const Geom2dAdaptor_Curve& theSecondCurve,
