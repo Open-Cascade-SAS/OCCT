@@ -98,6 +98,7 @@
 #include <TopOpeBRepDS_SolidSurfaceInterference.hxx>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 //=================================================================================================
@@ -4028,6 +4029,58 @@ void joinSplitLines(NCollection_LinearVector<IntersectionLine>& theLines,
 
 //=================================================================================================
 
+//! Tells which of two points a walked line comes near.
+std::pair<bool, bool> nearEnds(const IntSurf_LineOn2S& theLine,
+                               const gp_Pnt&           theFirst,
+                               const gp_Pnt&           theLast)
+{
+  constexpr double THE_NEAR_RATIO = 0.1;
+  double           aToFirst = Precision::Infinite(), aToLast = Precision::Infinite();
+  for (int i = 1; i <= theLine.NbPoints(); ++i)
+  {
+    const gp_Pnt& aPoint = theLine.Value(i).Value();
+    aToFirst             = std::min(aToFirst, aPoint.Distance(theFirst));
+    aToLast              = std::min(aToLast, aPoint.Distance(theLast));
+  }
+  const double aNear = THE_NEAR_RATIO * theFirst.Distance(theLast);
+  return {aToFirst <= aNear, aToLast <= aNear};
+}
+
+//=================================================================================================
+
+//! Tells if an end lies outside a surface and a walked line stops at the bound in between.
+bool isStoppedAtBound(const IntSurf_LineOn2S&               theLine,
+                      const occ::handle<Adaptor3d_Surface>& theS1,
+                      const occ::handle<Adaptor3d_Surface>& theS2,
+                      const NCollection_Array1<double>&     theEnd,
+                      const double                          theTol3d)
+{
+  if (theLine.NbPoints() == 0)
+  {
+    return false;
+  }
+  std::array<double, 4> aFirst, aLast;
+  theLine.Value(1).Parameters(aFirst[0], aFirst[1], aFirst[2], aFirst[3]);
+  theLine.Value(theLine.NbPoints()).Parameters(aLast[0], aLast[1], aLast[2], aLast[3]);
+  for (int i = 0; i < 4; ++i)
+  {
+    const occ::handle<Adaptor3d_Surface>& aSurface = i < 2 ? theS1 : theS2;
+    const bool                            isU      = i % 2 == 0;
+    const double aLower  = isU ? aSurface->FirstUParameter() : aSurface->FirstVParameter();
+    const double anUpper = isU ? aSurface->LastUParameter() : aSurface->LastVParameter();
+    const double aTol    = isU ? aSurface->UResolution(theTol3d) : aSurface->VResolution(theTol3d);
+    const double anEnd   = theEnd(i + 1);
+    if ((anEnd < aLower - aTol && std::min(aFirst[i], aLast[i]) <= aLower + aTol)
+        || (anEnd > anUpper + aTol && std::max(aFirst[i], aLast[i]) >= anUpper - aTol))
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+//=================================================================================================
+
 //! Approximates line walked between end parameters. Returns false and keeps outputs on failure.
 bool approxByWalking(const occ::handle<Adaptor3d_Surface>& S1,
                      const occ::handle<Adaptor3d_Surface>& S2,
@@ -4043,6 +4096,17 @@ bool approxByWalking(const occ::handle<Adaptor3d_Surface>& S1,
                      double&                               tolreached)
 {
   double Step = 0.1;
+  // A walk can take a wrong first direction and stop short. Walks from the later start points
+  // may not, so they are tried before the step is halved. A walk that reaches both ends only needs
+  // a smaller step: from another start point it can turn into another branch at a tangent contact.
+  // At a singular point, as the apex of a cone, each walk reaches one end only. The first long one
+  // is used then. An end outside a surface counts as reached by a walk that stops at the bound on
+  // the way there. Any other end that no walk reaches isn't on the line, except when it is so close
+  // that the walks get only few points at the smallest step.
+  occ::handle<IntSurf_LineOn2S> aShortLine;
+  bool                          isFirstReached = false;
+  bool                          isLastReached  = false;
+  uint32_t                      aFirstStart    = 2;
   for (;;)
   {
     // Attention the parameters of arrow for the path and
@@ -4058,7 +4122,8 @@ bool approxByWalking(const occ::handle<Adaptor3d_Surface>& S1,
     bool                       depok = false;
     IntSurf_PntOn2S            pintdep;
     NCollection_Array1<double> depart(1, 4);
-    for (uint32_t ipdep = 2; ipdep <= 7 && !depok; ipdep++)
+    uint32_t                   ipdep = aFirstStart;
+    for (; ipdep <= 7 && !depok; ipdep++)
     {
       double alpha        = 0.1 * ipdep;
       double unmoinsalpha = 1. - alpha;
@@ -4068,20 +4133,49 @@ bool approxByWalking(const occ::handle<Adaptor3d_Surface>& S1,
       depart(4)           = alpha * Pardeb(4) + unmoinsalpha * Parfin(4);
       depok               = IntKK.PerformFirstPoint(depart, pintdep);
     }
-    if (!depok)
+    if (!depok && aFirstStart == 2 && aShortLine.IsNull())
     {
       return false;
     }
-    pintdep.Parameters(depart(1), depart(2), depart(3), depart(4));
-    IntKK.Perform(depart);
-    if (!IntKK.IsDone())
+    if (depok)
     {
-      return false;
+      pintdep.Parameters(depart(1), depart(2), depart(3), depart(4));
+      IntKK.Perform(depart);
     }
     // Refine a line with few points. A short line can have few points for any step, so it is
     // accepted at smallest step.
-    if (IntKK.NbPoints() <= 30 && 0.5 * Step > 0.0001)
+    const bool isWalked    = depok && IntKK.IsDone();
+    const bool isFewPoints = isWalked && IntKK.NbPoints() <= 30 && 0.5 * Step > 0.0001;
+    bool       isWhole     = false;
+    if (isWalked)
     {
+      auto [isNearFirst, isNearLast] = nearEnds(*IntKK.Line(), pdeb, pfin);
+      isNearFirst    = isNearFirst || isStoppedAtBound(*IntKK.Line(), S1, S2, Pardeb, tol3d);
+      isNearLast     = isNearLast || isStoppedAtBound(*IntKK.Line(), S1, S2, Parfin, tol3d);
+      isWhole        = isNearFirst && isNearLast;
+      isFirstReached = isFirstReached || isNearFirst;
+      isLastReached  = isLastReached || isNearLast;
+      if (!isWhole && !isFewPoints && aShortLine.IsNull())
+      {
+        aShortLine = IntKK.Line();
+      }
+    }
+    const bool isLastStart = !depok || ipdep > 7;
+    const bool isShortUsed = !isWhole && isLastStart && !aShortLine.IsNull()
+                             && ((isFirstReached && isLastReached) || 0.5 * Step <= 0.0001);
+    if ((!isWhole || isFewPoints) && !isShortUsed)
+    {
+      if (!isWhole && !isLastStart)
+      {
+        aFirstStart = ipdep;
+        continue;
+      }
+      // More points do not take a walk any further
+      if (0.5 * Step <= (isWhole || aShortLine.IsNull() ? 0.0001 : 0.01))
+      {
+        return false;
+      }
+      aFirstStart = 2;
       Step *= 0.5;
     }
     else
@@ -4090,7 +4184,7 @@ bool approxByWalking(const occ::handle<Adaptor3d_Surface>& S1,
       // between the points closest to known  extremites
       // in fact there is a WLine and the approximation is launched.
       // Then the result is corrected to get proper start and end points.
-      const occ::handle<IntSurf_LineOn2S>& L2S = IntKK.Line();
+      const occ::handle<IntSurf_LineOn2S> L2S = isShortUsed ? aShortLine : IntKK.Line();
 
       gp_Pnt codeb1 = S1->Value(Pardeb(1), Pardeb(2));
       gp_Pnt codeb2 = S2->Value(Pardeb(3), Pardeb(4));

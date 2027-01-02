@@ -1961,6 +1961,24 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
   Func.GetTolerance(tolerance, tolpoint3d);
   Func.GetBounds(infbound, supbound);
 
+  // Tells whether the section at a boundary crossing has collapsed to a point. A crossing holds the
+  // parameter on the arc, the guide parameter and the contact on the other surface
+  const auto isCollapsedCrossing =
+    [&](const bool theIsOnFirst, const int theArcIndex, const MathUtils_Vector& theCrossing) {
+      const occ::handle<Adaptor3d_TopolTool>& aDomain = theIsOnFirst ? recdomain1 : recdomain2;
+      aDomain->Init();
+      for (int anIndex = 1; anIndex < theArcIndex; ++anIndex)
+      {
+        aDomain->Next();
+      }
+      const gp_Pnt2d anArcUV = aDomain->Value()->Value(theCrossing(1));
+      const gp_Pnt   anArcPoint =
+        Adaptor3d_HSurfaceTool::Value(theIsOnFirst ? surf1 : surf2, anArcUV.X(), anArcUV.Y());
+      const gp_Pnt aContact =
+        Adaptor3d_HSurfaceTool::Value(theIsOnFirst ? surf2 : surf1, theCrossing(3), theCrossing(4));
+      return anArcPoint.IsEqual(aContact, tolpoint3d);
+    };
+
   parinit = sol;
 
   Arrive = false;
@@ -1969,6 +1987,13 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
   {
     stepw = sens * (Bound - parprec) * 0.5;
     param = parprec + sens * stepw;
+    // Half of a short remainder can fall under the 3D resolution, where the walking stops as
+    // on a repeated point short of the bound. One step covers it instead
+    if (stepw < 2. * tolgui)
+    {
+      stepw *= 2.;
+      param = Bound;
+    }
   }
 
   evalpinit(parinit, previousP, parprec, param, infbound, supbound, clasonS1, clasonS2);
@@ -2131,6 +2156,20 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
           // Enlarging it can skip the patch between two distinct boundary crossings.
           // No further classification is needed for simultaneous crossings (blend10).
           control = false;
+          // Where the section has collapsed, the two crossings lie apart along the edge by noise.
+          // A section through both would open again, so it ends on the first one alone
+          if (!Isvtx1 && !Isvtx2 && isCollapsedCrossing(true, Index1, solrst1)
+              && isCollapsedCrossing(false, Index2, solrst2))
+          {
+            if (sens * (w1 - w2) <= 0.)
+            {
+              recad2 = false;
+            }
+            else
+            {
+              recad1 = false;
+            }
+          }
         }
         else if (sens * (w1 - w2) < 0.)
         {
@@ -2375,6 +2414,30 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
       }
     }
 
+    // A boundary crossing that does not advance along the guide was reached at the last point of
+    // the line already. Where the section collapses, the guide parameter of the crossing is
+    // noise, and appending it would repeat that point or step back from it
+    bool isOnLastPoint = false;
+    if (State == Blend_OnRst1 || State == Blend_OnRst2 || State == Blend_OnRst12)
+    {
+      const Blend_Point& aLastPoint = sens > 0. ? line->Point(line->NbPoints()) : line->Point(1);
+      if (sens * (previousP.Parameter() - aLastPoint.Parameter()) < Precision::PConfusion())
+      {
+        isOnLastPoint = true;
+        previousP     = aLastPoint;
+        previousP.ParametersOnS1(sol(1), sol(2));
+        previousP.ParametersOnS2(sol(3), sol(4));
+      }
+      else if (sens > 0.)
+      {
+        line->Append(previousP);
+      }
+      else
+      {
+        line->Prepend(previousP);
+      }
+    }
+
     switch (State)
     {
       case Blend_OK: {
@@ -2482,15 +2545,6 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
       break;
 
       case Blend_OnRst1: {
-        if (sens > 0.)
-        {
-          line->Append(previousP);
-        }
-        else
-        {
-          line->Prepend(previousP);
-        }
-
         MakeExtremity(Ext1, true, Index1, solrst1(1), Isvtx1, Vtx1);
         // On blinde le cas singulier ou un des recadrage a planter
         if (previousP.PointOnS1().IsEqual(previousP.PointOnS2(), 2.0 * tolpoint3d))
@@ -2510,15 +2564,6 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
       break;
 
       case Blend_OnRst2: {
-        if (sens > 0.)
-        {
-          line->Append(previousP);
-        }
-        else
-        {
-          line->Prepend(previousP);
-        }
-
         // On blinde le cas singulier ou un des recadrage a plante
         if (previousP.PointOnS1().IsEqual(previousP.PointOnS2(), 2.0 * tolpoint3d))
         {
@@ -2538,15 +2583,6 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
       break;
 
       case Blend_OnRst12: {
-        if (sens > 0.)
-        {
-          line->Append(previousP);
-        }
-        else
-        {
-          line->Prepend(previousP);
-        }
-
         if ((Isvtx1 != Isvtx2)
             && (previousP.PointOnS1().IsEqual(previousP.PointOnS2(), 2.0 * tolpoint3d)))
         {
@@ -2590,6 +2626,24 @@ void BRepBlend_Walking::InternalPerform(Blend_Function& Func,
     }
     if (Arrive)
     {
+      if (isOnLastPoint && line->NbPoints() == nbp)
+      {
+        // No point was added, so the line ends on the point where the earlier walking stopped.
+        // If the other contact was already on its boundary arc there, keep that extremity
+        // instead of replacing it with a plain point
+        const BRepBlend_Extremity& aLastExt1 =
+          sens > 0. ? line->EndPointOnFirst() : line->StartPointOnFirst();
+        const BRepBlend_Extremity& aLastExt2 =
+          sens > 0. ? line->EndPointOnSecond() : line->StartPointOnSecond();
+        if (State == Blend_OnRst2 && aLastExt1.NbPointOnRst() != 0)
+        {
+          Ext1 = aLastExt1;
+        }
+        else if (State == Blend_OnRst1 && aLastExt2.NbPointOnRst() != 0)
+        {
+          Ext2 = aLastExt2;
+        }
+      }
       if (sens > 0.)
       {
         line->SetEndPoints(Ext1, Ext2);
