@@ -12,6 +12,7 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
+#include <gp_XYZ.hxx>
 #include <gtest/gtest.h>
 
 #include <Geom_BSplineSurface.hxx>
@@ -4011,6 +4012,57 @@ TEST(GeomAPI_IntSS, ImplicitApproximationRefinesBothSurfaceParameters)
         aPlane->EvalD0(isImplicitFirst ? aU2 : aU1, isImplicitFirst ? aV2 : aV1);
       EXPECT_LT(aQuadricPoint.Distance(aPlanePoint), 1.e-12);
       EXPECT_LT(aPoint.Distance(aPlanePoint), 1.e-12);
+    }
+  }
+}
+
+//==================================================================================================
+
+TEST(GeomAPI_IntSSTest, StripsWithCommonCrease_CrossInOneCurve)
+{
+  static constexpr double THE_LENGTH = 50.0;
+  // Strip along a path with one turn, tilted around the path by theTilt
+  const auto aStrip = [](const double theStraight, const double theTurn, const double theTilt) {
+    const gp_XYZ aCorner(theStraight, 0.0, 0.0);
+    const gp_XYZ aDirection(std::cos(theTurn), std::sin(theTurn), 0.0);
+    const gp_XYZ anEnd   = aCorner + (THE_LENGTH - theStraight) * aDirection;
+    const gp_XYZ aPath[] = {gp_XYZ(), 0.5 * aCorner, aCorner, 0.5 * (aCorner + anEnd), anEnd};
+    const gp_XYZ aSide(0.0, 3.0 * std::sin(theTilt), 3.0 * std::cos(theTilt));
+
+    NCollection_Array2<gp_Pnt> aPoles(1, 2, 1, 5);
+    for (int i = 1; i <= 5; ++i)
+    {
+      aPoles(1, i).SetXYZ(aPath[i - 1] - aSide);
+      aPoles(2, i).SetXYZ(aPath[i - 1] + aSide);
+    }
+
+    const double aUKnots[] = {0.0, 1.0};
+    const double aVKnots[] = {0.0, theStraight, THE_LENGTH};
+    const int    aUMults[] = {2, 2};
+    const int    aVMults[] = {3, 2, 3};
+    return occ::handle<Geom_Surface>(
+      new Geom_BSplineSurface(aPoles,
+                              NCollection_Array1<double>(aUKnots[0], 1, 2),
+                              NCollection_Array1<double>(aVKnots[0], 1, 3),
+                              NCollection_Array1<int>(aUMults[0], 1, 2),
+                              NCollection_Array1<int>(aVMults[0], 1, 3),
+                              1,
+                              2));
+  };
+
+  // The last point before the crease has a different distance to it each time
+  for (const int aDegrees : {25, 60})
+  {
+    for (int i = 0; i < 20; ++i)
+    {
+      const double aStraight = 20.0 + 0.37 * i;
+      const double aTurn     = aDegrees * M_PI / 180.0;
+
+      const GeomAPI_IntSS anIntersection(aStrip(aStraight, aTurn, 0.3),
+                                         aStrip(aStraight, aTurn, -0.4),
+                                         Precision::Confusion());
+      ASSERT_TRUE(anIntersection.IsDone());
+      EXPECT_EQ(anIntersection.NbLines(), 1) << aDegrees << " degrees, " << aStraight;
     }
   }
 }

@@ -1373,10 +1373,23 @@ void IntWalk_PWalking::Perform(const NCollection_Array1<double>& ParDep,
                 // (see "case IntWalk_StepTooSmall:" below).
                 // Here, we forbid this nulification and thereby provide out from
                 // the algorithm.
-                pasuv[0] *= 0.5;
-                pasuv[1] *= 0.5;
-                pasuv[2] *= 0.5;
-                pasuv[3] *= 0.5;
+                const double aHalfStep[4] = {0.5 * pasuv[0],
+                                             0.5 * pasuv[1],
+                                             0.5 * pasuv[2],
+                                             0.5 * pasuv[3]};
+                if (aStatus == IntWalk_PasTropGrand)
+                {
+                  // A step across a crease always bends too much, so test the halved steps too
+                  const IntWalk_StatusDeflection aHalfStatus = TestDeflection(ChoixIso, aStatus);
+                  if (aHalfStatus == IntWalk_OK || aHalfStatus == IntWalk_StepTooSmall)
+                  {
+                    aStatus = IntWalk_OK;
+                  }
+                }
+                if (aStatus != IntWalk_OK)
+                {
+                  std::copy(aHalfStep, aHalfStep + 4, pasuv);
+                }
               }
             }
           }
