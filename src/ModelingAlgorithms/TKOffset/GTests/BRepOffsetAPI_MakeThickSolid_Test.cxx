@@ -18,11 +18,15 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
+#include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <GeomAPI_PointsToBSplineSurface.hxx>
+#include <Geom_BSplineSurface.hxx>
 #include <GProp_GProps.hxx>
+#include <NCollection_Array2.hxx>
 #include <NCollection_List.hxx>
 #include <Precision.hxx>
 #include <TopAbs_ShapeEnum.hxx>
@@ -282,4 +286,61 @@ TEST(BRepOffsetAPI_MakeThickSolidTest, OpenAtBothEnds_WallsMerge)
   ASSERT_TRUE(BRepCheck_Analyzer(aSolid).IsValid());
 
   checkShellOpenAtBothEnds(aSolid, 3.0, true, 1);
+}
+
+namespace
+{
+//! Plate of 20 by 20 with a curved top and bottom
+TopoDS_Shape curvedPlate()
+{
+  NCollection_Array2<gp_Pnt> aPoints(1, 6, 1, 6);
+  for (int i = 1; i <= 6; ++i)
+  {
+    for (int j = 1; j <= 6; ++j)
+    {
+      const gp_XY aPoint(4.0 * (i - 1), 4.0 * (j - 1));
+      aPoints(i, j) =
+        gp_Pnt(aPoint.X(), aPoint.Y(), std::sin(0.2 * aPoint.X()) * std::cos(0.15 * aPoint.Y()));
+    }
+  }
+  const occ::handle<Geom_BSplineSurface> aTop = GeomAPI_PointsToBSplineSurface(aPoints).Surface();
+  return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(aTop, Precision::Confusion()).Face(),
+                               gp_Vec(0.0, 0.0, -5.0))
+    .Shape();
+}
+
+TopoDS_Shape drilled(const TopoDS_Shape& thePlate, const double theRadius)
+{
+  const gp_Ax2 anAxis(gp_Pnt(9.0, 11.0, -20.0), gp::DZ());
+  return BRepAlgoAPI_Cut(thePlate, BRepPrimAPI_MakeCylinder(anAxis, theRadius, 40.0).Shape())
+    .Shape();
+}
+
+TopoDS_Shape grown(const TopoDS_Shape& theShape, const double theOffset)
+{
+  BRepOffsetAPI_MakeOffsetShape anOffset;
+  anOffset
+    .PerformByJoin(theShape, theOffset, 1.e-4, BRepOffset_Skin, false, false, GeomAbs_Intersection);
+  return anOffset.IsDone() ? anOffset.Shape() : TopoDS_Shape();
+}
+
+double volume(const TopoDS_Shape& theShape)
+{
+  GProp_GProps aProps;
+  BRepGProp::VolumeProperties(theShape, aProps);
+  return aProps.Mass();
+}
+} // namespace
+
+// The rim of a hole in a curved face often has several edges, between the same two faces
+TEST(BRepOffsetAPI_MakeThickSolidTest, MakeOffsetShape_CurvedPlate_KeepsHole)
+{
+  const double       aRadius  = 3.0;
+  const double       anOffset = 0.2;
+  const TopoDS_Shape aGrown   = grown(drilled(curvedPlate(), aRadius), anOffset);
+  ASSERT_FALSE(aGrown.IsNull());
+  EXPECT_TRUE(BRepCheck_Analyzer(aGrown).IsValid());
+
+  const TopoDS_Shape aDrilledAfter = drilled(grown(curvedPlate(), anOffset), aRadius - anOffset);
+  EXPECT_NEAR(volume(aGrown), volume(aDrilledAfter), 1.e-2);
 }
